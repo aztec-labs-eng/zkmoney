@@ -35,6 +35,7 @@ import {
   createZkJwtProofs,
   createRegistrations,
   createSavedPreviousAccount,
+  createSubscriptionChecks,
   createWithdrawals,
   derived,
   memoryStore,
@@ -60,7 +61,6 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type QueryFactory,
   type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -214,28 +214,6 @@ const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   failed: false,
 }).readonly
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
-
-/** One subscription read: it keys by its (account, ClaimFPC, rail), and `read` asks the PXE. */
-export interface SubscriptionRead {
-  toString(): string
-  read(): Promise<boolean>
-}
-
-/**
- * Whether each (account, ClaimFPC, rail) holds its subscription. A held one stays known. A missing
- * one is read again next time, unless a subscribe of its key landed since.
- */
-export function createSubscriptionChecks(query: QueryFactory) {
-  const landed = new Set<string>()
-  return {
-    held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
-      load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
-      stale: (held) => !held,
-    }),
-    /** A subscribe of `key` landed. */
-    landed: (key: string) => void landed.add(key),
-  }
-}
 
 /**
  * What a session builds before its features: its stores, services and milestones. `detect` wakes

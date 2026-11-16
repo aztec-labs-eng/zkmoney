@@ -36,6 +36,8 @@ import {
   type SipaDeposit,
   type SipaRecoverCandidate,
   type Service,
+  RegistrationPendingError,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
@@ -47,8 +49,6 @@ import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
 import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RegistrationPendingError } from "../registration/registrationRail"
-import { RAIL_REGISTERED } from "../registration/rails"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {
