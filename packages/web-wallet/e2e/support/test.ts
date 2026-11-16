@@ -188,7 +188,7 @@ export const test = SNAPSHOT
       { world: E2EWorld },
       { routedBrowser: Browser; warmWorld: void; wallet: string; walletDist: string }
     >({
-      // The wallet build a spec runs: `dist`, or `dist-ohttp`, pinned to the world's mock OHTTP relay.
+      // The wallet build a spec runs: `dist`, or `dist-ohttp`, pinned to the mock OHTTP relay.
       walletDist: ["dist", { scope: "worker", option: true }],
       // The built wallet at an origin of its own, for every context in this worker.
       wallet: [

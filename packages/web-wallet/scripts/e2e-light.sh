@@ -14,7 +14,7 @@ export E2E_WORLD_SNAPSHOT=${E2E_WORLD_SNAPSHOT:-$ROOT/.test-all/e2e-world}
 # Playwright's own Chromium: the checkout's, unless PLAYWRIGHT_BROWSERS_PATH names one (CI3's devbox image).
 export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/.pw-browsers}
 
-# A missing wallet build (dist/, or dist-ohttp/ for the privacy project) is named by the spec's server.
+# The spec's server names a missing wallet build.
 if [ ! -f "$E2E_WORLD_SNAPSHOT/profile-placeholder.json" ]; then
   echo "No E2E world: run \`make e2e-world\` (or ./bootstrap.sh) from the repository root." >&2
   exit 1

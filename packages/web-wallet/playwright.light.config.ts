@@ -13,8 +13,7 @@ export default defineConfig<object, { walletDist: string }>({
   fullyParallel: true,
   workers: Number(process.env.E2E_WORKERS ?? 16),
   maxFailures: 0,
-  // Each world is its own chain, so nothing orders the projects any more. The privacy specs run the build pinned to
-  // the world's mock OHTTP relay (`make wallet-dist-ohttp`).
+  // Each world is its own chain, so nothing orders the projects any more.
   projects: [
     { name: "wallet", testIgnore: [/migration\//] },
     { name: "privacy", testMatch: /\.privacy\.ts$/, use: { walletDist: "dist-ohttp" } },

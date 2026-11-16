@@ -1,4 +1,4 @@
-// Writes `<dir>/sandbox.json`, the pin a sandbox build bakes to reach the mock relay at `<relayUrl>`:
+// Writes `<dir>/sandbox.json`, the pin for the mock relay at `<relayUrl>`:
 //   tsx mock-ohttp-relay/writePin.ts <dir> <relayUrl>
 // pins/sandbox.json is this file for the E2E world's relay.
 import { mkdirSync, writeFileSync } from "node:fs"

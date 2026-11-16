@@ -195,8 +195,8 @@ export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | und
 }
 
 /**
- * The directory a sandbox build reads its OHTTP pin from in place of config-client's: the mock relay's
- * (`OHTTP_SANDBOX_PIN_DIR`). Refused for any other profile, whose pin must be the committed one.
+ * The mock relay's pin directory (`OHTTP_SANDBOX_PIN_DIR`), for a sandbox build only: any other
+ * profile's pin must be the committed one.
  */
 export function sandboxOhttpPinDir(env: Env): string | undefined {
   const dir = env.OHTTP_SANDBOX_PIN_DIR

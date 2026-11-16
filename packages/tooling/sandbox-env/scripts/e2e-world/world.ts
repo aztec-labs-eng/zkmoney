@@ -156,7 +156,7 @@ export async function startE2EWorld(snapshotDir: string): Promise<E2EWorld> {
   // The services' loops keep their production intervals as a backstop; a new block runs them at once.
   unroutes.push(world.onChange(runServiceLoops))
 
-  // ---- the mock OHTTP relay and gateway, for the build that pins OHTTP (mock-ohttp-relay/pins) ----
+  // ---- the mock OHTTP relay and gateway, for the build that pins OHTTP ----
   const { relayHandler, sandboxGateway } = await import("../../mock-ohttp-relay/mockOhttp.js")
   const relayedOrigins = new Set<string>()
   const gateway = await sandboxGateway(

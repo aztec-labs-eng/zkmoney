@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
- * The privacy harness's fast half: a wallet booted on a build that pins OHTTP, its data-plane clients composed as the
- * page composes them, and every request they put on the wire recorded. The Playwright privacy spec
- * (e2e/preflight/ohttp-egress.privacy.ts) is the authority over a whole flow; this pins the composition.
+ * The privacy harness's fast half: a pinned wallet's data-plane clients, composed as the page
+ * composes them, with every request they send recorded. The Playwright spec covers whole flows.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPublicClient } from "viem"
@@ -40,7 +39,7 @@ const PREDICATE = "https://api.predicate.io"
 const CUSTOM_NODE = "https://my-node.example/"
 const CUSTOM_L1 = "https://my-l1.example/"
 
-/** What each target answers: a JSON-RPC result, the account service's name check, Predicate, a CCIP-read. */
+/** A canned answer for each target. */
 async function target(request: Request): Promise<Response> {
   const url = new URL(request.url)
   if (url.pathname === "/domain/reservation") return Response.json({ nameHashes: [] })
@@ -55,7 +54,7 @@ async function target(request: Request): Promise<Response> {
   return Response.json(Array.isArray(body) ? body.map(reply) : reply(body))
 }
 
-/** The network: the relay opens each request with the gateway's key and asks `target`; anything else is direct. */
+/** The relay opens each request with the gateway's key and asks `target`; the rest goes direct. */
 function network(key: GatewayKey) {
   const wire: { url: string; type: string | null }[] = []
   const relayed: string[] = []
@@ -113,8 +112,8 @@ async function bootPinned(key: GatewayKey, overrides: EndpointOverrides = {}) {
 }
 
 /**
- * One client of each kind the page composes, each making one call; for the account service, a read-only and a
- * bootstrap-signed one. Its other call sites are left to the Playwright spec.
+ * One call from each client the page composes, with both a read-only and a bootstrap-signed
+ * account-service client.
  */
 async function useEveryClient(config: WebWalletConfig) {
   await createNode(

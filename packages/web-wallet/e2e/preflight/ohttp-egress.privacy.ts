@@ -14,10 +14,9 @@ import {
 } from "../support/wallet"
 
 /**
- * The privacy harness's authority: a build pinned to OHTTP (`dist-ohttp`, the "privacy" project) sends every request
- * off its own origin, and every same-origin `/svc/*` request, to the relay or to a flow documented as outside it
- * (docs/architecture/edge-and-network.md#egress-outside-ohttp). It records both wallets' requests, workers' included,
- * through onboarding, a sync, a SIPA deposit address and a send.
+ * A wallet pinned to OHTTP sends every request off its origin, and every `/svc/*` request, to the
+ * relay or to a flow outside it that the egress inventory lists
+ * (docs/architecture/edge-and-network.md#egress-outside-ohttp).
  */
 type Egress = {
   url: URL
@@ -38,7 +37,7 @@ const svcPath =
   ({ url, svc }: Egress) =>
     svc && url.pathname.startsWith(prefix)
 
-/** Documented flows outside OHTTP that these steps reach. Each entry names its row in the egress inventory. */
+/** Documented flows outside OHTTP that these steps reach, each named by its inventory row. */
 const OUTSIDE_OHTTP: Exception[] = [
   {
     why: "the config profile and the Oxide manifest it names: served like the bundle",
@@ -74,10 +73,7 @@ const OUTSIDE_OHTTP: Exception[] = [
   },
 ]
 
-/**
- * Data-plane clients not yet given the OHTTP fetch. Each one is a leak: delete its entry when its client is wired, and
- * the spec then holds the line.
- */
+/** Data-plane clients without the OHTTP fetch. Each is a leak: drop its entry once it is wired. */
 const KNOWN_GAPS: Exception[] = [
   {
     why:
@@ -91,7 +87,7 @@ const KNOWN_GAPS: Exception[] = [
   },
 ]
 
-/** The targets these steps reach through the relay. No step makes a CCIP-read, so none reaches the resolver. */
+/** The targets these steps reach through the relay. No step makes a CCIP-read. */
 const RELAYED_TARGETS = [PLACEHOLDERS.node, PLACEHOLDERS.l1, PLACEHOLDERS.account].sort()
 
 const DEPOSIT_TOKENS = 40n

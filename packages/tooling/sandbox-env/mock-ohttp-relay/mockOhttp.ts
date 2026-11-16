@@ -1,15 +1,14 @@
-// The sandbox's OHTTP relay and gateway, for a wallet build that pins OHTTP against local services. The gateway is
-// @obsidion/ohttp-gateway's own, with a public sandbox key and every path of each target open; the relay passes each
-// body through to it, as a vendor relay does. Never deployed.
+// The sandbox's OHTTP relay and gateway, for a pinned wallet build against local services. The
+// gateway is @obsidion/ohttp-gateway's own, with a public key and every path open. Never deployed.
 import { parseLimits } from "../../../backend/ohttp-gateway/src/budget.js"
 import type { Target } from "../../../backend/ohttp-gateway/src/config.js"
 import { createGateway } from "../../../backend/ohttp-gateway/src/gateway.js"
 import { loadKeys } from "../../../backend/ohttp-gateway/src/keys.js"
 
-/** Public, and only ever a sandbox gateway's key: a pinned sandbox build bakes the key config it gives. */
+/** Public, so only ever a sandbox gateway's key. */
 export const SANDBOX_KEY_SEED = "5a".repeat(32)
 
-/** The gateway origin a sandbox pin names. The wallet never dials it; the relay reaches the gateway in process. */
+/** The gateway origin a sandbox pin names. Never dialed: the relay calls the gateway in process. */
 export const SANDBOX_GATEWAY_ORIGIN = "https://gateway.e2e.invalid"
 
 export type HttpHandler = (request: Request) => Promise<Response>
@@ -33,7 +32,7 @@ export async function sandboxPin(relayUrl: string): Promise<SandboxPin> {
 
 const MIB = 1024 * 1024
 
-/** Every path of `origin`, with the account service's signature fields passed through and no key injected. */
+/** Every path of `origin`, passing the account service's signature fields, injecting no key. */
 function openTarget(name: string, origin: string): Target {
   return {
     name,
@@ -56,10 +55,7 @@ function openTarget(name: string, origin: string): Target {
   }
 }
 
-/**
- * The gateway, an Express app, for `targets` (name to origin). It reaches them with `fetchImpl`, the global fetch by
- * default.
- */
+/** The gateway app for `targets`, by name to origin. */
 export async function sandboxGateway(targets: Record<string, string>, fetchImpl?: typeof fetch) {
   return createGateway({
     keys: await loadKeys(SANDBOX_KEY_SEED, undefined),
@@ -70,13 +66,13 @@ export async function sandboxGateway(targets: Record<string, string>, fetchImpl?
   })
 }
 
-/** A wallet page is cross-origin isolated and posts from its own origin, so the relay answers CORS as a vendor's. */
+/** The page posts cross-origin, so the relay answers CORS as a vendor's does. */
 const CORS = {
   "access-control-allow-origin": "*",
   "cross-origin-resource-policy": "cross-origin",
 }
 
-/** The relay: each `message/ohttp-req` body passed to `gateway`'s `POST /gateway`, and its answer passed back. */
+/** The relay: passes each body to `gateway`'s `POST /gateway`, and its answer back. */
 export function relayHandler(gateway: HttpHandler): HttpHandler {
   return async (request) => {
     if (request.method === "OPTIONS") {
