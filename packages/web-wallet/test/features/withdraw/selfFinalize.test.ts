@@ -53,7 +53,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
-const { finalizeChannel, selfFinalize, selfFinalizeWithdrawal } = await import(
+const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(
   "../../../src/features/withdraw/selfFinalize"
 )
 
@@ -200,6 +200,49 @@ const session = {
     }),
   } as never,
 }
+
+describe("finalizeWalletFor", () => {
+  const BURN_TOKEN = `0x${"2b".repeat(32)}`
+  const [node, burned, active, owner] = [
+    {},
+    { kind: "burned" },
+    { kind: "active" },
+    { kind: "owner" },
+  ]
+  const page = (ready: { account: boolean }) => ({
+    wallet: { ready: async () => ({ node }) },
+    account: { ready: async () => ({ getAddress: () => owner }) },
+    teeSigner: { ready: async () => active },
+    page: {
+      chain: {
+        teeSignerOfToken: async (token: string) => (token === BURN_TOKEN ? burned : active),
+      },
+    },
+    ready: { wallet: true, signer: true, ...ready },
+  })
+  const burnedOn = (patch: Partial<WithdrawalRecord> = {}) =>
+    record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" }, ...patch })
+
+  it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {
+    const { ready, ...session } = page({ account: false })
+    const wallet = await finalizeWalletFor(
+      session as never,
+      burnedOn({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+      ready,
+    )
+    expect(wallet).toEqual({ node, signer: burned })
+  })
+
+  it("waits for the unlocked account when the record kept no request", async () => {
+    const locked = page({ account: false })
+    expect(await finalizeWalletFor(locked as never, burnedOn(), locked.ready)).toBeNull()
+    const unlocked = page({ account: true })
+    expect(await finalizeWalletFor(unlocked as never, burnedOn(), unlocked.ready)).toMatchObject({
+      signer: burned,
+      owner,
+    })
+  })
+})
 
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.

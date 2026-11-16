@@ -22,7 +22,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { selfFinalize } from "./selfFinalize"
+import { finalizeWalletFor, selfFinalize } from "./selfFinalize"
 import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
@@ -95,21 +95,12 @@ export function WithdrawalExitModal({
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
-        const { account } = session
-        // A record that kept its finalization request needs no account: a link's visitor has none.
-        const owned = unlocked && account ? account : undefined
-        const wallet =
-          walletBuilt && (owned || record.finalizationRequest) && (own?.signer || signerBuilt)
-            ? await Promise.all([
-                session.wallet.ready(),
-                owned?.ready(),
-                own?.signer ?? session.teeSigner.ready(),
-              ]).then(([built, unlockedAccount, signer]) => ({
-                node: built.node,
-                signer,
-                ...(unlockedAccount ? { wallet: built, owner: unlockedAccount.getAddress() } : {}),
-              }))
-            : null
+        const wallet = await finalizeWalletFor(
+          session,
+          record,
+          { wallet: walletBuilt, account: unlocked, signer: signerBuilt },
+          own,
+        )
         return await selfFinalize(record, wallet, {
           wagmi,
           tuple: own?.tuple,

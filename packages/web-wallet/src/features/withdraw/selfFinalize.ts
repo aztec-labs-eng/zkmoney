@@ -61,6 +61,42 @@ export interface FinalizeWallet {
   owner?: AztecAddress
 }
 
+/** Which of the page's services are ready, as the exit sheet reads them. */
+export interface FinalizeReady {
+  wallet: boolean
+  /** The account is unlocked. */
+  account: boolean
+  signer: boolean
+}
+
+/**
+ * What finalizing `record` needs from this page, null until it is ready: the node, the co-signer of
+ * the deployment the burn named, and, for a record with no finalization request, the unlocked
+ * account that burned. `own` is the burn's deployment and co-signer where the caller resolved it.
+ */
+export async function finalizeWalletFor(
+  session: Pick<Session, "wallet" | "account" | "teeSigner" | "page">,
+  record: WithdrawalRecord,
+  ready: FinalizeReady,
+  own?: { signer: RegisteredTeeSigner },
+): Promise<FinalizeWallet | null> {
+  const account = ready.account ? session.account : undefined
+  const l2Token = record.deployment?.l2Token
+  if (!ready.wallet || !(account || record.finalizationRequest)) return null
+  if (!own?.signer && !l2Token && !ready.signer) return null
+  const [built, unlocked, signer] = await Promise.all([
+    session.wallet.ready(),
+    account?.ready(),
+    own?.signer ??
+      (l2Token ? session.page.chain.teeSignerOfToken(l2Token) : session.teeSigner.ready()),
+  ])
+  return {
+    node: built.node,
+    signer,
+    ...(unlocked ? { wallet: built, owner: unlocked.getAddress() } : {}),
+  }
+}
+
 /** The calldata builder, already bound to whatever chain access it needs. */
 export type FinalizationBuilder = (
   burnTxHash: Hex,
