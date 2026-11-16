@@ -1,6 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  errorWords,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -163,7 +164,7 @@ describe("engine state", () => {
     expect(page.states.at(-1)).toEqual({
       ...posted,
       wallet: "failed",
-      failure: { code: "config.invalid" },
+      failure: { code: "config.invalid", message: errorWords["config.invalid"] },
     })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
@@ -265,6 +266,7 @@ describe("engine account", () => {
       ok: false,
       failure: {
         code: "unknown",
+        message: errorWords.unknown,
         detail: expect.any(String),
         refusal: { name: "NoWalletForPasskeyError", message: expect.any(String) },
       },
@@ -311,7 +313,7 @@ describe("engine account", () => {
     {
       name: "says its delete failed",
       removeData: () => Promise.reject(new WalletError("unknown")),
-      reply: { ok: false, failure: { code: "unknown" } },
+      reply: { ok: false, failure: { code: "unknown", message: errorWords.unknown } },
     },
   ])("a sign-out $name and reloads the page", async ({ removeData, reply }) => {
     const page = (open = running(() => Promise.resolve(booted()), removeData))
@@ -324,7 +326,10 @@ describe("engine account", () => {
 
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
-  const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
+  const IN_FLIGHT = {
+    ok: false,
+    failure: { code: "operation.running", message: errorWords["operation.running"] },
+  }
 
   it.each([
     { method: "findTag", params: '{"tag":"bob"}', value: { tag: "bob", payable: true } },
@@ -373,7 +378,7 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request("send", PAYMENT)).toEqual({
       ok: false,
-      failure: { code: "tx.failed" },
+      failure: { code: "tx.failed", message: errorWords["tx.failed"] },
     })
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
@@ -434,7 +439,10 @@ describe("engine payments", () => {
 
 describe("engine requests", () => {
   const ready = () => Promise.resolve(booted())
-  const unknown = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+  const unknown = {
+    ok: false,
+    failure: { code: "invariant", message: errorWords.invariant, detail: expect.any(String) },
+  }
 
   it.each([
     { method: "blockNumber", params: "null", boot: ready, reply: { ok: true, value: BLOCK } },
@@ -442,7 +450,10 @@ describe("engine requests", () => {
       method: "blockNumber",
       params: "null",
       boot: () => Promise.reject(new WalletError("wallet.notReady")),
-      reply: { ok: false, failure: { code: "wallet.notReady" } },
+      reply: {
+        ok: false,
+        failure: { code: "wallet.notReady", message: errorWords["wallet.notReady"] },
+      },
     },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },

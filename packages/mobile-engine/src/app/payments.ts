@@ -173,8 +173,11 @@ export function openPayments(deps: PaymentsDeps): Payments {
         fee(),
         deps.prepare(),
       ])
-      if (!payee.address)
-        throw new WalletError("contact.unregistered", `${payee.tag} names no account here`)
+      if (!payee.address) {
+        throw new WalletError("contact.unregistered", `${payee.tag} names no account here`, {
+          data: { tag: payee.tag },
+        })
+      }
       const addPayee = await bestEffort("unknown", filePayee(payee.tag, payee.address))
       const sent = await token.sendToken(
         AztecAddress.fromStringUnsafe(payee.address),

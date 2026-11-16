@@ -3,6 +3,8 @@ import {
   createCatchUp,
   createMilestones,
   derived,
+  errorCopy,
+  errorWords,
   liveStore,
   memoryStore,
   service,
@@ -130,6 +132,7 @@ function parse(params: string): unknown {
 
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
+  message: errorCopy(e) ?? errorWords.unknown,
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
 })
 
@@ -226,7 +229,7 @@ export function createEngine(deps: EngineDeps): Engine {
       threads: deps.threads,
       prover: deps.prover,
       wallet: serviceStatus(booted),
-      ...(booted.status === "failed" && { failure: toFailure(booted.error) }),
+      ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
       ...(booted.status === "ready" && {
         store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
