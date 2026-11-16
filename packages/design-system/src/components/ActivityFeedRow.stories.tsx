@@ -11,7 +11,7 @@ type Story = StoryObj<typeof meta>
 
 export const Sent: Story = {
   args: {
-    title: "Sent via paylink",
+    title: "Paylink",
     subtitle: "11:58",
     amount: "-$1,000.02",
     icon: "arrow-right-up-line",
@@ -20,7 +20,7 @@ export const Sent: Story = {
 
 export const Sending: Story = {
   args: {
-    title: "Sent to @cyphergirl",
+    title: "@cyphergirl",
     subtitle: "Sending…",
     amount: "-$45.00",
     amountTone: "muted",
@@ -32,7 +32,7 @@ export const Sending: Story = {
 
 export const Received: Story = {
   args: {
-    title: "Received via paylink",
+    title: "Paylink",
     subtitle: "11:20",
     amount: "+$34.65",
     amountTone: "in",
@@ -43,10 +43,9 @@ export const Received: Story = {
 
 export const Move: Story = {
   args: {
-    title: "To USDS vault",
-    subtitle: "About 25 min left",
-    amount: "-$2,000.00",
-    amountTone: "muted",
+    title: "USDS vault",
+    subtitle: "Moving from Wallet · About 25 min left",
+    amount: "$2,000.00",
     icon: "arrow-left-right-fill",
     tone: "move",
     badge: "progress",
@@ -55,7 +54,7 @@ export const Move: Story = {
 
 export const Failed: Story = {
   args: {
-    title: "Sent to @nightowl",
+    title: "@nightowl",
     subtitle: "Failed · 09:12",
     amount: "-$120.00",
     amountTone: "failed",
@@ -67,13 +66,37 @@ export const Failed: Story = {
 
 export const WithAction: Story = {
   args: {
-    title: "Withdrawal to 0xF0de…FD0E1",
+    title: "Ethereum",
     subtitle: "Taking longer than usual",
     amount: "-$75.00",
     amountTone: "muted",
     icon: "expand-right-line",
     badge: "progress",
     actions: [{ title: "Finalize manually", actionStyle: "gradient" }],
+  },
+}
+
+/** A deposit that waits on a manual sweep: a small button before the amount. */
+export const SweepNeeded: Story = {
+  args: {
+    title: "Ethereum",
+    subtitle: "Sweep needed · 0x8d2F…41c9 · 09:30",
+    amount: "+$120.00",
+    amountTone: "in",
+    icon: "arrow-down-line",
+    tone: "wait",
+    badge: "waiting",
+    badgeLabel: "Sweep needed",
+    trailingAction: { title: "Sweep", actionStyle: "gradient" },
+  },
+}
+
+/** The same deposit on a phone, with the button under it. */
+export const SweepNeededPhone: Story = {
+  args: {
+    ...(SweepNeeded.args as Story["args"]),
+    trailingAction: undefined,
+    actions: [{ title: "Sweep", actionStyle: "gradient" }],
   },
 }
 

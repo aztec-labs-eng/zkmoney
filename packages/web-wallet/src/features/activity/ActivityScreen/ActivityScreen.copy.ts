@@ -8,6 +8,10 @@ export default {
   requests: { title: "Requests", subtitle: "Ask for funds and see what is owed." },
   // Proposed.
   requestsCount: "{count} open requests",
+  // Proposed: the frame says "Money you sent by link, not claimed yet."; "funds" per the copy rules.
+  paylinks: { title: "Paylinks", subtitle: "Funds you sent by link, not claimed yet." },
+  // Proposed.
+  paylinksCount: "{count} unclaimed paylinks",
   // Proposed.
   today: "Today",
   // Proposed.

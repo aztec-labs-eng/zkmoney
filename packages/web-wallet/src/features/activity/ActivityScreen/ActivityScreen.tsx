@@ -44,9 +44,11 @@ import {
   activeFilters,
   dayOf,
   groupByDay,
+  isUnclaimedLink,
   NO_FILTERS,
   removeFilter,
   selectActivity,
+  withPaylinks,
   type ActiveFilter,
   type ActivityFilters as Filters,
 } from "../activityView"
@@ -144,6 +146,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const total = onSavings ? feed.savings.items.length : feed.items.length
   const requests = selectRequests(feed, others)
   const open = requests.sent.length + requests.receivedCount
+  const unclaimed = feed.items.filter(isUnclaimedLink).length
   const applied = activeFilters(filters)
   const days =
     list.account === "savings"
@@ -199,6 +202,8 @@ function Activity({ pages }: { pages: TransferPages }) {
         return filterWords.account(active.value)
       case "vault":
         return vaultNames.get(active.value)?.name ?? active.value
+      case "paylinks":
+        return copy.paylinks.title
       case "type":
         return filterWords.type(active.value)
       case "status":
@@ -273,21 +278,41 @@ function Activity({ pages }: { pages: TransferPages }) {
           </div>
         </Modal>
       )}
-      <MenuList ariaLabel={copy.requests.title}>
-        <MenuListRow
-          icon="arrow-up-down-line"
-          title={copy.requests.title}
-          subtitle={copy.requests.subtitle}
-          value={
-            open > 0 ? (
-              <CountBadge count={open} label={fmt(copy.requestsCount, { count: open })} />
-            ) : undefined
-          }
-          onClick={() => navigate(REQUESTS_PATH)}
-          testId="activity-requests"
-          wrap
-        />
-      </MenuList>
+      <div className={styles.cards}>
+        <MenuList ariaLabel={copy.requests.title}>
+          <MenuListRow
+            icon="arrow-up-down-line"
+            title={copy.requests.title}
+            subtitle={copy.requests.subtitle}
+            value={
+              open > 0 ? (
+                <CountBadge count={open} label={fmt(copy.requestsCount, { count: open })} />
+              ) : undefined
+            }
+            onClick={() => navigate(REQUESTS_PATH)}
+            testId="activity-requests"
+            wrap
+          />
+        </MenuList>
+        <MenuList ariaLabel={copy.paylinks.title}>
+          <MenuListRow
+            icon="link"
+            title={copy.paylinks.title}
+            subtitle={copy.paylinks.subtitle}
+            value={
+              unclaimed > 0 ? (
+                <CountBadge
+                  count={unclaimed}
+                  label={fmt(copy.paylinksCount, { count: unclaimed })}
+                />
+              ) : undefined
+            }
+            onClick={() => setFilters(withPaylinks(filters))}
+            testId="activity-paylinks"
+            wrap
+          />
+        </MenuList>
+      </div>
       {hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
       {chips.length > 0 && (
         <ActiveFilters

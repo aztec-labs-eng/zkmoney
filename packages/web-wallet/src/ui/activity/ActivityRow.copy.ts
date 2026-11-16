@@ -55,6 +55,8 @@ export default {
   action: {
     checkAgain: "Check again",
     sweep: "Sweep manually",
+    // Proposed: a feed row's own sweep button; the deposit's sheet keeps "Sweep manually".
+    sweepRow: "Sweep",
     recover: "Recover",
     runSwap: "Run swap manually",
     finalize: "Finalize manually",
