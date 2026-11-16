@@ -13,7 +13,6 @@ import {
   paylinkL1Caller,
   plainUserPayload,
   stablecoinUserPayload,
-  type SwappedStablecoinPayout,
 } from "@obsidion/sdk"
 import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
 import { requireTupleField } from "../../config/oxideTuple"
@@ -53,20 +52,18 @@ export type EmailLock = { paylinkType: string; commitment?: string; email?: stri
 
 /**
  * The zkJWT `caller` an email link's L1 claim binds: the executor the burn pays and the payload paying `payee`. A burn
- * to its recipient pays the stablecoin withdrawal executor, in DAI or under the planned USDC or USDT `terms`; a swap
- * route's burn pays its escrow through the plain one.
+ * to its recipient pays the stablecoin withdrawal executor; a swap route's burn pays its escrow through the plain one.
  */
 export function emailL1Caller(
   tuple: OxideEnvTuple,
   payee: Address,
   payout: WithdrawalPayout,
-  terms?: SwappedStablecoinPayout,
 ): Promise<Fr> {
   const recipient = EthAddress.fromString(payee)
   return payout === "stablecoin"
     ? paylinkL1Caller({
         executor: EthAddress.fromString(requireTupleField(tuple, "stablecoinWithdrawalExecutor")),
-        userPayload: stablecoinUserPayload(recipient, terms),
+        userPayload: stablecoinUserPayload(recipient),
       })
     : paylinkL1Caller({
         executor: EthAddress.fromString(requireTupleField(tuple, "plainWithdrawalExecutor")),

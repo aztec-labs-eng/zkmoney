@@ -46,16 +46,14 @@ import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,
-  planPayoutLeg,
-  splitLeg,
-  stablecoinRecordFields,
+  planSwapLeg,
   runBurn,
   type BurnSession,
   swapRecordFields,
   payoutOptions,
   withdrawalOptions,
   type SwapCommit,
-  type PlannedLeg,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -125,8 +123,8 @@ export function cashOutLink(
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  /** A leg planned ahead of the burn (an email proof binds to it); planned here otherwise. */
-  swap?: PlannedLeg,
+  /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
+  swap?: SwapLeg,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -151,8 +149,8 @@ export function cashOutLink(
 }
 
 /**
- * The leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
- * A bearer has no wallet: the leg's recovery commits to the destination, salted from the link's
+ * The swap leg of a bearer cash-out, sized off the escrow note's `amount` (the link carries none).
+ * A bearer has no wallet: the escrow's recovery commits to the destination, salted from the link's
  * secret, so the destination can take back a swap the route cannot deliver.
  */
 export async function planCashOutSwap(
@@ -162,13 +160,13 @@ export async function planCashOutSwap(
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
-): Promise<PlannedLeg | undefined> {
+): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
-  return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
+  return planSwapLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
 
 async function cashOutLinkFlow(
@@ -180,7 +178,7 @@ async function cashOutLinkFlow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: PlannedLeg,
+  planned?: SwapLeg,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
@@ -220,12 +218,10 @@ async function cashOutLinkFlow(
       recipient,
       recoverer: { account: recipient, secret: params.secret },
     }))
-  const { swap, stablecoin } = splitLeg(
-    bridgeLeg
-      ? undefined
-      : planned ??
-          (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)),
-  )
+  const swap = bridgeLeg
+    ? undefined
+    : planned ??
+      (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
   const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
@@ -235,7 +231,7 @@ async function cashOutLinkFlow(
   const { config } = deps.session.page
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap, stablecoin)
+    : payoutOptions(config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
@@ -269,9 +265,7 @@ async function cashOutLinkFlow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg
-        ? bridgeLeg.record
-        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
+      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {
       onStage?.("proving")

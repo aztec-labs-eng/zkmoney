@@ -11,7 +11,6 @@ import {
   canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
-  isEscrowBurn,
   canSelfFinalizeWithdrawal,
   SWAP_STUCK_THRESHOLD_MS,
 } from "../core/services/bridge/withdrawalPhases"
@@ -325,10 +324,9 @@ export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapEx
 export type WithdrawalExit = { kind: "finalize" } | { kind: "swap"; reason: SwapExitReason }
 
 export function withdrawalExit(record: WithdrawalRecord, now: number): WithdrawalExit | undefined {
-  // A delayed USDC or USDT payout is recovered as DAI. A link's is recovered from the link, which holds the escrow its
-  // release data went to.
+  // A delayed USDC or USDT payout is recovered as DAI.
   if (record.stablecoinPayout) {
-    return !isEscrowBurn(record) && canRecoverStablecoinPayout(record, now)
+    return canRecoverStablecoinPayout(record, now)
       ? { kind: "swap", reason: "unswappable" }
       : undefined
   }

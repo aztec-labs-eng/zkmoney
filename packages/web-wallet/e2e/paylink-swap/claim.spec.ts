@@ -17,7 +17,7 @@ import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox
 
 // Two real, onboarded browser accounts. The running relayer must finalize the burn AND execute
 // the advertised swap. There is deliberately no manual escrow deployment/release fallback.
-test("account holder withdraws a direct paylink as ETH through the relayer", async ({
+test("account holder withdraws a direct paylink as USDC through the relayer", async ({
   browser,
   context,
   page,
@@ -25,7 +25,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
   test.setTimeout(2 * FLOW_TIMEOUT)
   const sandbox = await liveSwapSandbox()
   const payout = privateKeyToAccount(generatePrivateKey()).address
-  const balanceBefore = await sandbox.client.getBalance({ address: payout })
+  const balanceBefore = await sandbox.balance(sandbox.usdc, payout)
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
@@ -61,8 +61,8 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
       .click({ timeout: 180_000 })
     await recipient.getByPlaceholder("Paste an address").fill(payout)
     await recipient.getByRole("button", { name: "Token" }).click()
-    await recipient.getByRole("option", { name: /ETH/ }).click()
-    await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("ETH", {
+    await recipient.getByRole("option", { name: /USDC/ }).click()
+    await expect(recipient.locator('[data-quote-state="ready"]')).toContainText("USDC", {
       timeout: 60_000,
     })
     await recipient.getByRole("button", { name: "Claim", exact: true }).click()
@@ -79,7 +79,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
       }>(await walletEntries(recipient), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
     }
-    await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "ETH" })
+    await expect.poll(readSwap, { timeout: 180_000 }).toMatchObject({ swapOutput: "USDC" })
     const swap = (await readSwap())!
     expect(swap.swapEscrow).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(swap.swapEstimatedOut).toMatch(/^[1-9][0-9]*$/)
@@ -88,7 +88,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
       .poll(
         async () => {
           await mineBlocks(1)
-          return (await sandbox.client.getBalance({ address: payout })) - balanceBefore
+          return (await sandbox.balance(sandbox.usdc, payout)) - balanceBefore
         },
         { timeout: 240_000, intervals: [10_000] },
       )

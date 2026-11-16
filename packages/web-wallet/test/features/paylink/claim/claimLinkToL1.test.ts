@@ -366,7 +366,7 @@ describe("claimLinkToL1", () => {
       screener,
       vi.fn(),
       "Rainbow",
-      "ETH",
+      "USDC",
       { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
     )
 
@@ -387,7 +387,7 @@ describe("claimLinkToL1", () => {
     })
 
     const stored = await withdrawals().get(record.localId)
-    expect(stored?.swapOutput).toBe("ETH")
+    expect(stored?.swapOutput).toBe("USDC")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
@@ -425,7 +425,7 @@ describe("claimLinkToL1", () => {
   it("burns to a pre-planned leg's escrow without planning again", async () => {
     const escrow = `0x${"ee".repeat(20)}` as Address
     const leg = {
-      output: "ETH",
+      output: "USDC",
       source: PORTAL_ONLY,
       plan: {
         escrow,
@@ -446,7 +446,7 @@ describe("claimLinkToL1", () => {
       screener,
       vi.fn(),
       undefined,
-      "ETH",
+      "USDC",
       SWAP_COMMIT,
       undefined,
       leg,
@@ -461,7 +461,7 @@ describe("claimLinkToL1", () => {
       }),
     })
     expect(record.swapEscrow).toBe(escrow)
-    expect(record.swapOutput).toBe("ETH")
+    expect(record.swapOutput).toBe("USDC")
   })
 
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
@@ -498,7 +498,7 @@ describe("claimLinkToL1", () => {
         screener,
         vi.fn(),
         undefined,
-        "ETH",
+        "USDC",
         SWAP_COMMIT,
         undefined,
         undefined,
