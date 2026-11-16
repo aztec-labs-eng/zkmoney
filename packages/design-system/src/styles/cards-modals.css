@@ -2042,6 +2042,15 @@
 .zkm-menu-row__subtitle--positive {
   color: var(--accent-green);
 }
+.zkm-menu-row__subline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.zkm-menu-row__subline > .zkm-coming-soon {
+  flex: none;
+}
 .zkm-menu-row__value {
   flex: none;
   font-family: var(--font-display);
@@ -2129,6 +2138,9 @@
 .zkm-menu-row--wrap .zkm-menu-row__subtitle {
   overflow: visible;
   white-space: normal;
+}
+.zkm-menu-row--wrap .zkm-menu-row__subline {
+  align-items: flex-start;
 }
 
 /* ---- AvatarStack ---- */
@@ -2430,18 +2442,29 @@
 }
 
 /* ---- Focus ---- */
+:root {
+  --focus-ring: 2px solid var(--blue-400);
+}
 .zkm-page-header__toggle:focus-visible,
 .zkm-shell-pill:focus-visible,
 .zkm-feature-card--button:focus-visible,
 .zkm-promo-card:focus-visible,
 .zkm-promo-carousel__nav:focus-visible {
-  outline: 2px solid var(--blue-400);
+  outline: var(--focus-ring);
   outline-offset: 2px;
 }
-/* Inside the list's clipped corners, the ring sits within the row. */
+/* Inside the list's clipped corners, the ring sits within the row and follows the card's rounding. */
 .zkm-menu-row--button:focus-visible {
-  outline: 2px solid var(--blue-400);
+  outline: var(--focus-ring);
   outline-offset: -2px;
+}
+.zkm-menu-list__item:first-child > .zkm-menu-row {
+  border-top-left-radius: calc(var(--radius-16) - 1px);
+  border-top-right-radius: calc(var(--radius-16) - 1px);
+}
+.zkm-menu-list__item:last-child > .zkm-menu-row {
+  border-bottom-left-radius: calc(var(--radius-16) - 1px);
+  border-bottom-right-radius: calc(var(--radius-16) - 1px);
 }
 
 /* end of shell content */
