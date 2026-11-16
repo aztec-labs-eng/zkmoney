@@ -87,3 +87,29 @@ it("saves no hash when the withdrawal names no operation", async () => {
   ).rejects.toThrow()
   expect((await store.get("test"))?.l2TxHash).toBeUndefined()
 })
+
+it("saves the finalization request of a burn that makes one withdrawal, and a new hash drops it", async () => {
+  const request = `0x${"ab".repeat(80)}` as const
+  const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
+  try {
+    await monitor.stamp(hash, { finalizationRequests: [request] })
+    expect((await store.get("test"))?.finalizationRequest).toBe(request)
+    await monitor.stamp(`0x${"33".repeat(32)}`, {})
+    expect((await store.get("test"))?.finalizationRequest).toBeUndefined()
+  } finally {
+    monitor.stop()
+  }
+})
+
+it("saves no finalization request when the burn makes several withdrawals", async () => {
+  const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
+  try {
+    await monitor.stamp(hash, {
+      finalizationRequests: [`0x${"ab".repeat(80)}`, `0x${"cd".repeat(80)}`],
+    })
+    expect((await store.get("test"))?.l2TxHash).toBe(hash)
+    expect((await store.get("test"))?.finalizationRequest).toBeUndefined()
+  } finally {
+    monitor.stop()
+  }
+})

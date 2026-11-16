@@ -287,6 +287,13 @@ export interface WithdrawalRecord {
   /** Hash of the link's secret, used to match a reopened link without storing it. */
   paylinkId?: string
 
+  /**
+   * The burn's finalization request, as its tx broadcast it (oxide-lib `encodeFinalizationData`). A
+   * release or a recovery builds from it, with no recovery events, which for a link's burn only the
+   * link's keys read.
+   */
+  finalizationRequest?: Hex
+
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string
 
