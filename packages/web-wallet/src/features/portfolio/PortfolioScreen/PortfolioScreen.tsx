@@ -74,7 +74,7 @@ function Portfolio() {
   const withdrawChains = useWithdrawChains()
   const claimPending = useNameClaimPending()
   const [moving, setMoving] = useState(false)
-  const apy = selectSavingsRate(savings)
+  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const phone = usePhoneLayout()
   const { code: inviteCode } = useInvite()
   const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`

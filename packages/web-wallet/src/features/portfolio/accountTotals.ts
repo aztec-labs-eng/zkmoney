@@ -31,7 +31,7 @@ export function selectAccountTotals(
     savingsAvailable,
     savingsValue,
   }: {
-    arriving: Feed["arriving"]
+    arriving: Pick<Feed["arriving"], "main" | "savings">
     upgradesLoaded: boolean
     lock: { checked: boolean; held: boolean; main?: bigint; savings?: bigint }
     savingsAvailable: boolean
