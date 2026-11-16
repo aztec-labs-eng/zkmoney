@@ -20,6 +20,7 @@ import { withdrawalSent } from "../../../features/withdraw/oldVersionWithdrawals
 import {
   savingsMoveFigure,
   savingsMoveStatus,
+  vaultSwapFigures,
   type SavingsAccount,
 } from "../../../features/savings/savingsMove"
 import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
@@ -93,37 +94,54 @@ export function moveWords(
   { host, vaults }: Pick<WordsContext, "host" | "vaults">,
 ): EntryWords {
   const { move, state } = item
-  const vault = vaults.get(move.holdingId)
+  const vaultTitle = (holdingId: string) => {
+    const vault = vaults.get(holdingId)
+    return vault ? fmt(copy.title.vault, { vault: vault.name }) : copy.title.savings
+  }
   const into = move.direction === "in"
+  const switched = move.intoHoldingId
+  const lands = switched ?? move.holdingId
   const status = savingsMoveStatus(move, state)
-  const figure = savingsMoveFigure(move, perspective, host.movePrice(move.holdingId))
+  const price = host.movePrice(move.holdingId)
+  const figure = switched
+    ? vaultSwapFigures(move, price, host.movePrice(switched)).left
+    : savingsMoveFigure(move, perspective, price)
   const eta = host.savingsEta(move, item.burn)
   const value = figure === undefined ? undefined : usdAtomicFloor(figure)
+  const from = switched && vaultTitle(move.holdingId)
   return {
-    coin: vault?.coin,
-    title: vault ? fmt(copy.title.vault, { vault: vault.name }) : copy.title.savings,
+    coin: vaults.get(lands)?.coin,
+    title: vaultTitle(lands),
     label:
       status?.kind === "failed"
         ? moveCopy.failed
         : status?.kind === "recovered"
         ? moveCopy.recovered
         : undefined,
-    detail: into ? copy.move.movedFromWallet : copy.move.movedToWallet,
+    detail: from
+      ? fmt(copy.move.switchedFrom, { vault: from })
+      : into
+      ? copy.move.movedFromWallet
+      : copy.move.movedToWallet,
     note: move.recoveredTo
       ? fmt(moveCopy.recoveredTo, { address: shortL1Addr(move.recoveredTo) })
       : status?.kind === "moving" || status?.kind === "delayed"
       ? join(
-          into ? copy.move.movingFromWallet : copy.move.movingToWallet,
+          from
+            ? fmt(copy.move.switchingFrom, { vault: from })
+            : into
+            ? copy.move.movingFromWallet
+            : copy.move.movingToWallet,
           status.kind === "delayed" ? moveCopy.delayed : eta && savingsEtaCopy(eta),
         )
       : undefined,
     amount:
       value === undefined
         ? rowCopy.amount.unknown
-        : perspective === "main"
+        : perspective === "main" || switched
         ? value
         : `${into ? "+" : "-"}${value}`,
-    ...(perspective === "main" ? { neutral: true as const } : {}),
+    ...(perspective === "main" || switched ? { neutral: true as const } : {}),
   }
 }
 
