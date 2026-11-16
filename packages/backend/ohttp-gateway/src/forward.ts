@@ -1,5 +1,5 @@
 import { type BhttpRequest, type BhttpResponse, type Field, REFUSAL_FIELD } from "@obsidion/ohttp"
-import type { Target } from "./config.js"
+import type { JsonRpc, Target } from "./config.js"
 import { isCanonicalPath } from "./path.js"
 
 /** Why a request did not get the target's own answer; `ok` when it did. */
@@ -95,12 +95,36 @@ export class Admission {
   }
 }
 
+/** The methods of a JSON-RPC call or batch, or undefined when `content` is neither. */
+function rpcMethods(content: Uint8Array): unknown[] | undefined {
+  let body: unknown
+  try {
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(content))
+  } catch {
+    return undefined
+  }
+  const calls = Array.isArray(body) ? body : [body]
+  if (calls.length === 0) return undefined
+  return calls.map((call: unknown) =>
+    typeof call === "object" && call !== null ? (call as { method?: unknown }).method : undefined,
+  )
+}
+
+/** A batch over the cap, or a method the target does not list, is refused. */
+function checkJsonRpc({ maxBatch, methods }: JsonRpc, content: Uint8Array): Forwarded | undefined {
+  const called = rpcMethods(content)
+  if (!called) return refusal("malformed")
+  if (called.length > maxBatch) return refusal("tooLarge")
+  const listed = (m: unknown) => typeof m === "string" && (!methods || methods.test(m))
+  return called.every(listed) ? undefined : refusal("notAllowed")
+}
+
 /** A refusal for content the target does not take, checked before admission. */
 export function checkContent(target: Target, request: BhttpRequest): Forwarded | undefined {
   if (request.content.length > target.maxRequestBytes) return refusal("tooLarge")
   const bodyless = request.method === "GET" || request.method === "HEAD"
   if (bodyless && request.content.length > 0) return refusal("malformed")
-  return undefined
+  return target.jsonRpc && checkJsonRpc(target.jsonRpc, request.content)
 }
 
 /** The base and path joined as text; undefined when URL parsing would change the result. */

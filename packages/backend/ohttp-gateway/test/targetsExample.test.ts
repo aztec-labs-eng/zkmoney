@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { requestBudget } from "../src/budget.js"
 import { parseTargets } from "../src/config.js"
-import { matchTarget } from "../src/forward.js"
+import { checkContent, matchTarget } from "../src/forward.js"
 import { LIMITS, request } from "./support.js"
 
 const json = readFileSync(new URL("../targets.example.json", import.meta.url), "utf-8")
@@ -17,6 +17,12 @@ const targets = parseTargets(json, env)
 const HASH = `0x${"ab".repeat(32)}`
 const ADDRESS = `0x${"cd".repeat(20)}`
 const OPTIMISM = "https://optimism-rpc.publicnode.com"
+
+/** A JSON-RPC batch of `size` calls to `method`. */
+const batch = (size: number, method: string) =>
+  new TextEncoder().encode(
+    JSON.stringify(Array.from({ length: size }, (_, id) => ({ jsonrpc: "2.0", id, method }))),
+  )
 
 /** Paths the wallet sends; every enabled route must allow one. */
 const ALLOWED: [string, string, string][] = [
@@ -73,6 +79,33 @@ describe("targets.example.json", () => {
     for (const [origin, method, path] of ALLOWED) {
       expect(matchTarget(targets, request(origin, { method, path })).allowed, path).toBe(true)
     }
+  })
+
+  // The wallet batches at most 100 calls to the node (Aztec's client) and to L1 (`l1Transport`).
+  it.each([
+    ["https://node.example", 100, "aztec_getBlockNumber"],
+    ["https://l1.example", 100, "eth_call"],
+    [OPTIMISM, 1, "eth_call"],
+  ])(
+    "takes the wallet's largest batch to %s, and refuses one call more",
+    (origin, size, method) => {
+      const target = targets.find((t) => t.origin === origin)!
+      const sent = (n: number) =>
+        checkContent(target, request(origin, { content: batch(n, method) }))
+      expect(sent(size)).toBeUndefined()
+      expect(sent(size + 1)?.outcome).toBe("tooLarge")
+    },
+  )
+
+  it.each([
+    ["https://l1.example", "debug_traceTransaction"],
+    ["https://l1.example", "alchemy_getAssetTransfers"],
+    [OPTIMISM, "eth_getLogs"],
+  ])("refuses %s the method %s", (origin, method) => {
+    const target = targets.find((t) => t.origin === origin)!
+    expect(checkContent(target, request(origin, { content: batch(1, method) }))?.outcome).toBe(
+      "notAllowed",
+    )
   })
 
   it("lists the account-service POSTs but refuses them until they are safe to replay", () => {

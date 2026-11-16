@@ -4,22 +4,24 @@
     "origin": "https://node.example",
     "routes": [{ "method": "POST", "path": "/" }],
     "headers": { "x-api-key": { "env": "AZTEC_NODE_API_KEY" } },
-    "maxRequestBytes": 245760,
+    "maxRequestBytes": 1048576,
     "maxResponseBytes": 4128768,
     "timeoutMs": 30000,
     "concurrency": 24,
-    "ratePerMinute": 60000
+    "ratePerMinute": 60000,
+    "jsonRpc": { "maxBatch": 100 }
   },
   {
     "name": "l1",
     "origin": "https://l1.example",
     "upstream": { "env": "L1_RPC_URL" },
     "routes": [{ "method": "POST", "path": "/" }],
-    "maxRequestBytes": 61440,
+    "maxRequestBytes": 1048576,
     "maxResponseBytes": 1032192,
     "timeoutMs": 20000,
     "concurrency": 32,
-    "ratePerMinute": 30000
+    "ratePerMinute": 30000,
+    "jsonRpc": { "maxBatch": 100, "methods": "eth_[A-Za-z]+" }
   },
   {
     "name": "account",
@@ -80,6 +82,7 @@
     "maxResponseBytes": 4096,
     "timeoutMs": 10000,
     "concurrency": 8,
-    "ratePerMinute": 600
+    "ratePerMinute": 600,
+    "jsonRpc": { "maxBatch": 1, "methods": "eth_call" }
   }
 ]

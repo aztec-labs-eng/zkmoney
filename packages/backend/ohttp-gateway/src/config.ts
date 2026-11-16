@@ -53,6 +53,16 @@ const targetSchema = z
     concurrency: z.number().int().min(1).max(100_000),
     /** Requests per minute for this target, per gateway task. Unlimited when absent. */
     ratePerMinute: z.number().int().positive().optional(),
+    /** A JSON-RPC target: each body is a call or a batch of calls. */
+    jsonRpc: z
+      .object({
+        /** The most calls one body may carry. */
+        maxBatch: z.number().int().positive(),
+        /** A regular expression every call's method must match; any method when absent. */
+        methods: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 
@@ -61,6 +71,11 @@ const targetsSchema = z.array(targetSchema).min(1)
 export interface Route {
   readonly method: string
   readonly path: RegExp
+}
+
+export interface JsonRpc {
+  readonly maxBatch: number
+  readonly methods: RegExp | undefined
 }
 
 export interface Target {
@@ -79,6 +94,7 @@ export interface Target {
   readonly timeoutMs: number
   readonly concurrency: number
   readonly ratePerMinute: number | undefined
+  readonly jsonRpc: JsonRpc | undefined
 }
 
 /** Fields the gateway owns: the client may not set them, and `TARGETS` may not inject them. */
@@ -120,7 +136,8 @@ function parseHttpUrl(text: string, what: string): URL {
   return url
 }
 
-function compilePath(source: string, what: string): RegExp {
+/** `source` matching a whole string. */
+function compileWhole(source: string, what: string): RegExp {
   try {
     return new RegExp(`^(?:${source})$`)
   } catch {
@@ -171,8 +188,9 @@ export function parseTargets(json: string, env: NodeJS.ProcessEnv): Target[] {
     const routes = t.routes.map((r, i) => ({
       enabled: r.enabled,
       method: r.method,
-      path: compilePath(r.path, `${what} route ${i}`),
+      path: compileWhole(r.path, `${what} route ${i}`),
     }))
+    const { jsonRpc } = t
     return {
       name: t.name,
       origin: t.origin,
@@ -186,6 +204,10 @@ export function parseTargets(json: string, env: NodeJS.ProcessEnv): Target[] {
       timeoutMs: t.timeoutMs,
       concurrency: t.concurrency,
       ratePerMinute: t.ratePerMinute,
+      jsonRpc: jsonRpc && {
+        maxBatch: jsonRpc.maxBatch,
+        methods: jsonRpc.methods ? compileWhole(jsonRpc.methods, `${what} methods`) : undefined,
+      },
     }
   })
 }

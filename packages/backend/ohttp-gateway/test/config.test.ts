@@ -54,6 +54,11 @@ describe("TARGETS", () => {
       [target("node", SECRET, { routes: [{ method: "POST", path: "(" }] })],
       /regular expression/,
     ],
+    [
+      "an invalid method pattern",
+      [target("node", SECRET, { jsonRpc: { maxBatch: 1, methods: "(" } })],
+      /regular expression/,
+    ],
   ])("refuses %s, without naming a value", (_name, targets, message, env = { L1: SECRET }) => {
     const json = typeof targets === "string" ? targets : JSON.stringify(targets)
     expect(() => parseTargets(json, env)).toThrow(message)

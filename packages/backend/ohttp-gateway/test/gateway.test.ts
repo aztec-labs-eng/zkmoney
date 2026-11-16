@@ -165,6 +165,33 @@ describe("refusals", () => {
   })
 
   it.each([
+    [
+      "a batch over the cap",
+      '[{"method":"eth_call"},{"method":"eth_call"},{"method":"eth_call"}]',
+      413,
+    ],
+    ["a method the target does not list", '{"method":"debug_traceTransaction"}', 403],
+    ["one unlisted method in a batch", '[{"method":"eth_call"},{"method":"trace_block"}]', 403],
+    ["a call without a method", '[{"method":"eth_call"},{"id":1}]', 403],
+    ["a body that is not JSON-RPC", "eth_call", 400],
+    ["an empty batch", "[]", 400],
+    [
+      "a batch at the cap of listed methods",
+      '[{"method":"eth_call"},{"method":"eth_chainId"}]',
+      200,
+    ],
+  ])("answers %s on a JSON-RPC target with %i", async (_name, body, status) => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway([
+      target("l1", upstream.origin, { jsonRpc: { maxBatch: 2, methods: "eth_[A-Za-z]+" } }),
+    ])
+    const content = new TextEncoder().encode(body)
+    const sent = await send(gateway, request("https://l1.example", { content }))
+    expect(sent.response?.status).toBe(status)
+    expect(upstream.seen).toHaveLength(status === 200 ? 1 : 0)
+  })
+
+  it.each([
     "/api/../admin",
     "/api/%2e%2e/admin",
     "/api/.%2E/%2e%2e/x",
