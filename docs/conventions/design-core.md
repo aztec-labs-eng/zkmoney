@@ -5,7 +5,7 @@
 | Subpath | What it holds |
 | --- | --- |
 | `./tokens` | Colors, gradients, shadows, radii, spacing and text styles. Each token has a dark value and may have a light one. A value names another token as `{name}`. A token only one platform draws lists that platform. |
-| `./icons` | Every glyph, as path data or SVG shapes, and the SF Symbol names that alias them. |
+| `./icons` | Every glyph, as path data or SVG shapes, and the SF Symbol names that alias them. The phone set (`phoneIcons`) holds the glyphs that the web wallet exports from its phone Figma frames. |
 | `./fonts` | Sen: the variable font the web serves, the static weights a native platform picks by name, and the license. The files are in `fonts/`. |
 | `./avatars` | The avatar gradient palette and the hash that picks a pair from a tag. |
 | `./components` | The inventory, which gives each component one name and its web and native exports. Also the status tones and the props each component's versions must take. |
@@ -28,4 +28,5 @@ A new component goes into the inventory first. A platform that exports a compone
   - Web-ds exports a component that the inventory does not give the web, or misses one that it does.
 - `packages/design-system/test/componentContracts.ts` fails web-ds's typecheck when a web component stops taking its contract's props.
 - `packages/web-wallet/test/ui/brandFont.test.ts` fails when the font the wallet serves from `public/fonts` differs from design-core's.
+- `packages/web-wallet/test/ui/phoneIcons.test.ts` fails when an SVG in `src/assets/phone` draws a glyph different from the phone set, or when either one has a glyph the other lacks.
 - design-core's own tests fail on a reference to no token, a reference cycle, a duplicate name, or an alias that names no glyph.
