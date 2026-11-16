@@ -42,6 +42,7 @@ import {
   type MovesAccount,
   type ReadonlyStore,
   type RecordSet,
+  type RescanToken,
   type Service,
   type WithdrawalRecord,
   runOperation,
@@ -72,7 +73,6 @@ import {
   runBurn,
   withdrawalOptions,
   type BurnSession,
-  type RescanToken,
 } from "../withdraw/withdrawGateway"
 import type { Session } from "../../session/session"
 import { moveSummary } from "./moveSummary"

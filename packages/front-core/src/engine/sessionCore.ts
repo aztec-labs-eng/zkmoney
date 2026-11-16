@@ -7,7 +7,7 @@ import { createPaylinks, type Paylinks } from "./paylinks"
 import { createSipaDeposits, type SipaDeposits, type SipaDepositsDeps } from "./sipaDeposits"
 import { createTransfers, type Transfers } from "./transfers"
 
-export interface SessionCoreDeps {
+export interface SessionCoreDeps<T extends object = object> {
   /**
    * The Session's scope of the page's Database. The caller opens it, so a Store of its own can
    * open ahead of the core's.
@@ -26,6 +26,8 @@ export interface SessionCoreDeps {
     sipaDeposits?: SipaDepositsDeps["legacy"]
     operations?: Parameters<typeof createOperations>[0]["legacy"]
   }
+  /** The areas' Stores and Tasks, opened over the core with it. */
+  slice?: SessionSlice<T>
 }
 
 /**
@@ -42,11 +44,21 @@ export interface SessionCore {
   milestones: Milestones
 }
 
-export function openSessionCore(
-  deps: SessionCoreDeps & { account: true },
-): SessionCore & { contacts: Contacts }
-export function openSessionCore(deps: SessionCoreDeps): SessionCore
-export function openSessionCore(deps: SessionCoreDeps): SessionCore {
+/**
+ * An area's Stores and Tasks, opened over the core with it: each area's front-core factory makes
+ * one, and a front that takes several spreads their results into one.
+ */
+export type SessionSlice<T extends object> = (
+  core: SessionCore & Pick<SessionCoreDeps, "db" | "now">,
+) => T
+
+export function openSessionCore<T extends object = object>(
+  deps: SessionCoreDeps<T> & { account: true },
+): SessionCore & { contacts: Contacts } & T
+export function openSessionCore<T extends object = object>(
+  deps: SessionCoreDeps<T>,
+): SessionCore & T
+export function openSessionCore<T extends object>(deps: SessionCoreDeps<T>): SessionCore & T {
   const { db, now, account } = deps
   const sipaDeposits = createSipaDeposits({
     db,
@@ -57,7 +69,7 @@ export function openSessionCore(deps: SessionCoreDeps): SessionCore {
   })
   const transfers = createTransfers({ db, now })
   const operations = createOperations({ db, now, legacy: deps.legacy?.operations, transfers })
-  return {
+  const core: SessionCore = {
     sipaDeposits,
     transfers,
     operations,
@@ -65,4 +77,5 @@ export function openSessionCore(deps: SessionCoreDeps): SessionCore {
     paylinks: createPaylinks({ db, transfers }),
     milestones: createMilestones({ catchUp: deps.catchUp, sinceLoad: deps.sinceLoad }),
   }
+  return Object.assign(core, deps.slice?.({ ...core, db, now }))
 }
