@@ -31,6 +31,16 @@ variable "android_apps" {
     sha256_cert_fingerprints = list(string)
   }))
   default = []
+
+  validation {
+    condition = alltrue(flatten([
+      for app in var.android_apps : [
+        for fingerprint in app.sha256_cert_fingerprints :
+        can(regex("^([0-9A-F]{2}:){31}[0-9A-F]{2}$", fingerprint))
+      ]
+    ]))
+    error_message = "Each signing key fingerprint must be a SHA-256 in uppercase hex pairs joined by colons."
+  }
 }
 
 variable "ios_apps" {

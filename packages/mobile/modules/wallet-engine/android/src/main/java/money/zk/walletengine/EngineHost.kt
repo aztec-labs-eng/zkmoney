@@ -24,6 +24,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal const val TAG = "WalletEngine"
@@ -102,6 +106,8 @@ internal class EngineHost(activity: Activity) {
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
+  /** Signs the payments the page sends. */
+  val signer = PaymentSigner()
 
   /** The activity whose window holds the web view: a web view in no window is throttled. */
   private var activity: Activity = activity
@@ -109,6 +115,7 @@ internal class EngineHost(activity: Activity) {
   private val context = MutableContextWrapper(activity)
   private val debug = WalletEngineModule.debuggable(activity)
   private val page = EnginePage(activity.assets)
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** The app's requests the page has not answered yet, by id. */
   private val replies = mutableMapOf<String, CompletableDeferred<String>>()
   private var web: WebView
@@ -198,6 +205,13 @@ internal class EngineHost(activity: Activity) {
         onState(text)
         answer(null, null)
       }
+      kind == "sign" && text != null -> scope.launch {
+        try {
+          answer(signer.sign(text, activity, activity.applicationContext), null)
+        } catch (e: Exception) {
+          answer(null, e.message ?: e.toString())
+        }
+      }
       else -> answer(null, "unknown message")
     }
   }
@@ -214,8 +228,9 @@ internal class EngineHost(activity: Activity) {
     }
   }
 
-  /** A page that loads has not seen the app's earlier requests. */
+  /** A page that loads holds no account: after a sign-out, or after the last page's process died. */
   private fun loaded() {
+    signer.credential = null
     for (reply in replies.values) reply.completeExceptionally(notLoaded())
   }
 

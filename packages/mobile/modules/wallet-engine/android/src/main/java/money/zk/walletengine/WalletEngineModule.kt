@@ -10,6 +10,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** An error the app's JavaScript receives, named as the iOS module names it. */
 internal class EngineException(code: String, message: String) : CodedException(code, message, null)
@@ -22,9 +23,16 @@ class WalletEngineModule : Module() {
      */
     private var host: EngineHost? = null
 
+    /** The page's requests that send a transaction (`SignedMethod` in its protocol). */
+    private val signed = setOf("send", "createPaylink")
+
     /** A debug build: one a person can attach a debugger to, which no store build is. */
     internal fun debuggable(context: Context): Boolean =
       (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    /** Whether the page's reply, an `EngineReply`, says the request went through. */
+    private fun accepted(reply: String): Boolean =
+      runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
 
     private fun started(): EngineHost =
       host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
@@ -63,9 +71,37 @@ class WalletEngineModule : Module() {
       }
     }
 
+    /**
+     * A payment the user has just confirmed: the page may ask the signed-in passkey for one
+     * signature while the request runs.
+     */
+    AsyncFunction("requestSigned") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in signed) throw EngineException("WalletEngineRefused", "$method takes no signature.")
+        host.signer.approving { host.request(method, params) }
+      }
+    }
+
     /** The bundled page's passkey domain, null when it names none. */
     Function("passkeyDomain") {
       PasskeyRequest.bundled(context)?.rpId
+    }
+
+    /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
+     * dismissed the sheet. */
+    AsyncFunction("signInWithPasskey") Coroutine { ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        val request = PasskeyRequest.bundled(context) ?: throw EngineException(
+          "WalletEnginePasskeyUnavailable", "This build cannot ask Android for a passkey.")
+        val asked = PasskeyPrompt(activity()).ask(request) ?: return@withContext null
+        val reply = host.request("signIn", asked.first)
+        // The passkey of the account the page holds signs its payments. A sign-in the page
+        // refused leaves the account it held, and its passkey, as they were.
+        if (accepted(reply)) host.signer.credential = asked.second
+        reply
+      }
     }
 
     /** An activity made again, as after Android ended it in the background, takes the web view. */

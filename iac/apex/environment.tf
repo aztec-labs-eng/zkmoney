@@ -39,12 +39,22 @@ module "apex_tier" {
   comment     = var.environment == "prod" ? "zk.money + www: short links and the site" : "${local.domain}: short links and the site"
   # The tier's *.<zone> certificate (iac/zkmoney-app) publishes the apex's validation record.
   skip_validation_names = [local.domain]
-  # Android shells that may use staging's passkeys (Digital Asset Links on the RP apex): the
-  # Android POC's debug signing key.
+  # Android apps that may use staging's passkeys (Digital Asset Links on the RP apex): the
+  # Android POC, signed with its debug key, and the mobile app, signed with the team's staging
+  # key. The mobile app is money.zk.mobile until it has an id per build, then
+  # money.zk.mobile.staging.
   android_apps = var.environment == "staging" ? [
     {
       package_name             = "money.zk.android.poc"
       sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
+    },
+    {
+      package_name             = "money.zk.mobile"
+      sha256_cert_fingerprints = ["STAGING_KEY_SHA256_PLACEHOLDER"]
+    },
+    {
+      package_name             = "money.zk.mobile.staging"
+      sha256_cert_fingerprints = ["STAGING_KEY_SHA256_PLACEHOLDER"]
     },
   ] : []
   # iOS apps that may use staging's passkeys (web credentials on the RP apex): the keyboard
