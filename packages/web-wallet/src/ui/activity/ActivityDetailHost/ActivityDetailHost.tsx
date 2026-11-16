@@ -65,7 +65,7 @@ import { acrossBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { readsBridgeFills } from "../../../features/deposit/bridgeChains"
+import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,

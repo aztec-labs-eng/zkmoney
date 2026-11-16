@@ -18,7 +18,6 @@ import {
 } from "viem"
 import {
   AcrossBridgeIn,
-  acrossFills,
   bridgeFillIn,
   WalletError,
   type AcrossContracts,
@@ -41,6 +40,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { amountError, usdFigure } from "../../ui/format"
 import { coinFigure } from "../../ui/coinDecimals"
 import { groupedCents } from "../../ui/groupedCents"
+import { bridgeFillDetectors } from "../../session/bridgeFillDetectors"
 import { bridgeChainFor, acrossBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
@@ -506,14 +506,6 @@ export function listedBridgeSymbol(
   return chain?.in.find((t) => isAddressEqual(tokenAddress(t), token))?.symbol
 }
 
-/** The profile's bridges whose fills a funding receipt is read for. */
-export function bridgeFillDetectors(
-  config: Pick<WebWalletConfig, "features">,
-): BridgeFillDetector[] {
-  const spokePool = acrossBridge(config)?.spokePool
-  return spokePool ? [acrossFills([spokePool as Address])] : []
-}
-
 /** Reads `detectors`' fills from funding receipts on `client`'s L1. */
 export function fillReader(
   client: Pick<PublicClient, "getTransactionReceipt">,
@@ -524,10 +516,6 @@ export function fillReader(
       bridgeFillIn(detectors, (await client.getTransactionReceipt({ hash })).logs, recipient),
   }
 }
-
-/** Whether the profile names a bridge whose fills a funding receipt is read for. */
-export const readsBridgeFills = (config: Pick<WebWalletConfig, "features">) =>
-  bridgeFillDetectors(config).length > 0
 
 /**
  * The profile's bridge fills on `config`'s L1. Each receipt is read once a page: a mined one does

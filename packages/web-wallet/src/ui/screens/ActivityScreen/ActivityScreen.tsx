@@ -15,7 +15,7 @@ import {
   type TransferPages,
 } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
-import { readsBridgeFills } from "../../../features/deposit/bridgeChains"
+import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
