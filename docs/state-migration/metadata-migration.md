@@ -47,7 +47,7 @@ An Aztec v5 source runs in `@obsidion/generation-v5`. Its build checks out the v
 
 ### Read a frozen v5 snapshot
 
-A frozen v5 deployment can use a version-matched snapshot instead of its archival node. Set that retired version's `nodeUrl` to the snapshot server URL. The wallet uses the same node client and v5 bundle. The active v6 deployment keeps its live node.
+A frozen v5 deployment can use a version-matched snapshot instead of its archival node. Set that retired version's `nodeUrl` to the snapshot server URL. A build's `VITE_V5_ARCHIVE_NODE_URL` and an old-network node saved in Settings take precedence over the profile, so point the build's archive node at the snapshot too, or leave it unset. The wallet uses the same node client and v5 bundle. The active v6 deployment keeps its live node.
 
 The snapshot must support PXE recovery reads, including chain tips, contract classes and instances, public storage, nullifier membership, and tagged logs. It must also serve frozen fee defaults for local simulation. Capture contract publication and upgrade indexes before you stop the archival node. Older proof-only captures lack these indexes and require a fresh capture for wallet recovery. Keep the original node until the snapshot passes a fresh-wallet recovery check.
 
