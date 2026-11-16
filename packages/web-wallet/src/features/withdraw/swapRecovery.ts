@@ -30,7 +30,6 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { chainOf } from "../../session/session"
-import { historicTeeSigner } from "../migration/historicTokenContext"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
@@ -217,34 +216,36 @@ export async function recoverStablecoinPayout(
   })
 }
 
-/** A payout's release arguments, read from its burn's recovery data: the account's, or a link escrow's. */
+/**
+ * A payout's release arguments, read from its burn's recovery data: the account's, or a link escrow's. The enclave
+ * signer is the one of the deployment the burn named, which may no longer be the active one.
+ */
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
   opts: SwapExitOptions & { session: Session },
 ): Promise<WithdrawArgs> {
   const { session, linkFragment } = opts
-  const { portal: portalAddress, executor } = record.deployment as Required<
-    NonNullable<WithdrawalRecord["deployment"]>
-  >
+  const {
+    portal: portalAddress,
+    l2Token,
+    executor,
+  } = record.deployment as Required<NonNullable<WithdrawalRecord["deployment"]>>
   const l1 = l1PublicClient(session.page.config)
-  const portal = await session.page.chain.portalDomain(portalAddress).read()
-  const tuple = await session.page.chain.oxideTuple.read()
+  const [portal, signer] = await Promise.all([
+    session.page.chain.portalDomain(portalAddress).read(),
+    session.page.chain.teeSignerOfToken(l2Token),
+  ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
   if (linkFragment) {
     const chain = await chainOf(session)
     const { instance } = await registerEscrow(chain, decodePaylinkInline(linkFragment))
-    const signer = await historicTeeSigner(session.page.chain, tuple)
     return buildBurnReleaseArgs(
       { node: chain.wallet.node, wallet: chain.wallet, signer, portal, executor, l1 },
       { ...args, owner: instance.address },
     )
   }
-  const [wallet, account, signer] = await Promise.all([
-    session.wallet.ready(),
-    session.account!.ready(),
-    session.teeSigner.ready(),
-  ])
+  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
   return buildBurnReleaseArgs(
     { node: wallet.node, wallet, signer, portal, executor, l1 },
     { ...args, owner: account.getAddress() },
