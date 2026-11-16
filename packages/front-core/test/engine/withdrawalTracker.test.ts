@@ -535,6 +535,7 @@ describe("withdrawal tracker (chain-watching)", () => {
         stablecoinPayout: { output: "USDC" as const, minOut: "1", nonce: WID_1 },
       }
       expect(withdrawalExit(payout, now)).toEqual({ kind: "swap", reason: "unswappable" })
+      expect(canSelfFinalizeWithdrawal(payout, now)).toBe(false)
       expect(withdrawalExit({ ...payout, phaseEnteredAt: now }, now)).toBeUndefined()
     })
 

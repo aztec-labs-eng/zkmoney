@@ -324,12 +324,6 @@ export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapEx
 export type WithdrawalExit = { kind: "finalize" } | { kind: "swap"; reason: SwapExitReason }
 
 export function withdrawalExit(record: WithdrawalRecord, now: number): WithdrawalExit | undefined {
-  // A delayed USDC or USDT payout is recovered as DAI.
-  if (record.stablecoinPayout) {
-    return canRecoverStablecoinPayout(record, now)
-      ? { kind: "swap", reason: "unswappable" }
-      : undefined
-  }
   if (canSelfFinalizeWithdrawal(record, now)) return { kind: "finalize" }
   const reason = swapExitReasonFor(record, now)
   return reason ? { kind: "swap", reason } : undefined
