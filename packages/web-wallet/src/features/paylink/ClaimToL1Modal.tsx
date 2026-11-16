@@ -25,12 +25,7 @@ import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import {
-  isStablecoinLeg,
-  type PlannedLeg,
-  type SwapCommit,
-  type WithdrawStage,
-} from "../withdraw/withdrawGateway"
+import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
@@ -77,7 +72,7 @@ export interface ClaimToL1Choice {
   quote?: SwapCommit
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: PlannedLeg
+  swap?: SwapLeg
   /** Another chain: the burn pays an Across escrow for the recipient there. */
   bridge?: BridgeOutChoice
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
@@ -106,7 +101,6 @@ export function ClaimToL1Modal({
   planSwap,
   onClaimInstead,
   offersSpeed = false,
-  escrowSwaps = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -126,13 +120,11 @@ export function ClaimToL1Modal({
     quote: SwapCommit,
     amount: bigint,
     proverTip: bigint,
-  ) => Promise<PlannedLeg | undefined>
+  ) => Promise<SwapLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
-  /** A swap pays a swap escrow, as `planSwap` plans it; else USDC and USDT swap in the stablecoin withdrawal executor. */
-  escrowSwaps?: boolean
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
@@ -165,7 +157,7 @@ export function ClaimToL1Modal({
   // Editing the form cancels email verification, but an unchanged destination can retain its plan.
   const planningAttempt = useRef(0)
   const [swapLeg, setSwapLeg] = useState<{
-    leg: PlannedLeg
+    leg: SwapLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
     proverTip: bigint
@@ -308,7 +300,7 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? null,
     executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
-    escrow: escrowSwaps,
+    escrow: true,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
@@ -344,22 +336,18 @@ export function ClaimToL1Modal({
       displayQuote.fee?.proverTip === burnTip
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
-  const plannedLeg = swapLeg?.leg
-  const escrowLeg = plannedLeg && !isStablecoinLeg(plannedLeg) ? plannedLeg : undefined
-  const payoutTerms = plannedLeg && isStablecoinLeg(plannedLeg) ? plannedLeg.payout : undefined
   const emailPayee =
     isEmail && valid
-      ? escrowLeg?.plan.escrow ??
-        (plannedLeg || receiveOption.direct ? getAddress(recipient) : undefined)
+      ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
-  const emailPayout = escrowLeg ? "plain" : "stablecoin"
+  const emailPayout = swapLeg ? "plain" : "stablecoin"
   const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!emailPayee) return
     let live = true
     readSource()
-      .then((tuple) => emailL1Caller(tuple, emailPayee, emailPayout, payoutTerms))
+      .then((tuple) => emailL1Caller(tuple, emailPayee, emailPayout))
       .then((hashed) => {
         if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
       })
@@ -370,7 +358,7 @@ export function ClaimToL1Modal({
     return () => {
       live = false
     }
-  }, [emailPayee, emailPayout, payoutTerms, readSource])
+  }, [emailPayee, emailPayout, readSource])
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)

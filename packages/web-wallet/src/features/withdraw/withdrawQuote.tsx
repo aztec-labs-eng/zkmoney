@@ -90,7 +90,7 @@ export type SwapArgs = {
   proverTip?: bigint
   /** DAI the stablecoin withdrawal executor swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
-  /** The swap runs in a swap escrow, as a signed-in link claim's does, never in the stablecoin withdrawal executor. */
+  /** The swap runs in a swap escrow, as a link claim's does, never in the stablecoin withdrawal executor. */
   escrow?: boolean
 }
 /** A new input holds this long first, so typing simulates only the amount it settles on. */
@@ -274,7 +274,7 @@ export function useSwapSimulation({
   proverTip?: bigint
   /** DAI the executor swaps to ETH for the recipient; even DAI is then a swapped payout. */
   daiForGas?: bigint
-  /** Price a USDC or USDT route on a swap escrow, as a signed-in link claim pays it. */
+  /** Price a USDC or USDT route on a swap escrow, as a link claim pays it. */
   escrow?: boolean
   /** Where a swap key's quote is read: the page's when absent. */
   quotes?: (key: SwapKey) => ReadonlyStore<QueryState<SwapQuote>>

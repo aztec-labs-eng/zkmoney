@@ -13,7 +13,6 @@ import {
   buildBurnReleaseArgs,
   decodePaylinkInline,
   L1SwapEscrowReader,
-  registerEscrow,
   type WithdrawArgs,
 } from "@obsidion/sdk"
 import {
@@ -21,14 +20,12 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
-  isEscrowBurn,
   runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { chainOf } from "../../session/session"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
@@ -172,9 +169,7 @@ export async function recoverSwapWithdrawal(
 
 /**
  * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
- * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
- * `opts.linkFragment` the recipient's connected wallet. A link's release data went to its escrow, so a link's payout
- * needs the link.
+ * withdrawal executor's `recover` releases the withdrawal itself, and the account's passkey signs.
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
@@ -188,14 +183,9 @@ export async function recoverStablecoinPayout(
   if (!nonce || !record.l2TxHash || !record.deployment?.executor) {
     throw new Error("This withdrawal's details weren't stored, so this wallet can't act on it.")
   }
-  if (isEscrowBurn(record) && !opts.linkFragment) {
-    throw new Error("Reopen the payment link to recover this withdrawal.")
-  }
   const { config } = opts.session.page
   const l1 = l1PublicClient(config)
-  const { account, secret, signAccount } = opts.linkFragment
-    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
-    : await walletRecoverer(opts.session, l1)
+  const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
   const channel = await swapExitChannel(
     record,
     { label: "Recovered to", address: target },
@@ -204,7 +194,7 @@ export async function recoverStablecoinPayout(
   )
   return await runStablecoinPayoutRecovery({
     record,
-    release: () => payoutRelease(record, target, opts),
+    release: () => payoutRelease(record, target, opts.session),
     recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
     signAccount,
     target,
@@ -216,15 +206,14 @@ export async function recoverStablecoinPayout(
 }
 
 /**
- * A payout's release arguments, read from its burn's recovery data: the account's, or a link escrow's. The enclave
- * signer is the one of the deployment the burn named, which may no longer be the active one.
+ * A payout's release arguments, read from the account's recovery data for its burn. The enclave signer is the one of
+ * the deployment the burn named, which may no longer be the active one.
  */
 async function payoutRelease(
   record: WithdrawalRecord,
   tipRecipient: Address,
-  opts: SwapExitOptions & { session: Session },
+  session: Session,
 ): Promise<WithdrawArgs> {
-  const { session, linkFragment } = opts
   const {
     portal: portalAddress,
     l2Token,
@@ -236,14 +225,6 @@ async function payoutRelease(
     session.page.chain.teeSignerOfToken(l2Token),
   ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
-  if (linkFragment) {
-    const chain = await chainOf(session)
-    const { instance } = await registerEscrow(chain, decodePaylinkInline(linkFragment))
-    return buildBurnReleaseArgs(
-      { node: chain.wallet.node, wallet: chain.wallet, signer, portal, executor, l1 },
-      { ...args, owner: instance.address },
-    )
-  }
   const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
   return buildBurnReleaseArgs(
     { node: wallet.node, wallet, signer, portal, executor, l1 },

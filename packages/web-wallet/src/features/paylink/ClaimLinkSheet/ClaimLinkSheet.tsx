@@ -280,7 +280,6 @@ export function ClaimLinkSheet({
             : Promise.reject(new WalletError("invariant", copy.loading))
         }
         offersSpeed
-        escrowSwaps
       />
     )
   if (s.claiming && !reviewKept)

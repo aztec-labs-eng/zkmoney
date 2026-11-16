@@ -2,7 +2,6 @@ import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   swapWithdrawalAmounts,
-  withdrawalOutput,
   withdrawalAmounts,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
@@ -50,12 +49,11 @@ export function ClaimProgressModal({
   const recovered = record.phase === "recovered"
   // Only a finished swap delivered the output asset; every other settled phase holds or moved the
   // DAI the portal released, so that is the asset and amount those sheets name.
-  const output = withdrawalOutput(record)
-  const asset = withdrawalReceiveAsset(delivered && output ? output : "DAI")
+  const asset = withdrawalReceiveAsset(delivered && record.swapOutput ? record.swapOutput : "DAI")
   // A swap escrow holds the burn net of every pre-swap deduction (withdrawal relayer tip, FPC cut,
   // swap relayer tip); until those are all on the record there is no honest figure to show.
   const heldInEscrow =
-    swap && !delivered && record.swapEscrow
+    swap && !delivered
       ? swap.feeKnown
         ? usdFigure(formatUnits(swap.swapInputAtomic, DEFAULT_DECIMALS))
         : "—"
