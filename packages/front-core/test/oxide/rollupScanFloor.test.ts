@@ -1,11 +1,19 @@
+// @vitest-environment node
 /**
  * `rollupScanFloor` bounds log scans about a rollup by the earliest deployment the manifest lists on it.
  */
+import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it, vi } from "vitest"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { PublicClient } from "viem"
-import { rollupScanFloor } from "../../src/config/oxideTuple"
-import { answered, testQuery } from "../support/query"
+import { rollupScanFloor } from "../../src/oxide/deploymentScanRange"
+import { queries } from "../../src/engine/query"
+import { memoryStore } from "../../src/engine/store"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
+
+const answered = <T>(value: T) => testQuery()<[], T>("answered", { load: async () => value })()
 
 const client = { getBlockNumber: async () => 30_000n } as unknown as PublicClient
 

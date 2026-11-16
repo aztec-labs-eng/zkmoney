@@ -27,10 +27,7 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { railByName } from "@obsidion/sdk"
 import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
-import {
-  RAIL_REGISTRATION_BROADCAST,
-  RAIL_REGISTERED,
-} from "../../../src/features/registration/rails"
+import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
