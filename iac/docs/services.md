@@ -222,19 +222,17 @@ Apply the prod account root's Sentinel subscription removal before applying the 
 
 ## OHTTP gateway keys
 
-The wallet reaches its data-plane targets through an Oblivious HTTP relay and our gateway. Which gateway, which keys and which relays are pinned in each build, never read from a live gateway: `packages/config-client/ohttp/<profileId>.json` holds the gateway origin, its `application/ohttp-keys` list (base64) and the relays. Exactly one relay is independent of us, the primary; any others are stand-ins we run, marked `independent: false`. `vite build` bakes that file, and fails on a key list with no P-256 / HKDF-SHA256 / AES-128-GCM key. The deploy's compose step (`pnpm embed:ohttp`) and `publish:profile` embed it in the profile. No tier runs a gateway yet, so no profile has a pin.
+A wallet build pins its OHTTP gateway, keys and relays: `vite build` bakes `packages/config-client/ohttp/<profileId>.json`, which holds the gateway origin, its `application/ohttp-keys` list (base64) and the relays. One relay is the primary, run by a third party. Any others are stand-ins we run, marked `independent: false`. A profile with no pin file sends every request direct. No profile has one yet.
 
-The only live input is the profile's relay pick. The wallet uses the primary unless the profile picks a stand-in its build pins, and then shows privacy as degraded, because the operator can see client IP addresses at a stand-in. It ignores, with a console warning, any other pick and any gateway or relay the profile defines otherwise than the build's pin.
+The live profile can only pick one of the build's stand-ins by name. To pick one, commit its name to `packages/backend/config-service/ohttp/<profileId>.relay` and deploy. Delete the file and deploy to return to the primary. The wallet shows privacy as degraded on a stand-in, because we see client IP addresses there.
 
-A client uses the first usable key config in the list and never refetches keys mid-session: a gateway that no longer holds that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. A rotation:
+A build uses the first usable key in its pin and never refetches keys. A gateway without that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. To rotate:
 
-1. Give the gateway the next key (a new key id) beside the current one, and check that `GET /ohttp-keys` serves both.
-2. Put the new config first in the pin and release. New builds use the new key; older builds keep the old one.
-3. Remove the old key from the gateway once the oldest supported Desktop build that carries it is retired.
+1. Give the gateway the next key beside the current one, and check that `GET /ohttp-keys` serves both.
+2. Put the new key first in the pin and release.
+3. Remove the old key from the gateway once the oldest supported Desktop build that pins it is retired.
 
-To move a relay or the gateway to another URL, change the pin and release; older builds keep their own pinned URLs, so keep the old ones serving until those builds are retired.
-
-To move users to a stand-in while the primary is down, commit its name to `packages/backend/config-service/ohttp/<profileId>.relay` and deploy. Every later deploy keeps the pick while the file exists; delete the file and deploy to return to the primary. A pick is a commit and a deploy, never a store edit, so a routine deploy cannot undo it.
+A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired.
 
 ## Add a backend service
 

@@ -28,7 +28,7 @@ This is not precedent for putting HTTP clients outside `front-core`. It is the o
 
 ## `ohttp/`: the committed OHTTP pins
 
-`ohttp/<profileId>.json` is a profile's OHTTP pin (`ohttpPinSchema`). It lives here, not with the profile documents, because both of its readers already depend on this package: the web wallet build bakes it, and the config service embeds it in the published profile. A consumer finds the directory beside this package's `package.json` ([runbook](../../iac/docs/services.md#ohttp-gateway-keys)).
+`ohttp/<profileId>.json` is a profile's OHTTP pin (`ohttpPinSchema`). It lives here because both of its readers depend on this package: the web wallet build bakes it, and the config service embeds it in the published profile ([runbook](../../iac/docs/services.md#ohttp-gateway-keys)).
 
 ## Network constants are pinned to core, not derived from it
 
