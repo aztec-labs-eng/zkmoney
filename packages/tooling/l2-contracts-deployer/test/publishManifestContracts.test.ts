@@ -375,11 +375,16 @@ describe("contracts publish: the target's portals and holdings", () => {
   const SKY = "fea-sky-v6"
   const savings = (id: string) =>
     prod.portals.savings.find((entry: { id: string }) => entry.id === id)
-  const vault = savings(prod.holdings.find((id: string) => id !== SKY))
+  const sky = savings(SKY)
   const BRIDGES = [
     bridge("dai", DAI_PORTAL, DAI),
-    bridge("susds", savings(SKY).portal, SUSDS),
-    bridge("steakusdc", vault.portal, "0xbeef088055857739C12CD3765F20b7679Def0f51"),
+    bridge("susds", sky.portal, SUSDS),
+    // In the live manifest; the profile names it nowhere.
+    bridge(
+      "steakusdc",
+      "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+      "0xbeef088055857739C12CD3765F20b7679Def0f51",
+    ),
   ]
   const FEATURES = {
     [SKY]: SKY_FEATURE,
@@ -470,13 +475,11 @@ describe("contracts publish: the target's portals and holdings", () => {
   })
 
   it("refuses a savings portal the pinned deployment lacks", () => {
-    serve({ bridges: BRIDGES.filter(({ key }) => key !== "steakusdc") })
+    serve({ bridges: BRIDGES.filter(({ key }) => key !== "susds") })
     const { status, stderr } = composeProd()
     expect(status).toBe(1)
     expect(stderr).toContain("holdings do not fit")
-    expect(stderr).toContain(
-      `savings portal ${vault.id}'s portal ${vault.portal} is no bridge of v6`,
-    )
+    expect(stderr).toContain(`savings portal ${SKY}'s portal ${sky.portal} is no bridge of v6`)
   })
 
   it("refuses a savings portal named for a manifest feature that is no holding", () => {
