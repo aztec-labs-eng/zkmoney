@@ -9,6 +9,14 @@ export function retryableStop(record: MetadataMigrationRecord | null): boolean {
   return record?.phase === "needsAttention" && !record.stale && !record.halt && !record.refused
 }
 
+/**
+ * A halt the user's start cannot clear, so the run waits for a report. A changed account or
+ * deployment halts a run only once it moved funds; an earlier version's halt before that restarts.
+ */
+export function hardHalt(record: MetadataMigrationRecord | null): boolean {
+  return !!record?.halt && (record.halt !== "account" || !!record.fundsSent)
+}
+
 /** Continue an explicitly authorized migration; release storage locks between observations. */
 export async function runMetadataMigration(
   controller: MetadataMigrationController,

@@ -824,6 +824,14 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // The subsidy's floor read now: its owner can raise it.
     await o.runtime.minimumMigratedAmount?.({ fresh: true })
     const minimumAmount = await this.batchMinimum()
+    // An unsent batch planned for other deployments is planned again for these.
+    for (let index = 0; ; index++) {
+      const id = `remaining-${index}`
+      const batch = await o.batches.get(id)
+      if (!batch) break
+      if (!batch.abandoned && !batch.broadcastTx && batch.binding !== this.identity)
+        await o.batches.set(id, { ...batch, abandoned: true })
+    }
     // An unsent batch whose selection lost an id, or that is not on the current route, or that is
     // below the subsidy's floor now, is planned again. A sent batch stays: its refund is valid on
     // chain.

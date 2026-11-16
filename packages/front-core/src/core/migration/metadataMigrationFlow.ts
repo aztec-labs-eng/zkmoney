@@ -51,6 +51,8 @@ export interface MetadataMigrationRecord {
   stale?: boolean
   /** The error repeats on a retry soon, and why. */
   halt?: MigrationHalt
+  /** The phase the run was in when it first halted, for its report. */
+  haltedIn?: MetadataMigrationPhase
   /** The user closed a passkey prompt, or it timed out. */
   refused?: boolean
   /** Batch approvals given so far in this run's preparation, of how many. */
@@ -237,11 +239,28 @@ export async function advanceMetadataMigration(
   // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
   let replacing = false
   try {
-    if ((await steps.binding()) !== record.binding) {
-      throw new MigrationHaltedError(
-        "account",
-        "Switch back to the account and deployments used to start this upgrade",
-      )
+    const binding = await steps.binding()
+    if (binding !== record.binding) {
+      // Funds may be on their way under the old deployments: only a person can reconcile them.
+      if (record.fundsSent)
+        throw new MigrationHaltedError(
+          "account",
+          "The account or deployments changed after this upgrade moved funds",
+        )
+      // Nothing moved, so the user's start prepares the upgrade again for what is current now.
+      if (!start || observeOnly) {
+        await save({
+          phase: "needsApproval",
+          error: undefined,
+          stale: undefined,
+          halt: undefined,
+          haltedIn: undefined,
+          refused: undefined,
+        })
+        return record
+      }
+      record = newMetadataMigration(record.id, binding)
+      await persist(record)
     }
     if (start && !observeOnly && summary) await save({ summary })
     // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
@@ -423,11 +442,13 @@ export async function advanceMetadataMigration(
       await save({ phase: "waiting", error: undefined, waitReason: (error as Error).message })
       return record
     }
+    const halt = haltOf(error)
     await save({
       phase: "needsAttention",
       error: error instanceof Error ? error.message : String(error),
       stale: isStalePlan(error) || replacing || undefined,
-      halt: haltOf(error),
+      halt,
+      ...(halt ? { haltedIn: record.haltedIn ?? record.phase } : {}),
       refused: refusedPrompt(error) || undefined,
     })
   }
