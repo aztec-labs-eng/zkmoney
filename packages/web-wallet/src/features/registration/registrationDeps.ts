@@ -1,38 +1,11 @@
-/** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
-import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { WalletError } from "@obsidion/core/errors"
-import { toBytes, toHex, type Hex, type PublicClient } from "viem"
-import type { PrivateKeyAccount } from "viem/accounts"
-import {
-  AccountServiceClient,
-  composeWireNameHash,
-  createOxideL1Reader,
-  createRegistrationSipaDeriver,
-  deriveBootstrapKey,
-  metadataMigrationBinding,
-  pubkeyToR1KeyArg,
-  readRegistrationSchedule,
-  resolveBeneficiary,
-  type AccountRecord,
-  type BootstrapKeyProvider,
-  type OxideRegistrationSessionDeps,
-  type OxideRegistrationStage,
-  type OxideSignDeps,
-  type RegistrationStore,
-  type SipaDeposits,
-  type Turn,
-} from "@obsidion/front-core"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+/** What the ClaimFPC gates' witnesses need from the wallet's keys. */
+import { toBytes, toHex, type Hex } from "viem"
+import { composeWireNameHash, metadataMigrationBinding } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import type { OnboardingKeys } from "../../session/account"
-import type { SignupStash } from "./signupStash"
-import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
 
 function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
