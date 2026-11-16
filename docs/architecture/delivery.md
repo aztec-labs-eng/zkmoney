@@ -134,14 +134,14 @@ sequenceDiagram
   participant B as CI build, PR code
   participant G as Deploy preview, main code
   participant S3 as Preview bucket
-  participant C as PR comment
+  participant C as PR comment and deployment
 
   PR->>B: pull_request event
   B->>B: Build the bundle with no AWS credentials
   B-->>G: workflow_run with the built artifact
   G->>G: Check labels, fork, staleness
   G->>S3: Publish to previews/label-pr-n
-  G->>C: Post the preview URL
+  G->>C: Post the preview URL and record a deployment linking to it
 ```
 
 | Label | Backend | Host |
@@ -150,6 +150,8 @@ sequenceDiagram
 | `preview-full` | staging | Same as `preview-wallet` |
 | `preview-prod` | prod | `wallet-pr-<n>.preview.zk.money`, hosted in the staging account |
 | `preview-keep` | | Stops the nightly cleanup from deleting the preview |
+
+The PR's deployment is `Preview - web-wallet`, or `Preview Prod - web-wallet` for `preview-prod`, and links to the host.
 
 `cleanup-previews.yml` runs nightly and deletes previews with no upload for three days. Buckets also expire previews after 14 days. Detail: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#pr-previews).
 

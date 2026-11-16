@@ -613,6 +613,8 @@ describe("an upgraded device shows what the base build showed", () => {
     expect(feed.arriving).toEqual({
       main: BigInt(base.base.arriving.main),
       savings: BigInt(base.base.arriving.savings),
+      vaultSwapping: new Map(),
+      savingsInto: new Map([["fea-sky-v6", BigInt(base.base.arriving.savings)]]),
     })
   })
 

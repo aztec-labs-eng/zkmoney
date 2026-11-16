@@ -1,14 +1,15 @@
 /**
  * zkmoney-api — self-hosted analytics ingest (the repo takes no third-party trackers). Three
  * append-only tables: clients fire-and-forget POST /events (allowlisted analytics), the error
- * modal's Report button POSTs full diagnostics to /error-reports, and the paylink lifecycle funnel
+ * modal's Report button POSTs a scrubbed report to /error-reports, and the paylink lifecycle funnel
  * POSTs to /paylink-events. Reads are plain SQL, except paylink_events, which is read only through
  * its k-anonymous views. /feedback (the settings feedback + bug-report sheets) is email-only: it
  * relays to company@obsidion.xyz via Mailgun and stores nothing; unconfigured Mailgun answers 503. With a key for its metrics environment, the service dual-writes to PostHog server-side:
  * /events rows pass through near-realtime, except passkey results not from the wallet, which ship
  * hourly once their hour has closed; paylink rows ship only as a delayed, further-coarsened copy,
- * in acknowledged batches (src/posthog/). Error reports stay in Postgres and are not exported.
- * Postgres stays authoritative.
+ * in acknowledged batches (src/posthog/). Error reports are never exported to PostHog. With
+ * SENTRY_DSN set they go to Sentry instead of Postgres, scrubbed and rebuilt here (src/sentry.ts).
+ * Postgres stays authoritative for everything else.
  *
  * Factory + guarded-main shape (mirrors account-service): createApp never calls listen; main()
  * listens only when run directly.

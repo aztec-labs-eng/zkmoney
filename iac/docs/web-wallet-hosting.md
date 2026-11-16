@@ -144,7 +144,7 @@ Prod's RP is `auth.zk.money`, served by auth-web, so prod's asset links belong i
 
 An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/apple-app-site-association` lists its app ID (`<team ID>.<bundle ID>`) under `webcredentials`, and the app's entitlement names `webcredentials:<rpId>`. iOS reads the file through Apple's CDN, which caches it for up to a day.
 
-On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, serves none.
+On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
 
 ## PR previews
 
