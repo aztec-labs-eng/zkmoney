@@ -24,6 +24,7 @@ import {
   tokenDecimalsForNetwork,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   withdrawalRecipients,
@@ -225,9 +226,8 @@ async function cashOutLinkFlow(
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
   const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
-  if (amount <= withdrawalFee + WITHDRAW_RELAYER_TIP) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
+  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const { config } = deps.session.page
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
