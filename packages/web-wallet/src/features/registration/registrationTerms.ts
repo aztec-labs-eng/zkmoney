@@ -3,11 +3,16 @@ import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { reportShortAsk } from "../../config/registrationAsks"
 import type { PageFacts } from "../../session/pageChain"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import {
   latestRegistration,
+  registrationOffer,
+  signedSchedule,
   useStore,
+  wireTermsFundLink,
+  wireTermsFundTicket,
   type PendingRegistrationRecord,
   type RegistrationStore,
   type RegistrationTerms,
@@ -17,31 +22,6 @@ import errorWords from "../../errors/catalog.copy"
 
 /** Where a record's terms change. */
 type TermsWriter = Pick<RegistrationStore, "apply">
-
-export {
-  askedTotal,
-  floorExceedsAsk,
-  quotedRegistrationKind,
-  registrationKind,
-  registrationOffer,
-  registrationQuote,
-  scheduleForRecord,
-  signedSchedule,
-  signedWithoutSchedule,
-  termsUnpriced,
-  ticketTagCharge,
-  wireTermsFundLink,
-  wireTermsFundTicket,
-  type RegistrationOffer,
-  type RegistrationQuote,
-} from "./registrationAsk"
-import {
-  registrationOffer,
-  reportShortAsk,
-  signedSchedule,
-  wireTermsFundLink,
-  wireTermsFundTicket,
-} from "./registrationAsk"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
