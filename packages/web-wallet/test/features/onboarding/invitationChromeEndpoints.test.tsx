@@ -24,6 +24,8 @@ const config = () =>
     endpoints: Object.fromEntries(
       ["node", "l1Rpc", "enclave"].map((kind) => [kind, { source: "default", isDefault: true }]),
     ),
+    chains: [],
+    chainEndpoints: {},
   } as never)
 
 let root: Root
