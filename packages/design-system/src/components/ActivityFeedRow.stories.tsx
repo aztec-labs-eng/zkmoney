@@ -87,7 +87,22 @@ export const SweepNeeded: Story = {
     tone: "wait",
     badge: "waiting",
     badgeLabel: "Sweep needed",
-    trailingAction: { title: "Sweep", actionStyle: "gradient" },
+    trailingActions: [{ title: "Sweep", actionStyle: "gradient" }],
+  },
+}
+
+/** An unclaimed paylink with two actions: the second in the quiet style. */
+export const TwoActions: Story = {
+  args: {
+    title: "Paylink",
+    subtitle: "Not claimed yet · 11:02",
+    amount: "-$1,000.02",
+    icon: "arrow-right-up-line",
+    tone: "out",
+    trailingActions: [
+      { title: "Copy link", actionStyle: "gradient" },
+      { title: "Cancel link", actionStyle: "neutral" },
+    ],
   },
 }
 
@@ -95,7 +110,7 @@ export const SweepNeeded: Story = {
 export const SweepNeededPhone: Story = {
   args: {
     ...(SweepNeeded.args as Story["args"]),
-    trailingAction: undefined,
+    trailingActions: undefined,
     actions: [{ title: "Sweep", actionStyle: "gradient" }],
   },
 }

@@ -2213,6 +2213,13 @@
   color: var(--text-secondary);
 }
 
+.zkm-menu-row--tight {
+  gap: var(--space-12);
+}
+.zkm-menu-row--tight > .zkm-menu-row__icon {
+  margin-right: var(--space-2);
+}
+
 /* ---- MenuListRow wrap ---- */
 .zkm-menu-row--wrap .zkm-menu-row__title,
 .zkm-menu-row--wrap .zkm-menu-row__subtitle {
@@ -2772,9 +2779,12 @@
   position: absolute;
   inset: 0;
 }
-.zkm-feed-row__line > .zkm-activity-action {
+.zkm-feed-row__pills {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex: none;
+  gap: var(--space-8);
 }
 .zkm-feed-row__tile-wrap {
   position: relative;

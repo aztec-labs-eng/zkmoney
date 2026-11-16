@@ -208,6 +208,25 @@ export const Wrapping: Story = {
   decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
 }
 
+/** The Activity page's entry card: the tighter gaps that `tight` sets. */
+export const Tight: Story = {
+  args: { ariaLabel: "Paylinks", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        icon="link"
+        title="Paylinks"
+        subtitle="Funds you sent by link, not claimed yet."
+        value={<CountBadge count={2} label="2 unclaimed paylinks" />}
+        tight
+        wrap
+        onClick={open}
+      />
+    </MenuList>
+  ),
+  decorators: [(Story) => <div style={{ width: 402 }}>{Story()}</div>],
+}
+
 /** Settings: the compact density, with a value, a toggle, a segmented control, a described row and external links. */
 export const Settings: Story = {
   args: { ariaLabel: "General", children: null, density: "compact" },

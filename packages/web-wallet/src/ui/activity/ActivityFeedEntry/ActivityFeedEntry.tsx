@@ -28,6 +28,8 @@ import {
   entryLine,
   entryWords,
   moveWords,
+  rowFigure,
+  rowTitle,
   type EntryWords,
   type VaultFace,
   type VaultFaces,
@@ -94,7 +96,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
   const phone = usePhoneLayout()
   const status = activityStatus(item)
   const tile = TILE[type]
-  const inline = words.sweep && !phone && actions.length === 1 ? actions[0] : undefined
+  const inline = !phone && actions.length > 0 ? actions : undefined
   return (
     <ActivityFeedRow
       title={words.title}
@@ -135,7 +137,7 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
           : undefined
       }
       actions={inline ? [] : actions}
-      trailingAction={inline}
+      trailingActions={inline}
       onClick={open}
       ariaLabel={ARIA[item.kind]}
     />
@@ -151,7 +153,8 @@ export function ActivityFeedEntry({ item, vaults }: { item: FeedItem; vaults: Va
 /** One Savings move, as the Savings account sees it. */
 export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: VaultFaces }) {
   const host = useActivityHost()
-  return <Entry item={item} words={moveWords(item, "savings", { host, vaults })} type="moves" />
+  const words = moveWords(item, "savings", { host, vaults })
+  return <Entry item={item} words={{ ...words, amount: rowFigure(words.amount) }} type="moves" />
 }
 
 /** An unpaid request on the Requests page, with its actions under it. */
@@ -159,14 +162,14 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
   return (
     <ActivityFeedRow
-      title={counterparty}
+      title={rowTitle(counterparty)}
       subtitle={fmt(copy.withTime, {
         status: link
           ? status
           : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
         time: rowTimestamp(item.ts),
       })}
-      amount={amount}
+      amount={rowFigure(amount)}
       amountTone={amount.startsWith("+") ? "in" : "out"}
       icon={link ? "link" : undefined}
       tone={link ? "move" : "out"}

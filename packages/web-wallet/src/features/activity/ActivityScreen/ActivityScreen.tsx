@@ -282,6 +282,7 @@ function Activity({ pages }: { pages: TransferPages }) {
             }
             onClick={() => navigate(REQUESTS_PATH)}
             testId="activity-requests"
+            tight
             wrap
           />
         </MenuList>
@@ -300,6 +301,7 @@ function Activity({ pages }: { pages: TransferPages }) {
             }
             onClick={() => setFilters(withPaylinks(filters))}
             testId="activity-paylinks"
+            tight
             wrap
           />
         </MenuList>

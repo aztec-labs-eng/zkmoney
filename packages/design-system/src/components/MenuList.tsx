@@ -47,6 +47,8 @@ export interface MenuListRowProps {
   dimmed?: boolean
   /** The title and subtitle wrap onto more lines instead of ending in an ellipsis. */
   wrap?: boolean
+  /** The Activity entry cards' spacing: 14px from the icon to the labels, 12px between the rest. */
+  tight?: boolean
   onClick?: () => void
   ariaLabel?: string
   testId?: string
@@ -76,6 +78,7 @@ export function MenuListRow({
   external,
   dimmed,
   wrap,
+  tight,
   onClick,
   ariaLabel,
   testId,
@@ -160,6 +163,7 @@ export function MenuListRow({
     "zkm-menu-row",
     dimmed && "zkm-menu-row--dimmed",
     wrap && "zkm-menu-row--wrap",
+    tight && "zkm-menu-row--tight",
     footer !== undefined && "zkm-menu-row--footer",
   ]
     .filter(Boolean)
