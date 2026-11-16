@@ -7,8 +7,8 @@ export interface TopBarProps {
   /** Actions, right-aligned: TopNavIconButtons and an AccountPill. */
   children: ReactNode
   /**
-   * A status, such as a running transaction, in the room the actions leave: left of them, shrinking
-   * before they do, and on its own line under them once even its minimum width no longer fits.
+   * A status, such as a running transaction, centered in the room the actions leave from the bar's
+   * top edge: shrinking before they do, and on its own line under them once its minimum no longer fits.
    */
   banner?: ReactNode
   className?: string

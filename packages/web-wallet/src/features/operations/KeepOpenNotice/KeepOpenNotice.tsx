@@ -1,11 +1,11 @@
 import { useStore } from "@obsidion/front-core/react"
 import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
-import { useState, type CSSProperties } from "react"
+import { useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
 import { fmt } from "../../../lib/fmt"
 import { openedSession, useSession } from "../../../session/session"
-import { useDomEffect } from "../../../ui/useDomEffect"
+import { useDomEffect, useDomLayoutEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { useKeepOpenNotice } from "../useOperations"
@@ -51,6 +51,36 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
   const cut = hint.indexOf(", ")
   const lead = cut < 0 ? hint : hint.slice(0, cut + 1)
   const rest = cut < 0 ? "" : hint.slice(cut + 2)
+
+  // The hint goes whole once its first clause no longer fits beside the title, and the tab closes
+  // up around the title rather than keeping the hint's room empty.
+  const tabRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLSpanElement>(null)
+  const strongRef = useRef<HTMLElement>(null)
+  const leadRef = useRef<HTMLSpanElement>(null)
+  const [titleOnly, setTitleOnly] = useState(false)
+  useDomLayoutEffect(() => {
+    const tab = tabRef.current
+    const text = textRef.current
+    const room = slot?.parentElement
+    if (!tab || !text || !room || typeof ResizeObserver === "undefined") return
+    const fit = () => {
+      const strong = strongRef.current
+      const lead = leadRef.current
+      if (!strong || !lead) return
+      const need =
+        tab.offsetWidth -
+        text.offsetWidth +
+        strong.scrollWidth +
+        parseFloat(getComputedStyle(text).columnGap) +
+        lead.offsetWidth
+      setTitleOnly(room.clientWidth < need)
+    }
+    const observer = new ResizeObserver(fit)
+    observer.observe(room)
+    observer.observe(tab)
+    return () => observer.disconnect()
+  }, [slot, phone, notice?.line, doing, hint])
   const body =
     notice &&
     (phone ? (
@@ -88,19 +118,22 @@ function Notice({ slot }: { slot: HTMLElement | null }) {
       )
     ) : (
       <div
+        ref={tabRef}
         className={styles.tab + at}
         data-testid="keep-open-notice"
         data-line={notice.line}
-        data-title={keep ? doing : copy.sent}
-        data-min={`${keep ? doing : copy.sent} ${lead}`}
+        data-fit={slot && titleOnly ? "title" : undefined}
+        title={`${keep ? doing : copy.sent} · ${hint}`}
         style={shown}
         aria-hidden
       >
         <span className={styles.buddy} />
-        <span className={styles.text}>
-          <strong>{keep ? doing : copy.sent}</strong>
+        <span className={styles.text} ref={textRef}>
+          <strong ref={strongRef}>{keep ? doing : copy.sent}</strong>
           <span className={styles.ask}>
-            <span className={styles.lead}>{lead}</span>
+            <span className={styles.lead} ref={leadRef}>
+              {lead}
+            </span>
             {rest && " "}
             {rest && <span className={styles.rest}>{rest}</span>}
           </span>

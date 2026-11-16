@@ -106,7 +106,7 @@ export function NotificationsBell({
     opener(toast)?.()
   }
 
-  // The popover hangs from the bell's right edge but keeps between the page's left edge and the top
+  // The popover hangs from the bell's right edge but keeps between the page's content edge and the top
   // bar's last control, so it never runs under the side rail: narrowed to fit, then shifted right.
   useDomLayoutEffect(() => {
     const anchor = anchorRef.current
@@ -118,7 +118,10 @@ export function NotificationsBell({
       const bar = anchor.closest<HTMLElement>(".zkm-top-bar, .ww-topbar, .ww-invite__topbar")
       if (!pop || !bar) return
       const box = bar.getBoundingClientRect()
-      const left = box.left
+      const page = anchor.closest<HTMLElement>(".ww-content")
+      const left = page
+        ? page.getBoundingClientRect().left + parseFloat(getComputedStyle(page).paddingLeft)
+        : box.left
       const right = box.right - parseFloat(getComputedStyle(bar).paddingRight)
       anchor.style.setProperty("--ww-notifications-room", `${right - left}px`)
       const edge = anchor.getBoundingClientRect().right
