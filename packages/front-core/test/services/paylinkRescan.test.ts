@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { LINK_CLASS_REFUSAL, PaylinkService, type ScannedTransferEvent } from "@obsidion/sdk"
+import { PaylinkService, type ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -568,32 +568,15 @@ describe("paylink rescan ownership", () => {
   })
 
   it.each([
+    ["a same-amount receive from another sender", "0xstranger", async () => "0xescrow"],
     [
-      "a same-amount receive from another sender",
-      "0xstranger",
-      async () => "0xescrow",
-      true,
-      "200",
-    ],
-    [
-      "a link whose class this build refuses",
-      "0xescrow",
-      async () => {
-        throw new Error(LINK_CLASS_REFUSAL)
-      },
-      true,
-      "200",
-    ],
-    [
-      "an escrow it cannot derive yet, and holds the cursor below the payout",
+      "an escrow it cannot derive",
       "0xescrow",
       async () => {
         throw new Error("artifact fetch failed")
       },
-      false,
-      "149",
     ],
-  ])("leaves a link read claimed alone for %s", async (_, from, derive, complete, cursor) => {
+  ])("leaves a link read claimed alone for %s", async (_, from, derive) => {
     const chain = [event({})]
     const { deps, backend, store } = makeDeps(chain, {
       paylinkClaimBlock: vi.fn(async () => 150),
@@ -613,8 +596,8 @@ describe("paylink rescan ownership", () => {
       }),
     )
 
-    expect((await rebuildPaylinks(deps)).complete).toBe(complete)
-    expect(backend.entries.get(`acct/paylinkRescanCursor/network-A/${ME}`)).toBe(cursor)
+    expect((await rebuildPaylinks(deps)).complete).toBe(true)
+    expect(backend.entries.get(`acct/paylinkRescanCursor/network-A/${ME}`)).toBe("200")
     expect(await filed(store)).toEqual([
       expect.objectContaining({ txHash: "0x1", isClaimed: true, claimedBy: "chain" }),
     ])

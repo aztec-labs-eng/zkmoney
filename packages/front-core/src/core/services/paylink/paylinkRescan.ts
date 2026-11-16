@@ -20,12 +20,11 @@ import {
   PaylinkActionEnum,
   TokenActionEnum,
 } from "@obsidion/core/constants"
-import {
-  LINK_CLASS_REFUSAL,
-  type PaylinkService,
-  type RecoveredPaylinkParams,
-  type ScannedTransferEvent,
-  type TransferEventSource,
+import type {
+  PaylinkService,
+  RecoveredPaylinkParams,
+  ScannedTransferEvent,
+  TransferEventSource,
 } from "@obsidion/sdk"
 import type { OnNetwork, PaylinkTransaction } from "../../../types"
 import type { Transfers } from "../../../engine/transfers"
@@ -209,15 +208,11 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
       .map((e) => e.to.toLowerCase()),
   )
   const strays = [...payouts.values()].filter((p) => !escrows.has(p.from.toLowerCase()))
-  const { fundings, unread } = strays.length
-    ? await escrowFundings(deps, strays)
-    : { fundings: new Map<string, Funding>(), unread: new Set<bigint>() }
+  const fundings = strays.length ? await escrowFundings(deps, strays) : new Map<string, Funding>()
   for (const payout of strays) {
     if (deps.signal?.aborted) break
     const funding = fundings.get(payout.from.toLowerCase())
     if (funding) writes.push(await settlePayout(deps, funding, payout))
-    else if (unread.has(BigInt(payout.amount)))
-      heldAt = Math.min(heldAt ?? payout.blockNumber, payout.blockNumber)
   }
   // An aborted pass saves nothing: its mount is gone.
   if (deps.signal?.aborted) return partial
@@ -246,16 +241,15 @@ const funded = (event: ScannedTransferEvent): Funding => ({
 /**
  * The filed links `payouts` may settle, by escrow, for payouts whose funding transfer this pass did
  * not read: not refunded, migrated or claimed here, and of a payout's amount, as a refund pays the
- * whole note. Each escrow derives once from the link's URL. `unread`: the amounts of links whose
- * escrow could not be derived for now. The record keeps no sender tag.
+ * whole note. Each escrow derives once from the link's URL. A link whose escrow cannot be derived
+ * is skipped, never held for: a lasting failure would stall the scan. The record keeps no sender tag.
  */
 async function escrowFundings(
   deps: PaylinkRescanDeps,
   payouts: readonly ScannedTransferEvent[],
-): Promise<{ fundings: Map<string, Funding>; unread: Set<bigint> }> {
+): Promise<Map<string, Funding>> {
   const amounts = new Set(payouts.map((p) => BigInt(p.amount)))
   const fundings = new Map<string, Funding>()
-  const unread = new Set<bigint>()
   for (const link of await loadRecords(deps.links.view)) {
     if (link.isRefunded || link.isMigrated || link.claimedBy === "self") continue
     if (!link.txHash || link.flavor === "zk" || !amounts.has(link.amountAtomic)) continue
@@ -271,12 +265,9 @@ async function escrowFundings(
       })
     } catch (err) {
       logger.warn(`[paylinkRescan] escrow of ${link.txHash} unreadable:`, err)
-      // A class this deployment never reviewed stays refused: holding for it would stall the scan.
-      if (!(err instanceof Error && err.message === LINK_CLASS_REFUSAL))
-        unread.add(link.amountAtomic)
     }
   }
-  return { fundings, unread }
+  return fundings
 }
 
 /** A created link's row rebuilt from its funding transfer. */
