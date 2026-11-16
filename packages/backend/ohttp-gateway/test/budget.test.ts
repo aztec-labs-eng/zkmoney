@@ -19,6 +19,7 @@ import {
   startUpstream,
   target,
   type Gateway,
+  type Sent,
 } from "./support.js"
 
 const NODE = "https://node.example"
@@ -136,6 +137,69 @@ describe("response memory", () => {
       status = (await send(gateway, request(NODE))).response?.status
     }
     expect(status).toBe(200)
+  })
+})
+
+/** The status the client sees: the sealed one once the request opened, else the outer one. */
+const statusOf = (sent: Sent) => sent.response?.status ?? sent.status
+
+/** Polls `read` until it gives `want`, for up to a second, and returns the last value. */
+async function eventually<T>(read: () => T | Promise<T>, want: T): Promise<T> {
+  let got = await read()
+  for (let i = 0; i < 100 && got !== want; i++) {
+    await sleep(10)
+    got = await read()
+  }
+  return got
+}
+
+/** Posts a sealed request in full, then closes the connection without reading the answer. */
+async function postAndLeave(gateway: Gateway) {
+  const config = (await keyList(gateway))[0]!
+  const sealed = await encapsulateRequest(config, encodeRequest(request(NODE)))
+  const req = httpRequest(`${gateway.url}/gateway`, { method: "POST", headers: HEADERS })
+  req.on("error", () => {})
+  await new Promise<void>((resolve) => req.end(sealed.encapsulated, resolve))
+  return () => req.destroy()
+}
+
+describe("a client that leaves", () => {
+  it("leaves the target free once the call ends, though it closed right after its body", async () => {
+    const up = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway([target("node", up.origin, { concurrency: 1 })])
+    for (let i = 0; i < 3; i++) (await postAndLeave(gateway))()
+
+    expect(await eventually(async () => statusOf(await send(gateway, request(NODE))), 200)).toBe(
+      200,
+    )
+  })
+
+  it.each([
+    ["the target's slot", { concurrency: 1 }, {}],
+    ["the request's memory", {}, { maxInFlight: 1 }],
+  ])("aborts its call, and holds %s until the call ends", async (_, extra, limits) => {
+    let signal: AbortSignal | undefined
+    let finish = () => {}
+    // Holds the first call, ignoring its abort, until the test ends it.
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      if (signal) return new Response("{}")
+      signal = init?.signal ?? undefined
+      return new Promise((resolve) => (finish = () => resolve(new Response("{}"))))
+    }
+    const gateway = await startGateway([target("node", "http://127.0.0.1:9", extra)], {
+      limits,
+      fetchImpl,
+    })
+    const leave = await postAndLeave(gateway)
+    await eventually(() => signal !== undefined, true)
+    leave()
+
+    expect(await eventually(() => signal?.aborted, true)).toBe(true)
+    expect(statusOf(await send(gateway, request(NODE)))).toBe(503)
+    finish()
+    expect(await eventually(async () => statusOf(await send(gateway, request(NODE))), 200)).toBe(
+      200,
+    )
   })
 })
 

@@ -1,4 +1,5 @@
 import { type Server, createServer } from "node:http"
+import { finished } from "node:stream"
 import express, { type Express, type NextFunction, type Request, type Response } from "express"
 import {
   MEDIA_TYPE_KEYS,
@@ -43,6 +44,25 @@ const KEY_PROBLEM = JSON.stringify({
 
 type Event = Omit<GatewayEvent, "requestBytes" | "latencyMs">
 
+/** One request's response: when it ended, and a signal that aborts once it has. */
+interface Exchange {
+  /** Settles once the answer is written or the client is gone, even if that was before now. */
+  readonly ended: Promise<void>
+  /** Aborted once `ended` settles; before the answer is written, only a client that left does. */
+  readonly gone: AbortSignal
+}
+
+function settle(res: Response): Exchange {
+  const gone = new AbortController()
+  const ended = new Promise<void>((resolve) =>
+    finished(res, () => {
+      gone.abort()
+      resolve()
+    }),
+  )
+  return { ended, gone: gone.signal }
+}
+
 /** The body, read up to its declared length; a client that sends more is cut off. */
 function readBody(req: Request, length: number): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
@@ -62,7 +82,8 @@ function readBody(req: Request, length: number): Promise<Uint8Array> {
       else reject(new Error("body under its content-length"))
     })
     req.on("error", reject)
-    req.on("aborted", () => reject(new Error("aborted")))
+    // After `end` this changes nothing.
+    req.on("close", () => reject(new Error("closed before its content-length")))
   })
 }
 
@@ -91,10 +112,13 @@ export function createGateway({
     res.end(Buffer.from(keys.keyList))
   })
 
-  /** The target's slot is held until the sealed answer is written, so it bounds live responses. */
+  /**
+   * The target's slot is held until both the call has ended and the sealed answer is written or
+   * the client is gone, so it bounds live calls and responses.
+   */
   async function answer(
     request: BhttpRequest,
-    res: Response,
+    exchange: Exchange,
   ): Promise<Forwarded & { target?: string }> {
     const { target, allowed } = matchTarget(targets, request)
     if (!target || !allowed) return { ...refusal("notAllowed"), target: target?.name }
@@ -102,8 +126,11 @@ export function createGateway({
     if (refused) return { ...refused, target: target.name }
     const admitted = admission.admit(target)
     if (typeof admitted !== "function") return { ...admitted, target: target.name }
-    res.on("close", admitted)
-    return { ...(await forward(target, request, fetchImpl)), target: target.name }
+    try {
+      return { ...(await forward(target, request, fetchImpl, exchange.gone)), target: target.name }
+    } finally {
+      void exchange.ended.then(admitted)
+    }
   }
 
   /** Seals the answer. A target field the codec refuses turns the answer into a fixed 502. */
@@ -120,7 +147,7 @@ export function createGateway({
     return { sealed: await opened.sealResponse(encoded), sent }
   }
 
-  async function handle(body: Uint8Array, res: Response): Promise<Event> {
+  async function handle(body: Uint8Array, res: Response, exchange: Exchange): Promise<Event> {
     let opened: GatewayRequest
     try {
       opened = await decapsulateRequest(keys.keys, body)
@@ -142,7 +169,7 @@ export function createGateway({
       if (!(cause instanceof OhttpError)) throw cause
     }
     const answered: Forwarded & { target?: string } = decoded
-      ? await answer(decoded, res)
+      ? await answer(decoded, exchange)
       : refusal("malformed")
     const { sealed, sent } = await seal(opened, answered)
     res.set({ "content-type": MEDIA_TYPE_RESPONSE, "cache-control": "no-store" })
@@ -179,11 +206,11 @@ export function createGateway({
     if (length > maxBody) return refuse(413, "tooLarge")
     const release = inFlight.take(length)
     if (!release) return refuse(503, "overloaded", 1)
-    res.on("close", release)
     requestBytes = length
+    const exchange = settle(res)
     readBody(req, length)
       .then(
-        (body) => handle(body, res),
+        (body) => handle(body, res, exchange),
         (): Event => {
           res.set("connection", "close").status(400).end()
           return { target: "none", outcome: "malformed", status: 400, responseBytes: 0 }
@@ -193,6 +220,7 @@ export function createGateway({
         done({ target: "none", outcome: "internal", status: 500, responseBytes: 0 })
         next(cause)
       })
+      .finally(() => void exchange.ended.then(release))
   }
   app.post(["/gateway", "/.well-known/ohttp-gateway"], gateway)
 

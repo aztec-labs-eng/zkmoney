@@ -13,6 +13,7 @@ export type Outcome =
   | "timeout"
   | "upstreamError"
   | "upstreamTooLarge"
+  | "clientGone"
 
 export interface Forwarded {
   readonly response: BhttpResponse
@@ -30,6 +31,8 @@ export function refusal(outcome: Exclude<Outcome, "ok">, retryAfter?: number): F
     timeout: 504,
     upstreamError: 502,
     upstreamTooLarge: 502,
+    // Nginx's "client closed request": no one reads it, and it is no upstream failure.
+    clientGone: 499,
   }[outcome]
   const headers: Field[] = retryAfter === undefined ? [] : [["retry-after", String(retryAfter)]]
   return { outcome, response: { status, headers, content: new Uint8Array(0), trailers: [] } }
@@ -133,16 +136,21 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number) 
   return Buffer.concat(chunks)
 }
 
-/** Sends an admitted request to `target`; every upstream failure maps to a fixed refusal. */
+/**
+ * Sends an admitted request to `target`, and aborts it once `gone` does. Every upstream failure
+ * maps to a fixed refusal.
+ */
 export async function forward(
   target: Target,
   request: BhttpRequest,
   fetchImpl: typeof fetch,
+  gone: AbortSignal,
 ): Promise<Forwarded> {
   const url = upstreamUrl(target, request.path)
   if (!url) return refusal("notAllowed")
   const bodyless = request.method === "GET" || request.method === "HEAD"
-  const signal = AbortSignal.timeout(target.timeoutMs)
+  const timeout = AbortSignal.timeout(target.timeoutMs)
+  const signal = AbortSignal.any([timeout, gone])
   try {
     const upstream = await fetchImpl(url.href, {
       method: request.method,
@@ -168,7 +176,8 @@ export async function forward(
     return { outcome: "ok", response: { status: upstream.status, headers, content, trailers: [] } }
   } catch (cause) {
     if (cause instanceof OverCap) return refusal("upstreamTooLarge")
-    if (signal.aborted) return refusal("timeout")
+    if (gone.aborted) return refusal("clientGone")
+    if (timeout.aborted) return refusal("timeout")
     return refusal("upstreamError")
   }
 }

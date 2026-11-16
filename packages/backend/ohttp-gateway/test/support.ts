@@ -115,11 +115,13 @@ export async function startGateway(
     next,
     limits = LIMITS,
     now = () => MINUTE_START + 1234,
+    fetchImpl,
   }: {
     env?: Record<string, string>
     next?: string
     limits?: Partial<Limits>
     now?: () => number
+    fetchImpl?: typeof fetch
   } = {},
 ): Promise<Gateway> {
   const logs: string[] = []
@@ -131,6 +133,7 @@ export async function startGateway(
     limits: full,
     log: log.record,
     now,
+    ...(fetchImpl ? { fetchImpl } : {}),
   })
   return { url: await listen(createGatewayServer(app, full)), logs, log }
 }
