@@ -7,10 +7,11 @@ import { color, radius } from "./tokens"
  */
 export function Card({
   tone = "glass",
+  padding,
   style,
   ...view
-}: ViewProps & { tone?: "glass" | "sheet" | "surface" }) {
-  return <View {...view} style={[styles[tone], style]} />
+}: ViewProps & { tone?: "glass" | "sheet" | "surface"; padding?: number }) {
+  return <View {...view} style={[styles[tone], { padding }, style]} />
 }
 
 const styles = StyleSheet.create({

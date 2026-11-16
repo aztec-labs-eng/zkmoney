@@ -40,14 +40,14 @@ const marked = (tab: Tab): Tab => (tab === "contacts" ? "send" : tab)
 
 /** The tab bar: every page but Activity, which Home's card and the menu open. */
 const TABS: readonly TabBarItem<Tab>[] = [
-  { key: "home", icon: "home", label: copy.nav.home },
-  { key: "request", icon: "payments-arrows", label: copy.nav.request },
-  { key: "send", icon: "send", label: copy.nav.send },
+  { name: "home", icon: "home", label: copy.nav.home },
+  { name: "request", icon: "payments-arrows", label: copy.nav.request },
+  { name: "send", icon: "send", label: copy.nav.send },
 ]
 
 const MENU: readonly TabBarItem<Tab>[] = [
   ...TABS,
-  { key: "activity", icon: "history-clock", label: copy.nav.activity },
+  { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 interface Props {
@@ -189,7 +189,7 @@ export function Shell({
               onPress={openMenu}
             />
           </TopBar>
-          <TabBar items={TABS} selected={marked(tab)} onSelect={go} label={copy.quickNav} />
+          <TabBar tabs={TABS} activeTab={marked(tab)} onTabChange={go} label={copy.quickNav} />
         </>
       )}
       {sheet}
@@ -259,12 +259,12 @@ function Menu({
       <Divider />
       {MENU.map((item) => (
         <MenuItem
-          key={item.key}
+          key={item.name}
           icon={item.icon}
           label={item.label}
-          active={item.key === marked(tab)}
+          active={item.name === marked(tab)}
           disabled={signingOut}
-          onPress={() => onTab(item.key)}
+          onPress={() => onTab(item.name)}
         />
       ))}
       <Divider />

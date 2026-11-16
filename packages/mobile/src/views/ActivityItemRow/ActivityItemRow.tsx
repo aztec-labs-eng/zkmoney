@@ -29,7 +29,7 @@ export function ActivityItemRow({
   return (
     <ActivityRow
       {...rowView(item)}
-      time={rowTime(item.ts, now)}
+      timestamp={rowTime(item.ts, now)}
       actions={
         url
           ? [

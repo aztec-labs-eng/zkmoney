@@ -4,11 +4,11 @@ import { gradient, radius, space, type } from "./tokens"
 
 /** One step of a how-to: its number on a gradient dot, a title and a line. */
 export function NumberedStepRow({
-  number,
+  index,
   title,
   body,
 }: {
-  number: number
+  index: number
   title: string
   body: string
 }) {
@@ -16,7 +16,7 @@ export function NumberedStepRow({
     <View style={styles.step}>
       <View style={styles.bullet}>
         <Text variant="caption" tone="white" style={styles.number}>
-          {String(number)}
+          {String(index)}
         </Text>
       </View>
       <View style={styles.text}>

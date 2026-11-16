@@ -24,7 +24,7 @@ export function HomeTransactions({
   const visible = (tab === "pending" ? items.filter((item) => item.pending) : items).slice(0, 3)
   const now = Date.now()
   return (
-    <Card tone="surface" style={styles.card}>
+    <Card tone="surface" padding={space[16]} style={styles.card}>
       <View style={styles.bar}>
         <TextTabs items={TABS} value={tab} onChange={setTab} />
         <MoreButton label={copy.viewAll} onPress={onViewAll} />
@@ -46,7 +46,7 @@ export function HomeTransactions({
 }
 
 const styles = StyleSheet.create({
-  card: { gap: space[16], padding: space[16] },
+  card: { gap: space[16] },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   rows: { gap: space[8] },
   empty: { paddingVertical: space[16] },

@@ -113,8 +113,8 @@ export function RequestScreen({ engine, account, onBack }: Props) {
           {failure && <FailureMessage failure={failure} />}
           <Button
             icon="share-forward"
-            label={copy.share}
-            disabled={!current}
+            title={copy.share}
+            isDisabled={!current}
             onPress={() => void onShare()}
           />
         </>

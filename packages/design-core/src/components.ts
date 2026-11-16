@@ -43,7 +43,8 @@ export const components = {
   ContactRow: { web: "ContactRow" },
   CopyableLinkRow: { web: "CopyableLinkRow" },
   DestructiveActionButton: { web: "DestructiveActionButton" },
-  DetailRows: { web: "ConfirmationSheetDetailRow", native: "DetailRows" },
+  DetailRow: { web: "ConfirmationSheetDetailRow", native: "DetailRow" },
+  DetailRows: { native: "DetailRows", note: "the web wallet's .ww-txd__card" },
   Disc: { web: "IconCircle", native: "Disc" },
   Divider: { native: "Divider" },
   DoubleCheckIcon: { web: "DoubleCheckIcon" },
@@ -145,12 +146,23 @@ export type StatusTone = keyof typeof statusTones
 
 /**
  * The props every platform's version of a component takes, by the same names. A platform's version may take
- * more. Each platform's typecheck fails when its version stops taking one of these.
+ * more. Each platform's typecheck fails when its version stops taking one of these. Event, accessibility and
+ * styling props in a platform's own idiom, icon names and element slots stay out.
  */
 export interface ComponentContracts {
+  ActivityRow: { counterparty: string; timestamp: string; amount: string }
   Avatar: { name: string; size?: number }
+  Button: { title: string; buttonStyle?: "gradient" | "secondary"; isDisabled?: boolean }
+  Card: { padding?: number }
+  DetailRow: { label: string; value: string }
+  Disc: { size?: number }
+  Field: { value: string; label: string; placeholder?: string; autoFocus?: boolean; error?: string }
   GradientSpinner: { size?: number }
   /** Each platform names its own glyphs: the app draws the phone set's under the names it shares. */
   Icon: { size: number; color: string }
+  ListRow: { title: string; subtitle: string }
+  NumberedStepRow: { index: number }
+  RoundButton: { size?: number; disabled?: boolean }
   StatusBadge: { label: string }
+  TabBar: { activeTab: string; onTabChange(name: string): void }
 }

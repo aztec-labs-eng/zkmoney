@@ -14,7 +14,7 @@ import {
   size,
   space,
   StatusBadge,
-  type DetailRow,
+  type DetailItem,
 } from "../../ds"
 import {
   expiryLabel,
@@ -46,20 +46,20 @@ export function TxDetailSheet({
   const amount = figure(item)
   const { tx } = item
   const date = item.pending ? copy.noValue : rowTime(item.ts, now)
-  const hash: DetailRow = tx
+  const hash: DetailItem = tx
     ? {
         label: copy.row.txHash,
         value: <HashLink hash={tx.hash} onPress={() => void Linking.openURL(tx.url)} />,
         spoken: truncateMiddle(tx.hash, 12),
       }
     : [copy.row.txHash, copy.noValue]
-  const badge: DetailRow = {
+  const badge: DetailItem = {
     label: copy.row.status,
     value: <StatusBadge {...status} />,
     spoken: status.label,
   }
-  const note: DetailRow[] = item.note ? [[copy.row.note, item.note]] : []
-  const rows: DetailRow[] =
+  const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
+  const rows: DetailItem[] =
     item.kind === "paylink" && item.created
       ? [
           ...note,
@@ -96,14 +96,14 @@ export function TxDetailSheet({
         <View style={styles.buttons}>
           <View style={styles.half}>
             <Button
-              kind="secondary"
+              buttonStyle="secondary"
               icon="share-forward"
-              label={copy.share}
+              title={copy.share}
               onPress={() => void sharePaylink(url, amount)}
             />
           </View>
           <View style={styles.half}>
-            <Button icon="copy" label={copy.copyPaylink} onPress={() => void copyLink(url)} />
+            <Button icon="copy" title={copy.copyPaylink} onPress={() => void copyLink(url)} />
           </View>
         </View>
       )}

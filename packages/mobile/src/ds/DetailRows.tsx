@@ -4,47 +4,55 @@ import { HashLink, type HashLinkProps } from "./HashLink"
 import { Text } from "./Text"
 import { color, radius, space } from "./tokens"
 
-/**
- * A label and its value. A node value, such as a status badge, brings `spoken`, the words VoiceOver
- * reads for it. `"divider"` draws a hairline between groups of rows.
- */
-export type DetailRow =
-  | readonly [label: string, value: string]
+/** A node value, such as a status badge, brings `spoken`, the words VoiceOver reads for it. */
+export type DetailRowProps =
+  | { label: string; value: string }
   | { label: string; value: ReactNode; spoken: string }
-  | "divider"
+
+/** A row of `DetailRows`, as `[label, value]` for words. `"divider"` draws a hairline between groups of rows. */
+export type DetailItem = readonly [label: string, value: string] | DetailRowProps | "divider"
+
+/** A label and its value: the web design system's `ConfirmationSheetDetailRow`. */
+export function DetailRow(row: DetailRowProps) {
+  const { label, value } = row
+  const spoken = "spoken" in row ? row.spoken : row.value
+  const link =
+    isValidElement<HashLinkProps>(value) && value.type === HashLink
+      ? value.props.onPress
+      : undefined
+  return (
+    <View
+      style={styles.row}
+      accessible
+      accessibilityLabel={`${label}, ${spoken}`}
+      accessibilityRole={link && "link"}
+      onAccessibilityTap={link}
+    >
+      <Text tone="secondary">{label}</Text>
+      {typeof value === "string" ? (
+        <Text variant="bodyMed" tone="white" align="right" style={styles.value}>
+          {value}
+        </Text>
+      ) : (
+        <View style={styles.node}>{value}</View>
+      )}
+    </View>
+  )
+}
 
 /** The bordered card of label and value rows a review or a transaction's detail shows. */
-export function DetailRows({ rows }: { rows: readonly DetailRow[] }) {
+export function DetailRows({ rows }: { rows: readonly DetailItem[] }) {
   return (
     <View style={styles.details}>
-      {rows.map((row, i) => {
-        if (row === "divider") return <View key={`divider-${i}`} style={styles.divider} />
-        const { label, value, spoken } =
-          "label" in row ? row : { label: row[0], value: row[1], spoken: row[1] }
-        const link =
-          isValidElement<HashLinkProps>(value) && value.type === HashLink
-            ? value.props.onPress
-            : undefined
-        return (
-          <View
-            key={label}
-            style={styles.row}
-            accessible
-            accessibilityLabel={`${label}, ${spoken}`}
-            accessibilityRole={link && "link"}
-            onAccessibilityTap={link}
-          >
-            <Text tone="secondary">{label}</Text>
-            {typeof value === "string" ? (
-              <Text variant="bodyMed" tone="white" align="right" style={styles.value}>
-                {value}
-              </Text>
-            ) : (
-              <View style={styles.node}>{value}</View>
-            )}
-          </View>
-        )
-      })}
+      {rows.map((row, i) =>
+        row === "divider" ? (
+          <View key={`divider-${i}`} style={styles.divider} />
+        ) : "label" in row ? (
+          <DetailRow key={row.label} {...row} />
+        ) : (
+          <DetailRow key={row[0]} label={row[0]} value={row[1]} />
+        ),
+      )}
     </View>
   )
 }

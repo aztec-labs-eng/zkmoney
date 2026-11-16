@@ -6,8 +6,8 @@ const meta = {
   title: "Rows & Lists/ActivityRow",
   component: ActivityRow,
   args: {
-    title: "@ada",
-    time: "Today, 12:00",
+    counterparty: "@ada",
+    timestamp: "Today, 12:00",
     amount: "-$18.00",
     avatar: { name: "@ada" },
     onPress: action("press"),
@@ -20,7 +20,7 @@ type Story = StoryObj<typeof meta>
 export const Sent: Story = {}
 
 export const Received: Story = {
-  args: { title: "@bo", amount: "+$24.00", avatar: { name: "@bo" } },
+  args: { counterparty: "@bo", amount: "+$24.00", avatar: { name: "@bo" } },
 }
 
 export const Pending: Story = {
@@ -29,8 +29,8 @@ export const Pending: Story = {
 
 export const Deposit: Story = {
   args: {
-    title: "Deposit",
-    time: "Today, 11:58",
+    counterparty: "Deposit",
+    timestamp: "Today, 11:58",
     amount: "+$74.75",
     avatar: { icon: "arrow-down-circle" },
     status: { label: "Crediting", tone: "pending" },
@@ -39,8 +39,8 @@ export const Deposit: Story = {
 
 export const Paylink: Story = {
   args: {
-    title: "Requested via paylink",
-    time: "Today, 11:59",
+    counterparty: "Requested via paylink",
+    timestamp: "Today, 11:59",
     amount: "+$10.00",
     avatar: { icon: "link" },
     status: { label: "Unclaimed", tone: "awaitingClaim" },

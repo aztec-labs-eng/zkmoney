@@ -15,10 +15,10 @@ export interface ActivityRowAction {
 }
 
 export interface ActivityRowProps {
-  /** The counterparty line, such as "@ada" or "Deposit". */
-  title: string
+  /** Such as "@ada" or "Deposit". */
+  counterparty: string
   /** Such as "Today, 12:00". */
-  time: string
+  timestamp: string
   /** The signed figure; a leading "+" draws it green. */
   amount: string
   status?: { label: string; tone: BadgeTone }
@@ -33,8 +33,8 @@ export interface ActivityRowProps {
 
 /** The web design system's `ActivityListRow`: a transaction's card in a feed. */
 export function ActivityRow({
-  title,
-  time,
+  counterparty,
+  timestamp,
   amount,
   status,
   avatar,
@@ -54,10 +54,10 @@ export function ActivityRow({
       )}
       <View style={styles.who}>
         <Text variant="label" numberOfLines={1}>
-          {title}
+          {counterparty}
         </Text>
         <Text variant="caption" tone="secondary">
-          {time}
+          {timestamp}
         </Text>
       </View>
       <View style={styles.right}>

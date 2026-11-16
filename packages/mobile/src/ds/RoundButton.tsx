@@ -9,8 +9,8 @@ export interface RoundButtonProps {
   iconSize?: number
   /** The top bar's 50-point size, ringed. */
   big?: boolean
-  /** A contact page's 32-point size, for the actions beside its name. */
-  small?: boolean
+  /** The diameter, in place of the 40 points or `big`'s 50. */
+  size?: number
   disabled?: boolean
   onPress(): void
 }
@@ -21,7 +21,7 @@ export function RoundButton({
   label,
   iconSize = 16,
   big,
-  small,
+  size: diameter = big ? size.iconButton : size.glassCircle,
   disabled,
   onPress,
 }: RoundButtonProps) {
@@ -35,8 +35,8 @@ export function RoundButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.round,
-        big && styles.big,
-        small && styles.small,
+        { width: diameter, height: diameter },
+        big && styles.ring,
         disabled && styles.off,
         pressed && pressable.pressed,
       ]}
@@ -48,19 +48,11 @@ export function RoundButton({
 
 const styles = StyleSheet.create({
   round: {
-    width: size.glassCircle,
-    height: size.glassCircle,
     borderRadius: radius.full,
     backgroundColor: color.glass,
     alignItems: "center",
     justifyContent: "center",
   },
-  big: {
-    width: size.iconButton,
-    height: size.iconButton,
-    borderWidth: 1,
-    borderColor: color.glassRim,
-  },
-  small: { width: size.chatAction, height: size.chatAction },
+  ring: { borderWidth: 1, borderColor: color.glassRim },
   off: { opacity: opacity.off },
 })
