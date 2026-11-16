@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { createBurnDurations, memoryBackend, openDatabase } from "@obsidion/front-core"
-import {
-  DEFAULT_BURN_LANDING,
-  burnLanding,
-  recordBurnDuration,
-} from "../../../src/features/withdraw/burnTiming"
+import { createBurnDurations } from "../../src/engine/burnDurations"
+import { DEFAULT_BURN_LANDING, burnLanding, recordBurnDuration } from "../../src/engine/burnTiming"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 
 const memoryStorage = () => createBurnDurations({ db: openDatabase(memoryBackend()) })
 
