@@ -378,20 +378,20 @@ export function withdrawalStepper(
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
-      // Best-effort explorer link — never blocks `done`, omitted when ambiguous. The search starts
-      // at the burn's time, unless a rebuild stamped its own clock there: a release before that
-      // would be missed, so the reader's own look-back stands.
+      // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
+      // clock there: a release before that would be missed, so the reader's own look-back stands.
+      // A release outside the window never blocks `done`. Through an executor a failed read
+      // retries next pass, since the release tells a recovered payout from a paid one.
       const fromBlock =
         record.startTimeEstimated || !l1BlockAt
           ? undefined
           : await bestEffort("unknown", l1BlockAt(record.startTime))
-      const l1TxHash = await bestEffort(
-        "unknown",
+      const release =
         fromBlock === undefined
           ? reader.resolveL1TxHash(withdrawalId)
-          : reader.resolveL1TxHash(withdrawalId, { fromBlock }),
-      )
+          : reader.resolveL1TxHash(withdrawalId, { fromBlock })
       const executor = record.deployment?.executor
+      const l1TxHash = executor ? await release : await bestEffort("unknown", release)
       const recovery =
         l1TxHash && executor
           ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
