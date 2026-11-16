@@ -274,6 +274,9 @@ importers:
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../../lint-config
+      '@obsidion/metrics-policy':
+        specifier: workspace:*
+        version: link:../../metrics-policy
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../../passkey-web
