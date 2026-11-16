@@ -273,7 +273,7 @@ describe("claimLinkToL1", () => {
         undefined,
         tip,
       ),
-    ).rejects.toThrow(/too little/)
+    ).rejects.toMatchObject({ code: "paylink.belowWithdrawalFee" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )
