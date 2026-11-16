@@ -85,7 +85,7 @@ The build departs from upstream's release build in four places. Each goes when u
 
 The slices' minimum is iOS 18.4, which the pin sets as `minimumIos`. Barretenberg's presets compile for iOS 16.3. But Zig compiles against its own libc++ headers, which assume the libc++ of their own release whatever the minimum, and Xcode's linker accepts any symbol of the current SDK. So each slice imports the destructor, the vtable and the typeinfo of `std::bad_function_call` from the system's libc++, which has them from iOS 18.4. Below that, the slice would not load. The build fails when a slice imports a libc++ feature that the SDK's `__configuration/availability.h` dates after the slice's minimum. In a build that was not kept, defining that destructor in the wrapper removed the three imports and passed the check at iOS 16.3. No iOS 16 or 17 system was there to load the result.
 
-The pin fixes barretenberg's source and its compiler. Two things stay open. Barretenberg's build fetches libdeflate and cpp-httplib by tag, as upstream's release build does. Xcode supplies the linker, the SDK and libdeflate's compiler. On one machine with Xcode 27.2, rebuilding barretenberg from an empty cache gave byte-identical slices. No second machine has built it.
+The pin fixes barretenberg's source and its compiler. Two things stay open. Barretenberg's build fetches libdeflate and cpp-httplib by tag, as upstream's release build does. Xcode supplies the linker, the SDK and libdeflate's compiler. On one machine with Xcode 27.2, rebuilding barretenberg from an empty cache gave byte-identical slices. An M1 Max with Xcode 26.4.1 built slices of the same size with other bytes, so two machines with different Xcodes do not build the same framework.
 
 ## Parity test
 
@@ -118,7 +118,7 @@ These results are from one run on an Apple M5 Pro (15 cores, 64 GB) with macOS 2
 | `ecdsar1+transfer_1_recursions+sponsored_fpc` | to rollup | 1.1 s | 463 MB | 473 MB | 1.5 s | 47 MB | 245 MB |
 | `schnorr+deploy_tokenContract_with_registration+sponsored_fpc` | to public | 1.2 s | 479 MB | 488 MB | 1.6 s | 48 MB | 253 MB |
 
-A Mac with free memory never has to write the mapped files back, so low memory mode costs it little time. A phone will pay more. No device was measured, and the device slice has not run. Each proof ran in its own process, after an unmeasured run of the same proof that filled the CRS folder. The simulator runs, on iOS 27.0 and on iOS 26.0, each verified all 22 proofs.
+A Mac with free memory never has to write the mapped files back, so low memory mode costs it little time. A phone will pay more, and low memory mode has not run on one. The device slice has run in the app on an iPhone 16 Pro with 8 GB, which takes normal mode by the app's rule. A proof there took about 4 seconds by the app's file dates, and nothing recorded its memory. Each proof ran in its own process, after an unmeasured run of the same proof that filled the CRS folder. The simulator runs, on iOS 27.0 and on iOS 26.0, each verified all 22 proofs.
 
 The inputs are upstream's benchmark transactions. Their hiding kernels are the published v6.0.0 ones, but they use upstream's test accounts, not the wallet's passkey account. A transaction captured from the mobile app's web view would test the wallet's own circuits.
 
