@@ -9,6 +9,7 @@ import {
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
+import { WalletError } from "../engine/errors"
 import type { ChainFacts } from "./chainFacts"
 
 /** Waits between the three attempts. */
@@ -76,7 +77,7 @@ export async function bridgeOfToken(
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
-  if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
+  if (!bridge) throw new WalletError("config.invalid", `No oxide bridge lists the token ${token}`)
   return bridge
 }
 
