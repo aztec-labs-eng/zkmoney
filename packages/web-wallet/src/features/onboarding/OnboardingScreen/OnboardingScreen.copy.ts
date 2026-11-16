@@ -38,7 +38,7 @@ export default {
       "Your deposit opened the wallet. Registration is still pending. Check its status or retry if needed. Do not send another deposit.",
     urgent: "@{tag} is taking longer than usual. It is still reserved and still being confirmed.",
     received:
-      "Your deposit is in. The name is being confirmed on-chain and you can enter the wallet now.",
+      "Your deposit is in. The name is being confirmed onchain and you can enter the wallet now.",
     replaceUnfunded:
       "The earned price differs from this registration's original quote. Nothing was sent to the original address, so request a new one at the earned price.",
     quoteMismatch:

@@ -1,7 +1,7 @@
 export default {
   status: {
     registered: "Registered, funds on the way",
-    confirming: "Confirming on-chain",
+    confirming: "Confirming onchain",
     registering: "Registering @{tag}",
     received: "Deposit received, waiting for the sweep",
     refund: "Refund needed for earned price",

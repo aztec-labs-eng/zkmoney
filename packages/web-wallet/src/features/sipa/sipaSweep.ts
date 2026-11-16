@@ -28,7 +28,7 @@ import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, displayTokenSymbol } from "@obsidion/core/constants"
 import {
   buildDepositIntent,
   buildSipaSweepCall,
@@ -356,7 +356,10 @@ export async function sweepChannel(params: {
     display: {
       title: "Finish your zk.money deposit",
       lines: [
-        ["Amount", `${depositAmounts(record).grossDisplay} ${record.tokenSymbol}`],
+        [
+          "Amount",
+          `${depositAmounts(record).grossDisplay} ${displayTokenSymbol(record.tokenSymbol)}`,
+        ],
         ["Deposit address", record.sipaAddress],
         ["Network tip to", destination],
       ],
@@ -424,7 +427,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
   if (!row) {
     throw record.tokenSymbol
-      ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })
+      ? new SweepRefusedError("sweep.noRoute", { symbol: displayTokenSymbol(record.tokenSymbol) })
       : new SweepRefusedError("sweep.noRouteUnnamed")
   }
   const [implementation, terms] = await Promise.all([

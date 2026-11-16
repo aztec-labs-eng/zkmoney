@@ -452,6 +452,12 @@ describe("unsweepableCopy", () => {
     expect(small).toContain("deposit fee (0.25 USDC)")
   })
 
+  it("names an Oxide L2 symbol by its asset", () => {
+    const text = copy({ amount: "0.4", fee: ONE_DAI, tokenSymbol: "OXDAI" })
+    expect(text).toContain("deposit fee (1 DAI)")
+    expect(text).not.toContain("OXDAI")
+  })
+
   it.each([
     ["between the fee and the cap", { amount: "95", fee: ONE_DAI }],
     ["for a record with no persisted fee", { amount: "0.4", fee: undefined }],

@@ -10,7 +10,7 @@
  * without it the copy names no cause at that end. Refill cannot lift it, so that case says waiting
  * will not help and points to the published per-deposit limit instead.
  */
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { displayTokenSymbol, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { depositAmounts, isNativeEth, type SipaDeposit } from "@obsidion/front-core"
 import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "../limits/publicLimit"
 
@@ -24,7 +24,7 @@ export function unsweepableCopy(
   decimals?: number,
 ): string {
   const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record, decimals)
-  const symbol = record.tokenSymbol || WALLET_TOKEN_SYMBOL
+  const symbol = displayTokenSymbol(record.tokenSymbol || WALLET_TOKEN_SYMBOL)
   // The fee is met by the token sent, scaled by its decimals alone.
   const feeLabel = `${feeDisplay} ${symbol}`
   // Only the forwarded amount meets the ceiling, so a known fee raises it by exactly that much;
