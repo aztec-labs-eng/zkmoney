@@ -575,6 +575,27 @@ describe("engine payments", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
   })
+
+  it("sweeps the links with the account's own wallet, account, token and contracts", async () => {
+    vi.useFakeTimers()
+    const services = {
+      wallet: { is: "wallet" },
+      account: { is: "account" },
+      token: { is: "token" },
+      contractService: { is: "contractService" },
+    } as unknown as OpenedAccount["services"]
+    const swept: unknown[] = []
+    const base = activity(memoryStore(NOTHING_YET).readonly)
+    const held = account({
+      services,
+      activity: { ...base, links: (values) => (swept.push(values), base.links(values)) },
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(swept).toEqual([services])
+  })
 })
 
 describe("engine requests", () => {
