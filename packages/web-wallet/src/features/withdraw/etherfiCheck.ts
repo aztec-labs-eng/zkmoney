@@ -13,7 +13,7 @@ import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"
 import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../config/env"
+import { ohttpFetchOf, type WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 
@@ -92,15 +92,24 @@ export function etherfiFactoryClient(config: WebWalletConfig): Reader {
   return createPublicClient({ chain: mainnet, transport: http(url, { timeout: 15_000 }) })
 }
 
-/** `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. */
-export function etherfiOptimismClient(): Reader {
-  const url = import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
-  return createPublicClient({ chain: optimism, transport: http(url, { timeout: 15_000 }) })
+/**
+ * `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. A pinned
+ * build asks the public one's origin over OHTTP, a gateway target with a keyed upstream.
+ */
+export function etherfiOptimismClient(config: WebWalletConfig): Reader {
+  const fetchFn = ohttpFetchOf(config)
+  const url = fetchFn
+    ? PUBLIC_OPTIMISM_RPC_URL
+    : import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
+  return createPublicClient({
+    chain: optimism,
+    transport: http(url, { timeout: 15_000, ...(fetchFn ? { fetchFn } : {}) }),
+  })
 }
 
 const liveDeps = (config: WebWalletConfig): EtherfiCheckDeps => ({
   mainnet: etherfiFactoryClient(config),
-  optimism: etherfiOptimismClient(),
+  optimism: etherfiOptimismClient(config),
 })
 
 /** Each address's verdict, read again on every read; a read that throws is `unknown`. */
