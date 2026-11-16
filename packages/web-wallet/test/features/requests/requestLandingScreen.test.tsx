@@ -61,6 +61,7 @@ vi.mock("../../../src/config/env", async () => {
   return {
     l1Transport: () => http("http://127.0.0.1:8545"),
     ccipRead: () => undefined,
+    endpointFetch: () => undefined,
   }
 })
 vi.mock("../../../src/config/oxideTuple", () => ({

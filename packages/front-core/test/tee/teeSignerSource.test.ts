@@ -21,7 +21,7 @@ vi.mock("@obsidion/sdk", async () => {
   }
 })
 
-import { createOxideTeeSignerSource } from "../../src/tee/teeSignerSource"
+import { createOxideTeeSignerSource, fleetSignerConnector } from "../../src/tee/teeSignerSource"
 
 const FAKE_PORTAL = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3"
 const FAKE_ENCLAVE_URL = "http://enclave/rpc"
@@ -197,5 +197,38 @@ describe("createOxideTeeSignerSource", () => {
     expect(await source.load()).toBe(FAKE_SIGNER)
     expect(connect).toHaveBeenCalledWith(FAKE_ENCLAVE_URL, FAKE_PORTAL)
     expect(loadTeeSignerMock).not.toHaveBeenCalled()
+  })
+})
+
+describe("fleetSignerConnector", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ["through the given fetch", "given"],
+    ["direct without one", "global"],
+  ])("reads L1 %s", async (_, via) => {
+    const sent: { via: string; url: string }[] = []
+    const recorder =
+      (name: string): typeof fetch =>
+      async (input, init) => {
+        const request = new Request(input, init)
+        sent.push({ via: name, url: request.url })
+        const { id } = (await request.json()) as { id: number }
+        return Response.json({ jsonrpc: "2.0", id, result: "0x2a" })
+      }
+    vi.stubGlobal("fetch", recorder("global"))
+    loadTeeSignerMock.mockImplementationOnce(async (_url, _portal, client) => {
+      await client.request({ method: "eth_blockNumber" })
+      return FAKE_SIGNER
+    })
+    const connect = fleetSignerConnector(
+      L1_OPTS.l1RpcUrl,
+      sepolia,
+      via === "given" ? recorder("given") : undefined,
+    )
+
+    await connect(FAKE_ENCLAVE_URL, FAKE_PORTAL)
+
+    expect(sent).toEqual([{ via, url: "http://l1.rpc/" }])
   })
 })
