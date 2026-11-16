@@ -57,12 +57,6 @@ function readKeyConfig(bytes: Uint8Array): KeyConfig | null {
   return config
 }
 
-export function parseKeyConfig(bytes: Uint8Array): KeyConfig {
-  const config = readKeyConfig(bytes)
-  if (config === null) throw new OhttpError("keyConfig.unsupported", "unknown KEM")
-  return config
-}
-
 /** Refuses a key id over a byte, a key of the wrong length, and an off-curve P-256 key. */
 export function checkKey({ keyId, kemId, publicKey }: KeyConfig): void {
   const size = PUBLIC_KEY_SIZE.get(kemId)

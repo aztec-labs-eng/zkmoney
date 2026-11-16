@@ -140,17 +140,24 @@ function readBody(r: Reader): Pick<BhttpResponse, "headers" | "content" | "trail
   return { headers, content, trailers }
 }
 
+/** The size a message of `length` bytes pads to under `buckets`. */
+export function paddedLength(
+  length: number,
+  buckets: readonly number[] = DEFAULT_PADDING_BUCKETS,
+): number {
+  const largest = buckets[buckets.length - 1]
+  if (largest === undefined) return length
+  return buckets.find((b) => b >= length) ?? Math.ceil(length / largest) * largest
+}
+
 function pad(message: Uint8Array, buckets: readonly number[]): Uint8Array {
   if (
     buckets.some((b, i) => !Number.isSafeInteger(b) || b <= 0 || (i > 0 && b <= buckets[i - 1]!))
   ) {
     throw new OhttpError("bhttp.invalidPadding", "buckets must be ascending positive integers")
   }
-  const largest = buckets[buckets.length - 1]
-  if (largest === undefined) return message
-  const size =
-    buckets.find((b) => b >= message.length) ?? Math.ceil(message.length / largest) * largest
-  const out = new Uint8Array(size)
+  if (buckets.length === 0) return message
+  const out = new Uint8Array(paddedLength(message.length, buckets))
   out.set(message)
   return out
 }

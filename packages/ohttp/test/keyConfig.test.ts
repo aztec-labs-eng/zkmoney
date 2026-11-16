@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
   type KeyConfig,
-  parseKeyConfig,
   parseKeyConfigs,
   selectKeyConfig,
   serializeKeyConfig,
   serializeKeyConfigs,
-} from "../src/index.js"
+} from "../src/keyConfig.js"
 import { hex } from "./hex.js"
 
 const code = (c: string) => expect.objectContaining({ code: c })
@@ -84,10 +83,7 @@ describe("application/ohttp-keys", () => {
     expect(() => parseKeyConfigs(bytes)).toThrow(code("keyConfig.malformed"))
   })
 
-  it("refuses to serialize or parse a config it cannot encode", () => {
-    expect(() => parseKeyConfig(hex("05 abcd 0102 0004 00010001"))).toThrow(
-      code("keyConfig.unsupported"),
-    )
+  it("refuses to serialize a config it cannot encode", () => {
     for (const bad of [
       { ...p256, keyId: 256 },
       { ...p256, publicKey: new Uint8Array(64) },

@@ -13,7 +13,6 @@ import {
   encapsulateRequest,
   encodeRequest,
   encodeResponse,
-  generateGatewayKey,
   parseKeyConfigs,
   selectKeyConfig,
   serializeKeyConfigs,
@@ -21,6 +20,10 @@ import {
 import { hex, toHex } from "./hex.js"
 
 const code = (c: string) => expect.objectContaining({ code: c })
+
+/** A gateway key from a random seed. */
+const randomKey = (keyId: number) =>
+  deriveGatewayKey(keyId, crypto.getRandomValues(new Uint8Array(32)))
 
 const request: BhttpRequest = {
   method: "POST",
@@ -44,7 +47,7 @@ const clientConfig = (keys: readonly GatewayKey[]): KeyConfig =>
 
 describe("client and gateway", () => {
   it("carry a request and its one response end to end, adding the stated overhead", async () => {
-    const key = await generateGatewayKey(7)
+    const key = await randomKey(7)
     const body = encodeRequest(request)
     const sent = await encapsulateRequest(clientConfig([key]), body)
     expect(sent.encapsulated.length).toBe(body.length + ENCAPSULATED_REQUEST_OVERHEAD)
@@ -58,7 +61,7 @@ describe("client and gateway", () => {
   })
 
   it("seal only one response to a request", async () => {
-    const key = await generateGatewayKey(7)
+    const key = await randomKey(7)
     const sent = await encapsulateRequest(key.config, encodeRequest(request))
     const opened = await decapsulateRequest([key], sent.encapsulated)
     await opened.sealResponse(encodeResponse(response))
@@ -68,14 +71,14 @@ describe("client and gateway", () => {
   })
 
   it("select the gateway key by key id during rotation", async () => {
-    const oldKey = await generateGatewayKey(1)
-    const newKey = await generateGatewayKey(2)
+    const oldKey = await randomKey(1)
+    const newKey = await randomKey(2)
     const sent = await encapsulateRequest(clientConfig([newKey]), encodeRequest(request))
     expect((await decapsulateRequest([oldKey, newKey], sent.encapsulated)).keyId).toBe(2)
   })
 
   it.each([
-    ["a key id that does not fit a byte", () => generateGatewayKey(256)],
+    ["a key id that does not fit a byte", () => randomKey(256)],
     ["a seed shorter than 32 bytes", () => deriveGatewayKey(1, new Uint8Array(31))],
     ["a seed longer than 8192 bytes", () => deriveGatewayKey(1, new Uint8Array(8193))],
   ])("refuse %s", async (_, make) => {
@@ -106,7 +109,7 @@ describe("client and gateway", () => {
   })
 
   it("keep a private key that cannot be exported", async () => {
-    const keys = [await generateGatewayKey(1), await deriveGatewayKey(2, new Uint8Array(32))]
+    const keys = [await randomKey(1), await deriveGatewayKey(2, new Uint8Array(32))]
     for (const { keyPair } of keys) {
       expect(keyPair.privateKey.extractable).toBe(false)
       await expect(crypto.subtle.exportKey("pkcs8", keyPair.privateKey)).rejects.toThrow()
@@ -131,7 +134,7 @@ describe("gateway refusals", () => {
       "request.openFailed",
     ],
   ])("%s", async (_, mutate, expected) => {
-    const key = await generateGatewayKey(4)
+    const key = await randomKey(4)
     const sent = await encapsulateRequest(key.config, encodeRequest(request))
     await expect(decapsulateRequest([key], mutate(sent.encapsulated))).rejects.toThrow(
       code(expected),
@@ -139,7 +142,7 @@ describe("gateway refusals", () => {
   })
 
   it("refuses a request when it holds no keys", async () => {
-    const key = await generateGatewayKey(4)
+    const key = await randomKey(4)
     const sent = await encapsulateRequest(key.config, encodeRequest(request))
     await expect(decapsulateRequest([], sent.encapsulated)).rejects.toThrow(
       code("request.unknownKey"),
@@ -147,7 +150,7 @@ describe("gateway refusals", () => {
   })
 
   it("refuses two keys with the same key id and KEM", async () => {
-    const [a, b] = await Promise.all([generateGatewayKey(1), generateGatewayKey(1)])
+    const [a, b] = await Promise.all([randomKey(1), randomKey(1)])
     const sent = await encapsulateRequest(a.config, encodeRequest(request))
     await expect(decapsulateRequest([a, b], sent.encapsulated)).rejects.toThrow(
       code("keyConfig.malformed"),
@@ -155,7 +158,7 @@ describe("gateway refusals", () => {
   })
 
   it("refuses a request sealed to another gateway key with the same key id", async () => {
-    const [a, b] = await Promise.all([generateGatewayKey(1), generateGatewayKey(1)])
+    const [a, b] = await Promise.all([randomKey(1), randomKey(1)])
     const sent = await encapsulateRequest(a.config, encodeRequest(request))
     await expect(decapsulateRequest([b], sent.encapsulated)).rejects.toThrow(
       code("request.openFailed"),
@@ -169,7 +172,7 @@ describe("client refusals", () => {
     ["tampered nonce", (m: Uint8Array) => flip(m, 0, 0x01), "response.openFailed"],
     ["tampered ciphertext", (m: Uint8Array) => flip(m, m.length - 1, 0x01), "response.openFailed"],
   ])("%s response", async (_, mutate, expected) => {
-    const key = await generateGatewayKey(5)
+    const key = await randomKey(5)
     const sent = await encapsulateRequest(key.config, encodeRequest(request))
     const opened = await decapsulateRequest([key], sent.encapsulated)
     const sealed = await opened.sealResponse(encodeResponse(response))
@@ -177,7 +180,7 @@ describe("client refusals", () => {
   })
 
   it("refuses a response sealed for another request", async () => {
-    const key = await generateGatewayKey(5)
+    const key = await randomKey(5)
     const body = encodeRequest(request)
     const [first, second] = await Promise.all(
       [1, 2].map(() => encapsulateRequest(key.config, body)),
@@ -188,7 +191,7 @@ describe("client refusals", () => {
   })
 
   it("refuses to seal to a config without the package's suite", async () => {
-    const { config } = await generateGatewayKey(1)
+    const { config } = await randomKey(1)
     const x25519 = { ...config, kemId: 0x0020, publicKey: new Uint8Array(32) }
     const chacha = { ...config, algorithms: [{ kdfId: 1, aeadId: 3 }] }
     for (const c of [x25519, chacha]) {
@@ -203,7 +206,7 @@ describe("client refusals", () => {
     ["a negative key id", { keyId: -1 }],
     ["a short public key", { publicKey: new Uint8Array(64) }],
   ])("refuses to seal to a config with %s", async (_, change) => {
-    const { config } = await generateGatewayKey(1)
+    const { config } = await randomKey(1)
     await expect(
       encapsulateRequest({ ...config, ...change }, encodeRequest(request)),
     ).rejects.toThrow(code("keyConfig.malformed"))

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { decodeRequest, decodeResponse, encodeRequest, encodeResponse } from "../src/bhttp.js"
 import { decapsulateWith } from "../src/decapsulate.js"
 import { encapsulateWith } from "../src/encapsulate.js"
-import { parseKeyConfig, selectKeyConfig, serializeKeyConfig } from "../src/keyConfig.js"
+import { parseKeyConfigs, selectKeyConfig, serializeKeyConfig } from "../src/keyConfig.js"
 import type { Primitives } from "../src/suite.js"
 import { hex, toHex } from "./hex.js"
 
@@ -40,9 +40,15 @@ async function appendixPrimitives(): Promise<Primitives> {
   }
 }
 
+/** The appendix's one key config, read as a one-entry `application/ohttp-keys` list. */
+function appendixConfig() {
+  const config = hex(A.keyConfig)
+  return parseKeyConfigs(Uint8Array.of(config.length >> 8, config.length & 0xff, ...config))[0]!
+}
+
 describe("RFC 9458 Appendix A", () => {
   it("parses and re-serializes the key config, and refuses its X25519 suite", () => {
-    const config = parseKeyConfig(hex(A.keyConfig))
+    const config = appendixConfig()
     expect(config.keyId).toBe(1)
     expect(config.kemId).toBe(0x0020)
     expect(config.algorithms).toEqual([
@@ -73,11 +79,7 @@ describe("RFC 9458 Appendix A", () => {
   })
 
   it("reproduces the encapsulated request and opens the encapsulated response", async () => {
-    const sent = await encapsulateWith(
-      await appendixPrimitives(),
-      parseKeyConfig(hex(A.keyConfig)),
-      hex(A.request),
-    )
+    const sent = await encapsulateWith(await appendixPrimitives(), appendixConfig(), hex(A.request))
     expect(toHex(sent.encapsulated)).toBe(A.encRequest)
     expect(toHex(await sent.openResponse(hex(A.encResponse)))).toBe(A.response)
   })
@@ -85,7 +87,7 @@ describe("RFC 9458 Appendix A", () => {
   it("opens the encapsulated request and reproduces the encapsulated response", async () => {
     const primitives = await appendixPrimitives()
     const { kem } = primitives
-    const config = parseKeyConfig(hex(A.keyConfig))
+    const config = appendixConfig()
     const key = {
       config,
       keyPair: {

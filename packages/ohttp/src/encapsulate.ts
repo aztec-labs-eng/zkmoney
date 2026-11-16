@@ -40,9 +40,7 @@ export async function encapsulateWith(
     u16(KDF_HKDF_SHA256),
     u16(AEAD_AES_128_GCM),
   )
-  const recipientPublicKey = await kem.deserializePublicKey(config.publicKey).catch((cause) => {
-    throw new OhttpError("keyConfig.malformed", "public key", { cause })
-  })
+  const recipientPublicKey = await kem.deserializePublicKey(config.publicKey)
   const context = await suite.createSenderContext({
     recipientPublicKey,
     info: requestInfo(header),

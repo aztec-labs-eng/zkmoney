@@ -1,7 +1,7 @@
 import type { KemInterface } from "@hpke/core"
 import { Reader } from "./bytes.js"
 import { OhttpError } from "./errors.js"
-import { type KeyConfig, checkUnique, isUint } from "./keyConfig.js"
+import { type KeyConfig, checkKey, checkUnique } from "./keyConfig.js"
 import { HEADER_SIZE, requestInfo, responseSealer } from "./response.js"
 import {
   AEAD_AES_128_GCM,
@@ -27,12 +27,6 @@ export interface GatewayRequest {
   sealResponse(response: Uint8Array): Promise<Uint8Array>
 }
 
-function checkKeyId(keyId: number): void {
-  if (!isUint(keyId, 0xff)) {
-    throw new OhttpError("keyConfig.malformed", "key id")
-  }
-}
-
 async function gatewayKey(
   keyId: number,
   pair: CryptoKeyPair,
@@ -40,8 +34,10 @@ async function gatewayKey(
 ): Promise<GatewayKey> {
   const publicKey = new Uint8Array(await kem.serializePublicKey(pair.publicKey))
   const algorithms = [{ kdfId: KDF_HKDF_SHA256, aeadId: AEAD_AES_128_GCM }]
+  const config = { keyId, kemId: kem.id, publicKey, algorithms }
+  checkKey(config)
   const keyPair = { publicKey: pair.publicKey, privateKey: await nonExtractable(pair.privateKey) }
-  return { config: { keyId, kemId: kem.id, publicKey, algorithms }, keyPair }
+  return { config, keyPair }
 }
 
 /** @hpke/core makes only extractable P-256 private keys; this copy cannot be exported. */
@@ -60,15 +56,8 @@ async function nonExtractable(privateKey: CryptoKey): Promise<CryptoKey> {
   }
 }
 
-export async function generateGatewayKey(keyId: number): Promise<GatewayKey> {
-  checkKeyId(keyId)
-  const kem = p256()
-  return gatewayKey(keyId, await kem.generateKeyPair(), kem)
-}
-
 /** The gateway key that HPKE's DeriveKeyPair gives for `seed` (32 to 8192 bytes). */
 export async function deriveGatewayKey(keyId: number, seed: Uint8Array): Promise<GatewayKey> {
-  checkKeyId(keyId)
   // @hpke/core refuses input keying material over 8192 bytes.
   if (seed.length < 32 || seed.length > 8192) {
     throw new OhttpError("keyConfig.malformed", "seed length")
