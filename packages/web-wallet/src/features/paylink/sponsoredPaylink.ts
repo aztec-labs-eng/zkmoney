@@ -130,7 +130,7 @@ import {
   burnPayout,
   currentDeployment,
   payoutOptions,
-  planPayoutLeg,
+  planSwapLeg,
   splitLeg,
   stablecoinRecordFields,
   sessionSwapRecoverer,
@@ -139,6 +139,7 @@ import {
   withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
+  type SwapLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -1474,7 +1475,11 @@ export function claimLinkToL1(
   )
 }
 
-/** The leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
+/**
+ * The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). It pays a swap escrow,
+ * which Activity recovers: a USDC or USDT payout's recovery would need the link escrow's release data, which this
+ * wallet does not keep.
+ */
 export async function planLinkClaimSwap(
   session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
@@ -1483,11 +1488,11 @@ export async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<PlannedLeg | undefined> {
+): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planPayoutLeg(
+  return planSwapLeg(
     session.page.chain,
     (tuple) => sessionSwapRecoverer(session, tuple),
     receiveAsset,

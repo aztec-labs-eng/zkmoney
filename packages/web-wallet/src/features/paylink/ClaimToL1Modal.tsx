@@ -106,6 +106,7 @@ export function ClaimToL1Modal({
   planSwap,
   onClaimInstead,
   offersSpeed = false,
+  escrowSwaps = false,
 }: {
   link: PaymentLink
   /** The wallet can sign — the confirm CTA waits on it. */
@@ -130,6 +131,8 @@ export function ClaimToL1Modal({
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
   offersSpeed?: boolean
+  /** A swap pays a swap escrow, as `planSwap` plans it; else USDC and USDT swap in the stablecoin withdrawal executor. */
+  escrowSwaps?: boolean
 }) {
   const txAmountCap = useTxAmountCap()
   const busy = useUserFlowActive()
@@ -305,6 +308,7 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? null,
     executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
+    escrow: escrowSwaps,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.

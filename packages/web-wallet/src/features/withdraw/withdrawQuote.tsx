@@ -90,6 +90,8 @@ export type SwapArgs = {
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
+  /** The swap runs in a swap escrow, as a signed-in link claim's does, never in the stablecoin withdrawal executor. */
+  escrow?: boolean
 }
 /** A new input holds this long first, so typing simulates only the amount it settles on. */
 export const SWAP_DEBOUNCE_MS = 300
@@ -151,7 +153,7 @@ export async function simulateSwapForTuple(
   page: PageFacts,
 ): Promise<SwapQuote> {
   const { output } = args
-  if ((output === "USDC" || output === "USDT") && (args.daiForGas ?? 0n) === 0n) {
+  if ((output === "USDC" || output === "USDT") && (args.daiForGas ?? 0n) === 0n && !args.escrow) {
     return quoteStablecoinRoute({ ...args, output }, tuple, page)
   }
   const simulator = await page.chain.swapSimulator(tuple).ready()
@@ -255,6 +257,7 @@ export function useSwapSimulation({
   executor,
   proverTip = 0n,
   daiForGas = 0n,
+  escrow = false,
   quotes,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -270,6 +273,8 @@ export function useSwapSimulation({
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
   daiForGas?: bigint
+  /** Price a USDC or USDT route on a swap escrow, as a signed-in link claim pays it. */
+  escrow?: boolean
   /** Where a swap key's quote is read: the page's when absent. */
   quotes?: (key: SwapKey) => ReadonlyStore<QueryState<SwapQuote>>
 }): WithdrawalQuoteState {
@@ -284,8 +289,9 @@ export function useSwapSimulation({
       recipient,
       proverTip,
       daiForGas,
+      ...(escrow ? { escrow } : {}),
     }),
-    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas],
+    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas, escrow],
   )
   const { key, before } = useDebouncedKey(typed, SWAP_DEBOUNCE_MS)
   // Testnet has no swap stack; sandbox and mainnet both deploy one.
