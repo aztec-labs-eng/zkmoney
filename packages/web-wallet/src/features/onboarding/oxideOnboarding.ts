@@ -12,49 +12,40 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee-plan.md).
  */
 import type { PageFacts } from "../../session/pageChain"
-import { assertEarnedQuote } from "../registration/earnedQuote"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
+  claimWith,
   MAX_PASSKEY_CANDIDATES,
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
-  receivedClaimTerms,
   deriveBootstrapKey,
   readInstalledPasskeyKey,
   requireVerifiedIdentity,
   resolveOxideIdentity,
   resolveRecoveredMsk,
-  startOxideRegistrationSession,
   StoredAddressMismatchError,
   type AnchorTier,
   type PendingRegistrationRecord,
-  type NameTakenReason,
   type OxideL1Reader,
   UnverifiedOxideIdentityError,
   type ResolvedMsk,
-  type OxideRegistrationSessionDeps,
-  type OxideRegistrationStage,
   goldenTicketCoverage,
-  refundedEntry,
-  wireTermsFundLink,
-  wireTermsFundTicket,
-  type NameClaims,
-  type RegistrationRecovery,
   type RegistrationRoute,
-  type RegistrationStore,
-  type RegistrationTerms,
+  type ClaimDeps,
+  type ClaimTagOutcome,
+  type LinkDeposit,
+  type SignupStage,
+  type TicketRedemption,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
-import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
-import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
@@ -451,6 +442,8 @@ export function claimTag(
     redeemTicket: (onProving) =>
       redeemLinkedGoldenTicket(session, keys, config, wallet, ticket, onProving),
     withdrawalFee: () => activeWithdrawalFee(session.page.chain),
+    asks: registrationAsks,
+    reportShortAsk,
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
   return claimWith(deps, { ...request, ticket, linkDeposit, route })

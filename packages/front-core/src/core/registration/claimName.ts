@@ -1,4 +1,34 @@
 /**
+ * Claiming a tag at signup: the refunded or replaced record's checks, the paylink ticket, then the
+ * registration session, with what its checkpoint makes durable. Each front builds the deps (its
+ * account service, chain reads, ticket and asks); the outcome and its refusals are the same for both.
+ */
+import { decodePaylinkInline, type ObsidionAccount } from "@obsidion/sdk"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
+import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
+import type { NameClaims } from "../../engine/nameClaims"
+import type {
+  PendingRegistrationRecord,
+  RegistrationRoute,
+  RegistrationTerms,
+} from "../../engine/registrationRecord"
+import type { RegistrationStore } from "../../engine/registrations"
+import { goldenTicketCoverage } from "../../oxide/goldenTicketFunding"
+import {
+  startOxideRegistrationSession,
+  type NameTakenReason,
+  type OxideRegistrationSessionDeps,
+  type OxideRegistrationStage,
+  type RegistrationBroadcastPayload,
+} from "../../oxide/oxideRegistration"
+import type { RegistrationRecovery } from "../../oxide/registrationRefunds"
+import { paylinkIdentity } from "../services/paylink/paylinkIdentity"
+import { refundedEntry } from "./admission"
+import { assertEarnedQuote } from "./earnedQuote"
+import { wireTermsFundLink, wireTermsFundTicket, type RegistrationAsks } from "./registrationAsk"
+import { receivedClaimTerms } from "./registrationTerms"
+
+/**
  * The tag cannot be claimed, and why. The reason decides where the user goes next, so it survives
  * as far as the copy rather than collapsing into one failure.
  */
@@ -41,17 +71,18 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
 
 /**
  * What a registration checkpoint makes durable beside its record: the quote, and the link whose
- * ticket the quote honours. A reopen finds the registration this link funds by that identity, and
+ * ticket the quote honors. A reopen finds the registration this link funds by that identity, and
  * never proves or claims again for it.
  */
 export function checkpointRegistrationTerms(
   claim: NameClaimResponse,
   opts: {
     earnedExpected: boolean
-    ticket: TicketSignupStash | null
+    ticket: SignupTicket | null
     /** The link, when its note covers these terms' deposit (`linkCoversDeposit`). */
     depositLink?: LinkDeposit
   },
+  reportShortAsk: (schedule: RegistrationSchedule) => void,
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
@@ -60,7 +91,7 @@ export function checkpointRegistrationTerms(
     ...(ticket
       ? {
           paylinkFunded: true,
-          paylinkId: linkIdentity(ticket.fragment),
+          paylinkId: paylinkIdentity(decodePaylinkInline(ticket.fragment)),
           ...(ticket.amount !== undefined ? { paylinkAmount: ticket.amount } : {}),
           ...(ticket.senderTag ? { paylinkSender: ticket.senderTag } : {}),
           ...(ticket.proverTip !== undefined ? { proverTip: ticket.proverTip } : {}),
@@ -70,7 +101,7 @@ export function checkpointRegistrationTerms(
       : opts.depositLink
       ? {
           paylinkFunded: true,
-          paylinkId: linkIdentity(opts.depositLink.fragment),
+          paylinkId: paylinkIdentity(decodePaylinkInline(opts.depositLink.fragment)),
           paylinkDeposit: true,
           paylinkAmount: opts.depositLink.amount.toString(),
           ...(opts.depositLink.senderTag ? { paylinkSender: opts.depositLink.senderTag } : {}),
@@ -82,6 +113,20 @@ export function checkpointRegistrationTerms(
         }
       : {}),
   }
+}
+
+/** A ticket-funded signup's paylink, as far as its checkpoint records it. */
+export interface SignupTicket {
+  fragment: string
+  /** The note's amount, base units, once the witness read it. */
+  amount?: string
+  senderTag?: string
+  /** The prover tip the split committed to before the terms exist, base units. */
+  proverTip?: string
+  /** The speed the split committed to with it. */
+  speed?: "standard" | "faster"
+  /** The withdrawal fee that split was priced with, base units. */
+  withdrawalFee?: string
 }
 
 /** A link with no ticket for this signup, which pays the name's own deposit when it covers it. */
@@ -120,7 +165,7 @@ export interface ClaimDeps {
   nameClaims: Pick<NameClaims, "put">
   recovery: Pick<RegistrationRecovery, "assertRefunded" | "assertUnfunded" | "reopen">
   /** Where the session's own payload waits for the address's first broadcast. */
-  payloads: RegistrationPayloads
+  payloads: Pick<Map<string, RegistrationBroadcastPayload>, "set">
   /** The registration session's deps, built once any inbound invite is settled. */
   sessionDeps(
     onStage?: (stage: OxideRegistrationStage) => void,
@@ -128,16 +173,20 @@ export interface ClaimDeps {
   /** Redeems the signup's ticket, if it carries one. */
   redeemTicket(onProving: () => void): Promise<TicketRedemption>
   withdrawalFee(): Promise<bigint>
+  /** What a registration of each kind is asked to deposit on this front. */
+  asks: RegistrationAsks
+  /** Told each signed schedule as it arrives, so a front can flag one its ask does not cover. */
+  reportShortAsk(schedule: RegistrationSchedule): void
 }
 
 export interface ClaimRequest {
   handle: string
-  keys: Pick<OnboardingKeys, "account">
+  keys: { account: Pick<ObsidionAccount, "getAddress"> }
   onStage?: (stage: SignupStage) => void
   requireEarnedQuote?: boolean
   refundedRecord?: PendingRegistrationRecord
   replacedRecord?: PendingRegistrationRecord
-  ticket: TicketSignupStash | null
+  ticket: SignupTicket | null
   linkDeposit?: LinkDeposit
   route?: RegistrationRoute
 }
@@ -159,7 +208,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       throw new WalletError("registration.restartWrongWallet")
     }
     const refund = await deps.recovery.assertRefunded(refundedRecord)
-    entry = refundedEntry(refundedRecord, refund, registrationAsks)
+    entry = refundedEntry(refundedRecord, refund, deps.asks)
   }
   const session = await deps.sessionDeps(onStage)
   // Entry rides on the replacement record from its checkpoint: the receipt a sign-out clears cannot
@@ -228,7 +277,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
         (await deps.redeemTicket(() => onStage?.("ticket_prove"))) === "unavailable"
       if (ticket) onStage?.("reserve")
       const claim = await accountService.signDomain(...args)
-      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms)
+      if (requireEarnedQuote || refundedRecord) assertEarnedQuote(claim.terms, deps.asks)
       if (linkDeposit && (await linkCoversDeposit(linkDeposit, claim.terms, deps.withdrawalFee)))
         depositLink = linkDeposit
       return claim
@@ -236,11 +285,11 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
   }
   // The quote goes durable with the record, in the write that creates it.
   session.termsOf = (claim) =>
-    checkpointRegistrationTerms(claim, {
-      earnedExpected: requireEarnedQuote,
-      ticket,
-      depositLink,
-    })
+    checkpointRegistrationTerms(
+      claim,
+      { earnedExpected: requireEarnedQuote, ticket, depositLink },
+      deps.reportShortAsk,
+    )
   if (route) session.route = route
   const result = await startOxideRegistrationSession(session)
   switch (result.status) {
