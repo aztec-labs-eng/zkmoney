@@ -688,7 +688,7 @@ zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches
 - the build version as the release, only when it is `dev`, a commit SHA or a semver;
 - the tier's environment.
 
-It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Source maps are not uploaded yet, so frames show the built bundle's names and positions.
+It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Frames show source files and lines when the deploy uploaded the build's [source maps](../../iac/docs/web-wallet-hosting.md#source-maps), and the built bundle's names and positions otherwise.
 
 ### Reading reports
 

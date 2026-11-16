@@ -50,7 +50,7 @@ Every path ends in [`packages/tooling/deployctl/bash/web/publish_wallet_bundle.s
 
 The script:
 
-1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair.
+1. Checks the bundle has `index.html`, `link.html`, `request.html`, `pay.html` and the sqlite pair, and holds no source map ([Source maps](#source-maps)).
 2. Rolls the svc proxy Lambda code from `iac/modules/app-tier/modules/web-wallet/lambda/index.mjs`.
 3. Uploads hashed assets (immutable), then the sqlite pair (no-cache), then other root files, then `link.html`, `request.html` and `pay.html`, then `index.html` last.
 4. Removes any maintenance-page copies.
@@ -108,6 +108,44 @@ aws cloudfront create-invalidation --distribution-id "$DIST" \
 If the sqlite runtime changed between the two releases, restore `assets/sqlite3.wasm` and `assets/sqlite3-opfs-async-proxy.js` the same way, or use the simple way.
 
 If the CDN itself is down, users can run the desktop launcher, which serves the bundle locally.
+
+## Source maps
+
+A source map lets Sentry show the wallet's source lines in an error report, instead of positions in the built bundle. Reports reach Sentry through zkmoney-api ([services](services.md)). The browser never loads a map and never contacts Sentry.
+
+- **Build.** Every build through `deployctl web prepare`, and so every `Deploy zkMoney` run, makes source maps and moves them from `packages/web-wallet/dist` to `packages/web-wallet/dist-source-maps`, beside a `release` file that holds the build's `VITE_APP_VERSION`. The built JavaScript names no map, so `dist` holds the same bytes as a build without maps. PR previews and the desktop launcher build no maps.
+- **Publish.** No map reaches the CDN: `dist` holds none, and the publish script refuses a bundle that holds one.
+- **Upload.** After the deploy, `Deploy zkMoney` runs [`packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh`](../../packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh). It creates a Sentry release named after the build's `release` file, which a deploy run sets to its commit, and uploads the built JavaScript with its maps to it, as one bundle of about 76 MB. It runs for dev, staging and prod, and not for a playground deployment. A failed upload leaves the deploy green.
+
+Sentry finds a report's maps by two values that the report carries: its release, which is the commit of the build, and the path of each frame, such as `/assets/index-abc.js`.
+
+### Turn the upload on
+
+Set both in the tier's GitHub environment (`dev`, `staging` or `production`):
+
+| Setting | Kind | Value |
+| --- | --- | --- |
+| `SENTRY_AUTH_TOKEN` | Secret | An organization token of the Sentry organization that holds the project. Create it in Sentry under Settings > Developer Settings > Organization Tokens. Sentry limits such a token to CI tasks such as this upload. |
+| `SENTRY_PROJECT` | Variable | The slug of the project that receives the tier's error reports |
+
+With either unset, the step uploads nothing and says so in a notice. The script refuses a personal token, and a token of an organization outside sentry.io's US region, where the reports are kept.
+
+### Check an upload
+
+The step's log ends with the upload report: the release, and each script with the map it points to. In Sentry, the project's Source Maps settings list the bundle under that release. A report sent from that release then shows source files and lines in its stack trace.
+
+When the step fails, that release's reports keep their bundle positions, and the next deploy uploads its own maps. To upload the failed release's maps, dispatch `Deploy zkMoney` with only `web_wallet` on the same commit. The run builds and publishes that commit's wallet again before it uploads, so use it only while the tier still serves that commit. A prod dispatch builds `main`, so it repeats the release only while `main` is still at the release's commit.
+
+### Upload from a workstation
+
+After a deploy from a workstation, upload the maps of the bundle it built: `deployctl` does not. Build that bundle with `VITE_APP_VERSION` set to the commit: its reports carry that value as their release, and the script refuses a bundle built without it. With `sentry-cli` 3.8.2 on `PATH`, and `SENTRY_AUTH_TOKEN` and `SENTRY_PROJECT` exported:
+
+```sh
+VITE_APP_VERSION="$(git rev-parse HEAD)" pnpm deployctl web prepare --target $ENV
+packages/tooling/deployctl/bash/web/upload_wallet_source_maps.sh
+```
+
+These maps resolve reports from the bundle built with them. They resolve a CI deploy's reports only if the build reproduces that bundle's file names, which change with any baked setting.
 
 ## The svc proxy
 
