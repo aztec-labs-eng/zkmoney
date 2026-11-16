@@ -146,7 +146,7 @@ export const costCopy = {
   returned: "Returned to your balance",
 }
 
-// Proposed: the part of the funding that comes back, on the intro and the pay step.
+// Proposed: the part of the funding that comes back, on the pay step of an add an older build saved.
 export const holdCopy = {
   label: "Temporary hold",
   value: "{amount}, returned when active",

@@ -99,6 +99,19 @@ sequenceDiagram
 - Delivery is fire-and-forget: if zkmoney-api is down, events are dropped, not queued.
 - Per-tier destinations: [Metrics environments](../analytics/environments.md).
 
+## Failures and alarms
+
+Backend services log to CloudWatch through ECS. Alarms are metric-based and defined in `iac/modules/app-tier/observability.tf`:
+
+- ECS: a service running fewer tasks than it should, unhealthy load-balancer targets, five or more target 5xx responses in five minutes, and CPU or memory above 85 percent.
+- Load balancer: five or more 5xx responses of its own in five minutes.
+- RDS: low free storage, high CPU, low freeable memory, too many connections, and RDS low-storage events.
+- The wallet's proxy Lambda: any throttle, or three or more errors in five minutes.
+- CloudFront: a 5xx rate above two percent with at least twenty requests, per distribution, in us-east-1.
+- One log metric filter counts zkmoney-api's `posthog.forward.dropped` events.
+
+Alarms publish to the tier's SNS notification topic. In prod that topic reaches Slack and Grafana OnCall (`iac/accounts/prod/slack.tf`, `iac/accounts/prod/oncall.tf`). No alarm fires on a general `console.error` line, and a new error report alerts nobody unless the tier forwards reports to Sentry, where an alert rule can watch new issues.
+
 ## Address screening
 
 Before a withdrawal to an L1 address, the wallet asks Predicate for an attestation. The proxy injects the Predicate API key.

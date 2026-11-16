@@ -291,6 +291,8 @@ The two RPC endpoints are secrets because a keyed provider carries its API key i
 git and the run logs, never from anyone who loads the app. Use keys that are origin-restricted or
 cheap to rotate; keyless public endpoints work too.
 
+**Where the node key comes from.** The wallet never reads a node key from the config profile; the profile format has no key field. A deploy bakes `VITE_NODE_API_KEY` from the GitHub secret `WEB_WALLET_NODE_API_KEY` in the tier's environment (`deploy-new-version.yml`, and `release-web-wallet-desktop.yml` for the desktop build). A PR preview takes it from the variable `WEB_WALLET_PREVIEW_NODE_API_KEY` in its preview environment (`ci-web-wallet-preview.yml`). Backend services use their own copy in SSM, `/obsidion/<tier>/account-service/AZTEC_NODE_API_KEY`, mirrored from `deploy/AZTEC_NODE_API_KEY` ([iac/secrets](../../iac/secrets/README.md)); nothing keeps the wallet key and the backend key equal. Anyone who loads the app can read the bundled key, so to see the value in use, open the deployed wallet's network requests (the `x-api-key` header). To change it, a repository admin sets the environment secret again; GitHub does not let anyone read a secret back.
+
 `VITE_ENCLAVE_URL` and `VITE_ACCOUNT_SERVICE_TEST_MODE` are deliberately unset: the enclave is
 dialed at the manifest's own `enclaveUrl`, and test mode fails closed off sandbox. No `VITE_OXIDE_*`
 variables exist — the oxide pointer comes solely from the resolved profile version.

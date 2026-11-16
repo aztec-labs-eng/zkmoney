@@ -75,7 +75,7 @@ export const TEE_METADATA_FIELDS = 6
 
 /**
  * How many notes and deposits the oxide token spends per call, from the vendored contract
- * (vendor/oxide/noir-projects/oxide_token_contract/src/main.nr:67-70). A test greps that source, so
+ * (vendor/oxide/noir-projects/oxide_token_contract/src/main.nr:64-67). A test greps that source, so
  * a pin bump that moves these fails loudly.
  */
 export const SPEND_LADDER = {

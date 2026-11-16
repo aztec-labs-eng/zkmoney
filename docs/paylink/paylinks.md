@@ -296,6 +296,12 @@ Per-flavour claim orchestration lives in
 `paylink/claimServices/Paylink{Direct,Email}ClaimService.ts`, with shared submit helpers in
 `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts`.
 
+### How the creator learns of a claim
+
+The creator's wallet learns of a claim by looking up the paylink note's nullifier on the node, which takes under a second. That lookup runs inside the session's paylink sweep (`web-wallet/src/features/paylink/paylinkTasks.ts`), every 60 seconds (`SWEEP_MS`). After a login, the first pass waits for the boot milestones `firstBalance`, `depositsReplayed` and `movesReplayed`, each up to its bound in `front-core/src/engine/milestones.ts`. Each pass first rebuilds the sent links from the account's private transfer events, which waits behind the PXE boot sync, and only then does `sweepLinks` check each open link's nullifier. That check is the only step that sees a claim made by another account, so a link claimed while the creator was away can show as unclaimed for several minutes after the creator logs in.
+
+Opening a sent link's detail asks the sweep for an immediate pass (`recheck`), and the link's recovery waits for its answer; the pass still cannot start before the boot milestones. The activity row does not wait: it offers Cancel from the stored status. A cancel that comes after a claim spends the same nullifier, so it fails with "This paylink has already been claimed or refunded." No funds are at risk.
+
 ## 7. Known gaps & caveats
 
 - Email/JWT commitments use the packed-hash migration described in

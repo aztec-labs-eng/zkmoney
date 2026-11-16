@@ -286,3 +286,12 @@ account_is "${target}" &&
 ```
 
 </details>
+
+## Turn on backup passkeys in production
+
+Backup passkeys are off in production. Turning them on is one GitHub variable and a web-wallet deploy, but it waits on three conditions, the same ones step 4 of [Bring up the host](#bring-up-the-host) names for `preview-prod`: mainnet's Oxide deployment lists the add-passkey route, the prod profile pins that deployment, and adding a backup passkey takes turns with the upgrade's record update ([metadata migration](../../docs/state-migration/metadata-migration.md#limits)). The last is not met: the only guard is the upgrade lock in one browser's storage. Prove one add on `preview-prod` first.
+
+1. In the `production` GitHub environment, set the variable `WEB_WALLET_BACKUP_PASSKEY_SETTINGS` = `true`. Set it on the environment only; a repository or organization variable of that name would reach other builds. Environment variables need repository admin.
+2. Run **Deploy zkMoney** from `main` with target `prod`, infra and contracts unticked and the web wallet ticked. The `production` environment's reviewers approve the run. The build bakes the variable into `VITE_BACKUP_PASSKEY_SETTINGS` and ships everything else on `main` with it.
+
+The flag also turns on the Home backup cards, the Settings → Account history row, and Windows Hello and Proton Pass at sign-up. To turn it off, unset the variable and deploy again; adds already saved still finish. What the add does: [backup-passkey-add.md](../../docs/account/backup-passkey-add.md).
