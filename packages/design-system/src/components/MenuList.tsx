@@ -24,6 +24,8 @@ export interface MenuListRowProps {
   leading?: ReactNode
   title: string
   subtitle?: ReactNode
+  /** Leads the subtitle line, such as a "New" `ComingSoonPill`. */
+  badge?: ReactNode
   /** "positive" colors the subtitle green, for what an account earns. */
   subtitleTone?: "default" | "positive"
   /** At the end, such as a balance. */
@@ -54,6 +56,7 @@ export function MenuListRow({
   leading,
   title,
   subtitle,
+  badge,
   subtitleTone = "default",
   value,
   chevron,
@@ -68,6 +71,17 @@ export function MenuListRow({
   comingSoon,
 }: MenuListRowProps) {
   const interactive = !!onClick && !dimmed && !comingSoon
+  const subtitleLine = subtitle !== undefined && (
+    <span
+      className={
+        subtitleTone === "positive"
+          ? "zkm-menu-row__subtitle zkm-menu-row__subtitle--positive"
+          : "zkm-menu-row__subtitle"
+      }
+    >
+      {subtitle}
+    </span>
+  )
   const body = (
     <>
       {leading ??
@@ -83,16 +97,13 @@ export function MenuListRow({
           )))}
       <span className="zkm-menu-row__labels">
         <span className="zkm-menu-row__title">{title}</span>
-        {subtitle !== undefined && (
-          <span
-            className={
-              subtitleTone === "positive"
-                ? "zkm-menu-row__subtitle zkm-menu-row__subtitle--positive"
-                : "zkm-menu-row__subtitle"
-            }
-          >
-            {subtitle}
+        {badge !== undefined ? (
+          <span className="zkm-menu-row__subline">
+            {badge}
+            {subtitleLine}
           </span>
+        ) : (
+          subtitleLine
         )}
       </span>
       {value !== undefined ? (
