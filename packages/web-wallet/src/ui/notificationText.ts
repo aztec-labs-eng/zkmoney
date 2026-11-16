@@ -76,8 +76,12 @@ const savingsOf = ({
 }: {
   item: BridgeActivityItem
   move?: BurnMove
-}): { direction: MoveDirection; value?: string } | undefined =>
+}): { direction: MoveDirection; value?: string; intoHoldingId?: string } | undefined =>
   item.kind === "bridge.withdrawal" ? item.record.skyMove ?? move : undefined
+
+/** A swap stays in Savings, so it is not named a move to Main. */
+const savingsLabel = (savings: { direction: MoveDirection; intoHoldingId?: string }) =>
+  savings.intoHoldingId === undefined ? savingsMoveLabel(savings.direction) : copy.bridge.switching
 
 const bridgeOutOf = (item: BridgeActivityItem) =>
   item.kind === "bridge.withdrawal" ? item.record.bridgeOut : undefined
@@ -132,7 +136,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
   const title = migration
     ? copy.bridge.upgrading
     : savings
-    ? savingsMoveLabel(savings.direction)
+    ? savingsLabel(savings)
     : bridgeOut
     ? fmt(copy.bridge.bridgeOutLive, { chain: bridgeOut.chainName })
     : withdrawal
@@ -168,7 +172,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
         : copy.bridge.upgradeFailed
       : savings
       ? done
-        ? savingsMoveLabel(savings.direction)
+        ? savingsLabel(savings)
         : copy.bridge.moveFailed
       : item.kind === "bridge.withdrawal"
       ? fmt(recovered ? copy.bridge.recovered : done ? copy.bridge.complete : copy.bridge.failed, {

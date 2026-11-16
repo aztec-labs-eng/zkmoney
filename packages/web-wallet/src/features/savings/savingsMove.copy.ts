@@ -5,4 +5,7 @@ export default {
   // Proposed copy, pending review.
   delayed: "Delayed",
   recoveredTo: "Recovered to {address}",
+  switching: "Switching",
+  // Proposed copy, pending review.
+  vaultName: "Savings ({symbol})",
 } as const

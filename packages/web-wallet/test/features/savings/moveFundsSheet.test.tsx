@@ -14,7 +14,7 @@ import type {
   SavingsPosition,
 } from "../../../src/features/savings/savingsLine"
 import type { Session } from "../../../src/session/session"
-import { usdAtomicFloor } from "../../../src/ui/format"
+import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
@@ -117,6 +117,7 @@ import {
   MoveFundsSheet,
   sharesFor,
   sheetQuote,
+  vaultSwapSheetQuote,
 } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
@@ -375,6 +376,134 @@ describe("MoveFundsSheet", () => {
     expect(state.quote).not.toHaveBeenCalled()
   })
 
+  describe("with funds in vaults it can swap between", () => {
+    const vaultLine = (id: string, byte: string) =>
+      ({ id, held: { portal: `0x${byte.repeat(20)}` } } as HoldingLine)
+    const [A, B, C] = [vaultLine("fea-a", "aa"), vaultLine("fea-b", "bb"), vaultLine("fea-c", "cc")]
+    /** Each vault's rate, which its card shows: B's alone is 7.2%. */
+    const position = (rate: bigint): SavingsPosition => ({
+      shares: 100n * ONE,
+      value: 105n * ONE,
+      sharePrice: 105n * 10n ** 16n,
+      rate,
+      readAt: 1,
+      assetDecimals: 18,
+      shareDecimals: 18,
+    })
+    const B_RATE = "7.2%"
+    const price = {
+      sharePrice: 105n * 10n ** 16n,
+      shareDecimals: 18,
+      shareSymbol: "sv",
+      assetDecimals: 18,
+      assetSymbol: "USDC",
+      readAt: 1,
+    }
+    const priced = (held: HoldingLine, rate: bigint) => ({
+      ...figures(held, position(rate)),
+      price: price as SavingsLineFigures["price"],
+    })
+    /** What every swap lands: a figure whose cents round up but floor down. */
+    const LANDS = (99_435n * ONE) / 1000n
+    /** The switches quoted, each `from>to`. */
+    let swapsQuoted: string[] = []
+    const swapQuote = (from: string, to: string, amount: bigint) => {
+      swapsQuoted.push(`${from}>${to}`)
+      return { read: async () => railQuote({ value: amount, net: LANDS }), refresh: () => {} }
+    }
+    /** A session where the profile gives words to the vaults in `worded`. */
+    const open = (worded: readonly HoldingLine[]) => {
+      session = openTestSession({
+        balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+        savingsLine: line.readonly,
+        moveQuote,
+        moveCommands,
+        vaultSwapQuote: swapQuote,
+        vaultSwapTargets: memoryStore(
+          new Map([
+            [A.id, [B.id]],
+            [B.id, [C.id]],
+            [C.id, []],
+          ]),
+        ).readonly,
+      })
+      words(Object.fromEntries(worded.map((held) => [held.id, WORDS])))
+    }
+    beforeEach(() => {
+      swapsQuoted = []
+      line.set({
+        lines: [
+          priced(A, 55n * 10n ** 15n),
+          priced(B, 72n * 10n ** 15n),
+          priced(C, 30n * 10n ** 15n),
+        ],
+        hydrated: true,
+        sharesReadAt: NO_READS,
+      })
+      open([A, B, C])
+    })
+    const changeIn = (side: "from" | "to") =>
+      act(() =>
+        host.querySelector<HTMLButtonElement>(`[data-testid="move-change-${side}"]`)!.click(),
+      )
+    const pick = (held: HoldingLine) =>
+      act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${held.id}"]`)!.click())
+    const to = () => host.querySelector('[data-testid="move-to"]')?.textContent ?? ""
+
+    it("drops a destination the new source cannot swap into, so it does not come back", () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      changeIn("to")
+      pick(B)
+      expect(to()).toContain(B_RATE)
+      changeIn("from")
+      pick(B)
+      expect(to()).not.toContain(B_RATE)
+      changeIn("from")
+      pick(A)
+      expect(to()).not.toContain(B_RATE)
+    })
+
+    it("shows the review the figure the sheet showed for what lands", async () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      changeIn("to")
+      pick(B)
+      type("100")
+      await settle()
+      expect(
+        `$${host.querySelector<HTMLInputElement>('[data-testid="move-to"] input')!.value}`,
+      ).toBe(usdAtomicFloor(LANDS))
+      act(() => button("Review").click())
+      expect(host.textContent).toContain(usdAtomicFloor(LANDS))
+      expect(host.textContent).not.toContain(usdAtomic(LANDS))
+    })
+
+    it("blocks a switch into a vault with no words for its terms, whatever the source has", async () => {
+      open([A, C])
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      changeIn("to")
+      pick(B)
+      type("10")
+      await settle()
+      expect(host.querySelector('[data-testid="move-no-terms"]')).not.toBeNull()
+      expect(button("Review").disabled).toBe(true)
+      expect(swapsQuoted).toEqual([])
+    })
+
+    it("lets a switch out of a vault with no words go into one that has them, on its terms", async () => {
+      open([B])
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      changeIn("to")
+      pick(B)
+      type("10")
+      await settle()
+      expect(host.querySelector('[data-testid="move-no-terms"]')).toBeNull()
+      act(() => button("Review").click())
+      expect(button("Confirm move").disabled).toBe(true)
+      accept()
+      expect(button("Confirm move").disabled).toBe(false)
+    })
+  })
+
   describe("with shares in a vault the profile no longer lists", () => {
     const OLD: HoldingLine = { ...LINE, id: "fea-sky-old", exitOnly: true }
     beforeEach(() => {
@@ -543,6 +672,18 @@ describe("sheetQuote", () => {
         6,
       ),
     ).toMatchObject({ value: 798n * ONE, net: (7975n * ONE) / 10n, fee: ONE / 2n })
+  })
+})
+
+describe("vaultSwapSheetQuote", () => {
+  it("takes the shares' worth as what leaves and the destination's 6-decimal intake as what lands", () => {
+    // $798 of shares swap into a vault that takes in 797.50 USDC.
+    const quote = railQuote({ value: 760n * ONE, net: 797_500_000n })
+    expect(vaultSwapSheetQuote(760n * ONE, 798n * ONE, quote, 6)).toMatchObject({
+      value: 798n * ONE,
+      net: (7975n * ONE) / 10n,
+      fee: ONE / 2n,
+    })
   })
 })
 
