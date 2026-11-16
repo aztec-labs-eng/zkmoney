@@ -11,6 +11,9 @@ export default {
     movedToWallet: "Moved to Wallet",
     movingFromWallet: "Moving from Wallet",
     movingToWallet: "Moving to Wallet",
+    // Proposed: a switch from one vault to another, titled by the vault it lands in.
+    switchingFrom: "Switching from {vault}",
+    switchedFrom: "Switched from {vault}",
   },
   // Proposed: what an entry in flight, failed or waiting says in place of, or before, its time.
   status: {
