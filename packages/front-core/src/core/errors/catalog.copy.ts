@@ -184,7 +184,7 @@ export default {
   "operation.running": "A transaction is already in progress.",
   "passkey.unasked": "The passkey that answered is not the one this device asked for",
   "scan.incomplete": "Something went wrong. Try again.",
-  "sponsorship.paused": "Payments aren't available on this network yet.",
-  "tx.failed": "The payment didn't go through.",
+  "sponsorship.paused": "Transactions aren't available on this network yet.",
+  "tx.failed": "The transaction didn't go through.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>
