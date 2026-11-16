@@ -147,7 +147,7 @@ export function Root({ engine, testPasskey }: Props) {
             account={account}
             person={person}
             onBack={() => setPerson(undefined)}
-            onRemoved={() => open("contacts")}
+            onRemoved={openContacts}
             onSend={(tag) => pay({ kind: "tag", tag })}
             onOpen={setDetail}
           />
