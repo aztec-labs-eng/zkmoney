@@ -62,7 +62,7 @@ A probe app checked the web view before the module was written, on the cloud tes
 | Storage quota | 8,590 MB |
 | A 2 GiB wasm memory | allocated |
 
-The release build then booted the page on the same phone and showed the app's boot screen, from the state the page posted.
+A release build of the module, with the page built for staging, then reached the app's sign-in screen on the same phone. The app shows that screen only once the page reports a ready wallet, so the page booted its wallet against staging on one thread.
 
 ## Run it
 
