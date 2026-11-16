@@ -196,6 +196,27 @@ describe("arrivingFunds", () => {
       ).toBe(0n)
   })
 
+  it("counts a swap in Savings at what its destination takes in, then at the shares it landed, at the destination's price", () => {
+    const vaultSwapped = move({ direction: "out", holdingId: "fea-a", intoHoldingId: "fea-b" })
+    const landed = {
+      ...vaultSwapped,
+      phase: "depositSeen" as const,
+      deposit: deposited(760n * E18),
+    }
+    const holdingPrices = pricedAt({ "fea-b": (105n * E18) / 100n })
+    expect(arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices })).toEqual({
+      main: 0n,
+      savings: (79_937n * E18) / 100n,
+    })
+    expect(arrivingFunds({ ...none, burns: mined, moves: [landed], holdingPrices }).savings).toBe(
+      798n * E18,
+    )
+    const source = pricedAt({ "fea-a": E18 })
+    expect(
+      arrivingFunds({ ...none, burns: mined, moves: [vaultSwapped], holdingPrices: source }),
+    ).toEqual({ main: 0n, savings: 0n })
+  })
+
   it("counts a move into a vault of a 6-decimal asset at dollars, at DEFAULT_DECIMALS", () => {
     // 800 DAI in, a Psm's 799.37 USDC quoted, 760 shares landed at 1.05 USDC each.
     const usdc = (79_937n * 10n ** 6n) / 100n
