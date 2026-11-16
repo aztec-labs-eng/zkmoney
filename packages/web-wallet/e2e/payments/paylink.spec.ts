@@ -141,7 +141,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   // The prompt sits over Portfolio, which has no feed: read the row on the Wallet page.
   await expect(recipientModal).toHaveCount(0, { timeout: 120_000 })
   await goHome(recipient)
-  await raceErrorModal(recipient, "Received via paylink")
+  await raceErrorModal(recipient, /^Paylink$/)
   await recipientContext.close()
 })
 

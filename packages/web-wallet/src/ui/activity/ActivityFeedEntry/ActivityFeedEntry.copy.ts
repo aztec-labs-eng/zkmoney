@@ -1,23 +1,25 @@
 export default {
-  // Proposed: a row's title says what happened.
+  // Proposed: a row's title names the other side.
   title: {
-    sentTo: "Sent to {name}",
-    receivedFrom: "Received from {name}",
-    sentViaPaylink: "Sent via paylink",
-    receivedViaPaylink: "Received via paylink",
-    withdrawalTo: "Withdrawal to {name}",
-    depositFrom: "Deposit from {name}",
-    toVault: "To {vault} vault",
-    fromVault: "From {vault} vault",
-    toSavings: "To Savings",
-    fromSavings: "From Savings",
+    paylink: "Paylink",
+    vault: "{vault} vault",
+    savings: "Savings",
   },
-  // Proposed: what an entry in flight or failed says in place of, or before, its time.
+  // Proposed: which way a Savings move went, before its time or its time left.
+  move: {
+    movedFromWallet: "Moved from Wallet",
+    movedToWallet: "Moved to Wallet",
+    movingFromWallet: "Moving from Wallet",
+    movingToWallet: "Moving to Wallet",
+  },
+  // Proposed: what an entry in flight, failed or waiting says in place of, or before, its time.
   status: {
     sending: "Sending…",
     receiving: "Receiving…",
     inProgress: "In progress",
     failed: "Failed",
+    // Proposed: a deposit that waits on a manual sweep.
+    sweepNeeded: "Sweep needed",
   },
   withTime: "{status} · {time}",
   ethereum: "Ethereum",

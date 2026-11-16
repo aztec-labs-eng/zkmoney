@@ -20,6 +20,8 @@ export interface ActivityFilters {
   account?: ActivityAccount
   /** A holding id; applies under Savings only. */
   vault?: string
+  /** Only the links the user sent that nobody has claimed yet; applies under the Wallet only. */
+  paylinks?: true
   types: readonly ActivityType[]
   statuses: readonly ActivityStatus[]
   date?: ActivityDate
@@ -92,6 +94,15 @@ function failed(item: FeedItem): boolean {
   }
 }
 
+/** A link the user sent and funded that nobody has claimed yet. */
+export function isUnclaimedLink(item: FeedItem): boolean {
+  return (
+    item.kind === "link" &&
+    item.paylinkStatus === "awaitingClaim" &&
+    FUNDING_STATUS[item.funding] === "success"
+  )
+}
+
 /** Whether an item finished, still runs, or failed. */
 export function activityStatus(item: FeedItem): ActivityStatus {
   if (failed(item)) return "failed"
@@ -154,7 +165,13 @@ export function selectActivity(
       ),
     }
   }
-  return { account: "main", items: paged.filter((item) => !isUnpaidRequest(item) && keep(item)) }
+  return {
+    account: "main",
+    items: paged.filter(
+      (item) =>
+        !isUnpaidRequest(item) && (!filters.paylinks || isUnclaimedLink(item)) && keep(item),
+    ),
+  }
 }
 
 /** Items under the day each falls on, newest day first, in the order given. */
@@ -175,6 +192,7 @@ export function groupByDay<T extends { ts: number }>(
 export type ActiveFilter =
   | { kind: "account"; value: ActivityAccount }
   | { kind: "vault"; value: string }
+  | { kind: "paylinks" }
   | { kind: "type"; value: ActivityType }
   | { kind: "status"; value: ActivityStatus }
   | { kind: "date"; value: ActivityDate }
@@ -186,10 +204,16 @@ export function activeFilters(filters: ActivityFilters): ActiveFilter[] {
     ...(filters.account === "savings" && filters.vault !== undefined
       ? [{ kind: "vault" as const, value: filters.vault }]
       : []),
+    ...(filters.account !== "savings" && filters.paylinks ? [{ kind: "paylinks" as const }] : []),
     ...filters.types.map((value) => ({ kind: "type" as const, value })),
     ...filters.statuses.map((value) => ({ kind: "status" as const, value })),
     ...(filters.date ? [{ kind: "date" as const, value: filters.date }] : []),
   ]
+}
+
+/** The filters with only the unclaimed links on: the Wallet's feed, other filters kept. */
+export function withPaylinks(filters: ActivityFilters): ActivityFilters {
+  return { ...filters, account: undefined, vault: undefined, paylinks: true }
 }
 
 /** The filters without one applied filter. Leaving Savings drops its vault. */
@@ -199,6 +223,8 @@ export function removeFilter(filters: ActivityFilters, active: ActiveFilter): Ac
       return { ...filters, account: undefined, vault: undefined }
     case "vault":
       return { ...filters, vault: undefined }
+    case "paylinks":
+      return { ...filters, paylinks: undefined }
     case "type":
       return { ...filters, types: filters.types.filter((t) => t !== active.value) }
     case "status":
