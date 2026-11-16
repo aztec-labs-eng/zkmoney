@@ -6,6 +6,7 @@ import type {
   AccountStatus,
   Amount,
   AnyOperation,
+  ChainName,
   ErrorCategory,
   EvmDestination,
   Fee,
@@ -215,18 +216,19 @@ export async function payTag(
   return snapshot.status === "succeeded"
 }
 
-/** Withdraws to Base, and signs again if the operation asks. */
-export async function withdrawToBase(
+/** Withdraws to any chain the network pays out to, and signs again if the operation asks. */
+export async function withdrawTo(
   protocol: ZkMoneyProtocolV1,
   account: Account,
+  chain: ChainName,
   address: string,
   amount: Amount,
   signer: Signer,
 ): Promise<OperationSnapshot<"withdrawal"> | null> {
   const parsed = protocol.parse.evmAddress(address)
-  const base = protocol.network.chains.find((chain) => chain.name === "base")
-  if (parsed === null || !base?.payouts) return null
-  const to: EvmDestination = { chain: "base", address: parsed }
+  const destination = protocol.network.chains.find((info) => info.name === chain)
+  if (parsed === null || !destination?.payouts) return null
+  const to: EvmDestination = { chain, address: parsed }
   const operation = await account.withdraw({ to, amount }, signer)
   const snapshot = await settle(operation)
   if (snapshot.status === "actionRequired" && snapshot.action.kind === "sign") {
