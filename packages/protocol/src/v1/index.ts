@@ -782,7 +782,8 @@ export interface Operation<K extends OperationKind> {
   cancel(): Promise<void>
 }
 
-interface SnapshotBase<K extends OperationKind> {
+/** What every snapshot holds, whatever its status. */
+export interface OperationSnapshotBase<K extends OperationKind> {
   readonly id: OperationId
   readonly kind: K
   /** Every step, in order. */
@@ -797,10 +798,16 @@ interface SnapshotBase<K extends OperationKind> {
 /** Without `K`, a union of every kind that narrows by `kind` and `status`. */
 export type OperationSnapshot<K extends OperationKind = OperationKind> = K extends OperationKind
   ?
-      | (SnapshotBase<K> & { readonly status: "pending" })
-      | (SnapshotBase<K> & { readonly status: "actionRequired"; readonly action: RequiredAction })
-      | (SnapshotBase<K> & { readonly status: "succeeded"; readonly result: Result<K> })
-      | (SnapshotBase<K> & { readonly status: "failed"; readonly failure: ProtocolFailure })
+      | (OperationSnapshotBase<K> & { readonly status: "pending" })
+      | (OperationSnapshotBase<K> & {
+          readonly status: "actionRequired"
+          readonly action: RequiredAction
+        })
+      | (OperationSnapshotBase<K> & { readonly status: "succeeded"; readonly result: Result<K> })
+      | (OperationSnapshotBase<K> & {
+          readonly status: "failed"
+          readonly failure: ProtocolFailure
+        })
   : never
 
 /** An operation of any kind. Narrow it by `kind`. */

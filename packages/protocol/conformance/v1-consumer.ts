@@ -156,6 +156,17 @@ export async function settle<K extends OperationKind>(
   return last
 }
 
+/** Claims a link to a tag. Its inferred return type must reach only exported types. */
+export async function claimToTag(
+  account: Account,
+  link: PaylinkUrl,
+  tag: Tag | null,
+  signer: Signer,
+) {
+  if (!tag) return null
+  return settle(await account.claimPaylink({ link, to: { tag } }, signer))
+}
+
 /** Registers a new account and returns what the user must do to pay for its tag. */
 export async function signUp(
   protocol: ZkMoneyProtocolV1,
