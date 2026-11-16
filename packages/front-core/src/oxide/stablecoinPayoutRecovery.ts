@@ -62,7 +62,7 @@ export async function runStablecoinPayoutRecovery(
   logger.log(`[stablecoinPayout] recovering ${record.localId} → ${deps.target.slice(0, 10)}…`)
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
-    throw new Error(`recovery transaction ${hash} reverted`)
+    throw new WalletError("tx.failed", `recovery transaction ${hash} reverted`)
   }
   await deps.store.apply(record.l2TxHash ?? record.localId, {
     type: "patch",
