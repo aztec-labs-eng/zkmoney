@@ -259,7 +259,7 @@ call of its own. Its engine, the **Stores**, **Services**, **Queries**, **Tasks*
 the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine).
 
 **5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
-Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
+Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
 
 ### Where the config-client leaf sits
 

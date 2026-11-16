@@ -45,7 +45,7 @@ These rules apply to wallet code together with the guidelines.
 
 ## Layout
 
-Each slice moves the code it converts to its target place in the guidelines' [App layout](../conventions/wallet-architecture.md#app-layout). No big-bang move happens.
+Each slice moves the code it converts to its target place in the guidelines' [Repository structure](../conventions/wallet-architecture.md#repository-structure). No big-bang move happens.
 
 ```
 app/        composition root: entry, routes, gates, boot views, AppShell, sessionTasks.ts

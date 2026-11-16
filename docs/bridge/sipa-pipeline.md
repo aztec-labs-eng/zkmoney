@@ -4,7 +4,7 @@ title: SIPA chain pipeline
 
 # SIPA chain pipeline
 
-Status: implemented. `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipaChain.ts` is read by `scanSipaDeposits` (`oxide/sipaScan.ts`), the registration tick, the screens, the migration and the retired-portal scans. Phase 4's action-time reads were not done.
+Status: implemented. `observeSipas` (front-core `oxide/sipaObservation.ts`) over the sdk readers in `services/sipa/sipaChain.ts` is read by `scanSipaDeposits` (`oxide/sipaScan.ts`), the registration tick, the screens, the migration and the retired-portal scans. Phase 4's action-time reads were not done.
 
 This document specifies how the wallet reads the L1 state of every SIPA it tracks: one observation per tick over every SIPA and flavor, made of a fixed number of requests, whatever the number of SIPAs or forwarding-table rows. [`sipa-deposits.md`](sipa-deposits.md) remains the reference for the deposit flow, its phases and its trust boundaries. This document replaces only how the rail learns what happened on L1.
 
