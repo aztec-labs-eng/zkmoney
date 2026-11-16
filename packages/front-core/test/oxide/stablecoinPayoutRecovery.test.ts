@@ -68,7 +68,11 @@ async function seeded() {
   return store
 }
 
-function deps(store: Awaited<ReturnType<typeof seeded>>, account: Address) {
+function deps(
+  store: Awaited<ReturnType<typeof seeded>>,
+  account: Address,
+  { signAccount = async () => "0x01" as Hex, lands = true } = {},
+) {
   const sent: Hex[] = []
   return {
     sent,
@@ -77,7 +81,7 @@ function deps(store: Awaited<ReturnType<typeof seeded>>, account: Address) {
         record: (await store.get(L2TX))!,
         release: async () => release,
         recovery: { account, salt },
-        signAccount: async () => "0x01" as Hex,
+        signAccount,
         target: TARGET,
         chainId: 1,
         chainNow: async () => 1_700_000_000n,
@@ -86,7 +90,7 @@ function deps(store: Awaited<ReturnType<typeof seeded>>, account: Address) {
             sent.push(data)
             return RECOVERY_TX
           },
-          waitForReceipt: async () => true,
+          waitForReceipt: async () => lands,
         },
         store,
       }),
@@ -111,5 +115,27 @@ describe("runStablecoinPayoutRecovery", () => {
     await expect(run()).rejects.toMatchObject({ code: "withdraw.recoveryAccountMismatch" })
     expect(sent).toEqual([])
     expect((await store.get(L2TX))?.phase).toBe("l2_mined")
+  })
+
+  it("surfaces a signer refusal without submitting", async () => {
+    const store = await seeded()
+    const before = await store.get(L2TX)
+    const { run, sent } = deps(store, ACCOUNT, {
+      signAccount: async () => {
+        throw new Error("Finish setting up your account's passkey, then try again")
+      },
+    })
+    await expect(run()).rejects.toThrow(/passkey/)
+    expect(sent).toEqual([])
+    expect(await store.get(L2TX)).toEqual(before)
+  })
+
+  it("leaves the record alone when the transaction reverts", async () => {
+    const store = await seeded()
+    const before = await store.get(L2TX)
+    const { run, sent } = deps(store, ACCOUNT, { lands: false })
+    await expect(run()).rejects.toMatchObject({ code: "tx.failed" })
+    expect(sent).toHaveLength(1)
+    expect(await store.get(L2TX)).toEqual(before)
   })
 })

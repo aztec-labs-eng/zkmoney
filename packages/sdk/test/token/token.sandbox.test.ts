@@ -278,7 +278,7 @@ describe("TokenService (OxideToken)", () => {
         contractService,
         tokenContract.address,
         { from: from.getAddress(), recipient, amount },
-        withdrawal,
+        { ...withdrawal, stablecoin: undefined },
       )
       return {
         ...operation,

@@ -8,13 +8,7 @@ import { beforeAll, expect, it } from "vitest"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createExtendedL1Client } from "@aztec-labs/ethereum/client"
-import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
-import {
-  deployStablecoinWithdrawalExecutor,
-  MintableTokenAbi,
-  MockV3AggregatorAbi,
-  MockV3AggregatorBytecode,
-} from "@oxide/l1-contracts"
+import { MintableTokenAbi } from "@oxide/l1-contracts"
 import { getAddress, type Address, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -28,39 +22,16 @@ import { L1WithdrawalFinalizationReader } from "../../src/oxide/withdrawal/withd
 import { sendEmptyTx } from "../../src/utils/helper.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupOxideTokenSandbox, type OxideTokenSandbox } from "../utils/oxide/oxideTokenSandbox.js"
-import { HARNESS_FEE_BENEFICIARY, HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
+import { HARNESS_WITHDRAWAL_FEE } from "../utils/tee/oxidePortalHarness.js"
 
 const AMOUNT = 2n * 10n ** 18n
-/** No relayer runs here, so the request's target is never called. */
-const UNUSED_SUBSIDY = `0x${"5b".repeat(20)}`
 
 let sandbox: OxideTokenSandbox
 let executor: Address
 
 beforeAll(async () => {
   sandbox = await setupOxideTokenSandbox()
-  const l1 = createExtendedL1Client(
-    [process.env.SANDBOX_L1_RPC_URL || L1_RPC_URL.LOCAL],
-    sandbox.oxideStack.relayerPrivateKey,
-    foundry,
-  )
-  const { address: priceFeed } = await deployL1Contract(
-    l1,
-    MockV3AggregatorAbi,
-    MockV3AggregatorBytecode,
-    [8, 3000_00000000n],
-  )
-  executor = getAddress(
-    (
-      await deployStablecoinWithdrawalExecutor(
-        l1,
-        EthAddress.fromString(sandbox.oxideStack.l1Deployment.tokenPortal),
-        HARNESS_WITHDRAWAL_FEE,
-        EthAddress.fromString(HARNESS_FEE_BENEFICIARY),
-        priceFeed,
-      )
-    ).toString(),
-  )
+  executor = getAddress(sandbox.withdrawal.tuple!.stablecoinWithdrawalExecutor!)
 }, TIMEOUT)
 
 it(
@@ -73,15 +44,7 @@ it(
       EthAddress.fromString(recipient.address),
       AMOUNT.toString(),
       {
-        withdrawal: {
-          ...sandbox.withdrawal,
-          tuple: {
-            ...sandbox.withdrawal.tuple!,
-            stablecoinWithdrawalExecutor: executor,
-            stablecoinWithdrawalSubsidy: UNUSED_SUBSIDY,
-          },
-          stablecoin: { route: "DAI" },
-        },
+        withdrawal: sandbox.withdrawal,
         userAccount: owner,
         useRawAmount: true,
         resolveSpendMetadata: sandbox.resolveSpendMetadata,
