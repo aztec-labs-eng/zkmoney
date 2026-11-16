@@ -9,6 +9,7 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
+    "customConditions": ["source"],
     "paths": {
       "@obsidion/web-ds": ["./src/index.ts"]
     }

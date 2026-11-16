@@ -190,7 +190,8 @@ packages/
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
-  design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
+  design-core/       — The platform-neutral design (@obsidion/design-core): tokens, text styles, icons, fonts, the avatar palette and the component inventory and contracts. No dependencies. Drawn by web-ds and the mobile app. See docs/conventions/design-core.md.
+  design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens written from design-core + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
@@ -300,6 +301,8 @@ new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony shared by
   the web fronts                                            → passkey-web
+a design token, glyph, font or component contract shared by
+  the web and native fronts                                 → design-core
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk

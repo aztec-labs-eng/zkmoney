@@ -1,3 +1,4 @@
+import { statusTones, type StatusTone } from "@obsidion/design-core/components"
 import { Icon } from "./Icon"
 
 export interface StatusPillProps {
@@ -25,25 +26,7 @@ export function StatusPill({ label, icon, labelColor = "var(--ink)", iconColor =
   )
 }
 
-export type StatusBadgeStyle = "pending" | "awaitingClaim" | "request" | "failed" | "cancelled" | "paid"
-
-const BADGE_COLORS: Record<StatusBadgeStyle, string> = {
-  pending: "var(--accent-orange)",
-  awaitingClaim: "var(--accent-gold)",
-  request: "var(--accent-gold)",
-  failed: "var(--accent-pink)",
-  cancelled: "var(--text-secondary)",
-  paid: "var(--accent-green)",
-}
-
-const BADGE_CLOCK: Record<StatusBadgeStyle, boolean> = {
-  pending: true,
-  awaitingClaim: true,
-  request: true,
-  failed: false,
-  cancelled: false,
-  paid: false,
-}
+export type StatusBadgeStyle = StatusTone
 
 export interface StatusBadgeProps {
   label: string
@@ -53,14 +36,15 @@ export interface StatusBadgeProps {
 
 /** Tiny colored capsule under a row amount (Pending / Unclaimed / You owe / Failed / Cancelled). */
 export function StatusBadge({ label, badgeStyle, className }: StatusBadgeProps) {
-  const color = BADGE_COLORS[badgeStyle]
+  const tone = statusTones[badgeStyle]
+  const color = `var(--${tone.color})`
   return (
     <span
       className={["zkm-status-badge", className].filter(Boolean).join(" ")}
       style={{ color, background: `color-mix(in srgb, ${color} 3%, transparent)` }}
     >
       <span>{label}</span>
-      {BADGE_CLOCK[badgeStyle] && <Icon name="clock" size={12} />}
+      {tone.clock && <Icon name="clock" size={12} />}
     </span>
   )
 }
