@@ -123,6 +123,8 @@ try {
       ...env,
       OXIDE_MANIFEST_URL: manifestPath,
       MANIFEST_SLICE_PATH: join(out, "obsidion-envelope.json"),
+      // No E2E test uses the live Google/Apple keys, so the world build does not fetch them.
+      SKIP_OIDC_JWKS_ON_SANDBOX: "true",
     },
   )
   // The mock enclave, with the seeded keys every world's enclave boots with, registered on the portal's TeeRegistry.

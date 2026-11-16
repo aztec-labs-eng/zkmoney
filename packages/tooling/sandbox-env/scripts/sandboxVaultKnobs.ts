@@ -4,6 +4,7 @@
  * Usage: pnpm --filter @obsidion/sandbox-env sandbox:vault [--vault <tag>] <command>
  *   status               liquidity, assets, share price and whether it is paused
  *   liquidity <n|max>    what can leave now; a withdrawal past it reverts with NotEnoughLiquidity()
+ *   cap <n|max>          the most assets it holds; a deposit past it reverts with AllCapsReached()
  *   yield <n>            mints Main's token to the vault, which raises the share price
  *   fees <in> <out>      deposit and redeem fees, in basis points, paid to the owner
  *   pause | unpause      a paused vault takes and pays out nothing
@@ -34,7 +35,7 @@ const L1_RPC_URL = process.env.L1_RPC_URL || "http://localhost:8545"
 const OWNER_KEY = (process.env.L1_PRIVATE_KEY ||
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80") as Hex
 const USAGE =
-  "usage: sandbox:vault [--vault <tag>] status | liquidity <n|max> | yield <n> | fees <in> <out> | pause | unpause"
+  "usage: sandbox:vault [--vault <tag>] status | liquidity <n|max> | cap <n|max> | yield <n> | fees <in> <out> | pause | unpause"
 
 const mintAbi = parseAbi(["function mint(address to, uint256 amount)"])
 
@@ -83,6 +84,9 @@ async function main(): Promise<void> {
     case "liquidity":
       await write(address, abi, "setLiquidity", [amountOf(arg, decimals, true)])
       break
+    case "cap":
+      await write(address, abi, "setDepositCap", [amountOf(arg, decimals, true)])
+      break
     case "yield":
       await write(base.underlying as Address, mintAbi, "mint", [address, amountOf(arg, decimals)])
       break
@@ -99,8 +103,9 @@ async function main(): Promise<void> {
       throw new Error(USAGE)
   }
 
-  const [liquidity, assets, price, depositFee, redeemFee, paused] = await Promise.all([
+  const [liquidity, cap, assets, price, depositFee, redeemFee, paused] = await Promise.all([
     read<bigint>("liquidity"),
+    read<bigint>("depositCap"),
     read<bigint>("totalAssets"),
     read<bigint>("convertToAssets", [10n ** BigInt(decimals)]),
     read<bigint>("depositFeeBps"),
@@ -109,6 +114,7 @@ async function main(): Promise<void> {
   ])
   console.log(`${id} vault ${address} (portal ${held.portal})`)
   console.log(`  liquidity   ${shown(liquidity, decimals)}`)
+  console.log(`  cap         ${shown(cap, decimals)}`)
   console.log(`  assets      ${shown(assets, decimals)}`)
   console.log(`  share price ${formatUnits(price, decimals)}`)
   console.log(`  fees        deposit ${depositFee} bps, redeem ${redeemFee} bps`)

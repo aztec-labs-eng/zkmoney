@@ -89,3 +89,31 @@ export function savingsMoveFigure(
   if (credit) return move.quote?.conversionOut ?? shares(move.amount)
   return into || move.quote ? moveValue(move, price) : shares(move.amount)
 }
+
+/**
+ * A swap's dollars: what left its source, its shares at `from`; what its destination takes in, at
+ * `into`, as quoted; its fee, the shares the route did not keep at the quote's own rate, so it never
+ * moves with the source's price; and once the route ran, what it took in, then the shares it
+ * landed. Each is unknown until its vault is priced.
+ */
+export function vaultSwapFigures(
+  move: Pick<MoveRecord, "amount" | "quote" | "deposit" | "assets">,
+  from?: HoldingPrice,
+  into?: HoldingPrice,
+): { left?: bigint; fee?: bigint; net?: bigint; landed?: bigint } {
+  const quoted = move.quote && into && assetUsd(move.quote.conversionOut, into)
+  const landed =
+    into &&
+    (move.deposit
+      ? holdingUsd(move.deposit.amount, into)
+      : move.assets === undefined
+      ? undefined
+      : assetUsd(move.assets, into))
+  return {
+    ...(from ? { left: holdingUsd(move.amount, from) } : {}),
+    ...(quoted === undefined || !move.quote?.routed
+      ? {}
+      : { net: quoted, fee: (quoted * (move.amount - move.quote.routed)) / move.quote.routed }),
+    ...(landed === undefined ? {} : { landed }),
+  }
+}

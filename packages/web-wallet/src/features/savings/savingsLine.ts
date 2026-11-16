@@ -10,6 +10,7 @@ import {
   holdingEarnedPending,
   holdingLedger,
   holdingValue,
+  lineMoves,
   savingsHoldings,
   savingsTotal,
   selectHoldings,
@@ -172,10 +173,7 @@ export function selectSavingsLine(
             sharesToken: entry.token,
           }
         : null
-    const ledger = holdingLedger(
-      moves.filter((m) => line.holdingIds.includes(m.holdingId)),
-      byId,
-    )
+    const ledger = holdingLedger(lineMoves(moves, line.holdingIds), byId)
     return {
       line,
       ...(price ? { price } : {}),
@@ -255,21 +253,24 @@ export const earnedInputsNote = (savings: SavingsLine): string =>
     .join("")
 
 /**
- * The rate Savings shows: the rates of the lines with shares, weighted by value, leaving out a line
- * without a price or a rate. With no shares held, the first line's.
+ * The rate Savings shows: the rates of the lines with shares or funds arriving, weighted by value
+ * plus `arriving` (dollars by holding id), leaving out a line without a price or a rate. None while
+ * nothing is held or arriving: no one vault's rate is the account's.
  */
-export function selectSavingsRate(savings: SavingsLine): bigint | undefined {
-  const funded = savings.lines.filter(({ shares }) => !!shares)
-  if (funded.length === 0) return savings.lines[0]?.position?.rate
+export function selectSavingsRate(
+  savings: SavingsLine,
+  arriving: ReadonlyMap<string, bigint> = new Map(),
+): bigint | undefined {
   let weight = 0n
   let weighted = 0n
   let first: bigint | undefined
-  for (const { position } of funded) {
-    if (position?.rate === undefined) continue
-    first ??= position.rate
-    const value = usdAsRead(position)
+  for (const { line, shares, position, price } of savings.lines) {
+    const coming = line.holdingIds.reduce((sum, id) => sum + (arriving.get(id) ?? 0n), 0n)
+    if ((!shares && coming === 0n) || price?.rate === undefined) continue
+    first ??= price.rate
+    const value = (position ? usdAsRead(position) : 0n) + coming
     weight += value
-    weighted += value * position.rate
+    weighted += value * price.rate
   }
   // Shares worth nothing weigh nothing: their line's rate stands.
   return weight > 0n ? weighted / weight : first
@@ -350,6 +351,20 @@ export function moveLine(
 export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
   savings.lines.filter(({ line, shares }) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
+  )
+
+/**
+ * Whether shares of a line can swap into another vault: of `holdingId`'s line, or of any line.
+ * What names a move out "Move funds".
+ */
+export const selectVaultSwappable = (
+  savings: SavingsLine,
+  targets: ReadonlyMap<string, readonly string[]>,
+  holdingId?: string,
+): boolean =>
+  moveLines(savings, "out").some(
+    ({ line }) =>
+      (holdingId === undefined || line.id === holdingId) && (targets.get(line.id)?.length ?? 0) > 0,
   )
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
