@@ -1745,7 +1745,8 @@ dialog.ww-modal-overlay[data-closing] {
     gap: 24px;
   }
   .ww-shell--tabbar {
-    --ww-tabbar-floor: max(1px, var(--ww-safe-area-bottom)); /* under the pill */
+    /* Under the pill: 1px plus the pill's 4px padding clears the 5px strip below. */
+    --ww-tabbar-floor: max(1px, var(--ww-safe-area-bottom));
     --ww-tabbar-clearance: calc(87px + var(--ww-tabbar-floor));
   }
   .ww-shell--tabbar .ww-content {
