@@ -66,8 +66,8 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
+import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
-import { ownNoteOnly } from "./rotatedAccount"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -189,12 +189,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /**
    * What the registered rail reads for `account`, which the sign-in's keys sign for: the chain, the
-   * name the account holds and the portal's message about it.
+   * name the account holds, the portal's message about it and who pays its batches.
    */
   const railDeps = (
     tuple: OxideEnvTuple,
     found: SignedIn,
     account: ObsidionAccount,
+    accounts: RegisteredRailDeps["accounts"],
   ): RegisteredRailDeps => {
     const owns = (other: ObsidionAccount) =>
       same(other.getAddress().toString(), account.getAddress().toString())
@@ -202,7 +203,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       subscriptionChecks: subscriptions,
       wallet,
       contractService: contracts,
-      accounts: async () => ({ payer: account, acting: account }),
+      accounts,
       ownsAccount: async (other) => owns(other),
       keys: async (other) => {
         if (!owns(other))
@@ -221,11 +222,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     }
   }
 
-  /**
-   * The ClaimFPC a batch of the account's rides on the registered rail, as the web wallet's does. A
-   * rotated account rides only a note it holds itself.
-   */
-  const registeredSponsor = async (rail: RegisteredRailDeps, passkeys: readonly string[]) => {
+  /** The ClaimFPC a batch of the account's rides on the registered rail, as the web wallet's does. */
+  const registeredSponsor = async (rail: RegisteredRailDeps) => {
     const loaded = await claimSponsorRail(wallet, contracts, RAIL_REGISTERED)
     if (loaded.rail.gate !== "registration") {
       throw new WalletError(
@@ -233,26 +231,34 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         `the ${RAIL_REGISTERED} rail gates on ${loaded.rail.gate}, which this page cannot satisfy`,
       )
     }
-    const picked = registeredRailSponsor(rail, {
+    return registeredRailSponsor(rail, {
       ...loaded,
       railName: RAIL_REGISTERED,
       accounts: await rail.accounts(loaded.sponsor),
     })
-    return passkeys.length > 1 ? ownNoteOnly(picked) : picked
+  }
+
+  /** A signer over the app's passkey of `pubkeyHex`, for the account of `passkeys`. */
+  const signerOver = (pubkeyHex: string, passkeys: readonly string[]) => {
+    const key = Buffer.from(pubkeyHex, "hex")
+    return new WebAuthnAlphaAuthProvider(
+      key.subarray(0, 32),
+      key.subarray(32),
+      passkeySigner(page.sign, key),
+      passkeys,
+    )
   }
 
   /**
    * The account in the PXE, with its token. A fresh PXE holds neither the senders the account's
    * notes are tagged by nor the token's immutables, and reads a balance of zero without them.
    */
-  const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
-    const key = Buffer.from(found.pubkeyHex, "hex")
-    const provider = new WebAuthnAlphaAuthProvider(
-      key.subarray(0, 32),
-      key.subarray(32),
-      passkeySigner(page.sign, key),
-      found.passkeys,
-    )
+  const open = async (
+    tuple: OxideEnvTuple,
+    found: SignedIn,
+    credentialId: string,
+  ): Promise<OpenedAccount> => {
+    const provider = signerOver(found.pubkeyHex, found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
 
@@ -314,7 +320,21 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
-    const rail = railDeps(tuple, found, account)
+    const rail = railDeps(
+      tuple,
+      found,
+      account,
+      feePayerAccounts({
+        wallet,
+        subscriptionChecks: subscriptions,
+        found,
+        credentialId,
+        acting: account,
+        signer: provider,
+        signerFor: signerOver,
+        db: ctx.saved.scoped(`feePayer/${recipient.toString()}/`),
+      }),
+    )
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
       { retry: "manual" },
@@ -336,7 +356,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
-      sponsor: () => registeredSponsor(rail, found.passkeys),
+      sponsor: () => registeredSponsor(rail),
       subscribed: (paid: ClaimSponsorContext) =>
         subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
       paylinks: () => paylinks().ready(),
@@ -428,11 +448,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await pinnedTuple()
-      const found = await signIn(await signInChain(tuple), assertion)
+      const chain = await signInChain(tuple)
+      const found = await signIn(chain, assertion)
+      const own = await ownAddresses(found, chain.deriveAddress)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
-        stale: held.some((other) => !same(other.address.toString(), found.address)),
-        open: () => open(tuple, found),
+        stale: held.some(
+          (other) => !own.some((address) => same(other.address.toString(), address)),
+        ),
+        open: () => open(tuple, found, assertion.credentialId),
       }
     },
   }
