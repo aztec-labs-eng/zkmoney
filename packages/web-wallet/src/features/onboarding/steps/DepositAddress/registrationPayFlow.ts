@@ -15,7 +15,7 @@ import {
 import { l1ChainFor } from "../../../../config/env"
 import type { PageFacts } from "../../../../session/pageChain"
 import { l1PublicClient } from "../../../../config/oxideTuple"
-import { errorCopy } from "../../../../errors/catalog"
+import { errorCopy } from "@obsidion/front-core"
 import { showErrorModal, showReportableError } from "../../../../errors/errorModal"
 import { fmt } from "../../../../lib/fmt"
 import {
