@@ -1,11 +1,11 @@
 /** The token's published address-bound values, checked against its L1 portal. */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { portalTokenImmutables } from "@obsidion/front-core"
 import type { OxideTokenImmutables, PortalDomain } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
-import type { PageChain } from "../../session/pageChain"
+import type { ChainFacts } from "./chainFacts"
+import { portalTokenImmutables } from "./tokenImmutables"
 
 /** Waits between the three attempts. */
 const RETRY_DELAYS_MS = [500, 1_000]
@@ -27,14 +27,14 @@ export async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-const freshBridges = (reads: Pick<PageChain, "manifestBridges">) => {
+const freshBridges = (reads: Pick<ChainFacts, "manifestBridges">) => {
   reads.manifestBridges.refresh()
   return reads.manifestBridges.read()
 }
 
 /** The immutables of the token `portal` binds, checked against those its manifest bridge publishes. */
 export async function readTokenImmutables(
-  reads: Pick<PageChain, "manifestBridges">,
+  reads: Pick<ChainFacts, "manifestBridges">,
   client: () => PublicClient,
   portal: Address,
 ): Promise<OxideTokenImmutables> {
@@ -47,7 +47,7 @@ export async function readTokenImmutables(
 
 /** The manifest bridge that lists `token`. A token the kept list lacks is looked up in a fresh fetch. */
 export async function bridgeOfToken(
-  reads: Pick<PageChain, "manifestBridges">,
+  reads: Pick<ChainFacts, "manifestBridges">,
   token: string,
 ): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
@@ -59,7 +59,7 @@ export async function bridgeOfToken(
 
 /** The domain `token`'s withdrawal messages hash under. */
 export async function portalDomainOfToken(
-  reads: Pick<PageChain, "tokenImmutablesOf" | "portalDomain">,
+  reads: Pick<ChainFacts, "tokenImmutablesOf" | "portalDomain">,
   token: AztecAddress | string,
 ): Promise<PortalDomain> {
   const { portal } = await reads.tokenImmutablesOf(token.toString()).read()
