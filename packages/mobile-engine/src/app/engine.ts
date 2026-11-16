@@ -71,7 +71,7 @@ export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
-  /** Closes the PXE's store and the contact book's. A second call does nothing. */
+  /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
 

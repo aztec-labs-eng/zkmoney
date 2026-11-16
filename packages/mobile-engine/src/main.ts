@@ -18,7 +18,8 @@ function openPage() {
   // The web view sits in the app's window, and iOS suspends it with the app.
   const visible = memoryStore(true)
   const now = Date.now
-  // In memory: the chain gives back every record kept here. The contact book has its own store.
+  // In memory: the chain gives back every record kept here. What the web wallet keeps on disk opens
+  // with the PXE's data.
   const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
   const prove = nativeProve(window, __AZTEC_MAJOR__)

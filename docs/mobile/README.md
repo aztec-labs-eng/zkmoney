@@ -52,7 +52,7 @@ In the page, `createEngine` builds the wallet as a front-core **Service** and de
 - Safari can inspect it only in a debug build. A debug build also writes the page's uncaught errors to the device log, marked `[wallet page]`, because a hidden web view has no console.
 - When iOS kills the web view's process to free memory, the module tells the app the page has no state, and loads the page again. The PXE opens the data it saved.
 
-The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. The contact book has its own sqlite database beside it, named the same way, because the chain cannot give back the names a person saved. The page keeps everything else in memory, since the chain gives it back. A web view without OPFS keeps both in memory, and the state says so. Signing out deletes both. A deleted contact comes back as an auto-filed one at the next launch when the account's history holds a payment to or from them, because the page scans the whole history at each start.
+The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. Beside it, a second sqlite database named the same way holds what the web wallet keeps on disk of each account: its transfers and links, how far the history scan got, and its contact book. A relaunch shows them at once and scans only what is new, so a contact someone deleted stays deleted. The page keeps the rest in memory, such as the deposits it replays, since the chain gives it back. A web view without OPFS keeps both databases in memory, and the state says so. Signing out deletes both.
 
 The app is built for iPhone only. Nobody has run it on an iPad.
 

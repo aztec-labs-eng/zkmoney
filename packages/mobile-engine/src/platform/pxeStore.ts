@@ -37,7 +37,7 @@ export async function openPxeStore(rollupAddress: string): Promise<PxeStore> {
 }
 
 /**
- * Deletes everything the page keeps on disk: the PXE's store and the contact book of every rollup
+ * Deletes everything the page keeps on disk: the PXE's store and the wallet's of every rollup
  * it ever synced, and anything else left in its OPFS, such as a pool the store library set aside.
  * An open store holds its files, so it rejects until the wallet that uses one has stopped.
  */
@@ -45,6 +45,6 @@ export async function removePageData(): Promise<void> {
   if (!(await opfsAvailable())) return
   for (const name of await listStores()) await deleteStore(name)
   const root = await navigator.storage.getDirectory()
-  // The page's OPFS holds nothing but the PXE's data and the contact book.
+  // The page's OPFS holds nothing but the PXE's data and the wallet's.
   for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })
 }

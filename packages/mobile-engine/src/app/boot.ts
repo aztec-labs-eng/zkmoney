@@ -22,8 +22,8 @@ import {
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
-import { openContactsStore } from "../platform/contactsStore"
 import { openPxeStore } from "../platform/pxeStore"
+import { openWalletStore } from "../platform/walletStore"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
@@ -93,7 +93,7 @@ export async function bootWallet(
     },
   })
   const { store, kind } = await openPxeStore(identity.rollupAddress)
-  const book = await openContactsStore(identity.rollupAddress).catch(async (e: unknown) => {
+  const saved = await openWalletStore(identity.rollupAddress).catch(async (e: unknown) => {
     await bestEffort("unknown", store.close())
     throw e
   })
@@ -125,7 +125,7 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         oxide,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
-        contacts: openDatabase(book.backend),
+        saved: openDatabase(saved.backend),
       },
       page,
     )
@@ -137,12 +137,12 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
-      stop: () => (stopped ??= wallet.pxe.stop().finally(() => book.close())),
+      stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {
     // A store holds its files until it closes, and the next try opens them again.
     await bestEffort("unknown", store.close())
-    await bestEffort("unknown", book.close())
+    await bestEffort("unknown", saved.close())
     throw e
   }
 }

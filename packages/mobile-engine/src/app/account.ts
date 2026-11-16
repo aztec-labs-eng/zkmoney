@@ -67,8 +67,8 @@ export interface WalletContext {
   oxide: OxideEnvProfile
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
-  /** The contact book's database. */
-  contacts: Database
+  /** Each account's activity and contact book, which the web wallet keeps on disk too. */
+  saved: Database
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -246,11 +246,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
     }
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
-    const accountDb = page.db.scoped(`activity/${recipient.toString()}/`)
-    const book = createContacts({
-      db: ctx.contacts.scoped(`${recipient.toString()}/`),
-      now: page.now,
-    })
+    const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
+    const book = createContacts({ db: accountDb, now: page.now })
     await bestEffort("unknown", adoptVerifiedNames(accountDb, book))
     const payments = openPayments({
       node: wallet.node,
