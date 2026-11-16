@@ -353,6 +353,12 @@ variable "web_wallet_prod_preview_zone" {
   default     = null
 }
 
+variable "web_wallet_prod_preview_ios_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) whose web credentials association the prod-backed previews' passkey RP (the zone apex) serves."
+  type        = list(string)
+  default     = []
+}
+
 variable "cloud_console_reader" {
   description = "cloud-console reader access for this tier's report database. Null creates nothing. console_task_role_arn is the console's exact ECS task role; parameter_name is the SSM parameter an operator writes."
   type = object({

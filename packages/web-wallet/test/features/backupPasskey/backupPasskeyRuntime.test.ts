@@ -21,6 +21,7 @@ import type { Address } from "viem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys } from "../../support/page"
 import { fakeReads } from "../../support/fakeReads"
+import { holdingsOf } from "../../support/holdings"
 import { openTestSession } from "../../support/session"
 import { savedIdentity, setIdentity } from "../../support/identity"
 import {
@@ -48,7 +49,7 @@ const fakes = vi.hoisted(() => ({
   tokenService: {
     setTeeSigner: vi.fn(),
     sendTokenSponsored: vi.fn(async () => undefined),
-    fetchTokenInformation: vi.fn(async () => ({ symbol: "DAI", decimals: 18 })),
+    fetchTokenInformation: vi.fn(async () => ({ symbol: "OXDAI", decimals: 18 })),
     exitToL1PrivateSponsored: vi.fn(
       async (..._args: unknown[]): Promise<{ txHash: string; blockNumber?: number }> => ({
         txHash: `0x${"01".repeat(32)}`,
@@ -75,6 +76,7 @@ const fakes = vi.hoisted(() => ({
 }))
 
 const DAI = 10n ** 18n
+const L1_DAI = `0x${"d4".repeat(20)}`
 const MAIN_TOKEN = `0x${"2a".repeat(32)}`
 const SAVINGS_TOKEN = `0x${"5a".repeat(32)}`
 const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
@@ -160,7 +162,10 @@ const READS = fakeReads({
     plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
     l2Token: `0x${"2a".repeat(32)}`,
     portal: `0x${"b0".repeat(20)}`,
+    token: L1_DAI,
   }),
+  tokenMetadata: async (token: string) =>
+    token === L1_DAI ? { symbol: "DAI", decimals: 18 } : undefined,
   // The funding's executor charges nothing.
   withdrawalExecutorAt: async () => ({
     kind: "plain",
@@ -177,7 +182,10 @@ const READS = fakeReads({
   }),
   txAmountCap: async (portal: string) => (portal === SAVINGS_PORTAL ? 7n * DAI : 2n * DAI),
   teeSignerOfToken: async () => ({}),
-  savingsTuple: () => fakes.savings,
+  holdings: async () => {
+    const savings = (await fakes.savings) as { l2Token: string } | undefined
+    return savings ? holdingsOf(savings) : holdingsOf()
+  },
 })
 
 /** Opens the suite's session over the chain reads, with an estimator that has seen no proofs. */
@@ -290,22 +298,18 @@ describe("sweepFunding", () => {
       relayerTip: 5n,
       sweepTip: 7n,
       beneficiaryFee: 3n,
-      minCredited: 100n,
-      margin: 50n,
       ...over,
     }
-    const credited = breakdown.minCredited + breakdown.margin
     const b = breakdown
     return {
-      amount:
-        b.withdrawalFee + b.proverTip + b.relayerTip + b.sweepTip + b.beneficiaryFee + credited,
-      credited,
+      amount: b.withdrawalFee + b.proverTip + b.relayerTip + b.sweepTip + b.beneficiaryFee + 1n,
+      credited: 1n,
       breakdown,
     }
   }
 
   it("is what the deposit address holds once the funding is withdrawn: the live amount before a plan, the saved one after", () => {
-    expect(sweepFunding(live(), undefined)).toBe(7n + 3n + 150n)
+    expect(sweepFunding(live(), undefined)).toBe(7n + 3n + 1n)
     expect(sweepFunding(live(), "175")).toBe(160n)
   })
 
@@ -314,10 +318,10 @@ describe("sweepFunding", () => {
     expect(depositedAmount(live({ proverTip: 4n }), 175n)).toBe(156n)
   })
 
-  it("refuses a saved funding the route's current charges no longer leave sweepable", () => {
-    expect(sweepFunding(live({ withdrawalFee: 70n }), "175")).toBeUndefined()
-    expect(sweepFunding(live({ minCredited: 200n }), "175")).toBeUndefined()
-    expect(sweepFunding(live({ sweepTip: 60n }), "175")).toBeUndefined()
+  it("refuses a saved funding the route's current charges leave nothing to bridge", () => {
+    expect(sweepFunding(live({ sweepTip: 156n }), "175")).toBe(160n)
+    expect(sweepFunding(live({ sweepTip: 157n }), "175")).toBeUndefined()
+    expect(sweepFunding(live({ withdrawalFee: 160n }), "175")).toBeUndefined()
   })
 })
 
@@ -785,7 +789,7 @@ describe("the funding", () => {
       async (_client: unknown, { proverTip }: { proverTip: bigint }) => ({
         amount: BigInt(PLAN.fundingAmount) + proverTip,
         credited: 0n,
-        breakdown: { ...charges, proverTip, minCredited: 0n, margin: 0n },
+        breakdown: { ...charges, proverTip },
       }),
     )
     // What the deposit address holds once the untipped funding is released, less its charges.

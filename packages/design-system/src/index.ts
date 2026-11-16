@@ -63,6 +63,14 @@ export {
   type ListRowProps,
 } from "./components/Rows"
 export {
+  HoldingRow,
+  HoldingSelect,
+  RatePill,
+  type HoldingRowProps,
+  type HoldingSelectProps,
+  type RatePillProps,
+} from "./components/HoldingRow"
+export {
   TwoPartyAmountCard,
   type TwoPartyAmountCardProps,
   type TwoPartyPerson,
@@ -132,10 +140,10 @@ export {
 } from "./components/SheetShell"
 export {
   StepTracker,
-  NextStepsDisclosure,
+  NextSteps,
   type TrackerStep,
   type StepTrackerProps,
-  type NextStepsDisclosureProps,
+  type NextStepsProps,
 } from "./components/StepTracker"
 export {
   FactBox,

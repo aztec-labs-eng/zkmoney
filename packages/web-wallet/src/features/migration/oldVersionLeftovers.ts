@@ -4,13 +4,13 @@
  */
 import {
   isOtherRollupLink,
-  isStrandedSavingsMove,
   paylinkStatusIsUnspent,
   type FeedItem,
-  type SavingsItem,
+  type HoldingPrice,
+  type MoveRecord,
 } from "@obsidion/front-core"
-import { savingsMoveDestination, savingsMoveFigure } from "../savings/SavingsMoveRow"
-import type { SavingsAccount } from "../savings/AccountSwitcher"
+import { isStrandedMove, savingsMoveDestination, savingsMoveFigure } from "../savings/savingsMove"
+import type { SavingsAccount } from "../savings/AccountSwitcher/AccountSwitcher"
 
 export interface OldVersionLeftovers {
   /** What stranded Savings moves left there, in 18-decimal USD. */
@@ -24,23 +24,25 @@ export interface OldVersionLeftovers {
 
 const CENT = 10n ** 16n
 
-/** `moves`: every Savings move with its burn; `items`: the feed's; `network`: the wallet's. */
+/**
+ * `moves`: every Savings move; `items`: the feed's; `price`: a move's own holding's;
+ * `network`: the wallet's.
+ */
 export function oldVersionLeftovers(o: {
-  moves: readonly Pick<SavingsItem, "move" | "burn">[]
+  moves: readonly MoveRecord[]
   items: readonly FeedItem[]
-  sharePrice?: bigint
+  price(holdingId: string): HoldingPrice | undefined
   network: string | undefined
 }): OldVersionLeftovers {
   let savings = 0n
   const deposited = { main: false, savings: false }
-  for (const { move, burn } of o.moves) {
-    if (!isStrandedSavingsMove(move, burn)) continue
+  for (const move of o.moves) {
+    if (!isStrandedMove(move)) continue
     // What the destination holds, not what left the source with its fees.
     const destination = savingsMoveDestination(move)
+    const price = o.price(move.holdingId)
     savings +=
-      savingsMoveFigure(move, destination, o.sharePrice, burn) ??
-      savingsMoveFigure(move, "main", o.sharePrice, burn) ??
-      0n
+      savingsMoveFigure(move, destination, price) ?? savingsMoveFigure(move, "main", price) ?? 0n
     deposited[destination] ||= !!move.deposit
   }
   const { network } = o

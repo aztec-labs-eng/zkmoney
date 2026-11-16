@@ -11,40 +11,28 @@ channels:
   - ci: &ci_channel "#obsidion-ci"
 
 names:
-  - gregorio: &gregorio "U0689QRCE9L"
-  - david: &david "U03T2QRT1NW"
-  - porco: &porco "U0AVC2FED88"
+  - Thunkar: &Thunkar "U0689QRCE9L"
+  - dbanks12: &dbanks12 "U03T2QRT1NW"
+  - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
   # the aztec-node#551 fix.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
-    error_regex: 'SAH pool is full'
+    error_regex: "SAH pool is full"
     retry: true
     channel: *ci_channel
-  # ZKM-1924: the golden-ticket visitor reaches Home but its balance card never shows. Remove this entry
-  # once ZKM-1924 finds why the visitor's Home stalls.
-  - regex: 'web-wallet e2e/paylink-swap/ticket-signup\.spec\.ts'
-    error_regex: 'Locator: getByText\(/\^\(Balance\|Main account\)'
-    retry: true
-    channel: *ci_channel
-    owners: [*gregorio]
   # ZKM-1953: Node crashes (SIGSEGV) as Vitest exits, after every test passed, in unit tests of more than one
   # package. Remove this entry once the deflake finds the crash.
   - regex: 'scripts/run_test\.sh packages/[^ ]+ test/'
-    error_regex: 'the monitored command dumped core'
+    error_regex: "the monitored command dumped core"
     retry: true
     channel: *ci_channel
-    owners: [*david]
-  # ZKM-1958, ZKM-1689: a claim link's page never shows "You're in!" within 60 s, with no poll left waiting. Remove
-  # this entry once ZKM-1689 finds why the claim page's boot stalls.
+    owners: [*dbanks12]
+  # ZKM-1689: a claim link's page never shows "You're in!" within 60 s, with no poll left waiting. #3802 removed one
+  # cause (ZKM-1958). Remove this entry once the spec passes 20 runs in a row on main with no flake post.
   - regex: 'web-wallet e2e/onboarding/invitation\.spec\.ts'
     error_regex: 'Locator: getByRole\(''heading'', \{ name: ''You\\''re in!'' \}\)'
     retry: true
     channel: *ci_channel
-    owners: [*gregorio]
-  # ZKM-2006: the two-rollup-frozen case sometimes fails with no related change.
-  - regex: 'scripts/run_test\.sh packages/front-core test/e2e/metadataSettlement\.e2e\.ts -t two-rollup-frozen'
-    retry: true
-    channel: *ci_channel
-    owners: [*porco]
+    owners: [*Thunkar]

@@ -123,7 +123,7 @@ unit-tests: web-deps desktop-deps
 chain-tests: web-deps e2e-runtime
 	$(call test,$@,chain)
 
-# The web wallet E2E tests, each in its own world.
+# The web wallet E2E tests and sandbox-env's sandbox suites, each in its own world.
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 

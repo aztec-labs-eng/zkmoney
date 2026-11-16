@@ -393,9 +393,13 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     claimFpcCounterfactual.address.toString(),
   )
 
-  // OIDC seeding data: current JWKs per issuer, fetched from the issuers themselves.
-  const publicKeyRegistry = new PublicKeyRegistry()
-  const issuerJwks = await loadDeploymentJwks(publicKeyRegistry, SUPPORTED_OIDC_ISSUERS)
+  // OIDC seeding data: current JWKs per issuer, fetched from the issuers themselves. The E2E world
+  // skips it on sandbox: no E2E test signs in with a real Google or Apple token, and the fetch made
+  // its build depend on reaching appleid.apple.com. Other networks always fetch.
+  const skipIssuerJwks = isSandbox && process.env.SKIP_OIDC_JWKS_ON_SANDBOX === "true"
+  const issuerJwks: Record<string, bigint[]> = skipIssuerJwks
+    ? {}
+    : await loadDeploymentJwks(new PublicKeyRegistry(), SUPPORTED_OIDC_ISSUERS)
   const auds = [...env.googleClientIds, env.appleAud]
 
   // ─── The step graph ───

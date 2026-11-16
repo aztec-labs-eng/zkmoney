@@ -69,7 +69,7 @@ In the repository settings, create the environment from the table above and set:
 
 | Kind | Name | Value |
 | --- | --- | --- |
-| Secret | role secret from the table | `admin_role_arn` (prod: `deploy_oidc_role_arn`) output of the account root |
+| Secret | role secret from the table | `deploy_role_arn` output of the account root |
 | Variable | `MANIFEST_AZTEC_VERSION` | `v5` |
 | Variable | `OXIDE_MANIFEST_URL`, `OXIDE_PORTAL` | The Oxide manifest entry this tier uses |
 | Variable | `PAYLINK_DOMAIN` | The tier's paylink domain |

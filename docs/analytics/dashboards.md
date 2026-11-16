@@ -46,7 +46,7 @@ Nothing here can be recovered by replaying earlier behavior after consent, and t
 
 ## Dashboards
 
-Twelve dashboards — one per funnel, the signup funnel and its conversion view, cross-flow activation, passkey results, wallet geography, and the v5 to v6 upgrade — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
+Fifteen dashboards — one per funnel, the signup funnel and its conversion view, acquisition, cross-flow activation, passkey results, backup passkeys, wallet geography, the v5 to v6 upgrade, and the marketing site — plus the Health panels. Panels are Trends/Funnel insights over the named events unless a HogQL note says otherwise.
 
 ### 1. Onboarding
 
@@ -436,7 +436,7 @@ SET next_hour = timestamptz '2026-09-16T10:00:00Z' + interval '1 hour',
 
 ### 7b. Backup passkeys
 
-Two consent-gated wallet usage events, on the `web` channel like the wallet's other usage events and never on the signup stream. `backup_passkey_add` is one per attempt to add a backup passkey, sent when the add step settles. `backup_passkey_sign_in` is one per sign-in whose answering passkey is a backup. A backup add runs on a ceremony the passkey tracker does not watch, so it never writes a `passkey_ceremony` row.
+Every backup passkey event is a consent-gated wallet usage event, on the `web` channel like the wallet's other usage events and never on the signup stream, with closed values only. `backup_passkey_add` is one per attempt to add a backup passkey, sent when the add step settles. `backup_passkey_sign_in` is one per sign-in whose answering passkey is a backup. A backup add runs on a ceremony the passkey tracker does not watch, so it never writes a `passkey_ceremony` row.
 
 | Prop | Values | Sent on |
 | --- | --- | --- |
@@ -447,6 +447,9 @@ Two consent-gated wallet usage events, on the `web` channel like the wallet's ot
 | `reason` | `provider`, `no-prf`, `key-no-prf`, `unverified`, `other-credential` | refused adds |
 | `aaguid` | the lowercased AAGUID, only when `provider` is `other` and the id is unlisted | both, Postgres only |
 | `windows_release` | `10` or `11`, from Client Hints; absent where the browser sends none, such as Firefox or any other OS | adds |
+| `choice` | where the passkey is saved: `phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`, or `none` without a picker | adds |
+| `attempt` | `1` or `2+`: the add attempt in this sheet | adds |
+| `route` | `enter` (the sign-in screen) or `unlock` | sign-ins |
 
 Caveats:
 
@@ -457,9 +460,53 @@ Caveats:
 - **`aaguid` stays in Postgres.** The API never forwards it to PostHog (`STORED_ONLY_PROPS` in `packages/backend/zkmoney-api/src/routes/events.ts`).
 - **Both events carry geography** like the other consented wallet events.
 - **The API must roll before the wallet.** PostHog gets a row only when the API knows its event at ingest, and a prop only when the API has its export rule then. Nothing replays rows stored earlier. The release workflow rolls the backend first when both ship in one run.
-- **No panel reads them yet.** The seed lists both as exported without a panel.
 
 `backup_rotation_unreadable` is sent once each time an account session opens its rotations and a saved row fails its record check, for the first such row, since the read stops there: usually once per page load. The wallet keeps that row as it was. Until a build reads it, that account cannot add or finish a backup passkey on this device, its payment links, Savings and link claims wait, and so do its deposit-address broadcasts, so deposits to new addresses wait too. It carries `phase`, the row's phase or `unknown`; `outcome`, its latest funding's outcome (`pending`, `never-sent`, `mined`, `swept`, `reverted`, `dead`), `none` when it lists no funding, or `unknown`; and `unswept`, a boolean, absent when the row's flag is malformed. A row with `unswept`, or a `pending` or `mined` funding, may have funds at its deposit address, and recovering them needs the salt that row holds. Nothing else of the row is sent. A row whose text does not parse sends nothing.
+
+The funnel's seventeen events follow an account from the card that asks for a backup to the account protected by both passkeys, and on to funds found at its earlier address. `backup_rotation_phase` reports each phase once per add attempt, across page loads (front-core `engine/backupFunnel.ts`). The backup's approvals (the account change, its funding and the move) write `passkey_ceremony` rows with `flow = backup`.
+
+| Event | Props | Sent on |
+| --- | --- | --- |
+| `backup_nudge_shown` | `surface` (`home`, `settings`), `kind` (`one_key`, `one_device`, `resume`, `adding`, `finish`, `move_funds`), `threshold` (`100`, `1k`, `10k`, `100k+`, on `one_key` only) | A backup card shown |
+| `backup_nudge_exit` | The same, and `control` (`open`, `not_now`) | A card's control tapped |
+| `backup_sheet_opened` | `from` (`home_card`, `settings_card`, `settings_row`, `activity`), `screen` (`keys`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `approve`, `adding`, `finish`, `done`, `recovery`, `failed`, `unreadable`) | The Passkeys sheet opened, on its first screen |
+| `backup_add_tapped` | `entry` (`ready`, `blocked`, `low_balance`, `unavailable`, `first_passkey`, `unreadable`); on a blocked entry `block` (`first_passkey`, `registered`, `route`, `savings`, `withdrawal`, `link`, `migration`, `balance`, `pieces`, `synced`, `uses`) and `blocks` (`1`, `2`, `3+`); on `ready` `links` (`0`, `1`, `2+`), the open payment links | Add tapped |
+| `backup_intro_answered` | `action` (`continue`, `back`), `picker` (boolean), `eta` (`<5m`, `<15m`, `<30m`, `>=30m`: the most the add takes from paying; absent until read) | The intro answered |
+| `backup_place_chosen` | `choice` and `default` (`phone`, `phone-or-key`, `key`, `1password`, `proton`, `computer`: the pick, and the option the picker opened on), `options` (how many were offered), `windows10_warning` (boolean) | A place picked |
+| `backup_pay_submitted` | `speed` (`standard`, `faster`), `faster` (`offered`, `blocked`, `none`), `amount_bucket` (the fee in USD, in the send ranges), `approvals` (`1`, `2-3`, `4+`) | The payment sent |
+| `backup_rotation_phase` | `phase` (`signed`, `published`, `funded`, `swept`, `installed`, `rerooted`, `moved`, `done`, `conflict`, `recovered`, `attention`), `attention` (`stranded`, `route`, `corrupt`, `move`, with `phase = attention`), `since_start_ms` (since the attempt's creation) and `prev_phase_ms` (since the phase before it on the path, through any attention between them), both only on the phase the record stands at, and `prev_phase_ms` only when a page saw the phase before it | Each phase reached, once per attempt |
+| `backup_step_failed` | `step` (`add`, `approve`, `fund`, `move`, `cancel`, `recover`, `finish`), `kind` (`declined`, `refused`, `credential-too-long`, `changed`, `first-passkey`, `route-not-live`, `route`, `corrupt`, `funding-open`, `not-cancellable`, `deposit-read`, `unknown`), `charged` (`nothing`, `funding`: whether the attempt had taken the funding), `leftover` (boolean: a passkey saved on the device that the account never lists), `phase` | A step failed |
+| `backup_cancelled` | `phase`, `from` (`cancel`, `failure_sheet`, `check_passkeys`), `charged` | An attempt cancelled |
+| `backup_failure_answered` | `sheet` (`closed`, `refused`, `changed`, `failed`, `fees`, `damaged`, `mismatch`), `control` (`retry`, `phone`, `back`, `cancel`, `keys`, `check`, `report`) | A failure sheet's control tapped |
+| `backup_leave_prompted` | `kind` (`leave`, `cancel`), `answer` (`stay`, `confirm`), `phase` | A leave or cancel prompt answered |
+| `backup_block_action` | `block` (as on `backup_add_tapped`), `action` (`deposit`, `activity`, `savings`, `migration`, `sign_out`) | A blocked screen's way out tapped |
+| `backup_delayed` | `delay` (`route`, `uses`, `late`), `phase` | A paid add held by the route, by the sponsor's uses, or past its time |
+| `backup_recovery` | `state` (`held`, `sent`, `recovered`, `empty`), `extra` (boolean: the funding arrived after the backup was added) | The funding held at an attempt's deposit address |
+| `account_history_checked` | `result` (`empty`, `found`, `unclaimed`, `incomplete`), `holdings` (`main`, `savings`, `both`, on `found` only) | A check of the account's earlier address for funds |
+| `account_history_move_ended` | `outcome` (`moved`, `partial`, `declined`, `refused`, `stuck`, `failed`), `approvals` (`1`, `2-3`, `4+`: the planned count, when planned) | A move of those funds ended |
+
+`phase` on the failure, cancel, leave and delay events is the rotation's phase, `created` included, or `none` before a record exists. A phase an attempt reached while no page was open is reported on the next load, from what its saved record shows.
+
+The seeded Backup passkey dashboard reads them. Its funnels follow one device, so a step taken on another browser, or before this browser's consent answer, is missing from them.
+
+| Panel | Insight | Events |
+| --- | --- | --- |
+| Backup prompt to protected | Funnel, 30-day window, breakdown `kind` from the first step: card shown, card opened (`control = open`), Add tapped (`entry = ready`), passkey added (`outcome = succeeded`), paid, done (`phase = done`) | `backup_nudge_shown`, `backup_nudge_exit`, `backup_add_tapped`, `backup_passkey_add`, `backup_pay_submitted`, `backup_rotation_phase` |
+| Backup sheet to protected | The same funnel from the Passkeys sheet opening on its keys screen (`screen = keys`), with no card step and no breakdown | `backup_sheet_opened` and the same |
+| Backup add, step by step | Funnel, 14-day window, breakdown `choice` taken from the passkey-added step: Add tapped (`entry = ready`), intro passed (`action = continue`), passkey added, `signed`, paid, `funded`, `rerooted`, `done` | `backup_add_tapped`, `backup_intro_answered`, `backup_passkey_add`, `backup_rotation_phase`, `backup_pay_submitted` |
+| Backup unblocking | Funnel, 7-day window, breakdown `block`: Add tapped on `blocked` or `low_balance`, a way out taken, Add tapped on `ready`, passkey added | `backup_add_tapped`, `backup_block_action`, `backup_passkey_add` |
+| Backup card performance | Trends, breakdown `kind` and `control` | `backup_nudge_shown`, `backup_nudge_exit` |
+| Where backups are saved | Trends, breakdown `choice` and `default` | `backup_place_chosen` |
+| Backup add outcome by place | HogQL, a bar per `choice` stacked to 100% by `outcome`; adds without `choice` are left out | `backup_passkey_add` |
+| Backup speed | Trends, breakdown `speed` and `faster` | `backup_pay_submitted` |
+| Backup entry blocks | Trends, breakdown `entry` and `block` | `backup_add_tapped` |
+| Backup failures | Trends, breakdown `step`, `kind` and `control` | `backup_step_failed`, `backup_failure_answered` |
+| Backup abandonment | Trends, breakdown `kind`, `answer` and `phase` | `backup_leave_prompted`, `backup_cancelled` |
+| Backup approval prompts | HogQL, daily wallet `approve_tx` results with `flow = backup`, stacked by `outcome` | `passkey_ceremony` |
+| Time to protected | Trends, median and p90 of `since_start_ms` at `phase = done`, and median `prev_phase_ms`, breakdown `phase` | `backup_rotation_phase` |
+| Backup delays and stranded funding | Trends, breakdown `delay` and `state`, beside the unreadable rotations | `backup_delayed`, `backup_recovery`, `backup_rotation_unreadable` |
+| Backup sign-ins | Trends, breakdown `outcome` and `route` | `backup_passkey_sign_in` |
+| Funds at the earlier address | Trends, breakdown `result` and `outcome` | `account_history_checked`, `account_history_move_ended` |
 
 ### 8. Wallet geography
 
@@ -606,13 +653,46 @@ Earlier API builds advanced the cursor before PostHog confirmed anything and dro
 
 ## Error reports (ULT-827)
 
-Each environment's analytics Postgres database stores error reports. The cloud console that staff read them in is deprecated. The wallet error modal's Report action and the campaign's "Report this issue" link submit the original diagnostics to `POST /v1/usage/error-reports`. Each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
+Each environment's analytics Postgres database stores error reports. The cloud console that staff read them in is deprecated. The wallet error modal's Report action and the campaign's "Report this issue" link submit to `POST /v1/usage/error-reports`. The wallet scrubs its report first; see [What a wallet report holds](#what-a-wallet-report-holds). In a tier with no `SENTRY_DSN`, each accepted submission creates one `error_reports` row with its metadata and the `report_environment` that the server selects from its deployment tier. A report can carry an `env` device description: device class, OS and browser families and majors, and the passkey provider, in the `passkey_ceremony` vocabulary. When that provider is `other` and the page saw its passkey on this visit, `env` also carries the passkey's `aaguid`, so triage can tell which authenticator it was. Ingest stores a valid `env` in the `env` column and stores NULL for an invalid one; an invalid `env` never rejects the report. zkmoney-api does not export reports to PostHog, including when the environment's capture key is configured. Usage forwarding and the delayed paylink export use that key and are not affected.
 
-The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports in Postgres, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
+The Report click is the submission consent, so it works with analytics consent enabled or disabled. The wallet sends a report-scoped identifier that differs from its analytics identifier, and it sends no reports in demo mode. Campaign reports use `platform=campaign-web`. The campaign cannot read the response, so confirm campaign reports where the tier keeps them, in Postgres or in Sentry, not by their dispatch. Mobile opens the native share sheet, and `/feedback` sends email only; neither creates a report row.
+
+### What a wallet report holds
+
+The wallet sends no raw error text and no raw stack.
+
+- **Message.** For a `WalletError`, its code and its scrubbed detail. For any other error, its scrubbed message. The title is scrubbed the same way.
+- **Stack.** The browser parses the stack into frames when the user clicks Report; the parser is Sentry's, loaded on that click, and nothing else of Sentry's runs in the wallet. A frame of one of the wallet's own scripts keeps its path, scrubbed function, line and column. Any other frame, such as an extension's or an inline script's, is sent as `[external]`.
+- **The rest.** The error's scrubbed class name, the flow's context tag, the report-scoped identifier, the build version and the `env` device description.
+
+A stored row keeps the class name and the frames as text in `detail`.
+
+`scrubErrorText` in `@obsidion/core/errors` does the scrubbing. It replaces each of these with a label such as `[url]`: user agents, URLs, emails, `@` tags, `0x` values longer than a 4-byte selector or shortened around an ellipsis, and amounts, which are grouped or decimal digits or a number of six or more digits. It keeps a long key or id whole, so that a report can be traced by it: 32 or more letters, digits, `_` and `-` in a row, with a letter among them. It drops text past 4,096 characters. It matches patterns, so it has two kinds of misses:
+
+- **What passes through.** A bare name with no `@`, a whole number under six digits, digits that end a word such as `id1234567`, and a host and path with no scheme. Whatever has the shape of a kept key or id passes too: a raw key, a sign-in token, an address or a hash written with no `0x`, an amount joined to a long name by `-` or `_`, and a number of 31 or more digits with a letter after it.
+- **What it takes that is not a secret.** A version such as `2.21.0` becomes `[number]`. So do six or more digits that start an id of under 32 characters. A token that holds `+`, `/`, `=` or `.` is read piece by piece, so a short piece of it that starts with six digits changes too.
+
+The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. A stored row still has the request's user agent in its `user_agent` column. A report in Sentry has only the `env` description.
+
+### Sentry
+
+With `SENTRY_DSN` set in a tier's zkmoney-api, an accepted report goes to that Sentry project and no `error_reports` row is written. If Sentry refuses the report or does not answer within 5 seconds, the route answers 502 and the wallet's Report button reads Failed. The DSN must be a US-region one, `https://<key>@o<org>.ingest.us.sentry.io/<project>`; the service refuses to start with a DSN for any other host. The browser never contacts Sentry.
+
+zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches Sentry that this list does not name:
+
+- the message and the title, each scrubbed again;
+- the frames, with each function scrubbed again and each path that is not a script path replaced by `[external]`;
+- the class name, and the context and the client platform as tags, each only when it is a short name that the scrub would not change;
+- the `env` values as `env.*` tags;
+- the report-scoped identifier as the user id, only when it is UUID-shaped;
+- the build version as the release, only when it is `dev`, a commit SHA or a semver;
+- the tier's environment.
+
+It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Source maps are not uploaded yet, so frames show the built bundle's names and positions.
 
 ### Reading reports
 
-The deprecated cloud console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows the original diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
+The deprecated cloud console reads the `cloud_console_error_reports` view in each database through a separate restricted reader login. The [read contract](../cloud-console-read-contract.md) defines the view columns, the visibility policy and the reader privileges. The view does not include `env`. Staff sign in with a verified `aztec-labs.com` Google Workspace account and select staging or production explicitly. The console shows each row's diagnostics as inert text. Counts are submissions, not distinct bugs or users. Missing metadata appears as Unknown, and reports have no stored severity.
 
 Monitor reports with console and source checks: sign-in, availability of the selected environment, list, detail and summary responses, query latency, the last refresh time, and the visibility of a new report after refresh. An unavailable environment stays visibly unavailable and never shows another environment's rows. Keep the ingestion health checks, and confirm one stored row per accepted Report action.
 

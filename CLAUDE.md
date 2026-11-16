@@ -75,6 +75,8 @@ Several agents share one host, and a package's full suite uses every core: the w
 
 A CI test that fails and then passes with no change, or fails for a reason unrelated to the change, is a flake. Do not rerun CI until it passes. Add a `.test_patterns.yml` retry entry for it, with the fields and the Linear link that [flaky tests](./docs/conventions/test-all.md#flaky-tests) lists. When the PR merges, LabsBox starts a session that fixes the flake and removes the entry.
 
+A PR that fixes a flake's cause also removes the flake's `.test_patterns.yml` entry. If the entry also covers a failure that the PR does not fix, narrow the entry instead. If the fix cannot be confirmed in that PR, keep the entry and update the removal condition in its comment.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
