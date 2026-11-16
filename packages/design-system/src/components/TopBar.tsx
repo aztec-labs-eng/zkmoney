@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Icon } from "./Icon"
 
 export interface TopBarProps {
@@ -16,15 +16,44 @@ export interface TopBarProps {
 
 /** The shell's action bar above the content. */
 export function TopBar({ leading, children, banner, className }: TopBarProps) {
+  const bannerRef = useRef<HTMLDivElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const [wrapped, setWrapped] = useState(false)
+  const hasBanner = banner !== undefined
+
+  // Marks the bar while the banner has its own line, so the banner can lay out for a full line.
+  useEffect(() => {
+    const own = bannerRef.current
+    const actions = actionsRef.current
+    if (!hasBanner || !own || !actions || typeof ResizeObserver === "undefined") return
+    const measure = () =>
+      setWrapped(own.getBoundingClientRect().top >= actions.getBoundingClientRect().bottom)
+    const observer = new ResizeObserver(measure)
+    observer.observe(own)
+    observer.observe(actions.parentElement ?? actions)
+    return () => observer.disconnect()
+  }, [hasBanner])
+
   return (
     <div
-      className={["zkm-top-bar", banner !== undefined && "zkm-top-bar--banner", className]
+      className={[
+        "zkm-top-bar",
+        hasBanner && "zkm-top-bar--banner",
+        hasBanner && wrapped && "zkm-top-bar--banner-wrapped",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
     >
       {leading && <div className="zkm-top-bar__leading">{leading}</div>}
-      {banner !== undefined && <div className="zkm-top-bar__banner">{banner}</div>}
-      <div className="zkm-top-bar__actions">{children}</div>
+      {hasBanner && (
+        <div className="zkm-top-bar__banner" ref={bannerRef}>
+          {banner}
+        </div>
+      )}
+      <div className="zkm-top-bar__actions" ref={actionsRef}>
+        {children}
+      </div>
     </div>
   )
 }
