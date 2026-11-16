@@ -1,9 +1,9 @@
 import { StatusBar } from "expo-status-bar"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import WalletEngine from "./modules/wallet-engine"
-import { createEngineClient } from "./src/engineClient"
-import { recordedPasskey } from "./src/passkey"
-import { Root } from "./src/Root"
+import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { recordedPasskey } from "./src/logic/passkey/passkey"
+import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
