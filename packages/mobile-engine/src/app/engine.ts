@@ -340,6 +340,7 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) => pay((held) => held.send(payment)),
+    voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
   }

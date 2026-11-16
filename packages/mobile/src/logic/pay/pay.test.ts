@@ -6,6 +6,7 @@ import {
   amountProblem,
   amountText,
   checkAmount,
+  confirmRequest,
   EMPTY_FORM,
   payRequest,
   shownAmount,
@@ -156,6 +157,21 @@ test("a form that cannot be sent asks for nothing", () => {
     ],
   ]
   for (const [name, args] of cases) assert.equal(payRequest(...args), undefined, name)
+})
+
+test("a review confirms a paylink once the page says whether it carries a voucher, and asks for one when it can", () => {
+  const paylink = payRequest("send", form({ amount: "3", target: "link" }), IDLE, BALANCE)
+  const send = payRequest("send", form({ amount: "3", tag: "bob" }), BOB, BALANCE)
+  assert.equal(confirmRequest(paylink, undefined), undefined)
+  for (const voucher of [true, false]) {
+    assert.deepEqual(confirmRequest(paylink, voucher), {
+      method: "createPaylink",
+      params: { amount: "3.00", voucher },
+    })
+  }
+  // A send to a name has no voucher to wait for.
+  assert.deepEqual(confirmRequest(send, undefined), send)
+  assert.equal(confirmRequest(undefined, true), undefined)
 })
 
 test("a reply ends as what was made, a failure, or nothing for a closed passkey sheet", () => {

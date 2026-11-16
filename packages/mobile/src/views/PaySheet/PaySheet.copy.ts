@@ -30,8 +30,12 @@ export const copy = {
   free: "Free",
   /** How long a paylink can be claimed: the engine's `CLAIM_WINDOW_SECONDS` (mobile-engine payments.ts). */
   expiry: "30 days",
-  /** A paylink with no sponsored cash-out to Ethereum. */
-  needsAccount: "Needs a zk.money account",
+  /** Who can claim a paylink: anyone when it carries a voucher, as the web wallet's review says. */
+  recipient: {
+    checking: "Checking…",
+    anyone: "No account needed",
+    account: "Needs a zk.money account",
+  },
   working: {
     stage: "Preparing transaction…",
     hint: "Confirm with your passkey when asked.",

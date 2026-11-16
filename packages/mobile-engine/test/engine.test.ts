@@ -68,6 +68,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+  voucherAvailable: () => Promise.resolve(true),
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
   ...over,

@@ -28,7 +28,7 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
+import type { FoundTag, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
@@ -50,6 +50,10 @@ export interface PaymentsDeps {
   /** A batch that carried `sponsor`'s subscribe landed, so the next one rides without asking again. */
   subscribed(sponsor: ClaimSponsorContext): void
   paylinks(): Promise<Pick<PaylinkService, "createSponsoredPaylink">>
+  /** Whether a paylink made now can carry a voucher. Never rejects. */
+  voucherAvailable(): Promise<boolean>
+  /** The voucher rail, whose id a vouchered link's escrow holds. */
+  voucherRail(): Promise<ClaimSponsorContext>
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contact book, which a payment adds its payee to. */
@@ -73,7 +77,8 @@ export type Paid<T> = T & { included: Promise<void> }
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   send(payment: Payment & TagQuery): Promise<Paid<Sent>>
-  createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
+  voucherAvailable(): Promise<boolean>
+  createPaylink(payment: PaylinkPayment): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
 }
 
@@ -190,12 +195,17 @@ export function openPayments(deps: PaymentsDeps): Payments {
       return sent
     },
 
-    async createPaylink({ amount, note }) {
-      const [service, units, block, paying] = await Promise.all([
+    voucherAvailable: () => deps.voucherAvailable(),
+
+    async createPaylink({ amount, note, voucher }) {
+      const [service, units, block, paying, gift] = await Promise.all([
         deps.paylinks(),
         atomic(amount),
         node.getBlockData("latest"),
         sponsor(),
+        // A link matters more than the gift riding it: a voucher rail that cannot be read since
+        // the sheet asked costs the claimer a cash-out, not the account its link.
+        voucher ? bestEffort("unknown", deps.voucherRail()) : undefined,
       ])
       if (!block) throw new WalletError("wallet.notReady", "the node has no block")
       let link: PaylinkParams | undefined
@@ -212,6 +222,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
             masterSecret: deps.msk,
             ...(note && { memo: note }),
             ...(deps.tag && { senderTag: deps.tag }),
+            ...(gift && { voucher: { railId: gift.railId } }),
           },
           paying,
           {

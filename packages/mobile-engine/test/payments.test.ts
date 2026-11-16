@@ -36,6 +36,9 @@ const NOW = 1_800_000_000_000
 const CHAIN_SECONDS = 1_700_000_000n
 const DAY = 86_400
 
+/** The voucher rail's context, whose id a vouchered link's escrow holds. */
+const VOUCHER = { fpcAddress: FPC, railId: 2 } as unknown as ClaimSponsorContext
+
 /** The registered rail's context, with the subscribe leg an account that holds no note carries. */
 const rail = (subscribes = false) =>
   ({
@@ -141,6 +144,8 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
     sponsor: () => Promise.resolve(rail()),
     subscribed: (sponsor) => void noted.push(sponsor),
     paylinks: () => Promise.resolve({ createSponsoredPaylink }),
+    voucherAvailable: () => Promise.resolve(true),
+    voucherRail: () => Promise.resolve(VOUCHER),
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
     contacts,
@@ -332,6 +337,26 @@ describe("a paylink", () => {
       kind: LinkKind.Paylink,
       seed,
     })
+  })
+
+  it.each([
+    {
+      name: "carries a voucher on the voucher rail when asked",
+      voucher: true,
+      over: {},
+      gift: { railId: 2 },
+    },
+    { name: "carries none when not asked", voucher: false, over: {}, gift: undefined },
+    {
+      name: "is made without its voucher when the voucher rail cannot be read",
+      voucher: true,
+      over: { voucherRail: () => Promise.reject(new Error("no rail named voucher")) },
+      gift: undefined,
+    },
+  ])("$name", async ({ voucher, over, gift }) => {
+    const { made, createSponsoredPaylink } = payments(over)
+    await made.createPaylink({ amount: "3", voucher })
+    expect(createSponsoredPaylink.mock.calls[0]![0].voucher).toEqual(gift)
   })
 
   it("makes none while the account's registration has not reached the rollup", async () => {

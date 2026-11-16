@@ -2,7 +2,7 @@
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   loadOxideDeployment,
   loadOxideManifestDeployments,
@@ -24,8 +24,10 @@ import {
   keyedService,
   memoryStore,
   openTeeSigner,
+  paylinkVoucherAvailable,
   portalTokenImmutables,
   RAIL_REGISTERED,
+  RAIL_VOUCHER,
   registeredRailSponsor,
   resolveTagViaRegistry,
   rollupScanFloor,
@@ -97,6 +99,8 @@ type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
+/** As long as the web wallet's sheet waits on the voucher check: a stalled read must not pin it. */
+const VOUCHER_CHECK_MS = 8_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -323,6 +327,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       subscribed: (paid: ClaimSponsorContext) =>
         subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
       paylinks: () => paylinks().ready(),
+      voucherAvailable: async () =>
+        (await bestEffort(
+          "unknown",
+          within(
+            paylinkVoucherAvailable({ wallet, contractService: contracts, account }),
+            "voucher check",
+            { ms: VOUCHER_CHECK_MS },
+          ),
+        )) === true,
+      voucherRail: async () => (await claimSponsorRail(wallet, contracts, RAIL_VOUCHER)).sponsor,
       resolveTag,
       contacts: book,
       msk: found.msk,

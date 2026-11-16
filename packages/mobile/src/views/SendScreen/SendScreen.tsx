@@ -11,12 +11,15 @@ const RECENT = 4
 /** The Send page: a paylink, or someone recent, the top bar's search, or Contacts finds. */
 export function SendScreen({
   contacts,
+  voucher,
   onPaylink,
   onExplain,
   onPick,
   onAll,
 }: {
   contacts?: EngineContacts
+  /** Whether a paylink made now can carry a voucher; undefined while the page checks. */
+  voucher?: boolean
   onPaylink(): void
   onExplain(): void
   /** Pays a recent contact. */
@@ -26,6 +29,7 @@ export function SendScreen({
   const recent = recentOf(contacts, RECENT)
   // The list and View all show once the page has read the book, so neither moves under a finger.
   const ready = !!contacts?.complete
+  const paylinkLine = voucher ? copy.paylinkLine.anyone : copy.paylinkLine.account
   return (
     <Card style={styles.panel}>
       <Text variant="title" align="center" accessibilityRole="header">
@@ -35,9 +39,9 @@ export function SendScreen({
         <ListRow
           leading={<Disc icon="link" size={size.optionMark} />}
           title={copy.paylink}
-          subtitle={copy.paylinkLine}
+          subtitle={paylinkLine}
           accessibilityLabel={copy.paylink}
-          accessibilityHint={copy.paylinkLine}
+          accessibilityHint={paylinkLine}
           onPress={onPaylink}
         />
         <HintRow label={copy.howto} action={copy.open} onPress={onExplain} />

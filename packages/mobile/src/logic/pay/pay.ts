@@ -118,6 +118,18 @@ export function payRequest(
     : undefined
 }
 
+/**
+ * The request a review confirms. A paylink waits until the page says whether it can carry a
+ * voucher, then asks for one when it can, as the web wallet's review sheet does.
+ */
+export function confirmRequest(
+  request: PayRequest | undefined,
+  voucher: boolean | undefined,
+): PayRequest | undefined {
+  if (request?.method !== "createPaylink") return request
+  return voucher === undefined ? undefined : { ...request, params: { ...request.params, voucher } }
+}
+
 /** What a payment made. */
 export type PayOutcome =
   | { kind: "sent"; tag: string }
