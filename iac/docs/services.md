@@ -239,39 +239,19 @@ The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed reques
 | `MAX_IN_FLIGHT`, `MAX_CONNECTIONS` | Defaults | 256 requests in flight, 1024 open connections |
 | `PORT` | Terraform | 5080 |
 
-The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep the account-service POSTs `"enabled": false`: they are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim.
+The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep two groups of account-service routes `"enabled": false`, as `targets.example.json` has them. The POSTs are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim. The GETs limited per viewer (`/domain/available`, `/domain/invite`, `/domain/invite/status`) would share one budget, since every OHTTP user reaches the account service from the gateway's NAT.
 
 The gateway refuses to boot unless `MEMORY_BUDGET_BYTES` holds four copies of every target's `concurrency` × padded `maxResponseBytes`, of 64 KiB per `MAX_IN_FLIGHT`, and of the largest padded request. Raising a cap, a concurrency or `MAX_IN_FLIGHT` may need more `ohttp_gateway_memory`.
 
-Until the account-service POSTs are idempotent, `TARGETS` keeps them `"enabled": false`: the gateway keeps no replay cache, so a relay could replay a claim. Enable none of them before that lands. The GETs the account service limits per viewer (`/domain/available`, `/domain/invite`, `/domain/invite/status`) stay disabled too: every OHTTP user reaches it from the gateway's NAT, so they would share one budget ([rollout gates](#ohttp-rollout)).
-
-The task holds requests and responses whole. The gateway refuses to boot unless every target's `concurrency` × padded `maxResponseBytes` × 4 fits in `MEMORY_BUDGET_BYTES` (half of `ohttp_gateway_memory`) with room for one largest request; a raise in a target's caps or concurrency may need more memory. Past the budget, or `MAX_IN_FLIGHT`, it answers 503 before reading the body.
+Every request comes from a relay, so the WAF limits all callers together, not per IP. Keep its rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the relay's egress ranges: in block mode, one direct caller could use up the shared limit.
 
 ### Logs and alarms
 
 The gateway logs no single request. Each minute it writes one JSON line per target that had traffic (`event: ohttp.minute`): counts per status class and per outcome, rounded byte totals, and p50 and p95 latency. The tier alarms on each target's 4xx, 5xx and p95 latency, and on refused key ids and undecryptable requests.
 
+`ohttp-canary` (`enable_ohttp_canary`) sends a node, an L1 and an account-service read through the relay and the gateway every five minutes. `ohttp-canary-failed` and `ohttp-canary-silent` alarm on it.
+
 When every wallet gets `ohttp.rejected`, the gateway usually lacks the key the build pins. Compare `GET https://gateway.$ZONE/ohttp-keys` with the pin.
-
-### Canary
-
-`ohttp-canary` (`enable_ohttp_canary`, needs the gateway and the config service) runs `canary.ts` from the gateway's image every five minutes, in its own security group with outbound HTTPS only. It reads the tier's live profile, takes the relay and key its wallets use, and sends a node batch, an L1 batch and `GET /domain/info` through relay and gateway to the profile's URLs. It holds no secret. It takes the gateway's image at each apply (the deployed one once `ohttp_gateway_track_deployed_image` is set), so a gateway roll reaches it at the next apply. Each run prints one `ohttp.canary` line: `ok`, `relay`, and per check `ok` or a reason.
-
-Alarms: `ohttp-canary-failed` (critical, two of the last three runs failed) and `ohttp-canary-silent` (warning, no passing run in twenty minutes, so it also catches a task that never starts). Enabling the canary trips `ohttp-canary-silent` once, until the first run passes a few minutes later.
-
-A relay forwards the gateway's own status, so a `relay<status>` is often ours. Never move users to the stand-in for a gateway-side failure: the stand-in reaches the same gateway, and it costs them privacy.
-
-| Reason | Usually | Check first |
-| --- | --- | --- |
-| `relay400` | The gateway refused the key id or could not open the request: a pin without the gateway's current key | `ohttp-gateway-keyRejected` and `-undecryptable`; compare `/ohttp-keys` with the pin ([keys](#ohttp-gateway-keys)) |
-| `relay403` | The gateway's WAF in block mode, refusing the relay's egress | WAF blocks; the relay's ranges in `ohttp_gateway_relay_egress_cidrs` |
-| `relay503` | The gateway is past its memory budget or `MAX_IN_FLIGHT` | The gateway's `overloaded` outcome and task count |
-| `relay411`, `relay413`, `relay415` | The relay changed the request, or the gateway's caps are too low | The gateway's `lengthRequired`, `tooLarge`, `unsupportedMedia` outcomes |
-| `relayUnreachable`, other `relay<status>`, `invalidResponse` | The relay, if the gateway is healthy | ALB 5xx and the gateway's tasks; if both are healthy, the vendor. Only then consider the [emergency path](#ohttp-emergency-path) |
-| `timeout` | A target slower than its gateway timeout, or a stalled relay | The per-target p95 alarms, then the gateway's tasks |
-| `status403` | `TARGETS` refused the route, or the profile names a URL `TARGETS` lacks | `TARGETS` and the profile's URLs |
-| `status<other>`, `rpcError`, `malformed` | The target itself | The per-target alarms |
-| `plan` | The profile, or its pin, cannot be read | The config service and the profile |
 
 ## OHTTP gateway keys
 
@@ -287,33 +267,14 @@ A build uses the first usable key in its pin and never refetches keys. A gateway
 
 A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired. A pinned build also takes the node, L1 RPC and account-service URLs from the profile it baked, so changing one of those is a release too.
 
-## OHTTP rollout
+### Before a tier's first pin
 
-No tier runs the gateway yet. A tier moves to OHTTP in three steps, each only after the one before passes for a few days with the canary green:
-
-1. **dev, on the stand-in relay.** Turn on the stand-in, enable the gateway and the canary, commit dev's pin (the vendor relay as primary, the stand-in beside it) and pick the stand-in (`<profileId>.relay`). Settings shows degraded, as it should: we run that relay.
-2. **staging, on the vendor relay.** Once the vendor forwards to `gateway.<zone>` and has answered the caps, timeout and CORS questions in writing, commit staging's pin with the vendor relay as primary, put the vendor's egress ranges and the stand-in's `egress_ip` in `ohttp_gateway_relay_egress_cidrs`, then turn `ohttp_gateway_waf_count_mode` off. Enable the canary with no relay override.
-3. **prod.** Only when every gate below is closed, the account service's included: `TARGETS` enables its per-viewer GETs again. Commit prod's pin and ship it as a release, web and Desktop together.
-
-A pinned build fails its bake when it sets `VITE_NODE_API_KEY` or `VITE_PREDICATE_API_KEY`, which the gateway injects, or a `VITE_NODE_URL` or `VITE_L1_RPC_URL` other than the profile's own: every `VITE_` value ships in the bundle, and a keyed upstream URL belongs in the gateway's `L1_RPC_URL`. Before a tier's pin lands, delete or change in that GitHub environment:
-
-- `WEB_WALLET_NODE_API_KEY`, read by `deploy-new-version.yml`, `release-web-wallet-desktop.yml` and the public `release-desktop.yml`, and `WEB_WALLET_PREVIEW_NODE_API_KEY`, read by `ci-web-wallet-preview.yml`;
-- `WEB_WALLET_NODE_URL`, `WEB_WALLET_L1_RPC_URL` and `WEB_WALLET_PREVIEW_L1_RPC_URL`: unset, or the profile's URL.
-
-`WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` (and the preview's) must be a key scoped to the v5 archive node alone, never the default node's key: the archive node is dialed directly, so its key ships in the bundle. Ask Aztec for one. Without it, a pinned build reaches a keyed archive node with no key, so v5 balance reads and v5 refunds fail on that build. The `/svc/predicate` proxy route and `web-wallet/PREDICATE_API_KEY` stay while any tier builds without a pin.
-
-### Downstream per-IP gates
-
-Through the gateway, every OHTTP user reaches each target from the tier's NAT addresses (one in dev and staging, one per AZ in prod). Each control below that counts or places by IP must change before prod, or every user shares one budget and one location. None of these is changed by the OHTTP stack.
-
-| Downstream | Who runs it | Per-IP control today | Before prod |
-| --- | --- | --- | --- |
-| Aztec node API gateway | Aztec | Per key (`x-api-key` usage plan); any per-IP WAF rule is not in this repo | Ask Aztec for its per-IP rules and raise or allow-list the gateway's NAT addresses. The key's own budget is unchanged: every user already shared the bundle's key |
-| Account service, CloudFront and WAF (`waf.tf`, `waf-managed`) | Us | `backend_waf_rate_limit_per_5min` (5000 per IP) and geo blocking (`backend_geo_enforce`, enforced on prod). The tier's NAT is in `tier_egress`, which `AllowTrustedProxies` allows at priority 0, so the gateway skips both | A compliance decision: under OHTTP the account service cannot see a viewer's location, and the gateway's NAT already skips geo blocking. Decide where geo policy applies (the web wallet's own edge still geo-blocks the bundle; Desktop does not load it there), and whether the gateway stays trusted |
-| Account service, application limiters (`gating/rateLimiting.ts`) | Us | Per viewer IP behind `trust proxy 2`: availability 60 a minute, onboarding 100 requests and 3 names per 10 minutes, draws 10, invites 20/10/40, past-user 10 | Charge another key than the IP for OHTTP traffic (an account-service change). Until then `TARGETS` keeps `/domain/available`, `/domain/invite` and `/domain/invite/status` disabled, with the POSTs. A disabled route answers a bare 403 that the wallet does not report: signup is closed, Home shows no invite code, sign-in says a tag waiting for its deposit does not exist rather than reserved, contact search loses its reserved hint, and tag typing reads unknown |
-| L1 RPC (Alchemy) | Alchemy | Per app (compute units a second); an app allowlist by domain or IP, if set, is in Alchemy's dashboard | Use a gateway-only app whose allowlist holds the NAT addresses, not the wallet origin: the gateway sends no `Origin`. Budget alert on it |
-| Predicate | Predicate | Per key. Today the `/svc/predicate` Lambda already calls it from AWS addresses | Confirm with Predicate that the gateway's NAT addresses are allowed and the key's rate fits all users. Budget alert |
-| Oxide deposit-address resolver | Oxide | CloudFront WAF `ip-rate`, `waf_ip_rate_limit` (default 1000 per IP per 5 minutes), and a global API stage throttle (`apiRateLimit` 5, `apiBurstLimit` 50 on `v6-prod`) | Ask Oxide to exempt or raise the gateway's NAT addresses in `ip-rate`; the global throttle is unchanged |
+- Delete `WEB_WALLET_NODE_API_KEY` and `WEB_WALLET_PREVIEW_NODE_API_KEY` from the tier's GitHub environment. The gateway injects the node and Predicate keys, and a pinned build that sets `VITE_NODE_API_KEY` or `VITE_PREDICATE_API_KEY` fails.
+- Unset `WEB_WALLET_NODE_URL`, `WEB_WALLET_L1_RPC_URL` and `WEB_WALLET_PREVIEW_L1_RPC_URL`, or set them to the profile's URLs. A pinned build fails on any other URL. A keyed L1 URL belongs in the gateway's `L1_RPC_URL`.
+- Get a key from Aztec that is scoped to the v5 archive node alone, and set it as `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` (and the preview's). The archive node is dialed directly, so its key ships in the bundle. Without one, v5 balance reads and v5 refunds fail on a pinned build.
+- Commit the pin of a new profile id with a full deploy. A pinned build bakes the published profile, so a web-only deploy, a preview or a Desktop build fails until one is published.
+- Have each downstream allow or raise the tier's NAT addresses, which every OHTTP user's requests come from: Aztec (node), Alchemy (a gateway-only app, since the gateway sends no `Origin`), Predicate, and Oxide (the resolver's `ip-rate` WAF rule).
+- Keep the `/svc/predicate` route and `web-wallet/PREDICATE_API_KEY` while any tier builds without a pin.
 
 ## Add a backend service
 
