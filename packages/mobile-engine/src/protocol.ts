@@ -202,6 +202,18 @@ export interface Sent {
   txHash: string
 }
 
+/**
+ * What a universal link that opened the app is. Its fragment can be a bearer secret, so the reply
+ * carries none of the link.
+ */
+export interface OpenedLink {
+  /**
+   * A paylink, on `/link` or `/p`; a request, on `/request`, `/r` or a payee's `/pay/<tag>`; a
+   * link that adds its sharer as a contact; or none the wallet makes.
+   */
+  kind: "paylink" | "request" | "connect" | "unknown"
+}
+
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
 export interface EngineRequests {
   /** The newest block the node reports. */
@@ -229,6 +241,8 @@ export interface EngineRequests {
   createPaylink: { params: Payment; result: Sent & { url: string } }
   /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
   createRequestLink: { params: Payment; result: { url: string } }
+  /** Reads a link iOS opened the app with. It needs no account, and never fails. */
+  openLink: { params: { url: string }; result: OpenedLink }
 }
 
 export type EngineMethod = keyof EngineRequests

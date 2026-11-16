@@ -23,7 +23,7 @@ iOS runs a web view's content in a process of its own, so the PXE's memory does 
 | Package | What it is |
 | --- | --- |
 | `packages/mobile-engine` | The page. A workspace member, built with Vite against sdk and front-core. `src/app` composes the wallet, `src/platform` holds the web view adapters, and `src/protocol.ts` types the bridge. |
-| `packages/mobile` | The Expo app. It is outside the pnpm workspace, with its own lockfile, so React Native stays out of the monorepo's install. `modules/wallet-engine` is its one native module, in Swift. In `src`, `views` holds a folder per view with its copy, when it has one; `logic` holds a folder per module of code with no UI (the engine client, and the rules and formatting the views use) with its copy and tests; and `ds` is the design system. |
+| `packages/mobile` | The Expo app. It is outside the pnpm workspace, with its own lockfile, so React Native stays out of the monorepo's install. `modules/wallet-engine` holds its native code, in Swift: the web view's module and the links module. In `src`, `views` holds a folder per view with its copy, when it has one; `logic` holds a folder per module of code with no UI (the engine client, and the rules and formatting the views use) with its copy and tests; and `ds` is the design system. |
 | `packages/mobile-prover` | The build of [the native prover](./native-prover.md). A workspace member with no dependencies, which writes one framework per Aztec major version. |
 
 The app takes two things from the page: its built `dist`, which `pnpm engine:sync` copies into the native module, and the types in `protocol.ts`, which the app's tsconfig maps by path. It takes the prover's built framework the same way, with `pnpm prover:sync`. It imports no workspace package at run time. The app's README has [the steps to run it](../../packages/mobile/README.md#run-it-on-a-simulator).
@@ -33,7 +33,7 @@ The app takes two things from the page: its built `dist`, which `pnpm engine:syn
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, and the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `openLink`, which reads a link iOS opened the app with ([Links](#links)), and the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
 
@@ -149,6 +149,16 @@ In the app, `ChonkProver.swift` writes the steps to a file and calls the framewo
 
 No transaction of the wallet's own has gone through the native prover: a simulator holds no passkey that could sign one. No phone has run it either.
 
+## Links
+
+A tapped paylink, request or connect link on a host the build names opens the app, whether it was running or not ([The store build's settings](#the-store-builds-settings)). A paylink's fragment is a bearer secret, so the link goes from iOS to the page and never through the app's JavaScript:
+
+1. `UniversalLinkSubscriber` hears the link from the app delegate, keeps it if it is an https link on `zk.money`, and tells the app a link arrived (`modules/wallet-engine/ios/UniversalLinks.swift`). The event carries nothing.
+2. Once the page has loaded, the app asks the native module to open the link (`src/logic/links/links.ts`). The module hands it to the page's `openLink`, which says what it is, a paylink, a request, a connect link or unknown, with none of the link in its reply (`mobile-engine/src/app/links.ts`).
+3. The app has no screen for a link yet, so it opens each one in Safari, where the web wallet takes it. iOS is reported to open an app's own universal link there rather than in the app, which no phone has confirmed yet. Should iOS hand the link back within five seconds, the app drops it instead of opening it again.
+
+React Native's `Linking` also receives the URL. Nothing in the app reads it, and nothing should.
+
 ## The store build's settings
 
 `packages/mobile/app.config.ts` holds what App Store Connect checks on each upload. `ios/` is generated from it, so `expo prebuild` runs again after any change.
@@ -156,6 +166,7 @@ No transaction of the wallet's own has gone through the native prover: a simulat
 - **Two builds.** `APP_VARIANT` picks one when `ios/` is generated. `store` is the App Store build, `money.zk.mobile`, on production's passkey domain. `staging`, the default, is `money.zk.mobile.staging` on staging's, named "zk staging" on the home screen. Their bundle IDs differ, so both install on one phone, and App Store Connect takes only the store build under the store record.
 - **Version and build number.** `version` is the version the store shows: 1.0.0 for the first release, raised by hand for each one after. `ios.buildNumber` is the minute, in UTC, of the `expo prebuild` that wrote `ios/`, as `YYYYMMDDHHMM`. App Store Connect refuses a build number it already has for a version, so each upload comes from its own `expo prebuild --clean`, and two prebuilds a minute or more apart never collide.
 - **No custom URL scheme.** Expo adds the bundle ID as one to every build. `ios.infoPlist` sets `CFBundleURLTypes` to an empty list, which keeps Expo's out of the Info.plist: a paylink's fragment is a bearer secret, and any app can claim a custom scheme ([What the app does](#what-the-app-does)).
+- **Universal links.** `ios.associatedDomains` names `applinks:` for the variant's apex and wallet host: `zk.money` and `wallet.zk.money` for `store`, `staging.zk.money` and `wallet.staging.zk.money` for `staging`. Each host's `apple-app-site-association` lists the build's app ID for the pages a link opens on (`/link`, `/p`, `/request`, `/r`, `/pay/<tag>` and `/connect`), so iOS opens those links in the app ([Links](#links)).
 - **Export compliance.** `ios.config.usesNonExemptEncryption` writes `ITSAppUsesNonExemptEncryption` as true, so an upload does not ask the encryption questions each time. The page encrypts and decrypts notes with AES-128 in barretenberg's WebAssembly (`Aes128` in `@aztec/foundation`, and the Oxide token's note delivery), which is encryption beyond the operating system's. The export classification that follows (an exemption, or a self-classification report) is a legal call that nobody has made yet.
 - **Launch screen.** iOS shows `assets/LaunchScreen.storyboard` until the app draws its first frame: the canvas color, `#070707`, and nothing else. A config plugin in `app.config.ts` copies it over the storyboard of Expo's template, which points at an image the app does not have.
 - **Privacy manifests.** Apple asks each binary that calls a required-reason API to say why ([Describing use of required reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)).
@@ -192,7 +203,7 @@ These are not built:
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
 - **Mainnet fees.** Mainnet's SponsorFPC holds no funds. The web wallet pays through the ClaimFPC's rails, and the code that picks a rail lives in `web-wallet/src`.
 - **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. The wallet database beside it holds the secret of each link the account made, which can claim the link, in the same backups. That needs a decision before the app signs in on a network with real funds, so the app refuses to sign in on mainnet.
-- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
+- **Screens for links.** A link opens the app, which hands it on to the web wallet in Safari ([Links](#links)). Claiming a paylink, paying a request and adding a contact from a link are not built. A screen for one reads the page's `openLink` reply and keeps its link in the app.
 - **Android.**
 
 ## What the page repeats from the web wallet

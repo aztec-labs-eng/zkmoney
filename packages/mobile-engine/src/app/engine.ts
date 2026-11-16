@@ -27,6 +27,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { classifyLink } from "./links"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -329,6 +330,7 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) => pay((held) => held.send(payment)),
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    openLink: async ({ url }) => classifyLink(url),
   }
   return {
     state,

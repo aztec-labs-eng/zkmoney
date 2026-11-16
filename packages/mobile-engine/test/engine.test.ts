@@ -442,6 +442,12 @@ describe("engine requests", () => {
       boot: () => Promise.reject(new WalletError("wallet.notReady")),
       reply: { ok: false, failure: { code: "wallet.notReady" } },
     },
+    {
+      method: "openLink",
+      params: JSON.stringify({ url: "https://zk.money/p#AAAA" }),
+      boot: () => Promise.reject(new WalletError("wallet.notReady")),
+      reply: { ok: true, value: { kind: "paylink" } },
+    },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },
   ])("$method($params) replies $reply.ok over the page's entry", async (request) => {

@@ -85,7 +85,7 @@ public final class WalletEngineModule: Module {
   }
 
   @MainActor
-  private static func started() throws -> EngineHost {
+  static func started() throws -> EngineHost {
     guard let host else {
       throw Exception(
         name: "WalletEngineNotStarted", description: "The wallet page has not started.")

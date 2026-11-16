@@ -1,6 +1,7 @@
 {
   "platforms": ["apple"],
   "apple": {
-    "modules": ["WalletEngineModule"]
+    "modules": ["WalletEngineModule", "WalletLinksModule"],
+    "appDelegateSubscribers": ["UniversalLinkSubscriber"]
   }
 }

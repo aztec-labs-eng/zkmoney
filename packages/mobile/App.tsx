@@ -1,12 +1,15 @@
 import { StatusBar } from "expo-status-bar"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import WalletEngine from "./modules/wallet-engine"
+import WalletLinks from "./modules/wallet-engine/links"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
+import { openLinks } from "./src/logic/links/links"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
+openLinks(engine, WalletLinks)
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.
