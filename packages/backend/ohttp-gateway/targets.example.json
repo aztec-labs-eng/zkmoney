@@ -70,5 +70,16 @@
     "timeoutMs": 15000,
     "concurrency": 16,
     "ratePerMinute": 6000
+  },
+  {
+    "name": "optimism",
+    "origin": "https://optimism-rpc.publicnode.com",
+    "upstream": { "env": "OPTIMISM_RPC_URL" },
+    "routes": [{ "method": "POST", "path": "/" }],
+    "maxRequestBytes": 4096,
+    "maxResponseBytes": 4096,
+    "timeoutMs": 10000,
+    "concurrency": 8,
+    "ratePerMinute": 600
   }
 ]

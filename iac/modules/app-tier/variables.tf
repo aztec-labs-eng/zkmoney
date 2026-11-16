@@ -312,7 +312,7 @@ variable "ohttp_gateway_waf_count_mode" {
 variable "ohttp_gateway_target_names" {
   description = "The target names in the gateway's TARGETS. Each gets 4xx, 5xx and p95 latency alarms."
   type        = list(string)
-  default     = ["node", "l1", "account", "predicate", "resolver"]
+  default     = ["node", "l1", "account", "predicate", "resolver", "optimism"]
 }
 
 variable "ohttp_gateway_4xx_alarm_per_5min" {

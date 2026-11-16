@@ -10,11 +10,13 @@ const env = {
   AZTEC_NODE_API_KEY: "node-key",
   L1_RPC_URL: "https://l1-upstream.example/v2/key",
   PREDICATE_API_KEY: "predicate-key",
+  OPTIMISM_RPC_URL: "https://opt-upstream.example/v2/key",
 }
 const targets = parseTargets(json, env)
 
 const HASH = `0x${"ab".repeat(32)}`
 const ADDRESS = `0x${"cd".repeat(20)}`
+const OPTIMISM = "https://optimism-rpc.publicnode.com"
 
 /** Paths the wallet sends; every enabled route must allow one. */
 const ALLOWED: [string, string, string][] = [
@@ -27,6 +29,7 @@ const ALLOWED: [string, string, string][] = [
   ["https://api.predicate.io", "POST", "/v2/attestation"],
   ["https://resolver.example", "GET", `/${ADDRESS}/0x9061b923aabb.json`],
   ["https://resolver.example", "POST", "/"],
+  [OPTIMISM, "POST", "/"],
 ]
 
 /** The same path with a dot segment, an empty segment or an escape spliced in after `/`. */
@@ -52,7 +55,14 @@ function bypasses(path: string): string[] {
 
 describe("targets.example.json", () => {
   it("parses, and fits the budget the tier sets (half of 2048 MiB)", () => {
-    expect(targets.map((t) => t.name)).toEqual(["node", "l1", "account", "predicate", "resolver"])
+    expect(targets.map((t) => t.name)).toEqual([
+      "node",
+      "l1",
+      "account",
+      "predicate",
+      "resolver",
+      "optimism",
+    ])
     expect(() =>
       requestBudget(targets, { ...LIMITS, memoryBudgetBytes: 1024 * 1024 * 1024 }),
     ).not.toThrow()
@@ -102,6 +112,18 @@ describe("targets.example.json", () => {
     const account = "https://account.example"
     for (const path of ["/domain/sign", "/domain/golden-ticket", "/domain/invite/attribute"]) {
       expect(matchTarget(targets, request(account, { method: "POST", path })).allowed).toBe(false)
+    }
+  })
+
+  it("allows the Optimism target nothing but a JSON-RPC POST to its root", () => {
+    for (const [method, path] of [
+      ["GET", "/"],
+      ["PUT", "/"],
+      ["POST", "/v2/key"],
+      ["POST", "/?id=1"],
+    ] as const) {
+      const refused = matchTarget(targets, request(OPTIMISM, { method, path }))
+      expect(refused.allowed, `${method} ${path}`).toBe(false)
     }
   })
 })

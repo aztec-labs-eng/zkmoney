@@ -234,6 +234,7 @@ The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed reques
 | `TARGETS` | SSM | The JSON allow-list. Start from [`targets.example.json`](../../packages/backend/ohttp-gateway/targets.example.json) and set the tier's origins. A secret is a `{ "env": "NAME" }` reference to a variable below. A standard SSM parameter holds 4 KB |
 | `AZTEC_NODE_API_KEY`, `L1_RPC_URL` | SSM | Mirrors of `deploy/AZTEC_NODE_API_KEY` and `common/L1_RPC_URL` |
 | `PREDICATE_API_KEY` | SSM | Its own value, not a mirror of `web-wallet/PREDICATE_API_KEY` |
+| `OPTIMISM_RPC_URL` | SSM | Alchemy's OP Mainnet URL, key in its path: `https://opt-mainnet.g.alchemy.com/v2/<key>` |
 | `MEMORY_BUDGET_BYTES` | Terraform | Half of `ohttp_gateway_memory`. Default 256 MiB |
 | `MAX_IN_FLIGHT`, `MAX_CONNECTIONS` | Defaults | 256 requests in flight, 1024 open connections |
 | `PORT` | Terraform | 5080 |
