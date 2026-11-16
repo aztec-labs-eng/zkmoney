@@ -41,7 +41,9 @@ without a zk.money account. It carries no funds; it only asks.
 ### To a zk.money tag
 
 1. **Enter the tag and the amount.** You can add a short note.
-2. **Confirm with your passkey.** Your device makes the proof, which takes about a minute.
+2. **Confirm with your passkey.** Your device makes the proof, which takes about a minute. Keep
+   zk.money open until the payment is sent: on a phone, do not switch apps or lock the screen.
+   zk.money shows a notice until then.
 3. **zk.money submits the payment.** Your tag and your note go with it, so the other person can see
    who paid and what for.
 
