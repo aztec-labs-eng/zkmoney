@@ -8,7 +8,7 @@
  * phase, intent or feed item kind fails the build until someone decides how it is reported.
  */
 import { formatUnits } from "viem"
-import { PaylinkActionEnum } from "@obsidion/core/constants"
+import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
 import type { PaylinkRecord } from "../../../engine/paylinkTransition"
@@ -413,7 +413,7 @@ function txMoney(tx: Transaction, walletToken: ActivityCsvToken): Money | undefi
     amount: atomic
       ? formatUnits(BigInt(atomic), tx.token.decimals)
       : tx.token.amount.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 18 }),
-    currency: tx.token.symbol || walletToken.symbol,
+    currency: displayTokenSymbol(tx.token.symbol || walletToken.symbol),
   }
 }
 
@@ -434,7 +434,8 @@ function money(atomic: bigint, decimals: number, currency: string): Money | unde
 
 function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
-  const { tokenSymbol: currency, tokenDecimals: decimals } = record
+  const currency = displayTokenSymbol(record.tokenSymbol)
+  const decimals = record.tokenDecimals
   const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =
