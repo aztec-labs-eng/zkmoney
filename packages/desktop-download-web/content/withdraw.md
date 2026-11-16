@@ -1,8 +1,8 @@
 # Withdraw
 
 You can get funds out of zk.money by providing an Ethereum address, or an address on another chain.
-On Ethereum, the amount you enter is what arrives at that address. The fees come out of your
-zk.money balance on top of it, and the sheet shows them before you confirm.
+The sheet shows **From**, what leaves your zk.money balance, and **To**, what arrives at the
+address. The fee is the difference between the two, and the sheet shows it before you confirm.
 
 The Withdraw screen offers two destinations, and lists the wallets you saved:
 
@@ -39,8 +39,8 @@ withdrawal sheet offers two choices, each with its estimated time:
 
 - **Standard.** No tip. The withdrawal is proven in its normal turn.
 - **Fast.** You add a prover tip, shown in DAI on the row. The tip goes to the first prover of the
-  checkpoint that holds your withdrawal, which gets it proven sooner. The tip is taken from your
-  balance on top of the amount and the fee.
+  checkpoint that holds your withdrawal, which gets it proven sooner. The tip is part of the fee,
+  listed on the review as the speed-up fee.
 
 zk.money quotes the tip live and only offers Fast when it is certain to save you at least a
 minute. When a withdrawal is already as fast as it can be, the row says so and no tip is charged.
@@ -115,7 +115,9 @@ and your payments inside zk.money stay on the Aztec Network.
 
 ## What it costs
 
-The fee is shown on the sheet before you confirm, and is added on top of the amount you enter.
+The fee is shown on the sheet before you confirm. It comes out of From, so To is From less the fee.
+A gas share is the one exception: it leaves your balance beside From, together with what it adds
+to the fee.
 
 - **A direct withdrawal as DAI** costs $0.20: $0.10 for the Ethereum transaction that releases
   your funds on the portal side, and $0.10 to top up the fee-paying contract.
@@ -129,8 +131,8 @@ The fee is shown on the sheet before you confirm, and is added on top of the amo
 ## What to watch for
 
 - **Each withdrawal must stay below $5,000, fees included.** zk.money checks this before anything
-  is signed and refuses a withdrawal over the cap. MAX on the sheet is your balance less the fee,
-  capped at the limit. Read [Limits](/docs/limits) for more details.
+  is signed and refuses a withdrawal over the cap. MAX on the sheet sends your whole balance,
+  capped at the limit, with every fee taken out of it. Read [Limits](/docs/limits) for more details.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is
   nothing for you to set up. If none is running, withdrawals wait until one is. See
   [Trust model](/docs/trust).
@@ -148,8 +150,9 @@ still yours.
   Ethereum. After the usual wait, zk.money offers to let you send that last transaction yourself,
   from the activity list, with your own gas, and you keep the tip. On a swap route the same offer
   lets you run the swap yourself.
-- **The bridge to another chain did not fill.** The withdrawal went through, and your funds wait on
-  Ethereum as USDC or USDT. Recover them from the activity list.
+- **The bridge to another chain did not fill.** The withdrawal went through. Across returns the full
+  amount to Ethereum as USDC or USDT and charges no bridge fee, but the refund takes several hours.
+  Once it is back, the activity list lets you recover the funds.
 
 If none of these is it, Settings in the web wallet has Report a bug, and a
 place to send feedback.

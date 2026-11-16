@@ -67,9 +67,12 @@ or Android device" for your phone, or "Security key", not Windows Hello.
 
 1Password works on the computer through its browser extension: on Windows or Linux in Chrome, Edge,
 Brave or another Chromium browser, and on a Mac in Chrome, Edge, Brave or Safari 26.4 or later (see
-[1Password on a computer: use the browser extension](#1password-extension)). On Windows or Linux, in a
-browser where 1Password's extension works for zk.money, the sheet asks you to install it and reload
-the page when no extension answers. With another manager's extension, Chrome still offers **This
+[1Password on a computer: use the browser extension](#1password-extension)). In Firefox on Linux it
+works with version 8.12.42 or later of the extension, on 1Password's stable channel since October
+20, 2026. Version 8.12.41 fails at sign-up and sign-in, so update the extension first. On Windows
+or Linux, in a browser where 1Password's extension works for zk.money, the sheet asks you to
+install it and reload the page when no extension answers. With another manager's extension,
+Chrome still offers **This
 computer** with Google Password Manager; Edge, Brave and other Chromium browsers offer your phone
 or a security key. On a Mac the 1Password
 app can also save the passkey as the Mac's passkey provider: choose **This Mac**, then pick

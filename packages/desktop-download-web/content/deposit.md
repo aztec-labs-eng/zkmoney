@@ -85,7 +85,8 @@ What to watch for:
   Use a deposit address for those.
 - **The $5,000 cap counts what leaves your wallet,** at the price of the bridge quote.
 - **If the bridge does not deliver in time,** Across returns the funds to your wallet on the chain
-  you sent from, sometimes as a different token. The sheet tells you which, and you can try again.
+  you sent from, sometimes as a different token. The refund takes several hours. The sheet tells you
+  which token, and you can try again once the funds are back.
 - **The bridge is public.** The amount, the time and your wallet's address show onchain on the chain
   you send from. Across's delivery to your deposit address shows on Ethereum and names that wallet
   as the depositor, and Across sees both legs. What stays private is the same as for any deposit:

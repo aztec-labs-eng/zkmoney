@@ -13,10 +13,12 @@ chain, use **Bridge in privately**; those funds arrive as DAI too. See
 
 ## How much you can move
 
-Every deposit, every payment and every withdrawal must stay below **$5,000**. The cap is
+Every deposit, every payment to a tag and every withdrawal must stay below **$5,000**. The cap is
 on each transaction, not on your balance. You can hold more than that, and move it in separate
-transactions. Only deposits warn you first — zk.money stops a deposit that is over the cap before
-you send it, while a payment or a withdrawal over the cap fails when you make it.
+transactions. zk.money checks the cap before anything is sent: it stops a deposit over the cap
+before you send it, the pay screen does not let you continue with a payment over it, and a
+withdrawal over it is refused before anything is signed. The withdrawal check also covers claiming
+a payment link to an Ethereum address, moving funds into Savings and withdrawing to another chain.
 
 Withdrawals and refunds from the previous zk.money version, on Aztec v5, keep that version's cap
 of **$2,500** per transaction. Its portal contract fixes that cap.

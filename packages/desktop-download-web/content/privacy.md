@@ -26,6 +26,11 @@ the address, which a browser never sends to a server.
 Those amounts and addresses are public. The tie between a deposit address and you is not, because
 that address comes from a shared secret.
 
+**A bridge is public on both chains.** When you bridge in or withdraw to another chain, the amount,
+the time and the address show onchain on that chain as well as on Ethereum. Across, the bridge, sees
+both legs. A bridge in's delivery to your deposit address names the wallet you sent from, so that
+deposit address is tied to that wallet.
+
 **The tag-to-address link is public.** The AccountRegistry on Ethereum holds your Aztec address,
 your Ethereum account address, and a public key. Your tag is stored as a hash, so an address cannot
 be turned back into a tag. But anyone who knows or guesses your tag can compute that hash and read
@@ -65,6 +70,10 @@ by a hashed client identifier, which expire with their window.
 The web wallet is a static site with no server of its own. It sends usage events to zk.money's
 analytics only if you turn them on, and the deposit and screening events never carry an address.
 
-An error report is different. You choose to send one, and it goes whether or not analytics is on. A
-report can quote your tag or an address in its free text, and it travels under its own identifier,
-so it cannot be joined to your usage events.
+An error report is different. You choose to send one with Report on the error screen, and it goes
+whether or not analytics is on. Before it leaves your device, the report replaces tags, addresses
+and hashes, amounts, links, email addresses and your browser's details with placeholders. It
+travels under its own identifier, so it cannot be joined to your usage events.
+
+Report a bug and Provide feedback in Settings send the text you type as written, by email, under
+their own identifier too.
