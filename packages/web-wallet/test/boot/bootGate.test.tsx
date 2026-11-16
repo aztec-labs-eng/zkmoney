@@ -283,10 +283,12 @@ describe("BootGate", () => {
 
   it("retries a configuration failure", async () => {
     stubLocks(new FakeLocks())
+    // Build the retry's page up front: importing its modules inside the retry can outlast a flush.
+    const ready = await booted()
     const resolveBoot = vi
       .fn<() => Promise<PageBoot>>()
       .mockRejectedValueOnce(new Error("profile unreachable"))
-      .mockImplementationOnce(booted)
+      .mockResolvedValueOnce(ready)
     await render(resolveBoot)
     expect(container.textContent).toContain("profile unreachable")
     expect(h.app).not.toHaveBeenCalled()
