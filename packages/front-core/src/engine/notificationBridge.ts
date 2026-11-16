@@ -73,8 +73,8 @@ export type BridgeTarget =
   | { type: "bridge.txDetail"; bridgeKind: "deposit"; sourceId: string }
   | { type: "bridge.txDetail"; bridgeKind: "withdrawal"; sourceId: string; l2TxHash?: string }
 
-/** The move a vault move's burn funds: the burn's own record does not say which way it goes. */
-export type BurnMove = Pick<MoveRecord, "direction">
+/** The move a vault move's burn funds: its way, and a swap's destination. The burn holds neither. */
+export type BurnMove = Pick<MoveRecord, "direction" | "intoHoldingId">
 
 export type BridgeAbout =
   | {
@@ -311,7 +311,9 @@ export function bridgeEntries(sources: BridgeSources, now: number): BridgeEntry[
   const moveOf = (item: BridgeActivityItem): { move?: BurnMove } => {
     if (item.kind !== "bridge.withdrawal" || !item.record.vaultMove) return {}
     const move = sources.moves.find((m) => m.withdrawalLocalId === item.record.localId)
-    return move ? { move: { direction: move.direction } } : {}
+    if (!move) return {}
+    const { direction, intoHoldingId } = move
+    return { move: { direction, ...(intoHoldingId === undefined ? {} : { intoHoldingId }) } }
   }
   const out: BridgeEntry[] = []
 
