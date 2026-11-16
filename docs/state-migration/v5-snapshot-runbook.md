@@ -4,7 +4,7 @@ title: v5 snapshot runbook
 
 # v5 snapshot runbook
 
-This runbook moves the wallet's reads of the frozen v5 rollup from the v5 archive node to a hosted snapshot. Complete it for every tier before the node operators stop the v5 archive node. The snapshot service is Oxide's `yarn-project/snapshot-service`. The wallet reads v5 through one URL, so the switch is a settings change and a redeploy ([where the URLs come from](../web-wallet/custom-endpoints.md#where-the-urls-come-from), [another rollup](metadata-migration.md#another-rollup)).
+This runbook moves the wallet's reads of the frozen v5 rollup from the v5 archive node to a hosted snapshot. Complete it for every tier before the node operators stop the v5 archive node. The snapshot service is Oxide's `yarn-project/snapshot-service`. The wallet reads v5 through one URL. Once wallet PR #4067 is deployed, the `v5Snapshot` feature in the tier's features document sets that URL, so a publish switches it with no redeploy. Before that, the switch is a settings change and a redeploy ([where the URLs come from](../web-wallet/custom-endpoints.md#where-the-urls-come-from), [another rollup](metadata-migration.md#another-rollup)).
 
 **Status: capture, verify and serve rehearsed on mainnet v5 on 2026-11-13 and 2026-11-14.** The rehearsal ran the CLI with Node, not the Docker image, and captured from the pruned `mainnet-v5` node with a gateway key. [Measurements](#measurements) holds its results. Nobody rehearsed the hosting, the URL switch, the recovery check or a Sepolia capture. The commands come from the service README, CLI source and Dockerfile at the head of the Oxide `v5-pinned` stack (Oxide PR #1621), and from this repository's workflows.
 
@@ -21,7 +21,7 @@ The table lists what the wallet and Oxide repositories state. It does not list l
 | PR previews | Follows `WEB_WALLET_PREVIEW_NETWORK` | Same as the tier whose profile the preview reads | Not in a repository | Variable `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL` in GitHub environments `Preview` and `preview-prod` |
 | Desktop | Same as its `staging` or `prod` target | Same as its target | Same as its target | The target environment's `WEB_WALLET_V5_ARCHIVE_NODE_URL`, baked by `release-web-wallet-desktop.yml` |
 
-Every tier resolves the URL in the same order (`mergeProfileConfig` in `packages/web-wallet/src/config/env.ts`): the old-network node saved in Settings, then the baked `VITE_V5_ARCHIVE_NODE_URL`, then the `nodeUrl` of each retired profile version. The build sends `VITE_V5_ARCHIVE_NODE_API_KEY`, else `VITE_NODE_API_KEY`, as `x-api-key` to the default old-network node only.
+Every tier resolves the URL in the same order (`mergeProfileConfig` in `packages/web-wallet/src/config/env.ts`): the old-network node saved in Settings, then the `nodeUrl` of the `v5Snapshot` feature in builds with wallet PR #4067, then the baked `VITE_V5_ARCHIVE_NODE_URL`, then the `nodeUrl` of each retired profile version. The build sends `VITE_V5_ARCHIVE_NODE_API_KEY`, else `VITE_NODE_API_KEY`, as `x-api-key` to the default old-network node only, and never to the `v5Snapshot` node.
 
 The repositories do not state these facts. Get each one before the capture.
 
@@ -153,49 +153,71 @@ Hosting has no owner and no infrastructure yet. The [hosting proposal](#hosting-
 - The data directory is writable on the first serve, because that serve builds `world_state/` inside it.
 - A proxy or gateway in front of the service passes every JSON-RPC method through, including methods that the service does not serve. The wallet SDK falls back from `getPredictedMinFees` to `getCurrentMinFees` only on the service's `Method not found` error.
 
-Run the probe loop against the public URL after the host is up. Then check the preflight for the header that the wallet sends. The response must allow `x-api-key`. This command was not run.
+Run the probe loop against the public URL after the host is up. The feature switch sends no key, so the host must answer without one. The redeploy fallback can send a key: for that route, check that the preflight allows `x-api-key`. This command was not run.
 
 ```sh
 curl -si -X OPTIONS https://<snapshot host>/ -H 'Origin: https://wallet.<zone>' \
   -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type,x-api-key' | grep -i '^access-control'
 ```
 
-## Switch the URL and redeploy
+## Switch the URL with the features document
 
-Do one tier at a time, lowest first: playground or dev, staging, then prod. Complete the [recovery check](#check-recovery-in-a-fresh-browser) on a tier before the next tier.
+Use this route on a tier once wallet PR #4067 is deployed there. Do one tier at a time, lowest first: playground or dev, staging, then prod. Complete the [recovery check](#check-recovery-in-a-fresh-browser) on a tier before the next tier.
 
-1. Record every value that the later steps change, for a rollback:
-   - The secrets `WEB_WALLET_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` of the tier. GitHub does not show a secret's value, so get them from their owner.
-   - The variables `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY` in the environments `Preview` and `preview-prod`.
-   - For playground, every SSM entry named `V5_ARCHIVE_NODE_URL` under `/obsidion/plyg/defaults/` and each deployment's `overrides/`.
-2. Set the URL for the tier. `gh` prompts for the secret value.
+1. Add the feature to the tier's committed features document, `packages/backend/config-service/features/<profileId>.json`, for example `prod-v6.json`. `dev` has no document yet, so create `dev-v6.json` from `staging-v6.json` with an empty `features` object first.
+
+   ```json
+   "v5Snapshot": { "nodeUrl": "https://<snapshot host>" }
+   ```
+
+2. Merge the change to `main`. Git is the record of every published document.
+3. Publish the document from that commit with the tier's AWS credentials. Run the dry run first. The script reads the tier's store, distribution and live profile, validates the document strictly against the registry of the checkout, and writes only `features/<generation>/current.json`. A checkout without PR #4067 refuses `v5Snapshot` as an unknown feature. Off sandbox, the URL must be HTTPS.
+
+   ```sh
+   MANIFEST_AZTEC_VERSION=v6 packages/tooling/deployctl/bash/config_profile/publish_features.sh <dev|staging|prod> --dry-run
+   MANIFEST_AZTEC_VERSION=v6 packages/tooling/deployctl/bash/config_profile/publish_features.sh <dev|staging|prod>
+   ```
+
+4. Confirm the switch. Reload the wallet, sign in to an account with v5 funds, and find a request to the snapshot host in the Network panel. A request to it must carry no `x-api-key` header.
+
+To switch back, revert the change on `main` and publish again with the same command.
+
+The switch has these limits:
+
+- A wallet reads the document at boot. A change reaches each open tab and desktop app at its next boot or reload. The store serves the document with `max-age=60`, and the publish invalidates it on the CDN.
+- A wallet that cannot reach the document boots on the copy baked at build time. That copy is the committed document at the build's commit, so a build from before the switch has no feature and reads the archive node. A build from after the switch-on commit bakes the feature in.
+- A desktop app set to boot from its shipped configuration reads only its baked copy.
+- An old-network node that a user saved in Settings wins over the feature.
+- A surface built before PR #4067 ignores the feature. Switch it with the [redeploy fallback](#switch-the-url-by-redeploy).
+- Switching back to the archive node works only until teardown.
+
+## Switch the URL by redeploy
+
+Use this route only on a surface built before wallet PR #4067. Each step bakes a new URL into a build.
+
+1. Record the values that the later steps change, for a rollback: the secrets `WEB_WALLET_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` of the tier (get them from their owner), the variables `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY` in `Preview` and `preview-prod`, and for playground every SSM entry named `V5_ARCHIVE_NODE_URL` under `/obsidion/plyg/defaults/` and each deployment's `overrides/`.
+2. Set the URL. `gh` prompts for the value. If the snapshot host needs its own key, set `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` to it. Otherwise delete that secret, and do the same with `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY`.
 
    ```sh
    gh secret set WEB_WALLET_V5_ARCHIVE_NODE_URL --env <dev|staging|production> --repo aztec-labs-eng/obsidion-wallet
    ```
 
-3. Decide the gateway key. The build sends `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` as `x-api-key` when it is set, else `WEB_WALLET_NODE_API_KEY`. If the snapshot host needs its own key, set `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` to it. Otherwise delete that secret, so that the archive gateway's key does not go to the snapshot host. Do the same with the variable `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY` for previews.
-4. Redeploy the web wallet for the tier. A manual prod run from `main` permits only the backend and web wallet layers.
+3. Redeploy the web wallet. A manual prod run from `main` permits only the backend and web wallet layers.
 
    ```sh
    gh workflow run deploy-new-version.yml --ref main -f target=<dev|staging|prod> \
      -f infra=false -f contracts=false -f backend=false -f web_wallet=true
    ```
 
-5. Release the desktop app. Push a `desktop-v<version>` tag: a version with a hyphen, such as `desktop-v1.2.0-rc1`, builds for `staging`, and a plain version builds for `prod`. The workflow runs only while the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`, and it attaches the installers to a draft release. Publish the draft. A manual dispatch builds the installers and creates no release.
-
-   ```sh
-   git tag desktop-v<version> <commit on main> && git push origin desktop-v<version>
-   ```
-
-6. Set the preview variables so that PR previews stop dialing the archive node.
+4. Release the desktop app: push a `desktop-v<version>` tag, then publish the draft release. A version with a hyphen builds for `staging`, and a plain version builds for `prod`. The workflow runs only while `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`.
+5. Set the preview variables.
 
    ```sh
    gh variable set WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL --env Preview --body <staging snapshot URL>
    gh variable set WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL --env preview-prod --body <prod snapshot URL>
    ```
 
-7. For playground, set the shared default `/obsidion/plyg/defaults/web-wallet/V5_ARCHIVE_NODE_URL` in SSM. A `defaults/v6/` entry and a deployment's `overrides/` entry each take precedence, so remove or update them. Then run `Deploy Playground` for each deployment with a v5 source, from the branch that the deployment runs. The workflow turns every layer on by default, so turn off all layers except the web wallet.
+6. For playground, set `/obsidion/plyg/defaults/web-wallet/V5_ARCHIVE_NODE_URL` in SSM, and remove or update each `defaults/v6/` and `overrides/` entry. Then run `Deploy Playground` for each deployment with a v5 source, with every layer but the web wallet turned off.
 
    ```sh
    gh workflow run deploy-plyg.yml --ref <deployment branch> -f deployment=<deployment> \
@@ -203,9 +225,9 @@ Do one tier at a time, lowest first: playground or dev, staging, then prod. Comp
      -f infra=false -f contracts=false -f backend=false -f web_wallet=true
    ```
 
-8. Confirm that the deployed wallet dials the new URL. Open the wallet in a browser, sign in to an account with v5 funds, and find a request to the snapshot host in the Network panel. The deploy asserts the baked v5 URL for playground targets only.
+7. Confirm that the deployed wallet dials the new URL, as in step 4 of the feature switch.
 
-An installed desktop app and an open browser tab keep the old URL until they update. A user can set the snapshot URL under Settings → Advanced → Endpoints → Old network node URL. A user who saved an old-network node there keeps that node after the redeploy.
+An installed desktop app and an open tab keep the old URL until they update.
 
 ## Check recovery in a fresh browser
 
@@ -221,12 +243,7 @@ Run this check with the archive node unreachable from the browser. Before teardo
 8. Record every `Method not found` from the console. Any method other than `getPredictedMinFees` fails the check.
 9. Repeat steps 2 to 8 in the tier's desktop release with the archive host blocked. Use a second account that holds refundable v5 funds and v5 history.
 
-`Couldn't read v5` or `Couldn't check your old funds` fails the check. Roll back while the node is still up. Restore each value recorded in step 1 of [Switch the URL and redeploy](#switch-the-url-and-redeploy), then redeploy each surface that the switch changed:
-
-- **Web:** run step 4 again.
-- **Desktop:** release a new `desktop-v` tag as in step 5. An installed release keeps its baked URL until it updates.
-- **PR previews:** a preview reads the variables when it builds, so rebuild the open previews.
-- **Playground:** run `Deploy Playground` again for each deployment, as in step 7.
+`Couldn't read v5` or `Couldn't check your old funds` fails the check. Roll back while the node is still up. After a feature switch, revert the document and publish it again. After a redeploy, restore each value recorded in step 1 of [the redeploy fallback](#switch-the-url-by-redeploy), then redeploy each surface that it changed: web (step 3), desktop (a new tag, as in step 4), the open PR previews, which read the variables when they build, and each playground deployment (step 6).
 
 ## Teardown gate
 
@@ -236,7 +253,7 @@ The node operators stop the v5 archive node only when every line holds for every
 - `verify` exited 0. Each source portal reports `$frozen` as `true`, and the snapshot's archive root at that portal's `$freezeCheckpointNumber` equals its `$freezeArchive` on L1.
 - A second copy of the snapshot directory exists on another disk or bucket, and `verify` passed on it.
 - The public URL answers all 26 methods.
-- Web and previews are redeployed with the snapshot URL, and a desktop release with the snapshot URL is published.
+- Every surface reads the snapshot: through the published `v5Snapshot` feature on builds with wallet PR #4067, or through a redeploy and a desktop release on older builds.
 - The fresh-browser recovery check passed on web and desktop with the archive node blocked.
 - The wallet `v5-frozen` E2E passes in CI against a snapshot with the node stopped, history replay included. No CI job runs that test today: wallet PR #2714 adds it. Until it merges, this line cannot hold.
 - The owner and lifetime of the snapshot endpoint are decided ([ZKM-2095](https://linear.app/aztec-labs/issue/ZKM-2095)).
@@ -264,7 +281,7 @@ A snapshot also cannot accept transactions or run simulations, and it reports a 
 - **Process.** Run the service's own image, one container for each v5 rollup: `docker run -d --restart unless-stopped -p 8080:8080 -v <snapshot dir>:/data snapshot-service:v5-<oxide sha> serve`. The image listens on `0.0.0.0:8080` and reads `/data`. Keep the snapshot on a persistent local disk, because the stores are LMDB files and the first serve writes `world_state/` beside them. Run the first serve before the host takes traffic, because on mainnet it took 2 hours 6 minutes, or copy a directory that already holds `world_state/`.
 - **Image.** No workflow publishes the image. Push the image built in [Prerequisites](#prerequisites) to a private registry under an immutable tag that names the Oxide commit.
 - **URL.** Give each rollup a stable HTTPS name that does not name a host or a release, for example `v5-snapshot.<zone>` for mainnet and `v5-snapshot.staging.<zone>` for Sepolia. Terminate TLS in front of the container. A stable name lets the host move without a wallet redeploy or a desktop release.
-- **Gateway key.** The service has no authentication and answers every origin, which suits a public read-only endpoint. Either leave it open or put it behind the node gateway that fronts the active node. Behind that gateway the wallet's existing `x-api-key` works. An open endpoint still receives the build's node key in each request, and the key is public in the bundle. Check that the front end allows the `x-api-key` request header in the CORS preflight.
+- **Gateway key.** The service has no authentication and answers every origin, which suits a public read-only endpoint. The feature switch sends no key, so leave the endpoint open. Only the redeploy fallback can send the wallet's `x-api-key`, so a gateway in front of the service then works. That fallback also sends the build's node key to an open endpoint, and the key is public in the bundle.
 - **Limits.** Put a request rate limit and a body size limit in front of the service. Two open Oxide findings affect a public endpoint: OX-1440 (the service parses the body of an unknown route before it answers 404) and OX-1361 (one request can rebuild whole withdrawal epochs). Oxide PRs #1607 and #1608 fix them on `v5-pinned`, outside the #1621 stack. The server accepts bodies up to `50mb` by default.
 - **Monitors.** Probe `aztec_getNodeInfo` and `aztec_getBlockNumber` from outside and alert when either fails or the block number differs from the recorded pin. Alert on the 5xx rate, container restarts and disk errors. Latency thresholds are unmeasured. Monitor the v5 enclave and the L1 RPC's log history with the same alert route, because a healthy snapshot does not make refunds work without them.
 - **Recovery.** Keep a second verified copy of each snapshot directory. A lost directory cannot be captured again after teardown.
