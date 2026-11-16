@@ -25,7 +25,14 @@ import {
 } from "../../../features/savings/savingsMove"
 import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
 import moveCopy from "../../../features/savings/savingsMove.copy"
-import { shortL1Addr, tokenFigure, usdAtomicFloor, usdFigure } from "../../format"
+import {
+  shortAddr,
+  shortL1Addr,
+  tokenFigure,
+  usdAtomicFloor,
+  usdBalance,
+  usdFigure,
+} from "../../format"
 import { BRIDGE_IN_LABEL, phaseLabel } from "../ActivityRow/ActivityRow"
 import type { ActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../ActivityRow.copy"
@@ -145,8 +152,26 @@ export function moveWords(
   }
 }
 
+const DOLLARS = /^([+-]?)\$([\d,]+(?:\.\d+)?)$/
+
+/** A row's dollar figure in the one form every row shows: `-$1,000.02`. Other figures pass as they are. */
+export function rowFigure(amount: string): string {
+  const parts = DOLLARS.exec(amount)
+  return parts ? `${parts[1]}${usdBalance(parts[2].replaceAll(",", ""))}` : amount
+}
+
+/** A title that is an address, in the short form: `0x8d2F…41c9`. */
+export function rowTitle(title: string): string {
+  return /^0x[0-9a-fA-F]+(?:\.{3}[0-9a-fA-F]+)?$/.test(title) ? shortAddr(title) : title
+}
+
 /** What a feed entry says, by the one rule: the other side, then its state or address and time. */
 export function entryWords(item: FeedItem, ctx: WordsContext): EntryWords {
+  const words = kindWords(item, ctx)
+  return { ...words, title: rowTitle(words.title), amount: rowFigure(words.amount) }
+}
+
+function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
   const { host } = ctx
   switch (item.kind) {
     case "tx":

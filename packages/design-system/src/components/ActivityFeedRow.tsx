@@ -30,8 +30,8 @@ export interface ActivityFeedRowProps {
   badgeLabel?: string
   /** Buttons under the row, for a row that needs the user, such as Recover. */
   actions?: readonly TransactionRowAction[]
-  /** A small button just before the amount, in place of `actions` where the row has room. */
-  trailingAction?: TransactionRowAction
+  /** Small buttons just before the amount, in place of `actions` where the row has room. */
+  trailingActions?: readonly TransactionRowAction[]
   onClick?: () => void
   ariaLabel?: string
   testId?: string
@@ -100,7 +100,7 @@ export function ActivityFeedRow({
   badge,
   badgeLabel,
   actions = [],
-  trailingAction,
+  trailingActions = [],
   onClick,
   ariaLabel,
   testId,
@@ -139,10 +139,14 @@ export function ActivityFeedRow({
     )
   return (
     <div className="zkm-feed-row" data-testid={testId}>
-      {trailingAction ? (
+      {trailingActions.length > 0 ? (
         <div className="zkm-feed-row__line">
           {main(lead)}
-          <ActionButton action={trailingAction} size="sm" />
+          <span className="zkm-feed-row__pills">
+            {trailingActions.map((a) => (
+              <ActionButton key={a.title} action={a} size="sm" />
+            ))}
+          </span>
           {figure}
         </div>
       ) : (

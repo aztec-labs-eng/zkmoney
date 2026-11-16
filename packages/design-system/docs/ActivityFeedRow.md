@@ -1,12 +1,29 @@
 ---
 category: Rows & Lists
 ---
-One entry of the Activity feed: a 44px tile, a title that names the other side ("@cyphergirl", "Paylink", "Ethereum", "USDS vault") over a line with the state or address and the time ("Sending…", "0x8d2F…41c9 · 10:12"), and the amount at the end.
 
-The tile is a glyph on a tint picked by `tone`: `out` for funds leaving (sent, withdrawals), `in` for funds arriving (received, deposits), `move` for a move between the user's own accounts, and `wait` for an entry that waits on the user, such as a deposit that needs a manual sweep. Pass `leading` instead for a vault's coin or a chain's mark. `badge` puts a small mark on the tile's corner, `progress` while the entry is still running (its crescent turns with the design system's spinner and stays still under reduced motion), `failed` once it failed, and `waiting` (a clock) while it waits on the user; give it a `badgeLabel` so a screen reader hears the state.
+One entry of the Activity feed: a 44px tile, a title that names the other side ("@cyphergirl",
+"Paylink", "Ethereum", "USDS vault") over a line with the state or address and the time ("Sending…",
+"0x8d2F…41c9 · 10:12"), and the amount at the end.
 
-`amountTone` colors the figure: `in` green for funds arriving, `out` primary (also for an unsigned figure, such as a vault move's), `muted` while in progress, and `failed` struck through in the secondary color.
+The tile is a glyph on a tint picked by `tone`: `out` for funds leaving (sent, withdrawals), `in`
+for funds arriving (received, deposits), `move` for a move between the user's own accounts, and
+`wait` for an entry that waits on the user, such as a deposit that needs a manual sweep. Pass
+`leading` instead for a vault's coin or a chain's mark. `badge` puts a small mark on the tile's
+corner, `progress` while the entry is still running (its crescent turns with the design system's
+spinner and stays still under reduced motion), `failed` once it failed, and `waiting` (a clock)
+while it waits on the user; give it a `badgeLabel` so a screen reader hears the state.
 
-A row that needs the user, such as a withdrawal to finalize, takes `actions` under it, styled as `ActivityListRow`'s. Where the row has room for one short action, such as "Sweep" on a desktop, pass it as `trailingAction` instead: a small capsule just before the amount, while the rest of the row still opens the entry. Group rows under `SectionHeader tone="muted"` date labels with 6px between rows and 24px between groups.
+`amountTone` colors the figure: `in` green for funds arriving, `out` primary (also for an unsigned
+figure, such as a vault move's), `muted` while in progress, and `failed` struck through in the
+secondary color.
 
-`ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a jump.
+A row that needs the user, such as a withdrawal to finalize, takes `actions` under it, styled as
+`ActivityListRow`'s. On a desktop, pass the actions as `trailingActions` instead: small capsules
+just before the amount, 8px apart, while the rest of the row still opens the entry. Give a second
+action the neutral style. Group rows under `SectionHeader tone="muted"` date labels with 6px between
+rows and 24px between groups.
+
+`ActivityFeedSkeleton` stands in for the feed while it loads: a date label over `rows` placeholders
+with the row's size and the same 6px gap, under one `Shimmer`, so the loaded feed lands without a
+jump.
