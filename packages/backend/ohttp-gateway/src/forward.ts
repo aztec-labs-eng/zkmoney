@@ -1,4 +1,4 @@
-import type { BhttpRequest, BhttpResponse, Field } from "@obsidion/ohttp"
+import { type BhttpRequest, type BhttpResponse, type Field, REFUSAL_FIELD } from "@obsidion/ohttp"
 import type { Target } from "./config.js"
 import { isCanonicalPath } from "./path.js"
 
@@ -20,7 +20,10 @@ export interface Forwarded {
   readonly outcome: Outcome
 }
 
-/** Fixed answers in place of the target's, so a client cannot tell upstream failures apart. */
+/**
+ * Fixed answers in place of the target's, so a client cannot tell upstream failures apart. The
+ * refusal field marks them as the gateway's.
+ */
 export function refusal(outcome: Exclude<Outcome, "ok">, retryAfter?: number): Forwarded {
   const status = {
     malformed: 400,
@@ -34,7 +37,8 @@ export function refusal(outcome: Exclude<Outcome, "ok">, retryAfter?: number): F
     // Nginx's "client closed request": no one reads it, and it is no upstream failure.
     clientGone: 499,
   }[outcome]
-  const headers: Field[] = retryAfter === undefined ? [] : [["retry-after", String(retryAfter)]]
+  const headers: Field[] = [[REFUSAL_FIELD, "?1"]]
+  if (retryAfter !== undefined) headers.push(["retry-after", String(retryAfter)])
   return { outcome, response: { status, headers, content: new Uint8Array(0), trailers: [] } }
 }
 

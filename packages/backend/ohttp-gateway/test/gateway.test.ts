@@ -1,5 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises"
-import { ENCAPSULATED_RESPONSE_OVERHEAD, encapsulateRequest, encodeRequest } from "@obsidion/ohttp"
+import {
+  ENCAPSULATED_RESPONSE_OVERHEAD,
+  REFUSAL_FIELD,
+  encapsulateRequest,
+  encodeRequest,
+} from "@obsidion/ohttp"
 import { describe, expect, it } from "vitest"
 import {
   NEXT_SEED,
@@ -15,6 +20,7 @@ import {
 } from "./support.js"
 
 const NODE = "https://node.example"
+const REFUSED: [string, string] = [REFUSAL_FIELD, "?1"]
 
 describe("forwarding", () => {
   it("passes only the allowed client fields, and injects the target's", async () => {
@@ -154,7 +160,7 @@ describe("refusals", () => {
     const sent = await send(gateway, bhttp)
     expect(sent.status).toBe(200)
     expect(sent.response?.status).toBe(status)
-    expect(sent.response?.headers).toEqual([])
+    expect(sent.response?.headers).toEqual([REFUSED])
     expect(upstream.seen).toHaveLength(0)
   })
 
@@ -259,7 +265,7 @@ describe("upstream failures", () => {
     })
     const gateway = await startGateway([target("node", upstream.origin, { timeoutMs: 100 })])
     const sent = await send(gateway, request(NODE))
-    expect(sent.response).toMatchObject({ status: 504, headers: [] })
+    expect(sent.response).toMatchObject({ status: 504, headers: [REFUSED] })
     expect(sent.response?.content).toHaveLength(0)
   })
 
@@ -287,7 +293,7 @@ describe("upstream failures", () => {
       target("node", upstream.origin, { maxResponseBytes: 2000 }),
     ])
     const sent = await send(gateway, request(NODE))
-    expect(sent.response).toMatchObject({ status: 502, headers: [] })
+    expect(sent.response).toMatchObject({ status: 502, headers: [REFUSED] })
   })
 
   it("answers a fixed 502 when the target cannot be reached", async () => {
@@ -306,7 +312,10 @@ describe("upstream failures", () => {
     const first = send(gateway, request(NODE))
     while (upstream.seen.length === 0) await sleep(5)
     const second = await send(gateway, request(NODE))
-    expect(second.response).toMatchObject({ status: 503, headers: [["retry-after", "1"]] })
+    expect(second.response).toMatchObject({
+      status: 503,
+      headers: [REFUSED, ["retry-after", "1"]],
+    })
     release()
     expect((await first).response?.status).toBe(200)
     expect((await send(gateway, request(NODE))).response?.status).toBe(200)
@@ -322,7 +331,7 @@ describe("upstream failures", () => {
     expect((await send(gateway, request(NODE))).response?.status).toBe(200)
     const limited = await send(gateway, request(NODE))
     expect(limited.response?.status).toBe(429)
-    expect(Number(limited.response?.headers[0]?.[1])).toBeGreaterThan(0)
+    expect(Number(new Map(limited.response?.headers).get("retry-after"))).toBeGreaterThan(0)
     expect(upstream.seen).toHaveLength(1)
   })
 })
