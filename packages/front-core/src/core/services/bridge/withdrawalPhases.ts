@@ -77,6 +77,8 @@ export function canSelfFinalizeWithdrawal(
 ): boolean {
   return (
     !isEscrowBurn(record) &&
+    // A delayed USDC or USDT payout's exit is its recovery as DAI.
+    !record.stablecoinPayout &&
     record.phase === "finalizing_l1" &&
     isWithdrawalDelayed(record, now) &&
     // `l2TxHash` exists means the burn is done on the L2 side.
