@@ -1,151 +1,30 @@
-import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import {
-  createCatchUp,
-  createMilestones,
-  createOperations,
-  createProver,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  queries,
-  type ReadonlyStore,
-} from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
+import type { ActivityItem, EngineActivity } from "../src/protocol"
 import {
-  createEngine,
-  type BootedWallet,
-  type DepositPass,
-  type Engine,
-  type FoundAccount,
-  type OpenedAccount,
-} from "../src/app/engine"
-import { serve, type PageEntry } from "../src/app/serve"
-import type { AccountActivity } from "../src/app/activity"
-import type {
-  ActivityItem,
-  EngineActivity,
-  EngineContacts,
-  EngineState,
-  PasskeyAssertion,
-} from "../src/protocol"
-
-const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
-const BLOCK = 42
-const ADDRESS = `0x${"1f".repeat(32)}`
-/** More base units than a JSON number holds. */
-const ATOMIC = 2n ** 64n + 1n
-const DAI = { atomic: ATOMIC.toString(), decimals: 18, symbol: "DAI" }
-const ASSERTION: PasskeyAssertion = {
-  credentialId: "id",
-  authenticatorData: "00",
-  clientDataJSON: "7b7d",
-  signature: "30",
-}
-const SIGN_IN = JSON.stringify(ASSERTION)
-
-const SENT = { txHash: "0x01" }
-const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
-const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
-
-const NOTHING_YET: EngineActivity = { items: [], complete: true }
-const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
-
-const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
-  scan: () => Promise.resolve((scan(), true)),
-  links: () => Promise.resolve(true),
-  list,
-  transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
-})
-
-const operations = () => createOperations({ db: openDatabase(memoryBackend()), now: Date.now })
-/** A node whose receipts put every transaction in a block. */
-const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
-
-const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
-  address: ADDRESS,
-  operations: operations(),
-  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
-  node: inBlock,
-  activity: activity(memoryStore(NOTHING_YET).readonly),
-  contacts: {
-    list: memoryStore(NOBODY).readonly,
-    addContact: () => Promise.resolve("added"),
-    renameContact: () => Promise.resolve(null),
-    removeContact: () => Promise.resolve(null),
-  },
-  replayDeposits: () => Promise.resolve("stored"),
-  balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
-  findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-  createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
-  createRequestLink: () => Promise.resolve(REQUEST_LINK),
-  ...over,
-})
-
-const found = (held = account(), stale = false): FoundAccount => ({
-  stale,
-  open: () => Promise.resolve(held),
-})
-
-const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
-  store: "opfs",
-  rollupAddress: ROLLUP,
-  identity: "l1",
-  blockNumber: () => Promise.resolve(BLOCK),
-  find: () => Promise.resolve(found()),
-  stop: () => Promise.resolve(),
-  ...over,
-})
-
-/** A wallet whose sign-in opens `held`. */
-const holding = (held: OpenedAccount) => () =>
-  Promise.resolve(booted({ find: () => Promise.resolve(found(held)) }))
-
-const facts = {
-  build: "2026-11-11T22:00",
-  network: "sandbox",
-  threads: true,
-  prover: "wasm",
-} as const
-/** The facts as the page posts them. */
-const posted = { protocol: 1, ...facts } as const
-
-/** The engine with its states as the app hears them. */
-function running(
-  boot: () => Promise<BootedWallet>,
-  removeData: () => Promise<void> = () => Promise.resolve(),
-  runtimeVisible?: ReadonlyStore<boolean>,
-) {
-  const pace = createPace()
-  const visible = memoryStore(true)
-  const now = Date.now
-  let reloads = 0
-  const engine = createEngine({
-    ...facts,
-    gate: createProver({ now }),
-    boot,
-    query: queries({ pace, visible, now }),
-    runtime: {
-      db: openDatabase(memoryBackend()),
-      visible: runtimeVisible ?? visible,
-      pace,
-      now,
-      sinceLoad: () => performance.now(),
-    },
-    removeData,
-    reload: () => void reloads++,
-  })
-  const states: EngineState[] = []
-  const scope: { zkmEngine?: PageEntry } = {}
-  const stop = serve(engine, scope, (state) => states.push(state))
-  const settled = () => vi.waitFor(() => expect(states.at(-1)?.wallet).not.toBe("loading"))
-  const request = async (method: string, params = "null") =>
-    JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
-  const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
-}
+  account,
+  activity,
+  ADDRESS,
+  ATOMIC,
+  BLOCK,
+  booted,
+  DAI,
+  found,
+  holding,
+  NOBODY,
+  NOTHING_YET,
+  operations,
+  PAYLINK,
+  posted,
+  REQUEST_LINK,
+  ROLLUP,
+  running,
+  SENT,
+  SIGN_IN,
+} from "./harness"
 
 let open: { engine: Engine; stop: () => void } | undefined
 afterEach(() => {
