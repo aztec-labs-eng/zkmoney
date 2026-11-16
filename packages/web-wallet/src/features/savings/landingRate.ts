@@ -1,5 +1,5 @@
 import { bestEffort, type QueryEntry, type QueryFactory } from "@obsidion/front-core"
-import { withTimeout } from "../../lib/withTimeout"
+import { withTimeout } from "@obsidion/front-core"
 import type { PageFacts } from "../../session/pageChain"
 
 /** How long the landing waits on the live rate before it shows without one. */
