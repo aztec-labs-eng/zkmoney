@@ -140,7 +140,7 @@ The sdk's sandbox suite covers the gate without a deployed portal: it sends the 
 an anvil EOA pinned as `name_portal_address`, and since the gate checks only the sender, an EOA is a
 faithful portal for it. See
 [`sendRegistrationMessage`](../../packages/sdk/test/utils/claimFpc/claimFpcFixture.ts#L132) and
-[`registrationRail.ts`](../../packages/web-wallet/src/features/registration/registrationRail.ts).
+[`registrationGate.ts`](../../packages/front-core/src/oxide/registrationGate.ts).
 
 ### 1.5 General `sponsor` batches
 
