@@ -90,9 +90,11 @@ Staging's passkey domain, `staging.zk.money`, names the app, so a page built for
    VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v6
    VITE_PASSKEY_ENVIRONMENT=staging
    VITE_NODE_API_KEY=…
+   VITE_REGISTRATION_ASK_DEPOSIT_TOTAL=…
+   VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL=…
    ```
 
-   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
+   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it. The two deposit asks are the `Preview` environment's `WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL` and `WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL` variables, so the app quotes the deposit the web wallet does. Leave out one the environment doesn't set, and the page asks core's figure.
 
 2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
 

@@ -1,8 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
-import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { memoryBackend, memoryStore, openDatabase, queries } from "@obsidion/front-core"
 import { bootWallet } from "./app/boot"
-import { readEngineConfig } from "./app/config"
+import { readAsks, readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { serve } from "./app/serve"
 import { nativeHost, nativeSign } from "./platform/host"
@@ -28,8 +27,7 @@ function openPage() {
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    // Core's figures: the page's build sets none of its own.
-    asks: REGISTRATION_ASK_DEPOSIT_TOTAL,
+    asks: readAsks(import.meta.env),
     boot: () => bootWallet(config, { query, now, sign: nativeSign(window) }, prove),
     query,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },

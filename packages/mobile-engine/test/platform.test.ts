@@ -1,5 +1,6 @@
+import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
-import { readEngineConfig } from "../src/app/config"
+import { readAsks, readEngineConfig } from "../src/app/config"
 import { nativeHost, nativeSign } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
@@ -7,6 +8,16 @@ describe("engine config", () => {
   it("names the sandbox when the build names no network, and drops empty settings", () => {
     const empty = { VITE_NETWORK: "", VITE_L1_RPC_URL: "", VITE_NODE_API_KEY: "" }
     expect(readEngineConfig(empty)).toEqual({ network: "sandbox" })
+  })
+
+  it("asks for the deposits the build names, and core's for one it leaves out or mistypes", () => {
+    expect(
+      readAsks({
+        VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: "7000000000000000000",
+        VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL: "2e18",
+      }),
+    ).toEqual({ standard: 7n * 10n ** 18n, earned_tag: REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag })
+    expect(readAsks({})).toEqual(REGISTRATION_ASK_DEPOSIT_TOTAL)
   })
 })
 
