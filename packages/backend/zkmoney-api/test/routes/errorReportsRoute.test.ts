@@ -267,7 +267,7 @@ describe("POST /error-reports with a Sentry DSN", () => {
     [
       "the scrub would change",
       {
-        type: "a1".repeat(20),
+        type: `Owner_0x${"ab".repeat(20)}`,
         frames: [{ filename: "/alice@private.example/pay.js", function: "pay", lineno: 1 }],
         context: `0x${"ab".repeat(20)}`,
         session_id: "alice.zk",
@@ -278,7 +278,7 @@ describe("POST /error-reports with a Sentry DSN", () => {
     [
       "the scrub leaves alone but its field does not take",
       {
-        type: "[token]",
+        type: "[hex]",
         frames: [{ filename: "/pay/alice", function: "pay", lineno: 1 }],
         context: "pay alice",
         session_id: "ab".repeat(20),

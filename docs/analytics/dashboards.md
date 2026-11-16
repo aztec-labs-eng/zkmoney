@@ -667,10 +667,10 @@ The wallet sends no raw error text and no raw stack.
 
 A stored row keeps the class name and the frames as text in `detail`.
 
-`scrubErrorText` in `@obsidion/core/errors` does the scrubbing. It replaces each of these with a label such as `[url]`: user agents, URLs, emails, `@` tags, `0x` values longer than a 4-byte selector or shortened around an ellipsis, long keys, ids and encoded tokens, and amounts, which are grouped or decimal digits or a number of six or more digits. It drops text past 4,096 characters. It matches patterns, so it has two kinds of misses:
+`scrubErrorText` in `@obsidion/core/errors` does the scrubbing. It replaces each of these with a label such as `[url]`: user agents, URLs, emails, `@` tags, `0x` values longer than a 4-byte selector or shortened around an ellipsis, and amounts, which are grouped or decimal digits or a number of six or more digits. It keeps a long key or id whole, so that a report can be traced by it: 32 or more letters, digits, `_` and `-` in a row, with a letter among them. It drops text past 4,096 characters. It matches patterns, so it has two kinds of misses:
 
-- **What passes through.** A bare name with no `@`, a whole number under six digits, digits that end a word such as `id1234567`, and a host and path with no scheme.
-- **What it takes that is not a secret.** A long identifier that holds a digit becomes `[token]`, and a version such as `2.21.0` becomes `[number]`.
+- **What passes through.** A bare name with no `@`, a whole number under six digits, digits that end a word such as `id1234567`, and a host and path with no scheme. Whatever has the shape of a kept key or id passes too: a raw key, a sign-in token, an address or a hash written with no `0x`, an amount joined to a long name by `-` or `_`, and a number of 31 or more digits with a letter after it.
+- **What it takes that is not a secret.** A version such as `2.21.0` becomes `[number]`. So do six or more digits that start an id of under 32 characters. A token that holds `+`, `/`, `=` or `.` is read piece by piece, so a short piece of it that starts with six digits changes too.
 
 The in-app browser notice's report has the user agent as its message, so a scrubbed report holds `[user-agent]` there. A stored row still has the request's user agent in its `user_agent` column. A report in Sentry has only the `env` description.
 
