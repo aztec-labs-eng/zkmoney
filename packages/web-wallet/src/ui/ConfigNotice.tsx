@@ -7,10 +7,7 @@ import relayCopy from "./relay.copy"
 import "./configNotice.css"
 
 interface NoticeStripProps {
-  /**
-   * Pink marks a configuration nobody at zk.money vouches for; gold marks a genuine setup that
-   * needs care, such as a stale profile or a stand-in relay.
-   */
+  /** Pink: a configuration nobody at zk.money vouches for. Gold: a genuine one that needs care. */
   tone: "warning" | "danger"
   children: React.ReactNode
   action?: React.ReactNode

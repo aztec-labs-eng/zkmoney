@@ -1,8 +1,6 @@
 "use strict"
-// With the Chrome installed on this machine: the wallet page, served by the launcher at a hosted
-// tier's origin with that tier's headers and Chrome flags, can POST an OHTTP request to a relay
-// that answers CORS with `Access-Control-Allow-Origin: *`, and read the answer. The relay stands
-// in on loopback HTTP. Runs one headless Chrome.
+// Checks that the wallet page, served by the launcher at a hosted tier's origin, can POST to a
+// relay that answers CORS with `*` and read the answer. Runs the local Chrome, headless.
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const http = require("node:http")
