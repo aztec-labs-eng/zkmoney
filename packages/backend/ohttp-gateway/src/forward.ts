@@ -19,10 +19,7 @@ export interface Forwarded {
   readonly outcome: Outcome
 }
 
-/**
- * Fixed answers the gateway gives in place of the target's. They carry nothing about the
- * upstream, so a client cannot tell one upstream failure from another.
- */
+/** Fixed answers in place of the target's, so a client cannot tell upstream failures apart. */
 export function refusal(outcome: Exclude<Outcome, "ok">, retryAfter?: number): Forwarded {
   const status = {
     malformed: 400,
@@ -43,9 +40,8 @@ const isPassed = (name: string) =>
   name === "content-type" || name === "retry-after" || name.startsWith("x-aztec-")
 
 /**
- * The target whose origin the request names, and whether one of its routes allows the method and
- * path. No target when the origin is not one. A path URL parsing would change is never allowed,
- * so the pattern sees what the upstream receives.
+ * The target the request's origin names, and whether a route allows it. A path URL parsing would
+ * change is never allowed, so the pattern sees what the upstream receives.
  */
 export function matchTarget(
   targets: readonly Target[],
@@ -100,10 +96,7 @@ export function checkContent(target: Target, request: BhttpRequest): Forwarded |
   return undefined
 }
 
-/**
- * The base and the canonical path joined as text, or undefined when URL parsing would not keep
- * the result as `upstreamPath` + `path`: what was matched is what the upstream receives.
- */
+/** The base and path joined as text; undefined when URL parsing would change the result. */
 function upstreamUrl(target: Target, path: string): URL | undefined {
   const joined = path === "/" ? target.upstreamPath || "/" : `${target.upstreamPath}${path}`
   const url = new URL(`${new URL(target.upstream).origin}${joined}`)
@@ -140,10 +133,7 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number) 
   return Buffer.concat(chunks)
 }
 
-/**
- * Sends an allowed, admitted `request` to `target` and maps every upstream failure to a fixed
- * refusal.
- */
+/** Sends an admitted request to `target`; every upstream failure maps to a fixed refusal. */
 export async function forward(
   target: Target,
   request: BhttpRequest,

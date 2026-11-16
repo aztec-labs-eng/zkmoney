@@ -1,13 +1,10 @@
-# ohttp-gateway: the wallet's Oblivious HTTP gateway (RFC 9458), packages/backend/ohttp-gateway.
-# Every request arrives from the third-party relay, so per-IP rules would count one client: the
-# WAF limits the gateway as a whole. Targets are inside the ciphertext, so per-target limits live
-# in the gateway's TARGETS (concurrency, ratePerMinute) and per-target alarms read its per-minute
-# aggregate lines.
+# The wallet's OHTTP gateway (packages/backend/ohttp-gateway). Every request comes from the relay,
+# so the WAF limits the gateway as a whole; per-target limits live in the gateway's TARGETS.
 
 locals {
   ohttp_gateway_host = "gateway.${var.service_domain_suffix}"
   ohttp_gateway_waf  = var.enable_ohttp_gateway && var.waf_enabled
-  # One line per target per minute (src/log.ts); `target` is a name from TARGETS.
+  # The gateway's per-target minute lines (src/log.ts).
   ohttp_gateway_metrics_namespace = "Obsidion/${local.environment_prefix}${var.deployment == null ? "" : "/${var.deployment}"}/OhttpGateway"
 }
 
@@ -70,9 +67,7 @@ module "ohttp_gateway_cloudfront" {
   web_acl_arn         = one(aws_wafv2_web_acl.ohttp_gateway[*].arn)
   # Relays egress worldwide.
   price_class = "PriceClass_All"
-  # Above the largest target timeout (MAX_TARGET_TIMEOUT_MS, 45 s), so a slow target gets the
-  # gateway's sealed 504 rather than an edge 504; 60 is the most without a quota increase and
-  # equals the default ALB idle timeout.
+  # Must stay above the gateway's MAX_TARGET_TIMEOUT_MS.
   origin_read_timeout = 60
 
   # The relay forwards only these; the gateway reads nothing else.
@@ -100,7 +95,7 @@ resource "aws_route53_record" "ohttp_gateway" {
   }
 }
 
-# The relay vendor's published egress ranges. Empty adds no rule: neither vendor publishes them yet.
+# The relay vendor's published egress ranges; empty adds no rule.
 resource "aws_wafv2_ip_set" "ohttp_relay_egress" {
   count    = local.ohttp_gateway_waf && length(var.ohttp_gateway_relay_egress_cidrs) > 0 ? 1 : 0
   provider = aws.us_east_1
@@ -231,7 +226,6 @@ resource "aws_wafv2_web_acl" "ohttp_gateway" {
 }
 
 locals {
-  # Per target and minute: 4xx and 5xx counts and p95 latency, from the gateway's aggregate lines.
   # 4xx includes the target's own answers (an account-service 409), so its threshold is high.
   ohttp_gateway_log_metric_filters = var.enable_ohttp_gateway ? merge(concat([for t in var.ohttp_gateway_target_names : {
     for name, value in { "4xx" = "$.status4xx", "5xx" = "$.status5xx", "p95" = "$.latencyP95Ms" } :

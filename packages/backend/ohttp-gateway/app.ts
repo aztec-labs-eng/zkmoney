@@ -1,8 +1,6 @@
 /**
- * ohttp-gateway: the Oblivious HTTP gateway (RFC 9458) the wallet reaches through a third-party
- * relay. It opens each request, sends it to an allow-listed target with the API keys the bundle no
- * longer carries, and seals the answer. It never learns the client's address; the relay never
- * learns the plaintext.
+ * The wallet's OHTTP gateway: opens each relayed request, forwards it to an allow-listed target
+ * with the API keys the bundle does not carry, and seals the answer.
  */
 
 import { pathToFileURL } from "node:url"

@@ -39,7 +39,7 @@ interface Totals {
   latency: number[]
 }
 
-/** `n` rounded up to a power of two, at least 1 KiB, so a total does not give one request's size. */
+/** `n` rounded up to a power of two, so a total does not give one request's size. */
 export function bucketBytes(n: number): number {
   return n === 0 ? 0 : Math.max(1024, 2 ** Math.ceil(Math.log2(n)))
 }
@@ -54,10 +54,8 @@ function percentile(latency: readonly number[], total: number, p: number): numbe
 }
 
 /**
- * Counts requests per target and writes one line per target for each minute that had traffic,
- * at a random time within the next minute. A line carries counts, bucketed byte totals and
- * bucketed percentiles, never one request's time, size or latency, so it cannot be joined to the
- * relay's records.
+ * Per-target, per-minute request aggregates. A line never carries one request's time, size or
+ * latency, so it cannot be joined to the relay's records.
  */
 export class MinuteLog {
   private window = -1

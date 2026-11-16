@@ -10,10 +10,7 @@ export interface GatewayKeys {
 
 const SEED = /^[0-9a-f]{64}$/i
 
-/**
- * The key id is derived from the seed, so a seed keeps its id when `KEY_SEED_NEXT` is promoted to
- * `KEY_SEED` at the end of a rotation, and builds that pin it keep working.
- */
+/** Derived from the seed, so a key keeps its id when promoted from `KEY_SEED_NEXT`. */
 export function keyIdOf(seed: Uint8Array): number {
   return createHash("sha256").update("obsidion ohttp key id").update(seed).digest()[0]!
 }

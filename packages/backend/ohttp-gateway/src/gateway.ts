@@ -66,11 +66,7 @@ function readBody(req: Request, length: number): Promise<Uint8Array> {
   })
 }
 
-/**
- * The Oblivious Gateway Resource (RFC 9458): `POST /gateway` (and `/.well-known/ohttp-gateway`,
- * where relays that follow RFC 9540 post) opens a request, forwards it to the target its origin
- * names, and seals the answer. `GET /ohttp-keys` serves the key list.
- */
+/** The gateway app. Relays that follow RFC 9540 post to `/.well-known/ohttp-gateway`. */
 export function createGateway({
   keys,
   targets,
@@ -160,8 +156,8 @@ export function createGateway({
   }
 
   /**
-   * Checks the declared length and the in-flight budget before reading a byte, so a body the
-   * gateway cannot hold is never buffered. These answers come before opening, so they are plain.
+   * Checks size and budget before reading a byte, so a body it cannot hold is never buffered.
+   * These answers precede opening, so they are plain.
    */
   const gateway = (req: Request, res: Response, next: NextFunction) => {
     const started = performance.now()
@@ -211,10 +207,7 @@ export function createGateway({
   return app
 }
 
-/**
- * The gateway's HTTP server, with bounds on connections and on how long a client may take to
- * send. The keep-alive outlasts the ALB's idle timeout (at most 180 s), so the ALB closes first.
- */
+/** The keep-alive outlasts the ALB's idle timeout, so the ALB closes a connection first. */
 export function createGatewayServer(app: Express, limits: Limits): Server {
   const server = createServer(
     { headersTimeout: 10_000, requestTimeout: 30_000, keepAliveTimeout: 185_000 },

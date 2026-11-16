@@ -64,7 +64,7 @@ export async function startUpstream(
   return { origin: await listen(server), seen }
 }
 
-/** The gateway's own address: listening on a port and refusing it shows up as "connect refused". */
+/** An origin nothing listens on, so a request to it is refused. */
 export async function closedOrigin(): Promise<string> {
   const server = createServer()
   const origin = await listen(server)
@@ -105,7 +105,7 @@ export const LIMITS: Limits = {
   maxConnections: 64,
 }
 
-/** 12:34:00 UTC, the minute the gateway's clock stays in unless a test moves it. */
+/** The minute the gateway's clock stays in unless a test moves it. */
 export const MINUTE_START = Date.UTC(2026, 10, 10, 12, 34)
 
 export async function startGateway(

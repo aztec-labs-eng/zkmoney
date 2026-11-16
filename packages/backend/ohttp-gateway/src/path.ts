@@ -1,6 +1,5 @@
-// RFC 3986 pchar without ";", and a query of pchar, "/" and "?" without "'", which WHATWG URL
-// re-encodes in an http query. Everything else would be rewritten by URL parsing, so it is refused.
-// Some servers strip ";" path parameters, reading "..;" as "..".
+// RFC 3986 pchar minus ";" (some servers read "..;" as ".."), and in a query minus "'" (WHATWG URL
+// re-encodes it).
 const SEGMENT = /^(?:[A-Za-z0-9\-._~!$&'()*+,=:@]|%[0-9A-Fa-f]{2})+$/
 const PARAMETER = /%3b/i
 const QUERY = /^(?:[A-Za-z0-9\-._~!$&()*+,;=:@/?]|%[0-9A-Fa-f]{2})+$/
@@ -22,10 +21,8 @@ function unsafeEscape(text: string): boolean {
 }
 
 /**
- * Whether `path` (with its query) is already in the form URL parsing leaves unchanged, so the route
- * pattern sees exactly what the upstream receives. Refuses dot and empty segments, ";" or "%3B" in
- * the path, an encoded slash, backslash, NUL or percent sign, and any character URL parsing would
- * rewrite.
+ * Whether `path` (with its query) is in the form URL parsing leaves unchanged, so the route pattern
+ * sees exactly what the upstream receives.
  */
 export function isCanonicalPath(path: string): boolean {
   const q = path.indexOf("?")

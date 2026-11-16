@@ -10,10 +10,7 @@ const FIELD_VALUE = /^[\x21-\x7e](?:[\t\x20-\x7e]*[\x21-\x7e])?$/
 const METHOD = /^[A-Z]+$/
 const MIB = 1024 * 1024
 
-/**
- * Below CloudFront's 60 s origin read timeout (`ohttp-gateway.tf`), so a slow target gets the
- * gateway's sealed 504, never the edge's own.
- */
+/** Below CloudFront's origin read timeout (`ohttp-gateway.tf`): a slow target gets a sealed 504. */
 export const MAX_TARGET_TIMEOUT_MS = 45_000
 
 /** Client fields every target receives; a target names any others in `requestHeaders`. */

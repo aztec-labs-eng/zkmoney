@@ -6,16 +6,10 @@ const MIB = 1024 * 1024
 /** Room for the request line and fields beside the content, and for a response's fields. */
 export const FIELD_ALLOWANCE = 16 * 1024
 
-/**
- * Copies a request holds at once: the encapsulated body, the plaintext, the decoded content and
- * the upstream body.
- */
+/** Copies of a request's bytes held at once. */
 export const REQUEST_COPIES = 4
 
-/**
- * Copies a response holds at once at its peak: the upstream body and the padded encoding, plus,
- * while it is sealed, the ciphertext and either WebCrypto's input copy or the sealed answer.
- */
+/** Copies of a response's bytes held at once, at the peak of sealing. */
 export const RESPONSE_COPIES = 4
 
 /** The size the codec pads `length` to. */
@@ -61,8 +55,7 @@ export function parseLimits(env: NodeJS.ProcessEnv): Limits {
 
 /**
  * The bytes left for request bodies once every target's full concurrency of responses is
- * reserved. Refuses a `TARGETS` whose responses alone could exceed the budget, or that leaves no
- * room for one request of the largest size.
+ * reserved. Refuses a `TARGETS` that leaves no room for one request.
  */
 export function requestBudget(targets: readonly Target[], limits: Limits): number {
   const reserved = targets.reduce((sum, t) => sum + t.concurrency * responseCost(t), 0)

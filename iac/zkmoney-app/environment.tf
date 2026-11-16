@@ -167,7 +167,7 @@ module "app_tier" {
   # The tiers have registered task definitions; CI roll jobs own the image.
   zkmoney_api_track_deployed_image = coalesce(var.zkmoney_api_track_deployed_image, true)
 
-  # Off on every tier until a relay vendor forwards to it (iac/docs/services.md#ohttp-gateway).
+  # Off until a relay vendor forwards to it.
   enable_ohttp_gateway               = false
   ohttp_gateway_image_tag            = var.ohttp_gateway_image_tag
   ohttp_gateway_track_deployed_image = coalesce(var.ohttp_gateway_track_deployed_image, false)
