@@ -34,6 +34,8 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
+  type UpgradeState,
+  upgradeVerdict,
   useResource,
   WalletSyncCoordinator,
 } from "@obsidion/front-core"
@@ -88,7 +90,6 @@ import {
   useLeavingLosesTransaction,
   useUserFlowActive,
 } from "../../operations/operations"
-import { upgradeVerdict } from "../../actionGate"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
@@ -134,7 +135,6 @@ import {
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
-  type UpgradeState,
 } from "../migrationDialog"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
