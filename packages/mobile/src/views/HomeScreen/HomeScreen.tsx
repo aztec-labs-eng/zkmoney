@@ -1,9 +1,9 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { dollars } from "./amount"
-import { color, QuickAction, space, Text, type } from "./ds"
+import { color, QuickAction, space, Text, type } from "../../ds"
+import { dollars } from "../../logic/amount"
+import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
-import { HomeTransactions } from "./HomeTransactions"
 
 interface Props {
   account: EngineAccount

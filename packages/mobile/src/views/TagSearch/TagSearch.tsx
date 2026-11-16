@@ -1,14 +1,20 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import { Keyboard, StyleSheet } from "react-native"
-import { ContactItem } from "./ContactItem"
-import { asksRegistry, filterContacts, lookupOf, type Lookup, type Person } from "./contacts"
-import { Announced, Disc, GradientSpinner, ListRow, SearchField, size } from "./ds"
-import type { EngineClient } from "./engineClient"
-import { failureWords } from "./failure"
-import { copy as failureCopy } from "./failure.copy"
-import { fill } from "./fill"
-import { afterFindTag, type TagCheck } from "./pay"
+import { Announced, Disc, GradientSpinner, ListRow, SearchField, size } from "../../ds"
+import {
+  asksRegistry,
+  filterContacts,
+  lookupOf,
+  type Lookup,
+  type Person,
+} from "../../logic/contacts"
+import type { EngineClient } from "../../logic/engineClient"
+import { failureWords } from "../../logic/failure"
+import { copy as failureCopy } from "../../logic/failure.copy"
+import { fill } from "../../logic/fill"
+import { afterFindTag, type TagCheck } from "../../logic/pay"
+import { ContactItem } from "../ContactItem/ContactItem"
 import { copy } from "./TagSearch.copy"
 
 /** A tag is looked up once the user stops typing. */

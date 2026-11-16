@@ -10,7 +10,6 @@ import {
   type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import type { Person } from "./contacts"
 import {
   Backdrop,
   color,
@@ -26,12 +25,13 @@ import {
   TopBar,
   useTabBarHeight,
   type TabBarItem,
-} from "./ds"
-import type { EngineClient } from "./engineClient"
-import { FailureMessage } from "./FailureMessage"
-import { fill } from "./fill"
+} from "../../ds"
+import type { Person } from "../../logic/contacts"
+import type { EngineClient } from "../../logic/engineClient"
+import { fill } from "../../logic/fill"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { TagSearch } from "../TagSearch/TagSearch"
 import { copy } from "./Shell.copy"
-import { TagSearch } from "./TagSearch"
 
 /** The pages the app shows. Contacts is Send's, as on the web, so it marks Send in the tab bar. */
 export type Tab = "home" | "request" | "send" | "activity" | "contacts"

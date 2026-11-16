@@ -1,7 +1,7 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { exactDollars } from "./amount.ts"
+import type { BadgeTone, IconName } from "../ds"
 import { copy } from "./activity.copy.ts"
-import type { BadgeTone, IconName } from "./ds"
+import { exactDollars } from "./amount.ts"
 import { fill } from "./fill.ts"
 import { dayLabel } from "./time.ts"
 

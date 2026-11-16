@@ -1,9 +1,6 @@
 import type { ActivityItem, EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { Fragment, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
-import { chatOf, givenName, headWords, personOf, type Person } from "./contacts"
-import { copy as contactsCopy } from "./contacts.copy"
-import { copy } from "./ContactScreen.copy"
 import {
   Announced,
   Button,
@@ -14,10 +11,13 @@ import {
   NoticeRow,
   space,
   Text,
-} from "./ds"
-import type { EngineClient } from "./engineClient"
-import { FailureMessage } from "./FailureMessage"
-import { fill } from "./fill"
+} from "../../ds"
+import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts"
+import { copy as contactsCopy } from "../../logic/contacts.copy"
+import type { EngineClient } from "../../logic/engineClient"
+import { fill } from "../../logic/fill"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy } from "./ContactScreen.copy"
 
 interface Props {
   engine: EngineClient

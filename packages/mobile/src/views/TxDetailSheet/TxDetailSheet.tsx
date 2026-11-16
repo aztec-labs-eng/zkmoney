@@ -1,8 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { Linking, StyleSheet, View } from "react-native"
-import { expiryLabel, figure, rowView, sheetHead, sheetStatus, truncateMiddle } from "./activity"
-import { sharePaylink } from "./ActivityItemRow"
 import {
   Avatar,
   Button,
@@ -17,9 +15,18 @@ import {
   space,
   StatusBadge,
   type DetailRow,
-} from "./ds"
-import { fill } from "./fill"
-import { rowTime } from "./time"
+} from "../../ds"
+import {
+  expiryLabel,
+  figure,
+  rowView,
+  sheetHead,
+  sheetStatus,
+  truncateMiddle,
+} from "../../logic/activity"
+import { fill } from "../../logic/fill"
+import { rowTime } from "../../logic/time"
+import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./TxDetailSheet.copy"
 
 /** A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status. */

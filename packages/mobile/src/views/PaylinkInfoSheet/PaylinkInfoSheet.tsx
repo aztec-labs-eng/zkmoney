@@ -1,5 +1,5 @@
 import { Image, StyleSheet, View } from "react-native"
-import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "./ds"
+import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "../../ds"
 import { copy } from "./PaylinkInfoSheet.copy"
 
 /** The web wallet's `PaylinkInfoModal`: what a paylink is, in three steps. */
@@ -8,7 +8,9 @@ export function PaylinkInfoSheet({ onClose }: { onClose(): void }) {
     <Sheet onClose={onClose}>
       <SheetHead
         title={copy.title}
-        mark={<Image source={require("../assets/paylink-envelope.webp")} style={art.envelope} />}
+        mark={
+          <Image source={require("../../../assets/paylink-envelope.webp")} style={art.envelope} />
+        }
         onClose={onClose}
       />
       <Text tone="secondary" align="center" style={styles.lead}>

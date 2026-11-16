@@ -1,10 +1,6 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
 import { StyleSheet, View } from "react-native"
-import { FILTERS, groupByDay, matches, type ActivityFilter } from "./activity"
-import { copy as filters } from "./activity.copy"
-import { ActivityItemRow } from "./ActivityItemRow"
-import { copy } from "./ActivityScreen.copy"
 import {
   ActivityRowSkeleton,
   Card,
@@ -16,8 +12,12 @@ import {
   size,
   space,
   Text,
-} from "./ds"
-import { fill } from "./fill"
+} from "../../ds"
+import { FILTERS, groupByDay, matches, type ActivityFilter } from "../../logic/activity"
+import { copy as filters } from "../../logic/activity.copy"
+import { fill } from "../../logic/fill"
+import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
+import { copy } from "./ActivityScreen.copy"
 
 /** The rows the page shows at first, and adds each time it nears its end. */
 export const ROWS_PER_PAGE = 50

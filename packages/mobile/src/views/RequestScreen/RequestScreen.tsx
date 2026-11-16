@@ -1,10 +1,9 @@
 import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState } from "react"
 import { Share } from "react-native"
-import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "./ds"
-import type { EngineClient } from "./engineClient"
-import { FailureMessage } from "./FailureMessage"
-import { fill } from "./fill"
+import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "../../ds"
+import type { EngineClient } from "../../logic/engineClient"
+import { fill } from "../../logic/fill"
 import {
   amountProblem,
   amountText,
@@ -12,7 +11,8 @@ import {
   payRequest,
   shownAmount,
   type TagCheck,
-} from "./pay"
+} from "../../logic/pay"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./RequestScreen.copy"
 
 /** The first link is made at once, and again once the user stops typing. It sends nothing. */

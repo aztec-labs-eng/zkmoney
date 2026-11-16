@@ -1,8 +1,8 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
 import { StyleSheet, View } from "react-native"
-import { ActivityItemRow } from "./ActivityItemRow"
-import { ActivityRowSkeleton, Card, MoreButton, space, Text, TextTabs } from "./ds"
+import { ActivityRowSkeleton, Card, MoreButton, space, Text, TextTabs } from "../../ds"
+import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./HomeTransactions.copy"
 
 type Tab = keyof typeof copy.tabs

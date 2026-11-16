@@ -1,10 +1,10 @@
 import type { EngineFailure, EngineState } from "@obsidion/mobile-engine/protocol"
 import { useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
+import { color, RingSpinner, space, Text } from "../../ds"
+import type { EngineClient } from "../../logic/engineClient"
+import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./BootScreen.copy"
-import { color, RingSpinner, space, Text } from "./ds"
-import type { EngineClient } from "./engineClient"
-import { Debug, FailureMessage } from "./FailureMessage"
 
 /** The last boot failure, kept while the page tries again, so the screen does not flicker. */
 function useLastFailure(state: EngineState | undefined): EngineFailure | undefined {

@@ -12,10 +12,10 @@ import {
   size,
   space,
   Text,
-} from "./ds"
-import { debugText } from "./failure"
-import { Debug, FailureMessage } from "./FailureMessage"
-import type { SignInRoute } from "./passkey"
+} from "../../ds"
+import { debugText } from "../../logic/failure"
+import type { SignInRoute } from "../../logic/passkey"
+import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./SignInScreen.copy"
 
 interface Props {

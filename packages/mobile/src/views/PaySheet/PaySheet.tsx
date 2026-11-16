@@ -2,7 +2,6 @@ import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/proto
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState } from "react"
 import { AccessibilityInfo, Alert, Share, StyleSheet, View } from "react-native"
-import { dollars, maxAmount } from "./amount"
 import {
   Announced,
   Button,
@@ -16,10 +15,10 @@ import {
   space,
   Text,
   TextButton,
-} from "./ds"
-import type { EngineClient } from "./engineClient"
-import { FailureMessage } from "./FailureMessage"
-import { fill } from "./fill"
+} from "../../ds"
+import { dollars, maxAmount } from "../../logic/amount"
+import type { EngineClient } from "../../logic/engineClient"
+import { fill } from "../../logic/fill"
 import {
   afterPay,
   amountProblem,
@@ -29,7 +28,8 @@ import {
   shownAmount,
   type PayOutcome,
   type TagCheck,
-} from "./pay"
+} from "../../logic/pay"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */

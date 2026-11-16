@@ -1,8 +1,8 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { ContactItem } from "./ContactItem"
-import { recentOf } from "./contacts"
-import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "./ds"
+import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "../../ds"
+import { recentOf } from "../../logic/contacts"
+import { ContactItem } from "../ContactItem/ContactItem"
 import { copy } from "./SendScreen.copy"
 
 /** How many people Send offers, as the web's. */
