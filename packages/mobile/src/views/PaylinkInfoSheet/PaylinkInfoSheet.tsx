@@ -1,15 +1,35 @@
 import { Image, StyleSheet, View } from "react-native"
-import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "../../ds"
+import {
+  art,
+  Button,
+  NumberedStepRow,
+  Sheet,
+  SheetHead,
+  size,
+  space,
+  StableText,
+  type Variants,
+} from "../../ds"
 import { copy } from "./PaylinkInfoSheet.copy"
+
+/** Which wording to show, without a voucher then with one: none while the page checks. */
+export function shownVariant(voucher: boolean | undefined): number | undefined {
+  return voucher === undefined ? undefined : Number(voucher)
+}
 
 /**
  * The web wallet's `PaylinkInfoModal`: what a paylink is, in three steps. Who can claim one
- * depends on whether it can carry a voucher, which the page may still be checking.
+ * depends on whether it can carry a voucher, which the page may still be checking. The lines that
+ * depend on it stay blank until it is known.
  */
 export function PaylinkInfoSheet({ voucher, onClose }: { voucher?: boolean; onClose(): void }) {
-  const wording = voucher ? "anyone" : "account"
+  const shown = shownVariant(voucher)
   const { share, receive, takeBack } = copy.steps
-  const steps = [share, [receive.title, receive[wording]], takeBack]
+  const steps: (readonly [string, string | Variants])[] = [
+    share,
+    [receive.title, { variants: receive.body, shown }],
+    takeBack,
+  ]
   return (
     <Sheet onClose={onClose}>
       <SheetHead
@@ -19,9 +39,13 @@ export function PaylinkInfoSheet({ voucher, onClose }: { voucher?: boolean; onCl
         }
         onClose={onClose}
       />
-      <Text tone="secondary" align="center" style={styles.lead}>
-        {copy.lead[wording]}
-      </Text>
+      <StableText
+        tone="secondary"
+        align="center"
+        style={styles.lead}
+        variants={copy.lead}
+        shown={shown}
+      />
       <View style={styles.steps}>
         {steps.map(([title, body], i) => (
           <NumberedStepRow key={title} number={i + 1} title={title} body={body} />

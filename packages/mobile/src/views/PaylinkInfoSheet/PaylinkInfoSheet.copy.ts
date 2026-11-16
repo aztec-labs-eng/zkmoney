@@ -1,11 +1,10 @@
 export const copy = {
   title: "Send funds via paylink",
   /** The web wallet's wording without a voucher, then with one. */
-  lead: {
-    account:
-      "A private link that carries funds. Share it with anyone. They'll need a zk.money account to claim.",
-    anyone: "A private link that carries funds. Share it with anyone, no zk.money account needed.",
-  },
+  lead: [
+    "A private link that carries funds. Share it with anyone. They'll need a zk.money account to claim.",
+    "A private link that carries funds. Share it with anyone, no zk.money account needed.",
+  ],
   steps: {
     share: [
       "Set an amount, share the link",
@@ -13,9 +12,10 @@ export const copy = {
     ],
     receive: {
       title: "They choose how to receive",
-      account:
+      body: [
         "With a zk.money account, receive free and instantly in zk.money, or to any Ethereum address for a fee.",
-      anyone: "Free and instant to zk.money, or to any Ethereum address for a fee.",
+        "Free and instant to zk.money, or to any Ethereum address for a fee.",
+      ],
     },
     takeBack: [
       "Not claimed? Take it back",
