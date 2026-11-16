@@ -690,17 +690,6 @@ export async function loadOxideDeployment(
   return { ...pinned, deployment, pinned: deployment.bridges[index]! }
 }
 
-/** Every deployment the manifest lists, as {@link oxideManifestDeployments} reads them; on mainnet one that fails the mainnet gate is left out. */
-export async function loadOxideManifestDeployments(
-  opts: Pick<LoadOxideManifestOpts, "manifestUrl" | "network" | "fetchImpl">,
-): Promise<OxideDeployment[]> {
-  const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
-  if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
-  }
-  return oxideManifestDeployments(await response.json(), pinnedEntryPolicy(opts))
-}
-
 /**
  * Fetch and validate the oxide manifest's retired-rollup siblings of the pinned entry. A separate
  * fetch from {@link loadOxideManifestTuple} (not its cached result): callers that need both pay

@@ -5,7 +5,8 @@ import type { Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   loadOxideDeployment,
-  loadOxideManifestDeployments,
+  oxideManifestDeployments,
+  pinnedEntryPolicy,
   type OxideDeployment,
   type PinnedOxideDeployment,
 } from "@obsidion/core/oxide"
@@ -147,8 +148,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   })
   TokenService.setImmutablesSource((token) => tokenImmutables(token.toString()).read())
   /** Every deployment the manifest lists, which bound the scans about the rollup. */
+  // FND.2's chain facts (#4063) replace this read.
   const manifestDeployments = page.query<[], OxideDeployment[]>("manifestDeployments", {
-    load: () => loadOxideManifestDeployments({ manifestUrl: ctx.oxide.manifestUrl, network }),
+    load: async () => {
+      const { manifestUrl } = ctx.oxide
+      const response = await fetch(manifestUrl)
+      if (!response.ok)
+        throw new WalletError("unknown", `oxide manifest HTTP ${response.status} (${manifestUrl})`)
+      return oxideManifestDeployments(await response.json(), pinnedEntryPolicy({ network }))
+    },
   })
   const subscriptions = createSubscriptionChecks(page.query)
 
