@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import {
@@ -6,8 +7,10 @@ import {
   registrationDepositGross,
   quoteExpired,
   reservedUntil,
-} from "../../../src/features/registration/registrationTerms"
-import { dai } from "../../support/registrationFixtures"
+} from "../../src/core/registration/registrationTerms"
+
+/** DAI to the cent, in base units. */
+const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 
 describe("the reservation's deadline", () => {
   const NOW = 1_000_000_000_000

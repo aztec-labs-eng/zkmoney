@@ -18,6 +18,8 @@ import {
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
 
+export { requireTupleField } from "@obsidion/front-core"
+
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 
@@ -117,21 +119,6 @@ export async function withRegistryController(
     )
     return tuple
   }
-}
-
-/**
- * Read a manifest field a rail cannot run without — a thin manifest fails
- * here, naming the field, instead of as a TypeError deep in the flow.
- */
-export function requireTupleField<K extends keyof OxideEnvTuple>(
-  tuple: OxideEnvTuple,
-  field: K,
-): NonNullable<OxideEnvTuple[K]> {
-  const value = tuple[field]
-  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
-    throw new Error(`oxide manifest lacks ${String(field)}`)
-  }
-  return value
 }
 
 /** One L1 public client over the configured chain + RPC. */

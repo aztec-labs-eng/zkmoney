@@ -31,6 +31,7 @@ export default migrated({
     "src/oxide/registrationRefunds.ts",
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
+    "src/oxide/oxideTupleField.ts",
   ],
   react: [
     "src/hooks/useStore.ts",
@@ -58,6 +59,7 @@ export default migrated({
     "test/services/crossChain/acrossFill.test.ts",
     "test/oxide/pipeline/*.ts",
     "test/oxide/registrationRecovery.test.ts",
+    "test/oxide/oxideTupleField.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",
     "test/oxide/oxideRegistrationResume.test.ts",
     "test/e2e/reorg.e2e.ts",
