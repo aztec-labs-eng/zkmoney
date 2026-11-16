@@ -29,8 +29,8 @@ const SCREENS: readonly (readonly [width: number, height: number, ratio: number]
   [1032, 1376, 2],
 ]
 
-/** index.html's dark `--boot-bg`, the first color the wallet paints. */
-const BOOT_BACKGROUND = [0x07, 0x07, 0x07]
+/** index.html's light `--boot-bg`, the first color the wallet paints. */
+const BOOT_BACKGROUND = [0xf4, 0xf3, 0xf9]
 
 export const STARTUP_IMAGE_PATH = /^\/startup\/\d+x\d+\.png$/
 

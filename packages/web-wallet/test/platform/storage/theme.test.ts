@@ -18,7 +18,7 @@ describe("pageTheme", () => {
     const page = pageTheme(root, themeColor)
     page.set(theme)
     expect(page.current.get()).toBe(theme)
-    expect(root.dataset.theme ?? "dark").toBe(theme)
+    expect(root.dataset.theme).toBe(theme)
     expect(themeColor.content).toBe(BAR_COLOR[theme])
     expect(localStorage.getItem(THEME_KEY)).toBe(theme)
     expect(pageTheme(root).current.get()).toBe(theme)

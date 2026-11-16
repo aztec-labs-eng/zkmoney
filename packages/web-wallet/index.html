@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -8,7 +8,7 @@
     />
     <!-- Chromium browsers tint their chrome with this. Safari 26 ignores it and samples a fixed
          element at the viewport edge instead, which #tint below exists to be. -->
-    <meta name="theme-color" content="#49087e" />
+    <meta name="theme-color" content="#f4f3f9" />
     <meta name="color-scheme" content="dark light" />
     <!-- The Home Screen web app (manifest.webmanifest). iOS shows the launch screens that
          startupImages.ts links only with apple-mobile-web-app-capable. No status-bar-style: WebKit
@@ -18,12 +18,12 @@
     <meta name="apple-mobile-web-app-title" content="zk.money" />
     <script>
       // The saved theme and its browser bar color, before anything paints
-      // (platform/storage/theme.ts). Dark is the default.
+      // (platform/storage/theme.ts). Light is the default.
       try {
         const theme = localStorage.getItem("webwallet.theme")
-        if (theme === "light") {
+        if (theme === "dark") {
           document.documentElement.dataset.theme = theme
-          document.querySelector('meta[name="theme-color"]').content = "#f4f3f9"
+          document.querySelector('meta[name="theme-color"]').content = "#49087e"
         }
       } catch {}
     </script>

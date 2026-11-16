@@ -5,7 +5,7 @@ import { deviceStorage } from "./rollupStorage"
 
 export const THEMES = ["dark", "light"] as const
 export type Theme = (typeof THEMES)[number]
-const DEFAULT_THEME: Theme = "dark"
+const DEFAULT_THEME: Theme = "light"
 
 /** index.html reads this key too. */
 export const THEME_KEY = "webwallet.theme"
@@ -34,8 +34,7 @@ export function pageTheme(
   return {
     current: current.readonly,
     set(theme) {
-      if (theme === DEFAULT_THEME) delete root.dataset.theme
-      else root.dataset.theme = theme
+      root.dataset.theme = theme
       if (themeColor) themeColor.content = BAR_COLOR[theme]
       current.set(theme)
       bestEffortSync(() => deviceStorage.setItem(THEME_KEY, theme), undefined)
