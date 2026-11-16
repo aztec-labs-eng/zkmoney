@@ -12,6 +12,7 @@ import {
   savingsListed,
   savingsQuote,
   savingsRpc,
+  savingsVaultSwapTargets,
 } from "../../scripts/ui-capture/fixtures/savings-seed"
 
 /** The wallet's price read over the fixture's L1. */
@@ -84,3 +85,17 @@ it.each(["in", "out"] as const)(
     }
   },
 )
+
+it("offers Sky and the vault each other only on an executor with the Sky converter adapter", () => {
+  const [sky, vault] = holdingCatalog(
+    pinnedHoldings(savingsDeployment("skySwitch")),
+    savingsListed("skySwitch"),
+  ).holdings.map((h) => h.id)
+  expect(savingsVaultSwapTargets("skySwitch")).toEqual(
+    new Map([
+      [vault, [sky]],
+      [sky, [vault]],
+    ]),
+  )
+  expect(savingsVaultSwapTargets("vaults")).toEqual(new Map([[vault, []]]))
+})
