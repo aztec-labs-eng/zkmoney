@@ -25,6 +25,7 @@ import {
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
+  WalletError,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -177,12 +178,10 @@ export async function recoverStablecoinPayout(
   opts: SwapExitOptions & { session: Session },
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
-  if (!isAddress(target)) {
-    throw new Error("Enter the Ethereum address that should receive the recovered funds.")
-  }
+  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
   const nonce = record.stablecoinPayout?.nonce
   if (!nonce || !record.l2TxHash || !record.deployment?.executor) {
-    throw new Error("This withdrawal's details weren't stored, so this wallet can't act on it.")
+    throw new WalletError("withdraw.detailsUnstored", record.localId)
   }
   const { config } = opts.session.page
   const l1 = l1PublicClient(config)

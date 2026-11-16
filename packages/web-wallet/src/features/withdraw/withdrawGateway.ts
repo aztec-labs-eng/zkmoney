@@ -549,7 +549,7 @@ export async function planStablecoinLeg(
   commit: SwapCommit | undefined,
   tuple: OxideEnvTuple,
 ): Promise<StablecoinLeg> {
-  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", output)
   const nonce = Fr.random().toString() as Hex
   const { account, secret } = await recoverer(tuple)
   return {
