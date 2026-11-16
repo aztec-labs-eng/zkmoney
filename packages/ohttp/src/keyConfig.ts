@@ -57,17 +57,13 @@ function readKeyConfig(bytes: Uint8Array): KeyConfig | null {
   return config
 }
 
-/** Parses one key configuration. */
 export function parseKeyConfig(bytes: Uint8Array): KeyConfig {
   const config = readKeyConfig(bytes)
   if (config === null) throw new OhttpError("keyConfig.unsupported", "unknown KEM")
   return config
 }
 
-/**
- * Refuses a key id that does not fit a byte, a public key whose length is not its KEM's Npk, or a
- * P-256 public key that is not a curve point.
- */
+/** Refuses a key id over a byte, a key of the wrong length, and an off-curve P-256 key. */
 export function checkKey({ keyId, kemId, publicKey }: KeyConfig): void {
   const size = PUBLIC_KEY_SIZE.get(kemId)
   if (size === undefined) throw new OhttpError("keyConfig.unsupported", "unknown KEM")
@@ -102,9 +98,8 @@ export function serializeKeyConfig(config: KeyConfig): Uint8Array {
 }
 
 /**
- * Parses an `application/ohttp-keys` list (RFC 9458 §3.2). Configs with an unregistered KEM are
- * dropped. Any encoding error, an off-curve P-256 key or a duplicate key id and KEM refuses the
- * whole list: a client that recovers part of a bad list could be told apart from one that does not.
+ * Parses an `application/ohttp-keys` list (RFC 9458 §3.2), skipping unregistered KEMs. Any other
+ * fault refuses the whole list: a client that recovers part of a bad list could be told apart.
  */
 export function parseKeyConfigs(bytes: Uint8Array): KeyConfig[] {
   const r = new Reader(bytes, "keyConfig.malformed")
@@ -118,7 +113,7 @@ export function parseKeyConfigs(bytes: Uint8Array): KeyConfig[] {
   return configs
 }
 
-/** Serializes an `application/ohttp-keys` list. Duplicate key id and KEM pairs are refused. */
+/** Serializes an `application/ohttp-keys` list. */
 export function serializeKeyConfigs(configs: readonly KeyConfig[]): Uint8Array {
   if (configs.length === 0) throw new OhttpError("keyConfig.malformed", "empty list")
   checkUnique(configs)

@@ -22,9 +22,8 @@ export interface BhttpResponse {
 }
 
 /**
- * Sizes, in bytes, that an encoded message is zero-padded up to: the smallest bucket that fits,
- * else the next multiple of the largest. Powers of four from 1 KiB to 4 MiB cap the overhead at 4x
- * with seven sizes; measured node traffic tops out near 136 KB per request and 396 KB per response.
+ * Padding sizes in bytes: a message is zero-padded to the smallest that fits, else to the next
+ * multiple of the largest. Powers of four cap the overhead at 4x.
  */
 export const DEFAULT_PADDING_BUCKETS: readonly number[] = Object.freeze([
   1024, 4096, 16384, 65536, 262144, 1048576, 4194304,
@@ -39,11 +38,9 @@ const FIELD_NAME = /^[!#$%&'*+\-.^_`|~0-9a-z]+$/
 const FIELD_VALUE = /^(?:[\x21-\x7e\x80-\xff](?:[\t\x20-\x7e\x80-\xff]*[\x21-\x7e\x80-\xff])?)?$/
 // RFC 9110 §9.1: a method is a token.
 const METHOD = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
-// RFC 3986 §3.2 host (reg-name or IP literal, never empty) and optional port; no userinfo, CTL or
-// space. The authority is the request's only host.
+// RFC 3986 §3.2 host and optional port, no userinfo. The authority is the request's only host.
 const AUTHORITY = /^(?:[A-Za-z0-9\-._~%!$&'()*+,;=]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?$/
-// RFC 9113 §8.3.1: starts with one "/"; visible ASCII without a fragment ("#") or "\", so no URL
-// parser reads another host from it. "*" is allowed only for OPTIONS.
+// One leading "/" and no "#" or "\", so no URL parser reads another host from it.
 const PATH = /^\/(?![/\\])[\x21\x22\x24-\x5b\x5d-\x7e]*$/
 
 /** Each char is one byte (latin-1), as in fetch's ByteString. */
@@ -89,10 +86,7 @@ const CONNECTION_FIELDS = new Set([
   "upgrade",
 ])
 
-/**
- * Refuses a `host` field (the authority is the only host), connection-specific fields, a
- * `content-length` that is not the content's length, and a 100-continue expectation (RFC 9458 §5.1).
- */
+/** Refuses `host`, connection-specific fields, a wrong `content-length` and 100-continue. */
 function checkRequestFields({ headers, trailers, content }: BhttpRequest): void {
   for (const [name, value] of [...headers, ...trailers]) {
     const lower = value.toLowerCase()
@@ -130,20 +124,14 @@ function readFields(r: Reader): Field[] {
   return fields
 }
 
-/**
- * Header section, content and trailers. Empty trailers, and then empty content, are truncated; the
- * header section never is (RFC 9292 §3.8).
- */
+/** Trailing empty parts are truncated, but never the header section (RFC 9292 §3.8). */
 function encodeBody(m: BhttpRequest | BhttpResponse): Uint8Array {
   const parts = [encodeFields(m.headers), prefixed(m.content), encodeFields(m.trailers)]
   while (parts.length > 1 && parts[parts.length - 1]!.length === 1) parts.pop()
   return concat(...parts)
 }
 
-/**
- * A truncated part reads as empty, the header section included, as RFC 9458 Appendix A writes it.
- * What follows the trailers must be zero padding.
- */
+/** A truncated part reads as empty. What follows the trailers must be zero padding. */
 function readBody(r: Reader): Pick<BhttpResponse, "headers" | "content" | "trailers"> {
   const headers = r.remaining === 0 ? [] : readFields(r)
   const content = r.remaining === 0 ? new Uint8Array(0) : r.prefixed().slice()
@@ -167,10 +155,7 @@ function pad(message: Uint8Array, buckets: readonly number[]): Uint8Array {
   return out
 }
 
-/**
- * Encodes a known-length request, zero-padded to `buckets`; `[]` turns padding off. Bad control
- * data and the fields `checkRequestFields` names are refused.
- */
+/** Encodes a known-length request, zero-padded to `buckets`; `[]` turns padding off. */
 export function encodeRequest(
   request: BhttpRequest,
   buckets: readonly number[] = DEFAULT_PADDING_BUCKETS,
@@ -200,10 +185,7 @@ export function encodeResponse(
   )
 }
 
-/**
- * Decodes a known-length request. Indeterminate-length framing, bad control data and the fields
- * `checkRequestFields` names are refused.
- */
+/** Decodes a known-length request. */
 export function decodeRequest(bytes: Uint8Array): BhttpRequest {
   const r = new Reader(bytes, "bhttp.malformed")
   if (r.varint() !== REQUEST_FRAMING) throw new OhttpError("bhttp.malformed", "framing indicator")
@@ -217,10 +199,7 @@ export function decodeRequest(bytes: Uint8Array): BhttpRequest {
   return request
 }
 
-/**
- * Decodes a known-length response. Informational (1xx) responses are read and dropped.
- * Indeterminate-length framing is refused.
- */
+/** Decodes a known-length response, dropping informational (1xx) responses. */
 export function decodeResponse(bytes: Uint8Array): BhttpResponse {
   const r = new Reader(bytes, "bhttp.malformed")
   if (r.varint() !== RESPONSE_FRAMING) throw new OhttpError("bhttp.malformed", "framing indicator")

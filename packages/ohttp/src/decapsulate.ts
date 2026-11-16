@@ -13,10 +13,7 @@ import {
   p256Primitives,
 } from "./suite.js"
 
-/**
- * A gateway's key pair and the public config clients receive for it. HPKE takes the whole pair, so
- * it does not derive the public key from the private key on each request.
- */
+/** A gateway's key pair and the public config clients receive for it. */
 export interface GatewayKey {
   readonly config: KeyConfig
   readonly keyPair: CryptoKeyPair
@@ -25,9 +22,8 @@ export interface GatewayKey {
 /** An opened request and the means to seal its one response. */
 export interface GatewayRequest {
   readonly keyId: number
-  /** The binary HTTP request. */
   readonly request: Uint8Array
-  /** Seals a binary HTTP response as the `message/ohttp-res` body. A second call is refused. */
+  /** Seals the one response as a `message/ohttp-res` body; a second call is refused. */
   sealResponse(response: Uint8Array): Promise<Uint8Array>
 }
 
@@ -64,7 +60,6 @@ async function nonExtractable(privateKey: CryptoKey): Promise<CryptoKey> {
   }
 }
 
-/** A new random gateway key. */
 export async function generateGatewayKey(keyId: number): Promise<GatewayKey> {
   checkKeyId(keyId)
   const kem = p256()
@@ -82,10 +77,7 @@ export async function deriveGatewayKey(keyId: number, seed: Uint8Array): Promise
   return gatewayKey(keyId, await kem.deriveKeyPair(seed), kem)
 }
 
-/**
- * Opens a `message/ohttp-req` body with the key its key id names (RFC 9458 §4.3). Keys that share
- * a key id and KEM are refused.
- */
+/** Opens a `message/ohttp-req` body with the key its key id names (RFC 9458 §4.3). */
 export async function decapsulateRequest(
   keys: readonly GatewayKey[],
   encapsulated: Uint8Array,
