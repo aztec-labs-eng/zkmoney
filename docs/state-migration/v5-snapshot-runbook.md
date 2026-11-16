@@ -276,7 +276,7 @@ A snapshot also cannot accept transactions or run simulations, and it reports a 
 
 ## Hosting proposal
 
-**This section is a proposal. Nothing in it exists, and no one approved it.**
+**Oxide hosts the service. Oxide PR [#1630](https://github.com/aztec-labs-eng/oxide/pull/1630) drafts this setup, and nobody has applied it yet.**
 
 - **Process.** Run the service's own image, one container for each v5 rollup: `docker run -d --restart unless-stopped -p 8080:8080 -v <snapshot dir>:/data snapshot-service:v5-<oxide sha> serve`. The image listens on `0.0.0.0:8080` and reads `/data`. Keep the snapshot on a persistent local disk, because the stores are LMDB files and the first serve writes `world_state/` beside them. Run the first serve before the host takes traffic, because on mainnet it took 2 hours 6 minutes, or copy a directory that already holds `world_state/`.
 - **Image.** No workflow publishes the image. Push the image built in [Prerequisites](#prerequisites) to a private registry under an immutable tag that names the Oxide commit.
