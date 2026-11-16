@@ -23,43 +23,6 @@ import {
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 import type { PageFacts } from "../../session/pageChain"
 
-/** The salt seeded with a registration address on this device, if any. */
-export const seededRegistrationSalt =
-  (deposits: Pick<SipaDeposits, "get">) =>
-  async (sipaAddress: Address): Promise<Hex | undefined> => {
-    const record = await deposits.get(sipaAddress)
-    return (record?.messageSecret || undefined) as Hex | undefined
-  }
-
-/** Seed claim inputs or backfill a missing fee without replacing an existing deposit's progress. */
-export function makeRegistrationDepositSeeder(
-  deposits: Pick<SipaDeposits, "apply">,
-  env: { feeToken: string; l1ChainId: number; networkId: string },
-): (seed: RegistrationSipaSeed) => Promise<void> {
-  return async (seed) => {
-    await deposits.apply(seed.sipaAddress, {
-      type: "seeded",
-      fields: {
-        sipaAddress: seed.sipaAddress as Address,
-        phase: "broadcast",
-        registrationFee: seed.registrationFee.toString(),
-        recipientL2Address: seed.recipientL2Address,
-        messageSecret: seed.messageSecret,
-        recipientHash: seed.recipientHash,
-        recoveryAddress: seed.origin.protocol === "legacy-eoa" ? seed.origin.recoveryAddress : "",
-        origin: seed.origin,
-        l1ChainId: env.l1ChainId,
-        networkId: env.networkId,
-        amount: "0",
-        tokenSymbol: WALLET_TOKEN_SYMBOL,
-        startTime: Date.now(),
-        tokenAddress: env.feeToken as Address,
-        intent: "registration",
-      },
-    })
-  }
-}
-
 /** The account's stores and key a heal reads and seeds. */
 export interface RegistrationSeedStores {
   sipaDeposits: Pick<SipaDeposits, "view" | "apply">
