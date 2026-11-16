@@ -36,3 +36,8 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2155: the desktop launcher's test failed in CI on a PR that does not touch it, and passes locally. Add an
+  # error_regex once the CI log is read; remove this entry when ZKM-2155 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
+    retry: true
+    channel: *ci_channel
