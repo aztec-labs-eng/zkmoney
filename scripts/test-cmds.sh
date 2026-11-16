@@ -108,6 +108,8 @@ medium.push(runTest("packages/web-wallet", "test:reports"))
 medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
 // The web wallet's browser checks: passkeys over the related origins, and RainbowKit above the native sheets.
 for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.push(runTest("packages/web-wallet", check))
+// The mobile page's encrypted stores in Chromium (WebKit runs by hand: CI's image has no WebKit).
+medium.push(runTest("packages/mobile-engine", "test:browser"))
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
