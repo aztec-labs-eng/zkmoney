@@ -6,7 +6,7 @@ export default {
   },
   bridge: {
     title: "To your app, card or wallet",
-    body: "Ether.fi, Hyperliquid and more.",
+    body: "Hyperliquid, Base, Arbitrum and more.",
   },
   etherfi: {
     title: "Withdraw to ether.fi",
