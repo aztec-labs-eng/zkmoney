@@ -21,6 +21,7 @@ const SWAP_TUPLE = {
   portal: `0x${"70".repeat(20)}`,
   token: `0x${"da".repeat(20)}`,
   l2Broadcaster: `0x${"1b".repeat(32)}`,
+  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 
 const QUOTE = {
@@ -43,13 +44,6 @@ const INPUT = {
 }
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
@@ -80,6 +74,8 @@ beforeEach(() => {
   assignReads(page.chain, {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
+    // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+    withdrawalExecutorAt: async (address: string) => ({ address, portal: SWAP_TUPLE.portal, fee: 0n }),
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })

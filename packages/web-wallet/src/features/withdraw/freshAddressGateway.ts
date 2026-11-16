@@ -16,14 +16,12 @@ import { runOperation } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
-  burnContext,
   sessionSwapRecoverer,
   planSwapLeg,
-  runSponsoredBurn,
-  type SwapCommit,
+  withdrawKit,
   type WithdrawDeps,
-  type WithdrawStage,
 } from "./withdrawGateway"
+import { burnContext, runSponsoredBurn, type SwapCommit, type WithdrawStage } from "@obsidion/front-core"
 import { accountKitOf } from "../../session/session"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
@@ -59,7 +57,7 @@ export async function submitFreshAddressWithdrawal(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<WithdrawalRecord> {
   const { recipient, recipientAlias, fundsAsset, quote } = input
-  const kit = { ...deps, ...(await accountKitOf(deps.session)) }
+  const kit = withdrawKit(deps, await accountKitOf(deps.session))
   const amount = input.burnAtomic
   const daiForGas = freshDaiForGas(fundsAsset, input.gasAtomic)
   const funds = usdBalance(formatUnits(input.amountAtomic, DEFAULT_DECIMALS))

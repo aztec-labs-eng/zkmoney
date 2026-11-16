@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
-import { withdrawalExecutor } from "../../../src/features/withdraw/withdrawalFee"
+import { withdrawalExecutor } from "@obsidion/front-core"
 import { testPage } from "../../support/page"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)

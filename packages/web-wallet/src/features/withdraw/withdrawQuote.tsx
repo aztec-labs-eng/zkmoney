@@ -20,7 +20,7 @@ import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutor } from "./withdrawalFee"
+import { withdrawalExecutor } from "@obsidion/front-core"
 import {
   ACTIVE_SOURCE,
   SWAP_QUOTE_REFRESH_MS,

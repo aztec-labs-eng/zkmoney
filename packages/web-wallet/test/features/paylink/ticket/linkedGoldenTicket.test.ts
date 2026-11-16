@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fixed } from "@obsidion/front-core"
+import { fakeReads } from "../../../support/fakeReads"
 import {
   CLAIM_STASH_KEY,
   peekTicketSignup,
@@ -12,12 +13,6 @@ const h = vi.hoisted(() => ({
   redeem: vi.fn(),
 }))
 
-// The executor's withdrawal fee: 0.1 DAI.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  activeWithdrawalFee: async () => 10n ** 17n,
-  activeWithdrawalExecutor: async () => ({ fee: 10n ** 17n }),
-  withdrawalExecutor: async () => ({ fee: 10n ** 17n }),
-}))
 vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
@@ -37,7 +32,9 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-const device = { page: {}, contractService: fixed("contractService", {}) } as never
+// The executor's withdrawal fee: 0.1 DAI.
+const chain = fakeReads({ activeWithdrawalExecutor: async () => ({ fee: 10n ** 17n }) })
+const device = { page: { chain }, contractService: fixed("contractService", {}) } as never
 const DAI = 10n ** 18n
 const ticket = () =>
   stashTicketSignup(tabStash, {
