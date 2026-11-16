@@ -3,12 +3,14 @@ import { test } from "node:test"
 import type { ActivityItem, EngineContact } from "@obsidion/mobile-engine/protocol"
 import {
   chatOf,
+  counterpartyOf,
   filterContacts,
   headWords,
   lookupOf,
   personOf,
   recentOf,
   rowWords,
+  type Person,
 } from "./contacts.ts"
 import { copy } from "./contacts.copy.ts"
 import { fill } from "./fill.ts"
@@ -155,4 +157,28 @@ test("a chat holds the transfers with the person's tag or account, oldest first"
       },
     ],
   )
+})
+
+test("a transfer leads to whoever it moved funds with, when the chain verified their tag", () => {
+  const ts = Date.now()
+  const cases: [ActivityItem, Person | undefined][] = [
+    [transfer("tagged", ts, "in", { tag: "ada", address: ADA }), { tag: "ada", address: ADA }],
+    [transfer("tag only", ts, "out", { tag: "ada" }), { tag: "ada" }],
+    [transfer("address only", ts, "out", { address: ADA }), undefined],
+    [{ id: "deposit", ts, direction: "in", pending: false, kind: "deposit" }, undefined],
+    [
+      {
+        id: "paylink",
+        ts,
+        direction: "out",
+        pending: false,
+        kind: "paylink",
+        state: "success",
+        created: true,
+        title: "Paylink",
+      },
+      undefined,
+    ],
+  ]
+  for (const [item, person] of cases) assert.deepEqual(counterpartyOf(item), person, item.id)
 })

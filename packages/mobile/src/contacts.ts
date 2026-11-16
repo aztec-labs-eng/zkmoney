@@ -105,6 +105,13 @@ export function lookupOf(
   }
 }
 
+/** Whoever a transfer moved funds with, when the chain verified their tag. */
+export function counterpartyOf(item: ActivityItem): Person | undefined {
+  if (item.kind !== "transfer" || !item.counterparty.tag) return undefined
+  const { tag, address } = item.counterparty
+  return { tag, ...(address && { address }) }
+}
+
 /** The contact behind a person, whether the user saved them, and the account they are. */
 export function personOf(contacts: EngineContacts | undefined, person: Person) {
   const contact = contacts?.all.find((c) => c.tag === person.tag)

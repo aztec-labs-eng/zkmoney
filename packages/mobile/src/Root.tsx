@@ -6,7 +6,7 @@ import type {
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { ActivityScreen, ROWS_PER_PAGE } from "./ActivityScreen"
 import { BootScreen } from "./BootScreen"
-import type { Person } from "./contacts"
+import { counterpartyOf, type Person } from "./contacts"
 import { ContactScreen } from "./ContactScreen"
 import { ContactsScreen } from "./ContactsScreen"
 import type { EngineClient } from "./engineClient"
@@ -96,6 +96,18 @@ export function Root({ engine, testPasskey }: Props) {
     const pay = (to: PayTo) => setPaying({ to, account })
     // The sheet follows its item as the page updates it.
     const opened = detail && (account.activity?.items.find(({ id }) => id === detail.id) ?? detail)
+    // Its avatar opens whoever the funds moved with, unless their page is already open.
+    const them = opened && counterpartyOf(opened)
+    const theirPage =
+      them && them.tag !== person?.tag
+        ? {
+            tag: them.tag,
+            open: () => {
+              setDetail(undefined)
+              setPerson(them)
+            },
+          }
+        : undefined
     return (
       <Shell
         engine={engine}
@@ -124,7 +136,7 @@ export function Root({ engine, testPasskey }: Props) {
           ) : explaining ? (
             <PaylinkInfoSheet onClose={() => setExplaining(false)} />
           ) : (
-            opened && <TxDetailSheet item={opened} onClose={closeDetail} />
+            opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
           )
         }
       >

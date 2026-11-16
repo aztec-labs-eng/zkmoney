@@ -10,6 +10,8 @@ export const copy = {
     status: "Status",
     linkExpiry: "Link expiry",
   },
+  /** `{tag}` is the counterparty's tag. */
+  openContact: "Open @{tag}",
   share: "Share",
   copyPaylink: "Copy paylink",
 }
