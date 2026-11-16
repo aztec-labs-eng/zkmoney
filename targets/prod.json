@@ -47,6 +47,24 @@
           "url": "https://docs.sky.money/legal/skybase-international/user-risks"
         }
       ]
+    },
+    "steakhouse-usdc": {
+      "rateName": "Steakhouse Prime on Morpho",
+      "new": true,
+      "yieldFrom": "Interest from USDC loans on Morpho",
+      "moveBack": "Any time",
+      "risk": "Medium · lent against BTC and ETH collateral, curated by Steakhouse",
+      "provider": "Morpho",
+      "terms": [
+        {
+          "label": "Terms of Use",
+          "url": "https://morpho.org/terms-of-use"
+        },
+        {
+          "label": "Risks",
+          "url": "https://docs.morpho.org/learn/resources/risks/"
+        }
+      ]
     }
   }
 }
