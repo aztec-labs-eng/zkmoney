@@ -6,6 +6,7 @@ import {
   operationsSettle,
   provingMarks,
   runOperation,
+  selectHomeMain,
   service,
   serviceStatus,
   startRuntime,
@@ -14,6 +15,7 @@ import {
   userFlowActive,
   valueOf,
   within,
+  type BalanceView,
   type Backoff,
   type Milestones,
   type Operations,
@@ -26,6 +28,7 @@ import {
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
+  EngineAccount,
   EngineFailure,
   EngineMethod,
   EngineRequests,
@@ -46,10 +49,13 @@ export type DepositPass =
   /** A part of the pass failed or gave up. */
   | "short"
 
+/** Main's figure over its stored reads: each pass of the transfer scan stores one. */
 export interface AccountBalance {
-  atomic: bigint
+  view: ReadonlyStore<BalanceView>
   symbol: string
   decimals: number
+  /** Reads the balance alone at a fresh anchor, and stores it. */
+  refresh(): Promise<void>
 }
 
 /** A signed-in account, registered in the PXE. */
@@ -61,7 +67,7 @@ export interface OpenedAccount extends Payments {
    * them lacks. It awaits `reread` once a deposit is stored, before it records the deposit.
    */
   replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
-  balance(): Promise<AccountBalance>
+  balance: AccountBalance
   activity: AccountActivity
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
@@ -124,8 +130,6 @@ const DEPOSITS_MS = 60_000
 /** While a swept deposit is on its way to L2, which takes a few blocks. */
 const SETTLING_MS = 15_000
 const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
-const BALANCE_MS = 15_000
-const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 /** A link's claim is someone else's transaction, which only a pass over the links finds. */
 const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
@@ -147,8 +151,25 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
 })
 
-// A balance poll republishes an equal value, which the app need not hear again.
+// A scan pass republishes an equal figure, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
+
+/** As the web wallet's Home: the page follows no funds on their way yet, and holds no upgrade. */
+const HOME = { arriving: 0n, lock: { checked: true, held: false }, upgradesLoaded: true }
+
+/** Main's figure as the app shows it, once one may replace the placeholder. */
+function balanceOf(
+  { symbol, decimals }: AccountBalance,
+  view: BalanceView,
+  complete: boolean,
+): Pick<EngineAccount, "balance"> {
+  const { shown, known, updating } = selectHomeMain(view, HOME)
+  if (!known || shown === undefined) return {}
+  const { syncing, progress } = view
+  return {
+    balance: { atomic: shown.toString(), decimals, symbol, complete, syncing, progress, updating },
+  }
+}
 
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
@@ -162,29 +183,20 @@ export function createEngine(deps: EngineDeps): Engine {
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
     async () => signedIn(),
   )
-  /** The last pass stored every deposit, and the balance was read since the last one stored. */
+  /** The last pass stored every deposit, and the running one has not reread after a store. */
   const replayed = memoryStore(false)
-  const balance = deps.query<[], AccountBalance>("balance", {
-    load: async (signal) => {
-      const held = await account.ready(signal)
-      const read = await held.balance()
-      held.milestones.mark("firstBalance")
-      return read
-    },
-    poll: BALANCE_MS,
-    stale: BALANCE_MS,
-    retry: BALANCE_RETRY,
-  })
+  /** When a pass last stored a deposit. */
+  const storedAt = memoryStore<number | undefined>(undefined)
   const deposits = task("deposits", {
     needs: { account },
     every: DEPOSITS_MS,
     backoff: DEPOSITS_BACKOFF,
     async run({ account: held, signal }) {
       const reread = async () => {
-        // The figure shown predates the deposit just stored, until this read lands.
+        // The pass may store more, and the figure predates this one until a later read lands.
         replayed.set(false)
-        balance().refresh()
-        await within(balance().read(signal), "balance", { signal })
+        storedAt.set(deps.runtime.now())
+        await within(held.balance.refresh(), "balance", { signal })
       }
       let pass: DepositPass = "short"
       try {
@@ -227,8 +239,8 @@ export function createEngine(deps: EngineDeps): Engine {
   /** A sign-in that lands after `close` starts nothing. */
   let closed = false
 
-  /** A list of the signed-in account's, from its sign-in on. */
-  const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
+  /** A Store of the signed-in account's, from its sign-in on. */
+  const ofAccount = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
     liveStore<T | undefined>(undefined, {
       whileSubscribed(set) {
         let follows = () => {}
@@ -247,12 +259,13 @@ export function createEngine(deps: EngineDeps): Engine {
         }
       },
     })
-  const activity = listOf((held) => held.activity.list)
-  const contacts = listOf((held) => held.contacts.list)
+  const figure = ofAccount((held) => held.balance.view)
+  const activity = ofAccount((held) => held.activity.list)
+  const contacts = ofAccount((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts],
+    (booted, held, view, stored, depositAt, list, people): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -269,15 +282,9 @@ export function createEngine(deps: EngineDeps): Engine {
         account: {
           address: held.address,
           ...(held.tag && { tag: held.tag }),
-          ...(read.status === "ready" && {
-            balance: {
-              atomic: read.value.atomic.toString(),
-              decimals: read.value.decimals,
-              symbol: read.value.symbol,
-              // A figure whose last read failed may predate a stored deposit.
-              complete: complete && read.error === undefined,
-            },
-          }),
+          // A figure read before the last deposit was stored may lack it.
+          ...(view &&
+            balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
         },
@@ -330,7 +337,6 @@ export function createEngine(deps: EngineDeps): Engine {
     void included.finally(() => {
       // The operation, the figure and the activity move only now.
       void runtime?.wake(settle)
-      balance().refresh()
       void runtime?.wake(transfers)
       void runtime?.wake(links)
     })
@@ -359,6 +365,9 @@ export function createEngine(deps: EngineDeps): Engine {
           held.milestones.stop()
           throw new WalletError("aborted", "the engine closed")
         }
+        // No Savings moves to replay and no old versions to read: the boot sync waits on neither.
+        held.milestones.mark("movesReplayed")
+        held.milestones.mark("oldVersionsRead")
         opened.set(held)
         runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
           ...deps.runtime,

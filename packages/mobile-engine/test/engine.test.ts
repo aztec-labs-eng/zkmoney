@@ -1,5 +1,12 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import {
+  createBalanceStore,
+  createCatchUp,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
@@ -22,8 +29,11 @@ import {
   REQUEST_LINK,
   ROLLUP,
   running,
+  SCOPE,
   SENT,
+  SETTLED,
   SIGN_IN,
+  TOKEN,
 } from "./harness"
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -86,19 +96,19 @@ describe("engine account", () => {
     expect(page.states.at(-1)?.account).toEqual({
       address: ADDRESS,
       tag: "ada",
-      balance: { ...DAI, complete: false },
+      balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
     })
     // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
     endFirst("short")
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: false })
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: false })
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: true })
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: false })
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: false })
   })
 
   it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
@@ -131,7 +141,7 @@ describe("engine account", () => {
     expect(watchers).toBe(0)
   })
 
-  it("marks the first balance once it is read, and the deposits replayed once a pass does not fall short", async () => {
+  it("marks what the page replays none of at sign-in, and the deposits replayed once a pass does not fall short", async () => {
     vi.useFakeTimers()
     const passes: DepositPass[] = ["short", "settling"]
     const held = account({ replayDeposits: () => Promise.resolve(passes.shift() ?? "stored") })
@@ -139,7 +149,8 @@ describe("engine account", () => {
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)
     await vi.advanceTimersByTimeAsync(0)
-    expect(held.milestones.reached("firstBalance")).toBe(true)
+    expect(held.milestones.reached("movesReplayed")).toBe(true)
+    expect(held.milestones.reached("oldVersionsRead")).toBe(true)
     expect(held.milestones.reached("depositsReplayed")).toBe(false)
     // A pass that waits on L2 has stored every deposit the chain holds so far.
     await vi.advanceTimersByTimeAsync(20_000)
@@ -147,47 +158,68 @@ describe("engine account", () => {
   })
 
   it.each([
-    { name: "on the first pass", storingPass: 1, readFails: false },
+    { name: "on the first pass", storingPass: 1, readFails: false, ends: "stored" },
     // The balance stays unread through the pass after it, which finds nothing new to store.
-    { name: "on a later pass, with the balance unread", storingPass: 2, readFails: true },
-  ])(
+    {
+      name: "on a later pass, with the balance unread",
+      storingPass: 2,
+      readFails: true,
+      ends: "stored",
+    },
+    // Its read lands before the pass ends, which then waits on L2.
+    {
+      name: "on a later pass that waits on L2",
+      storingPass: 2,
+      readFails: false,
+      ends: "settling",
+    },
+  ] as const)(
     "calls no balance complete over a figure older than a deposit stored $name",
-    async ({ storingPass, readFails }) => {
+    async ({ storingPass, readFails, ends }) => {
       vi.useFakeTimers()
       let passes = 0
       let stored = false
       let failing = false
       let statesAtStore = Infinity
-      const held = account({
-        async balance() {
-          if (failing) throw new WalletError("balance.unread")
-          return { atomic: stored ? 100n : 0n, symbol: "DAI", decimals: 18 }
+      let statesAtEnd = Infinity
+      const balanceRead = async () => {
+        if (failing) throw new WalletError("balance.unread")
+        return stored ? 100n : 0n
+      }
+      const held = account(
+        {
+          async replayDeposits(_signal, reread) {
+            passes++
+            if (passes > storingPass + 1) failing = false
+            if (passes !== storingPass) return "stored"
+            stored = true
+            failing = readFails
+            statesAtStore = page.states.length
+            // As the claim does: a balance it cannot read leaves its pass short.
+            const read = await bestEffort(
+              "balance.unread",
+              reread().then(() => true),
+            )
+            statesAtEnd = page.states.length
+            return read ? ends : "short"
+          },
         },
-        async replayDeposits(_signal, reread) {
-          passes++
-          if (passes > storingPass + 1) failing = false
-          if (passes !== storingPass) return "stored"
-          stored = true
-          failing = readFails
-          statesAtStore = page.states.length
-          // As the claim does: a balance it cannot read leaves its pass short.
-          const read = await bestEffort(
-            "balance.unread",
-            reread().then(() => true),
-          )
-          return read ? "stored" : "short"
-        },
-      })
+        { read: balanceRead },
+      )
       const page = running(holding(held))
       open = page
       await vi.advanceTimersByTimeAsync(0)
       await page.request("signIn", SIGN_IN)
-      await vi.advanceTimersByTimeAsync(180_000)
-      expect(page.balance()).toEqual({ ...DAI, atomic: "100", complete: true })
-      const complete = page.states
-        .slice(statesAtStore)
-        .flatMap((s) => (s.account?.balance?.complete ? [s.account.balance.atomic] : []))
-      expect(new Set(complete)).toEqual(new Set(["100"]))
+      // The scan reads the balance again on its backoff, which reaches a minute.
+      await vi.advanceTimersByTimeAsync(240_000)
+      expect(page.balance()).toEqual({ ...DAI, ...SETTLED, atomic: "100", complete: true })
+      const complete = (to?: number) =>
+        page.states
+          .slice(statesAtStore, to)
+          .flatMap((s) => (s.account?.balance?.complete ? [s.account.balance.atomic] : []))
+      // None while the pass that stored it runs, and none over a figure that lacks it.
+      expect(complete(statesAtEnd)).toEqual([])
+      expect(new Set(complete())).toEqual(new Set(["100"]))
     },
   )
 
@@ -256,6 +288,73 @@ describe("engine account", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request("signOut")).toEqual(reply)
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("engine balance", () => {
+  it.each([
+    { name: "a cold start shows no figure", stored: undefined, shown: undefined },
+    {
+      name: "an earlier launch's figure shows at once, updating,",
+      stored: 5n,
+      shown: { ...DAI, ...SETTLED, atomic: "5", complete: true, updating: true },
+    },
+  ])("$name until a read lands, through the reads that fail", async ({ stored, shown }) => {
+    vi.useFakeTimers()
+    const db = openDatabase(memoryBackend())
+    if (stored !== undefined)
+      await createBalanceStore({ db, now: Date.now }).write(SCOPE, TOKEN, stored, BLOCK - 1)
+    // This launch begins after the earlier one's read.
+    await vi.advanceTimersByTimeAsync(1)
+    let fails = true
+    const read = async () => {
+      if (fails) throw new WalletError("balance.unread")
+      return ATOMIC
+    }
+    const page = (open = running(holding(account({}, { db, read }))))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()).toEqual(shown)
+    // The scan tries again on its backoff.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.balance()).toEqual(shown)
+    fails = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
+  })
+
+  it("reports the boot sync's progress over the deposits it replays, and ends it once they are in", async () => {
+    vi.useFakeTimers()
+    const catchUp = createCatchUp()
+    let replayed!: (pass: DepositPass) => void
+    const held = account(
+      {
+        replayDeposits() {
+          // As the claim reports the sweeps it has settled.
+          held.milestones.progress("deposits", 21, 50)
+          return new Promise((done) => (replayed = done))
+        },
+      },
+      { catchUp },
+    )
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    // A scan that rebuilds the history before the first balance opens the boot sync.
+    const rebuilt = catchUp.begin()
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    rebuilt()
+    expect(page.balance()).toEqual({
+      ...DAI,
+      ...SETTLED,
+      complete: false,
+      syncing: true,
+      progress: 0.42,
+    })
+    replayed("stored")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
   })
 })
 
@@ -365,11 +464,10 @@ describe("engine payments", () => {
     let include!: () => void
     const included = new Promise<void>((resolve) => (include = resolve))
     const figures = [ATOMIC, 7n]
-    const held = account({
-      send: () => Promise.resolve({ ...SENT, included }),
-      balance: () =>
-        Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
-    })
+    const held = account(
+      { send: () => Promise.resolve({ ...SENT, included }) },
+      { read: () => Promise.resolve(figures.shift() ?? 7n) },
+    )
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)

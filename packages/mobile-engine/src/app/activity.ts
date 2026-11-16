@@ -3,11 +3,9 @@
 import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
   checkSpentViaPaylinkService,
-  createCatchUp,
   createClock,
   createContactsByL2,
   createTagForwardResolver,
-  createTransferEventSource,
   depositAmounts,
   depositPhaseCopy,
   derived,
@@ -20,12 +18,15 @@ import {
   selectContactDirectory,
   selectFeed,
   sweepLinks,
-  TransferEventScanner,
   validateAddress,
+  WalletSyncCoordinator,
+  type BalanceStore,
+  type CatchUp,
   type Contacts,
   type Database,
   type FeedItem,
   type FeedSources,
+  type Milestones,
   type Operations,
   type Paylinks,
   type ReadonlyStore,
@@ -38,6 +39,7 @@ import {
   type TransferScanPass,
 } from "@obsidion/front-core"
 import {
+  createWalletSyncSource,
   PaylinkService,
   type ContractService,
   type ObsidionAccount,
@@ -74,6 +76,12 @@ export interface ActivityDeps {
   now: () => number
   transfers: Transfers
   links: Paylinks
+  /** The transfer scan's, which the Session's Milestones also follow. */
+  catchUp: CatchUp
+  /** Where each pass stores Main's balance, read at the anchor it scanned at. */
+  balance: { store: Pick<BalanceStore, "write">; scope: string }
+  /** Each pass marks the first balance and the history at head. */
+  milestones: Pick<Milestones, "mark">
   wallet: ObsidionWallet
   account: ObsidionAccount
   /** Main's token. */
@@ -96,8 +104,10 @@ export interface ActivityDeps {
 }
 
 export interface AccountActivity {
-  /** One pass of the transfer scan. False when a part of it could not complete. */
+  /** One pass of the transfer scan, which stores Main's balance. False when a part fell short. */
   scan(pass: TransferScanPass): Promise<boolean>
+  /** Reads Main's balance alone at a fresh anchor, and stores it. */
+  refreshBalance(): Promise<void>
   /** Rebuilds the links the account made and settles the claimed ones. False when a link waits. */
   links(signal: AbortSignal): Promise<boolean>
   list: ReadonlyStore<EngineActivity>
@@ -106,16 +116,21 @@ export interface AccountActivity {
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info, transfers, links } = deps
+  const { wallet, account, token, contracts, info, transfers, links, catchUp } = deps
   const accountAddress = account.getAddress().toString()
-  const catchUp = createCatchUp()
-  const source = createTransferEventSource({
+  const source = createWalletSyncSource({
     wallet,
     tokenAddress: info.address,
     accountAddress,
     contractService: contracts,
+    // Main's alone: the page holds no Savings shares. Stamped when the read resolves.
+    readBalances: async () => {
+      const atomic = await token.readBalanceAssumingSynced(account)
+      return { balances: { [info.address]: atomic }, readAt: { [info.address]: deps.now() } }
+    },
+    prepareToken: async () => void (await token.getTokenContract()),
   })
-  const scanner = new TransferEventScanner({
+  const scanner = new WalletSyncCoordinator({
     source,
     db: deps.db,
     transactionStore: transfers,
@@ -123,6 +138,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     contacts: createContactsByL2(deps.contacts),
     token: info,
     catchUp,
+    balance: { ...deps.balance, tokenAddress: info.address },
+    milestones: deps.milestones,
   })
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
@@ -176,6 +193,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         },
         pass,
       ),
+    refreshBalance: async () => void (await scanner.readBalanceCoalesced()),
     async links(signal) {
       const { complete } = await rebuildPaylinks({
         source,

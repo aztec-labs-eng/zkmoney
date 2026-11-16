@@ -1,6 +1,8 @@
 // The engine over fakes of the wallet it boots and the account it opens, as the app hears it.
 import { createPace } from "@obsidion/core/cadence"
 import {
+  balanceScope,
+  createBalanceStore,
   createCatchUp,
   createMilestones,
   createOperations,
@@ -9,10 +11,13 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  type CatchUp,
+  type Database,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { expect, vi } from "vitest"
 import type { AccountActivity } from "../src/app/activity"
+import { mainFigure } from "../src/app/balance"
 import {
   createEngine,
   type BootedWallet,
@@ -28,6 +33,12 @@ export const ADDRESS = `0x${"1f".repeat(32)}`
 /** More base units than a JSON number holds. */
 export const ATOMIC = 2n ** 64n + 1n
 export const DAI = { atomic: ATOMIC.toString(), decimals: 18, symbol: "DAI" }
+/** A figure read at this launch, with no boot sync open. */
+export const SETTLED = { syncing: false, progress: null, updating: false }
+const NETWORK = "sandbox"
+const COMPLETE_ADDRESS = `0x${"2b".repeat(32)}`
+export const TOKEN = `0x${"3c".repeat(32)}`
+export const SCOPE = balanceScope(NETWORK, COMPLETE_ADDRESS)
 const ASSERTION: PasskeyAssertion = {
   credentialId: "id",
   authenticatorData: "00",
@@ -45,9 +56,10 @@ export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
 export const activity = (
   list: ReadonlyStore<EngineActivity>,
-  scan = () => {},
+  scan: () => unknown = () => {},
 ): AccountActivity => ({
-  scan: () => Promise.resolve((scan(), true)),
+  scan: async () => (await scan(), true),
+  refreshBalance: async () => void (await scan()),
   links: () => Promise.resolve(true),
   list,
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
@@ -58,26 +70,57 @@ export const operations = () =>
 /** A node whose receipts put every transaction in a block. */
 const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
 
-export const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
-  address: ADDRESS,
-  operations: operations(),
-  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
-  node: inBlock,
-  activity: activity(memoryStore(NOTHING_YET).readonly),
-  contacts: {
-    list: memoryStore(NOBODY).readonly,
-    addContact: () => Promise.resolve("added"),
-    renameContact: () => Promise.resolve(null),
-    removeContact: () => Promise.resolve(null),
-  },
-  replayDeposits: () => Promise.resolve("stored"),
-  balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
-  findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-  createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
-  createRequestLink: () => Promise.resolve(REQUEST_LINK),
-  ...over,
-})
+interface Chain {
+  /** What each read of Main's balance gives. */
+  read?: () => Promise<bigint>
+  /** The page's saved records, an earlier launch's among them. */
+  db?: Database
+  /** The transfer scan's. */
+  catchUp?: CatchUp
+}
+
+/**
+ * An account whose Main figure is the page's, over a balance Store in `db`. Each scan pass stores a
+ * read and marks the first balance, as its coordinator does.
+ */
+export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): OpenedAccount => {
+  const milestones = createMilestones({
+    catchUp: chain.catchUp ?? createCatchUp(),
+    sinceLoad: () => 0,
+  })
+  const store = createBalanceStore({ db: chain.db ?? openDatabase(memoryBackend()), now: Date.now })
+  const read = chain.read ?? (() => Promise.resolve(ATOMIC))
+  const { scope, view } = mainFigure(
+    store,
+    { network: NETWORK, completeAddress: COMPLETE_ADDRESS, mainAddress: TOKEN },
+    milestones.sync,
+    Date.now,
+  )
+  const pass = async () => {
+    await store.write(scope, TOKEN, await read(), BLOCK)
+    milestones.mark("firstBalance")
+  }
+  return {
+    address: ADDRESS,
+    operations: operations(),
+    milestones,
+    node: inBlock,
+    activity: activity(memoryStore(NOTHING_YET).readonly, pass),
+    balance: { view, symbol: "DAI", decimals: 18, refresh: pass },
+    contacts: {
+      list: memoryStore(NOBODY).readonly,
+      addContact: () => Promise.resolve("added"),
+      renameContact: () => Promise.resolve(null),
+      removeContact: () => Promise.resolve(null),
+    },
+    replayDeposits: () => Promise.resolve("stored"),
+    findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
+    send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+    createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
+    createRequestLink: () => Promise.resolve(REQUEST_LINK),
+    ...over,
+  }
+}
 
 export const found = (held = account(), stale = false): FoundAccount => ({
   stale,
