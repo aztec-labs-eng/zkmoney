@@ -28,6 +28,7 @@ import {
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import type { TagClaim } from "../src/app/claim"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
@@ -58,6 +59,12 @@ const SIGN_IN = JSON.stringify(ASSERTION)
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+const ASKS = { standard: 5n, earned_tag: 1n }
+/** The claim server reserved the tag, and the account owes the deposit that registers it. */
+const PENDING = {
+  kind: "pending",
+  oxideAccount: "0x00000000000000000000000000000000000000a1",
+} as const
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
@@ -91,6 +98,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  claim: async (_claim, onStage) => {
+    onStage("claim")
+    onStage("derive")
+    return { ...PENDING, claim: {} as never }
+  },
   ...over,
 })
 
@@ -164,7 +176,7 @@ function running(
   let reloads = 0
   const engine = createEngine({
     ...facts,
-    asks: { standard: 5n, earned_tag: 1n },
+    asks: ASKS,
     gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
@@ -778,21 +790,27 @@ describe("engine sign-up", () => {
       expect(await page.act({ action: "chooseTag", tag })).toEqual(ok)
     }
 
-    it("opens under the chosen tag, with each stage of the passkey and its account", async () => {
+    it("opens under the chosen tag and claims it, with each stage on the way", async () => {
       claimServer()
       const asked: PasskeyCreation[] = []
+      const claims: TagClaim[] = []
+      const held = account()
+      const claimed = account({
+        claim: (claim, onStage) => (claims.push(claim), held.claim(claim, onStage)),
+      })
       const page = signingUp(() =>
         Promise.resolve(
-          booted({ create: (passkey) => (asked.push(passkey), Promise.resolve(found())) }),
+          booted({ create: (passkey) => (asked.push(passkey), Promise.resolve(found(claimed))) }),
         ),
       )
       await choose(page)
       expect(await page.request("createPasskeyFromRecord", made("ada"))).toEqual(ok)
       expect(await page.act({ action: "create" })).toEqual(ok)
       expect(page.signup()).toMatchObject({
-        step: "created",
+        step: "claimed",
         chosenTag: { tag: "ada", paid: true },
       })
+      expect(claims).toEqual([{ tag: "ada", route: "paid", asks: ASKS }])
       expect(page.signup()?.stage).toBeUndefined()
       expect(page.states.at(-1)?.account?.address).toBe(ADDRESS)
       expect(asked.map((passkey) => passkey.created.pubkey)).toEqual([new Uint8Array([...X, ...Y])])
@@ -802,6 +820,8 @@ describe("engine sign-up", () => {
         "passkey",
         "confirming",
         "account",
+        "reserving",
+        "settingUp",
       ])
     })
 
@@ -822,7 +842,28 @@ describe("engine sign-up", () => {
       expect(page.signup()?.stage).toBeUndefined()
       expect(page.states.at(-1)?.account).toBeUndefined()
       expect(await page.act({ action: "create" })).toEqual(ok)
-      expect(page.signup()?.step).toBe("created")
+      expect(page.signup()?.step).toBe("claimed")
+    })
+
+    it("claims the tag again on Activate account once its claim failed", async () => {
+      claimServer()
+      const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+      const held = account()
+      const claiming = account({
+        claim: (claim, onStage) => claims.shift()?.() ?? held.claim(claim, onStage),
+      })
+      const page = signingUp(() =>
+        Promise.resolve(booted({ create: () => Promise.resolve(found(claiming)) })),
+      )
+      await choose(page)
+      await page.request("createPasskeyFromRecord", made("ada"))
+      expect(await page.act({ action: "create" })).toMatchObject({
+        ok: false,
+        failure: { code: "registration.claimConflict" },
+      })
+      expect(page.signup()).toMatchObject({ step: "created", refusal: "claimFailed" })
+      expect(await page.act({ action: "claim" })).toEqual(ok)
+      expect(page.signup()?.step).toBe("claimed")
     })
 
     /** A page whose passkeys iOS makes only when the test lets each one finish. */
@@ -893,7 +934,11 @@ describe("engine sign-up", () => {
       await choose(page)
       expect(await page.act({ action: "create" })).toEqual(refused)
       await page.request("createPasskeyFromRecord", made("bob"))
-      expect(await page.act({ action: "create" })).toEqual(refused)
+      expect(await page.act({ action: "create" })).toMatchObject({
+        ok: false,
+        failure: { code: "onboarding.tagMismatch" },
+      })
+      expect(page.signup()?.refusal).toBe("passkeyMismatch")
       expect(page.states.at(-1)?.account).toBeUndefined()
     })
 
@@ -905,9 +950,10 @@ describe("engine sign-up", () => {
       await page.act({ action: "create" })
       expect(await page.act({ action: "start" })).toEqual(refused)
       expect(await page.act({ action: "create" })).toEqual(refused)
+      expect(await page.act({ action: "claim" })).toEqual(refused)
       expect(await page.request("createPasskeyFromRecord", made("ada"))).toEqual(refused)
       expect(await page.request("signIn", SIGN_IN)).toEqual(refused)
-      expect(page.signup()?.step).toBe("created")
+      expect(page.signup()?.step).toBe("claimed")
     })
   })
 
@@ -916,10 +962,11 @@ describe("engine sign-up", () => {
     await page.settled()
     expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
     expect(page.signup()).toBeUndefined()
-    expect(await page.act({ action: "start" })).toMatchObject({
-      ok: false,
-      failure: { code: "invariant" },
-    })
+    for (const action of ["start", "claim"])
+      expect(await page.act({ action })).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
   })
 })
 

@@ -1,4 +1,7 @@
-/** The sign-up: the tag the claim server draws or one the person picks, then the passkey's account. */
+/**
+ * The sign-up: the tag the claim server draws or one the person picks, then the passkey's account,
+ * which claims the tag.
+ */
 
 import type { EngineFailure } from "../protocol"
 import type { EngineAmount } from "./activity"
@@ -6,9 +9,11 @@ import type { EngineAmount } from "./activity"
 /**
  * Where the sign-up stands. "landing": no tag drawn yet. "drawn": a drawn tag waits to be kept,
  * swapped for another draw, or replaced by one the person picks. "created": the account of the
- * sign-up's passkey is open on the page, and has not claimed the chosen tag yet.
+ * sign-up's passkey is open on the page, and has not claimed the chosen tag yet. "claimed": the
+ * claim server reserved the tag for the account, whose deposit registers it. "registered": the tag
+ * is the account's on Ethereum.
  */
-export type SignupStep = "landing" | "drawn" | "created"
+export type SignupStep = "landing" | "drawn" | "created" | "claimed" | "registered"
 
 /** What the sign-up waits on while its spinner shows. */
 export type SignupStage =
@@ -18,6 +23,20 @@ export type SignupStage =
   | "confirming"
   /** The page builds the passkey's account. */
   | "account"
+  /** The claim server reserves the tag for the account. */
+  | "reserving"
+  /** The page sets up the registration: the address its deposit goes to. */
+  | "settingUp"
+
+/**
+ * Why the account could not open or claim the tag, which says what the person can do next.
+ * "tagTaken": someone else holds the tag, so the person signs out and starts over with another tag
+ * and a passkey named after it. "alreadyClaimed": the passkey's account owns a tag already, so the
+ * person signs out and signs in with the passkey. "passkeyMismatch": the passkey names another tag
+ * than the chosen one, so the person creates one for it. "claimFailed": any other failure of the
+ * claim, which the "claim" action tries again.
+ */
+export type SignupRefusal = "tagTaken" | "alreadyClaimed" | "passkeyMismatch" | "claimFailed"
 
 /** The first rule a typed tag breaks. */
 export type TagRule =
@@ -65,11 +84,13 @@ export interface EngineSignup {
    * drawn tag, and with one the person picked.
    */
   price: { drawn: EngineAmount; own: EngineAmount }
-  /** Why the last draw failed. The next action clears it. */
+  /** Why the last draw, account or claim failed. The next action clears it. */
   failure?: EngineFailure
+  /** What the last account or claim failure leaves the person to do. The next action clears it. */
+  refusal?: SignupRefusal
 }
 
-/** One step of the sign-up. Each one refuses once an account is open on the page. */
+/** One step of the sign-up. Each one but "claim" refuses once an account is open on the page. */
 export type SignupAction =
   /** Create Account: the claim server draws a tag. It waits for the wallet to start. */
   | { action: "start" }
@@ -84,10 +105,12 @@ export type SignupAction =
   /** Chooses the own tag, once its check reads it available. */
   | { action: "chooseTag"; tag: string }
   /**
-   * Opens the account of the passkey `createPasskey` made for the chosen tag. A failure keeps the
-   * passkey, for another try.
+   * Opens the account of the passkey `createPasskey` made for the chosen tag, which then claims the
+   * tag. A failure to open keeps the passkey, for another try.
    */
   | { action: "create" }
+  /** Claims the chosen tag again for the account "create" opened, after its claim failed. */
+  | { action: "claim" }
 
 export interface SignupRequests {
   /** Its reply is null once the action is done: `EngineState.signup` shows where it ended. */

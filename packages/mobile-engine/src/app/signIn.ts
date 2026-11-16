@@ -44,6 +44,8 @@ export interface SignedIn {
   address: string
   /** The key of the passkey that signed in, 64 bytes x‖y hex. */
   pubkeyHex: string
+  /** That passkey's credential id, base64url. */
+  credentialId: string
   /** Every key the account lists. */
   passkeys: readonly string[]
   tag?: string
@@ -121,7 +123,14 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   // The passkey carries the name it was created with; only its hash is on chain.
   const name = decodeUserHandle(assertion.userHandle)
   const tag = matchWireNameHash(name, chain.ensDomain, verified.nameHash)
-  return { msk, address, pubkeyHex, passkeys, ...(tag && { tag }) }
+  return {
+    msk,
+    address,
+    pubkeyHex,
+    credentialId: answer.credentialId,
+    passkeys,
+    ...(tag && { tag }),
+  }
 }
 
 /**
@@ -137,5 +146,6 @@ export async function signUp(
   const msk = deriveMskFromPrfOutput(passkey.prfOutput)
   const pubkeyHex = bytesToHex(passkey.created.pubkey)
   const passkeys = [pubkeyHex]
-  return { msk, address: await deriveAddress(msk, passkeys), pubkeyHex, passkeys }
+  const { credentialId } = passkey.created
+  return { msk, address: await deriveAddress(msk, passkeys), pubkeyHex, credentialId, passkeys }
 }

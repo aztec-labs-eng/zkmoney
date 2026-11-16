@@ -43,6 +43,7 @@ import type {
   ProtocolVersion,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
+import type { ClaimTag } from "./claim"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
@@ -80,6 +81,8 @@ export interface OpenedAccount extends Payments {
   milestones: Milestones
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
+  /** Claims a tag for the account at the claim server, and files the registration it starts. */
+  claim: ClaimTag
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -187,7 +190,7 @@ export function createEngine(deps: EngineDeps): Engine {
       if (!passkey) throw new WalletError("invariant", "no passkey was created for the sign-up")
       try {
         if (decodeUserHandle(passkey.created.userHandle) !== tag)
-          throw new WalletError("invariant", "the passkey carries another name than the chosen tag")
+          throw new WalletError("onboarding.tagMismatch", undefined, { data: { handle: tag } })
         await enter((booted) => booted.create(passkey), false)
       } catch (e) {
         // iOS made the passkey once, so another try opens the same one.
@@ -195,6 +198,7 @@ export function createEngine(deps: EngineDeps): Engine {
         throw e
       }
     },
+    claim: (claim, onStage) => signedIn().claim(claim, onStage),
   })
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
   /** The account came from a sign-in, which ends the sign-up. */
@@ -478,7 +482,9 @@ export function createEngine(deps: EngineDeps): Engine {
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async signupAction(action) {
-      if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+      // The sign-up's own account claims its tag once open, and only the sign-up's claim runs then.
+      if (entered && action.action !== "claim")
+        throw new WalletError("invariant", "an account has signed in on this page")
       return signup.act(action)
     },
   }

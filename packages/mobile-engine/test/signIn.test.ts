@@ -124,11 +124,13 @@ describe("signIn", () => {
   it("finds the account the passkey's key is installed on, with its name", async () => {
     const key = passkey()
     const account = await accountOf(key)
-    const found = await signIn(chain(account), key.assert())
+    const answer = key.assert()
+    const found = await signIn(chain(account), answer)
     expect({ ...found, msk: found.msk.toString() }).toEqual({
       msk: account.msk.toString(),
       address: account.l2Address,
       pubkeyHex: key.pubkey,
+      credentialId: answer.credentialId,
       passkeys: [key.pubkey],
       tag: "ada",
     })
@@ -206,6 +208,7 @@ describe("signUp", () => {
       msk: account.msk.toString(),
       address: account.l2Address,
       pubkeyHex: key.pubkey,
+      credentialId: "q83v",
       passkeys: [key.pubkey],
     })
     expect(await signIn(chain(account), key.assert())).toMatchObject({ address: opened.address })

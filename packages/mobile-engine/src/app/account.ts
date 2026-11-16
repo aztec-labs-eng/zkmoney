@@ -1,5 +1,6 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account of a new
-// passkey, the account in the PXE, its token, the deposits it replays and what it pays.
+// passkey, the account in the PXE, its token, the deposits it replays, what it pays and the tag it
+// claims.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -14,18 +15,23 @@ import {
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fetchSignupResolverRecord,
   keyedService,
   memoryStore,
   openSessionCore,
   openTeeSigner,
+  oxideEnvFromTuple,
+  resolveOxideAccountFactory,
   resolveTagViaRegistry,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
   within,
+  type AccountServiceConfig,
   type Database,
   type Prover,
   type QueryFactory,
+  type RegistrationEnvRead,
 } from "@obsidion/front-core"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
@@ -38,11 +44,12 @@ import {
   sipaNullifierHidingKey,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { defineChain, type Address, type PublicClient } from "viem"
+import { defineChain, type Address, type Hex, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
+import { openClaims } from "./claim"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, signUp, type SignInChain, type SignedIn } from "./signIn"
@@ -64,6 +71,8 @@ export interface WalletContext {
   oxide: OxideEnvProfile
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The claim server a sign-up claims its tag at. */
+  accountService: AccountServiceConfig
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
 }
@@ -81,6 +90,8 @@ export interface PageDeps {
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
+/** A claim reuses the deployment's resolver operator that long, as the web wallet's does. */
+const RESOLVER_REUSE_MS = 5 * 60_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -102,6 +113,36 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await chain.oxideDeployment.read()).pinned.tuple
+  const scans = deploymentScans(page.query, () => l1Scans, ctx.saved)
+  /** The claim server and the deployment's registration env, which a claim derives its address in. */
+  const registration = {
+    config: ctx.accountService,
+    chain: {
+      oxideTuple: chain.oxideTuple,
+      oxideEnv: page.query<[], RegistrationEnvRead>("oxideEnv", {
+        load: async () => {
+          const tuple = await pinnedTuple()
+          // The address the deposit goes to commits the ClaimFPC the name message is reported to,
+          // and the sponsored rail admits the account only once that message lands.
+          const claimFpc = await contracts.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+          if (!claimFpc)
+            throw new WalletError(
+              "config.invalid",
+              "the profile names no ClaimFPC to report a name to",
+            )
+          const resolver = await fetchSignupResolverRecord(scans, tuple, network)
+          const env = oxideEnvFromTuple(tuple, {
+            resolverOperator: resolver.owner as Address,
+            l1ChainId,
+            accountFactory: resolveOxideAccountFactory({ tuple }),
+            namePortalRecipient: claimFpc.toString() as Hex,
+          })
+          return { tuple, env, publicClient: l1 }
+        },
+        stale: RESOLVER_REUSE_MS,
+      })(),
+    },
+  }
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
@@ -151,7 +192,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     await setupSipaDiscovery({
       pxe: wallet.pxe as never,
       node: wallet.node as never,
-      scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
+      scans,
       publicClient: l1Scans,
       tuple,
       network,
@@ -281,6 +322,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       operations,
       milestones: core.milestones,
+      claim: openClaims({
+        db,
+        legacy: ctx.saved,
+        deposits: store,
+        now: page.now,
+        page: registration,
+        networkId: wallet.networkId,
+        account,
+        secretKey: found.msk,
+        pubkeyHex: found.pubkeyHex,
+        credentialId: found.credentialId,
+      }),
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

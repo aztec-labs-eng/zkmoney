@@ -1,5 +1,5 @@
 // The sign-up: the tag the claim server draws, or the own tag the person checks, over front-core's
-// signup stash, draw and tag check, and then the account of the passkey made for it.
+// signup stash, draw and tag check, then the account of the passkey made for it, which claims it.
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationKind } from "@obsidion/core/types"
 import {
@@ -8,6 +8,7 @@ import {
   derived,
   drawTag,
   memoryStore,
+  NameTakenError,
   normalizeTag,
   openTagPickFlow,
   tagRefusal,
@@ -18,9 +19,18 @@ import {
   type QueryFactory,
   type ReadonlyStore,
   type Service,
+  type SignupStage as ClaimStage,
   type TabStash,
 } from "@obsidion/front-core"
-import type { EngineFailure, EngineSignup, SignupAction, SignupStage } from "../protocol"
+import type {
+  EngineFailure,
+  EngineSignup,
+  SignupAction,
+  SignupRefusal,
+  SignupStage,
+  SignupStep,
+} from "../protocol"
+import type { ClaimTag } from "./claim"
 
 /** What a registration of each kind is asked to deposit, in 18-dp base units. */
 export type RegistrationAsks = Readonly<Record<RegistrationKind, bigint>>
@@ -29,6 +39,19 @@ const ASK_DECIMALS = 18
 
 /** The page keeps the sign-up in memory alone: a reload starts it over. */
 const NO_STASH: TabStash = { get: () => null, set: () => undefined, remove: () => undefined }
+
+/** The claim server reserves the tag, then the page derives the address the deposit goes to. */
+const claimStage = (stage: ClaimStage): SignupStage =>
+  stage === "derive" || stage === "broadcast" ? "settingUp" : "reserving"
+
+/** What a failure to open the account or claim the tag leaves the person to do. */
+const refusalOf = (e: unknown): SignupRefusal => {
+  if (e instanceof NameTakenError) return "tagTaken"
+  if (!(e instanceof WalletError)) return "claimFailed"
+  if (e.code === "onboarding.alreadyClaimed" || e.code === "onboarding.alreadyClaimedOther")
+    return "alreadyClaimed"
+  return e.code === "onboarding.tagMismatch" ? "passkeyMismatch" : "claimFailed"
+}
 
 export interface SignupDeps {
   /** The booted wallet, whose claim server and bridge every draw and tag check reads. */
@@ -39,6 +62,8 @@ export interface SignupDeps {
   failureOf(e: unknown): EngineFailure
   /** Opens the account of the passkey made for `tag`, the chosen tag. */
   open(tag: string): Promise<void>
+  /** Claims a tag for the account `open` opened. */
+  claim: ClaimTag
 }
 
 export interface Signup {
@@ -54,7 +79,7 @@ export interface Signup {
   close(): void
 }
 
-export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps): Signup {
+export function openSignup({ wallet, query, asks, failureOf, open, claim }: SignupDeps): Signup {
   const signup = createSignupStash(NO_STASH)
   const names = () => {
     const booted = valueOf(wallet)
@@ -78,10 +103,15 @@ export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps)
 
   const drawing = memoryStore(false)
   const failure = memoryStore<unknown>(undefined)
+  const refusal = memoryStore<SignupRefusal | undefined>(undefined)
   const stage = memoryStore<SignupStage | undefined>(undefined)
-  const created = memoryStore(false)
+  /** How far the sign-up's account has come, once it opened. */
+  const reached = memoryStore<
+    Extract<SignupStep, "created" | "claimed" | "registered"> | undefined
+  >(undefined)
   /** iOS is making a passkey, which an account must not open beside. */
   let making = false
+  let claiming = false
   let draw: AbortController | undefined
   /** Drops the draw in flight: its action ends, and what the claim server returns changes nothing. */
   const stopDraw = () => {
@@ -116,6 +146,42 @@ export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps)
     if (!drawnOffer) throw new WalletError("invariant", "no tag is drawn")
     return drawnOffer
   }
+  const chosenTag = () => {
+    const chosen = signup.state.get().chosenTag
+    if (!chosen) throw new WalletError("invariant", "no tag is chosen")
+    return chosen
+  }
+  /** Publishes why the account or its claim failed, and what that leaves the person to do. */
+  const refused = (e: unknown) =>
+    batch(() => {
+      failure.set(e)
+      refusal.set(refusalOf(e))
+    })
+  /** Claims the chosen tag for the sign-up's account, with each stage on the state. */
+  const claimChosen = async () => {
+    if (claiming) throw new WalletError("operation.running", "the tag is being claimed")
+    const { tag, route } = chosenTag()
+    const grantToken = signup.grantToken(tag)
+    claiming = true
+    stage.set("reserving")
+    try {
+      const outcome = await claim({ tag, route, ...(grantToken && { grantToken }), asks }, (now) =>
+        stage.set(claimStage(now)),
+      )
+      batch(() => {
+        reached.set(outcome.kind === "custody" ? "registered" : "claimed")
+        // A registered tag has spent its grant.
+        if (outcome.kind === "custody") signup.clearGrant(tag)
+      })
+      return null
+    } catch (e) {
+      refused(e)
+      throw e
+    } finally {
+      claiming = false
+      stage.set(undefined)
+    }
+  }
   const typedTag = (action: { tag: unknown }) => {
     if (typeof action.tag !== "string")
       throw new WalletError("invariant", "the action names no tag")
@@ -127,9 +193,9 @@ export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps)
     own: { atomic: asks.standard.toString(), decimals: ASK_DECIMALS },
   }
   const state = derived(
-    [signup.state, drawing, failure, tags.view, stage, created],
-    (stash, busy, failed, field, now, opened): EngineSignup => ({
-      step: opened ? "created" : stash.drawnOffer ? "drawn" : "landing",
+    [signup.state, drawing, failure, refusal, tags.view, stage, reached],
+    (stash, busy, failed, refusing, field, now, opened): EngineSignup => ({
+      step: opened ?? (stash.drawnOffer ? "drawn" : "landing"),
       ...(now && { stage: now }),
       drawing: busy,
       ...(stash.drawnOffer && { drawnTag: stash.drawnOffer }),
@@ -144,13 +210,17 @@ export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps)
       },
       price,
       ...(failed !== undefined && { failure: failureOf(failed) }),
+      ...(refusing && { refusal: refusing }),
     }),
   )
 
   return {
     state,
     async act(action) {
-      failure.set(undefined)
+      batch(() => {
+        failure.set(undefined)
+        refusal.set(undefined)
+      })
       switch (action.action) {
         case "start":
           if (!draw && !signup.state.get().drawnOffer) await drawn(signup.setDrawnOffer)
@@ -196,22 +266,28 @@ export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps)
         }
         case "create": {
           if (making) throw new WalletError("operation.running", "a passkey is being made")
-          const chosen = signup.state.get().chosenTag
-          if (!chosen) throw new WalletError("invariant", "no tag is chosen")
+          const chosen = chosenTag()
           stopDraw()
           stage.set("account")
           try {
             await open(chosen.tag)
           } catch (e) {
-            stage.set(undefined)
+            batch(() => {
+              stage.set(undefined)
+              if (e instanceof WalletError && e.code === "onboarding.tagMismatch") refused(e)
+            })
             throw e
           }
           batch(() => {
             stage.set(undefined)
-            created.set(true)
+            reached.set("created")
           })
-          return null
+          return claimChosen()
         }
+        case "claim":
+          if (reached.get() !== "created")
+            throw new WalletError("invariant", "no account of the sign-up waits for its claim")
+          return claimChosen()
         default:
           throw new WalletError(
             "invariant",
