@@ -228,10 +228,11 @@
   gap: 16px;
   flex: none;
 }
-/* Desktop: the top bar runs along the top of the content area, 24px above the page. */
+/* Desktop: the top bar runs along the top of the content area, 24px above the page, from the
+   content's left edge so a banner in it centers between the rail and the controls. */
 @media (min-width: 641px) {
   .ww-shell-header {
-    margin: -40px -40px -16px 0;
+    margin: -40px -40px -16px -80px;
   }
 }
 .ww-menu-dialog {
@@ -1412,6 +1413,12 @@
     padding: 32px 32px 64px;
   }
 }
+@media (min-width: 641px) and (max-width: 1180px) {
+  .ww-shell-header {
+    margin-top: -32px;
+    margin-left: -32px;
+  }
+}
 
 /* Routed flows (send, withdraw, receive…) render as a narrow column inside the content area. */
 .ww-flow {
@@ -1610,7 +1617,7 @@ dialog.ww-modal-overlay[data-closing] {
     gap: 24px;
   }
   .ww-shell-header {
-    margin: -24px -20px 0 0;
+    margin: -24px -20px 0 -20px;
   }
   .ww-topbar {
     flex-wrap: wrap;
