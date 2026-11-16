@@ -46,6 +46,14 @@ oxide_manifest_entries() {
   node "${cli}"
 }
 
+# stdin { manifest, portal, portals?, holdings?, holdingCopy? }; each reason the pinned deployment
+# cannot carry them, or a listed holding has no words, on stderr.
+profile_holdings_problems() {
+  local cli="${DEPLOYCTL}/../../core/dist/oxide/profileHoldingsCli.js"
+  [ -f "${cli}" ] || { echo "profile holdings check is not built — run pnpm build:core" >&2; return 1; }
+  node "${cli}"
+}
+
 # Fetch one key into $2. 0 = fetched, 1 = no such object; anything else is fatal — basing on a
 # skeleton because of a transient read error would publish a second version for a commit that
 # already has one.

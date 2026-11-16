@@ -89,7 +89,7 @@ import {
 import type { Loaded } from "./recordSource"
 import type { RecordSet } from "./persistentStore"
 import { selectMoveState, type MoveState } from "./moveState"
-import { isMoveSettled, type MoveRecord } from "./moveTransition"
+import { isMoveSettled, landsIn, type MoveRecord } from "./moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "./requests"
 
 /** An amount in base units at its decimals. */
@@ -303,6 +303,14 @@ export interface ArrivingFunds {
   savings: bigint
 }
 
+/** `ArrivingFunds`, and the part of `savings` each holding has in a swap out of it. */
+export interface Arriving extends ArrivingFunds {
+  /** In dollars, by the holding the swap leaves. */
+  vaultSwapping: ReadonlyMap<string, bigint>
+  /** `savings` by the holding the funds land in. Older versions' funds name no holding. */
+  savingsInto: ReadonlyMap<string, bigint>
+}
+
 /** Main's atomic units, and each holding's shares by holding id. */
 export interface BackupMove {
   main: bigint
@@ -325,7 +333,7 @@ export interface Feed {
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
-  arriving: ArrivingFunds
+  arriving: Arriving
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
   /**
@@ -886,18 +894,26 @@ export function arrivingFunds(input: {
   oldVersions?: ArrivingFunds
   backupMove?: BackupMove
   previousAccount?: string
-}): ArrivingFunds {
+}): Arriving {
   const { deposits, burns, moves, holdingPrices, balanceReadAt = {} } = input
   const { backupMove } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
+  const vaultSwapping = new Map<string, bigint>()
+  const savingsInto = new Map<string, bigint>()
+  const into = (holdingId: string, usd: bigint) => {
+    if (usd === 0n) return
+    savings += usd
+    savingsInto.set(holdingId, (savingsInto.get(holdingId) ?? 0n) + usd)
+  }
   // A holding's shares in dollars; nothing until its price is read.
   const worth = (holdingId: string, shares: bigint) => {
     const price = holdingPrices?.get(holdingId)
     return price ? holdingUsd(shares, price) : 0n
   }
-  for (const [holdingId, shares] of backupMove?.shares ?? []) savings += worth(holdingId, shares)
+  for (const [holdingId, shares] of backupMove?.shares ?? [])
+    into(holdingId, worth(holdingId, shares))
   // When the balance funds land in was read: a holding's shares, else Main.
   const readAt = (holdingId: string | undefined) =>
     (holdingId === undefined ? balanceReadAt.main : balanceReadAt.holdings?.get(holdingId)) ?? 0
@@ -923,7 +939,7 @@ export function arrivingFunds(input: {
     if (held(record, holdingId)) continue
     const net = BigInt(record.netAmount!)
     if (holdingId === undefined) main += net
-    else savings += worth(holdingId, net)
+    else into(holdingId, worth(holdingId, net))
   }
   for (const burn of burns) {
     if (burn.intent !== "migration" || !left(burn)) continue
@@ -938,24 +954,27 @@ export function arrivingFunds(input: {
   const burnById = new Map(burns.map((burn) => [burn.localId, burn] as const))
   for (const move of moves) {
     if (move.replayedFrom !== undefined) continue
-    const into = move.direction === "in"
+    const holding = landsIn(move)
     const claimedAt = move.phase === "claimed" ? move.endTime : undefined
-    const unread = claimedAt !== undefined && readAt(into ? move.holdingId : undefined) < claimedAt
+    const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
     if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount
-    if (!into) {
+    if (holding === undefined) {
       main += landed ?? move.quote?.conversionOut ?? 0n
       continue
     }
-    // Shares, and a quote in the vault's asset: unknown until the move's own holding is priced.
-    const price = holdingPrices?.get(move.holdingId)
+    // Shares, and a quote in the vault's asset: unknown until the holding they land in is priced.
+    const price = holdingPrices?.get(holding)
     if (!price) continue
-    savings +=
+    const usd =
       landed !== undefined
         ? holdingUsd(landed, price)
         : assetUsd(move.quote?.conversionOut ?? 0n, price)
+    into(holding, usd)
+    if (move.intoHoldingId !== undefined)
+      vaultSwapping.set(move.holdingId, (vaultSwapping.get(move.holdingId) ?? 0n) + usd)
   }
   for (const tx of input.rows) {
     const inbound = tx.action === PaylinkActionEnum.CLAIM || tx.action === "faucet"
@@ -965,7 +984,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings }
+  return { main, savings, vaultSwapping, savingsInto }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])
@@ -997,7 +1016,7 @@ function moveItems(
         // Where the row sorts: its burn's withdrawal's end, once it has ended.
         ts: burn ? bridgeItemTime({ kind: "bridge.withdrawal", record: burn }) : move.startTime,
         // Into a holding is out of the balance.
-        direction: move.direction === "in" ? "out" : "in",
+        direction: landsIn(move) === undefined ? "in" : "out",
         pending: !SETTLED_MOVE.has(state.kind),
         move,
         ...(burn ? { burn } : {}),

@@ -7,7 +7,12 @@ import type { Holding } from "@obsidion/core/oxide"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
 import type { BalanceEntry } from "../../../engine/balances"
-import { holdingEarned, holdingEarnedPending, holdingLedger } from "../../../engine/holdingLedger"
+import {
+  holdingEarned,
+  holdingEarnedPending,
+  holdingLedger,
+  lineMoves,
+} from "../../../engine/holdingLedger"
 import type { LedgerBurn, LedgerMove } from "../../../engine/holdingLedger"
 import { heldShares } from "../../../engine/holdings"
 import type { HoldingLine } from "../../../engine/holdings"
@@ -198,10 +203,7 @@ export function selectHoldingFigures(
   const shares = heldShares(balances, scope, line.l2Token)
   const read = price.status === "ready" ? price.value : undefined
   const value = shares !== undefined && read ? holdingValue(shares, read) : undefined
-  const ledger = holdingLedger(
-    moves.filter((m) => line.holdingIds.includes(m.holdingId)),
-    burns,
-  )
+  const ledger = holdingLedger(lineMoves(moves, line.holdingIds), burns)
   const earned =
     shares !== undefined && value !== undefined && read
       ? holdingEarned(ledger, value, shares, read.shareDecimals)

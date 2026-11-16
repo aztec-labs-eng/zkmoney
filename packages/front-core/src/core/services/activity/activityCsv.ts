@@ -311,7 +311,8 @@ export function buildSavingsCsvRows({
 }: SavingsCsvSources): ActivityCsvRow[] {
   return moves
     .flatMap((move): ActivityCsvRow[] => {
-      if (move.phase !== "claimed" || !move.deposit) return []
+      // A swap's funds stay in Savings.
+      if (move.phase !== "claimed" || !move.deposit || move.intoHoldingId !== undefined) return []
       const burn =
         move.withdrawalLocalId === undefined ? undefined : burns.get(move.withdrawalLocalId)
       const landed = move.deposit.amount
