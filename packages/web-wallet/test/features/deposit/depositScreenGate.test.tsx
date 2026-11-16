@@ -4,13 +4,13 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  type DepositAddress,
   type PendingRegistrationRecord,
   type RegistrationTerms,
   ScreeningProvider,
   passThroughScreener,
 } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { MAINNET_USDC, tokenOption } from "../../support/depositTokens"
 import { testScreenings } from "../../support/page"
 
@@ -76,7 +76,7 @@ vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() 
 // A test's own target stands in for the registration's, so the screen's handling of a target is
 // tested apart from how a registration makes one.
 const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
+  target: undefined as import("@obsidion/front-core").DepositTarget | undefined,
 }))
 vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<
@@ -410,8 +410,8 @@ describe("DepositScreen — a target", () => {
   const onFunded = vi.fn()
   const fee = 5n * 10n ** 17n
   const target = (
-    over: Partial<import("../../../src/features/sipa/depositTarget").DepositTarget> = {},
-  ): import("../../../src/features/sipa/depositTarget").DepositTarget => ({
+    over: Partial<import("@obsidion/front-core").DepositTarget> = {},
+  ): import("@obsidion/front-core").DepositTarget => ({
     kind: "registration",
     address: { address: "0xfeedbeef", name: "alice" },
     fee,
