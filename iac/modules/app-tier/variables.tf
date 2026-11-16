@@ -331,6 +331,11 @@ variable "enable_ohttp_canary" {
   description = "Run the OHTTP canary every five minutes, with its failing and silent alarms. Requires enable_ohttp_gateway and enable_config_service."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.enable_ohttp_canary || (var.enable_ohttp_gateway && var.enable_config_service)
+    error_message = "enable_ohttp_canary requires enable_ohttp_gateway and enable_config_service: it reads the tier's profile and checks its gateway."
+  }
 }
 
 variable "ohttp_canary_relay" {

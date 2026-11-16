@@ -348,18 +348,6 @@ resource "aws_security_group" "ohttp_canary" {
   tags = { Name = "${local.name_prefix}-ohttp-canary" }
 }
 
-resource "terraform_data" "ohttp_canary_contract" {
-  count = var.enable_ohttp_canary ? 1 : 0
-  input = var.enable_ohttp_canary
-
-  lifecycle {
-    precondition {
-      condition     = var.enable_ohttp_gateway && var.enable_config_service
-      error_message = "enable_ohttp_canary requires enable_ohttp_gateway and enable_config_service: it reads the tier's profile and checks its gateway."
-    }
-  }
-}
-
 locals {
   ohttp_canary_log_metric_filters = local.ohttp_canary ? {
     for name, ok in { "ohttp-canary-ok" = "TRUE", "ohttp-canary-failed" = "FALSE" } : name => {
