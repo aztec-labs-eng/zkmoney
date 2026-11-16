@@ -286,7 +286,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       links: core.paylinks,
       wallet,
       account,
-      token: main,
       info: { address: mainAddress, symbol, decimals },
       contracts,
       deposits: store,
@@ -309,6 +308,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      services: { wallet, account, token: main, contractService: contracts },
       contacts,
       operations,
       milestones: core.milestones,

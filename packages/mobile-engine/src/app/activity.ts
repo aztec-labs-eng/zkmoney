@@ -2,7 +2,7 @@
 // replays, merged by the web wallet's feed and put in the words the app lists.
 import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
-  checkSpentViaPaylinkService,
+  chainPass,
   createCatchUp,
   createClock,
   createContactsByL2,
@@ -16,10 +16,8 @@ import {
   isZeroAddress,
   l2ExplorerTxEffectsBase,
   normalizeTag,
-  rebuildPaylinks,
   selectContactDirectory,
   selectFeed,
-  sweepLinks,
   TransferEventScanner,
   validateAddress,
   type Contacts,
@@ -37,13 +35,11 @@ import {
   type Transfers,
   type TransferScanPass,
 } from "@obsidion/front-core"
-import {
-  PaylinkService,
-  type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type RecoveredPaylinkParams,
-  type TokenService,
+import type {
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+  RecoveredPaylinkParams,
 } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
@@ -76,8 +72,6 @@ export interface ActivityDeps {
   links: Paylinks
   wallet: ObsidionWallet
   account: ObsidionAccount
-  /** Main's token. */
-  token: TokenService
   info: { address: string; symbol: string; decimals: number }
   contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
@@ -98,15 +92,15 @@ export interface ActivityDeps {
 export interface AccountActivity {
   /** One pass of the transfer scan. False when a part of it could not complete. */
   scan(pass: TransferScanPass): Promise<boolean>
-  /** Rebuilds the links the account made and settles the claimed ones. False when a link waits. */
-  links(signal: AbortSignal): Promise<boolean>
+  /** A pass over the links the account made: their rebuild from chain, then the claim sweep. */
+  links: ReturnType<typeof chainPass>
   list: ReadonlyStore<EngineActivity>
   /** The account's transfers, newest first. */
   transactions: ReadonlyStore<RecordSet<Transaction>>
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info, transfers, links } = deps
+  const { wallet, account, contracts, info, transfers, links } = deps
   const accountAddress = account.getAddress().toString()
   const catchUp = createCatchUp()
   const source = createTransferEventSource({
@@ -124,7 +118,6 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     token: info,
     catchUp,
   })
-  const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
 
@@ -176,34 +169,15 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         },
         pass,
       ),
-    async links(signal) {
-      const { complete } = await rebuildPaylinks({
-        source,
-        db: deps.db,
-        accountAddress,
-        masterSecret: deps.masterSecret,
-        networkId: wallet.networkId,
-        signal,
-        paylinkService: paylinks,
-        linkFor: deps.linkFor,
-        store: transfers,
-        links,
-        token: info,
-        now: deps.now,
-      })
-      if (signal.aborted) return complete
-      await sweepLinks(
-        {
-          checkSpent: checkSpentViaPaylinkService(paylinks),
-          links,
-          operations: deps.operations,
-          transfers,
-        },
-        wallet.networkId,
-        signal,
-      )
-      return complete
-    },
+    links: chainPass({
+      transfers,
+      paylinks: links,
+      operations: deps.operations,
+      db: deps.db,
+      secretKey: async () => deps.masterSecret,
+      endpointScope: () => undefined,
+      linkFor: deps.linkFor,
+    }),
     list,
     transactions,
   }

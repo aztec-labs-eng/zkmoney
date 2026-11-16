@@ -4,6 +4,7 @@ import {
   liveStore,
   memoryStore,
   operationsSettle,
+  paylinkSweep,
   provingMarks,
   runOperation,
   service,
@@ -63,6 +64,8 @@ export interface OpenedAccount extends Payments {
   replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
   balance(): Promise<AccountBalance>
   activity: AccountActivity
+  /** What the paylink sweep runs its passes over. */
+  services: Parameters<AccountActivity["links"]>[0]
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
@@ -126,9 +129,6 @@ const SETTLING_MS = 15_000
 const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
 const BALANCE_MS = 15_000
 const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
-/** A link's claim is someone else's transaction, which only a pass over the links finds. */
-const LINKS_MS = 60_000
-const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -200,14 +200,24 @@ export function createEngine(deps: EngineDeps): Engine {
   const transfers = transferScanTask({ account }, (pass, { account: held }) =>
     held.activity.scan(pass),
   )
-  const links = task("paylinks", {
-    needs: { account },
-    every: LINKS_MS,
-    backoff: LINKS_BACKOFF,
-    async run({ account: held, signal }) {
-      await within(held.activity.links(signal), "paylinks", { signal })
-    },
-  })
+  /** One of the signed-in account's services, which the paylink sweep needs. */
+  const ofAccount = <K extends keyof OpenedAccount["services"]>(key: K) =>
+    service(
+      `paylinkSweep.${key}`,
+      { from: [account], retry: "manual" },
+      async ([held]) => held.services[key],
+    )
+  const linkNeeds = {
+    wallet: ofAccount("wallet"),
+    account: ofAccount("account"),
+    token: ofAccount("token"),
+    contractService: ofAccount("contractService"),
+  }
+  const links = paylinkSweep(
+    linkNeeds,
+    (services) => signedIn().activity.links(services),
+    (task) => runtime?.wake(task) ?? Promise.resolve(),
+  )
   const settle = operationsSettle({
     wallet: account,
     operations: { resolveSent: (node, at) => signedIn().operations.resolveSent(node, at) },
@@ -332,7 +342,7 @@ export function createEngine(deps: EngineDeps): Engine {
       void runtime?.wake(settle)
       balance().refresh()
       void runtime?.wake(transfers)
-      void runtime?.wake(links)
+      void runtime?.wake(links.task)
     })
     return made as unknown as T
   }
@@ -360,7 +370,7 @@ export function createEngine(deps: EngineDeps): Engine {
           throw new WalletError("aborted", "the engine closed")
         }
         opened.set(held)
-        runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
+        runtime = startRuntime([deposits, transfers, links.task, settle, sweep, marks], {
           ...deps.runtime,
           milestones: held.milestones,
         })
@@ -411,6 +421,7 @@ export function createEngine(deps: EngineDeps): Engine {
       closed = true
       runtime?.stop()
       opened.get()?.milestones.stop()
+      for (const need of Object.values(linkNeeds)) need.close()
       account.close()
       wallet.close()
     },

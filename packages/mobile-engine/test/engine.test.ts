@@ -52,9 +52,13 @@ const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
+const activity = (
+  list: ReadonlyStore<EngineActivity>,
+  scan = () => {},
+  sweep = () => {},
+): AccountActivity => ({
   scan: () => Promise.resolve((scan(), true)),
-  links: () => Promise.resolve(true),
+  links: () => ({ rescan: () => Promise.resolve(true), reconcile: async () => sweep() }),
   list,
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
@@ -69,6 +73,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
+  services: {} as OpenedAccount["services"],
   contacts: {
     list: memoryStore(NOBODY).readonly,
     addContact: () => Promise.resolve("added"),
@@ -532,6 +537,43 @@ describe("engine payments", () => {
     include()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
+  })
+
+  it("sweeps the links once the deposits are replayed, and again once a payment is in a block", async () => {
+    vi.useFakeTimers()
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    let replayed!: () => void
+    const row = {
+      ts: 1,
+      direction: "out",
+      pending: false,
+      state: "success",
+      created: true,
+    } as const
+    const link = (id: string): ActivityItem => ({ ...row, id, kind: "paylink", title: "Paylink" })
+    const list = memoryStore(NOTHING_YET)
+    let chain = [link("0x0a")]
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      replayDeposits: () => new Promise((resolve) => (replayed = () => resolve("stored"))),
+      activity: activity(list.readonly, undefined, () =>
+        list.set({ items: chain, complete: true }),
+      ),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.states.at(-1)?.account?.activity).toEqual(NOTHING_YET)
+    replayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
+    await page.request("send", PAYMENT)
+    chain = [...chain, link(PAYLINK.txHash)]
+    include()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
   })
 })
 
