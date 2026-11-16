@@ -382,14 +382,14 @@ export function EndpointFields({
           {field.kind === "node" && (
             <div className="ww-endpoints__field">
               <div className="ww-endpoints__label-row">
-                <label htmlFor="endpoint-nodeApiKey">Aztec node API key</label>
+                <label htmlFor="endpoint-nodeApiKey">{copy.apiKeyLabel}</label>
               </div>
               {/* CSS-masked, not type="password", so password managers leave it alone. */}
               <input
                 id="endpoint-nodeApiKey"
                 type="text"
                 className="ww-endpoints__input ww-endpoints__input--secret"
-                placeholder="Leave blank if your node needs no key"
+                placeholder={copy.apiKeyPlaceholder}
                 value={apiKey}
                 autoComplete="off"
                 data-1p-ignore
@@ -410,14 +410,12 @@ export function EndpointFields({
               {keyWithheld && (
                 <p className="ww-endpoints__note" data-testid="endpoints-key-withheld">
                   <Icon name="info-circle" size={14} color="var(--text-secondary)" />
-                  <span>
-                    The saved key was for the previous node, so it is not sent to this one.
-                  </span>
+                  <span>{copy.apiKeyWithheld}</span>
                 </p>
               )}
               <p className="ww-endpoints__note">
                 <Icon name="info-circle" size={14} color="var(--text-secondary)" />
-                <span>Only needed if the node above asks for one.</span>
+                <span>{copy.apiKeyNote}</span>
               </p>
             </div>
           )}
