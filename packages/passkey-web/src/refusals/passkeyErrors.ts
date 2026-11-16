@@ -6,6 +6,8 @@ import {
   windowsReleaseFromHints,
 } from "../browser/userAgentInfo.js"
 
+export { isPasskeyCancelled } from "@obsidion/core/errors"
+
 /**
  * Typed refusals from the passkey policy. Each carries a plain-language message the screens can
  * show as-is and a stable `name` the screens and tests can branch on.
@@ -528,12 +530,6 @@ export function isExtensionPasskeyError(err: unknown): boolean {
   } catch {
     return false
   }
-}
-
-/** The browser's passkey prompt was closed, or timed out, before it answered. Nothing was signed. */
-export function isPasskeyCancelled(err: unknown): boolean {
-  const name = (err as { name?: unknown } | null)?.name
-  return name === "NotAllowedError" || name === "AbortError"
 }
 
 /**
