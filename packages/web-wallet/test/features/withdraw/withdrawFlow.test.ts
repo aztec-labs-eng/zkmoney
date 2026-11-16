@@ -18,7 +18,7 @@ import {
   type BridgeOutAsk,
   type BridgeOutChain,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
+import type { WithdrawStage } from "@obsidion/front-core"
 import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
 import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
 import {
