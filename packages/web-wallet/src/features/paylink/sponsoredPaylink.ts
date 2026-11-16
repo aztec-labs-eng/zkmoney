@@ -35,6 +35,7 @@ import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   trackSubmission,
   trackWithdrawalSubmission,
+  type BurnTx,
   TxInFlightError,
   type PaylinkRecovery,
   type SubmissionTracker,
@@ -130,13 +131,15 @@ import {
   burnPayout,
   currentDeployment,
   payoutOptions,
-  planSwapLeg,
+  planPayoutLeg,
+  splitLeg,
+  stablecoinRecordFields,
   sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type SwapLeg,
+  type PlannedLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -992,11 +995,11 @@ async function claimSponsoredLinkFlow(
         operationId,
         // The claim's operation and the burn riding it hold the hash, in one write, before the
         // node takes it.
-        onTxHash: async (hash) => {
+        onTxHash: async (hash, tx) => {
           await writing(stores, async (w) => {
             if (!(await stores.operations.apply(operationId, { type: "sent", txHash: hash }, w)))
               throw new WalletError("invariant", "paylink claim: no record for its hash")
-            await burn?.stamp(hash, w)
+            await burn?.stamp(hash, w, tx)
           })
         },
         ...(isEmail ? { zkProof } : {}),
@@ -1367,8 +1370,8 @@ async function seedRegistrationBurn(
     operationId,
   )
   return {
-    /** Saves the burn's hash on its record; rejects when it did not persist. */
-    stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
+    /** Saves the burn's hash and its finalization request on its record; rejects when they did not persist. */
+    stamp: (hash: string, w?: Write, tx?: BurnTx) => submission.stampIn(hash, w, tx),
     /**
      * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so
      * the claim went out with it; null once the record is dropped (a cancel) or failed.
@@ -1446,7 +1449,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapLeg,
+  swap?: PlannedLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
@@ -1472,7 +1475,10 @@ export function claimLinkToL1(
   )
 }
 
-/** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
+/**
+ * The leg of a link claim, sized off the escrow note's `amount` (the link carries none). A swapped payout's recovery
+ * commits to the session's recovery account.
+ */
 export async function planLinkClaimSwap(
   session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
@@ -1481,11 +1487,11 @@ export async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<SwapLeg | undefined> {
+): Promise<PlannedLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(
+  return planPayoutLeg(
     session.page.chain,
     (tuple) => sessionSwapRecoverer(session, tuple),
     receiveAsset,
@@ -1508,7 +1514,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapLeg,
+  planned?: PlannedLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1553,18 +1559,20 @@ async function claimLinkToL1Flow(
       proverTip,
       recoverer: await sessionSwapRecoverer(deps.session, tuple),
     }))
-  const swap = bridgeLeg
-    ? undefined
-    : planned ??
-      (await planLinkClaimSwap(
-        deps.session,
-        fragment,
-        amount,
-        recipient,
-        receiveAsset,
-        quote,
-        proverTip,
-      ))
+  const { swap, stablecoin } = splitLeg(
+    bridgeLeg
+      ? undefined
+      : planned ??
+          (await planLinkClaimSwap(
+            deps.session,
+            fragment,
+            amount,
+            recipient,
+            receiveAsset,
+            quote,
+            proverTip,
+          )),
+  )
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
   const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
@@ -1574,7 +1582,7 @@ async function claimLinkToL1Flow(
   }
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : payoutOptions(config, tuple, swap)
+    : payoutOptions(config, tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1604,7 +1612,9 @@ async function claimLinkToL1Flow(
       phase: "submitting",
       startTime: Date.now(),
       deployment: await currentDeployment(tuple, payout),
-      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
+      ...(bridgeLeg
+        ? bridgeLeg.record
+        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")

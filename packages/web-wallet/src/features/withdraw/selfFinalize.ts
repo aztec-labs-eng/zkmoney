@@ -4,11 +4,11 @@
  * recipient before it was ever signed. The call names who takes the relayer tip the burn offered,
  * plus the deployment's withdrawal subsidy: the channel's `target`.
  *
- * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the burn's recovery events;
- * this file supplies the browser collaborators — the portal domain and the record's executor, the
- * pre-submit already-released read, and the submission channel it shares with the deposit exits. A
- * paylink cash-out's burn is the link escrow's and carries no recovery data, so only a relayer
- * releases it.
+ * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
+ * record kept or the burn's recovery events; this file supplies the browser collaborators — the
+ * portal domain and the record's executor, the pre-submit already-released read, and the submission
+ * channel it shares with the deposit exits. A paylink cash-out's burn is the link escrow's, whose
+ * recovery events this wallet can't read, so it finalizes only from its request.
  *
  * The node and the TEE signer live in React context, so the call site hands them in — or hands in
  * nothing, which is what a locked or still-connecting wallet looks like from here.
@@ -29,7 +29,7 @@ import {
   type WithdrawFinalizationCall,
 } from "@obsidion/sdk"
 import {
-  isEscrowBurn,
+  canBuildRelease,
   resolveWithdrawalWiring,
   withdrawalRecipients,
   type WithdrawalRecord,
@@ -55,10 +55,10 @@ const ALREADY_RELEASED =
 export interface FinalizeWallet {
   node: AztecNode
   signer: RegisteredTeeSigner
-  /** Reads the burn's recovery events. */
-  wallet: Pick<Wallet, "getPrivateEvents">
+  /** Reads the burn's recovery events. A record that kept its finalization request needs neither this nor `owner`. */
+  wallet?: Pick<Wallet, "getPrivateEvents">
   /** The account the burn spent from. */
-  owner: AztecAddress
+  owner?: AztecAddress
 }
 
 /** The calldata builder, already bound to whatever chain access it needs. */
@@ -86,23 +86,29 @@ export function walletFinalizationBuilder(
     /** The executor the burn's record names. */
     executor: Hex
     l1: PublicClient
+    /** The record's finalization request, else the owner's recovery events give the burn's data. */
+    finalizationRequest?: Hex
   },
 ): FinalizationBuilder {
+  const { finalizationRequest } = ctx
+  const { owner } = wallet
+  if (!finalizationRequest && !(owner && wallet.wallet)) {
+    throw new Error("Unlock your wallet with your passkey and try again.")
+  }
+  const deps = {
+    node: wallet.node,
+    wallet: wallet.wallet,
+    signer: wallet.signer,
+    portal: ctx.portal,
+    executor: ctx.executor,
+    l1: ctx.l1,
+  }
   return (burnTxHash, tipRecipient) =>
     buildWithdrawFinalizationCall(
-      {
-        node: wallet.node,
-        wallet: wallet.wallet,
-        signer: wallet.signer,
-        portal: ctx.portal,
-        executor: ctx.executor,
-        l1: ctx.l1,
-      },
-      {
-        burnTxHash,
-        owner: wallet.owner,
-        tipRecipient,
-      },
+      deps,
+      finalizationRequest
+        ? { burnTxHash, finalizationRequest, tipRecipient }
+        : { burnTxHash, owner: owner!, tipRecipient },
     )
 }
 
@@ -258,7 +264,7 @@ export async function selfFinalize(
   if (!wiring) {
     throw new Error("Finalizing by hand isn't available on this network.")
   }
-  if (isEscrowBurn(record)) {
+  if (!canBuildRelease(record)) {
     throw new Error("A relayer releases a link's withdrawal. Try again in a little while.")
   }
   const ctx = { portal: wiring.portal, l1: publicClient }
@@ -268,6 +274,7 @@ export async function selfFinalize(
       portal: await chain.portalDomain(wiring.portal).read(),
       executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,
+      finalizationRequest: record.finalizationRequest,
     })
   const channel = await finalizeChannel({ config, record, publicClient, opts })
 

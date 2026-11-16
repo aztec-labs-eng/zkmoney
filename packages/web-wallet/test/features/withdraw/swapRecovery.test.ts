@@ -366,4 +366,57 @@ describe("recoverStablecoinPayout", () => {
     await recoverStablecoinPayout(payout(), { session: s, wagmi: WAGMI, from: WALLET })
     expect(h.buildBurnReleaseArgs.mock.calls[0]![0]).toMatchObject({ signer: burned })
   })
+
+  describe("a link's payout", () => {
+    const REQUEST = `0x${"ab".repeat(80)}` as Hex
+    const link = (fields: Partial<WithdrawalRecord> = {}) =>
+      ({ ...payout(), source: "paylink", ...fields } as WithdrawalRecord)
+    const visitorSession = () => {
+      const s = openTestSession({
+        auth: fakeAuth() as never,
+        primed: PRIMED,
+        wallet: { node: {}, networkId: "0xnet" } as never,
+      })
+      vi.spyOn(s.page.chain, "teeSignerOfToken").mockResolvedValue({} as never)
+      vi.spyOn(s.page.chain, "portalDomain").mockReturnValue({ read: async () => ({}) } as never)
+      return s
+    }
+
+    it("is released from the request its record kept, with no account or link keys", async () => {
+      h.buildBurnReleaseArgs.mockReset().mockResolvedValue({})
+      h.runStablecoinPayoutRecovery
+        .mockReset()
+        .mockImplementation(async (deps: { release: () => Promise<unknown> }) => {
+          await deps.release()
+          return HASH
+        })
+      await recoverStablecoinPayout(link({ finalizationRequest: REQUEST }), {
+        session: visitorSession(),
+        wagmi: WAGMI,
+        from: RECIPIENT,
+        linkFragment: "frag",
+      })
+      const [deps, args] = h.buildBurnReleaseArgs.mock.calls[0]! as unknown as [
+        Record<string, unknown>,
+        Record<string, unknown>,
+      ]
+      expect(deps.wallet).toBeUndefined()
+      expect(args).toMatchObject({ finalizationRequest: REQUEST })
+      expect(args.owner).toBeUndefined()
+    })
+
+    it("refuses a link's payout whose record kept no request, before any signature", async () => {
+      h.runStablecoinPayoutRecovery.mockReset()
+      await expect(
+        recoverStablecoinPayout(link(), {
+          session: visitorSession(),
+          wagmi: WAGMI,
+          from: RECIPIENT,
+          linkFragment: "frag",
+        }),
+      ).rejects.toThrow(/weren't stored/)
+      expect(h.runStablecoinPayoutRecovery).not.toHaveBeenCalled()
+      expect(h.signMessage).not.toHaveBeenCalled()
+    })
+  })
 })

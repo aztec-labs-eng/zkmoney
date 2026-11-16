@@ -101,6 +101,8 @@ export interface PageChain {
   activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
   /** The stablecoin withdrawal executor of the deployment a paylink in `token` was made on. */
   paylinkExecutor(token: string): QueryEntry<WithdrawalExecutor>
+  /** The deployment a paylink in `token` was made on, which its claim burns on. */
+  paylinkTuple(token: string): QueryEntry<OxideEnvTuple>
   /** The portal the withdrawal executor at `address` serves. */
   executorPortalAt(address: Address): QueryEntry<Address>
   /** The withdrawal subsidy the executor at `address` created. */

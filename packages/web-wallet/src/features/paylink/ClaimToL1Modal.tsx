@@ -5,7 +5,7 @@ import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { memoryStore, useLookup, useStore, type AddressScreener } from "@obsidion/front-core"
-import type { PaylinkL1Proof } from "@obsidion/sdk"
+import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
@@ -23,9 +23,15 @@ import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
+import {
+  isStablecoinLeg,
+  type PlannedLeg,
+  type SwapCommit,
+  type WithdrawStage,
+} from "../withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
   swapFloorAtomic,
@@ -72,7 +78,7 @@ export interface ClaimToL1Choice {
   quote?: SwapCommit
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: SwapLeg
+  swap?: PlannedLeg
   /** Another chain: the burn pays an Across escrow for the recipient there. */
   bridge?: BridgeOutChoice
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
@@ -120,7 +126,7 @@ export function ClaimToL1Modal({
     quote: SwapCommit,
     amount: bigint,
     proverTip: bigint,
-  ) => Promise<SwapLeg | undefined>
+  ) => Promise<PlannedLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
@@ -157,14 +163,20 @@ export function ClaimToL1Modal({
   // Editing the form cancels email verification, but an unchanged destination can retain its plan.
   const planningAttempt = useRef(0)
   const [swapLeg, setSwapLeg] = useState<{
-    leg: SwapLeg
+    leg: PlannedLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
     proverTip: bigint
     /** The offer a tipped leg was planned on. */
     offer?: FasterWithdrawal
   }>()
-  const [emailCaller, setEmailCaller] = useState<{ payee: Address; caller: Fr }>()
+  // The caller an email proof binds, with the payee, payout and planned terms it was hashed from.
+  const [emailCaller, setEmailCaller] = useState<{
+    payee: Address
+    payout: WithdrawalPayout
+    terms?: SwappedStablecoinPayout
+    caller: Fr
+  }>()
   const isEmail = link.flavor === "email"
   // Another chain, for a direct link: its proof binds nothing, so the leg is planned at the burn.
   const routesRead = useLookup(
@@ -300,8 +312,10 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? null,
     executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
-    escrow: true,
   })
+  // What the link's own deployment can pay out, which the claim burns on.
+  const sourceRead = useStore(link.tokenAddress ? chain.paylinkTuple(link.tokenAddress) : UNREAD)
+  const sourceTuple = sourceRead?.status === "ready" ? sourceRead.value : null
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.
   const displayQuote = swapLeg?.display ?? quote
@@ -336,20 +350,37 @@ export function ClaimToL1Modal({
       displayQuote.fee?.proverTip === burnTip
 
   // Who the burn pays: the recipient, or the planned escrow on a swap route.
+  const plannedLeg = swapLeg?.leg
+  const escrowLeg = plannedLeg && !isStablecoinLeg(plannedLeg) ? plannedLeg : undefined
+  const payoutTerms = plannedLeg && isStablecoinLeg(plannedLeg) ? plannedLeg.payout : undefined
   const emailPayee =
     isEmail && valid
-      ? swapLeg?.leg.plan.escrow ?? (receiveOption.direct ? getAddress(recipient) : undefined)
+      ? escrowLeg?.plan.escrow ??
+        (plannedLeg || receiveOption.direct ? getAddress(recipient) : undefined)
       : undefined
-  const emailPayout = swapLeg ? "plain" : "stablecoin"
-  const caller = emailCaller && emailCaller.payee === emailPayee ? emailCaller.caller : undefined
+  const emailPayout = escrowLeg ? "plain" : "stablecoin"
+  // A replan to the same payee moves the terms, so only the caller hashed from this plan's binds.
+  const caller =
+    emailCaller &&
+    emailCaller.payee === emailPayee &&
+    emailCaller.payout === emailPayout &&
+    emailCaller.terms === payoutTerms
+      ? emailCaller.caller
+      : undefined
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
     if (!emailPayee) return
     let live = true
     readSource()
-      .then((tuple) => emailL1Caller(tuple, emailPayee, emailPayout))
+      .then((tuple) => emailL1Caller(tuple, emailPayee, emailPayout, payoutTerms))
       .then((hashed) => {
-        if (live) setEmailCaller({ payee: emailPayee, caller: hashed })
+        if (live)
+          setEmailCaller({
+            payee: emailPayee,
+            payout: emailPayout,
+            terms: payoutTerms,
+            caller: hashed,
+          })
       })
       .catch((e) => {
         // eslint-disable-next-line local/message-in-state -- ZKM-1806
@@ -358,7 +389,7 @@ export function ClaimToL1Modal({
     return () => {
       live = false
     }
-  }, [emailPayee, emailPayout, readSource])
+  }, [emailPayee, emailPayout, payoutTerms, readSource])
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
@@ -629,6 +660,7 @@ export function ClaimToL1Modal({
       ) : phase === "recipient" ? (
         <WithdrawalAssetPicker
           label={claimCopy.token}
+          tuple={sourceTuple}
           value={receiveAsset}
           onChange={(asset) => routeFlow.choose({ kind: "ethereum", asset })}
         />

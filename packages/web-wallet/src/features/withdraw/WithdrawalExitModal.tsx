@@ -96,17 +96,18 @@ export function WithdrawalExitModal({
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
         const { account } = session
+        // A record that kept its finalization request needs no account: a link's visitor has none.
+        const owned = unlocked && account ? account : undefined
         const wallet =
-          walletBuilt && unlocked && account && (own?.signer || signerBuilt)
+          walletBuilt && (owned || record.finalizationRequest) && (own?.signer || signerBuilt)
             ? await Promise.all([
                 session.wallet.ready(),
-                account.ready(),
+                owned?.ready(),
                 own?.signer ?? session.teeSigner.ready(),
               ]).then(([built, unlockedAccount, signer]) => ({
                 node: built.node,
                 signer,
-                wallet: built,
-                owner: unlockedAccount.getAddress(),
+                ...(unlockedAccount ? { wallet: built, owner: unlockedAccount.getAddress() } : {}),
               }))
             : null
         return await selfFinalize(record, wallet, {

@@ -238,6 +238,32 @@ describe("selfFinalize", () => {
       return sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].executor
     }
 
+    it("builds a link's burn from the request its record kept, with no account", async () => {
+      const request = `0x${"ab".repeat(80)}` as Hex
+      await expect(
+        selfFinalize(
+          record({ withdrawalId: undefined, source: "paylink", finalizationRequest: request }),
+          { node: {}, signer: {} } as never,
+          { session, wagmi: WAGMI, from: WALLET },
+        ),
+      ).rejects.toThrow("stop at the builder")
+      const [deps, args] = sdk.buildWithdrawFinalizationCall.mock.calls[0]!
+      expect(deps.wallet).toBeUndefined()
+      expect(args).toMatchObject({ finalizationRequest: request })
+      expect(args.owner).toBeUndefined()
+    })
+
+    it("still needs the unlocked account for a burn with no request", async () => {
+      await expect(
+        selfFinalize(record({ withdrawalId: undefined }), { node: {}, signer: {} } as never, {
+          session,
+          wagmi: WAGMI,
+          from: WALLET,
+        }),
+      ).rejects.toThrow(/Unlock your wallet/)
+      expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
+    })
+
     it("is the record's own, after its bridge lists another", async () => {
       const burned = `0x${"e1".repeat(20)}` as Hex
       expect(
