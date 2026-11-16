@@ -25,6 +25,11 @@ export type ErrorCode =
   | "account.locked"
   /** The page runs an account the tag's record has moved past; a reload opens the current one. */
   | "account.outdated"
+  /**
+   * The account lists more than one passkey and holds no subscription note of its own: its fees
+   * are paid through its previous account, which this front cannot open.
+   */
+  | "account.rotated"
   | "account.noPasskeyCredential"
   | "wallet.notReady"
   | "wallet.missing"
