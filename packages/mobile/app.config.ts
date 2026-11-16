@@ -16,6 +16,25 @@ const withLaunchScreen: ConfigPlugin = (config) =>
     },
   ])
 
+const VARIANTS = {
+  staging: {
+    displayName: "zk staging",
+    bundleIdentifier: "money.zk.mobile.staging",
+    passkeyDomain: "staging.zk.money",
+  },
+  store: {
+    displayName: "zk.money",
+    bundleIdentifier: "money.zk.mobile",
+    passkeyDomain: "auth.zk.money",
+  },
+}
+
+const variant = process.env.APP_VARIANT || "staging"
+if (!Object.hasOwn(VARIANTS, variant)) {
+  throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
+}
+const { displayName, bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
@@ -26,12 +45,12 @@ const config: ExpoConfig = {
   platforms: ["ios"],
   ios: {
     supportsTablet: false,
-    bundleIdentifier: "money.zk.mobile-proto",
+    bundleIdentifier,
     buildNumber: new Date().toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
-    associatedDomains: ["webcredentials:staging.zk.money"],
+    associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: true },
-    infoPlist: { CFBundleURLTypes: [] },
+    infoPlist: { CFBundleDisplayName: displayName, CFBundleURLTypes: [] },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],

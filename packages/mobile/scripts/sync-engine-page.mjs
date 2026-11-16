@@ -22,8 +22,10 @@ const { rpId } = JSON.parse(readFileSync(request, "utf8"))
 const { associatedDomains = [] } = getConfig(app).exp.ios ?? {}
 if (rpId !== "localhost" && !associatedDomains.includes(`webcredentials:${rpId}`)) {
   console.error(
-    `The page was built for the passkey domain ${rpId}, which app.config.ts does not name.\n` +
-      `Add "webcredentials:${rpId}" to ios.associatedDomains, or build the page for another domain.`,
+    `The page was built for the passkey domain ${rpId}, and this build of the app names ${associatedDomains.join(
+      ", ",
+    )}.\n` +
+      "Set APP_VARIANT to the build that names the page's domain (app.config.ts), or build the page for this one.",
   )
   process.exit(1)
 }
