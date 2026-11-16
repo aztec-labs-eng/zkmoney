@@ -10,8 +10,10 @@ import {
   currentRegistration,
   depositOwed,
   fundsIn,
+  quoteExpired,
   railStage,
   registrationRecoveryNeeded,
+  reservedUntil,
   selectSipaDeposit,
   signedWithoutSchedule,
   termsUnpriced,
@@ -48,12 +50,8 @@ import {
   useRegistrationPublishStalled,
 } from "../../registration/webRegistration"
 import { useOpenRegistration } from "../../registration/openRegistration"
-import {
-  quoteExpired,
-  reservedUntil,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
+import { useRegistrationPricing } from "../../registration/useRegistrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"

@@ -18,6 +18,7 @@ import {
   registrationAt,
   registrationUiState,
   resumeOxideRegistration,
+  scheduleSource,
   signedSchedule,
   stageIdentity,
   useStore,
@@ -32,7 +33,6 @@ import {
   type WalletIdentity,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
-import { scheduleSource } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
