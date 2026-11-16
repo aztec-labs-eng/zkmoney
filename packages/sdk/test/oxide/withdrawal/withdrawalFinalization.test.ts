@@ -152,17 +152,17 @@ describe("resolveL1TxHash", () => {
     expect(request.mock.calls.map(([{ method }]) => method)).toEqual(["eth_getLogs"])
   })
 
-  it("never throws — swallows RPC errors and returns undefined (cosmetic link)", async () => {
+  it("propagates RPC errors: the release decides whether a payout was recovered", async () => {
     const headDown = {
       getBlockNumber: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    expect(await reader(headDown).resolveL1TxHash(WID_A)).toBeUndefined()
+    await expect(reader(headDown).resolveL1TxHash(WID_A)).rejects.toThrow("rpc down")
 
     const logsDown = {
       getBlockNumber: vi.fn(async () => 10n),
       getContractEvents: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    expect(await reader(logsDown).resolveL1TxHash(WID_A)).toBeUndefined()
+    await expect(reader(logsDown).resolveL1TxHash(WID_A)).rejects.toThrow("rpc down")
   })
 })
 
