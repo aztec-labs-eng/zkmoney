@@ -27,6 +27,45 @@ const publicKeys = (pin: unknown) =>
     Buffer.from(config.publicKey).toString("hex"),
   )
 
+/** The relay in front of a sandbox gateway whose node target `node` answers. */
+async function nodeRelay(node: (request: Request) => Promise<Response>) {
+  const gateway = await sandboxGateway({ node: PLACEHOLDERS.node }, (input, init) =>
+    node(new Request(input, init)),
+  )
+  const handle = relayHandler(nodeHandler(gateway as never))
+  const pin = await sandboxPin(`${PLACEHOLDERS.relay}/`)
+  const [key] = parseKeyConfigs(ohttpKeyConfigBytes(pin))
+  /** Seals `body` as a JSON-RPC post to the node, posts it to the relay, and opens the answer. */
+  const post = async (body: string) => {
+    const sealed = await encapsulateRequest(
+      key!,
+      encodeRequest({
+        method: "POST",
+        scheme: "http",
+        authority: new URL(PLACEHOLDERS.node).host,
+        path: "/",
+        headers: [["content-type", "application/json"]],
+        content: new TextEncoder().encode(body),
+        trailers: [],
+      }),
+    )
+    const answer = await handle(
+      new Request(pin.relays[0]!.url, {
+        method: "POST",
+        headers: { "content-type": MEDIA_TYPE_REQUEST },
+        body: sealed.encapsulated,
+      }),
+    )
+    const bytes = new Uint8Array(await answer.arrayBuffer())
+    return {
+      status: answer.status,
+      headers: answer.headers,
+      opened: decodeResponse(await sealed.openResponse(bytes)),
+    }
+  }
+  return { handle, post }
+}
+
 describe("the mock OHTTP relay", () => {
   it("has the E2E world's pin committed, for the sandbox key and the world's relay", async () => {
     const committed: unknown = JSON.parse(readFileSync(COMMITTED, "utf8"))
@@ -52,45 +91,31 @@ describe("the mock OHTTP relay", () => {
 
   it("passes a sealed request through the gateway to its target, and the answer back", async () => {
     const seen: string[] = []
-    const gateway = await sandboxGateway({ node: PLACEHOLDERS.node }, async (input, init) => {
-      const request = new Request(input, init)
+    const relay = await nodeRelay(async (request) => {
       seen.push(`${request.method} ${request.url} ${await request.text()}`)
       return Response.json({ result: 42 })
     })
-    const relay = relayHandler(nodeHandler(gateway as never))
     const pin = await sandboxPin(`${PLACEHOLDERS.relay}/`)
-    const [key] = parseKeyConfigs(ohttpKeyConfigBytes(pin))
-    const sealed = await encapsulateRequest(
-      key!,
-      encodeRequest({
-        method: "POST",
-        scheme: "http",
-        authority: new URL(PLACEHOLDERS.node).host,
-        path: "/",
-        headers: [["content-type", "application/json"]],
-        content: new TextEncoder().encode('{"id":1}'),
-        trailers: [],
-      }),
-    )
+    const call = '{"jsonrpc":"2.0","id":1,"method":"aztec_getBlockNumber"}'
 
-    const preflight = await relay(new Request(pin.relays[0]!.url, { method: "OPTIONS" }))
-    const answer = await relay(
-      new Request(pin.relays[0]!.url, {
-        method: "POST",
-        headers: { "content-type": MEDIA_TYPE_REQUEST },
-        body: sealed.encapsulated,
-      }),
-    )
+    const preflight = await relay.handle(new Request(pin.relays[0]!.url, { method: "OPTIONS" }))
+    const answer = await relay.post(call)
 
     expect(preflight.headers.get("access-control-allow-origin")).toBe("*")
     expect(answer.status).toBe(200)
     expect(answer.headers.get("content-type")).toBe(MEDIA_TYPE_RESPONSE)
     expect(answer.headers.get("access-control-allow-origin")).toBe("*")
-    const opened = decodeResponse(
-      await sealed.openResponse(new Uint8Array(await answer.arrayBuffer())),
-    )
-    expect(opened.status).toBe(200)
-    expect(JSON.parse(new TextDecoder().decode(opened.content))).toEqual({ result: 42 })
-    expect(seen).toEqual([`POST ${PLACEHOLDERS.node}/ {"id":1}`])
+    expect(answer.opened.status).toBe(200)
+    expect(JSON.parse(new TextDecoder().decode(answer.opened.content))).toEqual({ result: 42 })
+    expect(seen).toEqual([`POST ${PLACEHOLDERS.node}/ ${call}`])
+  })
+
+  it("refuses a node batch over production's cap, as the gateway would", async () => {
+    const relay = await nodeRelay(async () => Response.json([]))
+    const calls = Array.from({ length: 101 }, (_, id) => ({ id, method: "aztec_getBlockNumber" }))
+
+    const answer = await relay.post(JSON.stringify(calls))
+
+    expect(answer.opened.status).toBe(413)
   })
 })
