@@ -191,9 +191,9 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
-  /** The OHTTP relay could not be reached, it redirected, or it answered 5xx. */
+  /** The OHTTP relay could not be reached or redirected, or it or the gateway was down or busy. */
   | "ohttp.relayUnreachable"
-  /** The OHTTP relay or gateway refused the request with a 4xx. */
+  /** The OHTTP relay or gateway refused the request. */
   | "ohttp.rejected"
   /** The OHTTP response could not be read. */
   | "ohttp.invalidResponse"

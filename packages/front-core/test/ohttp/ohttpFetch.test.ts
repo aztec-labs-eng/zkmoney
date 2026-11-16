@@ -2,7 +2,12 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterEach, describe, expect, it } from "vitest"
-import { type BhttpRequest, MEDIA_TYPE_REQUEST, MEDIA_TYPE_RESPONSE } from "@obsidion/ohttp"
+import {
+  type BhttpRequest,
+  MEDIA_TYPE_REQUEST,
+  MEDIA_TYPE_RESPONSE,
+  REFUSAL_FIELD,
+} from "@obsidion/ohttp"
 import { createOhttpFetch } from "../../src/ohttp/ohttpFetch"
 import { fakeRelay } from "./fakeRelay"
 
@@ -110,12 +115,24 @@ describe("createOhttpFetch", () => {
   })
 
   it("returns a target's error status as the response, not as a relay failure", async () => {
-    const targetBody = '{"error":"not found"}'
-    const relay = await fakeRelay(() => ({ status: 404, body: targetBody }))
+    const targetBody = '{"error":"unavailable"}'
+    const relay = await fakeRelay(() => ({ status: 503, body: targetBody }))
     const ohttpFetch = createOhttpFetch({ relayUrl: RELAY, gatewayOrigin: GATEWAY, ...relay })
     const response = await ohttpFetch("https://node.example/missing")
-    expect(response.status).toBe(404)
+    expect(response.status).toBe(503)
     expect(await response.text()).toBe(targetBody)
+  })
+
+  it.each([
+    [503, "ohttp.relayUnreachable"],
+    [504, "ohttp.relayUnreachable"],
+    [429, "ohttp.relayUnreachable"],
+    [403, "ohttp.rejected"],
+    [413, "ohttp.rejected"],
+  ])("maps the gateway's own %i to %s", async (status, expected) => {
+    const relay = await fakeRelay(() => ({ status, headers: [[REFUSAL_FIELD, "?1"]] }))
+    const ohttpFetch = createOhttpFetch({ relayUrl: RELAY, gatewayOrigin: GATEWAY, ...relay })
+    await expect(ohttpFetch("https://node.example/")).rejects.toEqual(code(expected))
   })
 
   it("returns a null-body status without a body", async () => {
@@ -128,6 +145,8 @@ describe("createOhttpFetch", () => {
 
   it.each([
     ["a relay 503", 503, "ohttp.relayUnreachable"],
+    ["a relay 429", 429, "ohttp.relayUnreachable"],
+    ["a relay 408", 408, "ohttp.relayUnreachable"],
     ["a relay 400", 400, "ohttp.rejected"],
     ["a gateway 422", 422, "ohttp.rejected"],
     ["a 302 the fetch did not follow", 302, "ohttp.invalidResponse"],

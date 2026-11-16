@@ -4,8 +4,8 @@ import {
   MEDIA_TYPE_RESPONSE,
   decapsulateRequest,
   decodeRequest,
+  deriveGatewayKey,
   encodeResponse,
-  generateGatewayKey,
   serializeKeyConfigs,
 } from "@obsidion/ohttp"
 
@@ -17,7 +17,7 @@ export type Target = (request: BhttpRequest) => {
 
 /** A relay that forwards each body to a gateway, which opens it and asks `target` for the answer. */
 export async function fakeRelay(target: Target) {
-  const key: GatewayKey = await generateGatewayKey(1)
+  const key: GatewayKey = await deriveGatewayKey(1, crypto.getRandomValues(new Uint8Array(32)))
   const posts: { url: string; init: RequestInit }[] = []
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     posts.push({ url: String(input), init })

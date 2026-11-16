@@ -15,6 +15,9 @@ export const MEDIA_TYPE_KEYS = "application/ohttp-keys"
 export const MEDIA_TYPE_REQUEST = "message/ohttp-req"
 export const MEDIA_TYPE_RESPONSE = "message/ohttp-res"
 
+/** A field the gateway sets on its own refusals; it never passes a target's. */
+export const REFUSAL_FIELD = "ohttp-refusal"
+
 /** AES-128-GCM key and nonce sizes. */
 export const NK = 16
 export const NN = 12

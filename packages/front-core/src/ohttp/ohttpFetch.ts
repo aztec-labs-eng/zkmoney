@@ -4,6 +4,7 @@ import {
   MEDIA_TYPE_REQUEST,
   MEDIA_TYPE_RESPONSE,
   OhttpError,
+  REFUSAL_FIELD,
   decodeResponse,
   encapsulateRequest,
   encodeRequest,
@@ -13,7 +14,7 @@ import {
   type Field,
   type KeyConfig,
 } from "@obsidion/ohttp"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 
 /** Bounds memory, not traffic: four of the largest padding buckets, sealed. */
 export const DEFAULT_MAX_RESPONSE_BYTES =
@@ -33,7 +34,19 @@ export interface OhttpFetchOptions {
 /** A status whose response must not have a body (Fetch standard, "null body status"). */
 const isNullBodyStatus = (status: number) => status === 204 || status === 205 || status === 304
 
-/** A `fetch` through the OHTTP relay. Never retries; failures are `ohttp.*` WalletErrors. */
+/**
+ * The code for a relay's non-200 status or a gateway's refusal: a busy, slow or unreachable hop is
+ * `ohttp.relayUnreachable`, which a later try may get past.
+ */
+function statusCode(status: number): ErrorCode {
+  if (status >= 500 || status === 408 || status === 429) return "ohttp.relayUnreachable"
+  return status >= 400 ? "ohttp.rejected" : "ohttp.invalidResponse"
+}
+
+/**
+ * A `fetch` through the OHTTP relay. Never retries; failures, the gateway's own refusals among
+ * them, are `ohttp.*` WalletErrors.
+ */
 export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
   const relay = absoluteUrl(options.relayUrl, "relayUrl")
   const gateway = absoluteUrl(options.gatewayOrigin, "gatewayOrigin")
@@ -73,9 +86,7 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
     const status = response.status
     if (status !== 200) {
       await discard(response)
-      if (status >= 500) throw new WalletError("ohttp.relayUnreachable", `relay answered ${status}`)
-      if (status >= 400) throw new WalletError("ohttp.rejected", `relay answered ${status}`)
-      throw new WalletError("ohttp.invalidResponse", `relay answered ${status}`)
+      throw new WalletError(statusCode(status), `relay answered ${status}`)
     }
     const mediaType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
     if (mediaType !== MEDIA_TYPE_RESPONSE) {
@@ -88,8 +99,13 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
 
     const body = await readCapped(response, maxResponseBytes, signal)
     try {
-      return toResponse(decodeResponse(await sealed.openResponse(body)))
+      const answer = decodeResponse(await sealed.openResponse(body))
+      if (answer.headers.some(([name]) => name === REFUSAL_FIELD)) {
+        throw new WalletError(statusCode(answer.status), `gateway answered ${answer.status}`)
+      }
+      return toResponse(answer)
     } catch (cause) {
+      if (cause instanceof WalletError) throw cause
       throw new WalletError("ohttp.invalidResponse", String(cause), { cause })
     }
   }
