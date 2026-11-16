@@ -206,7 +206,6 @@ async function quoteStablecoinRoute(
   const daiForGas = args.daiForGas ?? 0n
   const { amountOut, gasOut } = await quoteStablecoinPayout(l1PublicClient(page.config), {
     executor: executor.address,
-    portal: requireTupleField(tuple, "portal") as Address,
     token: requireTupleField(tuple, "token") as Address,
     output: args.output,
     daiForGas,
