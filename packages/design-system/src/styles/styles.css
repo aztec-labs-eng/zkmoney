@@ -1272,6 +1272,26 @@
   font-weight: 500;
   white-space: nowrap;
 }
+/* iOS haptics: an invisible native switch over each tab (TabBar.tsx). */
+.zkm-tab-bar__haptic {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.zkm-tab-bar__haptic > input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  direction: ltr;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
 
 .zkm-tab-shell {
   position: relative;

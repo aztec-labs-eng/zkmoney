@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
+  /** The tab bar's change handler from the last render. */
+  onTabChange: null as ((name: string, change: { replace: boolean }) => boolean | void) | null,
 }))
 vi.mock("../../src/features/actionGate", () => ({
   useActionGuard: () => (action: string, run: () => void) => {
@@ -46,7 +48,10 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   Spinner: () => null,
-  TabBar: () => null,
+  TabBar: ({ onTabChange }: { onTabChange: typeof state.onTabChange }) => {
+    state.onTabChange = onTabChange
+    return null
+  },
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
@@ -278,5 +283,31 @@ describe("theme control", () => {
     expect(theme.get()).toBe("light")
     click(shellCopy.theme.dark)
     expect(theme.get()).toBe("dark")
+  })
+})
+
+describe("tab bar", () => {
+  /** Asks the tab bar's handler for a tab, as a tap does; true when the bar should buzz. */
+  const change = (path: string) => {
+    let changed: boolean | void = undefined
+    act(() => {
+      changed = state.onTabChange!(path, { replace: false })
+    })
+    return changed
+  }
+
+  it("counts a tab change only when the guard lets it through", () => {
+    state.upgrade.add("withdraw")
+    render()
+    expect(change("/send")).toBe(true)
+    expect(change("/withdraw")).toBe(false)
+    expect(state.asked).toEqual(["send", "withdraw"])
+  })
+
+  it("counts the activation gate's redirect to Deposit only when it leaves another tab", () => {
+    state.owed = true
+    render()
+    expect(change("/send")).toBe(true)
+    expect(change("/withdraw")).toBe(false)
   })
 })
