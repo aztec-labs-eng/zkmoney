@@ -1,9 +1,7 @@
 // @vitest-environment node
 /** The tag probe over the real account-service client, with `fetch` standing in for the service. */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
-import { memoryStore } from "@obsidion/front-core"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "../../../src/session/pageChain"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import {
   drawTag,
   nameCheck,
@@ -11,11 +9,11 @@ import {
   tagSubmit,
   type NameAvailability,
   type NameKey,
-  type ProbePage,
   type TagField,
-} from "../../../src/features/registration/nameAvailability"
-import { sandboxConfig } from "../../support/seedBootConfig"
-import { answered, testQuery } from "../../support/query"
+} from "../../src/core/registration/nameAvailability"
+import { composeWireNameHash } from "../../src/core/services/wireDomain"
+import { memoryStore } from "../../src/engine/store"
+import { probePage } from "./probePage"
 
 const ENS = "obsidion.eth"
 
@@ -24,12 +22,7 @@ const answering = (body: unknown, status = 200) =>
     async () => new Response(JSON.stringify(body), { status }),
   )
 
-let page: ProbePage
-beforeAll(async () => {
-  const tuple = { ensDomain: ENS, rollupVersion: "1" } as OxideEnvTuple
-  const chain = { oxideTuple: answered(tuple) } as unknown as PageChain
-  page = { config: await sandboxConfig(), chain, query: testQuery() }
-})
+const page = probePage(ENS)
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -46,16 +39,27 @@ describe("drawTag", () => {
     expect(url).toBe(`${page.config.accountServiceUrl}/domain/draw`)
     expect(JSON.parse(String(init?.body))).toEqual({ ensDomain: ENS })
   })
+
+  it("refuses a manifest that names no wire domain, before asking the claim server", async () => {
+    const fetchMock = answering({})
+    vi.stubGlobal("fetch", fetchMock)
+    const refused = drawTag(probePage(" "))
+    await expect(refused).rejects.toBeInstanceOf(WalletError)
+    await expect(refused).rejects.toMatchObject({ code: "config.invalid" })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
 
 describe("probeNameAvailability", () => {
   it("folds the tag itself, so a caller that forgets cannot probe a stray node", async () => {
-    const fetchMock = answering({ status: "available" })
-    vi.stubGlobal("fetch", fetchMock)
-    await probeNameAvailability(page, "ABC-DEF")
-    await probeNameAvailability(page, "abc-def")
-    const [a, b] = fetchMock.mock.calls.map((c) => new URL(c[0]).searchParams.get("nameHash"))
-    expect(a).toBe(b)
+    const folded = composeWireNameHash("abc-def", ENS)
+    vi.stubGlobal("fetch", async (url: string) =>
+      new URL(url).searchParams.get("nameHash") === folded
+        ? Response.json({ status: "available" })
+        : Response.json({ status: "reserved" }),
+    )
+    for (const typed of ["ABC-DEF", "abc-def"])
+      expect((await probeNameAvailability(page, typed)).status).toBe("available")
   })
 
   it("reads a refusal, an unrecognized status and a dead network as unknown", async () => {
