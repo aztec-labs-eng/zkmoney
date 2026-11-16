@@ -1,4 +1,5 @@
 export * from "./feePayer"
+export * from "./sponsorAccounts"
 export * from "./planMove"
 export * from "./backupRotationFlow"
 export * from "./previousAccount"
