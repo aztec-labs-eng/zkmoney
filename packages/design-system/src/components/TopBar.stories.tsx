@@ -42,7 +42,7 @@ const banner = (
       gridTemplateColumns: "fit-content(100%) minmax(0, 1fr)",
       columnGap: 6,
       padding: "8px 16px",
-      borderRadius: 16,
+      borderRadius: "0 0 16px 16px",
       background: "var(--surface-raised)",
       whiteSpace: "nowrap",
     }}
@@ -56,7 +56,7 @@ const banner = (
   </span>
 )
 
-/** A banner left of the actions: its hint gives way first, then it wraps under them. */
+/** A tab hung from the top edge, centered left of the actions: its hint gives way first, then it wraps under them. */
 export const WithBanner: Story = {
   args: { children: actions, banner },
   decorators: [
