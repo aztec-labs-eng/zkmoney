@@ -137,6 +137,10 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      names: {
+        config: { accountServiceUrl: profile.version.accountServiceUrl },
+        chain: accounts.chain,
+      },
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

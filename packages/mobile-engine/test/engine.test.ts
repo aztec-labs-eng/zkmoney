@@ -1,5 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   memoryBackend,
   memoryStore,
@@ -25,6 +26,7 @@ import type {
   EngineContacts,
   EngineState,
   PasskeyAssertion,
+  SignupAction,
 } from "../src/protocol"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
@@ -78,6 +80,17 @@ const found = (held = account(), stale = false): FoundAccount => ({
   open: () => Promise.resolve(held),
 })
 
+/** The claim server, at a URL `fetch` answers for in the sign-up's tests. */
+const NAMES: BootedWallet["names"] = {
+  config: { accountServiceUrl: "https://account-service.test" },
+  chain: {
+    oxideTuple: queries({ pace: createPace(), visible: memoryStore(true), now: Date.now })<
+      [],
+      OxideEnvTuple
+    >("oxideTuple", { load: async () => ({ ensDomain: "obsidion.eth" } as OxideEnvTuple) })(),
+  },
+}
+
 const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   store: "opfs",
   rollupAddress: ROLLUP,
@@ -85,6 +98,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
+  names: NAMES,
   ...over,
 })
 
@@ -98,8 +112,17 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
-/** The facts as the page posts them. */
-const posted = { protocol: 1, ...facts } as const
+/** The facts as the page posts them, before any sign-up. */
+const posted = {
+  protocol: 1,
+  ...facts,
+  signup: {
+    step: "landing",
+    drawing: false,
+    tagCheck: { typed: "", breaks: "empty", availability: "unknown", checking: false },
+    price: { drawn: { atomic: "1", decimals: 18 }, own: { atomic: "5", decimals: 18 } },
+  },
+} as const
 
 /** The engine with its states as the app hears them. */
 function running(
@@ -112,6 +135,7 @@ function running(
   let reloads = 0
   const engine = createEngine({
     ...facts,
+    asks: { standard: 5n, earned_tag: 1n },
     boot,
     query: queries({ pace, visible, now }),
     runtime: {
@@ -450,5 +474,180 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+})
+
+describe("engine sign-up", () => {
+  /** The claim server: it holds each draw until the test answers it, and says `status` of every tag. */
+  function claimServer() {
+    const draws: ((answer: Response) => void)[] = []
+    const server = { status: "available", pending: () => draws.length }
+    vi.stubGlobal("fetch", (url: string) => {
+      const { pathname } = new URL(url)
+      if (pathname === "/domain/draw") return new Promise<Response>((answer) => draws.push(answer))
+      if (pathname === "/domain/available")
+        return Promise.resolve(Response.json({ status: server.status }))
+      return Promise.reject(new Error(`no route ${pathname}`))
+    })
+    return Object.assign(server, {
+      /** Answers the next draw with `tag`, or fails it when there is none. */
+      async draw(tag?: string) {
+        await vi.waitFor(() => expect(draws.length).toBeGreaterThan(0))
+        draws.shift()!(
+          tag
+            ? Response.json({ tag, nameHash: "0x01", grantToken: `grant-${tag}`, expiresAt: 1 })
+            : Response.json({ error: "down" }, { status: 503 }),
+        )
+      },
+    })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  const signingUp = (boot = () => Promise.resolve(booted())) => {
+    const page = (open = running(boot))
+    const act = (action: SignupAction | object) =>
+      page.request("signupAction", JSON.stringify(action))
+    return { ...page, act, signup: () => page.states.at(-1)?.signup }
+  }
+  /** Create Account, answered with `tag`. */
+  const drawn = async (
+    page: ReturnType<typeof signingUp>,
+    server = claimServer(),
+    tag = "brisk-otter",
+  ) => {
+    const started = page.act({ action: "start" })
+    await server.draw(tag)
+    expect(await started).toEqual({ ok: true, value: null })
+    return server
+  }
+
+  it("draws a tag on Create Account once the wallet has started", async () => {
+    const server = claimServer()
+    let boot!: (wallet: BootedWallet) => void
+    const page = signingUp(() => new Promise((resolve) => (boot = resolve)))
+    const started = page.act({ action: "start" })
+    await vi.waitFor(() => expect(page.signup()).toMatchObject({ step: "landing", drawing: true }))
+    boot(booted())
+    await server.draw("brisk-otter")
+    expect(await started).toEqual({ ok: true, value: null })
+    expect(page.signup()).toMatchObject({ step: "drawn", drawing: false, drawnTag: "brisk-otter" })
+  })
+
+  it("keeps the drawn tag, shuffles it for another, and starts over", async () => {
+    const page = signingUp()
+    const server = await drawn(page)
+    await page.act({ action: "keep" })
+    expect(page.signup()?.chosenTag).toEqual({ tag: "brisk-otter", paid: false })
+    const shuffled = page.act({ action: "shuffle" })
+    await server.draw("calm-heron")
+    await shuffled
+    expect(page.signup()).toMatchObject({ step: "drawn", drawnTag: "calm-heron" })
+    expect(page.signup()?.chosenTag).toBeUndefined()
+    await page.act({ action: "startOver" })
+    expect(page.signup()).toMatchObject({ step: "landing", drawing: false })
+    expect(page.signup()?.drawnTag).toBeUndefined()
+  })
+
+  it("keeps the drawn tag when a shuffle fails, and says why until the next action", async () => {
+    const page = signingUp()
+    const server = await drawn(page)
+    const shuffled = page.act({ action: "shuffle" })
+    await server.draw()
+    expect(await shuffled).toEqual({ ok: true, value: null })
+    expect(page.signup()).toMatchObject({
+      step: "drawn",
+      drawing: false,
+      drawnTag: "brisk-otter",
+      failure: { code: "unknown" },
+    })
+    await page.act({ action: "keep" })
+    expect(page.signup()?.failure).toBeUndefined()
+  })
+
+  it("drops what a draw returns once the person has started over", async () => {
+    const server = claimServer()
+    const page = signingUp()
+    const started = page.act({ action: "start" })
+    await vi.waitFor(() => expect(server.pending()).toBe(1))
+    await page.act({ action: "startOver" })
+    expect(await started).toEqual({ ok: true, value: null })
+    await server.draw("brisk-otter")
+    // Time for the late answer to land, which must change nothing.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(page.signup()).toMatchObject({ step: "landing", drawing: false })
+    expect(page.signup()?.drawnTag).toBeUndefined()
+  })
+
+  it("checks the own tag as it is typed, and chooses it once it reads available", async () => {
+    const page = signingUp()
+    await drawn(page)
+    await page.act({ action: "checkTag", tag: "ad-" })
+    expect(page.signup()?.tagCheck).toEqual({
+      typed: "ad-",
+      breaks: "edgeHyphen",
+      availability: "unknown",
+      checking: false,
+    })
+    await page.act({ action: "checkTag", tag: "@Ada" })
+    expect(page.signup()?.tagCheck).toEqual({
+      typed: "ada",
+      tag: "ada",
+      availability: "unknown",
+      checking: true,
+    })
+    await vi.waitFor(() =>
+      expect(page.signup()?.tagCheck).toMatchObject({ availability: "available", checking: false }),
+    )
+    await page.act({ action: "chooseTag", tag: "ada" })
+    expect(page.signup()?.chosenTag).toEqual({ tag: "ada", paid: true })
+  })
+
+  it("checks a tag typed before the wallet has started, once it has", async () => {
+    claimServer()
+    let boot!: (wallet: BootedWallet) => void
+    const page = signingUp(() => new Promise((resolve) => (boot = resolve)))
+    const checked = page.act({ action: "checkTag", tag: "ada" })
+    // Past the check's debounce, which a probe before the boot would answer "unknown".
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    boot(booted())
+    expect(await checked).toEqual({ ok: true, value: null })
+    await vi.waitFor(() =>
+      expect(page.signup()?.tagCheck).toMatchObject({ availability: "available", checking: false }),
+    )
+  })
+
+  it("refuses to choose a tag the claim server holds, or one other than the tag checked", async () => {
+    const page = signingUp()
+    const server = await drawn(page)
+    server.status = "reserved"
+    await page.act({ action: "checkTag", tag: "ada" })
+    await vi.waitFor(() => expect(page.signup()?.tagCheck.availability).toBe("reserved"))
+    const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+    expect(await page.act({ action: "chooseTag", tag: "ada" })).toEqual(refused)
+    server.status = "available"
+    await page.act({ action: "checkTag", tag: "bob" })
+    await vi.waitFor(() => expect(page.signup()?.tagCheck.availability).toBe("available"))
+    expect(await page.act({ action: "chooseTag", tag: "ada" })).toEqual(refused)
+    expect(page.signup()?.chosenTag).toBeUndefined()
+  })
+
+  it.each([{ action: "fly" }, { action: "checkTag", tag: 7 }, { action: "chooseTag" }])(
+    "refuses %j, an action the bridge garbled",
+    async (action) => {
+      const page = signingUp()
+      await page.settled()
+      expect(await page.act(action)).toMatchObject({ ok: false, failure: { code: "invariant" } })
+    },
+  )
+
+  it("refuses every action once an account has signed in, and stops publishing the sign-up", async () => {
+    const page = signingUp(holding(account()))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(page.signup()).toBeUndefined()
+    expect(await page.act({ action: "start" })).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
   })
 })

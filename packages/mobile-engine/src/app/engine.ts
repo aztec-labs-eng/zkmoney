@@ -13,6 +13,7 @@ import {
   valueOf,
   within,
   type Backoff,
+  type NamePage,
   type QueryFactory,
   type ReadonlyStore,
   type RuntimeDeps,
@@ -29,6 +30,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
+import { openSignup, type RegistrationAsks } from "./signup"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -72,6 +74,8 @@ export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** The claim server and the bridge a sign-up draws and checks its tag with. */
+  names: NamePage
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -81,6 +85,8 @@ export interface EngineDeps {
   network: string
   threads: boolean
   prover: EngineState["prover"]
+  /** What a registration of each kind is asked to deposit. */
+  asks: RegistrationAsks
   boot(): Promise<BootedWallet>
   query: QueryFactory
   runtime: Omit<RuntimeDeps, "milestones">
@@ -142,6 +148,7 @@ export function createEngine(deps: EngineDeps): Engine {
     { from: [], dispose: (booted) => booted.stop(), retry: BOOT_RETRY },
     () => deps.boot(),
   )
+  const signup = openSignup({ wallet, query: deps.query, asks: deps.asks, failureOf })
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
   const account = service(
     "account",
@@ -218,8 +225,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, signup.state],
+    (booted, held, read, complete, list, people, signingUp): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -249,6 +256,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
         },
       }),
+      ...(!held && { signup: signingUp }),
     }),
     sameState,
   )
@@ -333,6 +341,10 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) => pay((held) => held.send(payment)),
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async signupAction(action) {
+      if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+      return signup.act(action)
+    },
   }
   return {
     state,
@@ -351,6 +363,7 @@ export function createEngine(deps: EngineDeps): Engine {
       runtime.stop()
       milestones.stop()
       account.close()
+      signup.close()
       wallet.close()
     },
   }

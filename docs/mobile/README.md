@@ -33,7 +33,7 @@ The app takes two things from the page: its built `dist`, which `pnpm engine:syn
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), and the three that keep its contact book, `addContact`, `renameContact` and `removeContact`. A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, and `signupAction`, the sign-up before any account ([Signing up](#signing-up)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
 
@@ -104,6 +104,18 @@ Only the passkey an account was created with derives its master key, so a backup
 The page then registers the account in the PXE. Its signer asks the app ([Signing a payment](#signing-a-payment)). A PXE holds one account. When it lists another account, from a sign-in on an earlier launch, the page deletes its data and boots the wallet again before it registers this one. The PXE lists an account once its registration finished. A page killed halfway through one leaves that account's keys unlisted, which this check cannot see: the PXE has no call that lists the keys it holds.
 
 The master key stays in the page's memory, and nothing saves it between launches. A reload therefore signs the account out, though the PXE and the wallet database keep their data until the same account signs in again or another replaces it. `signOut` stops the PXE, deletes everything the page keeps on disk, every rollup's store included, and reloads the page. It needs no booted wallet. It reloads even when the delete fails, and its reply says which happened.
+
+## Signing up
+
+Before an account signs in, the page publishes the sign-up in `EngineState.signup` and takes one request, `signupAction` (`src/app/signup.ts`). It covers what the web wallet does before the passkey: Create Account draws a tag, and the person keeps it, shuffles it for another, or types and picks their own. The passkey and the tag's claim are not on the bridge yet.
+
+- **The draw.** `start` asks the claim server for a tag with front-core's `drawTag`, once the wallet has booted: the claim server's address and the bridge's domain come from the config profile. A tap before the boot waits for it. `drawing` is true until the tag lands. `startOver` drops the drawn and the chosen tag, and any draw in flight. A failed draw leaves the step as it was and sets `failure`, which the next action clears.
+- **The drawn tag is free.** `keep` chooses it. `shuffle` draws another and drops the chosen one, as the web wallet's does.
+- **The person's own tag.** `checkTag` sets the text of the own-tag field, and front-core's tag-pick flow checks it: it waits for the person to stop typing, then asks the claim server. `tagCheck` holds the answer, or the first rule the text breaks. `chooseTag` takes the tag only once its check reads it available. An own tag is paid: the page has no past-user check, which needs an Ethereum signature, so a past user signs up on the web.
+- **The price.** `price` holds what the account is asked to deposit to activate, with a drawn tag and with one's own: core's `REGISTRATION_ASK_DEPOSIT_TOTAL`. The page's build sets no figures of its own, as the web wallet's deploys can.
+- **In memory alone.** A reload starts the sign-up over at the landing.
+
+Every action refuses once an account has signed in on the page, and the state then has no `signup`.
 
 ## The balance
 
@@ -202,9 +214,10 @@ The page may not import `web-wallet`, so it repeats three small pieces of it:
 
 A package below both fronts should own them, beside `passkey-web`.
 
-It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+It also orders shared rules its own way in three places, where the web wallet's ordering lives in `web-wallet/src`:
 
 - `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/signup.ts` is the draw, keep, shuffle and own-tag pick of `features/onboarding/OnboardingScreen/signupFlow.ts`, without its past-user and paylink routes;
 - `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
 
 A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.

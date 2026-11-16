@@ -303,6 +303,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   }
 
   return {
+    /** The deployment's facts, which the page reads once for every account and the sign-up. */
+    chain,
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await pinnedTuple()
       const found = await signIn(await signInChain(tuple), assertion)
