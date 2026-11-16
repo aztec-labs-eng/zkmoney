@@ -73,20 +73,6 @@ const OUTSIDE_OHTTP: Exception[] = [
   },
 ]
 
-/** Data-plane clients without the OHTTP fetch. Each is a leak: drop its entry once it is wired. */
-const KNOWN_GAPS: Exception[] = [
-  {
-    why:
-      "the Oxide client's L1 reads (ContractService `l1RpcUrl`) and the TEE co-signer's (`teeSignerSource`), " +
-      "which send only `eth_call`. A wallet L1 client that goes direct with only `eth_call` also passes; " +
-      "RELAYED_TARGETS proves only that some wallet L1 traffic is relayed",
-    matches: (egress) =>
-      origin(PLACEHOLDERS.l1)(egress) &&
-      egress.rpc.length > 0 &&
-      egress.rpc.every((call) => call.method === "eth_call"),
-  },
-]
-
 /** The targets these steps reach through the relay. No step makes a CCIP-read. */
 const RELAYED_TARGETS = [PLACEHOLDERS.node, PLACEHOLDERS.l1, PLACEHOLDERS.account].sort()
 
@@ -171,7 +157,7 @@ test("a pinned wallet reaches its node, L1 and account service only through the 
   const unexplained = [
     ...new Set(
       outside
-        .filter((e) => ![...OUTSIDE_OHTTP, ...KNOWN_GAPS].some((exception) => exception.matches(e)))
+        .filter((e) => !OUTSIDE_OHTTP.some((exception) => exception.matches(e)))
         .map((e) => `${e.method} ${e.url.href}`),
     ),
   ]

@@ -125,8 +125,7 @@ What a pinned wallet still sends outside the relay, and who sees its IP address.
 | The Oxide manifest the profile points to | Oxide | Accepted |
 | The Oxide enclave | Oxide | `oxide-client` calls the global fetch |
 | The CRS download before a first proof (`crs.aztec-cdn.foundation`, `crs.aztec-labs.com`) | Aztec | bb.js calls the global fetch |
-| L1 reads of the Oxide client and the TEE co-signer | The profile's L1 RPC provider | These clients take no fetch |
-| The v5 archive node and the profile's retired rollup nodes | Their operator | Dialed directly, with the archive node's own key |
+| The v5 archive node and the profile's retired rollup nodes, and v5's L1 reads | Their operator, and the profile's L1 RPC provider | Dialed directly, with the archive node's own key |
 | The ether.fi check's public RPCs (`ethereum-rpc.publicnode.com`, `optimism-rpc.publicnode.com`) | PublicNode | Not routed |
 | The domain eligibility leaves (`/domain/eligibility/leaves`, about 11 MB) | Us, at the account service | Above the gateway's response cap |
 | XMTP and its message history server, Google sign-in for email paylinks, swap quote APIs, and the wallet-connection libraries (RainbowKit, WalletConnect's AppKit and telemetry, and their ENS lookups) | Each provider | Accepted |
