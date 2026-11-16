@@ -1,0 +1,65 @@
+name: CI - Prod Features Guard
+
+# Fails a PR that changes a production features document (packages/backend/config-service/features/prod-*.json)
+# unless it carries the `prod-features-config-change` label. Merging does not publish the document: the Publish feature
+# config workflow does, and a wallet deployed before it runs reads the document still being served.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-prod-features-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prod-features-guard:
+    name: prod features change guard
+    if: >-
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Flag unacknowledged prod features changes
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const LABEL = 'prod-features-config-change';
+            const PROD_FEATURES = /^packages\/backend\/config-service\/features\/prod-[^/]+\.json$/;
+
+            const pr = context.payload.pull_request;
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            // A rename away from a prod document removes it, so match old paths too.
+            const changed = [
+              ...new Set(
+                files
+                  .filter(f => PROD_FEATURES.test(f.filename) || PROD_FEATURES.test(f.previous_filename ?? ''))
+                  .map(f => f.filename),
+              ),
+            ].sort();
+
+            if (changed.length === 0) {
+              core.info('No production features document changed.');
+              return;
+            }
+
+            const next =
+              'Merging does not publish it. After the merge reaches main, run the "Publish feature config" workflow ' +
+              'with target prod, before the next production deployment.';
+            if (pr.labels.some(l => l.name === LABEL)) {
+              core.notice(`Production features change acknowledged via '${LABEL}':\n${changed.join('\n')}\n${next}`);
+              return;
+            }
+            core.setFailed(
+              `Production features document changed without the '${LABEL}' label:\n${changed.join('\n')}\n` +
+                `${next}\nAdd the '${LABEL}' label to acknowledge it.`,
+            );
