@@ -161,6 +161,21 @@ describe("a move the pay's approval covers", () => {
     expect(asking.record.move?.runs[0]?.chunks.map((c) => c.preauth)).toEqual([0, 1, undefined])
   })
 
+  it("leaves the pay's batch signature off once a block holds the funding, final or not", async () => {
+    const run = spending()
+    run.world.receipts.set(word(30), receipt(TxStatus.CHECKPOINTED))
+    await run.store.put(
+      signedRecord("rerooted", {
+        fundings: [funding({ expiresAtMs: 5000 })],
+        preauth: preauth([transfer(2n * DAI, 0x41)]),
+      }),
+    )
+    await resumeRotation(run.deps, (await run.store.get(OWNER))!)
+    expect(sends(run.deps.move.send)).toEqual([
+      { amount: 2n * DAI, auth: { nonce: word(0x41), intents: INTENTS } },
+    ])
+  })
+
   it("takes a covered link back with no prompt", async () => {
     const run = harness({ links: ["link-1"] })
     const covered = preauth([

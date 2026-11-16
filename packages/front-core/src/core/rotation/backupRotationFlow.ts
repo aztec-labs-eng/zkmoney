@@ -930,24 +930,35 @@ const coveredSends = (record: BackupRotationRecord): Covered[] => [
 ]
 
 /**
- * Whether batch `batch`'s intents note is on chain: the first batch's once the pay's funding is,
- * any batch's once a send riding it landed.
+ * Whether batch `batch`'s intents note is on chain: the first batch's once a block holds the pay's
+ * funding, any batch's once a send riding it landed. Written again, the note's nullifier is replayed.
  */
-function batchWritten(record: BackupRotationRecord, preauth: MovePreauth, batch: number): boolean {
+async function batchWritten(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+  preauth: MovePreauth,
+  batch: number,
+): Promise<boolean> {
   if (
-    batch === 0 &&
-    record.fundings.some(
-      (f) => f.attemptId === preauth.funding && (f.outcome === "mined" || f.outcome === "swept"),
+    coveredSends(record).some(
+      (s) => s.preauth !== undefined && preauth.sends[s.preauth]?.batch === batch && sendDone(s),
     )
   )
     return true
-  return coveredSends(record).some(
-    (s) => s.preauth !== undefined && preauth.sends[s.preauth]?.batch === batch && sendDone(s),
-  )
+  const funding = batch === 0 && record.fundings.find((f) => f.attemptId === preauth.funding)
+  if (!funding) return false
+  if (funding.outcome === "mined" || funding.outcome === "swept") return true
+  if (funding.outcome !== "pending" || !funding.txHash) return false
+  const outcome = await txOutcome(deps.node, funding.txHash, funding.expiresAtMs, deps.now())
+  return outcome.kind === "mined" || (outcome.kind === "included" && outcome.effect === "success")
 }
 
 /** What the covered send at `index` carries: its batch's signature too, until that batch is written. */
-function sendAuth(record: BackupRotationRecord, index: number | undefined): SendAuth | undefined {
+async function sendAuth(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+  index: number | undefined,
+): Promise<SendAuth | undefined> {
   const preauth = record.preauth
   const send = index === undefined ? undefined : preauth?.sends[index]
   const batch = send && preauth?.batches[send.batch]
@@ -955,7 +966,7 @@ function sendAuth(record: BackupRotationRecord, index: number | undefined): Send
   return {
     nonce: send.nonce,
     intents: batch.intents,
-    ...(!batchWritten(record, preauth, send.batch) && { witness: batch.witness }),
+    ...(!(await batchWritten(deps, record, preauth, send.batch)) && { witness: batch.witness }),
   }
 }
 
@@ -1106,7 +1117,7 @@ async function sendNextChunk(
   const at = run.chunks.findIndex((c) => c.state === "planned")
   if (at < 0) return { record, wait: "chunk" }
   const chunk = run.chunks[at]!
-  const auth = sendAuth(record, chunk.preauth)
+  const auth = await sendAuth(deps, record, chunk.preauth)
   if (run.declined && !auth) return { record, wait: "declined" }
   if (!(await deps.move.usesLeft())) return { record, wait: "uses" }
   if (!auth && (!prompt || signal?.aborted)) return { record, wait: "approval" }
@@ -1241,7 +1252,7 @@ async function sendNextRefund(
   { prompt, signal }: RunOptions,
 ): Promise<FlowResult> {
   const next = record.refunds!.links.find((l) => l.state === "planned")
-  if (record.refunds!.declined && !sendAuth(record, next?.preauth))
+  if (record.refunds!.declined && !(await sendAuth(deps, record, next?.preauth)))
     return { record, wait: "declined" }
   let current = record
   const skip = (snapshot: BackupRotationRecord, at: number, link: string) =>
@@ -1259,7 +1270,7 @@ async function sendNextRefund(
     current = await skip(current, at, current.refunds!.links[at]!.link)
   }
   const { link, preauth } = current.refunds!.links[at]!
-  const auth = sendAuth(current, preauth)
+  const auth = await sendAuth(deps, current, preauth)
   if (!(await deps.move.usesLeft())) return { record: current, wait: "uses" }
   if (!auth && (!prompt || signal?.aborted)) return { record: current, wait: "approval" }
   const claim = { id: deps.mintAttemptId(), session: deps.session }
