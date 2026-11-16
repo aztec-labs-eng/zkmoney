@@ -29,9 +29,9 @@ export function selectWebPasskeyRpId(env: WebPasskeyEnv): string {
   const override = env.VITE_PASSKEY_RP_ID
   // A local build served at another host, such as a tunnel to the dev server, is that host's RP.
   if (environment === "local" && override && isLocalRpHost(override)) return override
-  if (env.VITE_PASSKEY_RP_ID && env.VITE_PASSKEY_RP_ID !== rpId) {
+  if (override && override !== rpId) {
     throw new Error(
-      `VITE_PASSKEY_RP_ID "${env.VITE_PASSKEY_RP_ID}" conflicts with ${environment}: expected ${rpId}`,
+      `VITE_PASSKEY_RP_ID "${override}" conflicts with ${environment}: expected ${rpId}`,
     )
   }
   return rpId

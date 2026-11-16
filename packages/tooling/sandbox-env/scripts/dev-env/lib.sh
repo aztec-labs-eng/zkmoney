@@ -21,17 +21,17 @@ drop_oxide_service_state() {
 # One sandbox:up at a time. A second run, such as a preview relaunch fired mid bring-up, would rebuild
 # the dists the first is loading and start every service twice, so it waits, then finds the stack up.
 # A perl child holds a kernel lock on the file until this shell exits, however it exits, so the
-# services the shell starts never inherit it.
+# services the shell starts never inherit it. It watches $$, so call this from the script's main shell.
 hold_sandbox_up_lock() {
   local state=""
   exec 8< <(exec perl -MFcntl=:flock -e '
     $| = 1;
-    my $shell = getppid();
-    open(my $lock, ">>", $ARGV[0]) or die "$ARGV[0]: $!\n";
+    my ($path, $shell) = @ARGV;
+    open(my $lock, ">>", $path) or die "$path: $!\n";
     unless (flock($lock, LOCK_EX | LOCK_NB)) { print "busy\n"; flock($lock, LOCK_EX) or die "$!\n" }
     print "locked\n";
     sleep 1 while getppid() == $shell;
-  ' "$1/sandbox-up.lock")
+  ' "$1/sandbox-up.lock" "$$")
   read -r state <&8 || true
   if [ "$state" = busy ]; then
     say "waiting for the sandbox:up already running"
@@ -39,6 +39,20 @@ hold_sandbox_up_lock() {
   fi
   exec 8<&-
   [ "$state" = locked ] || { echo "could not lock $1/sandbox-up.lock"; exit 1; }
+}
+
+# Stops the wallet dev server `sandbox-up --wallet` recorded in $1, which leads its own process group,
+# only while a member of that group still runs `pnpm dev --strictPort`, starting or serving: the pid
+# can be stale and reused, and a server started by hand keeps running. [P] keeps awk off itself.
+stop_recorded_wallet() {
+  local pidfile="$1/web-wallet.pid" pid
+  [ -f "$pidfile" ] || return 0
+  pid=$(cat "$pidfile")
+  if ps -A -o pgid=,args= | awk -v g="$pid" '$1 == g && /--strict[P]ort/ { f = 1 } END { exit !f }'; then
+    say "stopping web wallet dev server"
+    kill -- -"$pid" 2>/dev/null || true
+  fi
+  rm -f "$pidfile"
 }
 
 # Prefix for a long-lived service, as in `"${DETACH[@]}" anvil … &`: it runs in a session of its own, so

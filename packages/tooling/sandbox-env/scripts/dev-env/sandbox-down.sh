@@ -34,17 +34,7 @@ done
 # Launcher first, so nothing respawns while services die under it.
 pkill -f "start-servers-sandbox.sh" 2>/dev/null && say "stopped service launcher" || true
 
-# The wallet dev server `sandbox-up --wallet` started, which leads its own process group. Only
-# while a member of that group still runs `pnpm dev --strictPort`, starting or serving: the pid
-# can be stale and reused, and a server started by hand keeps running.
-if [ -f "$LOG_DIR/web-wallet.pid" ]; then
-  WALLET_PID=$(cat "$LOG_DIR/web-wallet.pid")
-  if ps -A -o pgid=,args= | awk -v g="$WALLET_PID" '$1 == g && /--strictPort/ { f = 1 } END { exit !f }'; then
-    say "stopping web wallet dev server"
-    kill -- -"$WALLET_PID" 2>/dev/null || true
-  fi
-  rm -f "$LOG_DIR/web-wallet.pid"
-fi
+stop_recorded_wallet "$LOG_DIR"
 
 # The second rollup stops before the source, whose process owns their shared anvil. Its command
 # line puts --port first, so the local-network pattern below misses it.

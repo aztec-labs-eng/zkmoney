@@ -121,7 +121,7 @@ From a clean checkout to a completed move. The times and balances are one run's,
    ...
    >>> config profile OK (http://localhost:8083/profiles/sandbox.json)
    ...
-   Stack is up. Next:
+   Stack is up. Next (or rerun with --wallet):
    ```
 
 4. Make an account (6 s) and fund it with mainnet DAI (8 s). The other commands run from this package too. Each prints a few lines of the sdk's own first, left out below.

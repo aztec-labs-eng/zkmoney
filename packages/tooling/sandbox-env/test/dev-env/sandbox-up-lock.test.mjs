@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { mkdtempSync } from "node:fs"
+import { execFileSync, spawn } from "node:child_process"
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -58,5 +58,43 @@ test(
     kill(first.pid)
     await until(() => secondOut().includes("locked"))
     assert.doesNotThrow(() => process.kill(service, 0))
+  },
+)
+
+test(
+  "a run killed while its lock child is still starting leaves no lock behind",
+  { timeout: 30_000 },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "sandbox-up-lock-"))
+    const lockFile = join(dir, "sandbox-up.lock")
+    const holders = () => {
+      try {
+        return execFileSync("pgrep", ["-f", lockFile], { encoding: "utf8" }).trim()
+      } catch {
+        return ""
+      }
+    }
+    t.after(() => holders() && execFileSync("pkill", ["-KILL", "-f", lockFile]))
+    // A perl that starts after its shell is gone, and that a closed pipe does not stop.
+    const bin = mkdtempSync(join(tmpdir(), "slow-perl-"))
+    const perl = execFileSync("bash", ["-c", "command -v perl"], { encoding: "utf8" }).trim()
+    writeFileSync(
+      join(bin, "perl"),
+      `#!/bin/sh\ntrap '' PIPE\n: > "${bin}/started"\nsleep 1\nexec "${perl}" "$@"\n`,
+      { mode: 0o755 },
+    )
+    const first = run(dir, "sleep 60", {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    })
+    t.after(() => kill(first.pid))
+    await until(() => existsSync(join(bin, "started")))
+    kill(first.pid)
+    await until(() => holders() === "")
+
+    const second = run(dir, "")
+    const secondOut = output(second)
+    t.after(() => kill(second.pid))
+    await until(() => secondOut().includes("locked"))
+    assert.doesNotMatch(secondOut(), /waiting/)
   },
 )

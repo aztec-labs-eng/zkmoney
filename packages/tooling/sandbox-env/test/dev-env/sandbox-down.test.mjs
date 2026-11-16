@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { once } from "node:events"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
+import { setTimeout as sleep } from "node:timers/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
@@ -50,6 +52,43 @@ test("an oxide redeploy drops the relayer's and resolver's state for the old dep
     kept.filter((path) => existsSync(at(path))),
     kept,
   )
+})
+
+// A process group led by an idle node, as `sandbox-up --wallet` leaves the dev server, recorded in a
+// fresh log dir.
+const recordedGroup = (t, ...args) => {
+  const leader = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ...args], {
+    detached: true,
+    stdio: "ignore",
+  })
+  t.after(() => leader.exitCode === null && leader.signalCode === null && leader.kill("SIGKILL"))
+  const dir = mkdtempSync(join(tmpdir(), "sandbox-wallet-"))
+  writeFileSync(join(dir, "web-wallet.pid"), `${leader.pid}\n`)
+  const stop = () =>
+    execFileSync("bash", ["-c", '. "$1"; stop_recorded_wallet "$2"', "test", lib, dir], {
+      encoding: "utf8",
+    })
+  return { leader, stop, recorded: () => existsSync(join(dir, "web-wallet.pid")) }
+}
+
+test(
+  "teardown stops the dev server sandbox-up --wallet recorded",
+  { timeout: 10_000 },
+  async (t) => {
+    const { leader, stop, recorded } = recordedGroup(t, "--strictPort")
+    assert.match(stop(), /stopping web wallet dev server/)
+    const [, signal] = await once(leader, "exit")
+    assert.equal(signal, "SIGTERM")
+    assert.equal(recorded(), false)
+  },
+)
+
+test("teardown leaves alone a group that reuses the recorded pid but runs no dev server", async (t) => {
+  const { leader, stop, recorded } = recordedGroup(t)
+  assert.equal(stop(), "")
+  const exited = await Promise.race([once(leader, "exit").then(() => true), sleep(300, false)])
+  assert.equal(exited, false)
+  assert.equal(recorded(), false)
 })
 
 // A real listener on an ephemeral port, so the wait is exercised against lsof rather than a stub.
