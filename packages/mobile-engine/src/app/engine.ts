@@ -17,16 +17,25 @@ import {
   type ReadonlyStore,
   type RuntimeDeps,
 } from "@obsidion/front-core"
-import { PasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  PasskeyPolicyError,
+  decodeUserHandle,
+  hexToBytes,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
+import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
   EngineFailure,
   EngineMethod,
   EngineRequests,
   EngineState,
   PasskeyAssertion,
+  ProtocolVersion,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -87,6 +96,10 @@ export interface EngineDeps {
   removeData(): Promise<void>
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
+  /** The app's passkey sheet. A plain browser has none. */
+  ceremony: PasskeyCeremony | undefined
+  /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
+  createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
 }
 
 /** The page's wallet, as the app sees it. */
@@ -99,6 +112,8 @@ export interface Engine {
   request(method: string, params: string): Promise<string>
   close(): void
 }
+
+const PROTOCOL: ProtocolVersion = 1
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -217,6 +232,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const state = derived(
     [wallet, opened, balance(), replayed, activity, contacts],
     (booted, held, read, complete, list, people): EngineState => ({
+      protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
@@ -260,6 +276,15 @@ export function createEngine(deps: EngineDeps): Engine {
     const held = opened.get()
     if (!held) throw new WalletError("invariant", "no account is signed in")
     return held
+  }
+  /** The passkey a sign-up created, until the account that follows opens with it. */
+  const created = heldPasskey()
+  const createPasskey = async (ceremony: PasskeyCeremony | undefined, name: string) => {
+    // The app signs with the passkey it creates, so it must not replace a signed-in account's.
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
+    created.hold(await deps.createPasskey(ceremony, name))
+    return null
   }
   /**
    * From a payment's request until its transaction is in a block. The sdk holds a send until
@@ -321,6 +346,12 @@ export function createEngine(deps: EngineDeps): Engine {
         deps.reload()
       }
       return null
+    },
+    createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
+    async createPasskeyFromRecord(record) {
+      const name = decodeUserHandle(hexToBytes(record.userHandle))
+      if (!name) throw new WalletError("invariant", "the recorded passkey carries no name")
+      return createPasskey(recordedCeremony(record), name)
     },
     findTag: async (query) => signedIn().findTag(query),
     addContact: async (contact) => signedIn().contacts.addContact(contact),
