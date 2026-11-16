@@ -9,4 +9,5 @@ export default {
   moveBack: "{when} · {eta}",
   add: "Add to this vault",
   out: "Move to Main Account",
+  move: "Move funds",
 } as const

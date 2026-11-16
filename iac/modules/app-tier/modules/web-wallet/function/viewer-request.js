@@ -6,6 +6,8 @@ const kvs = cf.kvs();
 const PREVIEW_LABEL = /^wallet-pr-\d+$/;
 // One pay page per tag (packages/web-wallet/socialPreview.ts PAY_PAGE_PATH).
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
+// Fetched without the login to add the wallet to a Home Screen (packages/web-wallet/basicAuth.ts).
+const HOME_SCREEN_FILE = /^\/(manifest\.webmanifest|apple-touch-icon\.png|icon-(192|512)\.png|startup\/\d+x\d+\.png)$/;
 const WALLET_HOSTNAME = '${wallet_hostname}';
 const BASIC_AUTH_REQUIRED = ${basic_auth_required};
 const CREDENTIAL_KEY = 'basic-auth';
@@ -30,7 +32,7 @@ function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
     (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request' ||
-      PAY_PAGE.test(uri));
+      PAY_PAGE.test(uri) || HOME_SCREEN_FILE.test(uri));
 }
 
 function spaPage(uri) {
