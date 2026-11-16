@@ -4,7 +4,7 @@ The app's tokens and the components its screens are built from. It started as a 
 
 - `tokens.ts` holds the values that screens and components share; `docs/Tokens.md` lists its groups.
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in `docs/<Name>.md`, in the web design system's format.
-- `index.ts` exports them all. Views import from it (`../../ds`) and nothing deeper.
+- `index.ts` exports them all. Code outside `ds` imports from its `index.ts` and nothing deeper.
 
 ## Rules
 

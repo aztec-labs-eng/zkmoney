@@ -11,10 +11,10 @@ import {
 } from "../../logic/contacts"
 import type { EngineClient } from "../../logic/engineClient"
 import { failureWords } from "../../logic/failure"
-import { copy as failureCopy } from "../../logic/failure.copy"
 import { fill } from "../../logic/fill"
 import { afterFindTag, type TagCheck } from "../../logic/pay"
 import { ContactItem } from "../ContactItem/ContactItem"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { copy } from "./TagSearch.copy"
 
 /** A tag is looked up once the user stops typing. */
