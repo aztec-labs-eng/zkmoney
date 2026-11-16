@@ -117,7 +117,7 @@ A warning that `The L1 Outbox holds no root covering checkpoint <n>` means that 
    cast call "$PORTAL" '$freezeArchive()(bytes32)' --rpc-url "$L1_RPC_URL"
    ```
 
-4. Compare the roots. A snapshot that verifies is self-consistent, and a fabricated chain also verifies. When the pinned checkpoint equals `$freezeCheckpointNumber`, the pinned archive root must equal `$freezeArchive`. When the pin is later than the freeze, compare the archive root at the freeze checkpoint instead. This runbook does not give a rehearsed command for that second case.
+4. Compare the roots. `$frozen` must be `true` for each source portal. A snapshot that verifies is self-consistent, and a fabricated chain also verifies. Each portal records its own freeze checkpoint, so compare once for each portal. When the pinned checkpoint equals `$freezeCheckpointNumber`, the pinned archive root must equal `$freezeArchive`. When the pin is later than the freeze, compare the archive root at the freeze checkpoint instead. This runbook does not give a rehearsed command for that second case.
 5. Serve the snapshot on a local port. The first serve builds the world-state trees with one pass over every block, and it answers no request until it finishes. It logs `Building snapshot world state from block <a> to <b>` and then no progress line until `Serving snapshot pinned at block <n>`. On mainnet the rebuild of blocks 9,005 to 160,735 took 2 hours 6 minutes on a shared host. Do not stop the container during that silence. A later start reuses the trees and took 1 second.
 
    ```sh
@@ -164,35 +164,43 @@ curl -si -X OPTIONS https://<snapshot host>/ -H 'Origin: https://wallet.<zone>' 
 
 Do one tier at a time, lowest first: playground or dev, staging, then prod. Complete the [recovery check](#check-recovery-in-a-fresh-browser) on a tier before the next tier.
 
-1. Set the URL for the tier. `gh` prompts for the secret value.
+1. Record the current `WEB_WALLET_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` of the tier for a rollback. GitHub does not show a secret's value, so get them from their owner.
+2. Set the URL for the tier. `gh` prompts for the secret value.
 
    ```sh
    gh secret set WEB_WALLET_V5_ARCHIVE_NODE_URL --env <dev|staging|production> --repo aztec-labs-eng/obsidion-wallet
    ```
 
-2. Decide the gateway key. If the snapshot host needs no key, the build still sends `WEB_WALLET_NODE_API_KEY` to it as `x-api-key`. If the host needs its own key, set `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` in the same environment.
-3. Redeploy the web wallet for the tier. A manual prod run from `main` permits only the backend and web wallet layers.
+3. Decide the gateway key. The build sends `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` as `x-api-key` when it is set, else `WEB_WALLET_NODE_API_KEY`. If the snapshot host needs its own key, set `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` to it. Otherwise delete that secret, so that the archive gateway's key does not go to the snapshot host. Do the same with the variable `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY` for previews.
+4. Redeploy the web wallet for the tier. A manual prod run from `main` permits only the backend and web wallet layers.
 
    ```sh
    gh workflow run deploy-new-version.yml --ref main -f target=<dev|staging|prod> \
      -f infra=false -f contracts=false -f backend=false -f web_wallet=true
    ```
 
-4. Release the desktop app. Push a `desktop-v<version>` tag: a version with a hyphen, such as `desktop-v1.2.0-rc1`, builds for `staging`, and a plain version builds for `prod`. The workflow runs only while the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`, and it attaches the installers to a draft release. Publish the draft. A manual dispatch builds the installers and creates no release.
+5. Release the desktop app. Push a `desktop-v<version>` tag: a version with a hyphen, such as `desktop-v1.2.0-rc1`, builds for `staging`, and a plain version builds for `prod`. The workflow runs only while the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`, and it attaches the installers to a draft release. Publish the draft. A manual dispatch builds the installers and creates no release.
 
    ```sh
    git tag desktop-v<version> <commit on main> && git push origin desktop-v<version>
    ```
 
-5. Set the preview variables so that PR previews stop dialing the archive node.
+6. Set the preview variables so that PR previews stop dialing the archive node.
 
    ```sh
    gh variable set WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL --env Preview --body <staging snapshot URL>
    gh variable set WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL --env preview-prod --body <prod snapshot URL>
    ```
 
-6. For playground, set the shared default `/obsidion/plyg/defaults/web-wallet/V5_ARCHIVE_NODE_URL` in SSM. A `defaults/v6/` entry and a deployment's `overrides/` entry each take precedence, so remove or update them. Then run `Deploy Playground` for each deployment with a v5 source. The workflow requires the deployment name, `oxide_manifest_url` and `oxide_portal`.
-7. Confirm that the deployed wallet dials the new URL. Open the wallet in a browser, sign in to an account with v5 funds, and find a request to the snapshot host in the Network panel. The deploy asserts the baked v5 URL for playground targets only.
+7. For playground, set the shared default `/obsidion/plyg/defaults/web-wallet/V5_ARCHIVE_NODE_URL` in SSM. A `defaults/v6/` entry and a deployment's `overrides/` entry each take precedence, so remove or update them. Then run `Deploy Playground` for each deployment with a v5 source, from the branch that the deployment runs. The workflow turns every layer on by default, so turn off all layers except the web wallet.
+
+   ```sh
+   gh workflow run deploy-plyg.yml --ref <deployment branch> -f deployment=<deployment> \
+     -f oxide_manifest_url=<manifest URL> -f oxide_portal=<portal> -f manifest_aztec_version=v6 \
+     -f infra=false -f contracts=false -f backend=false -f web_wallet=true
+   ```
+
+8. Confirm that the deployed wallet dials the new URL. Open the wallet in a browser, sign in to an account with v5 funds, and find a request to the snapshot host in the Network panel. The deploy asserts the baked v5 URL for playground targets only.
 
 An installed desktop app and an open browser tab keep the old URL until they update. A user can set the snapshot URL under Settings → Advanced → Endpoints → Old network node URL. A user who saved an old-network node there keeps that node after the redeploy.
 
@@ -207,17 +215,17 @@ Run this check with the archive node unreachable from the browser. Before teardo
 5. Confirm the history. Activity shows the account's v5 transfers, payment links, deposits and withdrawals.
 6. Run one full refund into v6. Approve the upgrade and wait until the batch's deposit settles on v6.
 7. Confirm that Home counts the refunded amount once and that Activity shows the upgrade row.
-8. Record every `Method not found` from the console. Any one fails the check.
-9. Repeat steps 3 to 8 in the desktop release for the tier, with a second account that holds refundable v5 funds and v5 history.
+8. Record every `Method not found` from the console. Any method other than `getPredictedMinFees` fails the check.
+9. Repeat steps 2 to 8 in the tier's desktop release with the archive host blocked. Use a second account that holds refundable v5 funds and v5 history.
 
-`Couldn't read v5` or `Couldn't check your old funds` fails the check. Set the secret back to the archive node URL and redeploy while the node is still up.
+`Couldn't read v5` or `Couldn't check your old funds` fails the check. Set the secrets back to the values recorded in step 1 of [Switch the URL and redeploy](#switch-the-url-and-redeploy), and redeploy while the node is still up.
 
 ## Teardown gate
 
 The node operators stop the v5 archive node only when every line holds for every tier with a frozen v5 source.
 
 - The capture finished after the rollup's last block, and its pin is recorded.
-- `verify` exited 0, and the archive root matches each source portal's `$freezeArchive` on L1.
+- `verify` exited 0. Each source portal reports `$frozen` as `true`, and the snapshot's archive root at that portal's `$freezeCheckpointNumber` equals its `$freezeArchive` on L1.
 - A second copy of the snapshot directory exists on another disk or bucket, and `verify` passed on it.
 - The public URL answers all 26 methods.
 - Web and previews are redeployed with the snapshot URL, and a desktop release with the snapshot URL is published.
