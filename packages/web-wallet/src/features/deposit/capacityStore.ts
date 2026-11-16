@@ -4,11 +4,10 @@
  * The UI capture server replaces this module to drive capacity states without a chain.
  */
 import {
-  portalCapacityKey,
+  activeCapacityKey as fundingCapacityKey,
   type PortalCapacityKey,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
-import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
 import type { PageFacts } from "../../session/pageChain"
 import type { Session } from "../../session/session"
 
@@ -23,19 +22,6 @@ export function depositCapacityStore(
   return capacity.store(key)
 }
 
-/**
- * The bucket new deposits fund: the portal of `rowToken`'s row, or the pinned bridge's when no row is named. A row
- * the pinned deployment has no bridge for throws.
- */
-export async function activeCapacityKey(
-  { chain }: PageFacts,
-  rowToken?: string,
-): Promise<PortalCapacityKey> {
-  if (!rowToken) {
-    const tuple = await chain.oxideTuple.read()
-    return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
-  }
-  const bridge = bridgeByToken((await chain.oxideDeployment.read()).deployment, rowToken)
-  if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
-  return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
-}
+/** {@link fundingCapacityKey} for the page. */
+export const activeCapacityKey = (page: PageFacts, rowToken?: string): Promise<PortalCapacityKey> =>
+  fundingCapacityKey(page, rowToken)

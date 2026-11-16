@@ -2,7 +2,9 @@ import { createPace } from "@obsidion/core/cadence"
 import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
+import { createNode } from "@obsidion/sdk"
 import {
+  capacityRegistry,
   createProver,
   createTurn,
   createClock,
@@ -13,6 +15,7 @@ import {
   queries,
   screenings,
   service,
+  slotGrids,
   type AddressScreener,
   type Database,
   type PrimedReads,
@@ -28,7 +31,6 @@ import {
   createPageChain,
   createPageReads,
   depositTokenReads,
-  slotGrids,
 } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
@@ -49,7 +51,7 @@ import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
-import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
+import { l1PublicClient } from "../../src/config/oxideTuple"
 import { chainClock } from "../../src/features/paylink/chainClock"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
@@ -185,7 +187,13 @@ export function testPage(
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
-    capacity: capacityRegistry(config, wallet.wallet, query),
+    capacity: capacityRegistry({
+      network: config.network,
+      client: () => l1PublicClient(config),
+      wallet: wallet.wallet,
+      preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+      query,
+    }),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),

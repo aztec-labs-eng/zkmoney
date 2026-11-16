@@ -2,17 +2,15 @@
  * The last check before a wallet is asked to fund a deposit address: a new capacity read, never a cached one, and
  * the fee the form showed. It reserves nothing; it only stops a transfer that is known not to fit right now.
  */
-import type {
-  CapacityEligibility,
-  PortalCapacityState,
-  PortalCapacityStore,
-  RequiredCredit,
-} from "@obsidion/front-core"
 import {
   capacityAllowsFunding,
   fundingEligibility,
+  type CapacityEligibility,
+  type PortalCapacityState,
+  type PortalCapacityStore,
+  type RequiredCredit,
   type UnknownCapacityPolicy,
-} from "./fundingCapacity"
+} from "@obsidion/front-core"
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
 export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"

@@ -18,6 +18,7 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
+  targetEligibility,
   useStore,
   type AddressRoute,
   type RequestInlinePacket,
@@ -63,7 +64,6 @@ import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import {
   capacityHold,
-  targetEligibility,
   useTargetCapacity,
   type CapacityTarget,
 } from "../deposit/targetCapacity"

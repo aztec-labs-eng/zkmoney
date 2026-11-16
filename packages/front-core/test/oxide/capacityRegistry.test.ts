@@ -3,11 +3,12 @@
  * and the key's chain, bounded by the Aztec node's synced L1 time (the pre-boot client, then the booted one), and
  * the active deployment's key taken from the manifest tuple.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { fakeReads } from "../../../support/fakeReads"
-import { memoryStore, type ServiceState } from "@obsidion/front-core"
-import type { Session } from "../../../../src/session/session"
-import { testQuery } from "../../../support/query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { Network } from "@obsidion/sdk"
+import { memoryStore, type ServiceState } from "../../src/engine"
+import { activeCapacityKey, capacityRegistry } from "../../src/oxide/capacityRegistry"
+import { PortalCapacityReferenceError } from "../../src/oxide/portalCapacityStore"
+import { chainDeps } from "./chainFactsDeps"
 
 const CHAIN = 11155111
 const PORTAL = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
@@ -15,11 +16,7 @@ const OTHER_PORTAL = "0x1111111111111111111111111111111111111111"
 const TOKEN = "0x2222222222222222222222222222222222222222"
 const ROW_TOKEN = "0x3333333333333333333333333333333333333333"
 
-const config = vi.hoisted(() => ({
-  network: "testnet" as string,
-  nodeUrl: "http://node.invalid",
-  nodeApiKey: "node-key",
-}))
+let network = Network.TESTNET
 const nowSeconds = () => BigInt(Math.floor(Date.now() / 1000))
 /** An Aztec node as the reference sees it; `synced` is read on every call. */
 const makeNode = (chainId = 11155111) => {
@@ -35,13 +32,9 @@ const makeNode = (chainId = 11155111) => {
   node.synced = "now"
   return node
 }
-const nodes = vi.hoisted(() => ({ preBoot: undefined as unknown }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  createNode: vi.fn(() => nodes.preBoot),
-}))
-const reads = vi.hoisted(() => [] as { address: string; functionName: string }[])
-const client = vi.hoisted(() => ({
+const nodes = { preBoot: undefined as unknown }
+const reads: { address: string; functionName: string }[] = []
+const client = {
   getChainId: async () => 11155111,
   blockAgeSeconds: 0n,
   getBlock: async () => ({
@@ -58,77 +51,77 @@ const client = vi.hoisted(() => ({
       decimals: 18,
     }[functionName]
   },
-}))
-const tuple = vi.hoisted(() => ({
+}
+const tuple = {
   fail: false,
   chainId: "11155111" as string | undefined,
   underlying: undefined as string | undefined,
-}))
-vi.mock("../../../../src/config/oxideTuple", () => ({ l1PublicClient: () => client }))
+}
 const fetchFailed = new Error()
 /** The page wallet: pending until a test boots it. */
 const wallet = memoryStore<ServiceState<{ node: unknown }>>({ status: "pending" })
 const page = {
-  config,
-  chain: fakeReads({
-    oxideTuple: async () => {
-      if (tuple.fail) throw fetchFailed
-      return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
-    },
-    oxideDeployment: async () => ({
-      deployment: {
-        bridges: [
-          {
-            underlying: TOKEN,
-            portal: PORTAL,
-            tuple: { chainId: tuple.chainId, portal: PORTAL, token: TOKEN },
-          },
-          {
-            underlying: ROW_TOKEN,
-            portal: OTHER_PORTAL,
-            tuple: { chainId: tuple.chainId, portal: OTHER_PORTAL, token: ROW_TOKEN },
-          },
-        ],
+  chain: {
+    oxideTuple: {
+      read: async () => {
+        if (tuple.fail) throw fetchFailed
+        return { chainId: tuple.chainId, portal: PORTAL, token: TOKEN, underlying: tuple.underlying }
       },
-    }),
-  }),
-} as unknown as Pick<Session["page"], "config" | "chain" | "capacity">
+    },
+    oxideDeployment: {
+      read: async () => ({
+        deployment: {
+          bridges: [
+            {
+              underlying: TOKEN,
+              portal: PORTAL,
+              tuple: { chainId: tuple.chainId, portal: PORTAL, token: TOKEN },
+            },
+            {
+              underlying: ROW_TOKEN,
+              portal: OTHER_PORTAL,
+              tuple: { chainId: tuple.chainId, portal: OTHER_PORTAL, token: ROW_TOKEN },
+            },
+          ],
+        },
+      }),
+    },
+  },
+} as never
 
-/** The module over fresh mocks, and a page registry over it. */
-const load = async () => {
-  const { capacityRegistry } = await import("../../../../src/features/deposit/capacityRegistry")
-  page.capacity = capacityRegistry(config as never, wallet as never, testQuery())
-  return import("../../../../src/features/deposit/capacityStore")
-}
+/** A page registry over the fakes. */
+const registry = () =>
+  capacityRegistry({
+    network,
+    client: () => client as never,
+    wallet: wallet as never,
+    preBootNode: () => nodes.preBoot as never,
+    query: chainDeps().query,
+  })
 const key = (portal: string, chainId = CHAIN) => ({ chainId, portal, token: TOKEN } as never)
 
-// The first load compiles the SDK bundle, which can take longer than one test's timeout.
-beforeAll(() => load(), 60_000)
-
 beforeEach(() => {
-  vi.resetModules()
   wallet.set({ status: "pending" })
   reads.length = 0
   client.blockAgeSeconds = 0n
   nodes.preBoot = makeNode()
-  config.network = "testnet"
+  network = Network.TESTNET
   tuple.fail = false
   tuple.chainId = String(CHAIN)
   tuple.underlying = undefined
 })
 
-describe("capacityStore", () => {
-  it("gives every consumer the same store for a bucket, whatever the address casing", async () => {
-    const { depositCapacityStore } = await load()
-    const store = depositCapacityStore(page, key(PORTAL))
-    expect(depositCapacityStore(page, key(PORTAL.toLowerCase()))).toBe(store)
-    expect(depositCapacityStore(page, key(OTHER_PORTAL))).not.toBe(store)
+describe("capacityRegistry", () => {
+  it("gives every consumer the same store for a bucket, whatever the address casing", () => {
+    const capacity = registry()
+    const store = capacity.store(key(PORTAL))
+    expect(capacity.store(key(PORTAL.toLowerCase()))).toBe(store)
+    expect(capacity.store(key(OTHER_PORTAL))).not.toBe(store)
     expect(store.key).toEqual({ chainId: CHAIN, portal: PORTAL.toLowerCase(), token: TOKEN })
   })
 
   it("reads an explicit original portal through the configured client", async () => {
-    const { depositCapacityStore } = await load()
-    const state = await depositCapacityStore(page, key(OTHER_PORTAL)).refresh()
+    const state = await registry().store(key(OTHER_PORTAL)).refresh()
     expect(state.status).toBe("fresh")
     expect(state.status === "fresh" && state.snapshot.availableAtomic).toBe(40n)
     expect(new Set(reads.map((r) => r.address.toLowerCase()))).toEqual(
@@ -137,10 +130,8 @@ describe("capacityStore", () => {
   })
 
   it("fails closed for a key on another chain, before any contract read", async () => {
-    const { PortalCapacityReferenceError } = await import("@obsidion/front-core")
-    const { depositCapacityStore } = await load()
     // The node reference follows another L1 chain than the key, so the read never starts.
-    const state = await depositCapacityStore(page, key(PORTAL, 1)).refresh()
+    const state = await registry().store(key(PORTAL, 1)).refresh()
     expect(state.status).toBe("unavailable")
     expect(state.status === "unavailable" && state.error).toBeInstanceOf(
       PortalCapacityReferenceError,
@@ -149,15 +140,13 @@ describe("capacityStore", () => {
     expect(reads).toEqual([])
 
     // Without a reference (sandbox), the reader itself refuses the other chain.
-    vi.resetModules()
-    config.network = "sandbox"
-    const sandbox = await (await load()).depositCapacityStore(page, key(PORTAL, 1)).refresh()
+    network = Network.SANDBOX
+    const sandbox = await registry().store(key(PORTAL, 1)).refresh()
     expect(sandbox).toMatchObject({ status: "unsupported", reason: "chain-mismatch" })
     expect(reads).toEqual([])
   })
 
   it("keys new funding by the active deployment's portal and token", async () => {
-    const { activeCapacityKey } = await load()
     await expect(activeCapacityKey(page)).resolves.toEqual({
       chainId: CHAIN,
       portal: PORTAL.toLowerCase(),
@@ -166,13 +155,11 @@ describe("capacityStore", () => {
   })
 
   it("keys the pinned bridge by its row token where the user's token differs", async () => {
-    const { activeCapacityKey } = await load()
     tuple.underlying = ROW_TOKEN
     await expect(activeCapacityKey(page)).resolves.toMatchObject({ token: ROW_TOKEN })
   })
 
   it("keys new funding of a row by that row's portal and token", async () => {
-    const { activeCapacityKey } = await load()
     await expect(activeCapacityKey(page, ROW_TOKEN)).resolves.toEqual({
       chainId: CHAIN,
       portal: OTHER_PORTAL.toLowerCase(),
@@ -182,7 +169,6 @@ describe("capacityStore", () => {
   })
 
   it("rejects the active key when the manifest cannot be loaded or has no chain, and recovers on the next call", async () => {
-    const { activeCapacityKey } = await load()
     tuple.fail = true
     await expect(activeCapacityKey(page)).rejects.toBe(fetchFailed)
     tuple.fail = false
@@ -192,21 +178,15 @@ describe("capacityStore", () => {
     await expect(activeCapacityKey(page)).resolves.toMatchObject({ chainId: CHAIN })
   })
 
-  it("turns the head-age checks off only on the sandbox", async () => {
-    const live = (await load()).depositCapacityStore(page, key(PORTAL))
-    expect(live.policy.maxHeadAgeMs).toBe(60_000)
-    vi.resetModules()
-    config.network = "sandbox"
-    const sandbox = (await load()).depositCapacityStore(page, key(PORTAL))
-    expect(sandbox.policy.maxHeadAgeMs).toBe(Infinity)
+  it("turns the head-age checks off only on the sandbox", () => {
+    expect(registry().store(key(PORTAL)).policy.maxHeadAgeMs).toBe(60_000)
+    network = Network.SANDBOX
+    expect(registry().store(key(PORTAL)).policy.maxHeadAgeMs).toBe(Infinity)
   })
 
   it("bounds reads with the pre-boot node, then with the node the wallet booted", async () => {
-    const { createNode } = await import("@obsidion/sdk")
-    const { depositCapacityStore } = await load()
-    const store = depositCapacityStore(page, key(PORTAL))
+    const store = registry().store(key(PORTAL))
     expect((await store.retry()).status).toBe("fresh")
-    expect(createNode).toHaveBeenCalledWith(config.nodeUrl, config.nodeApiKey)
     const preBoot = nodes.preBoot as ReturnType<typeof makeNode>
     expect(preBoot.getSyncedL1Timestamp).toHaveBeenCalled()
 

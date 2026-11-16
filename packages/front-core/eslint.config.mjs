@@ -34,6 +34,9 @@ export default migrated({
     "src/oxide/chainFacts.ts",
     "src/oxide/chainReads.ts",
     "src/oxide/oxideTupleField.ts",
+    "src/oxide/depositFacts.ts",
+    "src/oxide/capacityRegistry.ts",
+    "src/oxide/fundingEligibility.ts",
   ],
   react: [
     "src/hooks/useStore.ts",

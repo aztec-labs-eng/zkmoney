@@ -8,7 +8,6 @@ import { formatUnits } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import {
   admitDeposit,
-  evaluateCapacityEligibility,
   NOMINAL_USD_VALUATION,
   portalCapacityKey,
   sipaRecordRoute,
@@ -20,7 +19,6 @@ import {
   type PortalCapacityKey,
   type PortalCapacityState,
   type PortalCapacityStore,
-  type RequiredCredit,
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
@@ -131,22 +129,6 @@ export function useTargetCapacity(target: CapacityTarget): TargetCapacity {
     ? "resolved"
     : "pending"
   return { resolution, key, store, state, record, terms: current?.terms, unknown, retry }
-}
-
-/** The eligibility of `required` against the target's bucket; unknown targets stay non-affirmative. */
-export function targetEligibility(
-  capacity: TargetCapacity,
-  required: RequiredCredit,
-): CapacityEligibility {
-  const { store, state, unknown } = capacity
-  if (unknown) return unknown
-  if (!store || !state) return { kind: "checking" }
-  return evaluateCapacityEligibility({
-    state,
-    required,
-    now: Date.now(),
-    staleAfterMs: store.policy.staleAfterMs,
-  })
 }
 
 /**
