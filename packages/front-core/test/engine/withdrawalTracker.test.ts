@@ -370,14 +370,19 @@ describe("withdrawal tracker (chain-watching)", () => {
       const reader = makeReader({
         isSpent: vi.fn(async () => true),
         resolveL1TxHash: vi.fn(async () => L1TX),
-        gasShareIn: vi.fn(async () => wei),
+        gasShareIn: vi
+          .fn<NonNullable<WithdrawalFinalizationReader["gasShareIn"]>>()
+          .mockRejectedValueOnce(new Error("rpc down"))
+          .mockResolvedValue(wei),
       })
       const tracker = stepper({
         store,
         node: makeNode(TxStatus.PROVEN),
         finalizationReader: reader,
       })
+      // A failed read retries rather than settling with the gas share unknown.
       await tracker.syncOnce()
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
       await tracker.syncOnce()
 
       expect(reader.gasShareIn).toHaveBeenCalledWith(L1TX, executor)

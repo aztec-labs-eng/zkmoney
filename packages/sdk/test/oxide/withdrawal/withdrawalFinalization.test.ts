@@ -243,10 +243,10 @@ describe("gasShareIn", () => {
     expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
   })
 
-  it("is undefined when the receipt cannot be read", async () => {
+  it("propagates RPC errors: the answer decides what the screens say arrived", async () => {
     const down = {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
-    expect(await reader(down).gasShareIn!(TX1, EXECUTOR)).toBeUndefined()
+    await expect(reader(down).gasShareIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
   })
 })

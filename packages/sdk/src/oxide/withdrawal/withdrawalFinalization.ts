@@ -47,8 +47,8 @@ export interface WithdrawalFinalizationReader {
   /** Tokens `txHash` transferred to `recipient`, raw units. Undefined when unreadable. Never throws. */
   receivedIn?(txHash: Hex, recipient: Address): Promise<bigint | undefined>
   /** ETH the stablecoin withdrawal `executor` bought for a gas share in release tx `txHash`, wei: 0 when it skipped the
-   *  share. Undefined when unreadable. Never throws. */
-  gasShareIn?(txHash: Hex, executor: Address): Promise<bigint | undefined>
+   *  share. Propagates RPC errors: the answer decides what the screens say arrived. */
+  gasShareIn?(txHash: Hex, executor: Address): Promise<bigint>
   /**
    * Who `executor`'s `recover` in release tx `txHash` paid for `withdrawalId`, and how much; undefined when the tx
    * released it the usual way. Propagates RPC errors: the answer decides the record's phase.
@@ -186,20 +186,16 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
     return recovered && { recipient: recovered.args.recipient, amount: recovered.args.amount }
   }
 
-  async gasShareIn(txHash: Hex, executor: Address): Promise<bigint | undefined> {
-    try {
-      const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
-      return parseEventLogs({
-        abi: WETH_WITHDRAWAL_ABI,
-        eventName: "Withdrawal",
-        logs,
-        args: { src: executor },
-      })
-        .filter((log) => isAddressEqual(log.address, MAINNET_WETH))
-        .reduce((sum, log) => sum + log.args.wad, 0n)
-    } catch {
-      return undefined
-    }
+  async gasShareIn(txHash: Hex, executor: Address): Promise<bigint> {
+    const { logs } = await this.client.getTransactionReceipt({ hash: txHash })
+    return parseEventLogs({
+      abi: WETH_WITHDRAWAL_ABI,
+      eventName: "Withdrawal",
+      logs,
+      args: { src: executor },
+    })
+      .filter((log) => isAddressEqual(log.address, MAINNET_WETH))
+      .reduce((sum, log) => sum + log.args.wad, 0n)
   }
 
   async receivedIn(txHash: Hex, recipient: Address): Promise<bigint | undefined> {

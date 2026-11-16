@@ -1259,6 +1259,11 @@ export function WithdrawFlow({
     const gasFigure =
       p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
     const delivered = record?.stablecoinPayout?.gasDelivered
+    // A skipped gas share arrived on the route, so the quote undercounts it.
+    const arrived =
+      delivered === "0" && record?.receivedAmount !== undefined
+        ? landed(BigInt(record.receivedAmount), p.receivedDecimals)
+        : undefined
     const doneLine = (amount: string) =>
       !gasFigure
         ? fmt(copy.done.body, { amount, name: to, chain })
@@ -1300,7 +1305,7 @@ export function WithdrawFlow({
       {
         key: "done",
         title: fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: doneLine(exact ?? estimate),
+        line: doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:
