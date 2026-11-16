@@ -38,20 +38,12 @@ test("golden ticket: a backup passkey at sign-up rides the ticket's registration
   context,
   page,
 }) => {
-  test.skip(
-    process.env.VITE_BACKUP_PASSKEY_SIGNUP !== "true",
-    "needs a build with VITE_BACKUP_PASSKEY_SIGNUP=true",
-  )
   test.setTimeout(3 * FLOW_TIMEOUT)
   await addVirtualAuthenticator(context, page)
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   forwardBrowserProblems(page, "creator")
   // The creator signs up without a backup.
-  const creatorAddress = await onboard(page, suiteHandle("gbc"), FLOW_TIMEOUT, {
-    afterPasskey: async () => {
-      await page.getByTestId("signup-ready-continue").click({ timeout: 180_000 })
-    },
-  })
+  const creatorAddress = await onboard(page, suiteHandle("gbc"), FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
   await page.getByRole("button", { name: "Create payment link" }).click()
   await page.getByLabel("Amount", { exact: true }).fill("20")

@@ -14,6 +14,7 @@ import {
   expectRegistrationSheet,
   FIRST_LOAD_MS,
   hasSettledIdentity,
+  passReadyCard,
   pendingRegistrationRecord as pendingRecord,
 } from "../support/onboarding"
 
@@ -74,6 +75,7 @@ test("registration checkpoints: a fault at every phase boundary still converges"
   // Real passkey ceremony + PXE boot; the chained claim fails against the blocked route.
   await page.getByRole("button", { name: /^Deposit/ }).click()
   await continuePastPhoneSteps(page)
+  await passReadyCard(page)
   await expect(page.getByText("You're almost in")).toBeVisible({ timeout: 180_000 })
   expect(await pendingRecord(page)).toBeNull()
 

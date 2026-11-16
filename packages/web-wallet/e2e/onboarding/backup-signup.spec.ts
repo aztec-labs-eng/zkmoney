@@ -28,10 +28,6 @@ const SHOTS = process.env.E2E_SHOTS_DIR
 // the backup goes on a second key before the claim, and the registration installs both on the L1
 // account. The backup alone then signs in to the claimed account.
 test("onboarding: a backup passkey at sign-up installs both keys", async ({ context, page }) => {
-  test.skip(
-    process.env.VITE_BACKUP_PASSKEY_SIGNUP !== "true",
-    "needs a build with VITE_BACKUP_PASSKEY_SIGNUP=true",
-  )
   test.setTimeout(FLOW_TIMEOUT)
   const handle = suiteHandle("pwbk")
   const authenticator = await addVirtualAuthenticator(context, page)

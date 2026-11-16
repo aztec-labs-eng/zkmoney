@@ -16,6 +16,9 @@
  * The desktop flag adds the launcher's settings page (desktop/settingsPage.spec.ts). Everything else
  * it gates needs the launcher's bridge, which no spec injects.
  *
+ * The backup passkey flags put every sign-up past the passkey-ready card (onboard() continues on
+ * it) and open the Settings backup flow, so the specs run the wallet those flags ship.
+ *
  * The prove-tx perf flag prints each transaction's `[Perf][ProveTx]` line, which the specs forward
  * to the run log beside the ticket prover's laps.
  */
@@ -32,6 +35,8 @@ export const e2eBuildEnv = {
   VITE_E2E_PAYLINK_GRACE_SECONDS: "600",
   VITE_DESKTOP_BUILD: "true",
   VITE_PROVE_TX_PERF_LOGS: "true",
+  VITE_BACKUP_PASSKEY_SIGNUP: "true",
+  VITE_BACKUP_PASSKEY_SETTINGS: "true",
   // The sandbox launcher pins account-service to 5060; the proxy default is 8060.
   ACCOUNT_SERVICE_TARGET: process.env.ACCOUNT_SERVICE_TARGET ?? "http://localhost:5060",
 }
