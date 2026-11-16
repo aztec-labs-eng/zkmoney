@@ -341,7 +341,6 @@ export default migrated({
     "src/config/profilePolicy.ts",
     "src/dev/demoFixtures.ts",
     "src/dev/demoFlag.ts",
-    "src/shims/node-eth-kzg.ts",
     "src/shims/node-module.ts",
   ],
   views: [
