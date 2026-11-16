@@ -1001,7 +1001,7 @@ export function selectContactDirectory(book: RecordSet<Contact>): ContactDirecto
  */
 export function createContactsByL2(
   contacts: { all(): Promise<readonly Contact[]> } & Pick<Contacts, "addOrMergeContact">,
-): ContactsByL2 {
+): Required<ContactsByL2> {
   return {
     async findByL2Address(addr: string): Promise<{ tag: string } | null> {
       try {

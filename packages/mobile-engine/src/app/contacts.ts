@@ -2,10 +2,15 @@
 // rollup. The web wallet's Ethereum-wallet contacts and pending connections have no page here.
 import { WalletError } from "@obsidion/core/errors"
 import {
+  createContactsByL2,
   derived,
+  loadRecords,
+  persistentStore,
   recentContacts,
   selectContactDirectory,
+  type ContactRow,
   type Contacts,
+  type Database,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
@@ -36,6 +41,25 @@ export interface ContactsDeps {
 }
 
 const isL2 = (entry: StoredContact) => (entry.addressKind ?? "aztec-l2") === "aztec-l2"
+
+/** Where the page kept the names its scan verified, before it had a contact book. */
+const VERIFIED_NAMES = "acct/names"
+
+/** Files those people in the book, as the scan files a sender, then drops the store. */
+export async function adoptVerifiedNames(db: Database, book: Contacts): Promise<void> {
+  if (!(await db.range(`${VERIFIED_NAMES}/`, { limit: 1 })).length) return
+  const names = persistentStore<ContactRow>(db, {
+    prefix: VERIFIED_NAMES,
+    version: 1,
+    id: (row) => row.address,
+    load: "all",
+  })
+  const file = createContactsByL2(book)
+  for (const row of await loadRecords(names.view)) {
+    await file.registerL2({ tag: row.tag, l2Address: row.address })
+    await names.remove(row.address)
+  }
+}
 
 export function openContacts({ book, transactions, resolveFresh }: ContactsDeps): AccountContacts {
   const list = derived(
