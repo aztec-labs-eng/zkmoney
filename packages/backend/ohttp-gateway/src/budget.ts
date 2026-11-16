@@ -1,4 +1,4 @@
-import { DEFAULT_PADDING_BUCKETS, ENCAPSULATED_REQUEST_OVERHEAD } from "@obsidion/ohttp"
+import { ENCAPSULATED_REQUEST_OVERHEAD, paddedLength } from "@obsidion/ohttp"
 import type { Target } from "./config.js"
 
 const MIB = 1024 * 1024
@@ -12,21 +12,15 @@ export const REQUEST_COPIES = 4
 /** Copies of a response's bytes held at once, at the peak of sealing. */
 export const RESPONSE_COPIES = 4
 
-/** The size the codec pads `length` to. */
-export function padded(length: number): number {
-  const largest = DEFAULT_PADDING_BUCKETS[DEFAULT_PADDING_BUCKETS.length - 1]!
-  return DEFAULT_PADDING_BUCKETS.find((b) => b >= length) ?? Math.ceil(length / largest) * largest
-}
-
 /** The largest `message/ohttp-req` body any target could need; a larger one is refused unread. */
 export function maxEncapsulatedRequest(targets: readonly Target[]): number {
   const content = Math.max(...targets.map((t) => t.maxRequestBytes))
-  return padded(content + FIELD_ALLOWANCE) + ENCAPSULATED_REQUEST_OVERHEAD
+  return paddedLength(content + FIELD_ALLOWANCE) + ENCAPSULATED_REQUEST_OVERHEAD
 }
 
 /** Memory one admitted request to `target` may hold for its response. */
 export function responseCost(target: Target): number {
-  return RESPONSE_COPIES * padded(target.maxResponseBytes + FIELD_ALLOWANCE)
+  return RESPONSE_COPIES * paddedLength(target.maxResponseBytes + FIELD_ALLOWANCE)
 }
 
 export interface Limits {

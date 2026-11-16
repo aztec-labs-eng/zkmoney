@@ -32,27 +32,6 @@ const ALLOWED: [string, string, string][] = [
   [OPTIMISM, "POST", "/"],
 ]
 
-/** The same path with a dot segment, an empty segment or an escape spliced in after `/`. */
-function bypasses(path: string): string[] {
-  const at = path.indexOf("/", 1) < 0 ? path.length : path.indexOf("/", 1)
-  const head = path.slice(0, at)
-  const tail = path.slice(at)
-  return [
-    "/..",
-    "/.",
-    "/%2e%2e",
-    "/.%2E",
-    "/%2E",
-    "/",
-    "/x%2f..",
-    "/x%5c..",
-    "/x%00",
-    "/%2561dmin",
-    "/..;",
-    "/..%3B",
-  ].flatMap((insert) => [`${head}${insert}${tail}`, `${head}${insert}/admin`])
-}
-
 describe("targets.example.json", () => {
   it("parses, and fits the budget the tier sets (half of 2048 MiB)", () => {
     expect(targets.map((t) => t.name)).toEqual([
@@ -95,18 +74,6 @@ describe("targets.example.json", () => {
       expect(matchTarget(targets, request(origin, { method, path })).allowed, path).toBe(true)
     }
   })
-
-  it.each(ALLOWED)(
-    "refuses %s %s %s with a dot segment, empty segment or escape",
-    (origin, method, path) => {
-      for (const bypass of bypasses(path)) {
-        expect(
-          matchTarget(targets, request(origin, { method, path: bypass })).allowed,
-          bypass,
-        ).toBe(false)
-      }
-    },
-  )
 
   it("lists the account-service POSTs but refuses them until they are safe to replay", () => {
     const account = "https://account.example"

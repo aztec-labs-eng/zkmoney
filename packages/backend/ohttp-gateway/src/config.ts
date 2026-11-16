@@ -66,8 +66,7 @@ export interface Route {
 export interface Target {
   readonly name: string
   readonly origin: string
-  /** The upstream base URL without a trailing "/". */
-  readonly upstream: string
+  readonly upstreamOrigin: string
   /** The upstream base URL's path without a trailing "/"; empty at the root. */
   readonly upstreamPath: string
   /** The enabled routes. */
@@ -177,7 +176,7 @@ export function parseTargets(json: string, env: NodeJS.ProcessEnv): Target[] {
     return {
       name: t.name,
       origin: t.origin,
-      upstream: `${upstreamUrl.origin}${upstreamPath}`,
+      upstreamOrigin: upstreamUrl.origin,
       upstreamPath,
       routes: routes.filter((r) => r.enabled).map(({ method, path }) => ({ method, path })),
       requestHeaders,

@@ -102,7 +102,7 @@ export function checkContent(target: Target, request: BhttpRequest): Forwarded |
 /** The base and path joined as text; undefined when URL parsing would change the result. */
 function upstreamUrl(target: Target, path: string): URL | undefined {
   const joined = path === "/" ? target.upstreamPath || "/" : `${target.upstreamPath}${path}`
-  const url = new URL(`${new URL(target.upstream).origin}${joined}`)
+  const url = new URL(`${target.upstreamOrigin}${joined}`)
   return url.pathname + url.search === joined ? url : undefined
 }
 
