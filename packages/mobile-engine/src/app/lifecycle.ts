@@ -1,6 +1,7 @@
 // What the page hears of the app's lifecycle, and the work it asks the app to hold background time
 // for (docs/mobile/README.md, "Leaving the app").
 import type { Pace } from "@obsidion/core/cadence"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import type { AppEvent, BusyWork, EngineBusy } from "../protocol"
 
@@ -12,7 +13,8 @@ export interface Lifecycle {
   hear(event: AppEvent): void
   /**
    * Runs `run` while the app holds background time for it. `expired` aborts when iOS ends that time
-   * first: the work pauses with the app and goes on when it returns, unless iOS ends the app.
+   * first: the work pauses with the app and goes on when it returns, unless iOS ends the app. Telling
+   * the app is best effort, so a throw there never stops the work or changes its outcome.
    */
   backgroundWork<T>(reason: BusyWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
 }
@@ -56,14 +58,14 @@ export function createLifecycle(
     async backgroundWork(reason, run) {
       const work = { reason, expired: new AbortController() }
       running.push(work)
-      if (running.length === 1) hold(true)
-      publish()
+      if (running.length === 1) bestEffortSync(() => hold(true), undefined)
+      bestEffortSync(publish, undefined)
       try {
         return await run(work.expired.signal)
       } finally {
         running.splice(running.indexOf(work), 1)
-        if (running.length === 0) hold(false)
-        publish()
+        if (running.length === 0) bestEffortSync(() => hold(false), undefined)
+        bestEffortSync(publish, undefined)
       }
     },
   }

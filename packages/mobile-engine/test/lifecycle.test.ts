@@ -4,6 +4,7 @@ import { createLifecycle } from "../src/app/lifecycle"
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe("app lifecycle", () => {
@@ -49,4 +50,25 @@ describe("app lifecycle", () => {
     expect(lifecycle.busy.get()).toBeUndefined()
     expect(holds).toEqual([true, false])
   })
+
+  it.each([
+    { held: true, when: "starts" },
+    { held: false, when: "ends" },
+  ])(
+    "keeps the work's outcome when telling the app that it $when throws",
+    async ({ held }) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const lifecycle = createLifecycle(createPace(), (told) => {
+        if (told === held) throw new Error("the app's handler is gone")
+      })
+      let during: unknown
+      const sent = await lifecycle.backgroundWork("send", () => {
+        during = lifecycle.busy.get()
+        return Promise.resolve("sent")
+      })
+      expect(sent).toBe("sent")
+      expect(during).toEqual({ work: ["send"] })
+      expect(lifecycle.busy.get()).toBeUndefined()
+    },
+  )
 })
