@@ -176,7 +176,7 @@ export const copy = {
     },
     assets: {
       q: "Which assets can I use?",
-      a: "Deposit DAI, USDC or USDT from Ethereum, and withdraw to any Ethereum address. Your balance is shown in dollars.",
+      a: "Deposit DAI, USDC or USDT from Ethereum, or bridge in from other chains such as Base and Arbitrum. Withdraw to any Ethereum address, or as USDC or USDT to another chain. Your balance is shown in dollars.",
     },
     limits: {
       q: "Are there limits or fees?",

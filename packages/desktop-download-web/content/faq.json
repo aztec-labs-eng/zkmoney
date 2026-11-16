@@ -3,7 +3,7 @@
     "id": "what-is-zk-money",
     "status": "published",
     "question": "What is zk.money?",
-    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a locally-run desktop app. Your funds are held privately on the [Aztec Network](/docs/glossary#aztec-network), so balances, amounts and history are not published on a public chain.\n\nUsers can deposit from Ethereum, pay people via their [tags](/docs/glossary#tag), share [payment links](/docs/glossary#payment-link), and withdraw back to Ethereum at any time. As a completely self-custodial wallet, users hold their own keys, and there is no privileged admin role in the system."
+    "answer": "zk.money is an open source, self-custodial wallet that lets people send and receive crypto privately, available in your browser or as a locally-run desktop app. Your funds are held privately on the [Aztec Network](/docs/glossary#aztec-network), so balances, amounts and history are not published on a public chain.\n\nUsers can deposit from Ethereum or [bridge in](/docs/deposit#bridge-in) from other chains, pay people via their [tags](/docs/glossary#tag), share [payment links](/docs/glossary#payment-link), and withdraw to Ethereum or [another chain](/docs/withdraw#other-chain) at any time. As a completely self-custodial wallet, users hold their own keys, and there is no privileged admin role in the system."
   },
   {
     "id": "same-zk-money-as-before",
@@ -15,7 +15,7 @@
     "id": "network-and-tokens",
     "status": "published",
     "question": "What network is zk.money built on, and which tokens can I use?",
-    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they are sent, so your keys never leave your device. Initially, the system supports DAI, with more tokens to be added over time, but you can deposit USDC, USDT, or DAI directly, and they will be swapped to DAI as they are deposited. Withdrawals go back to Ethereum mainnet."
+    "answer": "zk.money runs on the [Aztec Network](/docs/glossary#aztec-network), a privacy-focused Layer 2 on Ethereum. Transactions are proven on your device before they are sent, so your keys never leave your device. Initially, the system supports DAI, with more tokens to be added over time, but you can deposit USDC, USDT, or DAI directly, and they will be swapped to DAI as they are deposited. You can also [bridge in](/docs/deposit#bridge-in) from other chains, such as Base and Arbitrum, and those funds arrive as DAI too. Withdrawals go to Ethereum mainnet, or as USDC or USDT to [another chain](/docs/withdraw#other-chain)."
   },
   {
     "id": "who-can-see-my-payments",

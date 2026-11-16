@@ -98,3 +98,10 @@ Do these things today:
 The same passkey will give you access to the same wallet, and your payment history, on a different
 computer. Until your tag is active, a different browser may not find your wallet; see
 ["No wallet for this passkey"](/docs/passkeys#no-wallet-found).
+
+## <span id="home-screen"></span>zk.money on your iPhone's Home Screen
+
+You can add zk.money to your iPhone's Home Screen, and it opens like an app, without Safari's
+toolbars. In Safari, open zk.money, tap Share, then **Add to Home Screen**. If Safari offers
+**Open as Web App**, leave it on. The app keeps its own data, apart from Safari's, so sign in with
+your passkey the first time you open it.

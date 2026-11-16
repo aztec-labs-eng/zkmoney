@@ -1,7 +1,9 @@
 # Deposit
 
 You can get funds into zk.money by sending USDC, USDT, or DAI on Ethereum to a new deposit
-address. That includes the deposit that claims your tag, which any of the three covers.
+address. That includes the deposit that claims your tag, which any of the three covers. Once your
+tag is active, you can also bridge funds in from another chain; see
+[Bridging in from another chain](#bridge-in).
 
 ## What you need
 
@@ -13,11 +15,12 @@ address. That includes the deposit that claims your tag, which any of the three 
 
 ## How to get funds into zk.money
 
-1. **Open the deposit screen.** Your device computes a new deposit address each time, on its own,
-   without asking any server for it. Do not save a deposit address, and do not reuse it. A second
-   payment to the same deposit address lowers your privacy. zk.money publishes the address on the
-   Aztec Network so a relayer knows to watch it, and shows you the deposit fee before you send
-   anything.
+1. **Open Deposit and choose Show deposit address,** then the token. A **Deposit privately** step
+   shows the fee, the minimum deposit and the limit right now; choose **Continue** to see the
+   address. Your device computes the address on its own, without asking any server for it, and
+   each visit gives you one that nobody has been shown before. Do not save a deposit address, and
+   do not reuse it. A second payment to the same deposit address lowers your privacy. zk.money
+   publishes the address on the Aztec Network so a relayer knows to watch it.
 2. **Send the funds from your Ethereum wallet.** Send USDC, USDT or DAI to the deposit address,
    and pay the L1 gas on this transaction.
 3. **A relayer picks the transaction up.** It deploys the address and moves the funds into the
@@ -40,10 +43,49 @@ Note that USDC and USDT are swapped to DAI on entry, so the Curve exchange rate 
 
 - **Each deposit must stay below $5,000.** All deposits share a daily system limit as well. Read
   [Limits](/docs/limits) for more details.
-- **Every visit to the deposit screen makes a new address.** Do not save one, and do not use one
-  twice. A second payment lowers your privacy.
+- **Every visit to the deposit screen gives you a new address.** Do not save one, and do not use
+  one twice. A second payment lowers your privacy.
 - **Send only USDC, USDT or DAI, on Ethereum.** Other tokens, and tokens on other networks, may not
-  be recoverable.
+  be recoverable. To deposit from another network, use **Bridge in privately** instead.
+
+## <span id="bridge-in"></span>Bridging in from another chain
+
+**Bridge in privately** on the Deposit screen moves funds from your own wallet on another chain into
+zk.money. [Across](/docs/glossary#across) bridges them to a fresh deposit address on Ethereum, and
+the deposit then goes through as described above.
+
+You can bridge in from these chains:
+
+| Chain | Tokens you can send |
+| --- | --- |
+| Base | USDC, USDT, DAI, ETH |
+| Arbitrum | USDC, USDT, DAI, ETH |
+| HyperEVM | USDC, USDT |
+| World Chain | USDC, ETH |
+| Avalanche | USDC, USDT, DAI, ETH |
+| Monad | USDC, USDT, ETH |
+| Plasma | USDT |
+| MegaETH | USDT |
+| BNB Smart Chain | USDC, USDT, DAI |
+| ARC | USDC |
+
+1. **Choose Bridge in privately,** then the chain and the token, and connect the wallet that holds
+   them.
+2. **Enter the amount.** The review shows what you send, about how much DAI arrives, the fee split
+   into the bridging fee and the deposit fee, and the estimated time.
+3. **Approve the transfer in your wallet.** Your wallet switches to the chain you send from, and you
+   sign any token approval and then the bridge transaction there. You pay that chain's gas.
+4. **Across delivers the funds to your deposit address,** and they arrive in your balance as DAI.
+   Across swaps DAI and ETH to USDC on the chain you send from. USDC and USDT are then swapped to
+   DAI through Curve on Ethereum.
+
+What to watch for:
+
+- **Bridging in is not available for the deposit that claims your tag, or in zk.money Desktop.**
+  Use a deposit address for those.
+- **The $5,000 cap counts what leaves your wallet,** at the price of the bridge quote.
+- **If the bridge does not deliver in time,** Across returns the funds to your wallet on the chain
+  you sent from, sometimes as a different token. The sheet tells you which, and you can try again.
 
 ## Troubleshooting failed deposits
 

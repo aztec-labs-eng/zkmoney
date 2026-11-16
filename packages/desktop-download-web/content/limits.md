@@ -7,9 +7,9 @@ The portal holds one token: **DAI** on Ethereum.
 You can deposit DAI, USDC or USDT, including for the deposit that claims your tag. USDC and USDT
 are swapped to DAI on the way in.
 
-You cannot deposit any other token.
-
-Deposits come from Ethereum only. A token on any other chain cannot reach a deposit address.
+A deposit address takes only these three tokens, and only on Ethereum. To deposit from another
+chain, use **Bridge in privately**; those funds arrive as DAI too. See
+[Bridging in from another chain](/docs/deposit#bridge-in).
 
 ## How much you can move
 
@@ -55,9 +55,13 @@ Sponsorship is not guaranteed. It stops while the fee-paying contract is empty, 
 Network's fee is higher than that contract will pay. You cannot pay a network fee out of your
 balance instead, so your transactions wait until sponsorship resumes.
 
-**Ethereum gas.** You pay the gas on your own deposit transaction. You pay gas again only if you do
-a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
-finalizes, or sending a failed deposit back to an address you control.
+**Bridging.** Bridging in from another chain, or withdrawing to one, adds Across's bridging fee.
+The review shows it before you confirm.
+
+**Ethereum gas.** You pay the gas on your own deposit transaction. On a bridge in, you pay the gas
+on the chain you send from instead. You pay gas again only if you do a job yourself: "Sweep now" on
+a late deposit, the last transaction of a withdrawal that no relayer finalizes, or sending a failed
+deposit back to an address you control.
 
 There is no charge beyond the amounts above.
 

@@ -3,7 +3,10 @@
 Settings in the web wallet is where you change how zk.money behaves on this browser, recover funds
 that are stuck at a deposit address, and reset the wallet's local data. This page covers the three
 settings people ask about most. The rest of the screen is self-explanatory: hiding your balance,
-reporting a bug, sending feedback, and the anonymous usage-data toggle.
+the anonymous usage-data toggle, Light mode, reporting a bug, and sending feedback.
+
+zk.money opens in the dark theme. **Light mode** in Settings switches it, and so does the theme
+button in the top bar, or in the menu on a phone. This browser remembers your choice.
 
 ## Requests from people not in your contacts
 

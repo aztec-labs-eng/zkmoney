@@ -6,11 +6,16 @@ Terms used across these docs, in alphabetical order.
 **AccountRegistry.** The contract on Ethereum that holds your Aztec address, your Ethereum account
 address, and a public key.
 
+<span id="across"></span>
+**Across.** The bridge zk.money uses to move funds between Ethereum and other chains, both for
+bridging in and for withdrawing to another chain.
+
 <span id="aztec-network"></span>
 **Aztec Network.** The private network that holds your notes and your balance.
 
 <span id="curve"></span>
-**Curve.** Where the deposit contract swaps USDC or USDT to DAI.
+**Curve.** Where the deposit contract swaps USDC or USDT to DAI, and where a withdrawal swaps DAI to
+USDC or USDT.
 
 <span id="deposit-address"></span>
 **Deposit address (SIPA).** A Segregated Incoming Payment Address: a fresh Ethereum address for

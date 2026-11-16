@@ -64,7 +64,7 @@ Send a payment link. Whoever opens the link can claim the funds it holds.
 3. **Send the link.** The other person opens it and claims. They do not need a zk.money account:
    they can claim into a zk.money balance, or straight out to an Ethereum address. A claim to an
    Ethereum address can pay a small tip to arrive sooner; see
-   [Faster withdrawals](/docs/withdraw#faster-withdrawals).
+   [Fast withdrawals](/docs/withdraw#faster-withdrawals).
 
 Creating a link and claiming one each need a proof of about one minute.
 

@@ -16,7 +16,9 @@ token in its own portal contract on Ethereum: the DAI portal behind Main Account
 portal behind Savings. Moving funds between them is a round trip through Ethereum.
 
 The accounts show up as one wallet. Home has an account switcher that shows Main Account, Savings,
-and the total of the two. The activity list has a Savings view for the moves.
+and the total of the two. The activity list has a Savings view for the moves. Savings lists what
+you are earning on. Open a row to see the vault's details: where the yield comes from, how soon you
+can move back, and its risk.
 
 ### What a move does
 
@@ -68,7 +70,7 @@ treasury holdings, and Sky's governance sets the rate. zk.money takes nothing fr
    Account pays, which is the amount plus the fee.
 2. **Review.** The sheet shows the amount, the L1 fee, what Main Account pays, and the estimated
    time, usually about 40 minutes. It also says how long it takes at the current rate to earn back
-   the fees of moving in and back out, and warns you when that is more than a year.
+   the fee of this move, and warns you when that is more than a year.
 3. **Accept the terms.** Savings is governed by zk.money's [Terms of Use](/terms) and Sky's
    [Terms of Use](https://docs.sky.money/legal/skybase-international/terms-of-use) and
    [User Risks](https://docs.sky.money/legal/skybase-international/user-risks). Tick the box to
@@ -90,8 +92,8 @@ Account pays the amount plus the fee. The exception is **MAX**, which moves the 
 the fee comes off it and Savings lands a little less. A move back to Main Account takes the fee off
 what lands.
 
-Moving in and back out pays the fee twice, which is why the sheet tells you the payback time. Small
-amounts, or short stays, may never earn back their fees.
+Moving in and back out pays the fee twice, so count both fees when you decide whether a move is
+worth it. Small amounts, or short stays, may never earn back their fees.
 
 ## What to watch for
 
@@ -109,13 +111,11 @@ amounts, or short stays, may never earn back their fees.
 
 ## Troubleshooting moves
 
-- **"Savings isn't available on this network."** The network this wallet is connected to has no
-  Savings. It is available on Ethereum mainnet.
 - **"The Savings co-signer isn't reachable."** The enclave that co-signs Savings moves is down. Your
   funds are where they were. Try again in a moment.
-- **"The amount does not cover the move's fees."** Move a larger amount, or wait for lower Ethereum
-  gas.
-- **A move is taking longer than the estimate.** Open it from the activity list. It says which leg
-  it is waiting on, and offers to let you run the Ethereum leg yourself after the usual wait.
+- **"The amount does not cover the L1 fee."** Move a larger amount, or wait for lower Ethereum gas.
+- **A move shows Delayed, or is taking longer than the estimate.** Open it from the activity list.
+  It says which leg it is waiting on, and offers to let you run the Ethereum leg yourself after the
+  usual wait.
 
 If none of these is it, Settings in the web wallet has Report a bug, and a place to send feedback.
