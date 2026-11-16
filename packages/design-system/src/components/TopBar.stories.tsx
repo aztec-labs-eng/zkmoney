@@ -35,6 +35,35 @@ export const Desktop: Story = {
   decorators: [(Story) => <div style={{ width: 980 }}>{Story()}</div>],
 }
 
+const banner = (
+  <span
+    style={{
+      display: "grid",
+      gridTemplateColumns: "fit-content(100%) minmax(0, 1fr)",
+      columnGap: 6,
+      padding: "8px 16px",
+      borderRadius: 16,
+      background: "var(--surface-raised)",
+      whiteSpace: "nowrap",
+    }}
+  >
+    <strong style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+      Moving funds $10.31 to Savings
+    </strong>
+    <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-secondary)" }}>
+      Keep this tab open, I'm still working on it.
+    </span>
+  </span>
+)
+
+/** A banner left of the actions: its hint gives way first, then it wraps under them. */
+export const WithBanner: Story = {
+  args: { children: actions, banner },
+  decorators: [
+    (Story) => <div style={{ width: 760, resize: "horizontal", overflow: "auto" }}>{Story()}</div>,
+  ],
+}
+
 /** At phone width the search leads and the account pill shows only its avatar. */
 export const Phone: Story = {
   args: {

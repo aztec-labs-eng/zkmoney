@@ -37,3 +37,8 @@
   justify-content: flex-end;
   gap: var(--space-16);
 }
+
+/* Hosts the keep-open notice: the top bar's banner on a desktop, the header's own line on a phone. */
+.noticeHost {
+  display: contents;
+}

@@ -1,6 +1,7 @@
 import { SAFE_SHOWN_MS } from "@obsidion/wallet-features/operations/operations"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { useState, type CSSProperties } from "react"
+import { createPortal } from "react-dom"
 import { fmt } from "../../../lib/fmt"
 import { useOpenSession } from "../../../session/session"
 import { useSession } from "../../../session/session"
@@ -16,14 +17,15 @@ const shown = { "--shown": `${SAFE_SHOWN_MS}ms` } as CSSProperties
 
 /**
  * Says at the top of every page that closing it now would stop a transaction, then that it is sent.
- * A phone gets a notification card over the top bar, which a tap shrinks to a strip on the top edge;
- * a desktop gets a tab hanging from the window's top edge; the browser tab's title says it too.
+ * Under the shell it sits in `slot`, the room its top bar leaves; elsewhere a phone gets a
+ * notification card over the top and a desktop a tab hanging from the window's top edge. A tap
+ * shrinks the phone card to a strip on the top edge; the browser tab's title says it too.
  */
-export function KeepOpenNotice() {
-  return useOpenSession() ? <Notice /> : null
+export function KeepOpenNotice({ slot = null }: { slot?: HTMLElement | null }) {
+  return useOpenSession() ? <Notice slot={slot} /> : null
 }
 
-function Notice() {
+function Notice({ slot }: { slot: HTMLElement | null }) {
   const notice = useKeepOpenNotice(useSession())
   const phone = usePhoneLayout()
   const [shrunk, shrink] = useState<string>()
@@ -43,71 +45,76 @@ function Notice() {
   const summary = notice?.operation.summary ?? ""
   const doing = fmt(copy.doing, { live, summary }).trim()
   const ask = phone ? copy.phone : fmt(copy.desktop, { place })
+  const at = slot ? ` ${styles.inline}` : ""
+  const body =
+    notice &&
+    (phone ? (
+      keep && shrunk === notice.operation.operationId ? null : keep ? (
+        <button
+          type="button"
+          className={styles.card + at}
+          data-testid="keep-open-notice"
+          data-line={notice.line}
+          aria-label={copy.shrink}
+          onClick={() => shrink(notice.operation.operationId)}
+        >
+          <GradientSpinner size={28} />
+          <span className={styles.text}>
+            <span className={styles.title}>{copy.title}</span>
+            <span className={styles.doing}>{doing}</span>
+            <span className={styles.ask}>{ask}</span>
+          </span>
+          <span className={styles.progress} />
+        </button>
+      ) : (
+        <div
+          className={styles.card + at}
+          data-testid="keep-open-notice"
+          data-line={notice.line}
+          style={shown}
+          aria-hidden
+        >
+          <Icon name="check-circle" size={28} color="var(--accent-green)" />
+          <span className={styles.text}>
+            <span className={styles.title}>{copy.sent}</span>
+            <span className={styles.doing}>{summary}</span>
+          </span>
+        </div>
+      )
+    ) : (
+      <div
+        className={styles.tab + at}
+        data-testid="keep-open-notice"
+        data-line={notice.line}
+        data-title={keep ? doing : copy.sent}
+        style={shown}
+        aria-hidden
+      >
+        <span className={styles.buddy} />
+        <span className={styles.text}>
+          <strong>{keep ? doing : copy.sent}</strong>
+          <span className={styles.ask}>{keep ? ask : summary}</span>
+        </span>
+        {keep && <span className={styles.progress} />}
+      </div>
+    ))
   return (
     <>
       <p className={styles.announce} aria-live="polite">
         {notice && (keep ? [copy.title, doing, ask] : [copy.sent, summary]).join(". ")}
       </p>
-      {notice &&
-        (phone ? (
-          keep && shrunk === notice.operation.operationId ? (
-            <span
-              className={styles.strip}
-              data-testid="keep-open-notice"
-              data-line={notice.line}
-              data-shrunk
-              aria-hidden
-            >
-              <span className={styles.progress} />
-            </span>
-          ) : keep ? (
-            <button
-              type="button"
-              className={styles.card}
-              data-testid="keep-open-notice"
-              data-line={notice.line}
-              aria-label={copy.shrink}
-              onClick={() => shrink(notice.operation.operationId)}
-            >
-              <GradientSpinner size={28} />
-              <span className={styles.text}>
-                <span className={styles.title}>{copy.title}</span>
-                <span className={styles.doing}>{doing}</span>
-                <span className={styles.ask}>{ask}</span>
-              </span>
-              <span className={styles.progress} />
-            </button>
-          ) : (
-            <div
-              className={styles.card}
-              data-testid="keep-open-notice"
-              data-line={notice.line}
-              style={shown}
-              aria-hidden
-            >
-              <Icon name="check-circle" size={28} color="var(--accent-green)" />
-              <span className={styles.text}>
-                <span className={styles.title}>{copy.sent}</span>
-                <span className={styles.doing}>{summary}</span>
-              </span>
-            </div>
-          )
-        ) : (
-          <div
-            className={styles.tab}
-            data-testid="keep-open-notice"
-            data-line={notice.line}
-            style={shown}
-            aria-hidden
-          >
-            <span className={styles.buddy} />
-            <span className={styles.text}>
-              <strong>{keep ? doing : copy.sent}</strong>
-              <span className={styles.ask}>{keep ? ask : summary}</span>
-            </span>
-            {keep && <span className={styles.progress} />}
-          </div>
-        ))}
+      {notice && phone && keep && shrunk === notice.operation.operationId && (
+        <span
+          className={styles.strip}
+          data-testid="keep-open-notice"
+          data-line={notice.line}
+          data-shrunk
+          aria-hidden
+        >
+          <span className={styles.progress} />
+        </span>
+      )}
+      {body && (slot ? createPortal(body, slot) : body)}
     </>
   )
 }

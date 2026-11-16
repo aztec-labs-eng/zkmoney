@@ -290,16 +290,13 @@
 }
 
 .zkm-bg--aurora {
-  background:
-    radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
+  background: radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
     radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
-    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%),
-    var(--surface-dark);
+    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%), var(--surface-dark);
 }
 
 .zkm-bg--modal {
-  background:
-    radial-gradient(
+  background: radial-gradient(
       620px at 19% 0%,
       rgba(99, 58, 255, 0.7),
       rgba(99, 58, 255, 0.5) 25%,
@@ -1502,6 +1499,24 @@
   align-items: center;
   gap: var(--space-24);
   margin-left: auto;
+}
+/* Laid out from the end, so the banner takes only the room left of the actions and wraps below
+   them, never they below it. Its minimum is its content's, capped at the bar's width. */
+.zkm-top-bar--banner {
+  flex-flow: row-reverse wrap;
+  container-type: inline-size;
+}
+.zkm-top-bar--banner > .zkm-top-bar__actions {
+  margin-left: 0;
+}
+.zkm-top-bar__banner {
+  order: 1;
+  display: flex;
+  flex: 1 1 0;
+  max-width: 100%;
+}
+.zkm-top-bar--banner > .zkm-top-bar__leading {
+  order: 2;
 }
 
 /* ---- TopNavIconButton ---- */

@@ -70,6 +70,7 @@ import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
 import { useDomLayoutEffect } from "../useDomEffect"
 import { activePath } from "./activePath"
+import { NoticeSlot } from "./noticeSlot"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -186,6 +187,8 @@ export function SidebarLayout({
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || demoMode.active()
   const savings = useSavingsAvailable(session)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
+  const setNoticeSlot = useContext(NoticeSlot)
+  const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
   const scannerAvailable =
     enablePhoneScan &&
     phone &&
@@ -500,7 +503,7 @@ export function SidebarLayout({
                     </div>
                   </div>
                 ) : (
-                  <TopBar>
+                  <TopBar banner={noticeHost}>
                     {themeButton}
                     {unlocked && <NotificationsBell />}
                     {!unpicked && (
@@ -519,8 +522,10 @@ export function SidebarLayout({
                     )}
                   </TopBar>
                 )}
+                {phone && noticeHost}
               </div>
             )}
+            {pageHeader && noticeHost}
             <Outlet />
           </div>
         </main>
