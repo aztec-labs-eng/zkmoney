@@ -3,6 +3,7 @@
 import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
 import {
   checkSpentViaPaylinkService,
+  createCatchUp,
   createClock,
   createContactsByL2,
   createTagForwardResolver,
@@ -21,7 +22,6 @@ import {
   sweepLinks,
   TransferEventScanner,
   validateAddress,
-  type CatchUp,
   type Contacts,
   type Database,
   type FeedItem,
@@ -74,8 +74,6 @@ export interface ActivityDeps {
   now: () => number
   transfers: Transfers
   links: Paylinks
-  /** The transfer scan's, which the Session's Milestones also follow. */
-  catchUp: CatchUp
   wallet: ObsidionWallet
   account: ObsidionAccount
   /** Main's token. */
@@ -108,8 +106,9 @@ export interface AccountActivity {
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info, transfers, links, catchUp } = deps
+  const { wallet, account, token, contracts, info, transfers, links } = deps
   const accountAddress = account.getAddress().toString()
+  const catchUp = createCatchUp()
   const source = createTransferEventSource({
     wallet,
     tokenAddress: info.address,

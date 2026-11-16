@@ -221,13 +221,12 @@ describe("engine account", () => {
     expect(page.balance()).toEqual({ ...DAI, complete: false })
   })
 
-  it("marks the first balance once it is read, and the deposits replayed once a pass completes", async () => {
+  it("marks the first balance once it is read, and the deposits replayed once a pass does not fall short", async () => {
     vi.useFakeTimers()
     const passes: DepositPass[] = ["short", "settling"]
     const held = account({ replayDeposits: () => Promise.resolve(passes.shift() ?? "stored") })
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
-    expect(held.milestones.reached("firstBalance")).toBe(false)
     await page.request("signIn", SIGN_IN)
     await vi.advanceTimersByTimeAsync(0)
     expect(held.milestones.reached("firstBalance")).toBe(true)

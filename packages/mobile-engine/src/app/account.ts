@@ -201,12 +201,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     // One scope per account, as a web wallet Session's namespace is.
     const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
-    const catchUp = createCatchUp()
     const core = openSessionCore({
       db,
       now: page.now,
       sinceLoad: page.sinceLoad,
-      catchUp,
+      // Not the scan's: its boot sync would hold the activity's catch-up for minutes.
+      catchUp: createCatchUp(),
       account: true,
     })
     const store = core.sipaDeposits
@@ -284,7 +284,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
       transfers: core.transfers,
       links: core.paylinks,
-      catchUp,
       wallet,
       account,
       token: main,
