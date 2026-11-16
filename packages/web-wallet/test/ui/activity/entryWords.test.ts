@@ -136,4 +136,47 @@ describe("entryWords", () => {
     const purchase = item({ kind: "tagPurchase", tag: "nightowl", price: 5n * DOLLAR })
     expect(row(purchase)).toEqual(["@nightowl", "Tag purchase · 09:12", "-$5"])
   })
+
+  it("titles a vault switch by the vault it lands in, unsigned on either account", () => {
+    const vaults = new Map([
+      ["usds", { name: "USDS" }],
+      ["steak", { name: "Steakhouse", coin: "steak.svg" }],
+    ])
+    const switchCtx = (state: string) => {
+      const base = ctx(state === "done" ? undefined : { remaining: true, seconds: 25 * 60 })
+      const price = {
+        assetSymbol: "USDS",
+        sharePrice: DOLLAR,
+        shareDecimals: 18,
+        assetDecimals: 18,
+        shareSymbol: "sUSDS",
+      }
+      return {
+        ...base,
+        vaults,
+        host: { ...base.host, movePrice: () => price },
+      } as unknown as WordsContext
+    }
+    const swap = (state: string) =>
+      item({
+        kind: "move",
+        direction: "out",
+        pending: state !== "done",
+        move: {
+          holdingId: "usds",
+          intoHoldingId: "steak",
+          direction: "out",
+          amount: 500n * DOLLAR,
+        },
+        state: { kind: state },
+      }) as MoveItem
+    const done = entryWords(swap("done"), switchCtx("done"))
+    expect(done).toMatchObject({ title: "Steakhouse vault", coin: "steak.svg", neutral: true })
+    expect(entryLine(done, "completed", at(9, 12))).toBe("Switched from USDS vault · 09:12")
+    const moving = entryWords(swap("pending"), switchCtx("pending"))
+    expect(entryLine(moving, "inProgress", at(9, 12))).toBe(
+      "Switching from USDS vault · About 25 min left",
+    )
+    expect(moveWords(swap("done"), "savings", switchCtx("done")).amount).not.toMatch(/^[+-]/)
+  })
 })
