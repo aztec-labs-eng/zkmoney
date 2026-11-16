@@ -333,6 +333,10 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) => pay((held) => held.send(payment)),
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async depositAction({ action }) {
+      signedIn()
+      throw new WalletError("invariant", `the page serves no deposit ${action} yet`)
+    },
   }
   return {
     state,

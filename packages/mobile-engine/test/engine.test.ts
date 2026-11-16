@@ -445,6 +445,7 @@ describe("engine requests", () => {
       reply: { ok: false, failure: { code: "wallet.notReady" } },
     },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
+    { method: "depositAction", params: '{"action":"address"}', boot: ready, reply: unknown },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },
   ])("$method($params) replies $reply.ok over the page's entry", async (request) => {
     const page = (open = running(request.boot))
