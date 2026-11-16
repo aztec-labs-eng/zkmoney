@@ -116,6 +116,7 @@ const posted = { protocol: 1, ...facts } as const
 function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
+  runtimeVisible?: ReadonlyStore<boolean>,
 ) {
   const pace = createPace()
   const visible = memoryStore(true)
@@ -128,7 +129,7 @@ function running(
     query: queries({ pace, visible, now }),
     runtime: {
       db: openDatabase(memoryBackend()),
-      visible,
+      visible: runtimeVisible ?? visible,
       pace,
       now,
       sinceLoad: () => performance.now(),
@@ -219,6 +220,36 @@ describe("engine account", () => {
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
     expect(page.balance()).toEqual({ ...DAI, complete: false })
+  })
+
+  it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
+    const visible = memoryStore(true)
+    let watchers = 0
+    const watched: ReadonlyStore<boolean> = {
+      ...visible.readonly,
+      subscribe(listener) {
+        watchers++
+        const off = visible.subscribe(listener)
+        return () => {
+          watchers--
+          off()
+        }
+      },
+    }
+    let land!: (held: OpenedAccount) => void
+    const opening: FoundAccount = { stale: false, open: () => new Promise((done) => (land = done)) }
+    const page = running(
+      () => Promise.resolve(booted({ find: () => Promise.resolve(opening) })),
+      undefined,
+      watched,
+    )
+    const reply = page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(land).toBeDefined())
+    page.stop()
+    page.engine.close()
+    land(account())
+    expect(await reply).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(watchers).toBe(0)
   })
 
   it("marks the first balance once it is read, and the deposits replayed once a pass does not fall short", async () => {

@@ -224,6 +224,8 @@ export function createEngine(deps: EngineDeps): Engine {
   })
   /** Starts at sign-in, over the account's Milestones. */
   let runtime: Runtime | undefined
+  /** A sign-in that lands after `close` starts nothing. */
+  let closed = false
 
   /** A list of the signed-in account's, from its sign-in on. */
   const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
@@ -353,6 +355,10 @@ export function createEngine(deps: EngineDeps): Engine {
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
         const held = await found.open()
+        if (closed) {
+          held.milestones.stop()
+          throw new WalletError("aborted", "the engine closed")
+        }
         opened.set(held)
         runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
           ...deps.runtime,
@@ -402,6 +408,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     close() {
+      closed = true
       runtime?.stop()
       opened.get()?.milestones.stop()
       account.close()
