@@ -446,7 +446,7 @@ and the steps name the key instead of showing a QR code. Only a browser below th
 (Safari before 26, Firefox before 139) is refused outright, and only at creation: a sign-in there
 still runs, and the browser's prompt offers this computer's own copy or a security key. These
 rules, the gates, the refusals and the WebAuthn wrapper live in
-[`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (`src/policy/`, `src/ceremony/`),
+[`@obsidion/passkey-web`](../../packages/passkey-web/README.md) (`src/rules/`, `src/browser/`, `src/refusals/`, `src/ceremony/`),
 which the wallet composes: the wallet keeps its anchors, identity map and key cache and takes the
 ceremony sequence and every decision in it from the package.
 
@@ -1173,7 +1173,7 @@ The SIPA checks nothing about the record before the operation runs: only the acc
 | Verify-before-commit selection over two candidates                                             | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts)                                                                                                                                                                                                                          |
 | Backup passkey envelope (seal, open, metadata readers); the account's keys by tag              | [`passkeyEnvelope.ts`](../../packages/front-core/src/oxide/passkeyEnvelope.ts), [`passkeyCredentialByTag.ts`](../../packages/front-core/src/oxide/passkeyCredentialByTag.ts)                                                                                                                                        |
 | `AlphaAuthService` contract, pure `deriveAccountAddress(msk, [key])`                           | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)                                                                                                                                                     |
-| Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](../../packages/launch-campaign-web/src/registration/campaignAccount.ts)                                                                                                                                                                                                                        |
+| Campaign: creation and slot-rule sign-in over the shared drivers, Aztec-free reduction         | [`campaignAccount.ts`](https://github.com/aztec-labs-eng/obsidion-wallet/blob/cdb23678a2b79b74ffee3830c836139f562186ad/packages/launch-campaign-web/src/registration/campaignAccount.ts) (deleted with the launch campaign in [#2492](https://github.com/aztec-labs-eng/obsidion-wallet/pull/2492))                                                                                                                                                                                                                        |
 
 ---
 

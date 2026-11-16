@@ -25,7 +25,7 @@ The view has the 11 columns in the contract file, in that order, and is defined 
 - A report is visible only while `created_at >= statement_timestamp() - INTERVAL '90 days'`.
 - These rules apply to every query on the view: lists, aggregates, and reads of one report by ID.
 
-The 90-day window controls read visibility only. Expired rows stay in `error_reports` until an operator deletes them. `ERROR_REPORT_RETENTION_DAYS` in `src/errorReportPolicy.ts` has the same value, and `test/cloudConsoleReadContract.test.ts` fails if the constant, the contract file and the view differ.
+The 90-day window controls read visibility only. Expired rows stay in `error_reports` until an operator deletes them. `ERROR_REPORT_RETENTION_DAYS` in `src/errorReportPolicy.ts` has the same value, and `test/db/cloudConsoleReadContract.test.ts` fails if the constant, the contract file and the view differ.
 
 ## Reader login
 

@@ -267,7 +267,7 @@ A recipient with no account can still cash a direct link out to Ethereum. The cr
 a **voucher** at creation: one use of their own ClaimFPC allowance, minted by `gift_voucher` as a
 single-use note the escrow owns on the FPC's `voucher` rail
 ([Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)). Whoever
-holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (`paylink/paylinkVoucher.ts`)
+holds the link holds the escrow's keys, so `exitPaylinkWithVoucher` (sdk `services/paylink/claim/paylinkVoucher.ts`)
 builds a `sponsor` batch with the escrow as the FPC's `user`, carrying `claim_to_l1`, the broadcast
 of the burn's finalization request and the token's `publish_da`: no account call, no passkey, no registration. `paylinkVoucherUses` reports whether a link
 still carries one. Email exits use the same sponsorship with a destination-bound zkJWT proof.

@@ -35,6 +35,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops`     | [`account/web-passkey-rps.md`](account/web-passkey-rps.md)               | Browser and desktop RP selection, deployment order, disposable state and validation.                                                                  |
 | `current` | [`account/secret-key.md`](account/secret-key.md) | Passkey WebAuthn-PRF derivation of the MSK, provider compatibility, persistence, recovery, and failure modes. |
 | `current` | [`account/l1-settled-depth.md`](account/l1-settled-depth.md) | Why the backup passkey add counts an Ethereum block settled one block behind the tip and re-reads the sweep after the re-root instead of waiting for finality: the reorg data, the cost, what it does not cover. |
+| `current` | [`account/identity-generations.md`](account/identity-generations.md) | How sign-in finds an account after Oxide replaces its L1 account factory: a generation (one ClaimFPC and the factory, implementation and NamePortal its `Config` pins), the catalog built from the config profile, which generation finds the account and which ClaimFPC pays, and the boundaries. |
 
 ## Deposits and withdrawals
 
@@ -59,6 +60,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `current` | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | Noir escrow contracts, shared note and lifecycle primitives, per-flavor claims, refunds, replay protection, and per-link bindings. |
 | `current` | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Email-paylink zkJWT proof caching, address binding, registry revalidation, freshness, reuse, and invalidation. |
 | `current` | [`paylink/golden-ticket.md`](paylink/golden-ticket.md) | Paylink golden ticket: the link pays for the recipient's registration, the Noir proof and account-service entitlement behind the ticket schedule, the burn, and the signup, activation and recovery flows. |
+| `ops` | [`paylink/swap-claim-tests.md`](paylink/swap-claim-tests.md) | The paylink swap tests (a link claimed as USDC to an Ethereum address, direct and email-locked): what they prove, how to run them against the local sandbox, and their CI limits. |
 | `current` | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP identity and client lifecycle, signed Registry binding, transfer notifications, payment requests and the inbox for requests from non-contacts, and ConnectBack delivery and verification. |
 
 ## Protocol migration
@@ -81,6 +83,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`ci-metrics.md`](ci-metrics.md) | CI run and job records sent to the shared Loki: what is sent, how to query it, the ingestion key, and re-sending. |
 | `ops` | [`analytics/environments.md`](analytics/environments.md) | Staging/production metrics routing, project credentials, dashboard seeding, release verification, and the wallet geography rollout checks. |
 | `ops` | [`analytics/dashboards.md`](analytics/dashboards.md) | Usage-metrics reporting layer: the ULT-719 outcome → PostHog panel / k=5 view mapping, five funnel dashboards, cross-cutting panels, the country and region on consented wallet events, the gated Postgres precision views, and error reports read from Postgres through the cloud-console. |
+| `historical` | [`analytics/campaign-dashboards.md`](analytics/campaign-dashboards.md) | Retired launch-campaign metrics: the waitlist and queue dashboards, go/no-go thresholds, data-quality caveats, Postgres precision queries and the facts forwarder, kept for the history those dashboards still hold. |
 | `ops` | [`cloud-console-read-contract.md`](cloud-console-read-contract.md) | Deprecated. Error-report read contract v1 for consoles: the restricted view and its columns, environment and 90-day visibility, the per-database reader login and its privileges, provisioning effects, migration prerequisites and the change policy. |
 | `ops` | [`cloud-console-maintenance.md`](cloud-console-maintenance.md) | Manual error-report purge and legacy classification: read visibility versus physical deletion and backups, preview and execute commands, Fargate one-off runs, evidence gates, retries and owners. |
 | `ops` | [`cloud-console-cutover.md`](cloud-console-cutover.md) | Deprecated. Per-environment removal of the error-report PostHog export after console readiness: release gates, deployment and worker shutdown check, zero-export checks, rollback, PostHog report object retirement and the historical event decision. |
@@ -93,6 +96,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `front-core` and `passkey-web`. |
+| `contributor` | [`proposals/web-wallet-refactor-preamble.md`](proposals/web-wallet-refactor-preamble.md) | The preamble at the top of every web wallet refactor slice prompt: when to stop and report, rules the guidelines do not state, layout, lint, review findings, tests, the slice process and what to report back. The root `AGENTS.md` requires it for every refactor slice. |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
@@ -123,6 +127,19 @@ These designs are not implemented. Do not treat them as current product behavior
 | --- | --- | --- |
 | `proposal` | [`proposals/deposit-from-l2.md`](proposals/deposit-from-l2.md) | Proposed deposits from EVM L2s such as Arbitrum and Base through automated L2→L1→Aztec routing. |
 | `proposal` | [`proposals/paylink-ideas.md`](proposals/paylink-ideas.md) | Ideas for universal payment links, auto-portal addresses, UltraTag, offramp integrations, and claim UX. |
+| `proposal` | [`proposals/web-wallet-rewrite.md`](proposals/web-wallet-rewrite.md) | Analysis of web-wallet, front-core and passkey-web and a phased plan around one storage, state, task and error model; the refactor slices follow its in-place path (section 10). |
+| `proposal` | [`proposals/xmtp-bootstrap-handle.md`](proposals/xmtp-bootstrap-handle.md) | Making the bootstrap EOA the wallet's XMTP address, so messaging reachability needs no L1 write and no signed binding. |
+
+## Implemented design records
+
+These proposals shipped. The current behavior is in the current documents above, such as [`bridge/sipa-deposits.md`](bridge/sipa-deposits.md); these records keep the reasoning behind it.
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `historical` | [`proposals/sipa-intents.md`](proposals/sipa-intents.md) | Design of the generic SIPA intent: one stealth-deposit primitive bound to an `intentHash`, with deposit, registration and migration as intents with their own executors. |
+| `historical` | [`proposals/registration-fee.md`](proposals/registration-fee.md) | Design of registration by deposit: name registration as the first SIPA intent, the claim server's NameClaim, the minimum deposit and the fee routed to the FPC pool, and why the X sign-in gate went. |
+| `historical` | [`proposals/registration-fee-plan.md`](proposals/registration-fee-plan.md) | Stacked-PR delivery plan for registration by deposit across oxide and this repository, superseded in part by the generic-intent rebuild; its header lists which tracks survive. |
+| `historical` | [`proposals/registration-terms-and-admission.md`](proposals/registration-terms-and-admission.md) | Deltas for operator-signed `{fee, minDeposit}` registration terms in place of the fee waiver, wallet entry gated on waitlist admission, and a wallet that runs without a name. |
 
 ## Notion upstream and contribution rule
 

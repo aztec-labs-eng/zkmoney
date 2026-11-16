@@ -24,7 +24,7 @@ the scope of this document. See the
 
 These files show how each mechanism is used:
 [web ClaimFPC onboarding](../../packages/web-wallet/src/features/registration/claimSponsorship.ts), the
-[account-service paymaster](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts),
+[account-service paymaster](https://github.com/aztec-labs-eng/obsidion-wallet/blob/6392b565260ff205da5b8fe3a4601554ef7936d3/packages/backend/account-service/src/services/paymaster/paymaster_service.ts) (deleted in [#1224](https://github.com/aztec-labs-eng/obsidion-wallet/pull/1224)),
 and the
 [SponsorFPC contract](../../packages/contracts/contracts/fee_paying/sponsor_fpc/src/main.nr).
 
@@ -320,9 +320,9 @@ entrypoints, proofs, quotas, or policies. Production selects Pimlico's verifying
 paymaster and bundler when `OXIDE_ACCOUNT_PIMLICO_API_KEY` is configured. The self-hosted
 OxidePaymaster and raw-key bundler are for development, anvil, and sandbox environments only. See
 [account-service configuration](../../packages/backend/account-service/src/config.ts#L1),
-[paymaster selection](../../packages/backend/account-service/src/services/paymaster/paymaster_service.ts#L1),
+[paymaster selection](https://github.com/aztec-labs-eng/obsidion-wallet/blob/6392b565260ff205da5b8fe3a4601554ef7936d3/packages/backend/account-service/src/services/paymaster/paymaster_service.ts#L1) (deleted in [#1224](https://github.com/aztec-labs-eng/obsidion-wallet/pull/1224)),
 and
-[sponsored-operation allowlist](../../packages/backend/account-service/src/services/opAllowlist.ts).
+[sponsored-operation allowlist](https://github.com/aztec-labs-eng/obsidion-wallet/blob/6392b565260ff205da5b8fe3a4601554ef7936d3/packages/backend/account-service/src/services/opAllowlist.ts) (deleted in [#1224](https://github.com/aztec-labs-eng/obsidion-wallet/pull/1224)).
 
 ### 2.2 SponsorFPC
 
