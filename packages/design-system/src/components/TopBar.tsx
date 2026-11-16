@@ -6,14 +6,24 @@ export interface TopBarProps {
   leading?: ReactNode
   /** Actions, right-aligned: TopNavIconButtons and an AccountPill. */
   children: ReactNode
+  /**
+   * A status, such as a running transaction, in the room the actions leave: left of them, shrinking
+   * before they do, and on its own line under them once even its minimum width no longer fits.
+   */
+  banner?: ReactNode
   className?: string
 }
 
 /** The shell's action bar above the content. */
-export function TopBar({ leading, children, className }: TopBarProps) {
+export function TopBar({ leading, children, banner, className }: TopBarProps) {
   return (
-    <div className={["zkm-top-bar", className].filter(Boolean).join(" ")}>
+    <div
+      className={["zkm-top-bar", banner !== undefined && "zkm-top-bar--banner", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {leading && <div className="zkm-top-bar__leading">{leading}</div>}
+      {banner !== undefined && <div className="zkm-top-bar__banner">{banner}</div>}
       <div className="zkm-top-bar__actions">{children}</div>
     </div>
   )
