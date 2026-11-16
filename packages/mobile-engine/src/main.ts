@@ -4,9 +4,9 @@ import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { serve } from "./app/serve"
-import { nativeHost, nativeSign } from "./platform/host"
+import { nativeHost, nativeSign, nativeStoreKey } from "./platform/host"
 import { nativeProve } from "./platform/nativeProver"
-import { removePageData } from "./platform/pxeStore"
+import { removePageData } from "./platform/pageStores"
 
 declare const __PAGE_BUILD__: string
 declare const __AZTEC_MAJOR__: string
@@ -22,15 +22,16 @@ function openPage() {
   const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
   const prove = nativeProve(window, __AZTEC_MAJOR__)
+  const storeKey = nativeStoreKey(window)
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    boot: () => bootWallet(config, { query, now, sign: nativeSign(window) }, prove),
+    boot: () => bootWallet(config, { query, now, sign: nativeSign(window) }, { prove, storeKey }),
     query,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
-    removeData: removePageData,
+    removeData: () => removePageData(storeKey),
     reload: () => setTimeout(() => location.reload()),
   })
   const view = document.getElementById("state")
