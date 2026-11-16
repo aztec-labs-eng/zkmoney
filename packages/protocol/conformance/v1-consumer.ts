@@ -5,17 +5,33 @@ import type {
   Account,
   AccountStatus,
   Amount,
-  CreateAccountInput,
+  AnyOperation,
   ErrorCategory,
-  L1Address,
+  EvmDestination,
+  Fee,
+  Keys,
+  LegStatus,
+  Names,
+  NewPasskey,
   Operation,
   OperationKind,
+  Operations,
   OperationSnapshot,
-  PasskeyAuthenticator,
+  Parsers,
+  PaylinkPayout,
   PaylinkStatus,
+  PaylinkUrl,
+  PaymentSource,
   ProtocolStorage,
+  Quotes,
+  RecoveryResult,
+  RegistrationFunding,
   RequiredAction,
+  Signer,
+  Tag,
+  TagAvailability,
   TagLookup,
+  TokenAmount,
   ZkMoneyProtocolV1,
 } from "../src/v1/index.js"
 
@@ -28,10 +44,14 @@ export const protocolMembers: { [K in keyof ZkMoneyProtocolV1]?: true } = {
   parse: true,
   keys: true,
   names: true,
-  paylinks: true,
-  createAccount: true,
+  quoteRegistration: true,
+  registerAccount: true,
   recoverAccount: true,
   openAccount: true,
+  inspectPaylink: true,
+  quoteCashOutPaylink: true,
+  cashOutPaylink: true,
+  operations: true,
   isProtocolError: true,
 }
 
@@ -43,17 +63,67 @@ export const accountMembers: { [K in keyof Account]?: true } = {
   status: true,
   balances: true,
   received: true,
-  registration: true,
-  payments: true,
   paylinks: true,
-  deposits: true,
-  withdrawals: true,
   operations: true,
-  prepareAddPasskey: true,
-  prepareMigration: true,
-  authorize: true,
-  send: true,
+  quotes: true,
+  changeTag: true,
+  addBackupPasskey: true,
+  openDepositAddress: true,
+  sendPayment: true,
+  withdraw: true,
+  createPaylink: true,
+  claimPaylink: true,
+  refundPaylink: true,
+  migrate: true,
+  collectFunds: true,
   close: true,
+}
+
+export const quoteMembers: { [K in keyof Quotes]?: true } = {
+  addBackupPasskey: true,
+  sendPayment: true,
+  withdraw: true,
+  createPaylink: true,
+  claimPaylink: true,
+  refundPaylink: true,
+  migrate: true,
+  collectFunds: true,
+}
+
+export const parserMembers: { [K in keyof Parsers]?: true } = {
+  tag: true,
+  evmAddress: true,
+  aztecAddress: true,
+  paylink: true,
+  masterSecret: true,
+}
+
+export const keyMembers: { [K in keyof Keys]?: true } = {
+  prfSalts: true,
+  masterSecretFromPrf: true,
+  deriveIdentity: true,
+  deriveAztecAddress: true,
+}
+
+export const nameMembers: { [K in keyof Names]?: true } = {
+  nameHash: true,
+  availability: true,
+  lookup: true,
+  nameOf: true,
+}
+
+export const operationsMembers: { [K in keyof Operations]?: true } = {
+  get: true,
+  list: true,
+}
+
+export const operationMembers: { [K in keyof Operation<OperationKind>]?: true } = {
+  id: true,
+  kind: true,
+  snapshot: true,
+  watch: true,
+  resume: true,
+  cancel: true,
 }
 
 export function memoryStorage(): ProtocolStorage {
@@ -70,7 +140,7 @@ export function memoryStorage(): ProtocolStorage {
   }
 }
 
-export function delegatingAuthenticator(sign: PasskeyAuthenticator["sign"]): PasskeyAuthenticator {
+export function delegatingSigner(sign: Signer["sign"]): Signer {
   return { sign }
 }
 
@@ -86,55 +156,192 @@ export async function settle<K extends OperationKind>(
   return last
 }
 
-/** Creates an account and starts registering a tag. Returns what the user must do to pay for it. */
+/** Registers a new account and returns what the user must do to pay for its tag. */
 export async function signUp(
   protocol: ZkMoneyProtocolV1,
-  input: CreateAccountInput,
+  passkey: NewPasskey,
   wanted: string,
 ): Promise<RequiredAction | null> {
   const tag = protocol.parse.tag(wanted)
-  if (tag === null || (await protocol.names.availability(tag)) !== "available") return null
-  const { account } = await protocol.createAccount(input)
-  const draft = await account.registration.prepare({ tag })
-  const snapshot = await settle(await account.send(await account.authorize(draft)))
+  if (tag === null || !canRegister(await protocol.names.availability(tag))) return null
+  const quote = await protocol.quoteRegistration({ tag })
+  const { registration } = await protocol.registerAccount({ ...passkey, tag }, { quote })
+  const snapshot = await settle(registration)
   return snapshot.status === "actionRequired" ? snapshot.action : null
 }
 
-/** Pays a tag. Returns the L2 transaction hash once the payment is included. */
+/** Signs in on a device that holds nothing, and returns the secret for the platform to keep. */
+export async function signIn(
+  protocol: ZkMoneyProtocolV1,
+  signer: Signer,
+  tag?: Tag,
+): Promise<string | null> {
+  const recovery: RecoveryResult = await protocol.recoverAccount(signer, tag ? { tag } : {})
+  switch (recovery.status) {
+    case "found":
+      return recovery.secret
+    case "notFound":
+      return null
+    default:
+      return closed(recovery)
+  }
+}
+
+/** Pays a tag the amount the user reviewed. */
 export async function payTag(
   protocol: ZkMoneyProtocolV1,
   account: Account,
   wanted: string,
   amount: Amount,
-): Promise<string | null> {
+  signer: Signer,
+): Promise<boolean> {
   const tag = protocol.parse.tag(wanted)
-  if (tag === null) return null
-  const draft = await account.payments.prepare({ to: { tag }, amount })
-  if (draft.quote.to.tag !== tag) return null
-  const snapshot = await settle(await account.send(await account.authorize(draft)))
-  return snapshot.status === "succeeded" ? snapshot.result.txHash : null
+  if (tag === null) return false
+  const input = { to: { tag }, amount }
+  const quote = await account.quotes.sendPayment(input)
+  if (quote.to.tag !== tag) return false
+  const snapshot = await settle(await account.sendPayment(input, signer, { quote }))
+  return snapshot.status === "succeeded"
 }
 
-/** Withdraws to L1, and gives the release transaction when the relayer has not released it. */
-export async function withdraw(
+/** Withdraws to Base, and signs again if the operation asks. */
+export async function withdrawToBase(
+  protocol: ZkMoneyProtocolV1,
   account: Account,
-  to: L1Address,
+  address: string,
   amount: Amount,
-): Promise<OperationSnapshot<"withdrawal">> {
-  const draft = await account.withdrawals.prepare({ to, amount })
-  const operation = await account.send(await account.authorize(draft))
+  signer: Signer,
+): Promise<OperationSnapshot<"withdrawal"> | null> {
+  const parsed = protocol.parse.evmAddress(address)
+  const base = protocol.network.chains.find((chain) => chain.name === "base")
+  if (parsed === null || !base?.payouts) return null
+  const to: EvmDestination = { chain: "base", address: parsed }
+  const operation = await account.withdraw({ to, amount }, signer)
   const snapshot = await settle(operation)
-  if (snapshot.status === "actionRequired" && snapshot.action.kind === "approve") {
-    return operation.resume()
+  if (snapshot.status === "actionRequired" && snapshot.action.kind === "sign") {
+    return operation.resume(signer)
   }
   return snapshot
 }
 
+/** Cashes a link out to Ethereum with no account. */
+export async function cashOut(
+  protocol: ZkMoneyProtocolV1,
+  link: PaylinkUrl,
+  to: EvmDestination,
+): Promise<boolean> {
+  if (!(await protocol.inspectPaylink(link)).sponsored) return false
+  const quote = await protocol.quoteCashOutPaylink({ link, to })
+  const snapshot = await settle(await protocol.cashOutPaylink({ link, to }, { quote }))
+  return snapshot.status === "succeeded"
+}
+
 /** Creates a paylink and returns it once it can be claimed. */
-export async function createPaylink(account: Account, amount: Amount): Promise<string | null> {
-  const draft = await account.paylinks.prepareCreate({ amount })
-  const snapshot = await settle(await account.send(await account.authorize(draft)))
+export async function createPaylink(
+  account: Account,
+  amount: Amount,
+  signer: Signer,
+): Promise<string | null> {
+  const snapshot = await settle(await account.createPaylink({ amount }, signer))
   return snapshot.status === "succeeded" ? snapshot.result.link : null
+}
+
+/** The address to show for a deposit, once it can receive funds. */
+export async function depositAddress(account: Account, amount: Amount): Promise<string | null> {
+  const snapshot = await settle(await account.openDepositAddress({ asset: amount.asset }))
+  return snapshot.status === "actionRequired" && snapshot.action.kind === "fund"
+    ? snapshot.action.address.address
+    : null
+}
+
+/** What a withdrawal in the history delivered. */
+export async function withdrawn(operation: AnyOperation): Promise<TokenAmount | null> {
+  if (operation.kind !== "withdrawal") return null
+  const snapshot = await operation.snapshot()
+  return snapshot.status === "succeeded" ? snapshot.result.received : null
+}
+
+/** What a claim delivered, from a snapshot of any kind. */
+export function claimed(snapshot: OperationSnapshot): bigint | null {
+  if (snapshot.kind !== "paylinkClaim" || snapshot.status !== "succeeded") return null
+  return describePayout(snapshot.result.payout)
+}
+
+export function describePayout(payout: PaylinkPayout): bigint {
+  switch (payout.kind) {
+    case "account":
+      return payout.received.value
+    case "chain":
+      return payout.received.value
+    default:
+      return closed(payout)
+  }
+}
+
+export function canRegister(availability: TagAvailability): boolean {
+  switch (availability) {
+    case "available":
+      return true
+    case "registered":
+    case "reserved":
+    case "blocked":
+      return false
+    default:
+      return closed(availability)
+  }
+}
+
+export function describeSource(source: PaymentSource): string {
+  switch (source.kind) {
+    case "account":
+      return source.tag ?? source.aztecAddress
+    case "deposit":
+      return source.chain
+    case "paylink":
+      return source.kind
+    default:
+      return closed(source)
+  }
+}
+
+export function describeFee(fee: Fee): bigint {
+  switch (fee.kind) {
+    case "sponsored":
+      return 0n
+    case "charged":
+      return fee.amount.value
+    default:
+      return closed(fee)
+  }
+}
+
+export function describeFunding(funding: RegistrationFunding): string {
+  switch (funding.kind) {
+    case "transfer":
+      return funding.chain
+    case "paylink":
+      return funding.link
+    default:
+      return closed(funding)
+  }
+}
+
+export function describeKind(kind: OperationKind): string {
+  switch (kind) {
+    case "registration":
+    case "payment":
+    case "withdrawal":
+    case "paylinkCreate":
+    case "paylinkClaim":
+    case "paylinkRefund":
+    case "addPasskey":
+    case "migration":
+    case "collection":
+    case "deposit":
+      return kind
+    default:
+      return closed(kind)
+  }
 }
 
 export function describeLookup(lookup: TagLookup): string {
@@ -168,11 +375,11 @@ export function describeStatus(status: AccountStatus): string {
 
 export function describeAction(action: RequiredAction): string {
   switch (action.kind) {
-    case "approve":
-      return action.kind
+    case "sign":
+      return action.credentialIds.join(",")
     case "fund":
-      return action.address
-    case "submitL1":
+      return action.address.address
+    case "submit":
       return action.transaction.to
     default:
       return closed(action)
@@ -182,7 +389,7 @@ export function describeAction(action: RequiredAction): string {
 export function describeSnapshot(snapshot: OperationSnapshot): string {
   switch (snapshot.status) {
     case "pending":
-      return snapshot.phase
+      return snapshot.legs.map((leg) => `${leg.kind}:${describeLeg(leg.status)}`).join(" ")
     case "actionRequired":
       return describeAction(snapshot.action)
     case "succeeded":
@@ -191,6 +398,19 @@ export function describeSnapshot(snapshot: OperationSnapshot): string {
       return snapshot.failure.code
     default:
       return closed(snapshot)
+  }
+}
+
+export function describeLeg(status: LegStatus): string {
+  switch (status) {
+    case "waiting":
+    case "running":
+      return "open"
+    case "done":
+    case "failed":
+      return "closed"
+    default:
+      return closed(status)
   }
 }
 

@@ -7,7 +7,6 @@
  */
 
 declare const brand: unique symbol
-declare const stage: unique symbol
 
 /** A `T` that only a parser or the protocol produces. */
 export type Brand<T, Name extends string> = T & { readonly [brand]: Name }
@@ -32,19 +31,30 @@ export type Tag = Brand<string, "Tag">
 /** ENS namehash of `<tag>.<nameDomain>`. The chain holds a tag only in this form. */
 export type NameHash = Brand<Hex, "NameHash">
 
-export type L1Address = Brand<Hex, "L1Address">
+/** An address on Ethereum or another EVM chain the network reaches. */
+export type EvmAddress = Brand<Hex, "EvmAddress">
 export type AztecAddress = Brand<Hex, "AztecAddress">
-export type L1TxHash = Brand<Hex, "L1TxHash">
-export type L2TxHash = Brand<Hex, "L2TxHash">
+export type TxHash = Brand<Hex, "TxHash">
 
 /** WebAuthn credential id, base64url. */
 export type CredentialId = string
 /** A payment link. Whoever holds it can claim its funds. */
 export type PaylinkUrl = Brand<string, "PaylinkUrl">
 
-/** A quantity of one asset in its smallest unit. */
+/** An EVM chain the network reaches. `network.chains` lists them. */
+export type ChainName = "ethereum" | "base" | (string & {})
+/** Where funds are: in zk.money, or on an EVM chain. */
+export type Location = "zkMoney" | ChainName
+
+/** A quantity of one zk.money asset in its smallest unit. */
 export interface Amount {
   readonly asset: AssetId
+  readonly value: bigint
+}
+
+/** A quantity of a token on an EVM chain in its smallest unit. */
+export interface TokenAmount {
+  readonly token: Token
   readonly value: bigint
 }
 
@@ -52,23 +62,33 @@ export interface Amount {
 
 export interface NetworkInfo {
   readonly id: NetworkId
-  readonly l1ChainId: number
   /** The Aztec rollup the network runs on now. v1 behavior does not depend on it. */
   readonly rollupVersion: bigint
   /** Parent domain of every tag: tag `alice` is the name `alice.<nameDomain>`. */
   readonly nameDomain: string
   /** WebAuthn relying party every passkey of this network is created under. */
   readonly passkeyRpId: string
+  /** Ethereum first. */
+  readonly chains: readonly ChainInfo[]
   readonly assets: readonly AssetInfo[]
   readonly limits: NetworkLimits
   readonly features: NetworkFeatures
+}
+
+export interface ChainInfo {
+  readonly name: ChainName
+  readonly chainId: number
+  /** Deposit addresses can be opened on this chain. */
+  readonly deposits: boolean
+  /** Withdrawals and paylink claims can pay out on this chain. */
+  readonly payouts: boolean
 }
 
 export interface AssetInfo {
   readonly id: AssetId
   readonly symbol: string
   readonly decimals: number
-  /** The most one transaction can move. An action may set a lower limit; `prepare` reports it. */
+  /** The most one transaction can move. An action may set a lower limit; its quote reports it. */
   readonly maxAmount: bigint
 }
 
@@ -82,34 +102,35 @@ export interface NetworkLimits {
 export interface NetworkFeatures {
   /** Paylinks only the owner of an email address can claim. */
   readonly emailPaylinks: boolean
-  /** Registration paid from a paylink rather than an L1 transfer. */
+  /** Registration paid from a paylink. */
   readonly paylinkRegistration: boolean
 }
 
-export interface L1Token {
-  readonly address: L1Address
+export interface Token {
+  readonly chain: ChainName
+  readonly address: EvmAddress
   readonly symbol: string
   readonly decimals: number
 }
 
-/** A token an L1 funding address accepts, in that token's units. */
+/** A token a deposit or funding address accepts, in that token's units. */
 export interface AcceptedToken {
-  readonly token: L1Token
+  readonly token: Token
   /** The least amount that completes the action. */
   readonly minimum: bigint
   /** The amount to ask the user for. It covers conversion slippage. */
   readonly suggested: bigint
 }
 
-/** An L1 transaction for the user to submit from any L1 account. */
-export interface L1Transaction {
+/** A transaction for the user to submit from any account on its chain. */
+export interface EvmTransaction {
   readonly chainId: number
-  readonly to: L1Address
+  readonly to: EvmAddress
   readonly data: Hex
   readonly value: bigint
 }
 
-// Platform ports
+// Signing and storage
 
 export interface P256PublicKey {
   /** 32 bytes. */
@@ -129,26 +150,35 @@ export interface PrfOutputs {
   readonly second?: Uint8Array
 }
 
-/** The platform's passkey prompt: WebAuthn in a browser, the OS passkey API on mobile. */
-export interface PasskeyAuthenticator {
+/**
+ * Signs with one of the account's passkeys. WebAuthn in a browser, the OS passkey API on a phone
+ * and a software P-256 key in a test all return the same WebAuthn assertion.
+ */
+export interface Signer {
   /** Rejects with a `cancelled` ProtocolError when the user declines. */
-  sign(request: SignatureRequest): Promise<PasskeyAssertion>
+  sign(request: SignRequest): Promise<PasskeySignature>
 }
 
-export interface SignatureRequest {
+export interface SignRequest {
+  /** The WebAuthn challenge, 32 bytes. */
   readonly challenge: Uint8Array
-  readonly allowCredentials: readonly CredentialId[]
+  /** The passkeys that may sign. Empty lets the user pick any passkey under `passkeyRpId`. */
+  readonly credentialIds: readonly CredentialId[]
+  /** Salts to evaluate the PRF extension on. The signature then carries the outputs. */
+  readonly prf?: { readonly first: Uint8Array; readonly second: Uint8Array }
   /** What the user approves, to word the prompt. An unknown value gets a generic prompt. */
   readonly purpose: OperationKind | (string & {})
 }
 
-export interface PasskeyAssertion {
+export interface PasskeySignature {
   readonly credentialId: CredentialId
   readonly authenticatorData: Uint8Array
   readonly clientDataJSON: Uint8Array
   /** DER-encoded ECDSA P-256 signature, as WebAuthn returns it. */
   readonly signature: Uint8Array
   readonly userHandle?: Uint8Array
+  /** The PRF outputs, when the request named salts. */
+  readonly prf?: PrfOutputs
 }
 
 /** Durable key-value storage from the platform. Account data in it is encrypted. */
@@ -167,7 +197,8 @@ export interface ProtocolOptions {
   /** Endpoints the user chose. The protocol trusts them as it trusts its defaults. */
   readonly endpoints?: {
     readonly aztecNode?: string
-    readonly l1Rpc?: string
+    /** RPC URL by chain name. */
+    readonly rpc?: Readonly<Record<string, string>>
   }
 }
 
@@ -182,40 +213,63 @@ export interface ZkMoneyProtocolV1 {
   readonly parse: Parsers
   readonly keys: Keys
   readonly names: Names
-  readonly paylinks: PaylinkReader
 
-  /** Creates an account controlled by a new passkey. */
-  createAccount(input: CreateAccountInput): Promise<AccountAccess>
+  quoteRegistration(input: RegistrationRequest): Promise<RegistrationQuote>
+  /** Creates an account for a new passkey and registers its tag. */
+  registerAccount(
+    input: RegisterAccountInput,
+    options?: ActionOptions<"registration">,
+  ): Promise<RegisteredAccount>
   /** Finds the account a passkey controls, on a device that holds nothing for it. */
-  recoverAccount(input: RecoverAccountInput): Promise<RecoveryResult>
+  recoverAccount(signer: Signer, input?: RecoverAccountInput): Promise<RecoveryResult>
   /** Opens an account from a secret the platform kept. */
   openAccount(input: OpenAccountInput): Promise<Account>
+
+  /** Reads a link without spending it. */
+  inspectPaylink(link: PaylinkUrl): Promise<PaylinkInfo>
+  quoteCashOutPaylink(input: PaylinkCashOutInput): Promise<PaylinkClaimQuote>
+  /** Pays a link out to an EVM address with no account. Needs a link made with `sponsorClaim`. */
+  cashOutPaylink(
+    input: PaylinkCashOutInput,
+    options?: ActionOptions<"paylinkClaim">,
+  ): Promise<Operation<"paylinkClaim">>
+  /** Operations this device started with no account. */
+  readonly operations: Operations
 
   isProtocolError(error: unknown): error is ProtocolError
 }
 
-export interface CreateAccountInput {
-  /** Created under `network.passkeyRpId`, with the PRF extension evaluated on `keys.prfSalts`. */
+/** A passkey the platform just created under `network.passkeyRpId`. */
+export interface NewPasskey {
   readonly passkey: Passkey
+  /** Evaluated on `keys.prfSalts` at creation. */
   readonly prf: PrfOutputs
-  /** Selects which PRF output the secret comes from. */
+  /** Selects which PRF output the secret comes from, or seals it for a backup passkey. */
   readonly attachment: "platform" | "crossPlatform"
-  readonly authenticator: PasskeyAuthenticator
 }
 
+export interface RegistrationRequest {
+  readonly tag: Tag
+  /** Default `{ kind: "transfer", chain: "ethereum" }`. */
+  readonly funding?: RegistrationFunding
+}
+
+export type RegistrationFunding =
+  /** The user sends tokens to a funding address on `chain`. */
+  | { readonly kind: "transfer"; readonly chain: ChainName }
+  /** `idToken` proves the email of an email-locked link. Used on the device; never sent. */
+  | { readonly kind: "paylink"; readonly link: PaylinkUrl; readonly idToken?: string }
+
+export interface RegisterAccountInput extends NewPasskey, RegistrationRequest {}
+
 export interface RecoverAccountInput {
-  /** An assertion with the PRF extension evaluated on `keys.prfSalts`. */
-  readonly assertion: PasskeyAssertion
-  readonly prf: PrfOutputs
-  readonly authenticator: PasskeyAuthenticator
-  /** The tag the user says they hold. Lets the account report its tag; never needed to find it. */
+  /** The tag the user says they hold. A backup passkey needs it to find its account. */
   readonly tag?: Tag
 }
 
 export interface OpenAccountInput {
   readonly secret: MasterSecret
   readonly passkeys: readonly Passkey[]
-  readonly authenticator: PasskeyAuthenticator
 }
 
 /** The platform keeps `secret` in its secure storage to open the account later. */
@@ -224,9 +278,13 @@ export interface AccountAccess {
   readonly secret: MasterSecret
 }
 
+export interface RegisteredAccount extends AccountAccess {
+  readonly registration: Operation<"registration">
+}
+
 export type RecoveryResult =
   | ({ readonly status: "found" } & AccountAccess)
-  /** No account exists for this passkey, so creating one is safe. */
+  /** No account exists for this passkey, so registering one is safe. */
   | { readonly status: "notFound" }
 
 // Keys and names
@@ -235,7 +293,7 @@ export type RecoveryResult =
 export interface Parsers {
   /** Accepts `alice`, `@alice`, `alice.<nameDomain>` and `alice.zk.money`. */
   tag(input: string): Tag | null
-  l1Address(input: string): L1Address | null
+  evmAddress(input: string): EvmAddress | null
   aztecAddress(input: string): AztecAddress | null
   /** Accepts every link form a v1 implementation has produced. */
   paylink(input: string): PaylinkUrl | null
@@ -258,9 +316,9 @@ export interface Keys {
 
 export interface DerivedIdentity {
   /** Identifies the account to messaging and signs for it before its first passkey is installed. */
-  readonly messagingAddress: L1Address
-  /** The L1 account this network creates for the secret. `Account.l1Address` is authoritative. */
-  readonly l1Account: L1Address
+  readonly messagingAddress: EvmAddress
+  /** The Ethereum account this network creates for the secret. `Account.l1Address` is final. */
+  readonly l1Account: EvmAddress
 }
 
 export interface Names {
@@ -268,8 +326,8 @@ export interface Names {
   availability(tag: Tag): Promise<TagAvailability>
   /** Who holds a tag, and the address that pays them. */
   lookup(tag: Tag): Promise<TagLookup>
-  /** The name an L1 account holds, as its hash. */
-  nameOf(account: L1Address): Promise<NameHash | null>
+  /** The name an Ethereum account holds, as its hash. */
+  nameOf(account: EvmAddress): Promise<NameHash | null>
 }
 
 /** `reserved`: another account is registering it. */
@@ -279,51 +337,99 @@ export type TagLookup =
   | { readonly status: "registered"; readonly record: AccountRecord }
   | { readonly status: "unregistered" }
   /** Registered on a rollup the network has left. It cannot receive until it migrates. */
-  | { readonly status: "notUpgraded"; readonly l1Account: L1Address }
+  | { readonly status: "notUpgraded"; readonly l1Account: EvmAddress }
 
 export interface AccountRecord {
   readonly tag: Tag
   readonly nameHash: NameHash
-  readonly l1Account: L1Address
+  readonly l1Account: EvmAddress
   readonly aztecAddress: AztecAddress
-  readonly messagingAddress: L1Address
+  readonly messagingAddress: EvmAddress
 }
 
 // Accounts
 
 export interface Account {
-  readonly l1Address: L1Address
+  /** The Ethereum account that holds the tag. */
+  readonly l1Address: EvmAddress
   readonly aztecAddress: AztecAddress
-  readonly messagingAddress: L1Address
+  readonly messagingAddress: EvmAddress
   readonly passkeys: readonly Passkey[]
 
   status(): Promise<AccountStatus>
   balances(): Promise<readonly Balance[]>
   /** Funds this account received, newest first. */
   received(query?: PageQuery): Promise<Page<ReceivedPayment>>
-
-  readonly registration: Registration
-  readonly payments: Payments
-  readonly paylinks: AccountPaylinks
-  readonly deposits: Deposits
-  readonly withdrawals: Withdrawals
+  /** Links this account created, newest first. */
+  paylinks(query?: PageQuery): Promise<Page<CreatedPaylink>>
   readonly operations: Operations
+  readonly quotes: Quotes
 
-  /** Adds a passkey that can also control the account. */
-  prepareAddPasskey(input: AddPasskeyInput): Promise<Draft<"addPasskey">>
-  /** Moves the account to the network's current rollup. Needs status `migrationRequired`. */
-  prepareMigration(): Promise<Draft<"migration">>
-
-  /** Collects every approval a draft needs: the user's passkey and any network co-signature. */
-  authorize<K extends ActionKind>(draft: Draft<K>): Promise<Authorized<K>>
-  /**
-   * Submits an authorized action and resolves once its operation is durable. Sending the same
-   * action again returns that operation.
-   */
-  send<K extends ActionKind>(authorized: Authorized<K>): Promise<Operation<K>>
+  /** Gives a registration that has not received its funds another tag. */
+  changeTag(input: { readonly tag: Tag }): Promise<Operation<"registration">>
+  /** Adds a backup passkey that can also control the account. */
+  addBackupPasskey(
+    input: AddPasskeyInput,
+    signer: Signer,
+    options?: ActionOptions<"addPasskey">,
+  ): Promise<Operation<"addPasskey">>
+  /** Opens a fresh address on `chain` whose deposits credit this account. */
+  openDepositAddress(input: DepositInput): Promise<Operation<"deposit">>
+  sendPayment(
+    input: PaymentInput,
+    signer: Signer,
+    options?: ActionOptions<"payment">,
+  ): Promise<Operation<"payment">>
+  withdraw(
+    input: WithdrawalInput,
+    signer: Signer,
+    options?: ActionOptions<"withdrawal">,
+  ): Promise<Operation<"withdrawal">>
+  createPaylink(
+    input: PaylinkCreateInput,
+    signer: Signer,
+    options?: ActionOptions<"paylinkCreate">,
+  ): Promise<Operation<"paylinkCreate">>
+  claimPaylink(
+    input: PaylinkClaimInput,
+    signer: Signer,
+    options?: ActionOptions<"paylinkClaim">,
+  ): Promise<Operation<"paylinkClaim">>
+  /** Takes back the funds of a link this account created. */
+  refundPaylink(
+    input: { readonly link: PaylinkUrl },
+    signer: Signer,
+    options?: ActionOptions<"paylinkRefund">,
+  ): Promise<Operation<"paylinkRefund">>
+  /** Moves the account and its funds from rollups the network has left to the current one. */
+  migrate(signer: Signer, options?: ActionOptions<"migration">): Promise<Operation<"migration">>
+  /** Moves funds that reached the account's earlier Aztec addresses to its current one. */
+  collectFunds(
+    signer: Signer,
+    options?: ActionOptions<"collection">,
+  ): Promise<Operation<"collection">>
 
   /** Drops the secret from memory. Every later call rejects. */
   close(): Promise<void>
+}
+
+/** Prices an action without signing or submitting anything. */
+export interface Quotes {
+  addBackupPasskey(input: AddPasskeyInput): Promise<AddPasskeyQuote>
+  sendPayment(input: PaymentInput): Promise<PaymentQuote>
+  withdraw(input: WithdrawalInput): Promise<WithdrawalQuote>
+  createPaylink(input: PaylinkCreateInput): Promise<PaylinkCreateQuote>
+  claimPaylink(input: PaylinkClaimInput): Promise<PaylinkClaimQuote>
+  refundPaylink(input: { readonly link: PaylinkUrl }): Promise<PaylinkRefundQuote>
+  migrate(): Promise<MigrationQuote>
+  collectFunds(): Promise<CollectionQuote>
+}
+
+export interface ActionOptions<K extends ActionKind> {
+  /** The quote the user reviewed. The action runs only while it still holds. */
+  readonly quote?: Actions[K]["quote"]
+  /** A later call with the same key returns this call's operation. */
+  readonly key?: string
 }
 
 export type AccountStatus =
@@ -356,7 +462,7 @@ export interface ReceivedPayment {
 export type PaymentSource =
   /** `tag` is set only when it resolves to `aztecAddress`. */
   | { readonly kind: "account"; readonly aztecAddress: AztecAddress; readonly tag: Tag | null }
-  | { readonly kind: "deposit"; readonly token: L1Address }
+  | { readonly kind: "deposit"; readonly chain: ChainName; readonly token: EvmAddress }
   | { readonly kind: "paylink" }
 
 export interface PageQuery {
@@ -370,27 +476,27 @@ export interface Page<T> {
   readonly next: string | null
 }
 
-// Actions
+// Action inputs
 
-export interface Registration {
-  prepare(input: RegistrationInput): Promise<Draft<"registration">>
-}
-
-export interface RegistrationInput {
-  readonly tag: Tag
-  /** Default `{ kind: "l1Transfer" }`. */
-  readonly funding?: RegistrationFunding
-}
-
-export type RegistrationFunding =
-  | { readonly kind: "l1Transfer" }
-  | { readonly kind: "paylink"; readonly link: PaylinkUrl }
-
-export interface Payments {
-  prepare(input: PaymentInput): Promise<Draft<"payment">>
-}
-
+/** A zk.money account, by tag or by address. */
 export type Recipient = { readonly tag: Tag } | { readonly aztecAddress: AztecAddress }
+
+/** An address on an EVM chain the network pays out to. */
+export interface EvmDestination {
+  readonly chain: ChainName
+  readonly address: EvmAddress
+  /** The token that arrives. Default: the asset's own token on `chain`. */
+  readonly token?: EvmAddress
+}
+
+/** The backup passkey. Its PRF output seals the secret. */
+export type AddPasskeyInput = NewPasskey
+
+export interface DepositInput {
+  readonly asset: AssetId
+  /** Default `ethereum`. */
+  readonly chain?: ChainName
+}
 
 export interface PaymentInput {
   readonly to: Recipient
@@ -403,13 +509,12 @@ export interface PaymentInput {
   readonly revealTag?: boolean
 }
 
-export interface AccountPaylinks {
-  prepareCreate(input: PaylinkCreateInput): Promise<Draft<"paylinkCreate">>
-  prepareClaim(input: PaylinkClaimInput): Promise<Draft<"paylinkClaim">>
-  /** Takes back the funds of a link this account created. */
-  prepareRefund(input: { readonly link: PaylinkUrl }): Promise<Draft<"paylinkRefund">>
-  /** Links this account created, newest first. */
-  list(query?: PageQuery): Promise<Page<CreatedPaylink>>
+export interface WithdrawalInput {
+  readonly to: EvmDestination
+  /** Leaves the account. */
+  readonly amount: Amount
+  /** Pays to release sooner, when the network offers it. */
+  readonly fast?: boolean
 }
 
 export interface PaylinkCreateInput {
@@ -422,14 +527,21 @@ export interface PaylinkCreateInput {
   readonly revealTag?: boolean
   /** Only the owner of this address can claim. Needs `network.features.emailPaylinks`. */
   readonly email?: string
-  /** Gives the claimer one sponsored transaction, so they can cash out without an account. */
+  /** Lets a claimer with no account cash the link out (`cashOutPaylink`). */
   readonly sponsorClaim?: boolean
 }
 
 export interface PaylinkClaimInput {
   readonly link: PaylinkUrl
-  /** Default: this account. An L1 address cashes the link out to Ethereum. */
-  readonly to?: { readonly l1Address: L1Address }
+  /** Default: this account. */
+  readonly to?: Recipient | EvmDestination
+  /** OIDC ID token for the email of an email-locked link. Used on the device; never sent. */
+  readonly idToken?: string
+}
+
+export interface PaylinkCashOutInput {
+  readonly link: PaylinkUrl
+  readonly to: EvmDestination
   /** OIDC ID token for the email of an email-locked link. Used on the device; never sent. */
   readonly idToken?: string
 }
@@ -442,11 +554,6 @@ export interface CreatedPaylink {
   readonly claimableUntil: Timestamp
 }
 
-export interface PaylinkReader {
-  /** Reads a link without spending it. */
-  inspect(link: PaylinkUrl): Promise<PaylinkInfo>
-}
-
 export interface PaylinkInfo {
   readonly status: PaylinkStatus
   /** Null until the link's funds are on chain. */
@@ -454,6 +561,8 @@ export interface PaylinkInfo {
   readonly claimableFrom: Timestamp
   readonly claimableUntil: Timestamp
   readonly emailLocked: boolean
+  /** `cashOutPaylink` can pay it out with no account. */
+  readonly sponsored: boolean
   readonly memo: string | null
   readonly senderTag: Tag | null
 }
@@ -463,30 +572,6 @@ export interface PaylinkInfo {
  * network has left; only its creator can recover the funds.
  */
 export type PaylinkStatus = "pending" | "claimable" | "spent" | "expired" | "retired"
-
-export interface Deposits {
-  /** Opens an L1 address that credits `asset` to this account. */
-  open(asset: AssetId): Promise<Operation<"deposit">>
-}
-
-export interface Withdrawals {
-  prepare(input: WithdrawalInput): Promise<Draft<"withdrawal">>
-  /** A transaction that releases a proven withdrawal without the network's relayer. */
-  releaseTransaction(id: OperationId, input: { readonly tipTo: L1Address }): Promise<L1Transaction>
-}
-
-export interface WithdrawalInput {
-  readonly to: L1Address
-  readonly amount: Amount
-  /** Pays to release sooner, when the network offers it. */
-  readonly fast?: boolean
-}
-
-export interface AddPasskeyInput {
-  /** Created under `network.passkeyRpId`, with the PRF extension evaluated on `keys.prfSalts`. */
-  readonly passkey: Passkey
-  readonly prf: PrfOutputs
-}
 
 // Quotes, details and results
 
@@ -505,7 +590,28 @@ export interface ResolvedRecipient {
   readonly tag: Tag | null
 }
 
-export interface RegistrationQuote {
+/** Where tokens are sent to complete an action. */
+export interface FundingAddress {
+  readonly chain: ChainName
+  readonly address: EvmAddress
+}
+
+/** Every quote names the steps the action takes, in order. */
+interface QuoteBase {
+  readonly legs: readonly LegPlan[]
+  /** The action rejects a quote after this time. */
+  readonly expiresAt: Timestamp
+}
+
+export interface LegPlan {
+  readonly kind: LegKind
+  readonly from: Location
+  readonly to: Location
+  /** A typical duration, when the network knows one. */
+  readonly seconds: number | null
+}
+
+export interface RegistrationQuote extends QuoteBase {
   readonly tag: Tag
   readonly fee: Amount
   readonly funding: RegistrationFunding
@@ -513,31 +619,35 @@ export interface RegistrationQuote {
   readonly accepted: readonly AcceptedToken[]
 }
 
-export interface RegistrationDetails extends RegistrationQuote {
-  /** Known once the registration is authorized. */
-  readonly fundingAddress: L1Address | null
+export interface RegistrationDetails {
+  readonly tag: Tag
+  readonly fee: Amount
+  readonly funding: RegistrationFunding
+  readonly accepted: readonly AcceptedToken[]
+  /** Null while the network has not published it. */
+  readonly fundingAddress: FundingAddress | null
   /** The tag is held for this account until then. */
   readonly reservedUntil: Timestamp | null
 }
 
-export interface PaymentQuote {
+export interface PaymentQuote extends QuoteBase {
   readonly to: ResolvedRecipient
   readonly amount: Amount
   readonly memo: string | null
   readonly fee: Fee
 }
 
-export interface WithdrawalQuote {
-  readonly to: L1Address
+export interface WithdrawalQuote extends QuoteBase {
+  readonly to: EvmDestination
   /** Leaves the account. */
   readonly amount: Amount
   /** Arrives at `to`. */
-  readonly received: Amount
+  readonly received: TokenAmount
   readonly costs: readonly FeeItem[]
   readonly fee: Fee
 }
 
-export interface PaylinkCreateQuote {
+export interface PaylinkCreateQuote extends QuoteBase {
   /** Can be shared now; it can be claimed once the operation succeeds. */
   readonly link: PaylinkUrl
   readonly amount: Amount
@@ -546,23 +656,26 @@ export interface PaylinkCreateQuote {
   readonly fee: Fee
 }
 
-export interface PaylinkClaimQuote {
+/** Where a claim pays out, and what arrives there. */
+export type PaylinkPayout =
+  | { readonly kind: "account"; readonly to: ResolvedRecipient; readonly received: Amount }
+  | { readonly kind: "chain"; readonly to: EvmDestination; readonly received: TokenAmount }
+
+export interface PaylinkClaimQuote extends QuoteBase {
   readonly link: PaylinkUrl
   readonly amount: Amount
-  /** Arrives at the destination. */
-  readonly received: Amount
-  readonly to: "account" | { readonly l1Address: L1Address }
+  readonly payout: PaylinkPayout
   readonly costs: readonly FeeItem[]
   readonly fee: Fee
 }
 
-export interface PaylinkRefundQuote {
+export interface PaylinkRefundQuote extends QuoteBase {
   readonly link: PaylinkUrl
   readonly amount: Amount
   readonly fee: Fee
 }
 
-export interface AddPasskeyQuote {
+export interface AddPasskeyQuote extends QuoteBase {
   readonly passkey: Passkey
   /** Taken from the balance to pay for the change. */
   readonly cost: Amount
@@ -572,18 +685,27 @@ export interface AddPasskeyQuote {
   readonly paylinksTakenBack: number
 }
 
-export interface MigrationQuote {
+export interface MigrationQuote extends QuoteBase {
   /** The account's Aztec address on the current rollup. */
   readonly aztecAddress: AztecAddress
   readonly moves: readonly Amount[]
 }
 
+export interface CollectionQuote extends QuoteBase {
+  /** Found at the account's earlier Aztec addresses. Empty when there is nothing to move. */
+  readonly found: readonly Amount[]
+  readonly fee: Fee
+}
+
 export interface DepositDetails {
-  /** Null until the address can safely receive funds. */
-  readonly address: L1Address | null
   readonly asset: AssetId
+  readonly chain: ChainName
+  /** Null until the address can safely receive funds. */
+  readonly address: EvmAddress | null
   readonly accepted: readonly AcceptedToken[]
 }
+
+type Strip<Q> = Omit<Q, "legs" | "expiresAt">
 
 export interface Actions {
   registration: {
@@ -591,36 +713,45 @@ export interface Actions {
     details: RegistrationDetails
     result: { readonly tag: Tag; readonly nameHash: NameHash; readonly credited: Amount }
   }
-  payment: { quote: PaymentQuote; details: PaymentQuote; result: { readonly txHash: L2TxHash } }
+  payment: {
+    quote: PaymentQuote
+    details: Strip<PaymentQuote>
+    result: { readonly received: Amount }
+  }
   withdrawal: {
     quote: WithdrawalQuote
-    details: WithdrawalQuote
-    result: { readonly received: Amount; readonly txHash: L1TxHash | null }
+    details: Strip<WithdrawalQuote>
+    result: { readonly received: TokenAmount }
   }
   paylinkCreate: {
     quote: PaylinkCreateQuote
-    details: PaylinkCreateQuote
+    details: Strip<PaylinkCreateQuote>
     result: { readonly link: PaylinkUrl }
   }
   paylinkClaim: {
     quote: PaylinkClaimQuote
-    details: PaylinkClaimQuote
-    result: { readonly received: Amount }
+    details: Strip<PaylinkClaimQuote>
+    result: { readonly payout: PaylinkPayout }
   }
   paylinkRefund: {
     quote: PaylinkRefundQuote
-    details: PaylinkRefundQuote
+    details: Strip<PaylinkRefundQuote>
     result: { readonly refunded: Amount }
   }
   addPasskey: {
     quote: AddPasskeyQuote
-    details: AddPasskeyQuote
+    details: Strip<AddPasskeyQuote>
     result: { readonly aztecAddress: AztecAddress; readonly passkeys: readonly Passkey[] }
   }
   migration: {
     quote: MigrationQuote
-    details: MigrationQuote
+    details: Strip<MigrationQuote>
     result: { readonly aztecAddress: AztecAddress }
+  }
+  collection: {
+    quote: CollectionQuote
+    details: Strip<CollectionQuote>
+    result: { readonly credited: readonly Amount[] }
   }
 }
 
@@ -635,84 +766,83 @@ export type Result<K extends OperationKind> = K extends ActionKind
   ? Actions[K]["result"]
   : { readonly credited: Amount }
 
-/** A checked, priced action. Only the protocol creates one. */
-export interface Draft<K extends ActionKind = ActionKind> {
-  readonly [stage]: "draft"
-  readonly kind: K
-  readonly quote: Actions[K]["quote"]
-  /** `authorize` rejects with `expired` after this time. */
-  readonly expiresAt: Timestamp
-}
-
-/** An action with every approval it needs, to be sent once. Only the protocol creates one. */
-export interface Authorized<K extends ActionKind = ActionKind> {
-  readonly [stage]: "authorized"
-  readonly kind: K
-  readonly quote: Actions[K]["quote"]
-  /** `send` rejects with `expired` after this time. */
-  readonly expiresAt: Timestamp
-}
-
 // Operations
 
 export type OperationStatus = "pending" | "actionRequired" | "succeeded" | "failed"
 
-export interface Operation<K extends OperationKind = OperationKind> {
+export interface Operation<K extends OperationKind> {
   readonly id: OperationId
   readonly kind: K
   snapshot(): Promise<OperationSnapshot<K>>
   /** Yields the current snapshot, then each change. Ends after a final snapshot. */
   watch(): AsyncIterable<OperationSnapshot<K>>
-  /** Continues an operation that waits on the user, who must be able to answer a passkey prompt. */
-  resume(): Promise<OperationSnapshot<K>>
-  /** Stops an operation that waits on funds or approval and has moved no funds. */
+  /** Continues an operation that waits for a signature. */
+  resume(signer: Signer): Promise<OperationSnapshot<K>>
+  /** Stops an operation that waits on funds or a signature and has moved no funds. */
   cancel(): Promise<void>
 }
 
 interface SnapshotBase<K extends OperationKind> {
   readonly id: OperationId
   readonly kind: K
-  /** The current step, for display. docs/protocol/v1.md lists them; others can appear. */
-  readonly phase: string
-  /** Progress survives the app closing. */
-  readonly durable: boolean
+  /** Every step, in order. */
+  readonly legs: readonly Leg[]
   /** The outcome can no longer change. */
   readonly final: boolean
   readonly details: Details<K>
-  readonly transactions: readonly TransactionRef[]
   readonly createdAt: Timestamp
   readonly updatedAt: Timestamp
 }
 
-export type OperationSnapshot<K extends OperationKind = OperationKind> =
-  | (SnapshotBase<K> & { readonly status: "pending" })
-  | (SnapshotBase<K> & { readonly status: "actionRequired"; readonly action: RequiredAction })
-  | (SnapshotBase<K> & { readonly status: "succeeded"; readonly result: Result<K> })
-  | (SnapshotBase<K> & { readonly status: "failed"; readonly failure: ProtocolFailure })
+/** Without `K`, a union of every kind that narrows by `kind` and `status`. */
+export type OperationSnapshot<K extends OperationKind = OperationKind> = K extends OperationKind
+  ?
+      | (SnapshotBase<K> & { readonly status: "pending" })
+      | (SnapshotBase<K> & { readonly status: "actionRequired"; readonly action: RequiredAction })
+      | (SnapshotBase<K> & { readonly status: "succeeded"; readonly result: Result<K> })
+      | (SnapshotBase<K> & { readonly status: "failed"; readonly failure: ProtocolFailure })
+  : never
 
-export type TransactionRef =
-  | { readonly layer: "l1"; readonly hash: L1TxHash }
-  | { readonly layer: "l2"; readonly hash: L2TxHash }
+/** An operation of any kind. Narrow it by `kind`. */
+export type AnyOperation = { [K in OperationKind]: Operation<K> }[OperationKind]
+
+/** A step that moves funds or changes the account. docs/protocol/v1.md defines each kind. */
+export type LegKind = "transfer" | "exit" | "entry" | "relay" | "account" | (string & {})
+
+export type LegStatus = "waiting" | "running" | "done" | "failed"
+
+export interface Leg {
+  readonly kind: LegKind
+  readonly from: Location
+  readonly to: Location
+  readonly status: LegStatus
+  readonly transactions: readonly TransactionRef[]
+}
+
+export interface TransactionRef {
+  readonly at: Location
+  readonly hash: TxHash
+}
 
 export type RequiredAction =
-  /** Call `resume` while the user can answer a passkey prompt. */
-  | { readonly kind: "approve" }
-  /** Send one accepted token to `address` on L1. */
+  /** Call `resume` with a signer for one of `credentialIds`. */
+  | { readonly kind: "sign"; readonly credentialIds: readonly CredentialId[] }
+  /** Send one accepted token to `address`. */
   | {
       readonly kind: "fund"
-      readonly address: L1Address
+      readonly address: FundingAddress
       readonly accepted: readonly AcceptedToken[]
       readonly deadline: Timestamp | null
     }
-  /** Submit `transaction` from any L1 account to complete or recover the operation. */
-  | { readonly kind: "submitL1"; readonly transaction: L1Transaction }
+  /** Submit `transaction` from any account on its chain to complete or recover the operation. */
+  | { readonly kind: "submit"; readonly transaction: EvmTransaction }
 
 export interface Operations {
-  get(id: OperationId): Promise<Operation | null>
+  get(id: OperationId): Promise<AnyOperation | null>
   /** Newest first, including operations rebuilt from the chain on a new device. */
   list(
     query?: PageQuery & { readonly status?: readonly OperationStatus[] },
-  ): Promise<Page<Operation>>
+  ): Promise<Page<AnyOperation>>
 }
 
 // Errors

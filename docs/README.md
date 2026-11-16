@@ -32,7 +32,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `proposal` | [`protocol/README.md`](protocol/README.md) | The zk.money protocol interface: the versioned contract every wallet programs against, its compatibility rules, conformance checks, and why it is TypeScript plus a behavior spec. |
-| `proposal` | [`protocol/v1.md`](protocol/v1.md) | Interface v1: accounts, tags, payments, paylinks, deposits, withdrawals, passkeys and migration, with the guarantees, data contract and errors every implementation keeps. |
+| `proposal` | [`protocol/v1.md`](protocol/v1.md) | Interface v1: one call per user action (register, change a tag, add a backup passkey, deposit, pay, withdraw, paylinks) on Ethereum and Base, with an injected signer, the legs each action takes, and the guarantees, data contract and errors every implementation keeps. |
 
 ## Accounts and private state
 
