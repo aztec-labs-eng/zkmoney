@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import {
   AvatarStack,
+  ComingSoonPill,
   CountBadge,
   GradientInitialAvatar,
   MenuList,
@@ -156,6 +157,30 @@ export const WithLeading: Story = {
         leading={<GradientInitialAvatar name="alex" size={40} />}
         title="@alex"
         subtitle="zk.money"
+        onClick={open}
+      />
+    </MenuList>
+  ),
+}
+
+/** A "New" pill leading the subtitle line, as a vault just added to Savings. */
+export const WithBadge: Story = {
+  args: { ariaLabel: "Your position", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<GradientInitialAvatar name="Sky Savings" size={40} />}
+        title="Sky Savings Rate"
+        subtitle="USDS · 3.8% APY"
+        value="$0.98"
+        onClick={open}
+      />
+      <MenuListRow
+        leading={<GradientInitialAvatar name="Steakhouse" size={40} />}
+        title="Steakhouse Prime on Morpho"
+        badge={<ComingSoonPill size="sm" label="New" />}
+        subtitle="USDC · 4.5% APY"
+        value="$20.00"
         onClick={open}
       />
     </MenuList>
