@@ -496,11 +496,9 @@ export function sessionTasks(session: Core) {
         lookup: async (_wallet, account) => {
           const { holdings } = await page.chain.holdings.read()
           const tokens = new Map(holdings.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
-          return Promise.all(
-            [...tokens.values()].map(async (held) => ({
-              tokenService: await l2TokenService(page, account, held.l2Token),
-            })),
-          )
+          return [...tokens.values()].map((held) => async () => ({
+            tokenService: await l2TokenService(page, account, held.l2Token),
+          }))
         },
       }),
       settle,

@@ -5,6 +5,8 @@ import {
   holdingCatalog,
   pinnedHoldings,
   pinnedOxideDeployment,
+  profileHoldingsProblems,
+  unwordedHoldings,
 } from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
@@ -474,4 +476,53 @@ test("with the profile's savings portals, Sky is the default only when they name
   const unnamed = pinnedHoldings(read, [])
   assert.equal(unnamed.listedByDefault, undefined)
   assert.equal(unnamed.holdings.length, 1)
+})
+
+test("a profile's portals and holdings that the pinned deployment carries pass", () => {
+  const d = deployment({ "fea-sky-v6": skyFeature(), "fea-multistep-v6": executorFeature() })
+  const portals = { main: [DAI_PORTAL], savings: [SKY, STEAK] }
+
+  assert.deepEqual(profileHoldingsProblems(d, { portals, holdings: [SKY.id, STEAK.id] }), [])
+  assert.deepEqual(profileHoldingsProblems(d, { holdings: ["fea-sky-v6"] }), [])
+  assert.deepEqual(profileHoldingsProblems(d, {}), [])
+})
+
+test("a profile's portal the pinned deployment lacks, or a holding it does not hold, is a problem", () => {
+  const gone = "0x4E6142c98D83c8D14b09668d90583E940A646458"
+  const d = deployment({ "fea-sky-v6": skyFeature(), "fea-multistep-v6": executorFeature() })
+  const portals = { main: [DAI_PORTAL, gone], savings: [SKY, { ...STEAK, base: gone }] }
+
+  assert.deepEqual(profileHoldingsProblems(d, { portals, holdings: [SKY.id, "fea-swap-v6"] }), [
+    `portals.main ${gone} is no bridge of v6.0.0`,
+    `savings portal steakusdc's base ${gone} is no bridge of v6.0.0`,
+    "holding fea-swap-v6 is no holding of v6.0.0",
+  ])
+})
+
+test("a savings portal that names a feature which is no holding, or a vault with no executor, is a problem", () => {
+  const sky = deployment({ "fea-sky-v6": skyFeature() })
+
+  assert.deepEqual(
+    profileHoldingsProblems(sky, { portals: { main: [DAI_PORTAL], savings: [STEAK] } }),
+    ["holding steakusdc is refused: holding.noExecutor multistep"],
+  )
+  assert.deepEqual(
+    profileHoldingsProblems(sky, {
+      portals: { main: [DAI_PORTAL], savings: [{ ...STEAK, id: "fea-swap-v6" }] },
+    }),
+    ["holding fea-swap-v6 is refused: holding.unsupported fea-swap-v6"],
+  )
+})
+
+test("a holding the wallet lists with no words in holdingCopy is unworded", () => {
+  const read = pinnedTo({ "fea-sky-v6": skyFeature() })
+  const words = { [SKY.id]: {} }
+
+  assert.deepEqual(unwordedHoldings(read, {}), [SKY.id])
+  assert.deepEqual(unwordedHoldings(read, { holdingCopy: { "fea-sky-v6b": {} } }), [SKY.id])
+  assert.deepEqual(unwordedHoldings(read, { holdingCopy: words }), [])
+  assert.deepEqual(unwordedHoldings(read, { holdings: [SKY.id, STEAK.id], holdingCopy: words }), [
+    STEAK.id,
+  ])
+  assert.deepEqual(unwordedHoldings(read, { holdings: [] }), [])
 })
