@@ -12,8 +12,10 @@ import {
   createKeyedTurn,
   discoverFeePayer,
   feePayerEntry,
+  holdsSubscription,
   type FeePayerEntry,
   type KeyedTurn,
+  type SponsorAccounts,
 } from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
@@ -26,11 +28,7 @@ import {
   type RecoveryMetadata,
 } from "@obsidion/sdk"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import {
-  holdsSubscription,
-  type SponsorAccounts,
-  type SponsorAccountsResolver,
-} from "./claimSponsorship"
+import type { SponsorAccountsResolver } from "./claimSponsorship"
 
 /** What the rule reads and writes on this browser. */
 export interface SponsorSession {
@@ -207,7 +205,12 @@ export function pageSponsors(auth: SponsorSession): PageSponsors {
           wallet: deps.wallet,
           session: auth,
           registering,
-          holdsSubscription: (account) => holdsSubscription(deps, sponsor, account),
+          holdsSubscription: (account) =>
+            holdsSubscription(
+              { subscriptionChecks: deps.session.subscriptionChecks, wallet: deps.wallet },
+              sponsor,
+              account,
+            ),
         },
         deps.account,
         sponsor,
