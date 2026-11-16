@@ -1,7 +1,6 @@
-import { isClaimAttemptsExhausted, isClaimConflict } from "@obsidion/front-core"
+import { isClaimAttemptsExhausted, isClaimConflict, NameTakenError } from "@obsidion/front-core"
 import { passkeyWritten } from "@obsidion/passkey-web"
 import { errorCopy } from "../../errors/catalog"
-import { NameTakenError } from "./oxideOnboarding"
 
 /** Shown in place of the deposit address where this network prices no registration a sweep can take. */
 export const REGISTRATIONS_PAUSED_NOTICE =
