@@ -7,6 +7,7 @@
  * relayer.
  */
 import {
+  canRecoverStablecoinPayout,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
@@ -36,6 +37,8 @@ const AWAITING_RELAYER =
 
 const SEND_IT_YOURSELF = "It's taking longer than usual, so you can send that transaction yourself."
 
+const TAKE_IT_AS_DAI = "It's taking longer than usual, so you can take it as DAI."
+
 const AWAITING_OWN_FINALIZATION =
   "Your finalization transaction has been sent. Waiting for it to confirm and for the funds to reach the recipient."
 
@@ -64,6 +67,8 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       return withSwapLeg(
         canSelfFinalizeWithdrawal(record)
           ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
+          : canRecoverStablecoinPayout(record)
+          ? `${AWAITING_RELAYER} ${TAKE_IT_AS_DAI}`
           : AWAITING_RELAYER,
         record,
       )

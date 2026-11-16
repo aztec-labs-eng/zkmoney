@@ -79,7 +79,7 @@ import {
   paylinkL1Caller,
   type PaylinkL1Proof,
 } from "../../src/services/paylink/claim/paylinkL1Claim.js"
-import { plainUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
+import { stablecoinUserPayload } from "../../src/services/withdrawal/plainWithdrawal.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -780,8 +780,8 @@ describe("ClaimFPC vouchers: a paylink exits to L1 with no account behind it (e2
 
   it("gifts and redeems an email voucher, then supports an unvouchered registered email exit", async () => {
     const caller = await paylinkL1Caller({
-      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.plainWithdrawalExecutor!),
-      userPayload: plainUserPayload(L1_RECIPIENT),
+      executor: EthAddress.fromString(sandbox.withdrawal.tuple!.stablecoinWithdrawalExecutor!),
+      userPayload: stablecoinUserPayload(L1_RECIPIENT),
     })
     emailFixture = await generateZkJwtFixtureForCaller(caller.toString(), { persist: false })
     const registryServer = new OidcKeyRegistryServer(

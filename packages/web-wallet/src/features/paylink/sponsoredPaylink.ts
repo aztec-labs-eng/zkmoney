@@ -1577,9 +1577,7 @@ async function claimLinkToL1Flow(
   const payout = burnPayout({ swap, escrow: bridgeLeg })
   const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
   const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
-  if (amount <= fee) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
+  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
     : payoutOptions(config, tuple, swap, stablecoin)
