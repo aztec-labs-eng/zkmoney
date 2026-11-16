@@ -11,12 +11,12 @@ export default {
     },
     fresh: {
       label: "Withdraw to a fresh address",
-      title: "Exit money to a fresh address",
+      title: "Withdraw funds to a fresh address",
       body: "Withdraw to a new address and add gas simultaneously. Full onchain privacy.",
     },
     paylink: {
       label: "Create payment link",
-      title: "Send money to anyone via paylink",
+      title: "Send funds to anyone with a payment link",
       body: "Generate a shareable paylink. You can pay anyone, no account needed.",
     },
   },
