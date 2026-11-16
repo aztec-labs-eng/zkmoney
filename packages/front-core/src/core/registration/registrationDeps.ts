@@ -1,37 +1,67 @@
-/** What the registration rail's sessions, retries and gate witnesses need from the wallet's keys. */
+/**
+ * What a registration's session and broadcast retries need from the wallet's keys: the account
+ * service it claims with, the address it derives and the passkey the sweep installs. Each front
+ * supplies its account service and its chain's registration env.
+ */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { WalletError } from "@obsidion/core/errors"
-import { toBytes, toHex, type Hex, type PublicClient } from "viem"
+import type { Hex, PublicClient } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { ObsidionAccount } from "@obsidion/sdk"
+import type { AccountRecord } from "../../engine/account"
+import type { QueryEntry } from "../../engine/query"
+import type { RegistrationStore } from "../../engine/registrations"
+import type { SipaDeposits } from "../../engine/sipaDeposits"
+import type { Turn } from "../../engine/turns"
+import { AccountServiceClient, type BootstrapKeyProvider } from "../../oxide/accountServiceClient"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
+import type {
+  OxideRegistrationEnv,
+  OxideRegistrationSessionDeps,
+  OxideRegistrationStage,
+  OxideSignDeps,
+} from "../../oxide/oxideRegistration"
 import {
-  AccountServiceClient,
-  composeWireNameHash,
   createOxideL1Reader,
   createRegistrationSipaDeriver,
-  deriveBootstrapKey,
-  metadataMigrationBinding,
-  pubkeyToR1KeyArg,
+} from "../../oxide/oxideRegistrationDeps"
+import { pubkeyToR1KeyArg } from "../../oxide/oxideWebAuthn"
+import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
+import {
   readRegistrationSchedule,
   resolveBeneficiary,
-  type AccountRecord,
-  type BootstrapKeyProvider,
-  type OxideRegistrationSessionDeps,
-  type OxideRegistrationStage,
-  type OxideSignDeps,
-  type RegistrationStore,
-  type SipaDeposits,
-  type Turn,
-} from "@obsidion/front-core"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
-import type { NameClaimResponse } from "@obsidion/core/types"
-import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import type { OnboardingKeys } from "../../session/account"
-import type { SignupStash } from "./signupStash"
-import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
+  type SchedulePage,
+} from "./registrationTerms"
+
+/** Where a front's account service answers. Test mode skips its HTTP gate, as the sandbox does. */
+export interface AccountServiceConfig {
+  accountServiceUrl: string
+  accountServiceTestMode: boolean
+}
+
+/** The deployment's registration env, with the L1 client it was read through. */
+export interface RegistrationEnvRead {
+  tuple: OxideEnvTuple
+  env: OxideRegistrationEnv
+  publicClient: PublicClient
+}
+
+/** The front a registration claims and derives on: its account service and its chain's reads. */
+export interface RegistrationPage {
+  config: AccountServiceConfig
+  chain: SchedulePage["chain"] & { oxideEnv: QueryEntry<RegistrationEnvRead> }
+}
+
+/** The unlocked wallet's keys a registration signs with. */
+export interface RegistrationKeys {
+  account: Pick<ObsidionAccount, "getAddress" | "getAuthProvider">
+  secretKey: Fr
+  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
+  pubkeyHex: string
+}
 
 /** Account-service request auth signed by the bootstrap key itself. */
 export function bootstrapKeyProvider(bootstrap: PrivateKeyAccount): BootstrapKeyProvider {
@@ -46,13 +76,13 @@ export function bootstrapKeyProvider(bootstrap: PrivateKeyAccount): BootstrapKey
  * The bootstrap-key request-auth provider for `/domain/sign` (front-core `BootstrapKeyProvider`,
  * PR #1174): the wallet's own bootstrap key signs the request's `clientDataHash` directly.
  */
-function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): BootstrapKeyProvider {
+function bootstrapProviderFor(masterSecret: Fr): BootstrapKeyProvider {
   return bootstrapKeyProvider(deriveBootstrapKey(masterSecret))
 }
 
 export function accountServiceFor(
-  config: WebWalletConfig,
-  keys: Pick<OnboardingKeys, "secretKey">,
+  config: AccountServiceConfig,
+  keys: Pick<RegistrationKeys, "secretKey">,
   grantToken?: string,
 ): AccountServiceClient {
   // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
@@ -87,7 +117,7 @@ export async function registrationAddressDeps(
   handle: string,
   secretKey: Fr,
   l2Address: Hex,
-  page: PageFacts,
+  page: RegistrationPage,
   networkId: string,
   deposits: Pick<SipaDeposits, "apply">,
   l1Client?: PublicClient,
@@ -103,13 +133,12 @@ export async function registrationAddressDeps(
     accountService: accountServiceFor(page.config, { secretKey }, grantToken),
     beneficiary: await resolveBeneficiary(
       page,
-      l1PublicClient(page.config),
+      envClient,
       Number(SANDBOX_REGISTRATION_BENEFICIARY_ID),
     ),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
-    scheduleFee: () =>
-      readRegistrationSchedule(page, l1PublicClient(page.config)).then((schedule) => schedule.fee),
+    scheduleFee: () => readRegistrationSchedule(page, envClient).then((schedule) => schedule.fee),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
@@ -127,14 +156,15 @@ export async function registrationAddressDeps(
 /** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
 export async function registrationSessionDeps(
   handle: string,
-  keys: OnboardingKeys,
-  page: PageFacts,
+  keys: RegistrationKeys,
+  page: RegistrationPage,
   networkId: string,
   own: {
     registrations: RegistrationStore
     sipaDeposits: Pick<SipaDeposits, "apply">
     accountRecord: AccountOf
-    signup: Pick<SignupStash, "grantToken">
+    /** The grant an earned signup carries to its claim. */
+    signup: { grantToken(handle: string): string | undefined }
     page: { registrationTurn: Turn }
   },
   onStage?: (stage: OxideRegistrationStage) => void,
@@ -167,8 +197,8 @@ export async function registrationSessionDeps(
  */
 export async function buildRetrySignDeps(
   grantToken: string | undefined,
-  keys: OnboardingKeys,
-  page: PageFacts,
+  keys: RegistrationKeys,
+  page: RegistrationPage,
   networkId: string,
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,

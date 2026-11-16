@@ -1,22 +1,19 @@
 /**
- * Self-initiated intent tracking for registration deposits (sipa-intents.md §Wallet): the discovery
- * note carries no intent type, so a registration deposit's claim inputs must be recorded by the
- * wallet itself — this seeder writes them into the SIPA rail's store, whose known-address scan then
- * reads the L1 sweep and claims the bridged funds. `healRegistrationDeposits` covers records from
- * before the seeder existed (or whose seed was lost): with the wallet unlocked it re-derives each
- * custodial registration and seeds the ones whose address still re-derives.
+ * Registration deposits this device never seeded: front-core's `makeRegistrationDepositSeeder`
+ * records each address's claim inputs as it is derived, and `healRegistrationDeposits` covers
+ * records from before the seeder existed (or whose seed was lost): with the wallet unlocked it
+ * re-derives each custodial registration and seeds the ones whose address still re-derives.
  */
 
-import type { Address, Hex } from "viem"
-import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import type { Address } from "viem"
 import {
   loadRecords,
   createRegistrationSipaDeriver,
   isTerminalRegistrationPhase,
+  makeRegistrationDepositSeeder,
   type IdentityView,
   type PendingRegistrationRecord,
   type ReadonlyStore,
-  type RegistrationSipaSeed,
   type RegistrationStore,
   type SipaDeposits,
 } from "@obsidion/front-core"

@@ -1,5 +1,4 @@
 import type { Pace } from "@obsidion/core/cadence"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 /**
  * Manual sweep for a funded registration deposit: the user submits the relayer's own
  * register-deploy-and-sweep for a SIPA no relayer picked up. It registers the name, pays the
@@ -41,6 +40,8 @@ import {
   type SipaProcessingState,
   type SipaSweepSubject,
   type SubmittedTx,
+  oxideAccountPasskey,
+  seededRegistrationSalt,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -62,7 +63,6 @@ import {
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { requireNameClaim } from "./nameClaim"
-import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
 

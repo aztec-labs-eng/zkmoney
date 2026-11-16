@@ -39,6 +39,8 @@ import {
   type LinkDeposit,
   type SignupStage,
   type TicketRedemption,
+  accountServiceFor,
+  registrationSessionDeps,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -73,7 +75,6 @@ import {
 } from "../identity/passkeyAccount"
 import type { OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
-import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
   type AccountPasskeys,
   type BeginRecoveryResult,
