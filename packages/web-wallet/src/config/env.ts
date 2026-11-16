@@ -723,13 +723,23 @@ export function addressScreener(config: WebWalletConfig): AddressScreener {
   return new PredicateScreeningService(absolute ? config.predicate : rest, fetchImpl)
 }
 
+/** The gateway's `l1` batch cap: the most calls one relayed JSON-RPC body may carry. */
+const OHTTP_L1_BATCH_SIZE = 100
+
 /**
  * The L1 transport every browser-side public client shares — one seam for endpoint policy.
  * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
+ * Over OHTTP a batch fits the gateway's cap, and viem never retries: the caller's backoff does.
  */
 export function l1Transport(config: WebWalletConfig) {
   const fetchFn = endpointFetch(config, "l1Rpc")
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true, ...(fetchFn ? { fetchFn } : {}) })
+  if (!fetchFn) return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
+  return http(config.l1RpcUrl, {
+    timeout: 15_000,
+    batch: { batchSize: OHTTP_L1_BATCH_SIZE },
+    retryCount: 0,
+    fetchFn,
+  })
 }
 
 /** A public client's `ccipRead` option: the CCIP-read gateway request goes over OHTTP too. */

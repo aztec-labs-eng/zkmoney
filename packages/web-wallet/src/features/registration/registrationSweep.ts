@@ -43,7 +43,7 @@ import {
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { ccipRead, l1Transport, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import {
   assertSweepCapacity,
@@ -153,7 +153,7 @@ export async function manualRegistrationSweep(
         registrationSweepChannel(
           config,
           record,
-          createPublicClient({ transport: l1Transport(config) }),
+          createPublicClient({ transport: l1Transport(config), ccipRead: ccipRead(config) }),
           opts,
         ),
       registrations: session.registrations,

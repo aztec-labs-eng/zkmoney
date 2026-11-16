@@ -28,7 +28,7 @@ export type FleetSignerConnector = (fleetUrl: string, portal: Hex) => Promise<Re
 
 /**
  * Connects fresh `FleetSigner`s, reading each portal's `TeeRegistry` over `l1RpcUrl`, through
- * `l1Fetch` when given.
+ * `l1Fetch` when given. viem does not retry `l1Fetch`, and never follows a CCIP-read.
  */
 export function fleetSignerConnector(
   l1RpcUrl: string,
@@ -41,7 +41,11 @@ export function fleetSignerConnector(
   const client = () =>
     createPublicClient({
       chain: l1Chain,
-      transport: fallback([http(l1RpcUrl, { timeout: 10_000, fetchFn: l1Fetch })]),
+      transport: fallback(
+        [http(l1RpcUrl, { timeout: 10_000, fetchFn: l1Fetch })],
+        l1Fetch ? { retryCount: 0 } : {},
+      ),
+      ccipRead: false,
     }) as unknown as Parameters<typeof loadTeeSigner>[2]
   return (fleetUrl, portal) => loadTeeSigner(fleetUrl, portal, client())
 }

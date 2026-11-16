@@ -103,7 +103,7 @@ export function etherfiOptimismClient(config: WebWalletConfig): Reader {
     : import.meta.env.VITE_OPTIMISM_RPC_URL || PUBLIC_OPTIMISM_RPC_URL
   return createPublicClient({
     chain: optimism,
-    transport: http(url, { timeout: 15_000, ...(fetchFn ? { fetchFn } : {}) }),
+    transport: http(url, { timeout: 15_000, ...(fetchFn ? { fetchFn, retryCount: 0 } : {}) }),
   })
 }
 

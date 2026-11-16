@@ -9,7 +9,7 @@ import {
 } from "@obsidion/front-core"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
-import { l1Transport, type WebWalletConfig } from "./env"
+import { ccipRead, l1Transport, type WebWalletConfig } from "./env"
 
 /**
  * The first L1 block of the earliest deployment the manifest lists on `rollupVersion`: nothing a deployment on that
@@ -71,6 +71,7 @@ export function l1PublicClient(config: WebWalletConfig): PublicClient {
   return createPublicClient({
     chain: config.l1Chain,
     transport: l1Transport(config),
+    ccipRead: ccipRead(config),
   }) as PublicClient
 }
 
@@ -83,6 +84,7 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
   return createPublicClient({
     chain,
     transport: l1Transport(config),
+    ccipRead: ccipRead(config),
     // viem's default 1 KiB of calldata per batch holds six predictSIPA reads.
     batch: { multicall: { wait: 50, batchSize: 16_384 } },
   }) as PublicClient
