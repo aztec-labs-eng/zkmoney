@@ -170,7 +170,7 @@ export function NonContactRequestsScreen() {
                 />
               }
               title={requesterHandle(request.contactTag)}
-              badge={copy.notContact}
+              titleBadge={copy.notContact}
               subtitle={requestMeta(request, now)}
               value={requestAmountLabel(request.amount)}
               stack
