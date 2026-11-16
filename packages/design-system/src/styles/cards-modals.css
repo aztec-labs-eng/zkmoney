@@ -2757,6 +2757,25 @@
   min-width: 0;
   text-align: start;
 }
+.zkm-feed-row__line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-14);
+  min-width: 0;
+}
+.zkm-feed-row__line > .zkm-feed-row__main {
+  flex: 1 1 0;
+}
+.zkm-feed-row__line > button.zkm-feed-row__main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.zkm-feed-row__line > .zkm-activity-action {
+  position: relative;
+  z-index: 1;
+}
 .zkm-feed-row__tile-wrap {
   position: relative;
   display: flex;
@@ -2784,6 +2803,10 @@
   background: var(--tile-move-bg);
   color: var(--tile-move);
 }
+.zkm-feed-row__tile--wait {
+  background: var(--tile-wait-bg);
+  color: var(--tile-wait);
+}
 .zkm-feed-row__badge {
   position: absolute;
   right: calc(-1 * var(--space-2));
@@ -2802,6 +2825,10 @@
 }
 .zkm-feed-row__badge--failed {
   background: var(--badge-failed);
+}
+.zkm-feed-row__badge--waiting {
+  background: var(--badge-waiting);
+  color: var(--tile-wait);
 }
 @media (prefers-reduced-motion: reduce) {
   .zkm-feed-row__badge .zkm-spinner-icon {

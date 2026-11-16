@@ -11,6 +11,12 @@
   align-items: center;
   gap: var(--space-8);
 }
+/* Two cards side by side while each holds its line whole, else one column. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: var(--space-12);
+}
 .day {
   display: flex;
   flex-direction: column;

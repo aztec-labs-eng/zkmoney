@@ -43,17 +43,20 @@
   --surface-segment-selected: rgba(var(--ink-rgb), 0.14); /* the selected segment or filter chip */
   --surface-disc: rgba(var(--ink-rgb), 0.2); /* the disc behind a settings row's glyph */
   --surface-menu: #060606; /* a dropdown menu over the page */
-  /* An activity row's glyph tile: funds out, funds in, a move between accounts. */
+  /* An activity row's glyph tile: funds out, funds in, a move between accounts, waiting on the user. */
   --tile-out: #a8ccf4;
   --tile-out-bg: rgba(168, 204, 244, 0.14);
   --tile-in: #a8e5c1;
   --tile-in-bg: rgba(168, 229, 193, 0.14);
   --tile-move: #ccb5f2;
   --tile-move-bg: rgba(204, 181, 242, 0.14);
-  /* The mark on a tile's corner: in progress, failed, and the ring that cuts it from the tile. */
+  --tile-wait: #dec971;
+  --tile-wait-bg: rgba(249, 210, 127, 0.16);
+  /* The mark on a tile's corner: in progress, failed, waiting, and the ring that cuts it from the tile. */
   --badge-progress: #44444f;
   --badge-failed: #db3838;
   --badge-ring: #111114;
+  --badge-waiting: #212121;
 
   /* ---- Shadows ---- */
   --shadow-raised: 0 0 #0000; /* cards and controls lifted off the canvas */
@@ -250,9 +253,12 @@
   --tile-in-bg: rgba(35, 128, 76, 0.12);
   --tile-move: #6b46b8;
   --tile-move-bg: rgba(107, 70, 184, 0.12);
+  --tile-wait: #805900;
+  --tile-wait-bg: rgba(128, 89, 0, 0.12);
   --badge-progress: #5d5d6b;
   --badge-failed: #d02f2f;
   --badge-ring: #ffffff;
+  --badge-waiting: #f4ecd8;
   --glass-tint: rgba(var(--ink-rgb), 0.06);
   --glass-secondary-tint: rgba(var(--ink-rgb), 0.06);
   --brand-disabled-base: #ffffff;
@@ -1103,6 +1109,13 @@
 }
 .zkm-activity-action--gradient {
   background: var(--gradient-brand);
+}
+.zkm-activity-action--sm {
+  flex: none;
+  height: auto;
+  padding: var(--space-6) var(--space-14);
+  font-weight: 500;
+  line-height: 1.2;
 }
 .zkm-activity-action:disabled:not([aria-busy]) {
   opacity: 0.5;

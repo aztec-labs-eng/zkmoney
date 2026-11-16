@@ -176,7 +176,7 @@ export function useRowBehavior(item: FeedItem): {
         actions: offer
           ? [
               {
-                title: offer.action === "sweep" ? copy.action.sweep : copy.action.recover,
+                title: offer.action === "sweep" ? copy.action.sweepRow : copy.action.recover,
                 actionStyle: gradient,
                 onClick: () => host.depositExit(item),
               },
