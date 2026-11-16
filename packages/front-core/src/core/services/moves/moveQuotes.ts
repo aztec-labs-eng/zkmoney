@@ -1,5 +1,6 @@
 import type { MoveDirection, MoveQuote } from "../../../engine/moveTransition"
 import type { QueryEntry, QueryFactory } from "../../../engine/query"
+import { WalletError } from "../../../engine/errors"
 import type { Service } from "../../../engine/service"
 import { withHolding } from "./openMoves"
 import type { MovePorts } from "./types"
@@ -25,4 +26,25 @@ export function moveQuotes(query: QueryFactory, ports: Service<MovePorts>): Move
       stale: MOVE_QUOTE_STALE_MS,
     },
   )
+}
+
+export type VaultSwapQuotes = (
+  fromId: string,
+  toId: string,
+  amount: bigint,
+) => QueryEntry<MoveQuote>
+
+/** What a swap of `amount` of `fromId`'s token into `toId` costs and lands, as `moveQuotes`. */
+export function vaultSwapQuotes(query: QueryFactory, ports: Service<MovePorts>): VaultSwapQuotes {
+  return query<[fromId: string, toId: string, amount: bigint], MoveQuote>("vaultSwapQuote", {
+    load: async (fromId, toId, amount, signal) =>
+      withHolding(await ports.ready(signal), fromId, async ({ routes, holdings }, holding) => {
+        const into = holdings.find((h) => h.id === toId)
+        if (!into || !routes.vaultSwap)
+          throw new WalletError("move.noVaultSwap", `${fromId} (${routes.rail}) to ${toId}`)
+        const [from, to] = await Promise.all([routes.read(holding), routes.read(into)])
+        return routes.vaultSwap.quote(from, to, amount)
+      }),
+    stale: MOVE_QUOTE_STALE_MS,
+  })
 }

@@ -39,6 +39,7 @@ import {
   savingsTotal,
   selectEarnedPending,
   selectSavingsRate,
+  selectVaultSwappable,
   type SavingsLine,
 } from "../../../features/savings/savingsLine"
 import {
@@ -282,9 +283,12 @@ function Home() {
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const { database, device } = useSession()
+  const { database, device, vaultSwapTargets } = useSession()
   const hideBal = useStore(device, (s) => s.hideBalances)
   const savings = useSavings()
+  const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
+    selectVaultSwappable(savings, targets),
+  )
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
@@ -407,7 +411,7 @@ function Home() {
           run: () => openMove("in"),
         },
         {
-          title: copy.actions.moveToMain,
+          title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveToMain,
           icon: "payments-arrows-horizontal",
           run: () => openMove("out"),
         },

@@ -3,11 +3,11 @@ import { Icon } from "@obsidion/web-ds"
 import copy from "./TransferWidget.copy"
 import styles from "./TransferWidget.module.css"
 
-/** The token and chain on one side; pressable where that side can change. */
+/** The token on one side, under it its chain or a vault's rate; pressable where it can change. */
 export interface TransferAsset {
   icon: ReactNode
   symbol: string
-  chain: string
+  detail: string
   onPick?: () => void
 }
 
@@ -36,7 +36,7 @@ function AssetChip({ asset }: { asset: TransferAsset }) {
       {asset.icon}
       <span className={styles.chipText}>
         <b>{asset.symbol}</b>
-        <small>{asset.chain}</small>
+        <small>{asset.detail}</small>
       </span>
     </>
   )

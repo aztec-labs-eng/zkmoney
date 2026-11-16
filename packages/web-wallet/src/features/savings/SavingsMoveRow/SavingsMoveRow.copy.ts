@@ -4,6 +4,8 @@ export default {
     savings: { in: "From Main Account", out: "To Main Account" },
   },
   route: { in: "Main Account → Savings", out: "Savings → Main Account" },
+  switched: "Switched vault",
+  switchRoute: "{from} → {to}",
   stranded: "Needs recovery",
   // Proposed copy for what a delayed move waits on, pending review.
   delay: {

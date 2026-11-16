@@ -303,6 +303,12 @@ export interface ArrivingFunds {
   savings: bigint
 }
 
+/** `ArrivingFunds`, and the part of `savings` each holding has in a swap out of it. */
+export interface Arriving extends ArrivingFunds {
+  /** In dollars, by the holding the swap leaves. */
+  vaultSwapping: ReadonlyMap<string, bigint>
+}
+
 /** Main's atomic units, and each holding's shares by holding id. */
 export interface BackupMove {
   main: bigint
@@ -325,7 +331,7 @@ export interface Feed {
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
-  arriving: ArrivingFunds
+  arriving: Arriving
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
   /**
@@ -886,12 +892,13 @@ export function arrivingFunds(input: {
   oldVersions?: ArrivingFunds
   backupMove?: BackupMove
   previousAccount?: string
-}): ArrivingFunds {
+}): Arriving {
   const { deposits, burns, moves, holdingPrices, balanceReadAt = {} } = input
   const { backupMove } = input
   const upgrades = input.upgradeRecipients ?? new Set<string>()
   let main = (input.oldVersions?.main ?? 0n) + (backupMove?.main ?? 0n)
   let savings = input.oldVersions?.savings ?? 0n
+  const vaultSwapping = new Map<string, bigint>()
   // A holding's shares in dollars; nothing until its price is read.
   const worth = (holdingId: string, shares: bigint) => {
     const price = holdingPrices?.get(holdingId)
@@ -953,10 +960,13 @@ export function arrivingFunds(input: {
     // Shares, and a quote in the vault's asset: unknown until the holding they land in is priced.
     const price = holdingPrices?.get(holding)
     if (!price) continue
-    savings +=
+    const usd =
       landed !== undefined
         ? holdingUsd(landed, price)
         : assetUsd(move.quote?.conversionOut ?? 0n, price)
+    savings += usd
+    if (move.intoHoldingId !== undefined)
+      vaultSwapping.set(move.holdingId, (vaultSwapping.get(move.holdingId) ?? 0n) + usd)
   }
   for (const tx of input.rows) {
     const inbound = tx.action === PaylinkActionEnum.CLAIM || tx.action === "faucet"
@@ -966,7 +976,7 @@ export function arrivingFunds(input: {
     const scale = DEFAULT_DECIMALS - decimals
     main += scale >= 0 ? tx.amountAtomic * 10n ** BigInt(scale) : tx.amountAtomic
   }
-  return { main, savings }
+  return { main, savings, vaultSwapping }
 }
 
 const SETTLED_MOVE: ReadonlySet<MoveState["kind"]> = new Set(["done", "failed", "recovered"])

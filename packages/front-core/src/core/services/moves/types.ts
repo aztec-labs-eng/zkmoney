@@ -204,7 +204,7 @@ export interface MoveRoutes<
 
 export interface BurnRequest
   extends Pick<BuiltBurn, "target" | "withdrawal" | "releaseTip">,
-    Pick<MoveRecord, "holdingId" | "nonce"> {
+    Pick<MoveRecord, "holdingId" | "intoHoldingId" | "nonce"> {
   direction: MoveDirection
   /** Tags the sdk's progress events, so the submission tracker sees the hash. */
   operationId: string
