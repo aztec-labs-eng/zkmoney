@@ -48,9 +48,11 @@ module "apex_tier" {
     },
   ] : []
   # iOS apps that may use staging's passkeys (web credentials on the RP apex): the keyboard
-  # prototype, the mobile app's prototype build, and the mobile app's store and staging builds.
+  # prototype's app and its keyboard extension, the mobile app's prototype build, and the mobile
+  # app's store and staging builds.
   ios_apps = var.environment == "staging" ? [
     "YL5MS3Z639.keyboard-app.proto.zk.money",
+    "YL5MS3Z639.keyboard-app.proto.zk.money.keyboard",
     "YL5MS3Z639.money.zk.mobile-proto",
     "YL5MS3Z639.money.zk.mobile",
     "YL5MS3Z639.money.zk.mobile.staging",
