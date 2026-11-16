@@ -1,5 +1,6 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
+  batch,
   createCatchUp,
   createMilestones,
   derived,
@@ -84,6 +85,8 @@ export interface BootedWallet
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** The claim server and the bridge a sign-up draws and checks its tag with. */
   names: NamePage
+  /** The account of a passkey a sign-up created. */
+  create(passkey: PasskeyCreation): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -160,8 +163,28 @@ export function createEngine(deps: EngineDeps): Engine {
     { from: [], dispose: (booted) => booted.stop(), retry: BOOT_RETRY },
     () => deps.boot(),
   )
-  const signup = openSignup({ wallet, query: deps.query, asks: deps.asks, failureOf })
+  const signup = openSignup({
+    wallet,
+    query: deps.query,
+    asks: deps.asks,
+    failureOf,
+    async open(tag) {
+      const passkey = created.take()
+      if (!passkey) throw new WalletError("invariant", "no passkey was created for the sign-up")
+      try {
+        if (decodeUserHandle(passkey.created.userHandle) !== tag)
+          throw new WalletError("invariant", "the passkey carries another name than the chosen tag")
+        opened.set(await enter((booted) => booted.create(passkey)))
+      } catch (e) {
+        // iOS made the passkey once, so another try opens the same one.
+        created.hold(passkey)
+        throw e
+      }
+    },
+  })
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  /** The account came from a sign-in, which ends the sign-up. */
+  const fromSignIn = memoryStore(false)
   const account = service(
     "account",
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
@@ -237,8 +260,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, signup.state],
-    (booted, held, read, complete, list, people, signingUp): EngineState => ({
+    [wallet, opened, fromSignIn, balance(), replayed, activity, contacts, signup.state],
+    (booted, held, signedInHere, read, complete, list, people, signingUp): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -268,7 +291,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
         },
       }),
-      ...(!held && { signup: signingUp }),
+      ...(!signedInHere && { signup: signingUp }),
     }),
     sameState,
   )
@@ -285,13 +308,48 @@ export function createEngine(deps: EngineDeps): Engine {
     if (!held) throw new WalletError("invariant", "no account is signed in")
     return held
   }
+  /** The account `find` names, in this page's PXE, which is emptied first when it holds another's. */
+  const enter = async (find: (booted: BootedWallet) => Promise<FoundAccount>) => {
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    entered = true
+    try {
+      let found = await find(await wallet.ready())
+      if (found.stale) {
+        try {
+          await wipe()
+        } finally {
+          // Also after a failed wipe, whose wallet has stopped.
+          wallet.retry()
+        }
+        found = await find(await wallet.ready())
+        if (found.stale)
+          throw new WalletError("invariant", "the emptied PXE still holds another account")
+      }
+      return await found.open()
+    } catch (e) {
+      entered = false
+      throw e
+    }
+  }
   /** The passkey a sign-up created, until the account that follows opens with it. */
   const created = heldPasskey()
   const createPasskey = async (ceremony: PasskeyCeremony | undefined, name: string) => {
     // The app signs with the passkey it creates, so it must not replace a signed-in account's.
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
-    created.hold(await deps.createPasskey(ceremony, name))
+    const passkey = await signup.creatingPasskey((stage) =>
+      deps.createPasskey(
+        {
+          create: (request) => (stage("passkey"), ceremony.create(request)),
+          assert: (request) => (stage("confirming"), ceremony.assert(request)),
+        },
+        name,
+      ),
+    )
+    // A sign-in while iOS made it: the app would sign that account's payments with this passkey.
+    if (entered)
+      throw new WalletError("invariant", "an account signed in while the passkey was made")
+    created.hold(passkey)
     return null
   }
   /**
@@ -322,28 +380,12 @@ export function createEngine(deps: EngineDeps): Engine {
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
-      if (entered) throw new WalletError("invariant", "an account has signed in on this page")
-      entered = true
-      try {
-        let found = await (await wallet.ready()).find(assertion)
-        if (found.stale) {
-          try {
-            await wipe()
-          } finally {
-            // Also after a failed wipe, whose wallet has stopped.
-            wallet.retry()
-          }
-          found = await (await wallet.ready()).find(assertion)
-          if (found.stale)
-            throw new WalletError("invariant", "the emptied PXE still holds another account")
-        }
-        const held = await found.open()
+      const held = await enter((booted) => booted.find(assertion))
+      batch(() => {
         opened.set(held)
-        return { address: held.address, ...(held.tag && { tag: held.tag }) }
-      } catch (e) {
-        entered = false
-        throw e
-      }
+        fromSignIn.set(true)
+      })
+      return { address: held.address, ...(held.tag && { tag: held.tag }) }
     },
     async signOut() {
       runtime.stop()

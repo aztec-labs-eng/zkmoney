@@ -137,6 +137,7 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      create: accounts.create,
       names: {
         config: { accountServiceUrl: profile.version.accountServiceUrl },
         chain: accounts.chain,

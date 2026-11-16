@@ -1,13 +1,23 @@
-/** The sign-up before its passkey: the tag the claim server draws, or one the person picks. */
+/** The sign-up: the tag the claim server draws or one the person picks, then the passkey's account. */
 
 import type { EngineFailure } from "../protocol"
 import type { EngineAmount } from "./activity"
 
 /**
  * Where the sign-up stands. "landing": no tag drawn yet. "drawn": a drawn tag waits to be kept,
- * swapped for another draw, or replaced by one the person picks.
+ * swapped for another draw, or replaced by one the person picks. "created": the account of the
+ * sign-up's passkey is open on the page, and has not claimed the chosen tag yet.
  */
-export type SignupStep = "landing" | "drawn"
+export type SignupStep = "landing" | "drawn" | "created"
+
+/** What the sign-up waits on while its spinner shows. */
+export type SignupStage =
+  /** iOS's sheet creates the passkey. */
+  | "passkey"
+  /** iOS's sheet reads the new passkey's PRF, which its creation gave none of. */
+  | "confirming"
+  /** The page builds the passkey's account. */
+  | "account"
 
 /** The first rule a typed tag breaks. */
 export type TagRule =
@@ -38,9 +48,11 @@ export interface TagCheck {
   checking: boolean
 }
 
-/** The sign-up, from the landing until the passkey. */
+/** The sign-up, from the landing until its account claims the tag. */
 export interface EngineSignup {
   step: SignupStep
+  /** Set while the passkey or its account is made. */
+  stage?: SignupStage
   /** The claim server is drawing a tag, for Create Account or a shuffle. */
   drawing: boolean
   /** The tag the claim server drew, which is free. */
@@ -57,7 +69,7 @@ export interface EngineSignup {
   failure?: EngineFailure
 }
 
-/** One step of the sign-up. Each one refuses once an account has signed in on the page. */
+/** One step of the sign-up. Each one refuses once an account is open on the page. */
 export type SignupAction =
   /** Create Account: the claim server draws a tag. It waits for the wallet to start. */
   | { action: "start" }
@@ -71,6 +83,11 @@ export type SignupAction =
   | { action: "checkTag"; tag: string }
   /** Chooses the own tag, once its check reads it available. */
   | { action: "chooseTag"; tag: string }
+  /**
+   * Opens the account of the passkey `createPasskey` made for the chosen tag. A failure keeps the
+   * passkey, for another try.
+   */
+  | { action: "create" }
 
 export interface SignupRequests {
   /** Its reply is null once the action is done: `EngineState.signup` shows where it ended. */

@@ -1,5 +1,5 @@
-// Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
-// its token, the deposits it replays and what it pays.
+// Accounts over the booted wallet: what sign-in reads the chain through, the account of a new
+// passkey, the account in the PXE, its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -26,6 +26,7 @@ import {
   type Database,
   type QueryFactory,
 } from "@obsidion/front-core"
+import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   DEFAULT_CONTRACTS,
   PaylinkService,
@@ -43,7 +44,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
-import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { signIn, signUp, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -96,14 +97,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await chain.oxideDeployment.read()).pinned.tuple
+  const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
+    (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
     const { rollupVersion } = ctx
     const bindings = await readClaimFpcIdentityCatalog(wallet, contracts)
     return {
-      deriveAddress: async (msk, passkeys) =>
-        (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
+      deriveAddress,
       identity: {
         reader: createOxideL1Reader(l1),
         registry: required(tuple, "registry") as Address,
@@ -302,17 +304,25 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     }
   }
 
+  /** `found`, which the PXE must not hold beside another account. */
+  const foundOn = async (tuple: OxideEnvTuple, found: SignedIn): Promise<FoundAccount> => {
+    const held = await wallet.pxe.getRegisteredAccounts()
+    return {
+      stale: held.some((other) => !same(other.address.toString(), found.address)),
+      open: () => open(tuple, found),
+    }
+  }
+
   return {
     /** The deployment's facts, which the page reads once for every account and the sign-up. */
     chain,
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await pinnedTuple()
-      const found = await signIn(await signInChain(tuple), assertion)
-      const held = await wallet.pxe.getRegisteredAccounts()
-      return {
-        stale: held.some((other) => !same(other.address.toString(), found.address)),
-        open: () => open(tuple, found),
-      }
+      return foundOn(tuple, await signIn(await signInChain(tuple), assertion))
+    },
+    async create(passkey: PasskeyCreation): Promise<FoundAccount> {
+      const found = await signUp(deriveAddress, passkey)
+      return foundOn(await pinnedTuple(), found)
     },
   }
 }

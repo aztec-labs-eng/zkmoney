@@ -2,10 +2,11 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core"
+import type { PasskeyAssertResult, PasskeyCreation } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
 import { getContractAddress, namehash, type Address, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
-import { signIn, type SignInChain } from "../src/app/signIn"
+import { signIn, signUp, type SignInChain } from "../src/app/signIn"
 import type { PasskeyAssertion } from "../src/protocol"
 
 const sha256 = (...parts: Uint8Array[]) =>
@@ -177,5 +178,51 @@ describe("signIn", () => {
   ])("refuses $name", async ({ world, refusal }) => {
     const { key, chain: read } = await world(passkey())
     await expect(signIn(read, key.assert())).rejects.toMatchObject(refusal)
+  })
+})
+
+describe("signUp", () => {
+  /** What creating `key` on this phone gives the page: its PRF in the second slot. */
+  const creation = (key: Passkey, verified = true, read?: boolean): PasskeyCreation => ({
+    created: {
+      credentialId: "q83v",
+      pubkey: Buffer.from(key.pubkey, "hex"),
+      userVerified: verified,
+      userHandle: Buffer.from("ada"),
+      transports: ["internal"],
+    },
+    ...(read !== undefined && { chained: { userVerified: read } as PasskeyAssertResult }),
+    slot: "second",
+    prfOutput: key.prfSecond,
+    securityKey: false,
+    backupEligible: true,
+  })
+
+  it("opens the account a sign-in with the passkey finds once the tag is claimed", async () => {
+    const key = passkey()
+    const opened = await signUp(deriveAddress, creation(key))
+    const account = await accountOf(key)
+    expect({ ...opened, msk: opened.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: key.pubkey,
+      passkeys: [key.pubkey],
+    })
+    expect(await signIn(chain(account), key.assert())).toMatchObject({ address: opened.address })
+  })
+
+  it.each([
+    { name: "a creation", verified: false, read: undefined },
+    { name: "the read that stood in for a creation", verified: true, read: false },
+  ])("refuses a PRF that $name gave without user verification", async ({ verified, read }) => {
+    await expect(signUp(deriveAddress, creation(passkey(), verified, read))).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+
+  it("takes the verification of the read that stood in for the creation", async () => {
+    const key = passkey()
+    const opened = await signUp(deriveAddress, creation(key, false, true))
+    expect(opened.passkeys).toEqual([key.pubkey])
   })
 })

@@ -1,5 +1,5 @@
-// The wallet's sign-in for a device that has never held the account, over a passkey's answer. It
-// reads Ethereum and sends nothing.
+// The wallet's sign-in for a device that has never held the account, over a passkey's answer, and
+// the account a sign-up's new passkey opens. Neither sends anything.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -16,11 +16,13 @@ import {
 import {
   AmbiguousPasskeyError,
   NoWalletForPasskeyError,
+  bytesToHex,
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
   preferredSlot,
   type PasskeyAssertResult,
+  type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
 import { assertionResult } from "../platform/passkeyCeremony"
@@ -47,11 +49,15 @@ export interface SignedIn {
   tag?: string
 }
 
+/** A PRF read without user verification is another secret, so it is never the account's. */
+function requireVerified(answer: { userVerified?: boolean }) {
+  if (answer.userVerified !== true)
+    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
+}
+
 /** The master key each PRF slot derives, behind the wallet's own gates on the answer. */
 function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr } {
-  // A PRF read without user verification is another secret, so it is never the account's.
-  if (!assertion.userVerified)
-    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
+  requireVerified(assertion)
   // The page runs in the iOS app alone, so a refusal is worded for an iPhone.
   const prf = candidatesFrom(assertion, "ios")
   return {
@@ -116,4 +122,20 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   const name = decodeUserHandle(assertion.userHandle)
   const tag = matchWireNameHash(name, chain.ensDomain, verified.nameHash)
   return { msk, address, pubkeyHex, passkeys, ...(tag && { tag }) }
+}
+
+/**
+ * The new account of a sign-up's passkey: the master key its PRF derives, with its key alone, as
+ * the web wallet's account creation lists it. Nothing on Ethereum names the account yet.
+ */
+export async function signUp(
+  deriveAddress: SignInChain["deriveAddress"],
+  passkey: PasskeyCreation,
+): Promise<SignedIn> {
+  // The read stood in for a creation that gave no PRF.
+  requireVerified(passkey.chained ?? passkey.created)
+  const msk = deriveMskFromPrfOutput(passkey.prfOutput)
+  const pubkeyHex = bytesToHex(passkey.created.pubkey)
+  const passkeys = [pubkeyHex]
+  return { msk, address: await deriveAddress(msk, passkeys), pubkeyHex, passkeys }
 }

@@ -1,5 +1,5 @@
-// The sign-up before its passkey: the tag the claim server draws, and the own tag the person
-// checks, over front-core's signup stash, draw and tag check.
+// The sign-up: the tag the claim server draws, or the own tag the person checks, over front-core's
+// signup stash, draw and tag check, and then the account of the passkey made for it.
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationKind } from "@obsidion/core/types"
 import {
@@ -20,7 +20,7 @@ import {
   type Service,
   type TabStash,
 } from "@obsidion/front-core"
-import type { EngineFailure, EngineSignup, SignupAction } from "../protocol"
+import type { EngineFailure, EngineSignup, SignupAction, SignupStage } from "../protocol"
 
 /** What a registration of each kind is asked to deposit, in 18-dp base units. */
 export type RegistrationAsks = Readonly<Record<RegistrationKind, bigint>>
@@ -37,15 +37,24 @@ export interface SignupDeps {
   asks: RegistrationAsks
   /** How the page words a failure on the bridge. */
   failureOf(e: unknown): EngineFailure
+  /** Opens the account of the passkey made for `tag`, the chosen tag. */
+  open(tag: string): Promise<void>
 }
 
 export interface Signup {
   state: ReadonlyStore<EngineSignup>
   act(action: SignupAction): Promise<null>
+  /**
+   * Runs `make`, which creates the sign-up's passkey, with the stage it reports on the state. It
+   * refuses while another passkey is made.
+   */
+  creatingPasskey<T>(
+    make: (stage: (now: Extract<SignupStage, "passkey" | "confirming">) => void) => Promise<T>,
+  ): Promise<T>
   close(): void
 }
 
-export function openSignup({ wallet, query, asks, failureOf }: SignupDeps): Signup {
+export function openSignup({ wallet, query, asks, failureOf, open }: SignupDeps): Signup {
   const signup = createSignupStash(NO_STASH)
   const names = () => {
     const booted = valueOf(wallet)
@@ -69,6 +78,10 @@ export function openSignup({ wallet, query, asks, failureOf }: SignupDeps): Sign
 
   const drawing = memoryStore(false)
   const failure = memoryStore<unknown>(undefined)
+  const stage = memoryStore<SignupStage | undefined>(undefined)
+  const created = memoryStore(false)
+  /** iOS is making a passkey, which an account must not open beside. */
+  let making = false
   let draw: AbortController | undefined
   /** Drops the draw in flight: its action ends, and what the claim server returns changes nothing. */
   const stopDraw = () => {
@@ -114,9 +127,10 @@ export function openSignup({ wallet, query, asks, failureOf }: SignupDeps): Sign
     own: { atomic: asks.standard.toString(), decimals: ASK_DECIMALS },
   }
   const state = derived(
-    [signup.state, drawing, failure, tags.view],
-    (stash, busy, failed, field): EngineSignup => ({
-      step: stash.drawnOffer ? "drawn" : "landing",
+    [signup.state, drawing, failure, tags.view, stage, created],
+    (stash, busy, failed, field, now, opened): EngineSignup => ({
+      step: opened ? "created" : stash.drawnOffer ? "drawn" : "landing",
+      ...(now && { stage: now }),
       drawing: busy,
       ...(stash.drawnOffer && { drawnTag: stash.drawnOffer }),
       ...(stash.chosenTag && {
@@ -180,11 +194,39 @@ export function openSignup({ wallet, query, asks, failureOf }: SignupDeps): Sign
           })
           return null
         }
+        case "create": {
+          if (making) throw new WalletError("operation.running", "a passkey is being made")
+          const chosen = signup.state.get().chosenTag
+          if (!chosen) throw new WalletError("invariant", "no tag is chosen")
+          stopDraw()
+          stage.set("account")
+          try {
+            await open(chosen.tag)
+          } catch (e) {
+            stage.set(undefined)
+            throw e
+          }
+          batch(() => {
+            stage.set(undefined)
+            created.set(true)
+          })
+          return null
+        }
         default:
           throw new WalletError(
             "invariant",
             `no sign-up action named ${String((action as { action: unknown }).action)}`,
           )
+      }
+    },
+    async creatingPasskey(make) {
+      if (making) throw new WalletError("operation.running", "a passkey is being made")
+      making = true
+      try {
+        return await make((now) => stage.set(now))
+      } finally {
+        making = false
+        stage.set(undefined)
       }
     },
     close() {
