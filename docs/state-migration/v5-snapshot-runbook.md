@@ -164,7 +164,10 @@ curl -si -X OPTIONS https://<snapshot host>/ -H 'Origin: https://wallet.<zone>' 
 
 Do one tier at a time, lowest first: playground or dev, staging, then prod. Complete the [recovery check](#check-recovery-in-a-fresh-browser) on a tier before the next tier.
 
-1. Record the current `WEB_WALLET_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` of the tier for a rollback. GitHub does not show a secret's value, so get them from their owner.
+1. Record every value that the later steps change, for a rollback:
+   - The secrets `WEB_WALLET_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_V5_ARCHIVE_NODE_API_KEY` of the tier. GitHub does not show a secret's value, so get them from their owner.
+   - The variables `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_URL` and `WEB_WALLET_PREVIEW_V5_ARCHIVE_NODE_API_KEY` in the environments `Preview` and `preview-prod`.
+   - For playground, every SSM entry named `V5_ARCHIVE_NODE_URL` under `/obsidion/plyg/defaults/` and each deployment's `overrides/`.
 2. Set the URL for the tier. `gh` prompts for the secret value.
 
    ```sh
@@ -218,7 +221,12 @@ Run this check with the archive node unreachable from the browser. Before teardo
 8. Record every `Method not found` from the console. Any method other than `getPredictedMinFees` fails the check.
 9. Repeat steps 2 to 8 in the tier's desktop release with the archive host blocked. Use a second account that holds refundable v5 funds and v5 history.
 
-`Couldn't read v5` or `Couldn't check your old funds` fails the check. Set the secrets back to the values recorded in step 1 of [Switch the URL and redeploy](#switch-the-url-and-redeploy), and redeploy while the node is still up.
+`Couldn't read v5` or `Couldn't check your old funds` fails the check. Roll back while the node is still up. Restore each value recorded in step 1 of [Switch the URL and redeploy](#switch-the-url-and-redeploy), then redeploy each surface that the switch changed:
+
+- **Web:** run step 4 again.
+- **Desktop:** release a new `desktop-v` tag as in step 5. An installed release keeps its baked URL until it updates.
+- **PR previews:** a preview reads the variables when it builds, so rebuild the open previews.
+- **Playground:** run `Deploy Playground` again for each deployment, as in step 7.
 
 ## Teardown gate
 
@@ -241,7 +249,7 @@ After teardown no one can capture again. Keep the snapshot directory, the image 
 A snapshot holds the L2 history of one rollup. A v5 refund still needs each service below, and any one of them down blocks every v5 refund.
 
 - **L1 history over the whole v5 window.** The wallet finds deposits from the L1 `Sweep` and `Deposit` logs and reads `ResolverOperatorUpdated` entries from the source metadata registry. The wallet's L1 RPC must serve logs from the v5 deployment block to the tip. The snapshot holds no copy of the L1 operator registry.
-- **The v5 enclave and its registered key.** The source deployment's enclave co-signs every frozen refund, and the portal accepts only a key registered in its `TEE_REGISTRY`.
+- **The v5 enclave and its registered key.** The source deployment's enclave co-signs every frozen refund, and the portal accepts only a key registered on the portal itself. Check a key with `isTeeActive(address)` on each source portal. The v5 portal has no `TEE_REGISTRY`.
 - **The migration subsidy of each source.** The wallet sends a refund only when the subsidy pays its relayer.
 - **The v5 source-generation bundle.** Each build downloads it from the `source-generations` release.
 - **The retired v5 config profiles and artifact manifests.** The wallet follows `shared.previousGenerationProfile` to find each source.
