@@ -179,8 +179,8 @@ export type WebWalletConfig = {
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
   /**
-   * The build's OHTTP relay and gateway. Absent means every request goes direct, as on the sandbox
-   * and on any tier without a gateway. `degraded` marks the stand-in relay the profile can pick.
+   * The build's OHTTP relay and gateway. Absent, every request goes direct. `degraded` marks the
+   * stand-in relay the profile can pick.
    */
   ohttp?: OhttpConfig
   /** The page's one OHTTP fetch, which boot builds from `ohttp`. Read it through `ohttpFetchOf`. */

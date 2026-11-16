@@ -29,8 +29,7 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
  * source, a profile id the store does not hold yet, or `vite dev`, bakes nothing.
  * `dist/build-target.json` records what was baked.
  *
- * It also bakes the profile's committed OHTTP pin, `<profileId>.json` in config-client's `ohttp/`
- * directory, the file a publish embeds. Never a gateway's live keys: the pin is what keeps every
+ * It also bakes the profile's committed OHTTP pin, never a gateway's live keys: the pin keeps every
  * user of a build on the same key config.
  */
 
@@ -130,10 +129,7 @@ export async function bakeConfigProfile(
   }
 }
 
-/**
- * The expected profile's committed OHTTP pin; undefined when that profile has none. A pin whose
- * key list holds no key the wallet can use fails the build, as its boot would.
- */
+/** The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build. */
 export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | undefined {
   const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
   if (!profileId) return undefined

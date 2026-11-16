@@ -90,7 +90,6 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
 export interface OhttpRoute {
   relayUrl: string
   gatewayOrigin: string
-  /** The gateway's `application/ohttp-keys` list. */
   keyConfigs: Uint8Array
   relayName: string
   /** The relay is one we run, so we can see the client's IP. */
@@ -98,10 +97,9 @@ export interface OhttpRoute {
 }
 
 /**
- * The build's pin, on its one independent relay, or on a stand-in of the pin that the live
- * document picks by name, which is `degraded`. Only the pick is read from the live document:
- * `conflict` hears of a pick this build cannot honor, and of a gateway or relay the document
- * defines otherwise than the pin. Without a pin the page goes direct, whatever the document says.
+ * The build's pin on its independent relay, or on the stand-in the live document picks by name,
+ * which is `degraded`. Only the pick is read from the live document. Without a pin the page goes
+ * direct.
  */
 export function resolveOhttpRoute(
   pin: OhttpPin | undefined,

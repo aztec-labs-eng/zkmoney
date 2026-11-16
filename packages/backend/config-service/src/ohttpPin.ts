@@ -25,11 +25,7 @@ export interface OhttpDirs {
   pickDir?: string
 }
 
-/**
- * The profile's `ohttp` block, from its committed pin and pick, never from a gateway or a
- * published document, so every publish of a commit carries the same block. Undefined when the
- * profile has no pin.
- */
+/** The profile's `ohttp` block from its committed pin and pick, so a publish is reproducible. */
 export function ohttpBlock(profileId: string, dirs: OhttpDirs = {}): ConfigOhttpBlock | undefined {
   const pinFile = join(dirs.pinDir ?? DEFAULT_OHTTP_PIN_DIR, `${profileId}.json`)
   const pickFile = join(dirs.pickDir ?? DEFAULT_OHTTP_PICK_DIR, `${profileId}.relay`)
@@ -60,10 +56,7 @@ export function embedOhttpPin(profile: ConfigProfile, dirs: OhttpDirs = {}): Con
   return parseConfigProfile(block ? { ...rest, ohttp: block } : rest)
 }
 
-/**
- * The deploy's compose step: rewrites a composed profile file in place, changing only its `ohttp`
- * key, and refuses a result the schema rejects.
- */
+/** The deploy's compose step: rewrites only the file's `ohttp` key, in place. */
 export function embedOhttpPinFile(path: string, dirs: OhttpDirs = {}): void {
   const doc = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>
   if (!isConfigProfileId(doc.profileId)) throw new Error(`${path}: no valid profileId`)

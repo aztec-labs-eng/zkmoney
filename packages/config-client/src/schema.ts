@@ -281,7 +281,7 @@ const ohttpFields = {
     (value) => originOf(value) === value,
     "gatewayOrigin: an origin, with no path or trailing slash",
   ),
-  /** The gateway's `application/ohttp-keys` list. The wallet parses it; this checks the encoding. */
+  /** The gateway's `application/ohttp-keys` list. Only its base64 is checked here. */
   keyConfigs: base64,
   /** `independent` is false for a stand-in, a relay we run. */
   relays: z
@@ -321,10 +321,7 @@ function checkOhttpPin(ctx: z.core.ParsePayload<OhttpFields>) {
   }
 }
 
-/**
- * The OHTTP gateway and relays a build pins: a committed public file, which a build bakes and a
- * publish embeds. One relay is independent of us, the primary; the others are stand-ins.
- */
+/** The OHTTP gateway and relays a build pins. One relay is independent; the rest are stand-ins. */
 export const ohttpPinSchema = z.strictObject(ohttpFields).check(checkOhttpPin)
 
 export type OhttpPin = z.infer<typeof ohttpPinSchema>
@@ -333,10 +330,7 @@ export function parseOhttpPin(data: unknown): OhttpPin {
   return ohttpPinSchema.parse(data)
 }
 
-/**
- * A document's block: the pin it was published with, plus `relay`, the live pick of a stand-in by
- * name. A wallet reads only `relay` and checks it against its own pin, so this checks the shape.
- */
+/** A document's pin plus `relay`, the live pick of a stand-in. A wallet reads only `relay`. */
 const ohttpBlockSchema = z.strictObject({ ...ohttpFields, relay: relayName.optional() })
 
 export type ConfigOhttpBlock = z.infer<typeof ohttpBlockSchema>
