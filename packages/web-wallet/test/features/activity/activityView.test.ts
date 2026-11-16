@@ -4,9 +4,11 @@ import type { Feed, FeedItem, MoveItem } from "@obsidion/front-core"
 import {
   activeFilters,
   groupByDay,
+  isUnclaimedLink,
   NO_FILTERS,
   removeFilter,
   selectActivity,
+  withPaylinks,
   type ActivityFilters,
 } from "../../../src/features/activity/activityView"
 
@@ -187,6 +189,33 @@ describe("activeFilters", () => {
     const left = activeFilters(removeFilter(filters, active))
     expect(left).toHaveLength(4)
     expect(left).not.toContainEqual(active)
+  })
+})
+
+describe("the Paylinks filter", () => {
+  const link = (id: string, paylinkStatus: string, funding = "settled") =>
+    item(id, at(11, 13, 8), { kind: "link", paylinkStatus, funding })
+  const unclaimed = link("unclaimed", "awaitingClaim")
+  const claimed = link("claimed", "claimed")
+  const expired = link("expired", "expired")
+  const unfunded = link("unfunded", "awaitingClaim", "failed")
+  const links = [sent, unclaimed, claimed, expired, unfunded, deposit]
+
+  it("counts only the links sent and funded that nobody has claimed", () => {
+    expect(links.filter(isUnclaimedLink).map((i) => i.id)).toEqual(["unclaimed"])
+  })
+
+  it("lists only those links, under the Wallet, with its chip and the other filters kept", () => {
+    const filters = withPaylinks({
+      ...NO_FILTERS,
+      account: "savings",
+      vault: "usds",
+      date: { period: "last7" },
+    })
+    expect(selectActivity(feed, links, filters, now).items.map((i) => i.id)).toEqual(["unclaimed"])
+    expect(activeFilters(filters).map((f) => f.kind)).toEqual(["paylinks", "date"])
+    const [chip] = activeFilters(filters)
+    expect(selectActivity(feed, links, removeFilter(filters, chip), now).items).toHaveLength(5)
   })
 })
 
