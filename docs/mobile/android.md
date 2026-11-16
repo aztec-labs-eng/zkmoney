@@ -47,6 +47,25 @@ The module signs in as the iOS module does ([signing in](./README.md#signing-in)
 
 No passkey has signed in on Android yet. The cloud test phone has no Google account, so it holds no passkey.
 
+## Creating a passkey
+
+The module creates a passkey under the iOS module's rules ([creating a passkey](./README.md#creating-a-passkey)), in `PasskeyCreator.kt`. A screen sends `createPasskey` through `requestCreating`, which accepts no other method. While that request runs, the page may ask for one passkey within two minutes, and only while the app's activity is in front. If the creation gave no PRF outputs, the page may then read that passkey's PRF once. Kotlin refuses a second request while one runs, a read of any other passkey, and a creation or a read at any other time.
+
+- **Kotlin picks what the passkey is created with.** It picks a random 32-byte challenge, and takes the domain and both PRF salts from `passkey.json`, as for a sign-in. The page writes only the name and the handle. Kotlin asks Credential Manager with a `CreatePublicKeyCredentialRequest` in WebAuthn JSON: user verification required, a platform authenticator only, a discoverable passkey, ES256 alone and no attestation, as the web wallet asks. The salts go under `extensions.prf.eval`. Android needs a name to show for the domain, and iOS asks with none, so the name is the domain itself.
+- **The answer goes to the page as the reply to its own message**, never through the app's JavaScript. Kotlin turns the attestation object and the client data from base64url into hex. The credential id stays base64url. The PRF outputs come from `clientExtensionResults.prf.results`. The attachment is included when Android names one.
+- **The read** asks Credential Manager for the new passkey alone, with the same salts and a new random challenge.
+- **The new passkey signs from then on.** When `createPasskey` succeeds, Kotlin keeps the new passkey's id as the one that signs, as a sign-in does.
+- **A closed sheet creates nothing.** Kotlin replies `null`, and the page ends the request as `aborted`.
+- **A release build refuses `signIn` and `createPasskeyFromRecord`** through the plain `request`, so its JavaScript never carries a passkey's answer.
+
+These are not checked:
+
+- **Whether Google Password Manager gives PRF outputs at creation.** If it does not, the page asks for the read, and the person confirms a second time.
+- **Whether Android names the attachment.** passkey-web's phone route refuses a new passkey whose answer names none. The passkey then stays on the phone.
+- **The client data**, as for a sign-in ([signing in](#signing-in)).
+
+A failed creation leaves the passkey on the phone, where the person deletes it in their passkey provider, such as Google Password Manager. No passkey has been created on Android yet. No screen calls `requestCreating`, and the cloud test phone has no Google account.
+
 ## Signing a payment
 
 The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
