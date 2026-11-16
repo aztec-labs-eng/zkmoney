@@ -479,8 +479,26 @@ importers:
         specifier: 5.7.3
         version: 5.7.3
 
+  packages/design-core:
+    devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
   packages/design-system:
     dependencies:
+      '@obsidion/design-core':
+        specifier: workspace:*
+        version: link:../design-core
       '@samasante/liquid-glass':
         specifier: ^0.1.1
         version: 0.1.1(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -497,6 +515,9 @@ importers:
       jsdom:
         specifier: ^25.0.1
         version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      prettier:
+        specifier: 2.8.8
+        version: 2.8.8
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -1587,6 +1608,9 @@ importers:
       '@aztec-labs/sqlite3mc-wasm':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=j2fw5h63rb6yyccxmtiw6h352u)
+      '@obsidion/design-core':
+        specifier: workspace:*
+        version: link:../design-core
       '@obsidion/e2e-harness':
         specifier: workspace:*
         version: link:../e2e-harness

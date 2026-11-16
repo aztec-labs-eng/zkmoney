@@ -73,6 +73,7 @@
   },
   "devDependencies": {
     "@aztec-labs/sqlite3mc-wasm": "v6.0.0",
+    "@obsidion/design-core": "workspace:*",
     "@obsidion/metrics-policy": "workspace:*",
     "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
