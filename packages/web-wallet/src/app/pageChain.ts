@@ -8,7 +8,6 @@ import {
   feeTokenBridge,
   isRetiredRollupSource,
   loadOxideDeployment,
-  loadOxideManifestDeployments,
   loadRetiredRollupSources,
   type DeploymentHoldings,
   type OxideDeployment,
@@ -61,6 +60,7 @@ import {
   fleetUrl,
   l1PublicClient,
   loadManifestBridges,
+  loadManifestDeployments,
   oxideEnvOf,
   type OxideEnv,
   requireTupleField,
@@ -407,14 +407,7 @@ export function createPageChain(
     otherManifestSources,
     manifestBridges: bridges,
     manifestDeployments: query<[], OxideDeployment[]>("manifestDeployments", {
-      load: () =>
-        withTimeout(
-          loadOxideManifestDeployments({
-            manifestUrl: config.oxideProfile.manifestUrl,
-            network: config.network,
-          }),
-          ASSET_TUPLE_TIMEOUT_MS,
-        ),
+      load: () => withTimeout(loadManifestDeployments(config), ASSET_TUPLE_TIMEOUT_MS),
     })(),
     portalTuple: (portal, expectedGitSha) => portalTuples(portal, expectedGitSha),
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */

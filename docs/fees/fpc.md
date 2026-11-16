@@ -76,7 +76,7 @@ and `railByName` resolves the name to the `rail_id` the entrypoints take. A name
 not offer fails loudly instead of producing a batch the FPC refuses. See
 [`railByName`](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L418),
 [the manifest shape](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L89), and
-[the wallet's declared names](../../packages/web-wallet/src/features/registration/rails.ts).
+[the wallet's declared names](../../packages/front-core/src/core/sponsorship/rails.ts).
 
 ### 1.2 Entrypoints and gate dispatch
 

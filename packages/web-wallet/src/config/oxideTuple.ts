@@ -7,7 +7,13 @@ import {
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import { oxideManifestEntries, parseDeployment } from "@obsidion/core/oxide"
+import {
+  oxideManifestDeployments,
+  oxideManifestEntries,
+  parseDeployment,
+  pinnedEntryPolicy,
+  type OxideDeployment,
+} from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
@@ -28,6 +34,14 @@ export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnv
       return []
     }
   })
+}
+
+/** Every deployment the profile's manifest lists. On mainnet one that fails the mainnet gate is left out. */
+export async function loadManifestDeployments(config: WebWalletConfig): Promise<OxideDeployment[]> {
+  return oxideManifestDeployments(
+    await fetchManifest(config.oxideProfile.manifestUrl),
+    pinnedEntryPolicy({ network: config.network }),
+  )
 }
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */

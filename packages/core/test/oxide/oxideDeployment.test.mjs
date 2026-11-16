@@ -11,7 +11,6 @@ import {
   feeTokenRow,
   featureBridge,
   loadOxideDeployment,
-  loadOxideManifestDeployments,
   oxideManifestDeployments,
   pinnedEntryPolicy,
   pinnedOxideDeployment,
@@ -409,36 +408,5 @@ test("the manifest's deployments skip one that fails the mainnet gate when asked
   assert.deepEqual(
     oxideManifestDeployments(manifest, gate).map((d) => d.label),
     ["v6.0.0"],
-  )
-})
-
-test("the loaded manifest's deployments meet the mainnet gate on mainnet alone", async () => {
-  const manifest = withFeature()
-  manifest.deployments.push({
-    ...shared,
-    label: "v6.0.1",
-    bridges: [
-      { ...bridge("eur", USDC, `0x${"3e".repeat(20)}`, "c3"), plainWithdrawalExecutor: undefined },
-    ],
-  })
-  const load = (network) =>
-    loadOxideManifestDeployments({
-      manifestUrl: "https://manifest.test/oxide.json",
-      network,
-      fetchImpl: async () => ({ ok: true, status: 200, json: async () => manifest }),
-    })
-
-  assert.deepEqual((await load(Network.MAINNET)).map((d) => d.label), ["v6.0.0"])
-  assert.deepEqual((await load(Network.SANDBOX)).map((d) => d.label), ["v6.0.0", "v6.0.1"])
-})
-
-test("an unreadable manifest fails rather than listing no deployments", async () => {
-  await assert.rejects(
-    loadOxideManifestDeployments({
-      manifestUrl: "https://manifest.test/oxide.json",
-      network: Network.SANDBOX,
-      fetchImpl: async () => ({ ok: false, status: 503 }),
-    }),
-    /oxide manifest HTTP 503/,
   )
 })
