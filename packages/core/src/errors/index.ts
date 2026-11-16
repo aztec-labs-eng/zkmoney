@@ -17,12 +17,19 @@ export type ErrorCode =
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
   | "sponsorship.unconfirmed"
+  /** The batch needs a subscribe, and the account's registration has not reached the rollup yet. */
+  | "sponsorship.registrationPending"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
   | "account.locked"
   /** The page runs an account the tag's record has moved past; a reload opens the current one. */
   | "account.outdated"
+  /**
+   * The account lists more than one passkey and holds no subscription note of its own: its fees
+   * are paid through its previous account, which this front cannot open.
+   */
+  | "account.rotated"
   | "account.noPasskeyCredential"
   | "wallet.notReady"
   | "wallet.missing"
