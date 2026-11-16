@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@obsidion/front-core"
+import type { ErrorCode } from "@obsidion/core/errors"
 
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
@@ -178,5 +178,13 @@ export default {
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",
+  // Proposed copy for the codes the mobile app's page raises, pending review.
+  "aborted": "Cancelled.",
+  "config.invalid": "The app's settings are wrong.",
+  "invariant": "Something went wrong. Try again.",
+  "name.invalid": "That isn't a valid @tag.",
+  "scan.incomplete": "Something went wrong. Try again.",
+  "sponsorship.paused": "Payments aren't available on this network yet.",
+  "tx.failed": "The payment didn't go through.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>
