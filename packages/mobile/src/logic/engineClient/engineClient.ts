@@ -31,6 +31,11 @@ export interface EngineClient {
    * the page posts one, and again when iOS ends its process.
    */
   getState(): EngineState | undefined
+  /**
+   * For `useSyncExternalStore`: iOS ended the page's process while it held an account no sign-out
+   * was taking away. False again once an account signs in.
+   */
+  sessionEnded(): boolean
   subscribe(listener: () => void): () => void
   /** Rejects when the app cannot host the page, such as a build without it. */
   start(): Promise<void>
@@ -52,9 +57,17 @@ export interface EngineClient {
 
 export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
+  let ended = false
+  /** From a sign-out's request until the page loads again without the account. */
+  let leaving = false
   const listeners = new Set<() => void>()
   const take = (json: string | null) => {
-    state = json === null ? undefined : (JSON.parse(json) as EngineState)
+    const next = json === null ? undefined : (JSON.parse(json) as EngineState)
+    if (next) {
+      if (next.account) ended = false
+      else leaving = false
+    } else if (state?.account && !leaving) ended = true
+    state = next
     for (const listener of listeners) listener()
   }
   native.addListener("onState", (event) => take(event.state))
@@ -68,6 +81,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
   }
   return {
     getState: () => state,
+    sessionEnded: () => ended,
     subscribe(listener) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
@@ -77,7 +91,10 @@ export function createEngineClient(native: EngineNative): EngineClient {
       // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
       if (last && !state) take(last)
     },
-    request: (method, params) => ask("request", method, params),
+    request(method, params) {
+      if (method === "signOut") leaving = true
+      return ask("request", method, params)
+    },
     requestSigned: (method, params) => ask("requestSigned", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     async signInWithPasskey() {

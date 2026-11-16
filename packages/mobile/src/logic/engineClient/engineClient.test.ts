@@ -102,3 +102,32 @@ test("a failed passkey sign-in blames the passkey while the page runs, and the p
   const gone = await client.signInWithPasskey()
   assert.equal(gone && !gone.ok && gone.failure.code, "wallet.notReady")
 })
+
+const SIGNED_IN = { ...READY, account: { address: "0x1" } }
+
+/** The page's posts, with the app's sign-out request where it falls among them. */
+const sessions: [what: string, steps: (object | null | "signOut")[], ended: boolean][] = [
+  ["a first launch", [LOADING, READY], false],
+  ["a page lost before a sign-in", [READY, null, LOADING, READY], false],
+  ["a page lost while signed in", [SIGNED_IN, null, LOADING, READY], true],
+  ["a log out", [SIGNED_IN, "signOut", LOADING, READY], false],
+  ["a page lost during a log out", [SIGNED_IN, "signOut", SIGNED_IN, null, LOADING, READY], false],
+  ["a lost page and a new sign-in", [SIGNED_IN, null, READY, SIGNED_IN], false],
+  [
+    "a log out, a new sign-in and a lost page",
+    [SIGNED_IN, "signOut", READY, SIGNED_IN, null],
+    true,
+  ],
+]
+
+for (const [what, steps, ended] of sessions) {
+  test(`after ${what}, the session ${ended ? "ended" : "did not end"}`, async () => {
+    const { native, post } = fakeNative(null, null)
+    const client = createEngineClient(native)
+    for (const step of steps) {
+      if (step === "signOut") await client.request("signOut", null)
+      else post(step)
+    }
+    assert.equal(client.sessionEnded(), ended)
+  })
+}

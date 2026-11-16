@@ -32,6 +32,7 @@ interface Props {
 /** Starts the wallet page and shows the screen its state calls for. */
 export function Root({ engine, testPasskey }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const sessionEnded = useSyncExternalStore(engine.subscribe, engine.sessionEnded)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
@@ -202,6 +203,7 @@ export function Root({ engine, testPasskey }: Props) {
       busy={signIn.busy}
       failure={signIn.failure}
       dataStayed={signOut.dataStayed}
+      sessionEnded={sessionEnded}
       onSignIn={() => void onSignIn()}
     />
   )

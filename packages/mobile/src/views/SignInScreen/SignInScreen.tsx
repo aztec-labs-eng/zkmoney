@@ -25,11 +25,13 @@ interface Props {
   failure?: EngineFailure
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
+  /** iOS ended the wallet page while it held the account. */
+  sessionEnded?: boolean
   onSignIn(): void
 }
 
 /** The web wallet's landing, with its log in: signs in the account of a passkey. */
-export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Props) {
+export function SignInScreen({ route, busy, failure, dataStayed, sessionEnded, onSignIn }: Props) {
   const insets = useSafeAreaInsets()
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   if (busy) {
@@ -74,6 +76,11 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
                 <Debug text={debugText(dataStayed)} />
               </View>
             )
+          )}
+          {sessionEnded && !failure && (
+            <Announced tone="secondary" align="center">
+              {copy.sessionEnded}
+            </Announced>
           )}
           {note && (
             <Text variant="fine" tone="secondary" align="center">
