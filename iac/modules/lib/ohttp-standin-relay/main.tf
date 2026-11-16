@@ -1,6 +1,5 @@
-# The OHTTP stand-in relay, payjoin's ohttp-relay, for an AWS account apart from the tiers'. See
-# README.md. The relay has no body cap, upstream timeout or path rules, so the ALB and its WAF hold
-# them.
+# The OHTTP stand-in relay, for an AWS account apart from the tiers'. The relay has no body cap,
+# upstream timeout or path rules, so the ALB and its WAF hold them.
 
 locals {
   count = var.enabled ? 1 : 0

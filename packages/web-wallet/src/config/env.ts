@@ -704,8 +704,8 @@ export async function resolveBootConfig(
 }
 
 /**
- * The boot with its OHTTP targets' URLs read from the profile this pinned build baked, and its
- * source rollups judged against the node it reads: the build's, else the pinned one.
+ * The boot with its OHTTP target URLs from the baked profile, and its source rollups judged
+ * against the node it reads.
  */
 function withPinnedTargets(
   env: Record<string, string | undefined>,

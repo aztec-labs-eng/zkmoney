@@ -69,10 +69,7 @@ interface BootOptions {
   overrides?: EndpointOverrides
 }
 
-/**
- * Boots on the testnet profile carrying `live` as its ohttp block, with `pin` baked, and the
- * unchanged testnet profile baked beside it.
- */
+/** Boots on the testnet profile with `live` as its ohttp block and `pin` baked. */
 async function boot(pin?: unknown, live?: unknown, options: BootOptions = {}) {
   setBakedOhttpPin(pin)
   const document = testnetProfile()

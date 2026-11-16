@@ -30,7 +30,7 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
  * `vite dev`, bakes nothing. `dist/build-target.json` records what was baked.
  *
  * It also bakes the profile's committed OHTTP pin, never a gateway's live keys: the pin keeps every
- * user of a build on the same key config. A pinned build must bake its profile.
+ * user of a build on the same key config.
  */
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
@@ -171,8 +171,7 @@ async function fetchProfile(
     // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
     // publish it. Every other failure still fails the build. This is build time only — at boot a
     // 404 stays fatal, because there a missing document means one that was torn down. A pinned
-    // build still fails here, since it needs the baked profile, so a new id's pin ships with the
-    // full deploy that bakes the planned file.
+    // build still fails, since it needs the baked profile.
     if (e instanceof ConfigProfileError && e.code === "NOT_FOUND") {
       console.warn(
         `[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`,

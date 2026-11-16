@@ -139,8 +139,7 @@ export type OhttpTargetUrls = Pick<ConfigVersion, "nodeUrl" | "l1RpcUrl" | "acco
 
 /**
  * A pinned build's OHTTP targets, from its baked profile. The live document is fetched direct, so
- * a URL it served one user could tag that user in every request the gateway sees. `conflict` hears
- * of a live URL that differs.
+ * a URL it served one user could tag that user in every request the gateway sees.
  */
 export function pinOhttpTargets(
   baked: OhttpTargetUrls,
