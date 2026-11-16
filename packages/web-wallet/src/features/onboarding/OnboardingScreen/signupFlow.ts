@@ -16,6 +16,10 @@ import {
   within,
   type PendingRegistrationRecord,
   type RegistrationRoute,
+  drawTag,
+  routeGrantIsCurrent,
+  tagField,
+  type ChosenTag,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -94,7 +98,6 @@ import {
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { expectsEarned, hasDepositAdmission } from "../../registration/admission"
-import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import {
@@ -104,7 +107,6 @@ import {
   rememberReissuedClaim,
   wireTermsFundTicket,
 } from "../../registration/registrationTerms"
-import type { ChosenTag } from "../../registration/signupStash"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,

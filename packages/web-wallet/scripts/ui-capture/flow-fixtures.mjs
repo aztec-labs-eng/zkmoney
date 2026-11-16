@@ -27,7 +27,6 @@ export function flowFixturePlugin(walletDir) {
     ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
     ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
     ["features/identity/passkeyAccount.ts", "passkey-account.ts"],
-    ["features/registration/nameAvailability.ts", "name-availability.ts"],
     ["features/invite/useInvite.ts", "invite.ts"],
     ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
     ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
@@ -47,6 +46,10 @@ export function flowFixturePlugin(walletDir) {
     "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
     "ui/PasskeysModal.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
+  const nameProbers = new Set([
+    "features/contacts/useInlineContactSearch.ts",
+    "features/onboarding/EnterAppScreen/signInFlow.ts",
+  ].map((file) => path.join(walletDir, "src", file)))
   const rotationReaders = new Set([
     "ui/PasskeysModal.tsx",
     "features/backupPasskey/useBackupNudge.ts",
@@ -63,6 +66,10 @@ export function flowFixturePlugin(walletDir) {
       const owner = importer.split("?")[0]
       if (source === "@obsidion/front-core" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
+      }
+      // The contact search and the sign-in ask the claim server about a tag through the name fixture.
+      if (source === "@obsidion/front-core" && nameProbers.has(owner)) {
+        return path.join(fixtures, "name-availability.ts")
       }
       // The Passkeys sheet reads its keys through the backup fixture.
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")) {
