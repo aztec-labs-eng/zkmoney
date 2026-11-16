@@ -4,7 +4,7 @@ import type { TicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import type { ChosenTag } from "@obsidion/front-core"
 import type { OnboardingKeys } from "../../../session/account"
 import type { TicketActivation } from "../../paylink/ticketContinuation"
-import type { SignupStage } from "../oxideOnboarding"
+import type { SignupStage } from "@obsidion/front-core"
 import type { CreateRefusal } from "./createFailure"
 
 export type Step = "invite" | "tag" | "terms" | "create" | "claim" | "pending"

@@ -1,6 +1,9 @@
 import { WebAuthnAlphaAuthProvider, type AlphaAuthProvider } from "@obsidion/sdk"
-import { toWebAuthnAuthArg, type AccountPasskey } from "@obsidion/front-core"
 import { bytesToHex } from "viem"
+import type { AccountPasskey } from "./accountSignature"
+import { toWebAuthnAuthArg } from "./oxideWebAuthn"
+
+/** The account's passkey as OxideAccount verifies it; none for a provider that is not a passkey. */
 
 export async function oxideAccountPasskey(
   provider: AlphaAuthProvider,

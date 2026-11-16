@@ -1,6 +1,6 @@
 /**
- * The two prices of one registration. The ask is the deposit the wallets present: a build-time
- * figure, there before any read. The schedule is what the chain enforces, and
+ * The two prices of one registration. The ask is the deposit the wallets present: a figure each
+ * front fixes at build time, there before any read. The schedule is what the chain enforces, and
  * `registrationFloor` in `@obsidion/core/constants` is the rule that turns it into the least
  * deposit the chain takes.
  *
@@ -12,9 +12,11 @@
  * A leaf: no React, no viem, no sdk, so the quote rules are reachable from anywhere that prices a
  * registration without dragging a wallet runtime in behind them.
  */
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { registrationFloor } from "@obsidion/core/constants"
 import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
+
+/** What a registration of each kind is asked to deposit, in base units. */
+export type RegistrationAsks = Readonly<Record<RegistrationKind, bigint>>
 
 /** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
 type ClaimTerms = { fee?: string; minDeposit?: string } | null | undefined
@@ -67,54 +69,6 @@ export function signedWithoutSchedule(
   return signedSchedule(terms) === undefined
 }
 
-function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
-  if (!raw) return fallback
-  try {
-    return BigInt(raw)
-  } catch {
-    return fallback
-  }
-}
-
-/** A kind no branch here prices. Unreachable while every switch below stays exhaustive. */
-function unpricedKind(kind: never): never {
-  throw new WalletError("invariant", `no registration ask is defined for kind ${String(kind)}`)
-}
-
-/** Name of the env var that overrides one kind's asked total, for the misconfiguration report. */
-function askOverrideName(kind: RegistrationKind): string {
-  switch (kind) {
-    case "earned_tag":
-      return "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL"
-    case "standard":
-      return "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL"
-    default:
-      return unpricedKind(kind)
-  }
-}
-
-// Read as literals: Vite substitutes `import.meta.env.X` at build time, and a computed key is not
-// substituted at all.
-function askOverride(kind: RegistrationKind): string | undefined {
-  switch (kind) {
-    case "earned_tag":
-      return import.meta.env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL
-    case "standard":
-      return import.meta.env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL
-    default:
-      return unpricedKind(kind)
-  }
-}
-
-/**
- * What a registration of `kind` is asked to deposit here, in base units:
- * `VITE_REGISTRATION_ASK_DEPOSIT_TOTAL` / `VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL` else the
- * core constant. A build-time figure, so every prompt has it before any read lands.
- */
-export function askedTotal(kind: RegistrationKind): bigint {
-  return bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
-}
-
 /**
  * The one place the earned schedule's two other names become the kind: `reduced` on the claim
  * server's wire terms, `feeWaived` on the stored record.
@@ -127,8 +81,12 @@ export function registrationKind(earned: boolean | undefined): RegistrationKind 
  * A signed schedule whose floor outgrew what its kind is asked to deposit. Nothing here can quote
  * it: the prompt would name a figure the registry refuses.
  */
-export function floorExceedsAsk(schedule: RegistrationSchedule, kind: RegistrationKind): boolean {
-  return registrationFloor(schedule) > askedTotal(kind)
+export function floorExceedsAsk(
+  schedule: RegistrationSchedule,
+  kind: RegistrationKind,
+  asks: RegistrationAsks,
+): boolean {
+  return registrationFloor(schedule) > asks[kind]
 }
 
 /**
@@ -139,10 +97,11 @@ export function floorExceedsAsk(schedule: RegistrationSchedule, kind: Registrati
 export function quotedRegistrationKind(
   feeWaived: boolean | undefined,
   schedule: RegistrationSchedule | undefined,
+  asks: RegistrationAsks,
 ): RegistrationKind {
   if (feeWaived !== true) return "standard"
   if (schedule === undefined) return "earned_tag"
-  return floorExceedsAsk(schedule, "earned_tag") ? "standard" : "earned_tag"
+  return floorExceedsAsk(schedule, "earned_tag", asks) ? "standard" : "earned_tag"
 }
 
 /** The figures a registration prompt needs, priced apart. */
@@ -156,32 +115,19 @@ export interface RegistrationQuote {
 }
 
 /**
- * A schedule whose floor outgrew the standard ask is misconfigured; each one read or signed says
- * so. An earned ask under the floor is quoted on the standard schedule instead.
- */
-export function reportShortAsk(schedule: RegistrationSchedule): void {
-  const floor = registrationFloor(schedule)
-  const total = askedTotal("standard")
-  if (floor > total)
-    console.error(
-      `the standard registration deposit this build asks for (${total}) does not cover this ` +
-        `deployment's floor (${floor}); raise ${askOverrideName("standard")}`,
-    )
-}
-
-/**
  * What to show for one registration of `kind`: the total its kind is asked for, and the schedule's
  * own figures once they are known. Anything the total carries above `fee` lands in the opening
  * balance.
  *
- * A schedule whose floor outgrew the asked total is a configuration error, which `reportShortAsk`
- * reports; this quotes the floor rather than a figure the registry refuses.
+ * A schedule whose floor outgrew the asked total is a configuration error, which the front reports
+ * as it reads the schedule; this quotes the floor rather than a figure the registry refuses.
  */
 export function registrationQuote(
   schedule: RegistrationSchedule | undefined,
-  kind: RegistrationKind = "standard",
+  kind: RegistrationKind,
+  asks: RegistrationAsks,
 ): RegistrationQuote {
-  const total = askedTotal(kind)
+  const total = asks[kind]
   if (schedule === undefined) return { total }
   const floor = registrationFloor(schedule)
   if (floor > total) return { total: floor, fee: schedule.fee, floor }

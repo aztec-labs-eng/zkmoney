@@ -9,19 +9,20 @@ import {
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
   registrationAt,
+  rememberReissuedClaim,
   type AccountRecord,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
   type Service,
+  buildRetrySignDeps,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { SponsorParts } from "../../session/session"
-import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
-import { rememberReissuedClaim } from "../registration/registrationTerms"
+import { reportShortAsk } from "../../config/registrationAsks"
 import {
   buildWebDetectionDeps,
   knownRegistrations,
@@ -89,7 +90,7 @@ async function rebuild(
       // A re-issued claim carries a new hold, and the stored terms follow it.
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
-        rememberReissuedClaim(session.registrations, record, claim)
+        rememberReissuedClaim(session.registrations, record, claim, reportShortAsk)
         return claim
       },
     },

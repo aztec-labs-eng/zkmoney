@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import { makeRegistrationDepositSeeder } from "../../../src/features/registration/registrationDepositSeed"
+import { makeRegistrationDepositSeeder } from "@obsidion/front-core"
 import {
   detectionCadence,
   registrationDetection,
