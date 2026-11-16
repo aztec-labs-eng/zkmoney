@@ -1501,10 +1501,10 @@
   margin-left: auto;
 }
 /* Laid out from the end, so the banner takes only the room left of the actions and wraps below
-   them, never they below it. Its minimum is its content's, capped at the bar's width. */
+   them, never they below it. It centers its content in that room and hangs it from the bar's top
+   edge; its minimum is its content's, below which it takes its own line under the actions. */
 .zkm-top-bar--banner {
   flex-flow: row-reverse wrap;
-  container-type: inline-size;
 }
 .zkm-top-bar--banner > .zkm-top-bar__actions {
   margin-left: 0;
@@ -1513,7 +1513,17 @@
   order: 1;
   display: flex;
   flex: 1 1 0;
+  align-self: stretch;
+  align-items: flex-start;
+  justify-content: center;
   max-width: 100%;
+  margin-top: calc(-1 * var(--space-16));
+}
+.zkm-top-bar__banner:first-child {
+  margin-left: calc(var(--space-24) - var(--space-40));
+}
+.zkm-top-bar--banner-wrapped > .zkm-top-bar__banner {
+  margin-top: 0;
 }
 .zkm-top-bar--banner > .zkm-top-bar__leading {
   order: 2;
