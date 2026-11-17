@@ -111,7 +111,6 @@ export async function bootWallet(
         chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
         networkId: identity.rollupAddress,
         contractService,
-        prover: page.prover,
       },
     )
     const accounts = openAccounts(

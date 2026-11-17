@@ -17,6 +17,7 @@ import {
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
+  memoryStore,
   normalizeTag,
   rebuildPaylinks,
   selectContactDirectory,
@@ -28,7 +29,7 @@ import {
   type Database,
   type FeedItem,
   type FeedSources,
-  type Operations,
+  type OperationRecord,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
@@ -51,11 +52,9 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
-const none = (): Omit<
-  FeedSources,
-  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
-> => ({
+/** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
+const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
+  operations: { records: [], loaded: true, failed: false },
   requests: [],
   requestsLoaded: true,
   withdrawals: { records: [], hydrated: true },
@@ -79,8 +78,6 @@ export interface ActivityDeps {
   info: { address: string; symbol: string; decimals: number }
   contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
-  /** The account's payments: a link's funding is its operation's. */
-  operations: Pick<Operations, "view">
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
   tag?: string
@@ -127,6 +124,9 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
+  const noOperations = {
+    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
+  }
 
   const transactions = transfers.where("time", { reverse: true })
   const sources = derived(
@@ -134,16 +134,14 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       transactions,
       links.view,
       deps.deposits.view,
-      deps.operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
     ] as const,
-    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
+    (rows, links, deposits, catchingUp, now): FeedSources => ({
       ...empty,
       rows,
       links,
       deposits,
-      operations,
       catchingUp,
       now,
     }),
@@ -196,7 +194,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         {
           checkSpent: checkSpentViaPaylinkService(paylinks),
           links,
-          operations: deps.operations,
+          operations: noOperations,
           transfers,
         },
         wallet.networkId,

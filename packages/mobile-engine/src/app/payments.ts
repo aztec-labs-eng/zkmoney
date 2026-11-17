@@ -77,9 +77,8 @@ export type Paid<T> = T & { included: Promise<void> }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
-  /** `operationId` names the operation the send's stages report under. */
-  send(payment: Payment & TagQuery, operationId?: string): Promise<Paid<Sent>>
-  createPaylink(payment: Payment, operationId?: string): Promise<Paid<Sent & { url: string }>>
+  send(payment: Payment & TagQuery): Promise<Paid<Sent>>
+  createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
 }
 
@@ -165,7 +164,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    async send({ amount, tag, note }, operationId) {
+    async send({ amount, tag, note }) {
       offMainnet()
       const [payee, units, resolveSpendMetadata, paymentMethod] = await Promise.all([
         lookUp(tag),
@@ -186,7 +185,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
           recipientTag: payee.tag,
           ...(deps.tag && { senderTag: deps.tag }),
           ...(note && { memo: note }),
-          ...(operationId && { operationId }),
           sendOptions: { from, fee: { paymentMethod } },
           silent: true,
         },
@@ -198,7 +196,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       return { txHash, included: included(txHash) }
     },
 
-    async createPaylink({ amount, note }, operationId) {
+    async createPaylink({ amount, note }) {
       offMainnet()
       const [service, units, block, resolveSpendMetadata, paymentMethod] = await Promise.all([
         deps.paylinks(),
@@ -224,11 +222,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
           ...(deps.tag && { senderTag: deps.tag }),
         },
         kind,
-        {
-          resolveSpendMetadata,
-          ...(operationId && { operationId }),
-          sendOptions: { from, fee: { paymentMethod } },
-        },
+        { resolveSpendMetadata, sendOptions: { from, fee: { paymentMethod } } },
       )
       return {
         txHash: created.txHash,

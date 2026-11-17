@@ -3,14 +3,17 @@
  * once the wallet is ready, whatever an earlier tab left `local` ends with its flow's record, and
  * `sent` operations settle from the chain.
  */
+import {
+  bestEffort,
+  task,
+  type Operations,
+  type ProvingProgress,
+  type ReadonlyStore,
+  type Task,
+  type Withdrawals,
+  type Service,
+} from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { bestEffort } from "./errors"
-import type { Operations } from "./operations"
-import type { ProvingProgress } from "./prover"
-import { task, type Task } from "./runtime"
-import type { Service } from "./service"
-import type { ReadonlyStore } from "./store"
-import type { Withdrawals } from "./withdrawals"
 
 const RESOLVE_SENT_MS = 10_000
 
@@ -69,13 +72,12 @@ export function operationsSettle({
 export function interruptedSweep({
   wallet,
   activeSince,
-  now,
   ...stores
-}: Stores & { wallet: Service<unknown>; activeSince: () => number; now: () => number }): Task {
+}: Stores & { wallet: Service<unknown>; activeSince: () => number }): Task {
   return task("interruptedSweep", {
     needs: { wallet },
     every: "once",
-    run: () => recoverInterrupted(stores, activeSince(), now()),
+    run: () => recoverInterrupted(stores, activeSince()),
   })
 }
 
@@ -88,7 +90,7 @@ export function interruptedSweep({
 export async function recoverInterrupted(
   { withdrawals, operations }: Stores,
   activeSince: number,
-  now: number,
+  now: number = Date.now(),
 ): Promise<void> {
   // A store that did not open is not empty, so nothing is failed until a later boot reads it.
   if (
