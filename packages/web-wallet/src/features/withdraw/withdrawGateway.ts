@@ -14,15 +14,16 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { nextOperationId, predictAccountAddress, type ClaimSponsorContext } from "@obsidion/sdk"
+import { nextOperationId, type ClaimSponsorContext } from "@obsidion/sdk"
 import {
   burnContext,
-  deriveBootstrapKey,
+  noteSponsoredBatch,
   planSwapLeg,
   runSponsoredBurn,
   runOperation,
   type OperationHandle,
   RAIL_REGISTERED,
+  walletSwapRecoverer,
 } from "@obsidion/front-core"
 import type {
   SwapCommit,
@@ -32,7 +33,6 @@ import type {
   AddressScreener,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
@@ -140,12 +140,14 @@ export function noteSponsoredMine(
   sponsor: ClaimSponsorContext,
   what: string,
 ): void {
-  try {
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-  } catch (err) {
-    console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
-  }
+  noteSponsoredBatch(
+    {
+      subscribed: (fpcAddress, railId) => noteSubscribed(deps, fpcAddress, railId),
+      oweFpcRefuel: (fpc) => deps.session.oweFpcRefuel(fpc),
+    },
+    sponsor,
+    what,
+  )
 }
 
 /** This wallet's Oxide account and its secret: the one handed in, else the unlocked passkey secret. */
@@ -156,10 +158,5 @@ export async function sessionSwapRecoverer(
 ): Promise<SwapRecoverer> {
   const msk = secret ?? (await session.auth.getSecretKey())
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
-  const account = await predictAccountAddress(
-    l1PublicClient(session.page.config),
-    requireTupleField(tuple, "accountFactory") as Address,
-    deriveBootstrapKey(msk).address,
-  )
-  return { account, secret: msk }
+  return walletSwapRecoverer(l1PublicClient(session.page.config), tuple, msk)
 }
