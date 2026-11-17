@@ -100,6 +100,8 @@
   "packages/web-wallet/src/features/requests/RemoveRequestLinkModal.tsx",
   "packages/web-wallet/src/features/withdraw/WithdrawPrivacyDisclaimer.tsx",
   "packages/web-wallet/src/features/withdraw/ethRecipientCheck.ts",
+  "packages/web-wallet/src/features/withdraw/withdrawalFailure.copy.ts",
+  "packages/web-wallet/src/features/withdraw/withdrawalFailure.ts",
   "packages/web-wallet/src/lib/handoffHealth.ts",
   "packages/web-wallet/src/platform/storage/handoffMaterial.ts",
   "packages/web-wallet/src/ui/BakedProfileNotice.tsx",
