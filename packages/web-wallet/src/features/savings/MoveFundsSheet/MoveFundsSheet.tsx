@@ -9,7 +9,6 @@ import {
   savingsVaultSwapGain,
   UNREAD,
   useStore,
-  withdrawalLimitProblem,
   type MoveQuote,
   type SavingsDirection,
   type SavingsMoveTiming,
@@ -55,6 +54,7 @@ import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,
+  withdrawalLimitProblem,
   withdrawalMaxAtomic,
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
