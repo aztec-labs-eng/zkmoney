@@ -51,6 +51,8 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type SavingsPrice,
+  type SavingsPriceRead,
   type SipaRecordRoute,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
@@ -72,7 +74,7 @@ import {
   readTokenImmutables,
   readWithRetry,
 } from "../features/token/oxideToken"
-import type { PageChain, PageFacts, SavingsPrice, SavingsPriceRead } from "../session/pageChain"
+import type { PageChain, PageFacts } from "../session/pageChain"
 import {
   bridgeChainClients,
   bridgeInQueries,

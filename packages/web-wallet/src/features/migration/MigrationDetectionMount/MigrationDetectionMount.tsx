@@ -157,7 +157,7 @@ import {
   releaseUpgradeLock,
   useUpgradeLock,
 } from "../upgradeLock"
-import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
+import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"

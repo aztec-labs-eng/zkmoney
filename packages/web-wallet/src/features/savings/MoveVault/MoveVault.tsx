@@ -3,14 +3,15 @@ import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
-import type { HoldingRowView } from "../holdingRows"
+import type { HoldingRowView } from "@obsidion/front-core"
+import type { HoldingWords } from "../../../config/env"
 import copy from "./MoveVault.copy"
 
 /** The coin size of a transfer widget's chip. */
 const TRANSFER_COIN = 32
 
 /** A vault as a row of a picker: its coin, name and rate. */
-export function vaultPickerItem(row: HoldingRowView): PickerItem {
+export function vaultPickerItem(row: HoldingRowView<HoldingWords>): PickerItem {
   const face = holdingFace(row)
   return {
     id: row.id,
@@ -22,7 +23,7 @@ export function vaultPickerItem(row: HoldingRowView): PickerItem {
 }
 
 /** A vault as a side of the transfer widget: its asset, and its rate under it. */
-export function vaultTransferAsset(row: HoldingRowView): TransferAsset {
+export function vaultTransferAsset(row: HoldingRowView<HoldingWords>): TransferAsset {
   const face = holdingFace(row)
   return {
     icon: <CoinIcon token={{ icon: face.icon }} size={TRANSFER_COIN} />,
@@ -32,7 +33,13 @@ export function vaultTransferAsset(row: HoldingRowView): TransferAsset {
 }
 
 /** A vault as the card a flow moves through. */
-export function VaultCard({ row, onChange }: { row: HoldingRowView; onChange?: () => void }) {
+export function VaultCard({
+  row,
+  onChange,
+}: {
+  row: HoldingRowView<HoldingWords>
+  onChange?: () => void
+}) {
   const face = holdingFace(row)
   return (
     <HoldingSelect
@@ -56,8 +63,8 @@ export function MoveVault({
   onChange,
   onPick,
 }: {
-  row: HoldingRowView | undefined
-  choices: readonly HoldingRowView[]
+  row: HoldingRowView<HoldingWords> | undefined
+  choices: readonly HoldingRowView<HoldingWords>[]
   onChange?: () => void
   onPick?: (id: string) => void
 }) {

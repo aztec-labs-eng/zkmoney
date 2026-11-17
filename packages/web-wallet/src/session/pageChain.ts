@@ -15,6 +15,8 @@ import type {
   PortalCapacityKey,
   RegistryTagResolution,
   QueryEntry,
+  SavingsPrice,
+  SavingsPriceRead,
   Service,
   SipaRecordRoute,
   BridgeOutTracking,
@@ -34,12 +36,6 @@ import type { Address, Chain, Hex, PublicClient, Transport } from "viem"
 import type { webBroadcasterArtifact } from "../config/classArtifacts"
 import type { WebWalletConfig } from "../config/env"
 import type { OxideEnv } from "../config/oxideTuple"
-
-/** A holding's price, with the holding. */
-export type SavingsPrice = HoldingPrice & { holding: Holding }
-
-/** A holding's price read: its price, or `failed` when its read failed with no earlier one. */
-export type SavingsPriceRead = SavingsPrice | { holding: Holding; failed: true }
 
 /**
  * The page's manifest and chain reads, queries built once per page over its config: every session

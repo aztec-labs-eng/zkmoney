@@ -33,7 +33,6 @@ export function flowFixturePlugin(walletDir) {
     ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
     ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
     ["config/features.ts", "features.ts"],
-    ["features/savings/savingsLine.ts", "savings.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
@@ -68,7 +67,7 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session prices a move through the savings fixture.
+      // The session prices a move, and builds its Savings line, through the savings fixtures.
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/app/sessionTasks.ts")) {
         return path.join(fixtures, "savings-quotes.ts")
       }

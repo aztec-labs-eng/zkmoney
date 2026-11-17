@@ -28,26 +28,27 @@ import {
   AccountSwitcher,
   type SavingsAccount,
 } from "../../../features/savings/AccountSwitcher/AccountSwitcher"
-import { EarningsCalculatorSheet, apyPercent } from "../../../features/savings/EarningsCalculator"
+import { EarningsCalculatorSheet } from "../../../features/savings/EarningsCalculator"
 import { MoveFundsSheet } from "../../../features/savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../../features/savings/SavingsArt"
 import { SavingsCards } from "../../../features/savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetails"
 import { useSavings } from "../../../features/savings/useSavings"
 import {
+  apyPercent,
   earnedInputsNote,
   moveInLine,
   savingsTotal,
   selectEarnedPending,
   selectSavingsRate,
   selectVaultSwappable,
+  type SavingsEstimate,
   type SavingsLine,
-} from "../../../features/savings/savingsLine"
+} from "@obsidion/front-core"
 import {
   ESTIMATE_TITLE,
   splitTicking,
   useSavingsEstimate,
-  type SavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"

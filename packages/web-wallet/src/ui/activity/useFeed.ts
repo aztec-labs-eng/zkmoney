@@ -11,7 +11,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
-import { selectBackupShares } from "../../features/savings/savingsLine"
+import { selectBackupShares } from "@obsidion/front-core"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"

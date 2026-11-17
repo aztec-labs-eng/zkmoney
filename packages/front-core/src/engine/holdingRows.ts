@@ -1,15 +1,14 @@
-import { assetUsd } from "@obsidion/front-core"
-import type { HoldingCopy, HoldingWords } from "../../config/env"
+import { assetUsd } from "../core/services/holdings/holdingFigures"
 import type { SavingsLine, SavingsLineFigures } from "./savingsLine"
 
-/** One line of "You're earning on". */
-export interface HoldingRowView {
+/** One line of "You're earning on". `Words` is what the profile says of a holding. */
+export interface HoldingRowView<Words> {
   /** The line's holding id. */
   id: string
   /** The vault asset's symbol; absent until the line is priced. */
   symbol?: string
   /** What the profile says of it; absent without words. */
-  words?: HoldingWords
+  words?: Words
   isNew: boolean
   /** The profile no longer lists it: funds can only leave. */
   exitOnly: boolean
@@ -25,11 +24,11 @@ export interface HoldingRowView {
  * A Savings line as a row, named by the profile's words. `vaultSwapping`, in dollars, is what a swap
  * out of it carries until the vault it lands in holds it.
  */
-export function holdingRow(
+export function holdingRow<Words extends { new?: boolean }>(
   { line, price, shares, position }: SavingsLineFigures,
-  words: HoldingCopy,
+  words: Readonly<Record<string, Words>>,
   vaultSwapping = 0n,
-): HoldingRowView {
+): HoldingRowView<Words> {
   const own = Object.hasOwn(words, line.id) ? words[line.id] : undefined
   const rate = position?.rate ?? price?.rate
   return {
@@ -49,11 +48,11 @@ export function holdingRow(
 }
 
 /** Savings' rows in line order; empty until every line is read. */
-export function selectHoldingRows(
+export function selectHoldingRows<Words extends { new?: boolean }>(
   savings: SavingsLine,
-  words: HoldingCopy,
+  words: Readonly<Record<string, Words>>,
   vaultSwapping: ReadonlyMap<string, bigint> = new Map(),
-): HoldingRowView[] {
+): HoldingRowView<Words>[] {
   return savings.hydrated
     ? savings.lines.map((figures) => holdingRow(figures, words, vaultSwapping.get(figures.line.id)))
     : []

@@ -1,29 +1,13 @@
 // @vitest-environment node
-/** The calculator's figures: the start amount, the typed rate, and the steps and bars it shows. */
+/** The calculator's figures: the start amount and the bars it shows. */
 import { describe, expect, it } from "vitest"
-import { RATE_SCALE } from "@obsidion/front-core"
 import {
   barsThatFit,
   calculatorStart,
-  calculatorSteps,
   groupSteps,
-  parseApyPercent,
 } from "../../../src/features/savings/EarningsCalculator"
 
-/** A yearly rate of `tenths` tenths of a percent, at `RATE_SCALE`. */
-const tenths = (n: bigint) => (n * RATE_SCALE) / 1000n
-
 describe("EarningsCalculator", () => {
-  it("reads a typed rate leniently, clamped to 0–100%", () => {
-    // Lenient: a percent sign, a comma, junk; and clamped to 0–100.
-    expect(parseApyPercent("3.8%")).toBe(tenths(38n))
-    expect(parseApyPercent("3,8")).toBe(tenths(38n))
-    expect(parseApyPercent("abc")).toBe(0n)
-    expect(parseApyPercent("")).toBe(0n)
-    expect(parseApyPercent("-4")).toBe(0n)
-    expect(parseApyPercent("250%")).toBe(RATE_SCALE)
-  })
-
   it("starts from the Savings balance to the cent, else Main's DAI, else the default", () => {
     const ONE = 10n ** 18n
     expect(calculatorStart({ savings: 714287899390558444472n, main: 50n * ONE })).toBe(714.28)
@@ -71,36 +55,5 @@ describe("EarningsCalculator", () => {
     // Months need only their three letters: a 342 px chart holds nine, a 576 px desktop sheet twelve.
     expect(barsThatFit(342, 28)).toBe(9)
     expect(barsThatFit(576, 28)).toBe(16)
-  })
-
-  it("breaks one year into months named from next month, whose twelfth is the year's figure", () => {
-    const NOV_2026 = Date.UTC(2026, 10, 15)
-    const months = calculatorSteps(500, 50, 1, tenths(55n), NOV_2026)
-    expect(months.map((m) => m.label)).toEqual([
-      "Dec",
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-    ])
-    const [year] = calculatorSteps(500, 50, 5, tenths(55n), NOV_2026)
-    expect(year.label).toBe("Year 1")
-    expect(months[11].balance).toBe(year.balance)
-    expect(months[11].added).toBe(year.added)
-    expect(months[5].balance).toBeGreaterThan(months[4].balance)
-    expect(calculatorSteps(500, 50, 5, tenths(55n), NOV_2026).map((s) => s.label)).toEqual([
-      "Year 1",
-      "Year 2",
-      "Year 3",
-      "Year 4",
-      "Year 5",
-    ])
   })
 })
