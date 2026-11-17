@@ -52,7 +52,13 @@ export function readNodeIdentity(node: Pick<AztecNode, "getNodeInfo">): Promise<
 }
 
 /** Throws `NodeIdentityMismatchError` for the first field the node and L1 disagree on. */
-function verifyNodeIdentity(nodeInfo: NodeIdentityInfo, expected: ChainIdentity): void {
+export function verifyNodeIdentity({
+  nodeInfo,
+  expected,
+}: {
+  nodeInfo: NodeIdentityInfo
+  expected: ChainIdentity
+}): void {
   if (nodeInfo.l1ChainId !== expected.l1ChainId) {
     throw new NodeIdentityMismatchError({
       field: "l1ChainId",
@@ -124,7 +130,7 @@ export function bootIdentity(
   if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
   if (node.status === "rejected") throw node.reason
   if (l1.status === "fulfilled") {
-    verifyNodeIdentity(node.value, l1.value)
+    verifyNodeIdentity({ nodeInfo: node.value, expected: l1.value })
     return { identity: l1.value }
   }
   const failure: unknown = l1.reason

@@ -25,10 +25,10 @@ import {
   type IStorageAdapter,
   type ScannedTransferEvent,
   createTagForwardResolver,
-  createContactsByL2,
 } from "@obsidion/front-core"
 import { testContacts } from "../../support/contacts"
 import {
+  createContactsByL2,
   createRequestSenderPolicy,
   createRequestStoreWrites,
 } from "../../../src/platform/xmtp/adapters"
@@ -148,6 +148,19 @@ describe("web chain-native transfer ingest", () => {
         autoAdded: true,
       },
     ])
+  })
+})
+
+describe("createContactsByL2", () => {
+  it("matches only tagged L2 entries by address, case-insensitively", async () => {
+    const entries: Contact[] = [
+      { name: "eve-l1", address: SENDER_L2, addressKind: "ethereum-l1", tag: "eve" },
+      { name: "tagless", address: SENDER_L2 },
+      { name: "alice", address: SENDER_L2.toUpperCase(), tag: "alice", addressKind: "aztec-l2" },
+    ]
+    const contacts = createContactsByL2(contactStoreFake(entries))
+    expect(await contacts.findByL2Address(SENDER_L2)).toEqual({ tag: "alice" })
+    expect(await contacts.findByL2Address(ACCOUNT_L2)).toBeNull()
   })
 })
 

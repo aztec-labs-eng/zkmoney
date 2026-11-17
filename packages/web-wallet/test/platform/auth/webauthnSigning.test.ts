@@ -1,7 +1,11 @@
 // @vitest-environment node
-import { signatureMatchesKey, type PasskeyCeremony } from "@obsidion/passkey-web"
+import type { PasskeyCeremony } from "@obsidion/passkey-web"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
-import { type SigningSteering, makeWebauthnSignFn } from "../../../src/platform/auth/webauthnSigning"
+import {
+  type SigningSteering,
+  makeWebauthnSignFn,
+  signatureMatchesKey,
+} from "../../../src/platform/auth/webauthnSigning"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import { passkeyEvents } from "../../support/passkeyTelemetryHarness"
 

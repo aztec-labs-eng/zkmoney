@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { parseNetwork } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
-import { assertHostProfileUrl } from "../config/hostProfileUrl"
+import { assertHostProfileUrl, parseNetwork } from "../config/profilePolicy"
 import { formatLocalDate, formatUtcDate } from "../lib/date"
 import { EndpointFields, useEndpointEditor } from "../ui/endpointsEditor"
 import {

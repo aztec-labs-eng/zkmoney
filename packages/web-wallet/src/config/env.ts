@@ -1,9 +1,7 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Network, createClassArtifactResolver } from "@obsidion/sdk"
 import {
-  assertProfilePolicy,
   createArtifactCatalog,
-  parseNetwork,
   retiredRollupNodes,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
@@ -32,7 +30,7 @@ import {
 } from "@obsidion/core/constants"
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
-import { assertHostProfileUrl } from "./hostProfileUrl"
+import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"

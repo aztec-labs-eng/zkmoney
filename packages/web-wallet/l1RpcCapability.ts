@@ -1,7 +1,7 @@
 import type { Plugin } from "vite"
-import { parseNetwork } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { assertL1RpcSimulates } from "@obsidion/core/oxide"
+import { parseNetwork } from "./src/config/profilePolicy.js"
 
 type Env = Record<string, string | undefined>
 

@@ -5,15 +5,14 @@ import { fileURLToPath } from "node:url"
 import type { Plugin } from "vite"
 import {
   ConfigProfileError,
-  assertProfilePolicy,
   fetchConfigProfile,
-  parseNetwork,
   parseServedFeatures,
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
 } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
+import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is

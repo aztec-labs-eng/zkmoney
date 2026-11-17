@@ -18,7 +18,7 @@ import {
   storePoolDirectory,
 } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
-import { kvBackend } from "@obsidion/front-core/kvBackend"
+import { mapRange } from "./mapRange"
 import { openPooledStore } from "./openPooledStore"
 import { isStoreKey } from "./storageKeys"
 
@@ -61,7 +61,18 @@ const opfsDatabases: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
-      ...kvBackend(store, state),
+      // A read outside a transaction would run inside one in flight and see its uncommitted writes.
+      get: (key) => store.transactionAsync(() => state.getAsync(key)),
+      getMany: (keys) => store.transactionAsync(() => state.getManyAsync([...keys])),
+      range: (prefix, opts) => store.transactionAsync(() => mapRange(state, prefix, opts)),
+      apply(ops) {
+        return store.transactionAsync(async () => {
+          for (const [key, value] of ops) {
+            if (value === null) await state.delete(key)
+            else await state.set(key, value)
+          }
+        })
+      },
       close: () => store.close(),
     }
   },
