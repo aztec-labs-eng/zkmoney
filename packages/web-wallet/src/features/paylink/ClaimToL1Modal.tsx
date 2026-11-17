@@ -4,14 +4,7 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  memoryStore,
-  useLookup,
-  useStore,
-  type AddressScreener,
-  type BridgeOutChoice,
-  type BridgeOutChain,
-} from "@obsidion/front-core"
+import { memoryStore, useLookup, useStore, type AddressScreener } from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -29,19 +22,17 @@ import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import {
-  swapFloorAtomic,
-  type FasterWithdrawal,
-  type WithdrawalQuoteState,
-} from "@obsidion/front-core"
+import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
+  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
+  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
 import { requireTupleField } from "@obsidion/front-core"
@@ -63,6 +54,8 @@ import claimCopy from "./ClaimToL1Modal.copy"
 import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
+import type { BridgeOutChoice } from "../withdraw/bridgeOut"
+import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
 import { openClaimRouteFlow } from "./claimRouteFlow"
 import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
 

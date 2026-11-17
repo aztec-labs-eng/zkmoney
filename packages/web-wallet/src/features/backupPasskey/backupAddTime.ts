@@ -21,7 +21,8 @@ import {
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { withTimeout } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
-import { burnLanding, SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
+import { burnLanding } from "../withdraw/burnTiming"
+import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "../withdraw/swapQuotes"
 
 /** A cold proof calibration scans L1 logs; past this the bound takes the usual proof time. */
 const CALIBRATE_WITHIN_MS = 10_000

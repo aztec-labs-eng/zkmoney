@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bridgeOutChains } from "../../../src/features/withdraw/bridgeOutQuote"
+import { bridgeOutChains, bridgeOutDecimals } from "../../../src/features/withdraw/bridgeOutQuote"
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 const FACTORY = `0x${"fa".repeat(20)}`
@@ -53,5 +53,15 @@ describe("bridgeOutChains", () => {
       ["across", L2_TOKEN, "Base"],
     ])
     expect(routes[0]!.tokens.map((t) => t.symbol)).toEqual(["USDC", "USDT"])
+  })
+})
+
+describe("bridgeOutDecimals", () => {
+  it.each([
+    ["USDC", 8453, 6],
+    ["USDC", 56, 18],
+    ["USDT", 56, 18],
+  ] as const)("lands %s on chain %i in %i decimals", (token, chainId, decimals) => {
+    expect(bridgeOutDecimals(token, chainId)).toBe(decimals)
   })
 })
