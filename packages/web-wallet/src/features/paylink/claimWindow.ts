@@ -5,9 +5,15 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { claimFailure, memoryStore, secondsToOpeningBlock, useStore } from "@obsidion/front-core"
-import type { LinkStatus, ReadonlyStore, SlotGrid } from "@obsidion/front-core"
+import {
+  isPaylinkWindowNotOpenRevert,
+  isPaylinkWindowRevert,
+  memoryStore,
+  useStore,
+} from "@obsidion/front-core"
+import type { ReadonlyStore } from "@obsidion/front-core"
 import type { Session } from "../../session/session"
+import type { LinkStatus, PaymentLink } from "./types"
 
 /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
 export const CLOSED_LINK_COPY: Record<
@@ -43,17 +49,44 @@ export const LINK_STATUS_LABEL: Record<LinkStatus, string> = {
 export const PAYLINK_NOT_CLAIMABLE_YET_MESSAGE =
   "This link isn't claimable yet. Try again in a moment."
 
+/**
+ * Seconds past `from_claimable` before the wallet offers a claim. The prompt reads the node tip, but the
+ * claim proves against the block the PXE has synced to, which trails the tip; a claim taken at the
+ * boundary was refused as not yet claimable.
+ */
+export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 export const PAYLINK_WINDOW_MESSAGE =
   "The window for this action has closed. Refresh the link to see what it offers now."
+
+/** The link at `chainNow`, by the contract's `is_past`. An unknown tip or window reads as open;
+ *  the contract still refuses a late claim. */
+export function withExpiry(link: PaymentLink, chainNow: number | undefined): PaymentLink {
+  const past = link.claimableUntil != null && chainNow != null && chainNow > link.claimableUntil
+  return link.status === "unclaimed" && past ? { ...link, status: "expired" } : link
+}
 
 /** Error-sheet copy for a claim the escrow's time gate refused; `undefined` for any other error. */
 export function claimWindowRevertCopy(
   error: unknown,
 ): { title: string; message: string } | undefined {
-  const failure = claimFailure(error)
-  if (failure === "notClaimableYet")
+  if (isPaylinkWindowNotOpenRevert(error))
     return { title: "Not claimable yet", message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE }
-  if (failure === "windowClosed") return { title: "Window closed", message: PAYLINK_WINDOW_MESSAGE }
+  // Expired at the window's end: waiting won't reopen it.
+  if (isPaylinkWindowRevert(error))
+    return { title: "Window closed", message: PAYLINK_WINDOW_MESSAGE }
+}
+
+/**
+ * Seconds until a claim can be offered: 0 once the window plus the proving margin is open, and
+ * `undefined` while either timestamp is unknown. Unknown is not open — a claim taken then is refused
+ * by the chain.
+ */
+export function claimWaitSeconds(
+  claimableFrom: number | undefined,
+  chainNow: number | undefined,
+): number | undefined {
+  if (claimableFrom == null || chainNow == null) return undefined
+  return Math.max(0, claimableFrom + PAYLINK_CLAIM_MARGIN_SECONDS - chainNow)
 }
 
 /** Remaining seconds as `m:ss`, or `h:mm:ss` once an hour has elapsed. */
@@ -66,11 +99,27 @@ export function formatClaimCountdown(remainingSec: number): string {
   return `${m}:${String(s).padStart(2, "0")}`
 }
 
+/** Slot boundaries are `genesis + k * slotDuration`, in Unix seconds on a live network. */
+interface SlotGrid {
+  genesis: number
+  slotDuration: number
+}
+
 const NO_CLOCK = memoryStore(0).readonly
 
 /** The clock a countdown reads: the page's `seconds` while a wait is set, a still one otherwise. */
 export const countdownClock = (wait: number | undefined, seconds: ReadonlyStore<number>) =>
   wait ? seconds : NO_CLOCK
+
+/**
+ * Device-clock seconds until the block that opens a claim at chain time `target` lands. A block
+ * carries its slot's start time and lands `lead` seconds before it, so the window opens with the
+ * first slot at or after `target`.
+ */
+export function secondsToOpeningBlock(target: number, now: number, grid: SlotGrid, lead: number) {
+  const slot = Math.ceil((target - grid.genesis) / grid.slotDuration)
+  return Math.ceil(grid.genesis + slot * grid.slotDuration - lead - now)
+}
 
 /**
  * The countdown for a positive `claimWait`. Chain time moves a whole slot at a time, so the label
