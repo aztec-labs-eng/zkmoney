@@ -109,7 +109,7 @@ function claims(stores: Device, over: Partial<LinkClaimDeps> & { proof?: Proof }
       proof(opts!.onTxHash!),
   )
   const sponsor = vi.fn(() => Promise.resolve(REGISTERED))
-  const subscribed = vi.fn()
+  const sponsorMined = vi.fn()
   const made = openLinkClaims({
     wallet: { networkId: "0xNET", node: { getTxReceipt: () => Promise.resolve(undefined) } },
     account: { getAddress: () => ({ toString: () => ME }) },
@@ -124,7 +124,7 @@ function claims(stores: Device, over: Partial<LinkClaimDeps> & { proof?: Proof }
         claimSponsoredPaylink,
       }),
     sponsor,
-    subscribed,
+    sponsorMined,
     voucher: () => Promise.resolve(undefined),
     links: stores,
     progress: memoryStore<ProvingProgress>({
@@ -136,7 +136,7 @@ function claims(stores: Device, over: Partial<LinkClaimDeps> & { proof?: Proof }
     now: () => NOW,
     ...deps,
   } as unknown as LinkClaimDeps)
-  return { made, claimSponsoredPaylink, sponsor, subscribed }
+  return { made, claimSponsoredPaylink, sponsor, sponsorMined }
 }
 
 describe("claimLink", () => {
@@ -161,7 +161,7 @@ describe("claimLink", () => {
       payload: { amountAtomic: String(AMOUNT), linkId: ownLink.id },
     })
     expect(await stores.paylinks.get(ownLink.id)).not.toHaveProperty("isClaimed")
-    expect(run.subscribed).not.toHaveBeenCalled()
+    expect(run.sponsorMined).not.toHaveBeenCalled()
     include()
     await sent.landed
     expect(await stores.paylinks.get(ownLink.id)).toMatchObject({
@@ -169,7 +169,18 @@ describe("claimLink", () => {
       claimedBy: "self",
       claimedAt: NOW,
     })
-    expect(run.subscribed).toHaveBeenCalledWith(subscribing)
+    expect(run.sponsorMined).toHaveBeenCalledWith(subscribing)
+  })
+
+  it("notes a landed claim that carried no subscribe too, so its ClaimFPC is owed a refuel check", async () => {
+    const stores = await device()
+    await stores.paylinks.put(ownLink)
+    const run = claims(stores)
+
+    const sent = await run.made.claimLink(fragment, await begun(stores), open)
+    await sent.landed
+
+    expect(run.sponsorMined).toHaveBeenCalledWith(REGISTERED)
   })
 
   it.each([

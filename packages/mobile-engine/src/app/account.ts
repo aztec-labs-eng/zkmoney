@@ -38,7 +38,6 @@ import {
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
-  subscriptionKey,
   within,
   type Database,
   type OxideIdentityDeps,
@@ -61,7 +60,6 @@ import {
   sipaNullifierHidingKey,
   paylinkVoucherUses,
   UnknownRailError,
-  type ClaimSponsorContext,
   type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -395,8 +393,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = core.contacts
     const { operations } = core
-    const subscribed = (paid: ClaimSponsorContext) =>
-      subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId))
+    const mined = sponsorMined({ subscriptions, account, owed: owedRefuels })
     const voucherRail = async () =>
       (await claimSponsorRail(wallet, contracts, RAIL_VOUCHER)).sponsor
     const payments = openPayments({
@@ -405,7 +402,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => registeredSponsor(rail),
-      sponsorMined: sponsorMined({ subscriptions, account, owed: owedRefuels }),
+      sponsorMined: mined,
       paylinks: () => paylinks().ready(),
       voucherAvailable: async () =>
         (await bestEffort(
@@ -432,7 +429,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contractService: contracts,
       paylinks: () => paylinks().ready(),
       sponsor: () => registeredSponsor(rail),
-      subscribed,
+      sponsorMined: mined,
       // As the web wallet's `linkVoucher`.
       voucher: async (params) => {
         try {

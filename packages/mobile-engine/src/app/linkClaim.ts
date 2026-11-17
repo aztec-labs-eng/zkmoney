@@ -16,8 +16,11 @@ export interface LinkClaimDeps
   paylinks(): Promise<PaylinkService>
   /** The ClaimFPC a batch of the account's rides on the registered rail, as a payment's does. */
   sponsor(): Promise<ClaimSponsorContext>
-  /** A batch that carried `sponsor`'s subscribe landed, so the next one rides without asking again. */
-  subscribed(sponsor: ClaimSponsorContext): void
+  /**
+   * A claim's batch landed on `sponsor`: notes the subscribe it carried, and the refuel check its
+   * ClaimFPC is owed, as the web wallet's sponsored claim does.
+   */
+  sponsorMined(sponsor: ClaimSponsorContext): void
   /**
    * The link's own voucher, when its escrow still holds one, on the voucher rail: the claim then
    * pays itself with it. Undefined for a link without one, or a deployment with no such rail.
@@ -72,9 +75,7 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         paylinks: await deps.paylinks(),
         sponsor: (params) =>
           chooseClaimRail({ registered: deps.sponsor, voucher: deps.voucher }, params, false),
-        landed: (sponsor) => {
-          if (sponsor.subscribe) deps.subscribed(sponsor)
-        },
+        landed: (sponsor) => deps.sponsorMined(sponsor),
         gate,
       })
       const hash = hashOf(op.operationId)
