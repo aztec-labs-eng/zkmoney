@@ -6,10 +6,13 @@ import { PAYLINK_GRACE_PERIOD_SECONDS, PUBLIC_TX_LIMIT_USD } from "@obsidion/cor
 import { WalletError } from "@obsidion/core/errors"
 import {
   createContacts,
+  createOperations,
+  createProver,
   decodeRequestInline,
   memoryBackend,
   openDatabase,
   RegistrationPendingError,
+  runOperation,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
@@ -22,7 +25,7 @@ import {
   type PaylinkParams,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { openPayments, type Payments, type PaymentsDeps } from "../src/app/payments"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
@@ -162,6 +165,17 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
   return { made, sendTokenSponsored, createSponsoredPaylink, contacts, batch, noted }
 }
 
+/** A send as the engine runs it: in an operation, whose record is the send's. */
+async function sendAsOperation(made: Payments, payment: Parameters<Payments["send"]>[0]) {
+  const operations = createOperations({ db: openDatabase(memoryBackend()), now: () => NOW })
+  const sent = await runOperation(
+    { operations, page: { prover: createProver({ now: () => NOW }), now: () => NOW } },
+    { operationId: "send-1", flow: "send", summary: "" },
+    (op) => made.send(payment, op),
+  )
+  return { sent, record: operations.view.get().records[0] }
+}
+
 describe("finding a name", () => {
   it.each([
     {
@@ -196,8 +210,24 @@ describe("finding a name", () => {
 describe("sending to a name", () => {
   it("answers with the hash once the node takes the send, before it lands", async () => {
     const { made, sendTokenSponsored, batch } = payments()
-    const sent = await made.send({ amount: "12.5", tag: "@bob", note: "lunch" }, "send-1")
+    const { sent, record } = await sendAsOperation(made, {
+      amount: "12.5",
+      tag: "@bob",
+      note: "lunch",
+    })
     expect(sent.txHash).toBe(SENT)
+    // The operation holds the row from before the proof: a transfer's row is taken only then.
+    expect(record).toMatchObject({
+      kind: "send",
+      payload: {
+        networkId: ROLLUP,
+        token: { address: TOKEN.toString(), symbol: "DAI", decimals: 6 },
+        amountAtomic: "12500000",
+        to: BOB,
+        toTag: "bob",
+        memo: "lunch",
+      },
+    })
     const [to, amount, sponsor, options] = sendTokenSponsored.mock.calls[0]!
     expect(to.toString()).toBe(BOB)
     expect({ amount, raw: options?.useRawAmount }).toEqual({ amount: "12500000", raw: true })
@@ -286,12 +316,15 @@ describe("sending to a name", () => {
       over: { resolveTag: stale },
       code: "contact.notUpgraded",
     },
-  ])("refuses $name before it asks the fee rail or the TEE signer", async ({ payment, over, code }) => {
-    const never = () => new Promise<never>(() => {})
-    const { made, sendTokenSponsored } = payments({ ...over, sponsor: never, prepare: never })
-    await expect(made.send(payment)).rejects.toMatchObject({ code })
-    expect(sendTokenSponsored).not.toHaveBeenCalled()
-  })
+  ])(
+    "refuses $name before it asks the fee rail or the TEE signer",
+    async ({ payment, over, code }) => {
+      const never = () => new Promise<never>(() => {})
+      const { made, sendTokenSponsored } = payments({ ...over, sponsor: never, prepare: never })
+      await expect(made.send(payment)).rejects.toMatchObject({ code })
+      expect(sendTokenSponsored).not.toHaveBeenCalled()
+    },
+  )
 
   it.each([
     ["Insufficient fee payer balance (required=2, available=1)", "sponsorship.paused"],

@@ -6,6 +6,7 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { PAYLINK_GRACE_PERIOD_SECONDS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  buildTokenInTxService,
   checkPublicLimit,
   mintRequestLink,
   NOMINAL_USD_VALUATION,
@@ -17,6 +18,7 @@ import {
   RequestLinkMintError,
   sponsorshipRefusal,
   type Contacts,
+  type OperationHandle,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
@@ -82,8 +84,14 @@ export type Paid<T> = T & { included: Promise<void> }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
-  /** `operationId` names the operation the send's stages report under. */
-  send(payment: Payment & TagQuery, operationId?: string): Promise<Paid<Sent>>
+  /**
+   * `op` is the operation that is the send's record: it holds what the send's row shows from
+   * before the proof, and names the operation the send's stages report under.
+   */
+  send(
+    payment: Payment & TagQuery,
+    op?: Pick<OperationHandle, "operationId" | "transfer">,
+  ): Promise<Paid<Sent>>
   voucherAvailable(): Promise<boolean>
   createPaylink(
     payment: PaylinkPayment,
@@ -164,7 +172,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
     if (checkPublicLimit(units, decimals, NOMINAL_USD_VALUATION) !== "over") return units
     throw new WalletError(
       "send.overLimit",
-      `${formatUnits(units, decimals)} is over the ${PUBLIC_TX_LIMIT_USD} limit per send`,
+      `${formatUnits(units, decimals)} is over the $${PUBLIC_TX_LIMIT_USD} limit per send`,
     )
   }
 
@@ -198,7 +206,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    async send({ amount, tag, note }, operationId) {
+    async send({ amount, tag, note }, op) {
       // A refused payee or amount answers at once, before the fee rail, the TEE signer or the passkey.
       const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
         lookUp(tag).then(({ tag, resolution }) => ({
@@ -213,6 +221,23 @@ export function openPayments(deps: PaymentsDeps): Payments {
       const filed = await bestEffort("unknown", filePayee(payee.tag, payee.address))
       const recipient = AztecAddress.fromStringUnsafe(payee.address)
       try {
+        const { address, symbol, decimals } = await token.fetchTokenInformation()
+        await op?.transfer({
+          kind: "send",
+          payload: {
+            networkId: deps.networkId.toLowerCase(),
+            token: buildTokenInTxService({
+              address,
+              symbol,
+              decimals,
+              rawAmount: units.toString(),
+            }),
+            amountAtomic: units.toString(),
+            to: payee.address,
+            toTag: payee.tag,
+            ...(note && { memo: note }),
+          },
+        })
         return await submit(
           paying,
           (onTxHash) =>
@@ -222,7 +247,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
               recipientTag: payee.tag,
               ...(deps.tag && { senderTag: deps.tag }),
               ...(note && { memo: note }),
-              ...(operationId && { operationId }),
+              ...(op && { operationId: op.operationId }),
               onTxHash,
               silent: true,
             }),

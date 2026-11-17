@@ -17,7 +17,9 @@ import {
   isZeroAddress,
   l2ExplorerTxEffectsBase,
   memoryStore,
+  mergedRows,
   normalizeTag,
+  operationRows,
   selectContactDirectory,
   selectFeed,
   transferScan,
@@ -78,7 +80,7 @@ export interface ActivityDeps {
   info: { address: string; symbol: string; decimals: number }
   contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
-  /** The account's payments: a link's funding is its operation's. */
+  /** The account's payments: a link's funding is its operation's, and a send's row its operation. */
   operations: Pick<Operations, "view">
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
@@ -138,6 +140,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const empty = { records: [], loaded: true, failed: false }
 
   const transactions = transfers.where("time", { reverse: true })
+  // This device's sends are their operations' rows, from before the proof, as on the web wallet's Home.
+  const rows = mergedRows([
+    transactions,
+    derived([deps.operations.view] as const, (ops) => operationRows(ops)),
+  ])
   // The page keeps no requests, withdrawals or moves: a slot it has no source for stays empty.
   const base = feedBase(
     { view: fixed([]), loaded: fixed(true) },
@@ -157,7 +164,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     catchUp.status,
     createClock(CLOCK_MS, deps.now),
   )
-  const sources = feedSources(base, transactions)
+  const sources = feedSources(base, rows)
   const list = derived(
     [sources, deps.contacts.view] as const,
     (sources, book): EngineActivity => {

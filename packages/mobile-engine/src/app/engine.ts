@@ -19,6 +19,7 @@ import {
   type BalanceView,
   type Backoff,
   type Milestones,
+  type OperationHandle,
   type Operations,
   type Prover,
   type QueryFactory,
@@ -341,7 +342,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const pay = async <T extends { txHash: string }>(
     flow: "send" | "paylink-create",
     summary: string,
-    run: (held: OpenedAccount, operationId: string) => Promise<Paid<T>>,
+    run: (held: OpenedAccount, op: OperationHandle) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
     const { operations } = held
@@ -354,7 +355,7 @@ export function createEngine(deps: EngineDeps): Engine {
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
       { operationId: nextOperationId(flow), flow, summary },
       async (op) => {
-        const { included: inBlock, ...paid } = await run(held, op.operationId)
+        const { included: inBlock, ...paid } = await run(held, op)
         included = inBlock
         op.leaveToChain(paid.txHash)
         return paid
@@ -423,13 +424,11 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
-        held.send(payment, operationId),
-      ),
+      pay("send", `$${payment.amount} to @${payment.tag}`, (held, op) => held.send(payment, op)),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
-        held.createPaylink(payment, operationId),
+      pay("paylink-create", `$${payment.amount} paylink`, (held, op) =>
+        held.createPaylink(payment, op.operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
   }

@@ -1,12 +1,23 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Network } from "@obsidion/core/constants"
 import {
+  createBalanceStore,
+  createCatchUp,
+  createProver,
   DEPOSIT_PHASE_COPY,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  openSessionCore,
+  runOperation,
   type FeedItem,
   type PaylinkRecord,
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { activityItems } from "../src/app/activity"
+import { activityItems, openActivity, type ActivityDeps } from "../src/app/activity"
 
 const ME = `0x${"1f".repeat(32)}`
 const BOB = `0x${"2e".repeat(32)}`
@@ -189,5 +200,106 @@ describe("activityItems", () => {
     )
     expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
     expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })
+  })
+})
+
+describe("the activity list", () => {
+  const SENT = `0x${"5a".repeat(32)}`
+  const NETWORK = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
+  const token = {
+    address: "0xd",
+    name: "DAI",
+    symbol: "DAI",
+    decimals: 18,
+    logo: "",
+    amount: 5,
+    price: 0,
+  }
+
+  /** The activity over a fresh account's stores; the scan and the links are never run. */
+  function listed() {
+    const db = openDatabase(memoryBackend())
+    const now = () => 1_000
+    const catchUp = createCatchUp()
+    const core = openSessionCore({ db, now, sinceLoad: () => 0, catchUp, account: true })
+    const activity = openActivity({
+      db,
+      now,
+      transfers: core.transfers,
+      links: core.paylinks,
+      catchUp,
+      visible: memoryStore(true).readonly,
+      balance: { store: createBalanceStore({ db, now }), scope: "main" },
+      milestones: core.milestones,
+      wallet: { networkId: NETWORK } as unknown as ActivityDeps["wallet"],
+      account: {
+        getAddress: () => AztecAddress.fromStringUnsafe(ME),
+      } as unknown as ActivityDeps["account"],
+      token: {} as ActivityDeps["token"],
+      info: { address: token.address, symbol: "DAI", decimals: 18 },
+      contracts: {} as ActivityDeps["contracts"],
+      deposits: core.sipaDeposits,
+      operations: core.operations,
+      masterSecret: new Fr(1n),
+      network: Network.SANDBOX,
+      nodeUrl: "http://node.test",
+      resolveTag: () => Promise.resolve({ status: "notFound" }),
+      contacts: core.contacts,
+      linkFor: () => "",
+    })
+    return { core, activity }
+  }
+
+  it("lists a send this device is proving, and keeps it one row once the chain files it", async () => {
+    const { core, activity } = listed()
+    let send!: () => void
+    const proving = new Promise<void>((resolve) => (send = resolve))
+    const operated = runOperation(
+      {
+        operations: core.operations,
+        page: { prover: createProver({ now: () => 1_000 }), now: () => 1_000 },
+      },
+      { operationId: "send-1", flow: "send", summary: "$5 to @bob" },
+      async (op) => {
+        await op.transfer({
+          kind: "send",
+          payload: {
+            networkId: NETWORK,
+            token,
+            amountAtomic: (5n * DAI).toString(),
+            to: BOB,
+            toTag: "bob",
+          },
+        })
+        await proving
+        op.leaveToChain(SENT)
+        return { txHash: SENT }
+      },
+    )
+    const items = () => activity.list.get().items
+    await expect.poll(items).toEqual([
+      expect.objectContaining({
+        direction: "out",
+        pending: true,
+        kind: "transfer",
+        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        counterparty: { tag: "bob", address: BOB },
+      }),
+    ])
+    send()
+    await operated
+    await core.transfers.record({
+      id: SENT,
+      networkId: NETWORK,
+      action: "send",
+      status: "success",
+      timestamp: 1_000,
+      txHash: SENT,
+      to: BOB,
+      recipientL2Address: BOB,
+      token,
+      amountAtomic: 5n * DAI,
+    } as never)
+    await expect.poll(() => items().map((item) => item.tx?.hash)).toEqual([SENT])
   })
 })
