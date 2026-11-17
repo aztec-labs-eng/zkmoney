@@ -1,5 +1,5 @@
 import { act } from "react"
-import { runOperation, type OperationFlow } from "@obsidion/front-core"
+import { runOperation, type OperationFlow } from "../../src/features/operations/operations"
 import { testSession } from "./operations"
 
 let nextId = 0

@@ -9,17 +9,14 @@ const h = vi.hoisted(() => ({
   nodes: new Map<string, string>(),
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
+vi.mock("@obsidion/sdk", () => ({
   detectHistoricDeployments: vi.fn(),
   loadTeeSigner: vi.fn(),
   TokenService: {},
 }))
-vi.mock("../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({
-    readContract: ({ functionName }: { functionName: string }) =>
-      functionName === "$frozen" ? h.isFrozen() : undefined,
-  }),
+vi.mock("../../src/config/oxideTuple", () => ({ l1PublicClient: vi.fn() }))
+vi.mock("../../src/features/token/oxideToken", () => ({
+  portalContract: () => ({ isFrozen: h.isFrozen }),
 }))
 vi.mock("../../src/platform/sourceRollupWallet", () => ({ openSourceRollupWallet: h.open }))
 vi.mock("../../src/platform/sourceGeneration", () => ({
