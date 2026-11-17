@@ -10,6 +10,7 @@ import {
 import { fakeClock, flush } from "./taskTable"
 
 const FRAGMENT = "full-link-fragment"
+const REFUSAL = new Error("made with another version")
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 /** A lookup over answers the test queues; an empty queue answers "not on chain yet". */
@@ -61,6 +62,27 @@ describe("shortLinkLookup", () => {
     await flush()
     expect(lookup.get()).toEqual({ status: "refused", error: refusal })
     await wait(10 * SHORT_LINK_RETRY_MS)
+    expect(calls()).toBe(1)
+  })
+
+  it.each([
+    ["found", async () => FRAGMENT],
+    [
+      "refused",
+      async () => {
+        throw REFUSAL
+      },
+    ],
+  ] as const)("leaves a %s lookup alone on a retry", async (status, answer) => {
+    const { lookup, answers, calls } = looking((e) => e === REFUSAL)
+    answers.push(answer)
+    lookup.subscribe(() => {})
+    await flush()
+    const outcome = lookup.get()
+    expect(outcome.status).toBe(status)
+    lookup.retry()
+    await wait(10 * SHORT_LINK_RETRY_MS)
+    expect(lookup.get()).toBe(outcome)
     expect(calls()).toBe(1)
   })
 
