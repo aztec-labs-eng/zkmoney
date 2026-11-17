@@ -190,14 +190,14 @@ describe("sponsorAccounts", () => {
     expect(silent).toBeInstanceOf(WebAuthnAlphaAuthProvider)
     const [x, y] = await silent!.getPubkeys()
     expect(Buffer.concat([x, y]).toString("hex")).toBe(KEY_A)
-    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign")
+    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign") // debt-check-ignore: a copy of web-wallet's sponsorAccounts.test.ts; both cases throw the generic invariant code, so the text tells them apart
   })
 
   it("refuses an entry whose key no longer derives the account it names", async () => {
     const h = harness({
       record: record({ feePayer: { [FPC]: { address: "0xelse", passkey: KEY_A } } }),
     })
-    await expect(payerOf(h)).rejects.toThrow("does not derive")
+    await expect(payerOf(h)).rejects.toThrow("does not derive") // debt-check-ignore: a copy of web-wallet's sponsorAccounts.test.ts; both cases throw the generic invariant code, so the text tells them apart
   })
 
   it("needs the unlocked wallet to register the payer", async () => {
@@ -230,7 +230,7 @@ describe("sponsorAccounts", () => {
     expect(h.providerFor).not.toHaveBeenCalled()
     const [silent] = h.created as WebAuthnAlphaAuthProvider[]
     expect(h.created).toHaveLength(1)
-    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign")
+    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign") // debt-check-ignore: a copy of web-wallet's sponsorAccounts.test.ts; both cases throw the generic invariant code, so the text tells them apart
   })
 
   it("lets the acting account pay when no single-key account subscribed, and writes nothing", async () => {
