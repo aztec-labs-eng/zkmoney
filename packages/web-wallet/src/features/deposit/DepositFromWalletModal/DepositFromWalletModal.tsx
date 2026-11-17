@@ -42,7 +42,9 @@ import {
   type DepositTokenOption,
 } from "../../sipa/loadDepositFacts"
 import { useSession } from "../../../session/session"
-import type { DepositAddress, DepositStage, DepositTarget } from "@obsidion/front-core"
+import type { DepositStage } from "../sipaAddresses"
+import type { DepositAddress } from "../../sipa/depositTarget"
+import type { DepositTarget } from "../../sipa/depositTarget"
 import { useL1TokenBalance } from "../useL1TokenBalance"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
