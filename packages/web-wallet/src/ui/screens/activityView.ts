@@ -29,7 +29,7 @@ import {
   type TransactionStatus,
   type UpgradeRun,
 } from "@obsidion/front-core"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../lib/fmt"
 import copy from "../activity/ActivityRow.copy"
 import { fixedCents, rowTimestamp, tokenAmount, usdFigure } from "../format"
 import { contactDisplayName } from "../../features/contacts/contactsView"

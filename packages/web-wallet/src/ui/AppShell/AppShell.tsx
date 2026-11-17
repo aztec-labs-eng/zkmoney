@@ -36,7 +36,7 @@ import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../lib/fmt"
 import { useDomEffect } from "../useDomEffect"
 import { activePath } from "./activePath"
 

@@ -28,7 +28,7 @@ import { hasRecordFor, walletKeysFor } from "../../../platform/auth/WebPasskeyId
 import { useAsyncAction } from "../../../ui/hooks"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { errorMessage } from "../../../errors/catalog"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./UnlockGate.copy"
 import {
   BACKUP_ENVELOPE,

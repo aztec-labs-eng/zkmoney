@@ -1,9 +1,14 @@
-import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
+import {
+  Icon,
+  IconCircle,
+  PrimaryGradientButton,
+  Spinner,
+  StatusBadge,
+} from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useL1Links, whenLabel } from "../../ui/detailRows"
-import { shortAddr, usdFigure } from "../../ui/format"
-import { toCents } from "@obsidion/front-core"
+import { shortAddr, toCents, usdFigure } from "../../ui/format"
 import { DepositFact } from "../../ui/screens/DepositFact"
 import { BroadcastStatusRow } from "../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import { failureLine, type BackupFailure } from "./backupFailure"
@@ -22,7 +27,12 @@ import {
   stepIndex,
   type NamedLine,
 } from "./backupPasskeyCopy"
-import type { BackupActions, BackupPayFacts, BackupScreen, RotationScreen } from "./backupScreen"
+import type {
+  BackupActions,
+  BackupPayFacts,
+  BackupScreen,
+  RotationScreen,
+} from "./backupScreen"
 import { IntroScreen } from "./screens/IntroScreen/IntroScreen"
 import { KeysScreen } from "./screens/KeysScreen/KeysScreen"
 import { PlaceScreen } from "./screens/PlaceScreen/PlaceScreen"
@@ -442,11 +452,7 @@ function RotationStandIn({
           {error ? (
             <>
               {error}{" "}
-              <button
-                type="button"
-                className="zkm-btn-reset ww-deposit__link"
-                onClick={actions.check}
-              >
+              <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={actions.check}>
                 {panelCopy.tryAgain}
               </button>
             </>
@@ -461,11 +467,7 @@ function RotationStandIn({
     body = (
       <>
         <p className="ww-sheet__note">{panelCopy.doneLine}</p>
-        <PrimaryGradientButton
-          title={panelCopy.done}
-          onClick={actions.finish}
-          testId="backup-done"
-        />
+        <PrimaryGradientButton title={panelCopy.done} onClick={actions.finish} testId="backup-done" />
       </>
     )
   } else if (screen.id === "adding" && screen.delay === "route") {

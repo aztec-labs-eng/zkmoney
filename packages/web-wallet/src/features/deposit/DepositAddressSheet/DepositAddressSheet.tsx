@@ -15,8 +15,7 @@ import { tokenAmountLabel } from "../AddressLimits"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { WaitingBlock } from "../WaitingBlock/WaitingBlock"
 import { L1AddressText } from "../../../ui/L1AddressText"
-import { fmtNodes } from "../../../lib/fmt"
-import { fmt } from "@obsidion/front-core"
+import { fmt, fmtNodes } from "../../../lib/fmt"
 import {
   RING_TOKEN_SIZE,
   RingStage,

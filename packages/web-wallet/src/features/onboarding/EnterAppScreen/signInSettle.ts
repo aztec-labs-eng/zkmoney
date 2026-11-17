@@ -12,7 +12,7 @@ import {
 } from "@obsidion/passkey-web"
 import { errorMessage } from "../../../errors/catalog"
 import { failureCode } from "../../../lib/analytics"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import type { MismatchVerdict, Observation } from "../../../platform/auth/WebAlphaAuthService"
 import { mismatchVerdictOf, observedOf } from "../../../platform/auth/WebAlphaAuthService"
 import {

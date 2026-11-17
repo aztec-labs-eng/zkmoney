@@ -2,7 +2,7 @@
 /** The shared step list of a move: its rows, its approvals-left header, its warning and note. */
 import { describe, expect, it } from "vitest"
 import { renderToStaticMarkup } from "react-dom/server"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../src/lib/fmt"
 import { approvalsLeft, MoveSteps } from "../../src/ui/MoveSteps/MoveSteps"
 import copy from "../../src/ui/MoveSteps/MoveSteps.copy"
 

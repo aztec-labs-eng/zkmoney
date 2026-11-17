@@ -27,9 +27,8 @@ import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
-import { fmt } from "@obsidion/front-core"
-import { fixedCents, shortL1Addr, tokenFigure } from "./format"
-import { usdAtomicFloor } from "@obsidion/front-core"
+import { fmt } from "../lib/fmt"
+import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
 import copy from "./notifications.copy"
 
 export interface NotificationText {

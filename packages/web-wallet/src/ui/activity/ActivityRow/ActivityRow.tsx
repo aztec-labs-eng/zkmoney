@@ -25,7 +25,7 @@ import {
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"

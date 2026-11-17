@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import { waitedLabel } from "../../../src/features/deposit/DepositExitModal/DepositExitModal"
 import copy from "../../../src/features/deposit/DepositExitModal/DepositExitModal.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../src/lib/fmt"
 
 describe("waitedLabel", () => {
   it("counts whole minutes, and hours once there are any", () => {

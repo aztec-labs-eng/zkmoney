@@ -35,9 +35,9 @@ import {
   floorToCents,
   parseAmount,
   usdAtomic,
+  usdAtomicFloor,
   usdFigure,
 } from "../../../ui/format"
-import { usdAtomicFloor } from "@obsidion/front-core"
 import { useProvingOutcome } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { Warning } from "../../../ui/Warning"
@@ -67,7 +67,7 @@ import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 
 const QUOTE_DEBOUNCE_MS = 400
 

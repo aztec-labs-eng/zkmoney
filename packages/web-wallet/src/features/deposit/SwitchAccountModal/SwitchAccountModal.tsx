@@ -3,7 +3,7 @@ import { GradientText, Icon, Spinner } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { shortL1Addr } from "../../../ui/format"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./SwitchAccountModal.copy"
 import styles from "./SwitchAccountModal.module.css"
 

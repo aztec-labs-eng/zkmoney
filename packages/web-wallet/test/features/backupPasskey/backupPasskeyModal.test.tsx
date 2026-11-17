@@ -136,7 +136,7 @@ import type { Session } from "../../../src/session/session"
 import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../src/lib/fmt"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")
 

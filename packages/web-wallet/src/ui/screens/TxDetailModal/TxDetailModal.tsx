@@ -51,7 +51,7 @@ import { useCopy } from "../../hooks"
 import { linkFragmentOf, type ActivityRowView } from "../activityView"
 import { StatusWithReason } from "../DepositStatusValue"
 import { useSession } from "../../../session/session"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"
 
 // Styles match the feed row's STATUS_STYLE for the same labels, so one state never wears two colors.
