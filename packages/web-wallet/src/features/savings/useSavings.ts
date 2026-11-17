@@ -13,7 +13,7 @@ import {
   selectSavingsListed,
   selectSavingsTokens,
   type SavingsLine,
-} from "./savingsLine"
+} from "@obsidion/front-core"
 
 /** The Savings surfaces show after the first balance. */
 const SHOWN_AFTER: After = { firstBalance: true }

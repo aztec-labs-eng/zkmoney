@@ -75,7 +75,6 @@ export default migrated({
     "src/features/paylink/ticketOffer.ts",
     "src/features/requests/unresolvedPayment.ts",
     "src/features/requests/useNonContactRequests.ts",
-    "src/features/savings/savingsLine.ts",
     "src/features/savings/landingRate.ts",
     "src/features/savings/useSavings.ts",
     "src/features/savings/movesSession.ts",
@@ -270,7 +269,6 @@ export default migrated({
     "src/features/requests/requestLinkCreation.ts",
     "src/features/requests/requestOpened.ts",
     "src/features/requests/shortRequestLink.ts",
-    "src/features/savings/holdingRows.ts",
     "src/features/savings/savingsEstimate.ts",
     "src/features/scan/decodeQrImage.ts",
     "src/features/scan/qrDecoder.ts",
@@ -557,6 +555,5 @@ export default migrated({
     "test/ui/screens/homeBalance.test.tsx",
     "test/ui/feedbackModals.test.tsx",
     "test/dev/captureSavings.test.ts",
-    "test/features/savings/holdingRows.test.ts",
   ],
 })

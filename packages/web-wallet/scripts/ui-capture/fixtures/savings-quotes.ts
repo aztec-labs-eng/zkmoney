@@ -6,6 +6,7 @@ import {
   savingsVaultSwapTargets,
 } from "./savings-seed"
 export * from "@obsidion/front-core"
+export { savingsLine } from "./savings"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
 

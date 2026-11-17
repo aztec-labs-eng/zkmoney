@@ -10,20 +10,20 @@ import {
   type OxideBridge,
   type SkyEscrowHolding,
 } from "@obsidion/core/oxide"
+import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import { RATE_SCALE } from "../../src/core/services/holdings/holdingFigures"
+import type { SavingsPrice, SavingsPriceRead } from "../../src/oxide/chainReads"
+import { arrivingFunds } from "../../src/engine/activityFeed"
+import type { BackupRotationRecord } from "../../src/engine/backupRotations"
 import {
-  arrivingFunds,
-  RATE_SCALE,
   selectHomeMain,
   selectHomeTotal,
-  type BackupRotationRecord,
   type BalanceEntry,
   type BalanceView,
-  type MoveQuote,
-  type MoveRecord,
-  type QueryState,
-  type RecordSet,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "../../src/engine/balances"
+import type { MoveQuote, MoveRecord } from "../../src/engine/moveTransition"
+import type { RecordSet } from "../../src/engine/persistentStore"
+import type { QueryState } from "../../src/engine/query"
 import {
   moveInLine,
   moveLine,
@@ -39,14 +39,30 @@ import {
   selectSavingsRate,
   selectSavingsTokens,
   selectVaultSwappable,
-} from "../../../src/features/savings/savingsLine"
-import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
-import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
-import { moveRecord } from "../../support/moves"
-import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
+} from "../../src/engine/savingsLine"
+import { selectHoldingRows } from "../../src/engine/holdingRows"
+import prodReleases from "../fixtures/oxideReleases.v6-prod.json"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
+
+/** A Sky escrow move into Savings, its burn mined; `over` sets any field. */
+const moveRecord = (over: Partial<MoveRecord> = {}): MoveRecord =>
+  ({
+    id: "m1",
+    holdingId: "fea-sky",
+    rail: "skyEscrow",
+    escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e1".repeat(20)}`, tip: 0n },
+    direction: "in",
+    amount: 10n ** 18n,
+    withdrawalLocalId: "w1",
+    nonce: "0x02",
+    recipientCommitment: "0x03",
+    scanFrom: 0n,
+    phase: "burned",
+    startTime: 0,
+    ...over,
+  } as MoveRecord)
 
 const bridge = (byte: string) =>
   ({
