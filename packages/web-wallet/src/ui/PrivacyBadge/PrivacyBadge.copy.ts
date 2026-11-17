@@ -6,7 +6,8 @@ export default {
     },
     transactions: {
       question: "Has transactions?",
-      body: "An address with no history has nothing to link to.",
+      // Proposed copy, pending review.
+      body: "A new address has no past activity that could tie it to you.",
     },
     named: {
       question: "Publicly named?",
@@ -43,5 +44,7 @@ export default {
   level: { High: "High", Medium: "Medium", Low: "Low" },
   /** How the segments add up to each level. */
   rule: { High: "3 green", Medium: "1 or more yellow", Low: "1 or more red" },
+  // Proposed copy, pending review.
+  levelsNote: "Whatever the rating, the withdrawal itself is public on Ethereum.",
   gotIt: "Got it",
 } as const

@@ -3,7 +3,11 @@ import { fmt } from "../../lib/fmt"
 import { CornerButton } from "../flow/CornerButton/CornerButton"
 import { Modal } from "../Modal"
 import { privacyHeadline } from "../../session/privacyRing"
-import type { PrivacyLevel, PrivacyRing as PrivacyRingAnswers, RingTone } from "../../session/privacyRing"
+import type {
+  PrivacyLevel,
+  PrivacyRing as PrivacyRingAnswers,
+  RingTone,
+} from "../../session/privacyRing"
 import type { WalletPrivacy } from "../../session/useWalletPrivacy"
 import copy from "./PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
@@ -121,7 +125,7 @@ const LEVEL_RINGS: [PrivacyLevel, PrivacyRingAnswers][] = [
 ]
 
 /** What the ring's segments ask, and how their answers add up to a level. */
-export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
+export function PrivacyRatedModal({ note, onClose }: { note?: string; onClose: () => void }) {
   return (
     <Modal
       variant="bare"
@@ -136,6 +140,7 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
         <PrivacyRingIcon ring={CLEAR} size={56} />
         <h2>{copy.rated}</h2>
         <p>{copy.ratedBody}</p>
+        {note && <p className={styles.lead}>{note}</p>}
       </div>
       <span className={styles.legend}>
         <span data-tone="clear">{copy.legend.clear}</span>
@@ -161,6 +166,7 @@ export function PrivacyRatedModal({ onClose }: { onClose: () => void }) {
             <small>{copy.rule[level]}</small>
           </span>
         ))}
+        <p className={styles.note}>{copy.levelsNote}</p>
       </div>
       <PrimaryGradientButton
         title={copy.gotIt}

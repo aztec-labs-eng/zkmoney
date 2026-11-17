@@ -24,6 +24,9 @@
   font-size: 14px;
   color: var(--text-secondary);
 }
+.head p.lead {
+  color: var(--text-primary);
+}
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -93,6 +96,11 @@
 .level small {
   margin-left: auto;
   font-size: 13px;
+}
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 .sheet :global(.ww-deposit-sheet__cta) {
   width: 100%;
