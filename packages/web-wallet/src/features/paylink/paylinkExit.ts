@@ -35,7 +35,7 @@ import {
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "../operations/operations"
 import { withTimeout } from "../../lib/withTimeout"
-import { claimSponsorRail } from "../registration/claimSponsorship"
+import { claimSponsorRail } from "@obsidion/front-core"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"
