@@ -30,9 +30,10 @@ const RAIL_RECHECK_MS = 12_000
  */
 export async function sponsoredRailPending(
   rail: AccountRailDeps,
+  sponsor = accountRailSponsor,
 ): Promise<RegistrationPending | false> {
   try {
-    await accountRailSponsor(rail, RAIL_REGISTERED)
+    await sponsor(rail, RAIL_REGISTERED)
     return false
   } catch (error) {
     if (error instanceof RegistrationPendingError) return error.state

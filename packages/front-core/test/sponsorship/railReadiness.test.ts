@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type { ClaimSponsorContext } from "@obsidion/sdk"
 import {
+  RAIL_REGISTERED,
   railWaits,
   sponsoredRail,
   sponsoredRailPending,
@@ -14,7 +16,10 @@ import {
 import { memoryStore } from "../../src/engine/store"
 import { queries } from "../../src/engine/query"
 import { fixed } from "../../src/engine/service"
-import type { RegistrationPending } from "../../src/oxide/registrationGate"
+import {
+  RegistrationPendingError,
+  type RegistrationPending,
+} from "../../src/oxide/registrationGate"
 
 const MESSAGE: RegistrationPending = { pending: "message" }
 const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }
@@ -95,6 +100,30 @@ describe("sponsoredRail", () => {
     r.imported()
     expect(await read).toEqual(MESSAGE)
     expect(r.reads()).toBe(2)
+  })
+})
+
+describe("sponsoredRailPending", () => {
+  const RAIL = {} as AccountRailDeps
+
+  it("reads the account as ready once the registered rail sponsors it", async () => {
+    const asked: string[] = []
+    const sponsor = async (_: AccountRailDeps, railName: string) => {
+      asked.push(railName)
+      return {} as ClaimSponsorContext
+    }
+    expect(await sponsoredRailPending(RAIL, sponsor)).toBe(false)
+    expect(asked).toEqual([RAIL_REGISTERED])
+  })
+
+  it("answers why the rail cannot sponsor the account yet", async () => {
+    const sponsor = () => Promise.reject(new RegistrationPendingError(MESSAGE))
+    expect(await sponsoredRailPending(RAIL, sponsor)).toEqual(MESSAGE)
+  })
+
+  it("answers read-error for any other failure", async () => {
+    const sponsor = () => Promise.reject(new Error("node unreachable"))
+    expect(await sponsoredRailPending(RAIL, sponsor)).toEqual({ pending: "read-error" })
   })
 })
 
