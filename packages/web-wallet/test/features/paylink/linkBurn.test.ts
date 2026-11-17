@@ -6,10 +6,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { encodePaylinkInline } from "@obsidion/sdk"
-import { loadRecords, type OperationHandle } from "@obsidion/front-core"
+import { loadRecords } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { runLinkBurn } from "../../../src/features/paylink/linkBurn"
+import type { OperationHandle } from "../../../src/features/operations/operations"
 import { testCore, testPage } from "../../support/page"
 
 const fragment = encodePaylinkInline({

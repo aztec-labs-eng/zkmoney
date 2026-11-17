@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
+import { bootstrapKeyProvider } from "../registration/registrationDeps"
 
 /** A sign-in's outside anchors, with a presented bound grant before the claim ledger. */
 export function enterTiers(

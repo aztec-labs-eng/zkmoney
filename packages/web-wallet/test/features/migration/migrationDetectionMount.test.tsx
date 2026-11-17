@@ -136,7 +136,6 @@ vi.mock("../../../src/session/session", async () => {
     operations,
     page: {
       prover: core.createProver({ now: () => Date.now() }),
-      now: () => Date.now(),
       config: h.config,
       liveProfilePortal: h.live,
       pace: (await import("@obsidion/core/cadence")).createPace(),

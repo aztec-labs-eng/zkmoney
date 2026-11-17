@@ -7,8 +7,6 @@ import {
   normalizeTag,
   valueOf,
   WalletError,
-  probeNameAvailability,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -51,6 +49,8 @@ import { peekClaimStash } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { linkIdentity } from "../../paylink/linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
+import { probeNameAvailability } from "../../registration/nameAvailability"
+import { loadedRegistrations } from "../../registration/webRegistration"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
 import {
   claimTag,

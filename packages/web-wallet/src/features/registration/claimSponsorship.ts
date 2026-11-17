@@ -25,7 +25,6 @@ import {
   type NameClaimRecord,
   type NameClaims,
   type VerifiedOxideIdentity,
-  cacheNameClaimFromLog,
 } from "@obsidion/front-core"
 import {
   type ContractService,
@@ -48,8 +47,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import {
   collectOnboardingKeys,
@@ -64,6 +62,7 @@ import {
 } from "./registrationRail"
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
+import { cacheNameClaimFromLog } from "./webRegistration"
 import type { Session, SponsorParts } from "../../session/session"
 
 export interface SponsorLegDeps {

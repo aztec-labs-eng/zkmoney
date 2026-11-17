@@ -56,7 +56,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   runSwapEscrowExecute: h.runSwapEscrowExecute,
   runSwapEscrowRecovery: h.runSwapEscrowRecovery,
   createOxideL1Reader: () => ({ getCode: h.getCode, readAuthKeys: h.readAuthKeys }),
-  oxideAccountPasskey: h.oxideAccountPasskey,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -88,6 +87,9 @@ vi.mock("../../../src/platform/desktopBridge", () => ({
 const fakeAuth = () => ({
   sessionKeys: async () => ({ secretKey: SECRET, authProvider: h.provider }),
 })
+vi.mock("../../../src/platform/auth/oxideAccountPasskey", () => ({
+  oxideAccountPasskey: h.oxideAccountPasskey,
+}))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({
