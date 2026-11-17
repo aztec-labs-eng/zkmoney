@@ -24,6 +24,7 @@ import {
   type RotationFlowDeps,
   type SignInput,
   oxideAccountPasskey,
+  RAIL_REGISTERED,
   runOperation,
 } from "@obsidion/front-core"
 import {
@@ -58,7 +59,7 @@ import {
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { getWebOxideToken } from "../../config/classArtifacts"
+import { registeredOxideToken } from "@obsidion/front-core"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
@@ -70,7 +71,6 @@ import { saveIdentity, type OnboardingKeys } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
@@ -660,7 +660,7 @@ export async function buildBackupFlowDeps(input: {
     fundable: () =>
       withTimeout(
         Promise.all([
-          getWebOxideToken(wallet, contractService, l2Token).then((oxide) =>
+          registeredOxideToken(wallet, contractService, l2Token).then((oxide) =>
             readSpendShape(wallet, oxide, keys.account.getAddress()),
           ),
           moveCap(chain, l2Token),
@@ -785,7 +785,7 @@ export async function buildBackupFlowDeps(input: {
         const { source } = await signedChange()
         return readSpendShape(
           wallet,
-          await getWebOxideToken(wallet, contractService, token),
+          await registeredOxideToken(wallet, contractService, token),
           (await oneKeyAccount(source)).getAddress(),
         )
       },

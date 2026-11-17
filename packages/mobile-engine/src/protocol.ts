@@ -8,6 +8,7 @@ import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
+import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 import type { EngineRegistration, RegistrationRequests } from "./protocol/registration"
@@ -18,6 +19,7 @@ export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/deposit"
+export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/registration"
@@ -39,7 +41,7 @@ export interface EngineFailure {
 }
 
 export interface EngineAccount extends SignedInAccount {
-  /** Absent until the first read. */
+  /** Absent until a figure may show: the first read, or the one an earlier launch stored. */
   balance?: EngineBalance
   /** Absent until the page lists it. */
   activity?: EngineActivity
@@ -68,6 +70,11 @@ export interface EngineState {
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */
   identity?: "l1" | "node"
+  /**
+   * Network fees are above what the ClaimFPC sponsors, so it refuses every payment until they fall.
+   * Read every minute while an account is signed in; absent until the first read.
+   */
+  feesAboveCap?: boolean
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
   /** The account a sign-in found, while it waits for the tag its passkey doesn't carry. */
@@ -76,6 +83,8 @@ export interface EngineState {
   signup?: EngineSignup
   /** The signed-in account's newest registration, while the page holds one. */
   registration?: EngineRegistration
+  /** Absent while nothing runs that iOS would pause with the app. */
+  busy?: EngineBusy
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */

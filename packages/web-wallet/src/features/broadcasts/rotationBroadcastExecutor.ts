@@ -25,6 +25,8 @@ import {
   type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  getSipaSweepRoutes,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -37,13 +39,11 @@ import {
 } from "@obsidion/sdk"
 import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
-import { getWebOxideToken } from "../../config/classArtifacts"
+import { registeredOxideToken } from "@obsidion/front-core"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
-import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
 import type { ExecutorSession, Session } from "../../session/session"
@@ -127,7 +127,7 @@ export function rotationExecutor(
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
-        getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+        registeredOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),
         getSipaSweepRoutes(

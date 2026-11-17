@@ -11,7 +11,16 @@ export const copy: FailureCopy = {
     "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
     "contact.unregistered": "No account uses that @tag.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
-    "sponsorship.paused": "Payments aren't available on this network yet.",
+    "sponsorship.paused": "Sponsored payments are paused. Nothing was sent. Try again later.",
+    "sponsorship.feesTooHigh":
+      "Network fees are too high right now. Nothing was sent, and your funds are safe.",
+    "sponsorship.allowanceExhausted":
+      "You have no sponsored payments left right now. Nothing was sent. Try again later.",
+    "sponsorship.unconfirmed":
+      "The app couldn't confirm this payment is sponsored. Nothing was sent. Try again in a moment.",
+    "sponsorship.registrationPending":
+      "Your account is still being set up on the network. Try again in a few minutes.",
+    "account.outdated": "This account changed on another device. Sign out and sign in again.",
   },
   fallback: "Something went wrong.",
 }

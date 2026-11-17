@@ -30,6 +30,8 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
   isFlowCancelled,
   runOperation,
   type OperationHandle,
@@ -51,7 +53,6 @@ import {
   nextOperationId,
   PAYLINK_TERMS_REFUSAL,
   paylinkVoucherUses,
-  readClaimFpcAllowance,
   UnknownRailError,
   ClaimBatchFullError,
   type ClaimSponsorContext,
@@ -88,9 +89,8 @@ import {
   withdrawalRecipients,
   currentRegistration,
   goldenTicketCoverage,
-  allowanceCovers,
+  paylinkVoucherAvailable,
   committedProverTip,
-  deriveAllowanceState,
   quoteExpired,
   registrationOffer,
   signedSchedule,
@@ -123,7 +123,6 @@ import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -141,8 +140,9 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { registrationBroadcastPayload } from "@obsidion/front-core"
 import {
-  registrationBroadcastPayload,
+  registrationPayloadDeps,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
 import {
@@ -663,29 +663,14 @@ async function linkVoucher(
 }
 
 /**
- * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
- * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
- * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
- * none, since the read cannot say whether the create renews it. Never throws — a link without a
- * voucher is still a link.
+ * Whether a link created now can carry a voucher, by front-core's `paylinkVoucherAvailable`, once
+ * the session's services are ready. Never throws: a check that fails or outlasts its cap is no
+ * voucher, and a link without one is still a link.
  */
 export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boolean> {
   try {
     return await withTimeout(
-      (async () => {
-        const deps = await readyPaylinkDeps(input)
-        // The deployment has to offer the rail at all — an older one has no voucher slot.
-        await claimSponsorRail(deps, RAIL_VOUCHER)
-        const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
-        const allowance = await readClaimFpcAllowance(
-          deps.wallet,
-          sponsor.fpcAddress,
-          sponsor.fpcArtifact,
-          deps.account.getAddress(),
-          sponsor.railId,
-        )
-        return allowanceCovers(deriveAllowanceState(allowance), 2)
-      })(),
+      readyPaylinkDeps(input).then(paylinkVoucherAvailable),
       VOUCHER_CHECK_TIMEOUT_MS,
     )
   } catch {
@@ -1251,7 +1236,10 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record, deps.session)
+    built = await registrationBroadcastPayload(
+      registrationPayloadDeps(deps.wallet, config, deps.session),
+      record,
+    )
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",

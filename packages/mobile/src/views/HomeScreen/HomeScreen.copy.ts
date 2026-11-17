@@ -6,4 +6,9 @@ export const copy = {
   incomplete: "Checking for deposits…",
   receive: "Receive",
   send: "Send",
+  /** While network fees are above what the ClaimFPC sponsors, as the web wallet's Home says. */
+  feesAboveCap: {
+    title: "Payments are paused while network fees are high",
+    body: "Aztec network fees are too high for payments to go through. Your funds are safe, and you can send again when fees fall.",
+  },
 }

@@ -51,6 +51,13 @@ export function amountProblem(text: string): "number" | "places" | undefined {
 
 export type AmountCheck = "blank" | "invalid" | "over" | "ok"
 
+/**
+ * The figure a payment may spend from: none while it is an earlier launch's, which can be days old,
+ * as the web wallet's pay form waits for a read this session.
+ */
+export const spendable = (balance?: EngineBalance): Balance | undefined =>
+  balance?.updating ? undefined : balance
+
 /** How a typed amount reads. Only a payment out of `balance` can be over it. */
 export function checkAmount(text: string, balance?: Balance): AmountCheck {
   if (!text.trim()) return "blank"
@@ -88,12 +95,17 @@ type Asked<M extends keyof EngineRequests> = { method: M; params: EngineRequests
 /** The request a form makes of the page. All but a request link ask the passkey. */
 export type PayRequest = Asked<"send"> | Asked<"createPaylink"> | Asked<"createRequestLink">
 
-/** The request the form makes as it stands, or nothing while it cannot be sent. */
+/**
+ * The request the form makes as it stands, or nothing while it cannot be sent. No payment is made
+ * while network fees are above what the ClaimFPC sponsors: it would refuse it after the passkey
+ * signed.
+ */
 export function payRequest(
   mode: PayMode,
   form: PayForm,
   tag: TagCheck,
   balance?: Balance,
+  feesAboveCap = false,
 ): PayRequest | undefined {
   const value = cents(form.amount)
   const note = form.note.trim()
@@ -103,6 +115,7 @@ export function payRequest(
     // wallet's does.
     return amountProblem(form.amount) ? undefined : { method: "createRequestLink", params: payment }
   }
+  if (feesAboveCap) return undefined
   // A payment waits for the balance it leaves to be read.
   if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
   if (form.target === "link") return { method: "createPaylink", params: payment }
@@ -110,6 +123,18 @@ export function payRequest(
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? { method: "send", params: { ...payment, tag: tag.tag } }
     : undefined
+}
+
+/**
+ * The request a review confirms. A paylink waits until the page says whether it can carry a
+ * voucher, then asks for one when it can, as the web wallet's review sheet does.
+ */
+export function confirmRequest(
+  request: PayRequest | undefined,
+  voucher: boolean | undefined,
+): PayRequest | undefined {
+  if (request?.method !== "createPaylink") return request
+  return voucher === undefined ? undefined : { ...request, params: { ...request.params, voucher } }
 }
 
 /** What a payment made. */

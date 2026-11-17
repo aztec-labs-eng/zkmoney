@@ -1,34 +1,21 @@
 import { WalletError } from "@obsidion/core/errors"
 import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { pinnedHoldings, type DeploymentHoldings, type SipaIntentName } from "@obsidion/core/oxide"
+import type { SipaIntentName } from "@obsidion/core/oxide"
+import { type BridgeOutProviderId, type WithdrawalExecutor, readEthUsd } from "@obsidion/sdk"
 import {
-  readSipaPortalTerms,
-  type BridgeOutProviderId,
-  type SipaPortalTerms,
-  type WithdrawalExecutor,
-  readEthUsd,
-} from "@obsidion/sdk"
-import {
+  broadcasterArtifactOf,
   createChainFacts,
+  createChainReads,
   DEFAULT_PORTAL_CAPACITY_POLICY,
   DEPLOYMENT_TABLE_TTL_MS,
-  ensNames,
-  bestEffort,
-  deploymentScans,
   fetchSignupResolverRecord,
   fleetSignerConnector,
-  HOLDING_PRICE_EVERY_MS,
-  holdingPrices,
   keyedService,
-  rpcOriginChain,
-  savingsHolding,
-  savingsHoldings,
-  sipaIntentName,
   fixed,
   type BridgeInProvider,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type L1AddressActivity,
   type RequestInlinePacket,
   type ScreeningVerdict,
   type Database,
@@ -37,12 +24,12 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
-  type SipaRecordRoute,
+  type ArrivalGrid,
 } from "@obsidion/front-core"
-import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
+import type { WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient, oxideEnvOf, type OxideEnv } from "../config/oxideTuple"
-import type { PageChain, PageFacts, SavingsPrice, SavingsPriceRead } from "../session/pageChain"
+import type { PageChain, PageFacts } from "../session/pageChain"
 import {
   bridgeChainClients,
   bridgeInQueries,
@@ -57,7 +44,6 @@ import {
   type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
-import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
 import {
   simulateSwapForTuple,
@@ -69,7 +55,6 @@ import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
-import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
@@ -83,13 +68,6 @@ const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
 const sourceGeneration = () => import("../platform/sourceGeneration")
-const depositArrival = () => import("../features/deposit/depositArrival")
-
-/** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
-export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
-  query<[], ArrivalGrid>("slotGrid", {
-    load: async () => (await depositArrival()).loadArrivalGrid(node()),
-  })()
 
 /** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
 export const DEPOSIT_TOKENS_RETRY_MS = 5_000
@@ -111,9 +89,6 @@ export const depositTokenReads = (
 
 const lower = (address: string) => address.toLowerCase()
 
-/** How long a failed SIPA terms read waits before it reads again, while a deposit's reason is shown. */
-const TERMS_RETRY_MS = 15_000
-
 /** How long a resolver-operator selection is reused. Selecting one scans the deployment's whole
  *  operator log history, and the tag step starts it ahead of the claim. */
 export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
@@ -131,53 +106,29 @@ export function createPageChain(
 ): PageChain & { bridgeOut: BridgeOutBuilder } {
   const { network } = config
   const client = () => l1PublicClient(config)
-  const bridgeChainClient = bridgeChainClients(config)
-  const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
   const chainFacts = createChainFacts(config, { query, client }, primed)
-  const {
-    oxideDeployment: deployment,
-    oxideTuple: tuple,
-    bridgeOfToken: bridgeOf,
-    tokenImmutablesOf,
-  } = chainFacts
-  const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
-  })()
-  const holdingPrice = holdingPrices(query, client, now)
-  const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
-    load: async (signal) => {
-      const priced = savingsHoldings(await holdings.read(signal), config.holdings)
-      return Promise.all(
-        priced.map(async (holding): Promise<SavingsPriceRead> => {
-          const entry = holdingPrice(holding)
-          const read = await bestEffort("unknown", entry.read(signal))
-          signal.throwIfAborted()
-          const kept = entry.get()
-          const price = read ?? (kept.status === "ready" ? kept.value : undefined)
-          return price ? { ...price, holding } : { holding, failed: true }
-        }),
-      )
-    },
-    poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
-  })()
-  const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
-  const portalTerms = query<[SipaRecordRoute, string | undefined], SipaPortalTerms>(
-    "sipaPortalTerms",
+  const { oxideTuple: tuple, bridgeOfToken: bridgeOf, tokenImmutablesOf } = chainFacts
+  const chainReads = createChainReads(
+    config,
     {
-      load: async (route, token, signal) => {
-        const [{ recordedRowToken }, pinned] = await Promise.all([
-          depositFacts(),
-          deployment.read(signal),
-        ])
-        return readSipaPortalTerms(client(), {
-          ...route,
-          token: recordedRowToken(config, pinned, sipaIntentName(route.intent), token),
-        })
+      query,
+      client,
+      now,
+      database: database.scoped(CHAIN_READS_PREFIX),
+      bridgeChainClient: bridgeChainClients(config),
+      ensClient: () => {
+        const chain = l1ChainFor(config.l1ChainId)
+        if (!chain.contracts?.ensUniversalResolver) return null
+        return createPublicClient({ chain, transport: l1Transport(config) })
       },
-      retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },
+      broadcasterArtifact: broadcasterArtifactOf(resolve),
+      recordedRowToken: async (pinned, intent, token) =>
+        (await depositFacts()).recordedRowToken(config, pinned, intent, token),
     },
+    chainFacts,
   )
+  const { scans, bridgeChainClient } = chainReads
+  const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {
     load: (tag) => resolveTagViaRegistry({ config, chain: reads }, tag),
     stale: 0,
@@ -216,6 +167,7 @@ export function createPageChain(
 
   const reads: PageChain & { bridgeOut: BridgeOutBuilder } = {
     ...chainFacts,
+    ...chainReads,
     /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
     oxideEnv: query<[], OxideEnv>("oxideEnv", {
       load: async (signal) => {
@@ -226,11 +178,7 @@ export function createPageChain(
       },
       stale: RESOLVER_OPERATOR_REUSE_MS,
     })(),
-    sipaPortalTerms: (route, token) =>
-      portalTerms({ forwardingTable: route.forwardingTable, intent: route.intent }, token),
     capacityKey: (rowToken) => capacityKeys(rowToken),
-    bridgeChainClient,
-    originChain: rpcOriginChain(bridgeChainClient),
     bridgeOut,
     withdrawalRails: keyedService(
       "withdrawalRails",
@@ -264,27 +212,8 @@ export function createPageChain(
       { retry: "manual" },
       ([fleet, portal]: [string, Hex]) => connect(fleet, portal),
     ),
-    holdings,
-    holdingPrice,
-    savingsPrices,
-    savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
-      load: async (signal) => {
-        const holding = savingsHolding(await holdings.read(signal), config.holdings)
-        return holding ? { ...(await holdingPrice(holding).read(signal)), holding } : null
-      },
-      poll: HOLDING_PRICE_EVERY_MS,
-      stale: HOLDING_PRICE_EVERY_MS,
-    })(),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
     retiredRollupMajor: retiredMajors,
-    broadcasterArtifact: webBroadcasterArtifact(resolve),
-    ensClient: () => {
-      const chain = l1ChainFor(config.l1ChainId)
-      if (!chain.contracts?.ensUniversalResolver) return null
-      return createPublicClient({ chain, transport: l1Transport(config) })
-    },
-    ensName: ensNames(query, () => reads.ensClient()),
-    scans,
   }
   return reads
 }
@@ -383,7 +312,7 @@ export function createPageReads(
           load: loaders.l1AddressActivity,
           stale: 0,
         })
-      : l1AddressActivities(query, () => l1PublicClient(config)),
+      : chain.l1AddressActivity,
     etherfiVerdict: loaders.etherfiVerdict
       ? query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
           load: loaders.etherfiVerdict,

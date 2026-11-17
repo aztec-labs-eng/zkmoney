@@ -9,6 +9,7 @@ import {
   NO_SERVICE,
   serviceStatus,
   useStore,
+  RAIL_REGISTERED,
   runOperation,
   type OperationHandle,
 } from "@obsidion/front-core"
@@ -33,7 +34,6 @@ import {
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
 import { signerKitOf, useSession, type Session } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"

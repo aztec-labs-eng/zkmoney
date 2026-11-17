@@ -1,7 +1,7 @@
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import { describe, expect, it } from "vitest"
 import { readAsks, readEngineConfig } from "../src/app/config"
-import { nativeHost, nativeSign } from "../src/platform/host"
+import { nativeHold, nativeHost, nativeSign } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
 describe("engine config", () => {
@@ -24,6 +24,19 @@ describe("engine config", () => {
 describe("native host", () => {
   it("is absent in a plain browser", () => {
     expect(nativeHost({})).toBeUndefined()
+    expect(nativeHold({})).toBeUndefined()
+  })
+
+  it("tells the app when the page's work begins and when the last of it ends", () => {
+    const posted: unknown[] = []
+    const zkmEngine = { postMessage: (message: unknown) => Promise.resolve(posted.push(message)) }
+    const hold = nativeHold({ webkit: { messageHandlers: { zkmEngine } } })!
+    hold(true)
+    hold(false)
+    expect(posted).toEqual([
+      { kind: "work", body: "start" },
+      { kind: "work", body: "end" },
+    ])
   })
 
   it("posts each state to the app's handler as JSON text", () => {

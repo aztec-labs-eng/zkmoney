@@ -6,10 +6,15 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import { useStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import {
+  useStore,
+  type QueryState,
+  type ReadonlyStore,
+  RegistrationPendingError,
+  type RegistrationPending,
+  RAIL_REGISTERED,
+} from "@obsidion/front-core"
 import { claimSponsorContext } from "./claimSponsorship"
-import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
-import { RAIL_REGISTERED } from "./rails"
 import { useSession } from "../../session/session"
 
 /**
@@ -38,6 +43,10 @@ export type RailQuery = ReadonlyStore<QueryState<RegistrationPending | false>>
 /** The last answer of the `sponsoredRail` query. */
 export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailPending =>
   s.status === "ready" ? s.value : undefined
+
+/** The error a deposit address's publish rejects with while its broadcast waits for the registration. */
+export const registrationPendingError = (rail: RailQuery) => () =>
+  new RegistrationPendingError(railPendingOf(rail.get()) || { pending: "message" })
 
 /**
  * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.

@@ -80,6 +80,7 @@ export async function bootWallet(
     versionId: profile.versionId,
     expectedSha256: profile.version.artifactManifestSha256,
   })
+  const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin)
   const contractService = contractServiceFactory({
     network,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -87,7 +88,7 @@ export async function bootWallet(
     options: {
       source: "profile",
       config: profile.snapshot,
-      resolveClassArtifact: createClassArtifactResolver(artifacts.resolvePin),
+      resolveClassArtifact,
       listClassIds: artifacts.classIds,
       oxideEnvProfile: oxide,
     },
@@ -133,6 +134,8 @@ export async function bootWallet(
           accountServiceTestMode: network === Network.SANDBOX,
         },
         saved: db,
+        deposit: { assets: profile.version.assets ?? [], portals: profile.version.portals },
+        resolveClassArtifact,
       },
       page,
     )
@@ -143,6 +146,7 @@ export async function bootWallet(
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
+      feesAboveCap: () => wallet.sponsoredFeesAboveCap(),
       find: accounts.find,
       create: accounts.create,
       names: {
