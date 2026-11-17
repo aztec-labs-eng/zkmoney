@@ -9,7 +9,6 @@ import {
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
   registrationAt,
-  rememberReissuedClaim,
   type AccountRecord,
   type BroadcastExecutor,
   type BroadcastJobOf,
@@ -22,7 +21,7 @@ import type { WebWalletConfig } from "../../config/env"
 import type { SponsorParts } from "../../session/session"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
-import { reportShortAsk } from "../../config/registrationAsks"
+import { rememberReissuedClaim } from "../registration/registrationTerms"
 import {
   buildWebDetectionDeps,
   knownRegistrations,
@@ -90,7 +89,7 @@ async function rebuild(
       // A re-issued claim carries a new hold, and the stored terms follow it.
       signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
         const claim = await accountService.signDomain(...args)
-        rememberReissuedClaim(session.registrations, record, claim, reportShortAsk)
+        rememberReissuedClaim(session.registrations, record, claim)
         return claim
       },
     },

@@ -11,27 +11,22 @@ import {
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
-  chainPricing,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
   claimReversalReports,
   derived,
   ensContactNames,
-  interruptedSweep,
   liveStore,
   memoryStore,
   notificationStamps,
   oldVersionWithdrawalTask,
-  operationsSettle,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
   provingBusy,
-  provingMarks,
   rebuildPaylinks,
-  registrationPricing,
   isMoveBurn,
   keyedService,
   moveQuotes,
@@ -45,12 +40,10 @@ import {
   holdingUsd,
   settleMoves,
   sponsoredAllowance,
-  rescanWithdrawals,
+  reorg,
   savingsLookup,
   sipaBroadcasts,
   transferScan,
-  withdrawalTasks,
-  type AccountRescan,
   type BalanceStore,
   type Contacts,
   createContactsByL2,
@@ -64,8 +57,6 @@ import {
   type PendingRegistrationRecord,
   type Prover,
   type ReadonlyStore,
-  type RegistrationPricing,
-  type RescanDeps,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
@@ -89,7 +80,6 @@ import { metadataRecordStates, oldVersionsByRecord } from "../features/migration
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
-import { reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -117,12 +107,22 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
+import {
+  interruptedSweep,
+  operationsSettle,
+  provingMarks,
+} from "../features/operations/operationsTasks"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
-import { fasterOffers } from "@obsidion/front-core"
+import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import {
+  chainPricing,
+  registrationPricing,
+  type RegistrationPricing,
+} from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -144,6 +144,11 @@ import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { refundedMoves } from "../features/deposit/recovery/refundedMoves"
+import {
+  rescanWithdrawals,
+  withdrawalRescan,
+  type RescanDeps,
+} from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { saveIdentity } from "../session/account"
 import { acrossBridge } from "../session/walletChains"
@@ -151,8 +156,13 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
-import { activityReads, contactActivity } from "../ui/activity/feedSources"
-import { feedBase, feedSources, mergedRows, upgradesStore } from "@obsidion/front-core"
+import {
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+  mergedRows,
+} from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
@@ -236,14 +246,13 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.moves,
     movesReplayed(milestones),
     {
-      upgrades: upgradesStore(session.rollup.upgrades),
+      upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
       oldVersionWithdrawals: session.deps.signIn
         ? session.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
     },
     rotationView(session),
-    session.deps.catchUp.status,
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
@@ -464,7 +473,10 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
+      deployment: () => session.page.chain.oxideTuple.read(),
+      l1Symbol: (token) => tokenMetadata(session.page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
+      readExecutor: session.page.chain.withdrawalExecutorAt,
       chain: session.page.chain,
       chainName: (chainId) =>
         acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
@@ -481,6 +493,9 @@ export function sessionTasks(session: Core) {
     const replay = replayMoves({ ...movesDeps, milestones, settle })
     const tasks = [
       scan.task,
+      withdrawalRescan({ wallet, account, token }, rescan, (account) =>
+        shareRescanTokens(page, account),
+      ),
       savingsLookup({
         wallet,
         account,
@@ -589,13 +604,7 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    const withdrawalRescan: AccountRescan = {
-      account,
-      token,
-      run: rescan,
-      shares: (account) => shareRescanTokens(page, account),
-    }
-    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks, withdrawalRescan }
+    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -716,11 +725,7 @@ export function sessionTasks(session: Core) {
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
-    chainPricing(
-      () => session.page,
-      () => l1PublicClient(session.page.config),
-    ),
-    reportShortAsk,
+    chainPricing(() => session.page),
   )
   const funding = fundingTransfers(
     page.query,
@@ -804,11 +809,14 @@ export function sessionTasks(session: Core) {
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
-    ...withdrawalTasks(session, {
+    reorg({
       wallet,
+      transfers,
+      withdrawals,
+      operations,
+      tracker: session.withdrawalTracker,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
-      rescan: work?.withdrawalRescan,
     }),
     operationsSettle({ wallet, operations }),
     interruptedSweep({
@@ -816,7 +824,6 @@ export function sessionTasks(session: Core) {
       withdrawals,
       operations,
       activeSince: () => deps.page.activeSince.get(),
-      now: deps.page.now,
     }),
     ...(work?.tasks ?? []),
   ]
