@@ -46,11 +46,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     openContractService: () => core.fixed("contractService", {}),
     reservedNameHashes: h.reservedNameHashes,
     boundNameGrantOwner: h.boundNameGrantOwner,
-    confirmTag: h.confirmTag,
   }
 })
 vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
   enterWithPasskey: h.enterWithPasskey,
+  confirmTag: h.confirmTag,
   // The class the screen matches by instanceof; the real one drags the Aztec stack in.
   PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
     name = "PasskeySetUnreadError"

@@ -19,6 +19,7 @@ import {
   claimWith,
   MAX_PASSKEY_CANDIDATES,
   composeWireNameHash,
+  matchWireNameHash,
   createOxideL1Reader,
   deriveBootstrapKey,
   readInstalledPasskeyKey,
@@ -40,8 +41,6 @@ import {
   type TicketRedemption,
   accountServiceFor,
   registrationSessionDeps,
-  tagMatches,
-  type EnteredClaim,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { RegistrationSchedule } from "@obsidion/core/types"
@@ -158,6 +157,13 @@ export type EnterResult =
       /** The retired-rollup list failed to load, so no account was ruled out. */
       catalogIncomplete?: boolean
     }
+
+/** The recovered on-chain claim, pending a plaintext tag to name it. */
+export interface EnteredClaim {
+  nameHash: string
+  address: string
+  ensDomain: string
+}
 
 export async function getClaimStatus(page: PageFacts, handle: string): Promise<ClaimStatus> {
   const resolution = await resolveTagForCommit(page, handle)
@@ -737,4 +743,19 @@ async function enterOnce(
     return { entered: true, handle: matched, address: claim.address, account, held }
   }
   return { entered: false, reason: "confirm", claim, account, held }
+}
+
+/** The bare form of `handle` that hashes to the entered claim's node; null when none does. */
+export function tagMatches(entered: EnteredClaim, handle: string): string | null {
+  return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
+}
+
+export function confirmTag(
+  entered: EnteredClaim,
+  handle: string,
+): { handle: string; address: string } {
+  const matched = tagMatches(entered, handle)
+  if (!matched) throw new WalletError("onboarding.tagMismatch", undefined, { data: { handle } })
+  // The matched form is what re-hashes to the claim on every later detection tick.
+  return { handle: matched, address: entered.address }
 }
