@@ -22,11 +22,13 @@ import {
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
   ActivityItem,
+  AppEvent,
   EngineActivity,
   EngineContacts,
   EngineState,
@@ -129,7 +131,10 @@ function running(
   runtimeVisible?: ReadonlyStore<boolean>,
 ) {
   const pace = createPace()
-  const visible = memoryStore(true)
+  /** Each time the page told the app its work began, true, and that the last of it ended. */
+  const holds: boolean[] = []
+  const lifecycle = createLifecycle(pace, (held) => holds.push(held))
+  const { visible } = lifecycle
   const now = Date.now
   let reloads = 0
   const engine = createEngine({
@@ -137,6 +142,7 @@ function running(
     gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
+    lifecycle,
     runtime: {
       db: openDatabase(memoryBackend()),
       visible: runtimeVisible ?? visible,
@@ -155,7 +161,8 @@ function running(
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
+  const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
+  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -489,6 +496,9 @@ describe("engine payments", () => {
       ok: false,
       failure: { code: "tx.failed" },
     })
+    // The refused payment gave its background time back.
+    expect(page.holds).toEqual([true, false])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
@@ -544,6 +554,54 @@ describe("engine payments", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
   })
+})
+
+describe("engine lifecycle", () => {
+  it("pauses the balance's poll while the app is in the background, and reads it once on return", async () => {
+    vi.useFakeTimers()
+    let reads = 0n
+    const held = account({
+      balance: () => Promise.resolve({ atomic: ++reads, symbol: "DAI", decimals: 18 }),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    page.hear("background")
+    const hidden = BigInt(page.balance()!.atomic)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()?.atomic).toBe(hidden.toString())
+    page.hear("foreground")
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(page.balance()?.atomic).toBe((hidden + 1n).toString())
+  })
+
+  it.each([
+    { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
+    { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
+  ] as const)(
+    "has the app hold background time while $method proves, until the node has it",
+    async ({ method, params, value }) => {
+      let take!: () => void
+      const taken = new Promise<void>((resolve) => (take = resolve))
+      const page = (open = running(
+        holding(
+          account({
+            [method]: () => taken.then(() => ({ ...value, included: Promise.resolve() })),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      const reply = page.request(method, params)
+      await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: [method] }))
+      expect(page.holds).toEqual([true])
+      take()
+      expect(await reply).toEqual({ ok: true, value })
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+      expect(page.holds).toEqual([true, false])
+    },
+  )
 })
 
 describe("engine requests", () => {
