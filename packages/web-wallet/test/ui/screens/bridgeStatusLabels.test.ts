@@ -242,12 +242,25 @@ describe("a deposit's detail headline and gross", () => {
   const FUNDING_TX = `0x${"e6".repeat(32)}` as Hex
 
   it("prefers the transfer's sender over the connected wallet, and names the wallet", () => {
-    const sent = { ...deposit("funded"), walletName: " Rainbow ", walletAddress: WALLET }
-    expect(depositHeadline(sent)).toEqual({ title: "Rainbow", address: WALLET })
-    expect(depositHeadline({ ...sent, walletName: "  ", fundingFromAddress: FUNDER })).toEqual({
-      title: undefined,
-      address: FUNDER,
-    })
+    const sent: SipaDeposit = {
+      ...deposit("funded"),
+      walletName: " Rainbow ",
+      walletAddress: WALLET,
+      funding: "plain",
+    }
+    expect(depositHeadline(sent, true)).toEqual({ title: "Rainbow", address: WALLET })
+    expect(
+      depositHeadline({ ...sent, walletName: "  ", fundingFromAddress: FUNDER }, true),
+    ).toEqual({ title: undefined, address: FUNDER })
+  })
+
+  it("names no funder while the funding is unread, or for a bridge fill's relayer", () => {
+    const paid: SipaDeposit = { ...deposit("funded"), fundingFromAddress: FUNDER }
+    expect(depositAttribution(paid, true).funder).toBeUndefined()
+    expect(depositAttribution({ ...paid, funding: "bridge" }, true).funder).toBeUndefined()
+    // Nothing reads a funding where the profile names no bridge: the sender shows as it is.
+    expect(depositAttribution(paid, false).funder).toBe(FUNDER)
+    expect(depositAttribution({ ...paid, intent: "registration" }, true).funder).toBe(FUNDER)
   })
 
   it("takes a direct migration deposit's portal deposit as its funding tx", () => {
@@ -255,11 +268,11 @@ describe("a deposit's detail headline and gross", () => {
       ...deposit("claimed", SWEEP_TX),
       direct: { recipientCommitment: `0x${"c0".repeat(32)}` },
     }
-    expect(depositAttribution(direct).fundingTxHash).toBe(SWEEP_TX)
-    expect(depositAttribution({ ...direct, fundingTxHash: FUNDING_TX }).fundingTxHash).toBe(
+    expect(depositAttribution(direct, true).fundingTxHash).toBe(SWEEP_TX)
+    expect(depositAttribution({ ...direct, fundingTxHash: FUNDING_TX }, true).fundingTxHash).toBe(
       FUNDING_TX,
     )
-    expect(depositAttribution(deposit("claimed", SWEEP_TX)).fundingTxHash).toBeUndefined()
+    expect(depositAttribution(deposit("claimed", SWEEP_TX), true).fundingTxHash).toBeUndefined()
   })
 
   it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
