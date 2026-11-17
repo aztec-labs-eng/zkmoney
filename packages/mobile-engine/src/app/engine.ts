@@ -1,9 +1,7 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
-  errorCopy,
-  errorWords,
   interruptedSweep,
   liveStore,
   memoryStore,
@@ -28,13 +26,13 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
   type WithdrawalRecord,
   type Withdrawals,
   type WithdrawPlan,
   type WithdrawStage,
 } from "@obsidion/front-core"
 import {
-  PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
   type PasskeyCeremony,
@@ -44,7 +42,6 @@ import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
-  EngineFailure,
   EngineMethod,
   EngineRequests,
   EngineState,
@@ -54,6 +51,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
+import { failureOf } from "./failure"
 import type { Paid, Payments } from "./payments"
 import type { Recipients } from "./recipients"
 import {
@@ -118,6 +116,8 @@ export interface OpenedAccount extends Payments {
   ): Promise<WithdrawalRecord>
   /** A recipient's ENS name, screening and use of Ethereum, before a withdrawal pays it. */
   recipients: Recipients
+  /** The Task among `withdrawalTasks` that follows each withdrawal on chain. */
+  withdrawalTracker: Task
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -197,13 +197,6 @@ function parse(params: string): unknown {
     throw new WalletError("invariant", "the request's params are not JSON", { cause })
   }
 }
-
-/** A failure as the app shows it. */
-export const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  message: errorCopy(e) ?? errorWords.unknown,
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-})
 
 // A balance poll republishes an equal value, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
@@ -530,6 +523,13 @@ export function createEngine(deps: EngineDeps): Engine {
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
     withdraw: async ({ flowId }) => withdraw.withdraw(flowId),
     withdrawClose: async ({ flowId }) => withdraw.close(flowId),
+    async checkAgain({ l2TxHash }) {
+      const held = signedIn()
+      if (!(await held.withdrawals.byHash(l2TxHash)))
+        throw new WalletError("invariant", "no withdrawal of the account's has that burn")
+      await runtime?.wake(held.withdrawalTracker)
+      return null
+    },
   }
   return {
     state,

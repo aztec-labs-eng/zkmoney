@@ -2,6 +2,7 @@ import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/proto
 import { useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { ActivityRowSkeleton, Card, MoreButton, space, Text, TextTabs } from "../../ds"
+import { isListed } from "../../logic/activity/activity"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./HomeTransactions.copy"
 
@@ -20,7 +21,7 @@ export function HomeTransactions({
   onViewAll(): void
 }) {
   const [tab, setTab] = useState<Tab>("transactions")
-  const items = activity?.items ?? []
+  const items = (activity?.items ?? []).filter(isListed)
   const visible = (tab === "pending" ? items.filter((item) => item.pending) : items).slice(0, 3)
   const now = Date.now()
   return (

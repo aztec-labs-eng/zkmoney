@@ -13,7 +13,13 @@ import {
   space,
   Text,
 } from "../../ds"
-import { FILTERS, groupByDay, matches, type ActivityFilter } from "../../logic/activity/activity"
+import {
+  FILTERS,
+  groupByDay,
+  isListed,
+  matches,
+  type ActivityFilter,
+} from "../../logic/activity/activity"
 import { copy as filters } from "../../logic/activity/activity.copy"
 import { fill } from "../../logic/fill/fill"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
@@ -34,7 +40,7 @@ export function ActivityScreen({
   onOpen(item: ActivityItem): void
 }) {
   const [filter, setFilter] = useState<ActivityFilter>("All")
-  const items = activity?.items ?? []
+  const items = (activity?.items ?? []).filter(isListed)
   const now = Date.now()
   const groups = groupByDay(items.filter((item) => matches(item, filter)).slice(0, limit), now)
   return (

@@ -129,6 +129,7 @@ const account = (
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
   withdrawalTasks: () => [],
+  withdrawalTracker: { name: "withdrawalTracker" },
   readWithdrawFacts: read,
   withdrawQuotes: quotesOf(),
   prompting: memoryStore(false).readonly,

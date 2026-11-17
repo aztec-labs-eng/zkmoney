@@ -4,6 +4,7 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { isListed } from "../../logic/activity/activity"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
@@ -141,7 +142,10 @@ export function Root({ engine, testPasskey }: Props) {
           ) : explaining ? (
             <PaylinkInfoSheet onClose={() => setExplaining(false)} />
           ) : (
-            opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+            opened &&
+            isListed(opened) && (
+              <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+            )
           )
         }
       >

@@ -11,6 +11,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  task,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
@@ -82,6 +83,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   prompting: memoryStore(false).readonly,
   burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
   recipients: recipientsOf(),
+  withdrawalTracker: { name: "withdrawalTracker" },
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
@@ -608,6 +610,53 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+
+  it("checks the account's withdrawals again at once, and refuses a burn it did not make", async () => {
+    const BURN = `0x${"b1".repeat(32)}`
+    let passes = 0
+    const tracker = task("withdrawalTracker", {
+      needs: {},
+      every: "once",
+      run: () => Promise.resolve(void passes++),
+    })
+    const withdrawals = createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now })
+    await withdrawals.ready
+    await withdrawals.create({
+      localId: "w1",
+      networkId: "0xnet",
+      recipient: `0x${"b0".repeat(20)}`,
+      recipientProvenance: "saved-recipient",
+      amount: "1",
+      tokenSymbol: "DAI",
+      tokenDecimals: 18,
+      phase: "submitting",
+      startTime: Date.now(),
+    })
+    await withdrawals.apply("w1", {
+      type: "mined",
+      l2TxHash: BURN,
+      blockNumber: 100,
+      rawAmount: "1",
+    })
+    const held = account({
+      withdrawalTasks: () => [tracker],
+      withdrawalTracker: tracker,
+      withdrawals,
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(passes).toBe(1))
+    expect(await page.request("checkAgain", JSON.stringify({ l2TxHash: BURN }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(passes).toBe(2)
+    expect(
+      await page.request("checkAgain", JSON.stringify({ l2TxHash: `0x${"c2".repeat(32)}` })),
+    ).toEqual(unknown)
+    expect(passes).toBe(2)
   })
 })
 

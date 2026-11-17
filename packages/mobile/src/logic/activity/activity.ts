@@ -7,16 +7,24 @@ import { copy } from "./activity.copy.ts"
 
 type Of<K extends ActivityItem["kind"]> = Extract<ActivityItem, { kind: K }>
 
+/**
+ * The items the app draws. A withdrawal draws no row until APP.7's row view-model lands (#3975,
+ * #3983): a stopgap. Any other new kind still fails the typecheck until the app draws it.
+ */
+export type ListedItem = Exclude<ActivityItem, Of<"withdrawal">>
+
+export const isListed = (item: ActivityItem): item is ListedItem => item.kind !== "withdrawal"
+
 export type ActivityFilter = keyof typeof copy.filters
 
 export const FILTERS = Object.keys(copy.filters) as ActivityFilter[]
 
 /** Newest-first items under their day's label, as the Activity page groups them. */
-export function groupByDay(
-  items: readonly ActivityItem[],
+export function groupByDay<T extends ActivityItem>(
+  items: readonly T[],
   now: number,
-): [string, ActivityItem[]][] {
-  const groups = new Map<string, ActivityItem[]>()
+): [string, T[]][] {
+  const groups = new Map<string, T[]>()
   for (const item of items) {
     const label = dayLabel(item.ts, now)
     groups.set(label, [...(groups.get(label) ?? []), item])
@@ -104,7 +112,7 @@ export interface RowView {
 }
 
 /** What an item's row shows, as the web wallet's activity row. */
-export function rowView(item: ActivityItem): RowView {
+export function rowView(item: ListedItem): RowView {
   switch (item.kind) {
     case "transfer": {
       const title = counterpartyName(item)
@@ -138,7 +146,7 @@ export interface SheetHead {
 }
 
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
-export function sheetHead(item: ActivityItem): SheetHead {
+export function sheetHead(item: ListedItem): SheetHead {
   if (item.kind === "deposit") return { title: copy.counterparty.deposit }
   if (item.kind === "paylink" && item.created) {
     return { title: item.state === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled }
@@ -159,7 +167,7 @@ export function sheetHead(item: ActivityItem): SheetHead {
 }
 
 /** A detail sheet's status: a link's or a deposit's own badge, else the transaction's state. */
-export function sheetStatus(item: ActivityItem): Badge {
+export function sheetStatus(item: ListedItem): Badge {
   const own = item.kind === "transfer" ? undefined : badge(item.label)
   if (own) return own
   if (item.kind !== "deposit" && item.state === "failed") return badge(copy.status.failed)!

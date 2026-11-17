@@ -13,6 +13,7 @@ import type { PaymentRequests } from "./protocol/payments"
 import type { RecipientRequests } from "./protocol/recipient"
 import type { signedRequests } from "./protocol/signing"
 import type { EngineWithdraw, WithdrawRequests } from "./protocol/withdraw"
+import type { WithdrawalRequests } from "./protocol/withdrawals"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
@@ -21,6 +22,7 @@ export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/recipient"
 export type * from "./protocol/withdraw"
+export type * from "./protocol/withdrawals"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -85,7 +87,8 @@ export interface EngineRequests
     ContactRequests,
     PasskeyCreationRequests,
     RecipientRequests,
-    WithdrawRequests {}
+    WithdrawRequests,
+    WithdrawalRequests {}
 
 export type EngineMethod = keyof EngineRequests
 

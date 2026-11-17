@@ -51,7 +51,8 @@ import {
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
-import { failureOf, type FoundAccount, type OpenedAccount } from "./engine"
+import type { FoundAccount, OpenedAccount } from "./engine"
+import { failureOf } from "./failure"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
@@ -317,6 +318,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts,
       deposits: store,
       operations,
+      withdrawals: core.withdrawals,
+      l1ChainId,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
       network,
@@ -387,6 +390,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         const { features } = ctx
         return withdrawFacts({ network, l1ChainId, features, deployment, tuple, txAmountCap })
       },
+      withdrawalTracker: core.withdrawalTracker,
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

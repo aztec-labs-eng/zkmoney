@@ -33,7 +33,7 @@ The app takes two things from the page: its built `dist`, which `pnpm engine:syn
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `createPasskey` ([Creating a passkey](#creating-a-passkey)), the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, the four of the withdraw flow, `withdrawOpen`, `withdrawEvent`, `withdraw` and `withdrawClose` ([Withdrawals](#withdrawals)), and the three that check a recipient, `resolveEns`, `screenAddress` and `checkAddress` ([Screening a recipient](#screening-a-recipient)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `createPasskey` ([Creating a passkey](#creating-a-passkey)), the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, the four of the withdraw flow, `withdrawOpen`, `withdrawEvent`, `withdraw` and `withdrawClose` ([Withdrawals](#withdrawals)), the three that check a recipient, `resolveEns`, `screenAddress` and `checkAddress` ([Screening a recipient](#screening-a-recipient)), and `checkAgain`, which checks the account's withdrawals on chain at once ([Withdrawals](#withdrawals)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
 - **New passkeys, from the page.** During a sign-up the user confirmed, the page asks the app to create a passkey, and to read its PRF once when the creation gave none ([Creating a passkey](#creating-a-passkey)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
@@ -128,6 +128,10 @@ The page follows the account's withdrawals (`src/app/withdrawals.ts`). At sign-i
 - at sign-in, front-core's `interruptedSweep`, which fails a withdrawal an earlier launch or a reload left before its burn's hash was saved, as it ends such a payment. One whose hash was saved stays for the tracker;
 - a reorg pass every 30 seconds, which reopens a withdrawal or a payment whose transaction the chain took back, and then reads the balance again;
 - the rescan, which rebuilds the account's past withdrawals from its own burn events on chain. It runs once per sign-in, after `firstBalance` and `depositsReplayed`. A sign-in that emptied the PXE and the wallet database gets the account's withdrawals back only this way. The page holds no Savings, so it rescans Main's token alone.
+
+The account's activity lists each withdrawal, from its record in the Store (`src/app/activity.ts`). Front-core's feed builds the item, with its `pending` and `delayed`, and the page sends the record's phase, amount, recipient, destination chain and transactions, front-core's badge for the phase, what it waits on, and a failure in the words the web wallet shows for a failed withdrawal. The wait is front-core's `withdrawalWait`, its kind and its data with no words, and the app words it; the web wallet's waiting words stay in `web-wallet` for now. A failure reads `withdrawalFailureText`, which words a dropped link's withdrawal as a link's, and a failure that is no withdrawal's would read the error catalog (`src/app/failure.ts`). A group of legs lists as one withdrawal: its head's, with the group's worst phase, its sum, and the wait of the leg in that phase. Ethereum's release links to Etherscan, and a local chain gives its hash alone.
+
+`checkAgain` takes a withdrawal's burn hash and runs the tracker's pass at once, as the web wallet's "Check again" does, and replies once the pass ends. A hash that none of the account's withdrawals burned in is refused as `invariant`.
 
 The withdraw flow opens in the page (`src/app/withdraw.ts`). `account.withdraw` appears once the page has read what the network offers, and `methods` lists the routes beside a typed Ethereum address that receives DAI, which every network takes:
 
@@ -258,11 +262,12 @@ These are not built:
 
 ## What the page repeats from the web wallet
 
-The page may not import `web-wallet`, so it repeats three small pieces of it:
+The page may not import `web-wallet`, so it repeats four small pieces of it:
 
 - the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
 - the two shims in `src/shims`, for a native KZG addon and `node:module`;
-- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
+- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does;
+- the two Ethereum explorers in `src/app/activity.ts`, which the web wallet's `lib/explorer.ts` lists with the bridge's chains.
 
 A package below both fronts should own them, beside `passkey-web`.
 

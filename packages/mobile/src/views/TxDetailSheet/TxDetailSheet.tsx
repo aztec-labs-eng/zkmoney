@@ -1,4 +1,3 @@
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { Linking, StyleSheet, View } from "react-native"
 import {
@@ -23,6 +22,7 @@ import {
   sheetHead,
   sheetStatus,
   truncateMiddle,
+  type ListedItem,
 } from "../../logic/activity/activity"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
@@ -35,7 +35,7 @@ export function TxDetailSheet({
   onClose,
   contact,
 }: {
-  item: ActivityItem
+  item: ListedItem
   onClose(): void
   /** The counterparty's contact page, which their avatar opens; absent when there is none to open. */
   contact?: { tag: string; open(): void }
@@ -112,7 +112,7 @@ export function TxDetailSheet({
 }
 
 /** Over the title: a made link's mark, the item's glyph, else whoever the funds moved with. */
-function Mark({ item }: { item: ActivityItem }) {
+function Mark({ item }: { item: ListedItem }) {
   if (item.kind === "paylink" && item.created) return <Disc icon="link" size={size.optionMark} />
   const { avatar } = rowView(item)
   if ("icon" in avatar) {

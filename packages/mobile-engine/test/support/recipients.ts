@@ -1,6 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { memoryStore, passThroughScreener, queries } from "@obsidion/front-core"
-import { failureOf } from "../../src/app/engine"
+import { failureOf } from "../../src/app/failure"
 import { openRecipients, type RecipientsDeps } from "../../src/app/recipients"
 
 /** An L1 where every address is unused. */
