@@ -6,8 +6,7 @@ import {
   serviceStatus,
   useStore,
 } from "@obsidion/front-core"
-import { errorCopy } from "@obsidion/front-core"
-import { errorMessage } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
