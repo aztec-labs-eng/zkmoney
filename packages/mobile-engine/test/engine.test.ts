@@ -540,6 +540,82 @@ describe("engine payments", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
   })
+
+  it("sweeps the links once the deposits are replayed, and again once a payment is in a block", async () => {
+    vi.useFakeTimers()
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    let replayed!: () => void
+    const row = {
+      ts: 1,
+      direction: "out",
+      pending: false,
+      state: "success",
+      created: true,
+    } as const
+    const link = (id: string): ActivityItem => ({ ...row, id, kind: "paylink", title: "Paylink" })
+    const list = memoryStore(NOTHING_YET)
+    let chain = [link("0x0a")]
+    const claim = task("sipaClaim", {
+      needs: {},
+      every: "once",
+      async run() {
+        await new Promise<void>((done) => (replayed = done))
+        held.milestones.mark("depositsReplayed")
+      },
+    })
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      sipa: sipa({ tasks: [claim] }),
+      activity: activity(
+        list.readonly,
+        () => held.milestones.mark("firstBalance"),
+        () => list.set({ items: chain, complete: true }),
+      ),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.states.at(-1)?.account?.activity).toEqual(NOTHING_YET)
+    replayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
+    await page.request("send", PAYMENT)
+    chain = [...chain, link(PAYLINK.txHash)]
+    include()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
+  })
+
+  it("sweeps the links with the account's own wallet, account, token and contracts", async () => {
+    vi.useFakeTimers()
+    const services = {
+      wallet: { is: "wallet" },
+      account: { is: "account" },
+      token: { is: "token" },
+      contractService: { is: "contractService" },
+    } as unknown as OpenedAccount["services"]
+    const swept: unknown[] = []
+    const base = activity(memoryStore(NOTHING_YET).readonly, () =>
+      held.milestones.mark("firstBalance"),
+    )
+    const claim = task("sipaClaim", {
+      needs: {},
+      every: "once",
+      run: async () => held.milestones.mark("depositsReplayed"),
+    })
+    const held = account({
+      services,
+      sipa: sipa({ tasks: [claim] }),
+      activity: { ...base, links: (values) => (swept.push(values), base.links(values)) },
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(swept).toEqual([services])
+  })
 })
 
 describe("engine lifecycle", () => {
