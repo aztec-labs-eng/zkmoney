@@ -4,10 +4,13 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   backupLinks,
+  creatorLinkFor,
   deriveBootstrapKey,
   deriveStealthKey,
   FUNDING_STATUS,
   fundingFits,
+  linkRefundable,
+  linkSpendReads,
   loadRecords,
   observeSipas,
   operationIndex,
@@ -72,12 +75,7 @@ import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
-import {
-  creatorLinkFor,
-  linkRefundable,
-  recoverSponsoredLink,
-  type SponsoredPaylinkDeps,
-} from "../paylink/sponsoredPaylink"
+import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
 import {
   currentDeployment,
@@ -338,6 +336,7 @@ export async function buildBackupFlowDeps(input: {
   const l2Token = requireTupleField(envTuple, "l2Token")
   const contractService = await session.contractService.ready()
   const sponsorDeps = { session, wallet, account: keys.account, contractService }
+  const spendReads = linkSpendReads({ wallet, contractService })
 
   const userOpHash = (rotation: Pick<PersistedRotation, "intent">) =>
     rotationUserOpHash(client, rotation.intent, tuple)
@@ -819,20 +818,14 @@ export async function buildBackupFlowDeps(input: {
         const unsettled = await Promise.all(
           claimed.map(async (link) => {
             const fragment = fragmentOf(link)
-            const spend =
-              fragment &&
-              (await linkRefundable({ session, wallet, contractService }, link, fragment))
+            const spend = fragment && (await linkRefundable(spendReads, link, fragment))
             return spend && spend !== "spent" ? fragment : null
           }),
         )
         return [...open.map(fragmentOf), ...unsettled].filter((f): f is string => !!f)
       },
       refundable: async (fragment) =>
-        linkRefundable(
-          { session, wallet, contractService },
-          await creatorLinkFor(session, fragment),
-          fragment,
-        ),
+        linkRefundable(spendReads, await creatorLinkFor(session, fragment), fragment),
       refund: async (fragment, onTxHash, signal) => {
         sending = signal
         try {

@@ -1,9 +1,35 @@
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  decodePaylinkInline,
+  type ObsidionWallet,
+  type PaylinkParams,
+  type TokenService,
+} from "@obsidion/sdk"
+import type { PaylinkRecovery } from "../core/services/paylink/paylinkRowView"
+import type { TokenInTxService } from "../types/tokens"
+import type { Database, Write } from "./database"
+import { WalletError } from "./errors"
+import type { OperationKind } from "./operationTransition"
+import type { Operations } from "./operations"
+import { linkIdFor, type Paylinks } from "./paylinks"
+import type { PaylinkRecord } from "./paylinkTransition"
+
 /** The stores a link's writes commit to together. */
-export type LinkStores = Pick<Session, "paylinks" | "operations" | "db">
+export interface LinkStores {
+  paylinks: Paylinks
+  operations: Operations
+  db: Database
+}
+
+/** The wallet and token whose names a claim's or refund's row shows. */
+export interface PayoutDeps {
+  wallet: Pick<ObsidionWallet, "networkId">
+  tokenService: Pick<TokenService, "fetchTokenInformation">
+}
 
 /** The wallet token as a link's record, and its claim's or refund's row, show it. */
-async function linkToken(
-  deps: ReadyPaylinkDeps,
+export async function linkToken(
+  deps: PayoutDeps,
   amount: { atomic: bigint; human: number } | undefined,
 ): Promise<TokenInTxService> {
   const token = await deps.tokenService.fetchTokenInformation()
@@ -20,11 +46,11 @@ async function linkToken(
   }
 }
 
-type Payout = Extract<OperationKind, { kind: "paylink-claim" | "paylink-refund" }>
+export type Payout = Extract<OperationKind, { kind: "paylink-claim" | "paylink-refund" }>
 
 /** What a claim's or refund's row shows. */
-async function payout(
-  deps: ReadyPaylinkDeps,
+export async function payout(
+  deps: PayoutDeps,
   kind: Payout["kind"],
   params: PaylinkParams,
   amount: { atomic: bigint; human: number } | undefined,
@@ -42,12 +68,12 @@ async function payout(
 }
 
 /** The operation's one-line name, e.g. "$25 paylink". */
-function linkSummary(amount: string | number | null | undefined): string {
+export function linkSummary(amount: string | number | null | undefined): string {
   return amount == null ? "Paylink" : `$${amount} paylink`
 }
 
 /** Runs `fn` in one write, once the operations and link stores are open. */
-async function writing<T>(
+export async function writing<T>(
   { operations, paylinks, db }: LinkStores,
   fn: (w: Write) => Promise<T>,
 ): Promise<T> {
@@ -59,8 +85,8 @@ async function writing<T>(
  * The link `account` made that `params` names. The flavor and the rollup are part of its identity,
  * so same-day direct and email links, and two rollups' links, never share one.
  */
-async function createdLink(
-  { paylinks }: LinkStores,
+export async function createdLink(
+  { paylinks }: Pick<LinkStores, "paylinks">,
   params: PaylinkParams,
   account?: string,
   w?: Write,
@@ -73,7 +99,7 @@ async function createdLink(
 
 /** Marks the creator's link refunded, with the refund's hash: the link carries the round trip. */
 export async function markLinkRefunded(
-  stores: LinkStores,
+  stores: Pick<LinkStores, "paylinks">,
   params: PaylinkParams,
   account: string,
   refundTxHash?: string,
@@ -108,7 +134,7 @@ export async function saveRefundSubmitted(
 
 /** This device's link for a fragment: presence marks the viewer as the creator. */
 export async function creatorLinkFor(
-  stores: LinkStores,
+  stores: Pick<LinkStores, "paylinks">,
   fragment: string,
 ): Promise<PaylinkRecord | null> {
   let params

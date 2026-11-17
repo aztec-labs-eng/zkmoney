@@ -23,10 +23,18 @@ import {
   broadcastJob,
   refundRuns,
   withdrawalFailure,
-  linkIdFor,
   linkIdOf,
   loadRecords,
   paylinkIdentity,
+  createdLink,
+  linkSummary,
+  linkToken,
+  payout,
+  recoverSponsoredLinkFlow,
+  writing,
+  type LinkRecoveryDeps,
+  type LinkStores,
+  type Payout,
   type PaylinkRecord,
   type Write,
 } from "@obsidion/front-core"
@@ -35,7 +43,6 @@ import {
   trackSubmission,
   trackWithdrawalSubmission,
   TxInFlightError,
-  type PaylinkRecovery,
   type SubmissionTracker,
 } from "@obsidion/front-core"
 import {
@@ -67,11 +74,8 @@ import {
   ZKJWT_VKEY_HASH,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   parseEscrowAmount,
-  PaylinkWindowClosedError,
-  type TokenInTxService,
   newWithdrawalLocalId,
   upsertSavedL1WalletContact,
   type AddressScreener,
@@ -84,7 +88,6 @@ import {
   goldenTicketCoverage,
   allowanceCovers,
   deriveAllowanceState,
-  type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import {
@@ -120,7 +123,6 @@ import { latestChainSeconds } from "./chainTime"
 import {
   decodeLink as decodeLinkView,
   EmailPaylinkUnsupportedError,
-  linkClaimBlock,
   NOTE_READ_TIMEOUT_MS,
   viewLink as readLinkView,
   type LinkFlavor,
@@ -131,7 +133,6 @@ import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
 import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   currentDeployment,
@@ -225,7 +226,12 @@ interface PendingDeposit {
   messageSecret: string
 }
 
-function service(deps: ReadyPaylinkDeps): PaylinkService {
+function service(
+  deps: Pick<
+    ReadyPaylinkDeps,
+    "wallet" | "account" | "tokenService" | "contractService" | "teeSigner"
+  >,
+): PaylinkService {
   return new PaylinkService(
     deps.wallet,
     deps.account,
@@ -1555,9 +1561,53 @@ export async function recoverSponsoredLink(
       // The link reads as refunding from the tap.
       ...(await payout(deps, "paylink-refund", params, undefined)),
     },
-    (op) => recoverSponsoredLinkFlow(op, deps, fragment, params, onStage, onTxHash),
+    (op) =>
+      recoverSponsoredLinkFlow(op, linkRecoveryDeps(deps), fragment, params, {
+        onStage,
+        onTxHash,
+        onRefunded: (rowAmount) => {
+          const decimals = tokenDecimalsForNetwork(deps.session.page.config.network)
+          emitPaylinkStage(
+            "refunded",
+            params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+            deps,
+            params.secret,
+            rowAmount == null ? undefined : parseUnits(String(rowAmount), decimals),
+            decimals,
+          )
+        },
+      }),
     (txHash) => txHash,
   )
+}
+
+/**
+ * What front-core's refund takes from the session: its stores, the ClaimFPC rail that sponsors its
+ * batches, and the retired deployments a link from an earlier rollup refunds through.
+ */
+function linkRecoveryDeps(deps: ReadyPaylinkDeps): LinkRecoveryDeps {
+  const { session } = deps
+  const { config, chain } = session.page
+  return {
+    wallet: deps.wallet,
+    account: deps.account,
+    tokenService: deps.tokenService,
+    contractService: deps.contractService,
+    teeSigner: deps.teeSigner,
+    links: session,
+    progress: session.page.prover.progress,
+    paylinks: service,
+    sponsor: (tuple) => claimSponsorContext(deps, RAIL_REGISTERED, { tuple }),
+    landed(sponsor) {
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+    },
+    async historic(tokenAddress) {
+      const tuple = await findHistoricTuple(config, tokenAddress)
+      if (!tuple) return undefined
+      return { tuple, ...(await historicTokenContext(chain, deps.wallet, deps.account, tuple)) }
+    },
+  }
 }
 
 function linkShape(
