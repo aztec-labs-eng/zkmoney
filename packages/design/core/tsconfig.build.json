@@ -1,6 +1,6 @@
 {
-  // Emits dist. Each module stands alone at run time: modules import one another's types only, so the app can
-  // copy them as they are (`pnpm design:sync` in packages/mobile) and Node can run them without a build.
+  // Emits dist. Each module stands alone at run time: modules import one another's types only, so the app's design
+  // system can import them from source and Node can run them without a build.
   "extends": ["../../../tsconfig.json", "@obsidion/lint-config/tsconfig.strict.json"],
   "compilerOptions": {
     "rootDir": "src",

@@ -11,7 +11,7 @@ import {
   NoticeRow,
   space,
   Text,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient } from "../../logic/engineClient/engineClient"

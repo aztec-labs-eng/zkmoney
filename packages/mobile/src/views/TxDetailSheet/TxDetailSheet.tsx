@@ -15,7 +15,7 @@ import {
   space,
   StatusBadge,
   type DetailItem,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import {
   expiryLabel,
   figure,

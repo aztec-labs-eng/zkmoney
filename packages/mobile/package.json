@@ -8,12 +8,12 @@
     "ios": "expo run:ios --no-bundler",
     "storybook": "EXPO_PUBLIC_STORYBOOK_ENABLED=true STORYBOOK_DISABLE_TELEMETRY=true expo start --localhost",
     "engine:sync": "node scripts/sync-engine-page.mjs",
-    "design:sync": "node scripts/sync-design.mjs",
     "prover:sync": "node scripts/sync-prover.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@obsidion/mobile-ds": "workspace:*",
     "expo": "~58.0.24",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native"
-import { statusTones, type StatusTone } from "./core/components"
+import { statusTones, type StatusTone } from "../core/src/components"
 import { Icon } from "./Icon"
 import { Text } from "./Text"
 import { badge, radius, shadow, size, space } from "./tokens"

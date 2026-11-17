@@ -15,7 +15,7 @@ import {
   space,
   Text,
   TextButton,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"

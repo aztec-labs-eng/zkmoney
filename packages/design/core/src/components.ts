@@ -2,7 +2,7 @@ import type { TokenName } from "./tokens"
 
 /**
  * Every component of the two design systems, by one name: its export from `@obsidion/web-ds` (`web`) and from the
- * app's `src/ds` (`native`). A component one platform lacks names only the other. Each front that draws this
+ * app's `@obsidion/mobile-ds` (`native`). A component one platform lacks names only the other. Each front that draws this
  * package fails its tests on a component it exports that this list does not name, so a new component is a decision
  * here first.
  */

@@ -28,6 +28,7 @@
 
 /packages/core/ @porco-rosso-j @Cheetah0x
 /packages/design-system/ @michaelelliot
+/packages/design/mobile/ @madztheo
 /packages/desktop-download-web/ @just-mitch
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @porco-rosso-j @Cheetah0x

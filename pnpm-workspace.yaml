@@ -28,6 +28,8 @@ packages:
   - packages/desktop-download-web
   # The design packages, one folder each. web-ds moves in as packages/design/web in the convergence after launch.
   - packages/design/*
+  # The app's design system, a member of packages/mobile's own pnpm root.
+  - '!packages/design/mobile'
   - packages/design-system
   - packages/e2e-harness
   - packages/lint-config

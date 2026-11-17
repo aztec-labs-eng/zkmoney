@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from "react-native"
-import { avatarColors } from "./core/avatars"
+import { avatarColors } from "../core/src/avatars"
 import { color, font, radius, size } from "./tokens"
 
 /** The web design system's `GradientInitialAvatar`, without its ring. */

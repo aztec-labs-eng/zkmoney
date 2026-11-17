@@ -1,6 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { Share } from "react-native"
-import { ActivityRow } from "../../ds"
+import { ActivityRow } from "@obsidion/mobile-ds"
 import { figure, rowView } from "../../logic/activity/activity"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
