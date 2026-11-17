@@ -2,7 +2,6 @@ import {
   WalletError,
   balanceMoving,
   memoryStore,
-  rerootPending,
   useStore,
   type BackupRotationRecord,
   type BackupRotations,
@@ -55,12 +54,6 @@ export function useBackupRotation(owner?: string): BackupRotationState {
   if (owner === undefined) return current[0] ?? null
   const key = owner.toLowerCase()
   return current.find((record) => record.owner.toLowerCase() === key) ?? null
-}
-
-/** {@link rerootPending} over the account's records; undefined while they are not read, or unreadable. */
-export function useRerootPending(address: string | undefined): boolean | undefined {
-  const current = useBackupRotations()
-  return typeof current === "string" ? undefined : rerootPending(current, address)
 }
 
 /**
