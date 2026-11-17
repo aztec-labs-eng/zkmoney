@@ -1,10 +1,9 @@
-import { erc20Abi, parseAbi, type Address, type PublicClient } from "viem"
+import { erc20Abi, type Address, type PublicClient } from "viem"
 import type { Network } from "@obsidion/core/constants"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   bridgeOfTuple,
   feeTokenBridge,
-  isAllZeroHex,
   isRetiredRollupSource,
   loadManifestBridges,
   loadManifestDeployments,
@@ -88,40 +87,6 @@ export interface ChainFacts {
 
 const lower = (address: string) => address.toLowerCase()
 
-// TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
-// the NameRegistry points at that the manifest schema does not publish, so the registration
-// schedule has nowhere else to look. The manifest value wins when present; a zero or failed read
-// leaves the tuple as loaded.
-const REGISTRY_CONTROLLER_ABI = parseAbi([
-  "function registrationController() view returns (address)",
-])
-
-async function withRegistryController(
-  client: () => PublicClient,
-  tuple: OxideEnvTuple,
-): Promise<OxideEnvTuple> {
-  if (
-    (tuple.registrationController && !isAllZeroHex(tuple.registrationController)) ||
-    !tuple.registry
-  ) {
-    return tuple
-  }
-  try {
-    const controller = await client().readContract({
-      address: tuple.registry as Address,
-      abi: REGISTRY_CONTROLLER_ABI,
-      functionName: "registrationController",
-    })
-    return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
-  } catch (err) {
-    console.warn(
-      "registrationController read from the name registry failed; manifest tuple used as is",
-      err,
-    )
-    return tuple
-  }
-}
-
 /**
  * The page's deployment and token facts over `config`, read through `client`, and `primed`. Each
  * read is kept for the page unless its `stale` says otherwise, and its next read reads a failed one
@@ -148,10 +113,7 @@ export function createChainFacts(
           }),
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
-    load: async (signal) =>
-      primed
-        ? primed.tuple
-        : withRegistryController(client, (await deployment.read(signal)).pinned.tuple),
+    load: async (signal) => primed?.tuple ?? (await deployment.read(signal)).pinned.tuple,
   })()
   const table = query<[], OxideDeploymentTable>("deploymentTable", {
     load: async (signal) =>
