@@ -22,6 +22,11 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * creates none.
    */
   requestCreating(method: string, params: string): Promise<string>
+  /**
+   * The words of the notification the app posts if it leaves the foreground now, while the page's
+   * operation would pause with it. Nulls disarm it, once leaving loses nothing.
+   */
+  setLeaveNotice(title: string | null, body: string | null): Promise<void>
   /** The bundled page's passkey domain, null when it names none. */
   passkeyDomain(): string | null
   /**
