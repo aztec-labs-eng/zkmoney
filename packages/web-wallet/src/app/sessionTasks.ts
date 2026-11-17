@@ -81,8 +81,11 @@ import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAcc
 import { l1PublicClient } from "../config/oxideTuple"
 import { reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
-import { broadcastState } from "../features/broadcasts/broadcastState"
-import { oweRegistrationBroadcast, type RegistrationPayloads } from "@obsidion/front-core"
+import {
+  broadcastState,
+  oweRegistrationBroadcast,
+  type RegistrationPayloads,
+} from "@obsidion/front-core"
 import { registrationExecutor } from "../features/broadcasts/registrationExecutor"
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"

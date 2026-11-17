@@ -95,6 +95,7 @@ vi.mock("../../../src/features/registration/oxideGenerations", async (importOrig
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   observeSipas: fakes.observe,
+  registeredOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
 }))
 vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/sipaRecovery")>()),
@@ -114,10 +115,6 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
       fakes.keys ?? real.unlockedSessionKeys(...args)) as typeof real.unlockedSessionKeys,
   }
 })
-vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
-}))
 vi.mock("../../../src/features/token/l2TokenService", () => ({
   l2TokenService: () => fakes.tokenService,
 }))

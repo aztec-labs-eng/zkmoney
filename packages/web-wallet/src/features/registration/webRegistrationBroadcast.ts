@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { getWebOxideToken } from "../../config/classArtifacts"
+import { registeredOxideToken } from "@obsidion/front-core"
 /**
  * D3a: publish a registration SIPA to relayers (registration-fee.md §Relayers). It rides the
  * one-shot `registration-broadcast` rail, so the tx that subscribes against the NameClaim also pays
@@ -154,7 +154,7 @@ export async function registrationBroadcastCalls(
       return deployed
     }),
     registeredBroadcaster(deps.session.page.chain, wallet, tuple),
-    getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+    registeredOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
   ])
   return buildSipaSweepBroadcasts(token, broadcaster, {

@@ -217,7 +217,6 @@ export default migrated({
     "src/features/backupPasskey/backupPasskeyEntry.ts",
     "src/features/backupPasskey/balanceMovingPause.ts",
     "src/features/backupPasskey/rotationDrive.ts",
-    "src/features/broadcasts/broadcastState.ts",
     "src/features/contacts/recentPeople.ts",
     "src/features/contacts/registryResolution.ts",
     "src/features/contacts/requestFlow.ts",
