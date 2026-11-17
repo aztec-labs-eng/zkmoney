@@ -38,10 +38,10 @@ import {
   composeWireNameHash,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
-  RAIL_REGISTRATION_BROADCAST,
 } from "@obsidion/front-core"
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
+import { RAIL_REGISTRATION_BROADCAST } from "./rails"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
