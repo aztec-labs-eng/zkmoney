@@ -9,9 +9,6 @@ import {
   NO_SERVICE,
   serviceStatus,
   useStore,
-  RAIL_REGISTERED,
-  runOperation,
-  type OperationHandle,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -29,11 +26,13 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import {
   claimSponsorContext,
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
 import { signerKitOf, useSession, type Session } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"

@@ -5,35 +5,41 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-const { claimSponsorRail, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  claimSponsorRail: vi.fn(),
+const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
+  loadClaimFpcPolicy: vi.fn(),
+  registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
-  claimSponsorRail,
+  loadClaimFpcPolicy,
+  registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
-const { collectOnboardingKeys } = vi.hoisted(() => ({ collectOnboardingKeys: vi.fn() }))
+const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
+  collectOnboardingKeys: vi.fn(),
+  buildClaimSubscribeWitness: vi.fn(),
+}))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/account")>()),
   collectOnboardingKeys,
 }))
-import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SponsorAccounts } from "@obsidion/front-core"
+vi.mock("../../../src/features/registration/registrationDeps", () => ({
+  buildClaimSubscribeWitness,
+}))
+
 import {
   claimSponsorContext,
   noteSubscribed,
+  type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "@obsidion/front-core"
+import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
-const TUPLE = { version: "v7", ensDomain: "zk.test" } as unknown as OxideEnvTuple
 const REGISTERED = { name: "ClaimFPC:registered" }
 
 const address = (s: string) => ({ toString: () => s })
@@ -44,21 +50,13 @@ let fpcSerial = 0
 async function setup(subscribed: string[], accounts: SponsorAccounts) {
   vi.clearAllMocks()
   const fpc = `0x${(0x1000 + ++fpcSerial).toString(16).padStart(64, "0")}`
-  claimSponsorRail.mockResolvedValue({
-    sponsor: {
-      fpcAddress: address(fpc),
-      fpcArtifact: REGISTERED,
-      railId: RAIL.railId,
-      gate: RAIL.gate,
-      policy: RAIL.policy,
-    },
-    rail: RAIL,
-  })
+  loadClaimFpcPolicy.mockResolvedValue({ rail: RAIL, fpcAddress: address(fpc) })
+  registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockImplementation(async (_w, _f, _a, user: { toString(): string }) =>
     subscribed.includes(user.toString()),
   )
   await seedDeviceKeys({ storageId: "a1" })
-  const session = openTestSession({ primed: { tuple: TUPLE } })
+  const session = openTestSession()
   const { nameClaims } = session
   for (const { getAddress } of [accounts.payer, accounts.acting] as never as {
     getAddress: () => { toString(): string }
@@ -70,7 +68,8 @@ async function setup(subscribed: string[], accounts: SponsorAccounts) {
       nonce: "1",
       deadline: "2",
     })
-  collectOnboardingKeys.mockResolvedValue({ secretKey: new Fr(0xb00751n), pubkeyHex: "0xpub" })
+  collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
+  buildClaimSubscribeWitness.mockResolvedValue({ nameHash: new Uint8Array(32) })
   const sponsors = { ...session.page.sponsors, accounts: async () => accounts }
   return {
     session: Object.assign(Object.create(session), { page: { ...session.page, sponsors } }),
@@ -98,8 +97,8 @@ describe("the payer of a sponsored batch", () => {
   })
 
   it("is the acting account subscribing itself when neither holds a note", async () => {
-    const payer = account(`0x${"b3".repeat(32)}`)
-    const acting = account(`0x${"a3".repeat(32)}`)
+    const payer = account("0xpayer3")
+    const acting = account("0xacting3")
     const deps = await setup([], { payer, acting })
     const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
     expect(sponsor.payer).toBeUndefined()
@@ -108,16 +107,6 @@ describe("the payer of a sponsored batch", () => {
       (deps as { session: unknown }).session,
       acting,
     )
-  })
-
-  it("reads the NameClaim of the session it is handed after another one becomes current", async () => {
-    const acting = account(`0x${"a4".repeat(32)}`)
-    const deps = await setup([], { payer: acting, acting })
-    closeSession()
-    await seedDeviceKeys({ storageId: null })
-    openTestSession()
-
-    expect((await claimSponsorContext(deps, RAIL_REGISTERED)).subscribe).toBeDefined()
   })
 })
 

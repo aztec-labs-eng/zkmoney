@@ -2,21 +2,23 @@ import { bestEffort } from "@obsidion/core/errors"
 import {
   currentRegistration,
   fundsIn,
-  feeField,
   isTerminalRegistrationPhase,
-  quoteExpired,
-  registrationOffer,
   registrationSpentLink,
-  signedSchedule,
-  updateRegistrationTerms,
   type PendingRegistrationRecord,
   type RegistrationTerms,
-  readRegistrationStage,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms.copy"
+import {
+  feeField,
+  updateRegistrationTerms,
+  PAYLINK_TICKET_REFUSED_MESSAGE,
+  quoteExpired,
+  registrationOffer,
+  signedSchedule,
+} from "../registration/registrationTerms"
+import { readRegistrationStage } from "../registration/openRegistration"
 import type { Session } from "../../session/session"
+import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { linkIdentity } from "./linkIdentity"

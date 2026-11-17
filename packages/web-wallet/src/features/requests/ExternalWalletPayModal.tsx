@@ -18,7 +18,6 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  targetEligibility,
   useStore,
   type AddressRoute,
   type RequestInlinePacket,
@@ -62,7 +61,12 @@ import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
-import { capacityHold, useTargetCapacity, type CapacityTarget } from "../deposit/targetCapacity"
+import {
+  capacityHold,
+  targetEligibility,
+  useTargetCapacity,
+  type CapacityTarget,
+} from "../deposit/targetCapacity"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"

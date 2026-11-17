@@ -6,8 +6,6 @@ import {
   createOxideTeeSignerSource,
   createProver,
   createTurn,
-  capacityRegistry,
-  slotGrids,
   ensAddresses,
   openDatabase,
   passThroughScreener,
@@ -23,9 +21,7 @@ import {
   memoryStore,
   type ReadonlyStore,
   type Store,
-  type ArrivalGrid,
   type PortalCapacityRegistry,
-  type PrimedReads,
   type QueryEntry,
   type QueryFactory,
   type Screenings,
@@ -33,9 +29,6 @@ import {
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
   valueOf,
-  createSignupStash,
-  type SignupStash,
-  registrationCustody,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -52,16 +45,18 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import type { WebBootConfig, WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
-import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
+import { fleetUrl } from "../config/oxideTuple"
 import { BrowserContractServiceStorage } from "../platform/contracts/BrowserContractServiceStorage"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
+import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "../features/paylink/claims"
 import { verifyTag } from "../features/contacts/registryResolution"
+import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import type { ShownAddress } from "@obsidion/front-core"
+import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
@@ -95,6 +90,7 @@ import { bindTestDatabase, opfsBackend } from "../platform/storage/walletStorage
 import { pagePace } from "../platform/pagePace"
 import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
+import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
 import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
@@ -112,9 +108,12 @@ import {
   createPageChain,
   createPageReads,
   depositTokenReads,
+  slotGrids,
   type PageLoaders,
   type PageReads,
+  type PrimedReads,
 } from "./pageChain"
+import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
@@ -346,13 +345,7 @@ export function openPage(
     ...wallet,
     contractService,
     manifestGate: manifestGate(contractService),
-    capacity: capacityRegistry({
-      network: config.network,
-      client: () => l1PublicClient(config),
-      wallet: wallet.wallet,
-      preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
-      query,
-    }),
+    capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
