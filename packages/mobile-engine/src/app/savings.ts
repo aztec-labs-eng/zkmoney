@@ -4,11 +4,12 @@ import { assetUsd, RATE_SCALE, savingsTotal, type SavingsLine } from "@obsidion/
 import type { EngineSavings } from "../protocol"
 
 /**
- * The account's Savings, once the deployment's holdings and every holding's shares are read.
- * `listed`: the profile lists a holding the deployment has.
+ * The account's Savings, once the deployment's holdings and every holding's shares are read: absent
+ * before, and while the holdings' first read has failed. `listed`: the profile lists a holding the
+ * deployment has.
  */
 export function accountSavings(listed: boolean, savings: SavingsLine): EngineSavings | undefined {
-  if (savings.linesRead === "pending") return undefined
+  if (savings.linesRead !== "ready") return undefined
   const total = savingsTotal(savings)
   return {
     available: listed || savings.lines.length > 0,

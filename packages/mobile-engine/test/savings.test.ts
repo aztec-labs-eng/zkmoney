@@ -84,6 +84,11 @@ describe("the account's Savings", () => {
     expect(savings([LISTED.id], held(), [], { status: "pending" })).toBeUndefined()
   })
 
+  it("is absent while the first read of the deployment's holdings has failed", () => {
+    const failed = { status: "failed", error: new Error("L1 is down") } as const
+    expect(savings([LISTED.id], held(), [], failed)).toBeUndefined()
+  })
+
   it("values each line's shares in dollars at its own price, and totals them", () => {
     const fourPercent = (4n * RATE_SCALE) / 100n
     expect(
