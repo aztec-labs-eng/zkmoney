@@ -10,10 +10,10 @@ import {
   type L2AddressOn,
   type OxideIdentityDeps,
   type ResolvedMsk,
+  bootstrapKeyProvider,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { AmbiguousPasskeyError, NoWalletForPasskeyError } from "@obsidion/passkey-web"
-import { bootstrapKeyProvider } from "../registration/registrationDeps"
 
 /**
  * The on-chain anchor a browser that has never held an account can ask: the L1 Registry record

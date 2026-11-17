@@ -4,19 +4,32 @@
  * were handed out, so every fee the account service has signed is tried under the self-SIPA key's
  * salt and under the resolver salt addresses used before it.
  */
-import type { Address, Hex } from "viem"
-import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
-import {
-  composeWireNameHash,
-  deriveBootstrapKey,
-  deriveRegistrationAddress,
-  legacyRegistrationSalt,
-  type SipaDeposits,
-} from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { PageFacts } from "../../session/pageChain"
-import { l1MulticallClient } from "../../config/oxideTuple"
-import { registrationAddressDeps } from "./registrationDeps"
+import { REGISTRATION_SIGNED_FEES } from "@obsidion/core/constants"
+import type { Address, Hex, PublicClient } from "viem"
+import type { QueryEntry } from "../../engine/query"
+import type { SipaDeposits } from "../../engine/sipaDeposits"
+import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
+import { deriveRegistrationAddress } from "../../oxide/oxideRegistration"
+import { legacyRegistrationSalt } from "../../oxide/oxideRegistrationDeps"
+import { composeWireNameHash } from "../services/wireDomain"
+import {
+  registrationAddressDeps,
+  type RegistrationEnvRead,
+  type RegistrationPage,
+} from "./registrationDeps"
+
+/** A front whose registration env names the resolver operator older addresses were salted under. */
+export interface RederivePage {
+  config: RegistrationPage["config"]
+  chain: Omit<RegistrationPage["chain"], "oxideEnv"> & {
+    oxideEnv: QueryEntry<
+      RegistrationEnvRead & {
+        resolver: { resolverPublicKey: Parameters<typeof legacyRegistrationSalt>[1] }
+      }
+    >
+  }
+}
 
 /** What every registration address of one wallet and name derives from. */
 export interface RegistrationCandidates {
@@ -28,15 +41,16 @@ export interface RegistrationCandidates {
   salts: readonly (Hex | undefined)[]
 }
 
+/** Every candidate's address is one predictSIPA read; a multicall `l1Client` sends them as one. */
 export async function registrationCandidates(
-  page: PageFacts,
+  page: RederivePage,
   networkId: string,
   secret: Fr,
   handle: string,
   l2Address: Hex,
   deposits: Pick<SipaDeposits, "apply">,
+  l1Client: PublicClient,
 ): Promise<RegistrationCandidates> {
-  // Every candidate's address is one predictSIPA read; the multicall client sends them as one.
   const deps = await registrationAddressDeps(
     handle,
     secret,
@@ -44,7 +58,7 @@ export async function registrationCandidates(
     page,
     networkId,
     deposits,
-    l1MulticallClient(page.config),
+    l1Client,
   )
   const [owner, scheduleFee, { resolver }] = await Promise.all([
     deps.l1.predictAccountAddress(deps.env.factory, deriveBootstrapKey(secret).address as Address),

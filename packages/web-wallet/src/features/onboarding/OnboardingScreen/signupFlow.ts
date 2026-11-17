@@ -23,6 +23,10 @@ import {
   within,
   type PendingRegistrationRecord,
   type RegistrationRoute,
+  buildRetrySignDeps,
+  closeRegistration,
+  hasCustody,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { registrationAsks, reportShortAsk } from "../../../config/registrationAsks"
@@ -103,25 +107,20 @@ import {
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
-import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import type { ChosenTag } from "../../registration/signupStash"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
-  closeRegistration,
-  hasCustody,
-  loadedRegistrations,
   runDetectionTick,
 } from "../../registration/webRegistration"
+import { claimTag, getClaimStatus } from "../oxideOnboarding"
 import {
-  claimTag,
-  getClaimStatus,
   isRegistrationStage,
   NameTakenError,
   type ClaimTagOutcome,
   type LinkDeposit,
-} from "../oxideOnboarding"
+} from "@obsidion/front-core"
 import { prewarmGoldenTicket } from "../goldenTicket"
 import { classifyCreateFailure, type CreateAttempt } from "./createFailure"
 import copy from "./OnboardingScreen.copy"

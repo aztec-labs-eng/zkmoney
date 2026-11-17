@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore } from "../../support/page"
 import {
+  checkpointRegistrationTerms,
   rememberReissuedClaim,
   type PendingRegistrationRecord,
   type RegistrationTerms,
@@ -15,7 +16,6 @@ import {
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { reportShortAsk } from "../../../src/config/registrationAsks"
 import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
-import { checkpointRegistrationTerms } from "../../../src/features/onboarding/oxideOnboarding"
 import {
   SIPA,
   dai,
@@ -101,7 +101,7 @@ describe("a signed schedule above the standard ask", () => {
 
   it("reports itself as a first claim's terms go durable", async () => {
     const checkpoint = () =>
-      checkpointRegistrationTerms(short, { earnedExpected: false, ticket: null })
+      checkpointRegistrationTerms(short, { earnedExpected: false, ticket: null }, reportShortAsk)
     expect(await reported(checkpoint)).toEqual(floorReport)
   })
 })

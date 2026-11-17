@@ -1,4 +1,3 @@
-import { oxideAccountPasskey } from "../../../platform/auth/oxideAccountPasskey"
 /**
  * The `recoverERC20` / `recoverETH` exit in the browser: pulls a SIPA deposit the sweep path can
  * never move back out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
@@ -39,6 +38,11 @@ import {
   isNativeEth,
   NATIVE_ETH,
   type SipaFundingToken,
+  oxideAccountPasskey,
+  healRegistrationDeposits,
+  type RegistrationSeedStores,
+  registrationCandidates,
+  seedRegistrationCandidates,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -50,15 +54,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
 import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../../config/oxideTuple"
-import {
-  healRegistrationDeposits,
-  type RegistrationSeedStores,
-} from "../../registration/registrationDepositSeed"
-import {
-  registrationCandidates,
-  seedRegistrationCandidates,
-} from "../../registration/registrationRederive"
+import { l1MulticallClient, l1PublicClient } from "../../../config/oxideTuple"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
@@ -539,6 +535,7 @@ async function rederiveRegistrationDeposit(
     identity.handle,
     l2Address,
     own.sipaDeposits,
+    l1MulticallClient(page.config),
   )
   const seeded = await seedRegistrationCandidates(c)
   if (seeded.some((a) => a.toLowerCase() === sipa.toLowerCase())) return
