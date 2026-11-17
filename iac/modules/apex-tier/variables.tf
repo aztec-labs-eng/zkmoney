@@ -38,3 +38,9 @@ variable "ios_apps" {
   type        = list(string)
   default     = []
 }
+
+variable "ios_link_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) that open the apex's short links as universal links (AASA applinks)."
+  type        = list(string)
+  default     = []
+}
