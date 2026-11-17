@@ -16,7 +16,7 @@ import {
   type WithdrawableSource,
 } from "../../migration/oldVersionWithdraw"
 import { sweptDepositsOf } from "../../migration/sourceSipaSources"
-import { portalContract } from "@obsidion/front-core"
+import { portalContract } from "../../token/oxideToken"
 import { tokenMetadata } from "../../sipa/loadDepositFacts"
 import {
   runFrozenExit,
