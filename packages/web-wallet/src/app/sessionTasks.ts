@@ -45,9 +45,6 @@ import {
   reorg,
   savingsLookup,
   sipaBroadcasts,
-  RAIL_REGISTERED,
-  sponsoredRail,
-  sponsoredRailPending,
   transferScan,
   type BalanceStore,
   type Contacts,
@@ -60,7 +57,6 @@ import {
   type OxideResumeDeps,
   type PendingRegistrationRecord,
   type Prover,
-  type RailQuery,
   type ReadonlyStore,
   type RegistrationPricing,
   type SipaBroadcastsDeps,
@@ -127,7 +123,8 @@ import { chainFunding, fundingTransfers } from "../features/registration/registr
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
-import { claimSponsorContext } from "../features/registration/claimSponsorship"
+import { sponsoredRail } from "../features/registration/registrationTasks"
+import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
@@ -666,14 +663,7 @@ export function sessionTasks(session: Core) {
     )
   }
   const railPending: RailQuery = account
-    ? sponsoredRail(
-        session.page.query,
-        { wallet, account, contractService },
-        {
-          read: (ready) =>
-            sponsoredRailPending(() => claimSponsorContext({ session, ...ready }, RAIL_REGISTERED)),
-        },
-      )
+    ? sponsoredRail({ wallet, account, contractService }, session)
     : UNREAD_RAIL
   const sipaAddresses =
     sipaKeys &&

@@ -42,12 +42,11 @@ import {
   type Task,
   type Service,
   RegistrationPendingError,
-  railPendingOf,
-  type RailQuery,
 } from "@obsidion/front-core"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
+import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
 import type { DepositAddress } from "../sipa/depositTarget"
