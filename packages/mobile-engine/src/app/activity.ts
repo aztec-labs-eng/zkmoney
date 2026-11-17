@@ -22,15 +22,18 @@ import {
   type CatchUp,
   type Contacts,
   type Database,
+  type DepositTokens,
   type FeedItem,
   type FeedSources,
   type Milestones,
   type Operations,
   type Paylinks,
+  type QueryState,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
   type SipaDeposits,
+  type SipaProcessingState,
   type TokenTransaction,
   type Transaction,
   type Transfers,
@@ -46,6 +49,7 @@ import {
 } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
+import { depositWaiting } from "./processing"
 
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
@@ -53,7 +57,7 @@ const CLOCK_MS = 60_000
 /** The sources the page has none of: it keeps no requests, withdrawals or moves. */
 const none = (): Omit<
   FeedSources,
-  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
+  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now" | "processing"
 > => ({
   requests: [],
   requestsLoaded: true,
@@ -63,7 +67,6 @@ const none = (): Omit<
   moves: { records: [], loaded: true, failed: false },
   movesReplayed: true,
   oldVersionWithdrawals: [],
-  processing: new Map(),
   rotations: [],
 })
 
@@ -86,6 +89,10 @@ export interface ActivityDeps {
   info: { address: string; symbol: string; decimals: number }
   contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
+  /** Why each deposit waiting for its sweep still waits, by lowercase address. DEP.10. */
+  processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>
+  /** The coins the deposit addresses take, which name the token a deposit's capacity is counted in. */
+  coins: ReadonlyStore<QueryState<DepositTokens>>
   /** The account's payments: a link's funding is its operation's. */
   operations: Pick<Operations, "view">
   /** Re-derives each link's creator-only refund material. */
@@ -150,8 +157,9 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       deps.operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
+      deps.processing,
     ] as const,
-    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
+    (rows, links, deposits, operations, catchingUp, now, processing): FeedSources => ({
       ...empty,
       rows,
       links,
@@ -159,11 +167,12 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       operations,
       catchingUp,
       now,
+      processing,
     }),
   )
   const list = derived(
-    [sources, deps.contacts.view] as const,
-    (sources, book): EngineActivity => {
+    [sources, deps.contacts.view, deps.coins] as const,
+    (sources, book, coins): EngineActivity => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
@@ -172,7 +181,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
       })
       return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`),
+        items: activityItems(
+          feed.items,
+          (hash) => `${explorer}${hash}`,
+          coins.status === "ready" ? coins.value : undefined,
+        ),
         complete: feed.hydrated,
       }
     },
@@ -221,10 +234,14 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   return { ...(tag && { tag }), ...(address && { address }) }
 }
 
-/** The feed's items the page has sources for, as the app lists them. */
+/**
+ * The feed's items the page has sources for, as the app lists them. `coins` name the token a waiting deposit's
+ * capacity is counted in.
+ */
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
+  coins?: DepositTokens,
 ): ActivityItem[] {
   return items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -299,6 +316,8 @@ export function activityItems(
             ...(label && { label }),
             ...(!credited && "amount" in figure && { gross: true as const }),
             ...(item.subline === "stuck" && { stuck: true as const }),
+            ...(typeof item.subline === "object" &&
+              item.processing && { waiting: depositWaiting(record, item.processing, coins) }),
           },
         ]
       }

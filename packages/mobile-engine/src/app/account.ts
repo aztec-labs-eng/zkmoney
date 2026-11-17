@@ -136,6 +136,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       query: page.query,
     }),
     slotGrid: slotGrids(page.query, () => wallet.node),
+    l1ChainId,
     now: page.now,
   })
   /** What the SIPA Tasks read: the chain's facts, the deployments' scans and the broadcaster's class. */
@@ -374,6 +375,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    const processing = deposits.processing(core.sipaDeposits.view)
     const activity = openActivity({
       db,
       now: page.now,
@@ -388,6 +390,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       info: { address: mainAddress, symbol, decimals },
       contracts,
       deposits: core.sipaDeposits,
+      processing: processing.states,
+      coins: deposits.coins,
       operations,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
@@ -418,6 +422,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       deposits,
+      processing,
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

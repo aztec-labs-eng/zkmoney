@@ -7,6 +7,7 @@ import {
   createMilestones,
   createOperations,
   createProver,
+  createSipaProcessingObserver,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -15,6 +16,8 @@ import {
   type Database,
   type DepositTokens,
   type ReadonlyStore,
+  type RecordSet,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import { expect, vi } from "vitest"
 import type { AccountActivity } from "../src/app/activity"
@@ -86,6 +89,24 @@ export const DAI_COIN = {
   swapped: false,
 } as const
 const COINS: DepositTokens = { options: [DAI_COIN], offered: [DAI_COIN], settlement: DAI_COIN }
+/** front-core's observer of why `records` wait, for tests that give it no deposit that waits. */
+export const waits = (
+  records: ReadonlyStore<RecordSet<SipaDeposit>> = memoryStore({
+    records: [],
+    loaded: true,
+    failed: false,
+  }).readonly,
+) =>
+  createSipaProcessingObserver({
+    deposits: records,
+    capacity: () => {
+      throw new Error("no capacity is read here")
+    },
+    terms: () => {
+      throw new Error("no terms are read here")
+    },
+    l1ChainId: 1,
+  })
 /** Deposit reads whose coins are a real query entry, and whose limits no test asks for. */
 const deposits = (): DepositReads => ({
   coins: queries({ pace: createPace(), visible: memoryStore(true), now: Date.now })<
@@ -94,6 +115,7 @@ const deposits = (): DepositReads => ({
   >("depositTokens", { load: () => Promise.resolve(COINS) })(),
   limits: () => Promise.reject(new Error("no limits are read here")),
   spotted: () => Promise.reject(new Error("no funds are read here")),
+  processing: waits,
 })
 
 export const operations = () =>
@@ -154,6 +176,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     operations: operations(),
     milestones,
     deposits: deposits(),
+    processing: waits(),
     node: inBlock,
     activity: activity(memoryStore(NOTHING_YET).readonly, pass),
     services: {} as OpenedAccount["services"],

@@ -24,6 +24,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type SipaProcessingObserver,
   type Task,
 } from "@obsidion/front-core"
 import {
@@ -79,6 +80,8 @@ export interface OpenedAccount extends Payments {
   milestones: Milestones
   /** What the deposit screens read. */
   deposits: DepositReads
+  /** Why each deposit waiting for its sweep still waits, which the activity says. DEP.10. */
+  processing: SipaProcessingObserver
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -277,6 +280,7 @@ export function createEngine(deps: EngineDeps): Engine {
     held: ofAccount((held) => held.sipa.address.state),
     records: ofAccount((held) => held.sipa.records),
     watching: () => signedIn().sipa.watch,
+    processing: () => signedIn().processing,
     failureOf,
   })
 

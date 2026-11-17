@@ -40,8 +40,10 @@ import {
   type RecordSet,
   type ShownAddress,
   type SipaDeposit,
+  type SipaProcessingObserver,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
+import { processingObservers } from "./processing"
 import type { AddressWatch, HeldAddress, HeldAddressState } from "./sipa"
 import type {
   AddressBroadcast,
@@ -71,6 +73,8 @@ export interface DepositReadDeps extends Pick<DepositFacts, "config" | "client" 
   capacity: PortalCapacityRegistry
   /** The rollup's slot grid, which a deposit's arrival is counted on. */
   slotGrid: QueryEntry<ArrivalGrid>
+  /** The configured L1 chain: a deposit recorded on another has no portal here. */
+  l1ChainId: number
   now: () => number
 }
 
@@ -86,6 +90,11 @@ export interface DepositReads {
    * capacity read now.
    */
   spotted(token: string, heldRow: bigint, signal?: AbortSignal): Promise<SpottedRead>
+  /**
+   * Why each of `deposits` waiting for its sweep still waits, read through the capacity stores the limits read.
+   * DEP.10.
+   */
+  processing(deposits: ReadonlyStore<RecordSet<SipaDeposit>>): SipaProcessingObserver
 }
 
 /** A read of the funds an address holds. */
@@ -235,6 +244,7 @@ export function openDepositReads(deps: DepositReadDeps): DepositReads {
   }
   return {
     coins,
+    processing: processingObservers(deps),
     async limits(token, signal) {
       const tokens = await coins.read(signal)
       const coin = coinOf(tokens.offered, token)
@@ -422,6 +432,7 @@ export function openDeposit({
   held: holding,
   records,
   watching,
+  processing,
   failureOf,
 }: {
   /** The signed-in account's reads. Throws while none is signed in. */
@@ -434,6 +445,8 @@ export function openDeposit({
   records: ReadonlyStore<RecordSet<SipaDeposit> | undefined>
   /** The signed-in account's reads of its addresses on Ethereum. Throws while none is signed in. */
   watching: () => AddressWatch
+  /** Why the signed-in account's deposits wait. Throws while none is signed in. */
+  processing: () => SipaProcessingObserver
   /** How the page words a failure on the bridge. */
   failureOf(e: unknown): EngineFailure
 }): DepositSlice {
@@ -610,8 +623,19 @@ export function openDeposit({
             }
             await bestEffort("unknown", assess(deposits, true))
           })
+        case "recheck": {
+          const { sipaAddress } = action
+          if (typeof sipaAddress !== "string")
+            throw new WalletError("invariant", "the action names no deposit address")
+          // The activity shows what the read finds; a read that fails is a reason too, so it never rejects.
+          await processing().retry(sipaAddress)
+          return null
+        }
         default:
-          throw new WalletError("invariant", `the page serves no deposit ${action.action} yet`)
+          throw new WalletError(
+            "invariant",
+            `the page serves no deposit ${(action as { action: unknown }).action}`,
+          )
       }
     },
   }

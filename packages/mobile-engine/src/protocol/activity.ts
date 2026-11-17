@@ -16,6 +16,23 @@ export interface Counterparty {
   faucet?: true
 }
 
+/** Why a deposit's funds still wait at its address, in the words every front shows. DEP.10. */
+export interface DepositWaiting {
+  /** The deposit address, which the `recheck` action names. */
+  sipaAddress: string
+  /** For the row. */
+  short: string
+  headline: string
+  /** Where the funds are and what can move them, under the headline. */
+  funds?: string
+  /** The rest of the explanation, for the details. */
+  lines: string[]
+  /** When the read the words rest on started, in ms since 1970. */
+  checkedAt?: number
+  /** A `recheck` could change the answer. */
+  canCheckAgain: boolean
+}
+
 /** A transaction's own state. */
 export type TxState = "pending" | "success" | "failed"
 
@@ -56,6 +73,8 @@ export type ActivityItem = {
       gross?: true
       /** Its funds wait at the deposit address past when the sweep was due. DEP.10. */
       stuck?: true
+      /** Why its funds still wait, while front-core says a reason. Absent while `stuck` is set. DEP.10. */
+      waiting?: DepositWaiting
     }
 )
 

@@ -26,6 +26,7 @@ import {
   type HeldAddressState,
 } from "../src/app/sipa"
 import type { DepositLimits } from "../src/protocol"
+import { waits } from "./harness"
 
 const DAI = 10n ** 18n
 const NOW = 1_800_000_000_000
@@ -201,6 +202,7 @@ function reads(
     })(),
     limits,
     spotted,
+    processing: waits,
   }
 }
 
@@ -266,6 +268,7 @@ function following(
     held: account.state,
     records,
     watching: () => watch,
+    processing: () => waits(),
     failureOf: toFailure,
   })
   // The app's bridge follows the state for the page's life.
@@ -343,15 +346,6 @@ describe("the deposit slice", () => {
     expect(last()?.failure).toBeUndefined()
     expect(last()?.limits?.capacity).toBe("ok")
   })
-
-  it.each([{ action: "recheck", sipaAddress: "0x01" }] as const)(
-    "refuses $action, which no issue serves yet, and leaves the slice as it was",
-    async (action) => {
-      const { slice, last } = following(reads(() => Promise.resolve(tokens)))
-      await expect(slice.act(action)).rejects.toMatchObject({ code: "invariant" })
-      expect(last()).toBeUndefined()
-    },
-  )
 
   it("refuses every action while no account is signed in", async () => {
     const { slice } = following(() => {
@@ -460,6 +454,7 @@ describe("the deposit slice's address", () => {
       held: relaunched.state,
       records,
       watching: () => watcher().watch,
+      processing: () => waits(),
       failureOf: toFailure,
     })
     const said: unknown[] = []
