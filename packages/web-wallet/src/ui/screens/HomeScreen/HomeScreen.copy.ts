@@ -12,12 +12,13 @@ export default {
     fresh: {
       label: "Withdraw to a fresh address",
       title: "Withdraw funds to a fresh address",
-      body: "Withdraw to a new address and add gas simultaneously. Full onchain privacy.",
+      // Proposed copy, pending review.
+      body: "Withdraw to a new address with gas included. Ethereum shows the withdrawal, but not which account sent it.",
     },
     paylink: {
       label: "Create payment link",
       title: "Send funds to anyone with a payment link",
-      body: "Generate a shareable paylink. You can pay anyone, no account needed.",
+      body: "Generate a shareable paylink. Send funds to anyone.",
     },
   },
   balance: "Balance",
