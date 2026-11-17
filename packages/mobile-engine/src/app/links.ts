@@ -8,6 +8,7 @@ import {
   liveStore,
   memoryStore,
   paylinkView,
+  resolveShortRequest,
   resolveTagViaRegistry,
   shortLinkLookup,
   viewLink,
@@ -19,6 +20,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type RegistryTagResolutionOpts,
+  type RequestLinkParts,
 } from "@obsidion/front-core"
 import {
   decodeLinkFragment,
@@ -43,6 +45,8 @@ export interface LinkReader {
    * the sdk's refusal for a link made with another version.
    */
   resolveShort(seed: Uint8Array): Promise<string | undefined>
+  /** A short request link's full fragment, undefined until the transaction that announced it lands. */
+  resolveShortRequest(seed: Uint8Array): Promise<string | undefined>
 }
 
 /**
@@ -84,6 +88,7 @@ export function openLinkReader(deps: {
       const params = await resolveShortPaylink({ node: wallet.node, contractService }, seed)
       return params && encodePaylinkInline(params)
     },
+    resolveShortRequest: (seed) => resolveShortRequest(wallet.node, contractService, seed),
   }
 }
 
@@ -110,6 +115,31 @@ export async function linkTarget(url: string): Promise<LinkTarget> {
     return { status: PAYLINK_PAGES.includes(pathname) ? "malformed" : "refused" }
   } catch {
     return { status: "refused" }
+  }
+}
+
+/** What a request link asks to pay: a pay page's name and request, or a short link's seed. */
+export type RequestTarget = { parts: RequestLinkParts } | { seed: Uint8Array }
+
+/**
+ * What a URL asks to pay, by the same rule as `linkTarget`: a payee's pay page, with or without a
+ * request, or a request link, whole or short. Undefined for any other URL. It never throws.
+ */
+export async function requestTarget(url: string): Promise<RequestTarget | undefined> {
+  try {
+    const { protocol, hostname } = new URL(url)
+    if (protocol !== "https:" || !ZK_MONEY.test(hostname)) return undefined
+    // No own name: the payee opening their own pay page sees it as a payer does, to share it.
+    const destination = await classifyInput(url, { contacts: [] })
+    if (destination.kind === "pay") {
+      const { tag, fragment } = destination
+      return { parts: { tag, ...(fragment && { fragment }) } }
+    }
+    if (destination.kind !== "request") return undefined
+    const short = decodeLinkFragment(destination.fragment)
+    return short ? { seed: short.seed } : { parts: { fragment: destination.fragment } }
+  } catch {
+    return undefined
   }
 }
 
@@ -210,8 +240,9 @@ function linkView(
 
 /**
  * The paylink the app has open, at most one. The page holds the link in memory and shows the app
- * only its view. A link opened while another is open replaces it. One opened with no account
- * signed in stays pending through a sign-in, until it is claimed, closed or forgotten.
+ * only its view. A link opened while another is open replaces it, and so does a request link,
+ * which is no open link. One opened with no account signed in stays pending through a sign-in,
+ * until it is claimed, closed or forgotten.
  */
 export function openedLinks(deps: {
   reader: ReadonlyStore<LinkReader | undefined>
@@ -221,8 +252,13 @@ export function openedLinks(deps: {
   const current = memoryStore<ReadonlyStore<EngineLinkView> | undefined>(undefined)
   /** The open link's id while it is pending. */
   const pending = memoryStore<string | undefined>(undefined)
-  /** Counts each open and close, so a classification that lands after a later one is dropped. */
-  let turn = 0
+  /** Aborted by the next open or a close, so a read that lands after a later one is dropped. */
+  let opening = new AbortController()
+  const next = () => {
+    opening.abort()
+    opening = new AbortController()
+    return opening.signal
+  }
   const view = liveStore<EngineLinkView | undefined>(undefined, {
     whileSubscribed(set) {
       let following = () => {}
@@ -244,17 +280,35 @@ export function openedLinks(deps: {
     view,
     pending: pending.readonly,
     async open(url: string, { signedOut }: { signedOut: boolean }): Promise<void> {
-      const opening = ++turn
+      const signal = next()
       const target = await linkTarget(url)
-      if (opening !== turn) return
+      if (signal.aborted) return
       const id = crypto.randomUUID()
       batch(() => {
         current.set(linkView(id, target, deps.reader, deps))
         pending.set(signedOut ? id : undefined)
       })
     },
+    /**
+     * Opens a request link in place of the open link, which closes. One opened signed out is
+     * pending, unless it asks to pay nothing. Resolves with what it asks to pay and the signal its
+     * read runs under, which the next open or a close aborts; undefined once a later open came first.
+     */
+    async openRequest(
+      url: string,
+      { signedOut }: { signedOut: boolean },
+    ): Promise<{ target?: RequestTarget; signal: AbortSignal } | undefined> {
+      const signal = next()
+      const target = await requestTarget(url)
+      if (signal.aborted) return undefined
+      batch(() => {
+        current.set(undefined)
+        pending.set(signedOut && target ? crypto.randomUUID() : undefined)
+      })
+      return { ...(target && { target }), signal }
+    },
     close(): void {
-      turn++
+      next()
       batch(() => {
         current.set(undefined)
         pending.set(undefined)

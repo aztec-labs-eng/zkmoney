@@ -9,6 +9,7 @@ import {
   claimSipaDeposits,
   createContacts,
   createOxideL1Reader,
+  createRequestLinks,
   createOxideTeeSignerSource,
   createSipaDeposits,
   deploymentScanRange,
@@ -36,6 +37,7 @@ import {
   predictAccountAddressLocally,
   readClaimFpcIdentityCatalog,
   readDeploymentTable,
+  readUserL2AddressHistory,
   sipaNullifierHidingKey,
   type ObsidionWallet,
   type OxideTokenImmutables,
@@ -245,6 +247,19 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
     }
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
+    const requestLinks = createRequestLinks({
+      rollupAddress: wallet.networkId,
+      l2Token: mainToken,
+      // The payee a payment reaches: a fresh manifest's, as the web wallet's pay page reads it.
+      resolveTag: (tag) => resolveTagViaRegistry(tag, registry),
+      addressHistory: async (owner) =>
+        readUserL2AddressHistory(
+          l1Scans,
+          required(tuple, "accountMetadataRegistry") as Address,
+          owner as Address,
+          await deploymentScanRange(l1Scans, tuple),
+        ),
+    })
     const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
     const book = createContacts({ db: accountDb, now: page.now })
     const payments = openPayments({
@@ -293,6 +308,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
+      requestLinks,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
       async replayDeposits(signal, reread) {

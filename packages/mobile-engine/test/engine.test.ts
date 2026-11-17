@@ -4,6 +4,8 @@ import { createPace } from "@obsidion/core/cadence"
 import { Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createRequestLinks,
+  encodeRequestInline,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -13,6 +15,8 @@ import {
   SHORT_LINK_RETRY_MS,
   type LinkView,
   type ReadonlyStore,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import {
@@ -59,6 +63,45 @@ const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 
+/** Ada's L2 address when she asked, and after a backup passkey moved her account. */
+const PAYEE = `0x${"2c".repeat(32)}`
+const PAYEE_MOVED = `0x${"3d".repeat(32)}`
+const REQUEST_ID = `0x${"0a".repeat(32)}`
+const L2_TOKEN = `0x${"1b".repeat(32)}`
+/** Ada's request link for 12.50, as the web wallet mints one for this rollup. */
+const request = (over: Partial<RequestInlinePacket> = {}) =>
+  encodeRequestInline({
+    requestId: REQUEST_ID,
+    requesterTag: "ada",
+    requesterAddress: PAYEE,
+    amountAtomic: 12_500_000n,
+    tokenAddress: L2_TOKEN,
+    tokenDecimals: 6,
+    networkId: ROLLUP,
+    note: "lunch",
+    expiresAt: Date.now() + 86_400_000,
+    ...over,
+  })
+const registered = (l2Address: string): RegistryTagResolution => ({
+  status: "resolved",
+  account: `0x${"4e".repeat(20)}`,
+  l2Address,
+  rollupId: "1",
+  sipaStealthPublicKey: { x: 1n, y: 2n },
+  xmtpAddress: `0x${"5f".repeat(20)}`,
+})
+/** front-core's request links over a registry that names `resolution` for every name. */
+const requestLinks = (
+  resolution = registered(PAYEE),
+  history: () => Promise<readonly string[]> = () => Promise.resolve([PAYEE, PAYEE_MOVED]),
+) =>
+  createRequestLinks({
+    rollupAddress: ROLLUP,
+    l2Token: L2_TOKEN,
+    resolveTag: () => Promise.resolve(resolution),
+    addressHistory: history,
+  })
+
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
@@ -84,6 +127,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  requestLinks: requestLinks(),
   ...over,
 })
 
@@ -114,10 +158,11 @@ const CHAIN_NOW = 150
 
 /**
  * A reader over front-core's link view, whose short link lands once `misses` lookups found nothing,
- * or is refused as one made with another version.
+ * or is refused as one made with another version. A short request link lands as `announced`.
  */
-function linkReader({ misses = 0, refuse = false } = {}) {
+function linkReader({ misses = 0, refuse = false, announced = "" } = {}) {
   let asked = 0
+  let askedRequest = 0
   const viewed: string[] = []
   const reader: LinkReader = {
     view: paylinkView(queries({ pace: createPace(), visible: memoryStore(true), now: Date.now }), {
@@ -136,8 +181,12 @@ function linkReader({ misses = 0, refuse = false } = {}) {
       if (refuse) return Promise.reject(new Error(LINK_CLASS_REFUSAL))
       return Promise.resolve(asked > misses ? FRAGMENT : undefined)
     },
+    resolveShortRequest() {
+      askedRequest++
+      return Promise.resolve(askedRequest > misses && announced ? announced : undefined)
+    },
   }
-  return { reader, asked: () => asked, viewed }
+  return { reader, asked: () => asked, askedRequest: () => askedRequest, viewed }
 }
 
 const found = (held = account(), stale = false): FoundAccount => ({
@@ -750,5 +799,166 @@ describe("pendingLink", () => {
     expect(latest(page)?.pendingLink).toBeUndefined()
     expect(latest(page)?.openLink).toBeUndefined()
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("openRequestLink", () => {
+  const url = (value: string) => JSON.stringify({ url: value })
+  const latest = (page: { states: EngineState[] }) => page.states.at(-1)
+  /** Ada's request as the app is shown it. */
+  const asked = {
+    tag: "ada",
+    amount: { atomic: "12500000", decimals: 6 },
+    note: "lunch",
+    requestId: REQUEST_ID,
+    requesterPin: PAYEE,
+    standing: false,
+  }
+  const SHORT_REQUEST = encodeLinkFragment(LinkKind.Request, SEED)
+
+  /** A page signed in to an account that opens request links with `links`, over `reader`. */
+  async function signedIn(links = requestLinks(), reader = linkReader().reader) {
+    const held = account({ requestLinks: links })
+    const page = (open = running(() =>
+      Promise.resolve(booted({ links: reader, find: () => Promise.resolve(found(held)) })),
+    ))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    return page
+  }
+
+  it.each([
+    ["a request link", `https://wallet.zk.money/request#${request()}`],
+    ["a pay page's request", `https://zk.money/pay/ada#${request()}`],
+  ])("opens %s for the signed-in account to pay", async (_, link) => {
+    vi.useFakeTimers()
+    const page = await signedIn()
+    expect(await page.request("openRequestLink", url(link))).toEqual({
+      ok: true,
+      value: { request: asked },
+    })
+  })
+
+  it("opens a bare pay page as a standing request for any amount", async () => {
+    vi.useFakeTimers()
+    const page = await signedIn()
+    expect(await page.request("openRequestLink", url("https://zk.money/pay/ada"))).toEqual({
+      ok: true,
+      value: { request: { tag: "ada", requestId: expect.any(String), standing: true } },
+    })
+  })
+
+  it.each([
+    ["expired", requestLinks(), request({ expiresAt: Date.now() - 1 })],
+    ["wrongNetwork", requestLinks(), request({ networkId: "0xother" })],
+    ["wrongToken", requestLinks(), request({ tokenAddress: `0x${"1c".repeat(32)}` })],
+    ["unknownPayee", requestLinks({ status: "notFound" }), request()],
+    ["notUpgraded", requestLinks({ status: "staleRollup" }), request()],
+    ["requesterMoved", requestLinks(registered(PAYEE_MOVED)), request()],
+    [
+      "requesterChanged",
+      requestLinks(registered(PAYEE_MOVED), () => Promise.resolve([PAYEE_MOVED])),
+      request(),
+    ],
+    [
+      "requesterMismatch",
+      requestLinks(registered(PAYEE_MOVED), () => Promise.reject(new Error("archive state"))),
+      request(),
+    ],
+  ])("refuses a link as %s", async (problem, links, fragment) => {
+    vi.useFakeTimers()
+    const page = await signedIn(links)
+    expect(
+      await page.request("openRequestLink", url(`https://zk.money/request#${fragment}`)),
+    ).toEqual({ ok: true, value: { problem } })
+  })
+
+  it.each([
+    ["a paylink", `https://zk.money/p#${FRAGMENT}`],
+    ["a pay page whose request names another payee", `https://zk.money/pay/bob#${request()}`],
+    ["a link on another host", `https://zk.money.example.com/request#${request()}`],
+  ])("refuses %s as unreadable", async (_, link) => {
+    vi.useFakeTimers()
+    const page = await signedIn()
+    expect(await page.request("openRequestLink", url(link))).toEqual({
+      ok: true,
+      value: { problem: "unreadable" },
+    })
+  })
+
+  it("looks a short request link up every 5 s, and opens its request once its transaction lands", async () => {
+    vi.useFakeTimers()
+    const links = linkReader({ misses: 2, announced: request() })
+    const page = await signedIn(requestLinks(), links.reader)
+    const reply = page.request("openRequestLink", url(`https://zk.money/r#${SHORT_REQUEST}`))
+    await vi.advanceTimersByTimeAsync(SHORT_LINK_RETRY_MS)
+    expect(links.askedRequest()).toBe(2)
+    await vi.advanceTimersByTimeAsync(SHORT_LINK_RETRY_MS)
+    expect(await reply).toEqual({ ok: true, value: { request: asked } })
+    expect(links.askedRequest()).toBe(3)
+  })
+
+  it("replies pending for a short request link whose transaction has not landed in ten minutes", async () => {
+    vi.useFakeTimers()
+    const links = linkReader({ misses: Infinity })
+    const page = await signedIn(requestLinks(), links.reader)
+    const reply = page.request("openRequestLink", url(`https://zk.money/r#${SHORT_REQUEST}`))
+    await vi.advanceTimersByTimeAsync(SHORT_LINK_GIVE_UP_MS)
+    expect(await reply).toEqual({ ok: true, value: { pending: true } })
+    const lookups = links.askedRequest()
+    await vi.advanceTimersByTimeAsync(10 * SHORT_LINK_RETRY_MS)
+    expect(links.askedRequest()).toBe(lookups)
+  })
+
+  it("stops looking a short request link up once the app closes it", async () => {
+    vi.useFakeTimers()
+    const links = linkReader({ misses: Infinity })
+    const page = await signedIn(requestLinks(), links.reader)
+    const reply = page.request("openRequestLink", url(`https://zk.money/r#${SHORT_REQUEST}`))
+    await vi.advanceTimersByTimeAsync(SHORT_LINK_RETRY_MS)
+    await page.request("closeLink")
+    expect(await reply).toEqual({
+      ok: false,
+      failure: { code: "aborted", detail: expect.any(String) },
+    })
+    const lookups = links.askedRequest()
+    await vi.advanceTimersByTimeAsync(10 * SHORT_LINK_RETRY_MS)
+    expect(links.askedRequest()).toBe(lookups)
+  })
+
+  it("keeps a request link opened signed out pending, in place of the open link, and opens it once signed in", async () => {
+    vi.useFakeTimers()
+    const page = (open = running(() => Promise.resolve(booted())))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("openLink", url(`https://zk.money/p#${FRAGMENT}`))
+    await vi.advanceTimersByTimeAsync(0)
+    const paylink = latest(page)?.openLink?.id
+    const link = url(`https://zk.money/request#${request()}`)
+    expect(await page.request("openRequestLink", link)).toEqual({
+      ok: true,
+      value: { pending: true },
+    })
+    const pending = latest(page)?.pendingLink?.id
+    expect(pending).toEqual(expect.not.stringMatching(paylink!))
+    expect(latest(page)?.openLink).toBeUndefined()
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(latest(page)?.pendingLink).toEqual({ id: pending })
+    expect(await page.request("openRequestLink", link)).toEqual({
+      ok: true,
+      value: { request: asked },
+    })
+    expect(latest(page)?.pendingLink).toBeUndefined()
+  })
+
+  it("keeps no pending mark for a link opened signed out that asks to pay nothing", async () => {
+    vi.useFakeTimers()
+    const page = (open = running(() => Promise.resolve(booted())))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await page.request("openRequestLink", url(`https://zk.money/p#${FRAGMENT}`))).toEqual({
+      ok: true,
+      value: { problem: "unreadable" },
+    })
+    expect(latest(page)?.pendingLink).toBeUndefined()
   })
 })

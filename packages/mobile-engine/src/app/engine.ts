@@ -15,6 +15,7 @@ import {
   type Backoff,
   type QueryFactory,
   type ReadonlyStore,
+  type RequestLinks,
   type RuntimeDeps,
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
@@ -31,6 +32,7 @@ import type { AccountContacts } from "./contacts"
 import { inputDestination } from "./input"
 import { openedLinks, type LinkReader } from "./links"
 import type { Paid, Payments } from "./payments"
+import { requestToPay } from "./requestLinks"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -59,6 +61,8 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
+  /** Reads the request a link asks the account to pay. */
+  requestLinks: Pick<RequestLinks, "open">
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -358,6 +362,20 @@ export function createEngine(deps: EngineDeps): Engine {
     async forgetPendingLink() {
       openedLink.forgetPending()
       return null
+    },
+    async openRequestLink({ url }) {
+      const held = opened.get()
+      const opening = await openedLink.openRequest(url, { signedOut: held === undefined })
+      if (!opening) throw new WalletError("aborted", "another link opened in its place")
+      if (!opening.target) return { problem: "unreadable" }
+      if (!held) return { pending: true }
+      return requestToPay(opening.target, {
+        links: held.requestLinks,
+        reader: (await wallet.ready()).links,
+        pace: deps.runtime.pace,
+        now: deps.runtime.now,
+        signal: opening.signal,
+      })
     },
     classifyInput: async ({ text }) => inputDestination(text, opened.get()),
   }

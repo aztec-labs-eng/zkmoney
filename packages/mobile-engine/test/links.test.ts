@@ -1,8 +1,9 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { encodeRequestInline } from "@obsidion/front-core"
 import { encodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { linkTarget } from "../src/app/links"
+import { linkTarget, requestTarget } from "../src/app/links"
 
 const PAYLINK = encodePaylinkInline({
   secret: new Fr(1n),
@@ -54,5 +55,44 @@ describe("linkTarget", () => {
     ["a connect link", "https://zk.money/connect#AAAA"],
   ])("refuses %s", async (_, url) => {
     expect(await linkTarget(url)).toEqual({ status: "refused" })
+  })
+})
+
+describe("requestTarget", () => {
+  const REQUEST = encodeRequestInline({
+    requestId: `0x${"0a".repeat(32)}`,
+    requesterTag: "ada",
+    amountAtomic: 1n,
+    tokenAddress: `0x${"1b".repeat(32)}`,
+    networkId: "0xrollup",
+  })
+
+  it.each([
+    ["a request link", `https://wallet.zk.money/request#${REQUEST}`, { fragment: REQUEST }],
+    [
+      "a pay page's request",
+      `https://zk.money/pay/ada#${REQUEST}`,
+      { tag: "ada", fragment: REQUEST },
+    ],
+    ["a bare pay page", "https://wallet.staging.zk.money/pay/Ada", { tag: "ada" }],
+  ])("reads %s", async (_, url, parts) => {
+    expect(await requestTarget(url)).toEqual({ parts })
+  })
+
+  it("looks a short request link up by its seed", async () => {
+    expect(await requestTarget(`https://zk.money/r#${SHORT_REQUEST}`)).toEqual({ seed: SEED })
+  })
+
+  it.each([
+    ["a paylink", `https://zk.money/p#${PAYLINK}`],
+    ["a short paylink", `https://zk.money/p#${SHORT}`],
+    ["a custom scheme", `zkmoney://request#${REQUEST}`],
+    ["plain http", `http://zk.money/request#${REQUEST}`],
+    ["another domain", `https://zk.money.example.com/request#${REQUEST}`],
+    ["a pay page with a fragment that is no request", "https://zk.money/pay/ada#AAAA"],
+    ["a connect link", "https://zk.money/connect#AAAA"],
+    ["text that is not a URL", `zk.money/request#${REQUEST}`],
+  ])("reads nothing to pay in %s", async (_, url) => {
+    expect(await requestTarget(url)).toBeUndefined()
   })
 })

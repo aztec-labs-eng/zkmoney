@@ -9,12 +9,14 @@ import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { EngineLinkView, LinkRequests } from "./protocol/links"
 import type { PaymentRequests } from "./protocol/payments"
+import type { RequestLinkRequests } from "./protocol/requestLinks"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/links"
 export type * from "./protocol/payments"
+export type * from "./protocol/requestLinks"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -64,8 +66,10 @@ export interface EngineState {
   openLink?: EngineLinkView
   /**
    * The open link, when it was opened before any account signed in: the app reopens it once one
-   * has. It goes once the link is claimed or closed, on `forgetPendingLink`, and on sign-out. The
-   * page holds it in memory alone, so a page that reloads has none.
+   * has. A request link opened then is no open link, so this `id` names no `openLink`, and the app
+   * opens it again with `openRequestLink`. It goes once the link is claimed or closed, on
+   * `forgetPendingLink`, on sign-out, and when another link opens. The page holds it in memory
+   * alone, so a page that reloads has none.
    */
   pendingLink?: { id: string }
 }
@@ -75,7 +79,8 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
-    LinkRequests {}
+    LinkRequests,
+    RequestLinkRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
