@@ -1,0 +1,22 @@
+import type { Meta, StoryObj } from "@storybook/react-native"
+import { action } from "storybook/actions"
+import { RoundButton } from "./RoundButton"
+
+const meta = {
+  title: "Buttons/RoundButton",
+  component: RoundButton,
+  args: { icon: "close", label: "Close", onPress: action("press") },
+} satisfies Meta<typeof RoundButton>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Glass: Story = {}
+
+export const Big: Story = { args: { big: true, icon: "menu", iconSize: 30, label: "Open menu" } }
+
+export const Off: Story = { args: { disabled: true } }
+
+export const Small: Story = {
+  args: { size: 32, icon: "pencil", iconSize: 14, label: "Rename contact" },
+}
