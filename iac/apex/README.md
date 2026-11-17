@@ -10,7 +10,7 @@ The zone apex and `www`: one CloudFront distribution serving the marketing site,
 
 ## Behavior
 
-`/p`, `/r`, `/connect` and `/pay/<tag>` redirect to the matching wallet page with only `utm_*` parameters kept. Everything else is the site in the tier's bucket; unknown paths 404. `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` are answered by the function for the tier's Android apps (staging's POC and the mobile app) and iOS apps (staging's keyboard prototype, mobile app prototype, and the mobile app's store and staging builds). The function is `function/apex-site.js`.
+`/p`, `/r`, `/connect` and `/pay/<tag>` redirect to the matching wallet page with only `utm_*` parameters kept. Everything else is the site in the tier's bucket; unknown paths 404. `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association` are answered by the function for the tier's Android apps (staging's POC) and iOS apps (staging's keyboard prototype, mobile app prototype, and the mobile app's store and staging builds). The function is `function/apex-site.js`.
 
 The certificate covers every host. A name and its wildcard share one ACM validation record, so the apex's is published by the tier's `*.<zone>` certificate (`iac/modules/app-tier/dns.tf`) and this root creates only the others (prod's `www`). Tearing down the tier's `zkmoney-app` stops this certificate renewing.
 
