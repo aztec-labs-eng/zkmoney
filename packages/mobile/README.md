@@ -126,6 +126,8 @@ A simulator holds none of your passkeys, so signing in to an account of yours ta
 
    A release build carries its own JavaScript, so it needs no Metro. On a checkout without `ios/`, the command generates it from `app.json` first.
 
+After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstraps the checkout and runs steps 2 and 3. Add `--prover` to also build the [native prover](#prove-natively).
+
 ## Run it on Android
 
 You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
