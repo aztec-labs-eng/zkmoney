@@ -229,8 +229,8 @@ export function createEngine(deps: EngineDeps): Engine {
   })
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, openedLink.view],
-    (booted, held, read, complete, list, people, link): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, openedLink.view, openedLink.pending],
+    (booted, held, read, complete, list, people, link, pending): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -261,6 +261,7 @@ export function createEngine(deps: EngineDeps): Engine {
         },
       }),
       ...(link && { openLink: link }),
+      ...(pending && { pendingLink: { id: pending } }),
     }),
     sameState,
   )
@@ -329,6 +330,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     async signOut() {
+      openedLink.close()
       runtime.stop()
       try {
         await wipe()
@@ -346,11 +348,15 @@ export function createEngine(deps: EngineDeps): Engine {
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async openLink({ url }) {
-      await openedLink.open(url)
+      await openedLink.open(url, { signedOut: opened.get() === undefined })
       return null
     },
     async closeLink() {
       openedLink.close()
+      return null
+    },
+    async forgetPendingLink() {
+      openedLink.forgetPending()
       return null
     },
     classifyInput: async ({ text }) => inputDestination(text, opened.get()),

@@ -62,6 +62,12 @@ export interface EngineState {
   account?: EngineAccount
   /** The paylink the app opened, signed in or not, until it closes it. */
   openLink?: EngineLinkView
+  /**
+   * The open link, when it was opened before any account signed in: the app reopens it once one
+   * has. It goes once the link is claimed or closed, on `forgetPendingLink`, and on sign-out. The
+   * page holds it in memory alone, so a page that reloads has none.
+   */
+  pendingLink?: { id: string }
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */

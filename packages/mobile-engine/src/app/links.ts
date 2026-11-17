@@ -2,6 +2,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  batch,
   classifyInput,
   latestChainSeconds,
   liveStore,
@@ -209,7 +210,8 @@ function linkView(
 
 /**
  * The paylink the app has open, at most one. The page holds the link in memory and shows the app
- * only its view. A link opened while another is open replaces it.
+ * only its view. A link opened while another is open replaces it. One opened with no account
+ * signed in stays pending through a sign-in, until it is claimed, closed or forgotten.
  */
 export function openedLinks(deps: {
   reader: ReadonlyStore<LinkReader | undefined>
@@ -217,6 +219,8 @@ export function openedLinks(deps: {
   now: () => number
 }) {
   const current = memoryStore<ReadonlyStore<EngineLinkView> | undefined>(undefined)
+  /** The open link's id while it is pending. */
+  const pending = memoryStore<string | undefined>(undefined)
   /** Counts each open and close, so a classification that lands after a later one is dropped. */
   let turn = 0
   const view = liveStore<EngineLinkView | undefined>(undefined, {
@@ -238,15 +242,27 @@ export function openedLinks(deps: {
   })
   return {
     view,
-    async open(url: string): Promise<void> {
+    pending: pending.readonly,
+    async open(url: string, { signedOut }: { signedOut: boolean }): Promise<void> {
       const opening = ++turn
       const target = await linkTarget(url)
       if (opening !== turn) return
-      current.set(linkView(crypto.randomUUID(), target, deps.reader, deps))
+      const id = crypto.randomUUID()
+      batch(() => {
+        current.set(linkView(id, target, deps.reader, deps))
+        pending.set(signedOut ? id : undefined)
+      })
     },
     close(): void {
       turn++
-      current.set(undefined)
+      batch(() => {
+        current.set(undefined)
+        pending.set(undefined)
+      })
+    },
+    /** Leaves the link open, no longer pending. A claim of the link calls it once the claim lands. */
+    forgetPending(): void {
+      pending.set(undefined)
     },
   }
 }

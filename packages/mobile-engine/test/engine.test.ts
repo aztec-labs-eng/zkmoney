@@ -697,3 +697,58 @@ describe("openLink", () => {
     expect(links.asked()).toBe(asked)
   })
 })
+
+describe("pendingLink", () => {
+  const url = (value: string) => JSON.stringify({ url: value })
+  const latest = (page: { states: EngineState[] }) => page.states.at(-1)
+  /** A page with a link opened before any account signed in. */
+  async function openedSignedOut() {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    await page.request("openLink", url(`https://wallet.zk.money/link#${FRAGMENT}`))
+    await vi.waitFor(() => expect(latest(page)?.openLink?.status).toBe("unclaimed"))
+    return { page, id: latest(page)!.openLink!.id }
+  }
+
+  it("keeps a link opened signed out pending through sign-in, still open", async () => {
+    const { page, id } = await openedSignedOut()
+    expect(latest(page)?.pendingLink).toEqual({ id })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    await vi.waitFor(() => expect(latest(page)?.account).toBeDefined())
+    expect(latest(page)?.pendingLink).toEqual({ id })
+    expect(latest(page)?.openLink).toMatchObject({ id, status: "unclaimed", amount: "12.5" })
+    expect(JSON.stringify(page.states)).not.toContain(FRAGMENT)
+  })
+
+  it("holds no pending link for a link opened signed in, and drops one it replaces", async () => {
+    const { page } = await openedSignedOut()
+    await page.request("signIn", SIGN_IN)
+    await page.request("openLink", url(`https://zk.money/p#${FRAGMENT}`))
+    await vi.waitFor(() => expect(latest(page)?.openLink?.status).toBe("unclaimed"))
+    expect(latest(page)?.pendingLink).toBeUndefined()
+  })
+
+  it("forgets the pending link on forgetPendingLink, and leaves it open", async () => {
+    const { page, id } = await openedSignedOut()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("forgetPendingLink")).toEqual({ ok: true, value: null })
+    expect(latest(page)?.pendingLink).toBeUndefined()
+    expect(latest(page)?.openLink?.id).toBe(id)
+  })
+
+  it("forgets the pending link when the app closes it", async () => {
+    const { page } = await openedSignedOut()
+    await page.request("closeLink")
+    expect(latest(page)?.openLink).toBeUndefined()
+    expect(latest(page)?.pendingLink).toBeUndefined()
+  })
+
+  it("forgets the pending link on sign-out", async () => {
+    const { page } = await openedSignedOut()
+    await page.request("signIn", SIGN_IN)
+    await page.request("signOut")
+    expect(latest(page)?.pendingLink).toBeUndefined()
+    expect(latest(page)?.openLink).toBeUndefined()
+    expect(page.reloads()).toBe(1)
+  })
+})

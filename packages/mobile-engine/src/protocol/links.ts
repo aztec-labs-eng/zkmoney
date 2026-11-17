@@ -90,6 +90,8 @@ export interface LinkRequests {
    * account, never logs the link, and never fails: a link it cannot open shows as a status.
    */
   openLink: { params: { url: string }; result: null }
-  /** Closes the open link, and stops reading it. */
+  /** Closes the open link, and stops reading it. A pending link is forgotten with it. */
   closeLink: { params: null; result: null }
+  /** Forgets the pending link, and leaves it open. */
+  forgetPendingLink: { params: null; result: null }
 }
