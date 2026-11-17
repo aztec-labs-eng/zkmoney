@@ -18,7 +18,9 @@ const fetchDepth = /fetch-depth: (\d+)/.exec(workflow)?.[1] ?? "1"
 // Oxide's commits, each with its parents. `a4` is main's tip and merges the side branch `b1`, so `b1` is on
 // main while neither it nor `a3` holds the other. `c1` is a branch main has not merged.
 const history = { a1: [], a2: ["a1"], a3: ["a2"], b1: ["a1"], a4: ["a3", "b1"], c1: ["a3"] }
+// A commit's name stands for its SHA in what the script prints.
 const sha = (commit) => commit.padEnd(40, "0")
+const named = (output) => output.replace(/\b([a-d]\d)0{38}\b/g, "$1")
 
 /** `gh api repos/aztec-labs-eng/oxide/compare/<base>...<head> --jq <filter>`, answered from `history`. */
 function gh(history) {
@@ -43,7 +45,9 @@ function gh(history) {
     behind_by: behind,
   }
   const field = (name) => compare[name.slice(1)]
-  const interpolated = /^"(.*)"$/.exec(filter)?.[1].replace(/\\\((\.\w+)\)/g, (_, name) => field(name))
+  const interpolated = /^"(.*)"$/
+    .exec(filter)?.[1]
+    .replace(/\\\((\.\w+)\)/g, (_, name) => field(name))
   console.log(interpolated ?? field(filter))
 }
 
@@ -51,10 +55,10 @@ function gh(history) {
 function evaluate(expression, github) {
   const read = (value, [key, ...rest]) =>
     key === undefined || value == null
-      ? (value ?? null)
+      ? value ?? null
       : key === "*"
-        ? value.map((item) => read(item, rest))
-        : read(value[key], rest)
+      ? value.map((item) => read(item, rest))
+      : read(value[key], rest)
   const contains = (list, item) => (list ?? []).includes(item)
   const source = expression.replace(
     /github((?:\.[\w*]+)+)/g,
@@ -106,11 +110,12 @@ function check(event, { fork, base, head }, overrides) {
   git("merge", "--quiet", "--no-ff", "--message", "merge", "head")
   const checkout = `${origin}-checkout`
   git("clone", "--quiet", "--depth", fetchDepth, `file://${origin}`, checkout)
-  return spawnSync("bash", [join(scripts, "assert-oxide-pin-on-main.sh")], {
+  const { status, stdout } = spawnSync("bash", [join(scripts, "assert-oxide-pin-on-main.sh")], {
     cwd: checkout,
     encoding: "utf8",
     env: { ...env, PIN_BASE: evaluate(pinBase, event), ...overrides },
   })
+  return { status, stdout: named(stdout) }
 }
 
 for (const [name, branches, verdict] of [
@@ -136,8 +141,8 @@ for (const [name, branches, lines] of [
     "a pin behind the base's",
     { fork: "a3", base: "a3", head: "a2" },
     [
-      `::error::vendor/oxide pin ${sha("a2")} leaves out 1 commit(s) that the base's pin ${sha("a3")} has (status: behind).`,
-      `      git -C vendor/oxide checkout ${sha("a3")}`,
+      "::error::vendor/oxide pin a2 leaves out 1 commit(s) that the base's pin a3 has (status: behind).",
+      "      git -C vendor/oxide checkout a3",
       "  * If the pin must go back, say why in the pull request description. This",
     ],
   ],
@@ -145,21 +150,21 @@ for (const [name, branches, lines] of [
     "a pin on main that lacks commits of the base's",
     { fork: "a3", base: "a3", head: "b1" },
     [
-      `::error::vendor/oxide pin ${sha("b1")} leaves out 2 commit(s) that the base's pin ${sha("a3")} has (status: diverged).`,
+      "::error::vendor/oxide pin b1 leaves out 2 commit(s) that the base's pin a3 has (status: diverged).",
     ],
   ],
   [
     "a pin oxide main lacks",
     { fork: "a3", base: "a3", head: "c1" },
     [
-      `::error::vendor/oxide pin ${sha("c1")} is not on aztec-labs-eng/oxide@main (status: diverged).`,
+      "::error::vendor/oxide pin c1 is not on aztec-labs-eng/oxide@main (status: diverged).",
       "    merge. Add the 'pin-pre-merge' label to record that and unblock,",
     ],
   ],
   [
     "a base whose pin oxide does not have",
     { fork: "d1", base: "d1", head: "a2" },
-    [`::error::could not compare ${sha("d1")}...${sha("a2")} on aztec-labs-eng/oxide (status: unreachable).`],
+    ["::error::could not compare d1...a2 on aztec-labs-eng/oxide (status: unreachable)."],
   ],
 ])
   test(`a pull request fails with ${name}`, () => {
@@ -169,7 +174,11 @@ for (const [name, branches, lines] of [
   })
 
 test("a pull request fails when its checkout lacks the base commit", () => {
-  const result = check(pullRequest(), { fork: "a2", base: "a2", head: "a3" }, { PIN_BASE: "HEAD~2" })
+  const result = check(
+    pullRequest(),
+    { fork: "a2", base: "a2", head: "a3" },
+    { PIN_BASE: "HEAD~2" },
+  )
   assert.equal(result.status, 1, result.stdout)
   assert.match(result.stdout, /^::error::base commit HEAD~2 is not in this clone/m)
 })
@@ -180,7 +189,7 @@ test("a push is held to oxide main alone, as before", () => {
   assert.equal(result.status, 0, result.stdout)
   assert.equal(
     result.stdout,
-    `vendor/oxide pin: ${sha("a2")}\nOK — pin is on main (compare status: behind)\n`,
+    "vendor/oxide pin: a2\nOK — pin is on main (compare status: behind)\n",
   )
 })
 
@@ -189,7 +198,7 @@ for (const [name, branches, overrides, error] of [
     "a pin oxide main lacks",
     { fork: "a3", base: "a3", head: "c1" },
     {},
-    `::error::vendor/oxide pin ${sha("c1")} is not on aztec-labs-eng/oxide@main (status: diverged).`,
+    "::error::vendor/oxide pin c1 is not on aztec-labs-eng/oxide@main (status: diverged).",
   ],
   [
     "an oxide the token cannot read",
