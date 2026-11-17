@@ -3,25 +3,29 @@ import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { passThroughScreener, type BalanceView } from "@obsidion/front-core"
 import {
-  passThroughScreener,
-  type BalanceView,
   openWithdrawFlow,
   withdrawInitial,
   type SentRecord,
   type WithdrawFlowDeps,
   type WithdrawInputs,
-  type WithdrawState,
+} from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
+import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
+import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
+} from "../../../src/features/withdraw/bridgeOutQuote"
+import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
+import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
+import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
+import {
   selectWithdrawQuote,
   type WithdrawPlan,
   type WithdrawQuotes,
-} from "@obsidion/front-core"
-import type { SwapKey, SwapQuote, WithdrawalQuoteState, WithdrawStage } from "@obsidion/front-core"
-import { lapTimer } from "../../../src/lib/analytics"
+} from "../../../src/features/withdraw/withdrawQuoteView"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testWagmi } from "../../support/page"
 import { testQuery } from "../../support/query"
@@ -46,7 +50,7 @@ const WALLET: BalanceView = {
 const ROUTE: BridgeOutChain = {
   provider: "across",
   l2Token: `0x${"0b".repeat(32)}`,
-  chain: { chainId: BASE, name: "Base", etaMinutes: 3 },
+  chain: { chainId: BASE, name: "Base", etaMinutes: 3, rpcUrl: "https://base.example", in: [] },
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 const DIRECT: WithdrawalQuoteState = {
@@ -165,9 +169,6 @@ function harness(initial: WithdrawState, over: Partial<WithdrawFlowDeps> = {}) {
         throw new WalletError("unknown", "no swap here")
       },
     }),
-    stopwatch: lapTimer,
-    analytics: { confirmed() {}, submitted() {}, failed() {} },
-    reportError: () => {},
     ...over,
   }
   const balance = { wallet: WALLET }
