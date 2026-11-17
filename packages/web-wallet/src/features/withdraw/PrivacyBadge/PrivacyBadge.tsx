@@ -2,13 +2,9 @@ import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
-import {
-  privacyHeadline,
-  type PrivacyLevel,
-  type PrivacyRing,
-  type RingTone,
-  type WalletPrivacy,
-} from "@obsidion/front-core"
+import { privacyHeadline } from "../privacyRing"
+import type { PrivacyLevel, PrivacyRing, RingTone } from "../privacyRing"
+import type { WalletPrivacy } from "../useWalletPrivacy"
 import copy from "./PrivacyBadge.copy"
 import styles from "./PrivacyBadge.module.css"
 
