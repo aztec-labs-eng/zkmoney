@@ -4,22 +4,24 @@
  * phases; the sdk sends the burn, and nothing here calls a contract.
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type {
-  ClaimSponsorContext,
-  ObsidionAccount,
-  ObsidionWallet,
-  SwapEscrowArgs,
-  SwapEscrowOutput,
-  SwapOnWithdrawPlan,
-  SwapSimulation,
-  TokenService,
-  WithdrawalOptions,
+import {
+  planSwapOnWithdraw,
+  type ClaimSponsorContext,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type SwapEscrowArgs,
+  type SwapEscrowOutput,
+  type SwapOnWithdrawPlan,
+  type SwapSimulation,
+  type TokenService,
+  type WithdrawalOptions,
 } from "@obsidion/sdk"
-import { formatUnits, type Address, type PublicClient } from "viem"
+import { formatUnits, type Address, type Hex, type PublicClient } from "viem"
 import type { Database } from "../../../engine/database"
 import { isFlowCancelled, type OperationHandle } from "../../../engine/operationRun"
 import type { Operations } from "../../../engine/operations"
@@ -33,6 +35,8 @@ import {
 import { withdrawalFailure } from "../../../engine/withdrawalTransition"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals"
 import type { ChainFacts } from "../../../oxide/chainFacts"
+import { deriveSwapEscrowRecoverySalt, type FieldLike } from "../../../oxide/oxideAccountKeys"
+import { requireTupleField } from "../../../oxide/oxideTupleField"
 import { sponsorshipRefusal } from "../../sponsorship/refusal"
 import type { BurnResult } from "../moves/types"
 import type { AddressScreener } from "../screening/PredicateScreeningService"
@@ -193,6 +197,70 @@ export interface SwapOnWithdrawLeg {
   plan: SwapOnWithdrawPlan
   /** The factory the escrow address was derived from; stored so a later exit targets the same one. */
   factory: Address
+}
+
+/**
+ * Who may recover a swap escrow the route cannot deliver, and the secret its recovery salt derives
+ * from.
+ */
+export interface SwapRecoverer {
+  account: Address
+  secret: FieldLike
+}
+
+/**
+ * Plan the swap leg of a burn. A non-DAI output, or any output with a gas swap, burns to oxide's
+ * counterfactual SwapEscrow instead of the recipient; the sdk pairs the escrow's swap with the
+ * release in the Broadcaster call riding the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
+ * bad manifest aborts with nothing persisted and the escrow args land on the record before the
+ * burn is sent.
+ * Undefined for DAI without a gas swap.
+ */
+export async function planSwapLeg(
+  reads: Pick<ChainFacts, "oxideTuple"> & ExecutorReads,
+  /** Who can take the escrow back on the deployment the leg uses. */
+  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
+  receiveAsset: SwapEscrowOutput,
+  recipient: Address,
+  amount: bigint,
+  commit?: SwapCommit,
+  source?: OxideEnvTuple,
+  /** Must match the burn's, which the escrow's funding is net of. */
+  proverTip = 0n,
+  /** DAI the escrow swaps to ETH for the recipient: with it, even DAI rides an escrow. */
+  daiForGas = 0n,
+): Promise<SwapOnWithdrawLeg | undefined> {
+  if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
+  if (!commit)
+    throw new WalletError("bridge.quoteFailed", "Swap fee unavailable. Withdraw DAI instead.")
+  const tuple = source ?? (await reads.oxideTuple.read())
+  requireTupleField(tuple, "l2Broadcaster")
+  const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
+  const nonce = Fr.random().toString() as Hex
+  const [{ account, secret }, withdrawalFee] = await Promise.all([
+    recoverer(tuple),
+    withdrawalExecutorFee(reads, tuple),
+  ])
+  const plan = planSwapOnWithdraw({
+    swapEscrowFactoryV2,
+    output: receiveAsset,
+    l1Recipient: recipient,
+    amount,
+    withdrawalFee,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    proverTip,
+    relayerTip: commit.relayerTip,
+    daiForGas,
+    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
+    nonce,
+  })
+
+  return {
+    output: receiveAsset,
+    source: { portal: tuple.portal, l2Token: tuple.l2Token },
+    plan,
+    factory: swapEscrowFactoryV2,
+  }
 }
 
 /** How a burn from `tuple` settles over `l1`: the deployment, and the swap leg the burn pays. */

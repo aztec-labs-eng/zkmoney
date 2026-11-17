@@ -90,10 +90,10 @@ const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
   ),
   linkSecret: { toString: () => "test-secret" },
 }))
-vi.mock("../../../../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/withdrawGateway")>()),
-  planSwapLeg,
-}))
+async function frontCoreMock(importOriginal: () => Promise<typeof import("@obsidion/front-core")>) {
+  return { ...(await importOriginal()), planSwapLeg }
+}
+vi.mock("@obsidion/front-core", frontCoreMock) // debt-check-ignore: the withdrawGateway stub this test had; planSwapLeg moved into front-core with it
 
 const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
   exitPaylinkWithVoucher: vi.fn(async (_args: Record<string, unknown>) => ({

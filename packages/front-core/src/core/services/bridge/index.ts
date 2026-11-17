@@ -65,6 +65,7 @@ export {
 export {
   burnContext,
   currentDeployment,
+  planSwapLeg,
   runBurn,
   runSponsoredBurn,
   swapRecordFields,
@@ -77,6 +78,7 @@ export type {
   SponsoredBurnInput,
   SwapCommit,
   SwapOnWithdrawLeg,
+  SwapRecoverer,
   WithdrawKit,
   WithdrawStage,
 } from "./withdrawalBurn"

@@ -18,6 +18,7 @@ import {
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
+  type SwapRecoverer,
   type WithdrawalRecord,
   oxideAccountPasskey,
 } from "@obsidion/front-core"
@@ -32,7 +33,7 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
-import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
+import { sessionSwapRecoverer } from "./withdrawGateway"
 import type { Session } from "../../session/session"
 
 export interface SwapExitOptions {

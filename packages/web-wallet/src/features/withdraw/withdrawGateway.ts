@@ -9,34 +9,27 @@
  * The tracker reads the L1 through sdk readers over the tuple's portal
  * (`PageChain.withdrawalRails`); front-core originates no contract call.
  */
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { Address, Hex } from "viem"
+import type { Address } from "viem"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import {
-  nextOperationId,
-  planSwapOnWithdraw,
-  predictAccountAddress,
-  type ClaimSponsorContext,
-} from "@obsidion/sdk"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { nextOperationId, predictAccountAddress, type ClaimSponsorContext } from "@obsidion/sdk"
 import {
   burnContext,
   deriveBootstrapKey,
-  deriveSwapEscrowRecoverySalt,
+  planSwapLeg,
   runSponsoredBurn,
   RAIL_REGISTERED,
-  withdrawalExecutorFee,
   runOperation,
   type OperationHandle,
 } from "@obsidion/front-core"
 import type {
   SwapCommit,
-  SwapOnWithdrawLeg,
+  SwapRecoverer,
   WithdrawKit,
   WithdrawStage,
   AddressScreener,
-  FieldLike,
   WithdrawalRecord,
 } from "@obsidion/front-core"
 import { requireTupleField } from "@obsidion/front-core"
@@ -46,7 +39,6 @@ import { accountKitOf, type AccountKit, type Session } from "../../session/sessi
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import type { PageChain } from "../../session/pageChain"
 
 export interface WithdrawDeps {
   screener: AddressScreener
@@ -103,69 +95,6 @@ export function submitSponsoredWithdrawal(
         proverTip,
       ),
   )
-}
-
-/**
- * Who may recover a swap escrow the route cannot deliver, and the secret its recovery salt derives
- * from.
- */
-export interface SwapRecoverer {
-  account: Address
-  secret: FieldLike
-}
-
-/**
- * Plan the swap leg of a burn. A non-DAI output, or any output with a gas swap, burns to oxide's
- * counterfactual SwapEscrow instead of the recipient; the sdk pairs the escrow's swap with the
- * release in the Broadcaster call riding the burn tx, so a mined burn implies a mined broadcast. Call it before the record exists, so a
- * bad manifest aborts with nothing persisted and the escrow args land on the record before the
- * burn is sent.
- * Undefined for DAI without a gas swap.
- */
-export async function planSwapLeg(
-  reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
-  /** Who can take the escrow back on the deployment the leg uses. */
-  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
-  receiveAsset: WithdrawalReceiveAsset,
-  recipient: Address,
-  amount: bigint,
-  commit?: SwapCommit,
-  source?: OxideEnvTuple,
-  /** Must match the burn's, which the escrow's funding is net of. */
-  proverTip = 0n,
-  /** DAI the escrow swaps to ETH for the recipient: with it, even DAI rides an escrow. */
-  daiForGas = 0n,
-): Promise<SwapOnWithdrawLeg | undefined> {
-  if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
-  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
-  const tuple = source ?? (await reads.oxideTuple.read())
-  requireTupleField(tuple, "l2Broadcaster")
-  const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
-  const nonce = Fr.random().toString() as Hex
-  const [{ account, secret }, withdrawalFee] = await Promise.all([
-    recoverer(tuple),
-    withdrawalExecutorFee(reads, tuple),
-  ])
-  const plan = planSwapOnWithdraw({
-    swapEscrowFactoryV2,
-    output: receiveAsset,
-    l1Recipient: recipient,
-    amount,
-    withdrawalFee,
-    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-    proverTip,
-    relayerTip: commit.relayerTip,
-    daiForGas,
-    recovery: { account, salt: deriveSwapEscrowRecoverySalt(secret, nonce) },
-    nonce,
-  })
-
-  return {
-    output: receiveAsset,
-    source: { portal: tuple.portal, l2Token: tuple.l2Token },
-    plan,
-    factory: swapEscrowFactoryV2,
-  }
 }
 
 async function submitSponsoredWithdrawalFlow(
