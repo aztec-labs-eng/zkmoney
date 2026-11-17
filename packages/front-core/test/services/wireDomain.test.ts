@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest"
-import { composeWireNameHash, matchWireNameHash } from "../../src/core/services/wireDomain"
+import {
+  composeWireNameHash,
+  matchWireNameHash,
+  reservedTagMatch,
+} from "../../src/core/services/wireDomain"
 
 // `cast namehash "alice.oxidestaging.eth"` — the byte-exact wire node.
 const ALICE_OXIDESTAGING = "0x362ff52ec1322af82c3743567f194601ce6513a0f846f8851a1334e3bdd706cd"
@@ -10,7 +14,9 @@ describe("composeWireNameHash", () => {
   })
 
   it("does not double-append when the tag already carries the wire suffix", () => {
-    expect(composeWireNameHash("alice.oxidestaging.eth", "oxidestaging.eth")).toBe(ALICE_OXIDESTAGING)
+    expect(composeWireNameHash("alice.oxidestaging.eth", "oxidestaging.eth")).toBe(
+      ALICE_OXIDESTAGING,
+    )
   })
 
   it("uses the supplied wire domain, so different domains yield different nodes", () => {
@@ -92,5 +98,25 @@ describe("matchWireNameHash", () => {
     for (const cased of ["alice", "Alice", "ALICE", "@AlIcE.zk.money"]) {
       expect(matchWireNameHash(cased, DOMAIN, REG_LOWER)).toBe("alice")
     }
+  })
+})
+
+describe("reservedTagMatch", () => {
+  const hash = (tag: string, domain = DOMAIN) => composeWireNameHash(tag, domain)
+
+  it("names the tag among several claimed hashes, not only the first", () => {
+    expect(reservedTagMatch([hash("alice"), hash("cris")], DOMAIN, "cris")).toBe("cris")
+  })
+
+  it("accepts the decorated and cased forms a user types", () => {
+    for (const typed of ["@Cris", "CRIS", `cris.${DOMAIN}`, "cris.zk.money"]) {
+      expect(reservedTagMatch([hash("cris")], DOMAIN, typed)).toBe("cris")
+    }
+  })
+
+  it("refuses a tag none of the hashes name, and a hash under another wire domain", () => {
+    expect(reservedTagMatch([hash("cris")], DOMAIN, "bob")).toBeNull()
+    expect(reservedTagMatch([hash("cris", "zk.money")], DOMAIN, "cris")).toBeNull()
+    expect(reservedTagMatch([], DOMAIN, "cris")).toBeNull()
   })
 })
