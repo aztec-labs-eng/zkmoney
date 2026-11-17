@@ -85,6 +85,7 @@ dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
 engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
 engine ui/PxeBoot.tsx  # ZKM-1881
+engine ui/activity/feedSources.ts  # ZKM-1881
 folder features/deposit/ChooseNameSheet/ChooseNameSheet.tsx no-css  # ZKM-1881
 folder features/deposit/recovery/FrozenDepositRefundModal.tsx no-folder  # ZKM-1625
 folder features/onboarding/ActivationHome/ActivationHome.tsx no-css  # ZKM-1881
