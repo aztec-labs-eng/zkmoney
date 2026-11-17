@@ -11,7 +11,6 @@ import {
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
-  chainPricing,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
@@ -28,7 +27,6 @@ import {
   previousAccountScan,
   provingBusy,
   rebuildPaylinks,
-  registrationPricing,
   isMoveBurn,
   keyedService,
   moveQuotes,
@@ -48,6 +46,7 @@ import {
   transferScan,
   type BalanceStore,
   type Contacts,
+  createContactsByL2,
   type Loaded,
   type MoveRail,
   type AccountService,
@@ -58,7 +57,6 @@ import {
   type PendingRegistrationRecord,
   type Prover,
   type ReadonlyStore,
-  type RegistrationPricing,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
@@ -82,7 +80,6 @@ import { metadataRecordStates, oldVersionsByRecord } from "../features/migration
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
-import { reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -121,6 +118,11 @@ import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import {
+  chainPricing,
+  registrationPricing,
+  type RegistrationPricing,
+} from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -148,7 +150,6 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
@@ -724,11 +725,7 @@ export function sessionTasks(session: Core) {
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
-    chainPricing(
-      () => session.page,
-      () => l1PublicClient(session.page.config),
-    ),
-    reportShortAsk,
+    chainPricing(() => session.page),
   )
   const funding = fundingTransfers(
     page.query,

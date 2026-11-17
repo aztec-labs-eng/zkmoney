@@ -42,8 +42,7 @@ import {
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"

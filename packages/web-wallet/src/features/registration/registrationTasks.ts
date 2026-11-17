@@ -6,24 +6,17 @@ import {
   WalletError,
   bestEffort,
   currentRegistration,
-  depositAdmitted,
-  depositShown,
-  expectsEarned,
   isRegistrationEscalated,
   loadRecords,
   selectPendingEntry,
   selectSipaDeposit,
-  signedSchedule,
-  signedWithoutSchedule,
   task,
-  termsUnpriced,
   valueOf,
   within,
   type IdentityView,
   type PendingRegistrationRecord,
   type QueryEntry,
   type ReadonlyStore,
-  type RegistrationPricing,
   type RegistrationRecovery,
   type RegistrationStore,
   type Service,
@@ -39,10 +32,12 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Hex } from "viem"
-import { registrationAsks } from "../../config/registrationAsks"
 import type { PageFacts } from "../../session/pageChain"
+import { depositAdmitted, depositShown, expectsEarned } from "./admission"
 import { readRegistrationStage } from "./openRegistration"
+import { askedTotal, signedSchedule, signedWithoutSchedule, termsUnpriced } from "./registrationAsk"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
+import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { sponsoredRailPending } from "./sponsoredRailReadiness"
@@ -193,7 +188,7 @@ export function pendingEntry(
     terms,
     stage: readRegistrationStage(own, record),
     paylinkStashed: linkFunds(record),
-    depositAdmitted: depositAdmitted(record, deposit, registrationAsks),
+    depositAdmitted: depositAdmitted(record, deposit),
     refunded: own.registrationRecovery.refunded(record),
     depositSeen: depositShown(deposit),
     shown: depositShown(deposit),
@@ -204,7 +199,7 @@ export function pendingEntry(
     // A stamped record carries deadline 0: no deadline known, which is not a lapsed one.
     claimDeadline: terms?.deadline || undefined,
     registrationsPaused: signedWithoutSchedule(terms) && valueOf(own.registrationSchedule) === null,
-    earnedAsk: registrationAsks.earned_tag,
+    earnedAsk: askedTotal("earned_tag"),
     nowMs,
   })
 }
@@ -253,7 +248,7 @@ export function settledRegistration(
   if (!newest || newest.notice?.recovery) return null
   const deposit = selectSipaDeposit({ records: deposits }, newest.sipaAddress)
   const settled = newest.phase === "confirmed" || newest.phase === "funded"
-  return settled || depositAdmitted(newest, deposit, registrationAsks) ? newest : null
+  return settled || depositAdmitted(newest, deposit) ? newest : null
 }
 
 /**
