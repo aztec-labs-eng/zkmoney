@@ -95,7 +95,7 @@ export interface MoveQuoteState {
 }
 
 /** The limit a move breaks: Main's withdrawal limits, or the network's maximum per burn. */
-export type MoveLimitProblem = "public" | "protocol" | "valuation"
+type LimitProblem = "public" | "protocol" | "valuation"
 
 /** The rules the platform supplies until they move below it. */
 export interface MoveRules {
@@ -107,14 +107,14 @@ export interface MoveRules {
   withdrawalLimitProblem(
     debitAtomic: bigint,
     txAmountCap: bigint | undefined,
-  ): MoveLimitProblem | undefined
+  ): LimitProblem | undefined
   /** The most a withdrawal of `spendableAtomic` takes within Main's limits. */
   withdrawalMaxAtomic(spendableAtomic: bigint, txAmountCap: bigint | undefined): bigint | undefined
   /** A move out's limit: the network's maximum per burn, on the shares it burns. */
   sharesBurnLimitProblem(
     sharesAtomic: bigint,
     txAmountCap: bigint | undefined,
-  ): MoveLimitProblem | undefined
+  ): LimitProblem | undefined
   /** The most shares one move out burns. */
   sharesBurnMax(shares: bigint, txAmountCap: bigint | undefined): bigint
 }
@@ -185,7 +185,7 @@ export interface MoveQuoteView<Words> {
   /** Main's balance does not cover the quote's amount, the typed figure and the fee on top. */
   feeOverspent: boolean
   /** The limit the move breaks, which Use maximum resolves. */
-  limitNotice?: MoveLimitProblem
+  limitNotice?: LimitProblem
   problem?: MoveProblem
   /** The current ask's last answer: its quote, or why it could not be priced. */
   current?: { quote?: SheetQuote; error?: MoveQuoteError }

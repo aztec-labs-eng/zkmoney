@@ -53,7 +53,7 @@ import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/Mov
 import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
-import { moveFlowDeps, moveRules } from "./moveFlowDeps"
+import { moveFlowDeps, moveRules, seededFor } from "./moveFlowDeps"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
@@ -171,10 +171,7 @@ export function MoveFundsSheet({
   const parsed = parseAmount(amount)
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
-  // The burn sequence seeds the burn's record just before the burn: past it a cancel is too late.
-  const seeded = useStore(session.withdrawals.list, ({ records }) =>
-    records.some((r) => r.operationId === s.running?.operationId),
-  )
+  const seeded = useStore(session.withdrawals.list, seededFor(s.running?.operationId))
   const busy = useUserFlowActive()
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
@@ -548,7 +545,7 @@ export function MoveFundsSheet({
 
       {phase === "working" && (
         <OperationHandOff
-          onLeave={flow.close}
+          onLeave={flow.leave}
           onCancel={s.running && !seeded ? flow.cancel : undefined}
         />
       )}

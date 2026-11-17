@@ -84,7 +84,7 @@ vi.mock("../../../src/features/operations/operations", async (importOriginal) =>
 }))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({
-  OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
+  OperationHandOff: (props: { until?: string; onLeave: () => void; onCancel?: () => void }) => {
     handOff(props)
     return (
       <div>
@@ -803,6 +803,25 @@ describe("MoveFundsSheet, confirm step", () => {
       await session.withdrawals.create({ ...SEED, operationId })
     })
     expect(button("Cancel")).toBeUndefined()
+  })
+
+  it("closes for the bell when the hand-off lets go, and never cancels the move", async () => {
+    let signal: AbortSignal | undefined
+    building = (_operationId, s) => {
+      signal = s
+      return new Promise<never>(() => {})
+    }
+    const onClose = vi.fn()
+    act(() => root.render(<MoveFundsSheet direction="in" onClose={onClose} />))
+    type("10")
+    await settle()
+    act(() => button("Review").click())
+    accept()
+    await act(async () => button("Confirm move").click())
+    const { onLeave } = handOff.mock.calls.at(-1)![0] as { onLeave: () => void }
+    act(() => onLeave())
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(signal?.aborted).toBe(false)
   })
 
   it("forgets the acceptance when the sheet is closed and opened again", async () => {

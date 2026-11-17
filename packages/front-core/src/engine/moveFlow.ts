@@ -107,7 +107,9 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
   const dispatch = (event: MoveFlowEvent) => state.set(moveFlowTransition(s(), event))
   /** The cancel the running move's build honors. */
   let cancelling: AbortController | undefined
-  let pricing: { ask: MoveAsk | undefined; store: ReadonlyStore<undefined> } | undefined
+  let pricing:
+    | { ask: MoveAsk | undefined; follows: string | undefined; store: ReadonlyStore<undefined> }
+    | undefined
 
   const quoteOf = async (
     ask: MoveAsk,
@@ -193,11 +195,13 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
 
     /**
      * The quote of `ask`, read while subscribed once it has held for 400 ms and kept through
-     * `priced`. A new ask drops the wait and any quote still out; none clears the last quote.
+     * `priced`. A new ask, or a new figure for MAX to follow, drops the wait and any quote still
+     * out; no ask clears the last quote.
      */
     quote(ask: MoveAsk | undefined): ReadonlyStore<undefined> {
-      if (pricing && sameAsk(pricing.ask, ask)) return pricing.store
-      pricing = { ask, store: priced(ask) }
+      const follows = s().amount.maxed ? latest().view.maxAmount : undefined
+      if (pricing && sameAsk(pricing.ask, ask) && pricing.follows === follows) return pricing.store
+      pricing = { ask, follows, store: priced(ask) }
       return pricing.store
     },
 
@@ -279,6 +283,7 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
             : deps.moveQuote?.(line.id, direction, quoted.amount)
           entry?.refresh()
           const now = entry && (await bestEffort("unknown", entry.read()))
+          if (s().closed) return
           if (now && assetDecimals !== undefined) {
             const next = intoFigures
               ? vaultSwapSheetQuote(quoted.amount, quoted.value, now, assetDecimals)
@@ -301,6 +306,17 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
      */
     cancel() {
       cancelling?.abort()
+    },
+
+    /**
+     * The web hand-off's own leave once the user's part is done: the flow closes and the move runs
+     * on under the bell, whatever its stage.
+     */
+    leave() {
+      const { outcome, onClose } = latest()
+      outcome.finish()
+      dispatch({ type: "closed" })
+      onClose()
     },
 
     /** Closing while the burn builds cancels it; once it is seeded, the bell carries it. */

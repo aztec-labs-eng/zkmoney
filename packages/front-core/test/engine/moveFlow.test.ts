@@ -8,6 +8,7 @@ import type { HoldingLine } from "../../src/engine/holdings"
 import {
   moveFlowInitial,
   openMoveFlow,
+  type MoveFlow,
   type MoveFlowDeps,
   type MoveFlowEntry,
 } from "../../src/engine/moveFlow"
@@ -123,11 +124,14 @@ function open(start: MoveFlowEntry, at: At) {
     seeded: () => at.seeded ?? false,
     isPasskeyCancelled: () => false,
     failureCodeOf: (e) => (e instanceof WalletError ? e.code : "unknown"),
-    failed: () => {},
-    reportError: () => {},
+    failed: () => seen.failed++,
+    reportError: () => seen.reported++,
   }
-  /** What the proving attempt last reported, and how often the flow closed its surface. */
-  const seen = { outcome: "", closes: 0 }
+  /**
+   * What the proving attempt last reported, how often the flow closed its surface, and how often a
+   * failed move was counted and shown.
+   */
+  const seen = { outcome: "", closes: 0, failed: 0, reported: 0 }
   const outcome = {
     start: () => (seen.outcome = "start"),
     finish: () => (seen.outcome = "finish"),
@@ -156,14 +160,20 @@ beforeEach(() => {
   refusing = undefined
 })
 
-/** A move's burn held open until `land`, rejecting as a cancel once its signal aborts. */
+/** A move's burn held open until `land` or `fail`, rejecting as a cancel once its signal aborts. */
 function heldBurn() {
-  const burn = { signal: undefined as AbortSignal | undefined, sends: 0, land: () => {} }
+  const burn = {
+    signal: undefined as AbortSignal | undefined,
+    sends: 0,
+    land: () => {},
+    fail: (_error: Error) => {},
+  }
   const add = (signal?: AbortSignal) =>
     new Promise((resolve, reject) => {
       burn.sends++
       burn.signal = signal
       burn.land = () => resolve(undefined)
+      burn.fail = reject
       signal?.addEventListener("abort", () => reject(new WalletError("aborted")))
     })
   return { burn, add }
@@ -176,6 +186,16 @@ describe("moveFlowTransition", () => {
     const typed = moveFlowTransition(s, { type: "typed", text: "5" })
     expect(typed.revision).toBe(s.revision + 1)
     expect(moveFlowTransition(typed, { type: "go", step: "amount" })).toBe(typed)
+  })
+
+  it("keeps the step on working until the send ends", () => {
+    const working = moveFlowTransition(moveFlowInitial({ direction: "in" }), {
+      type: "submitted",
+      operationId: "op",
+    })
+    expect(moveFlowTransition(working, { type: "go", step: "confirm" })).toBe(working)
+    const source = { type: "source", holdingId: VAULT.id, text: "1", dropInto: false } as const
+    expect(moveFlowTransition(working, source)).toBe(working)
   })
 })
 
@@ -267,6 +287,20 @@ describe("openMoveFlow", () => {
     expect(view()).toMatchObject({ text: "60.00", problem: "overspent" })
   })
 
+  it("keeps MAX's last figure while nothing can price the move", () => {
+    const unpriced: ReturnType<typeof held> = { ...held(SKY), price: undefined }
+    const { flow, view, inputs, follow } = open(
+      { direction: "in" },
+      { savings: savingsOf(unpriced), main: 50n * ONE },
+    )
+    flow.max()
+    inputs.wallet = { main: { atomic: 60n * ONE }, readThisSession: true }
+    follow()
+    inputs.wallet = { main: { atomic: 0n }, readThisSession: true }
+    follow()
+    expect(view()).toMatchObject({ ask: undefined, text: "60.00" })
+  })
+
   it.each([
     {
       name: "a move in past Main's limit",
@@ -349,9 +383,12 @@ describe("openMoveFlow", () => {
     flow.accept(true)
     const sending = Promise.all([flow.submit(), flow.submit()])
     await vi.advanceTimersByTimeAsync(0)
+    flow.go("confirm")
+    void flow.submit()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(burn.sends).toBe(1)
     burn.land()
     await sending
-    expect(burn.sends).toBe(1)
   })
 
   it.each([
@@ -373,6 +410,28 @@ describe("openMoveFlow", () => {
     burn.land()
     await sending
     expect(flow.state.get()).toMatchObject({ closed: true, step: "working" })
-    expect(seen).toEqual({ outcome: c.outcome, closes: 1 })
+    expect(seen).toEqual({ outcome: c.outcome, closes: 1, failed: 0, reported: 0 })
+  })
+
+  it.each([
+    { name: "leaving for the bell", seeded: false, end: (flow: MoveFlow) => flow.leave() },
+    { name: "closing past the seed", seeded: true, end: (flow: MoveFlow) => flow.close() },
+  ])("lets the burn run on after $name, and counts but shows nothing it throws", async (c) => {
+    const { burn, add } = heldBurn()
+    const { flow, seen, settle } = open(
+      { direction: "in", amount: "10" },
+      { savings: savingsOf(held(SKY)), add, seeded: c.seeded },
+    )
+    await settle()
+    flow.go("confirm")
+    flow.accept(true)
+    const sending = flow.submit()
+    await vi.advanceTimersByTimeAsync(0)
+    c.end(flow)
+    expect(burn.signal?.aborted).toBe(false)
+    burn.fail(new WalletError("move.overspent"))
+    await sending
+    expect(flow.state.get()).toMatchObject({ closed: true, step: "working" })
+    expect(seen).toEqual({ outcome: "finish", closes: 1, failed: 1, reported: 0 })
   })
 })

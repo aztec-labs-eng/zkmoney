@@ -42,6 +42,8 @@ export type MoveFlowEvent =
   | { type: "closed" }
 
 function next(s: MoveFlowState, e: MoveFlowEvent): MoveFlowState {
+  // Only the send's own end takes the step off working.
+  if (s.step === "working" && (e.type === "go" || e.type === "source")) return s
   switch (e.type) {
     case "go":
       return e.step === s.step ? s : { ...s, step: e.step }

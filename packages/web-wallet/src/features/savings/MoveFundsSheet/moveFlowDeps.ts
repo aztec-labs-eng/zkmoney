@@ -26,6 +26,12 @@ export const moveRules: MoveRules = {
   sharesBurnMax,
 }
 
+/** The burn sequence seeds the burn's record just before the burn: past it a cancel is too late. */
+export const seededFor =
+  (operationId: string | undefined) =>
+  ({ records }: { records: readonly { operationId?: string }[] }) =>
+    records.some((r) => r.operationId === operationId)
+
 /** The move flow's services from the session it runs in. */
 export function moveFlowDeps(session: Session, initial: MoveFlowState): MoveFlowDeps {
   return {
@@ -34,8 +40,7 @@ export function moveFlowDeps(session: Session, initial: MoveFlowState): MoveFlow
     vaultSwapQuote: session.vaultSwapQuote ?? undefined,
     moves: async () => session.moveCommands?.ready(),
     operationId: moveOperationId,
-    seeded: (operationId) =>
-      session.withdrawals.list.get().records.some((r) => r.operationId === operationId),
+    seeded: (operationId) => seededFor(operationId)(session.withdrawals.list.get()),
     isPasskeyCancelled,
     failureCodeOf,
     failed: (context, e) => fireEvent("action_failed", { action: context, code: failureCode(e) }),
