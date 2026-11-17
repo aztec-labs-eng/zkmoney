@@ -2,12 +2,12 @@
 // A claim a payment link funds: its ticket redeems after the preflight, and its link binds to the
 // checkpoint. The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { goldenTicketBurn } from "@obsidion/front-core"
 import {
+  goldenTicketBurn,
   NameTakenError,
   claimWith,
   type ClaimRequest,
-} from "../../../src/features/onboarding/oxideOnboarding"
+} from "@obsidion/front-core"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
