@@ -156,13 +156,8 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
-import {
-  activityReads,
-  contactActivity,
-  feedBase,
-  feedSources,
-  mergedRows,
-} from "../ui/activity/feedSources"
+import { activityReads, contactActivity } from "../ui/activity/feedSources"
+import { feedBase, feedSources, mergedRows, upgradesStore } from "@obsidion/front-core"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
@@ -246,13 +241,14 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.moves,
     movesReplayed(milestones),
     {
-      upgrades: session.rollup.upgrades,
+      upgrades: upgradesStore(session.rollup.upgrades),
       // A visitor's read would load the page-wide store under no account.
       oldVersionWithdrawals: session.deps.signIn
         ? session.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
     },
     rotationView(session),
+    session.deps.catchUp.status,
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
