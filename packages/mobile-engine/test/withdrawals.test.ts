@@ -32,7 +32,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { createEngine, type DepositPass, type OpenedAccount } from "../src/app/engine"
 import { openWithdrawals, type WithdrawalsDeps } from "../src/app/withdrawals"
-import { account } from "./harness"
+import { account, activity, NOTHING_YET } from "./harness"
 
 const ADDRESS = `0x${"0a".repeat(32)}`
 const BURN = `0x${"11".repeat(32)}` as Hex
@@ -155,17 +155,19 @@ function opened(
     account: true,
     slice: withdrawals.slice,
   })
-  const held = account(
-    {
-      address: ADDRESS,
-      operations: session.operations,
-      withdrawals: session.withdrawals,
-      withdrawalTasks: withdrawals.tasks(session),
-      node: WALLET.node,
-      replayDeposits,
-    },
-    { db, milestones: session.milestones, read: async () => 0n },
-  )
+  const held = account({
+    address: ADDRESS,
+    operations: session.operations,
+    milestones: session.milestones,
+    withdrawals: session.withdrawals,
+    withdrawalTasks: withdrawals.tasks(session),
+    node: WALLET.node as OpenedAccount["node"],
+    // Each scan pass reads the first balance, as its coordinator does.
+    activity: activity(memoryStore(NOTHING_YET).readonly, () =>
+      session.milestones.mark("firstBalance"),
+    ),
+    replayDeposits,
+  })
   return { held, session }
 }
 

@@ -353,12 +353,10 @@ export function createEngine(deps: EngineDeps): Engine {
   )
   const withdraw = openWithdrawFlows({
     facts: withdrawFacts,
+    // Only a read from this launch: the flow's spend checks never trust a stored figure.
     balance: derived(
       [figure],
-      (view) => {
-        const shown = view && selectHomeMain(view, HOME)
-        return shown?.known && shown.shown !== undefined ? { atomic: shown.shown } : undefined
-      },
+      (view) => (view?.readThisSession && view.main ? { atomic: view.main.atomic } : undefined),
       (a, b) => a?.atomic === b?.atomic,
     ),
     failure: failureOf,
@@ -473,7 +471,7 @@ export function createEngine(deps: EngineDeps): Engine {
       throw new WalletError("operation.running")
   }
   let moving = false
-  /** The operation, the figure and the activity move only once its block is in. */
+  /** Each moves the operation, the figure and the activity once its block is in. */
   const settled = (held: OpenedAccount) => {
     void runtime?.wake(settle)
     void runtime?.wake(held.activity.scan.task)
@@ -562,7 +560,10 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
         // A burn a reorg reopens or fails moves the balance.
-        const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
+        const withdrawals = held.withdrawalTasks(
+          wake,
+          () => void held.activity.scan.refreshBalance(),
+        )
         const savingsTasks = held.savingsTasks(wake)
         const sweep = interruptedSweep({
           wallet: account,
@@ -612,12 +613,12 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `${payment.amount} to @${payment.tag}`, (held, operationId) =>
+      pay("send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
         held.send(payment, operationId),
       ),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `${payment.amount} paylink`, (held, operationId) =>
+      pay("paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),

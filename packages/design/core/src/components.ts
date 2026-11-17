@@ -106,7 +106,7 @@ export const components = {
   Shimmer: { web: "Shimmer" },
   SkeletonBlock: { web: "SkeletonBlock" },
   Spinner: { web: "Spinner" },
-  StableText: { native: "StableText", note: "the web wallet's StableCopy" },
+  StableText: { native: "StableText" },
   StatusBadge: { web: "StatusBadge", native: "StatusBadge" },
   StatusPill: { web: "StatusPill" },
   StepTracker: { web: "StepTracker" },
