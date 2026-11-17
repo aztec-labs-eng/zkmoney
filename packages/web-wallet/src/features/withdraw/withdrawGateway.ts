@@ -47,6 +47,7 @@ import {
   within,
   WalletError,
   withdrawalFailure,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -67,7 +68,6 @@ import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee } from "./withdrawalFee"
