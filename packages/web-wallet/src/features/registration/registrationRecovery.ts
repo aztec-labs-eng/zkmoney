@@ -8,14 +8,13 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRecovery,
   type RegistrationRecoveryDeps,
-  healRegistrationDeposits,
-  type RegistrationSeedStores,
 } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { registrationAsks } from "../../config/registrationAsks"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../sipa/loadDepositFacts"
+import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
 
 export function registrationRecovery(
   own: RegistrationSeedStores &

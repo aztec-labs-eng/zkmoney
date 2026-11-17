@@ -65,7 +65,6 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
-  registrationTasks,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -82,8 +81,8 @@ import { webAccountRecordState } from "../features/migration/createWebMetadataMi
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { l1MulticallClient, l1PublicClient } from "../config/oxideTuple"
-import { registrationAsks, reportShortAsk } from "../config/registrationAsks"
+import { l1PublicClient } from "../config/oxideTuple"
+import { reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -123,9 +122,17 @@ import { chainFunding, fundingTransfers } from "../features/registration/registr
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
-import { sponsoredRail } from "../features/registration/registrationTasks"
+import {
+  registrationDetection,
+  registrationEntry,
+  registrationHeal,
+  registrationIdentity,
+  registrationRederive,
+  registrationRefunds,
+  sponsoredRail,
+} from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
+import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
@@ -694,14 +701,26 @@ export function sessionTasks(session: Core) {
     subscriptionChecks: session.subscriptionChecks,
     oweFpcRefuel: session.oweFpcRefuel,
   }
-  const registrationSeeding = {
-    ...registrationBroadcasts,
-    multicallClient: () => l1MulticallClient(session.page.config),
-  }
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
+  const detection = registrationDetection(
+    session.registrations,
+    registrationReads,
+    session.page.now,
+  )
+  const entering = registrationIdentity({
+    registrations: session.registrations,
+    sipaDeposits,
+    identity: session.identity,
+    signedIn: () => {
+      const { storageId, msk } = deps.device.get()
+      return storageId === namespace.id && msk !== null
+    },
+    save: (identity) => saveIdentity(deps.page, identity),
+  })
   const recovery = registrationRecovery(registrationBroadcasts)
+  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
@@ -721,25 +740,14 @@ export function sessionTasks(session: Core) {
     await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
-  const registration = registrationTasks({
+  const entry = registrationEntry({
     ...pricing,
     registrations: session.registrations,
     sipaDeposits,
     withdrawals,
-    identity: session.identity,
-    asks: registrationAsks,
-    reads: registrationReads,
-    tick: (deps) => runDetectionTick(deps),
     registrationRecovery: recovery,
-    now: session.page.now,
-    signedIn: () => {
-      const { storageId, msk } = deps.device.get()
-      return storageId === namespace.id && msk !== null
-    },
-    save: (identity) => saveIdentity(deps.page, identity),
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
-    seeding: account ? { wallet, own: registrationSeeding } : null,
   })
   const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
@@ -792,11 +800,16 @@ export function sessionTasks(session: Core) {
     // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
     refuels,
-    registration.detection,
-    registration.identity,
-    registration.refunds,
-    registration.entry,
-    ...registration.seeding,
+    detection,
+    entering,
+    refunds,
+    entry,
+    ...(account
+      ? [
+          registrationRederive({ wallet }, registrationBroadcasts),
+          registrationHeal({ wallet }, registrationBroadcasts),
+        ]
+      : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
     reorg({
@@ -842,9 +855,9 @@ export function sessionTasks(session: Core) {
       sipaCheck: pipeline?.check ?? null,
       sipaScan: pipeline?.scan ?? null,
       sipaClaim: pipeline?.claim ?? null,
-      registrationDetection: registration.detection,
-      registrationIdentity: registration.identity,
-      registrationRefunds: registration.refunds,
+      registrationDetection: detection,
+      registrationIdentity: entering,
+      registrationRefunds: refunds,
       settleMoves: work?.settle ?? null,
     },
     /** Called once the session's runtime runs these tasks. */

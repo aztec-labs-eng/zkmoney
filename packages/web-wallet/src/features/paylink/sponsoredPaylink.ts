@@ -30,7 +30,6 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -148,6 +147,7 @@ import {
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
 } from "../registration/webRegistrationBroadcast"
+import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30

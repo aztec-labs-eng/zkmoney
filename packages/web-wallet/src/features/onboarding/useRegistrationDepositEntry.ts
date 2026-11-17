@@ -16,7 +16,6 @@ import {
   scheduleForRecord,
   signedWithoutSchedule,
   type PendingRegistrationRecord,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
@@ -29,6 +28,7 @@ import { useRegistrationTerms } from "../registration/useRegistrationTerms"
 import { useRegistrationPricing } from "../registration/useRegistrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
+import { loadedRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */

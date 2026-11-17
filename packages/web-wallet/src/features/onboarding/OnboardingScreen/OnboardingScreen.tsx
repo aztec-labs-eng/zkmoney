@@ -72,7 +72,7 @@ import { ManualSweepAction } from "../RegistrationDepositDetailModal/Registratio
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { heldDepositLine } from "../../deposit/processingCopy"
-import { canManualRegistrationSweep, pendingEntry } from "@obsidion/front-core"
+import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
@@ -88,6 +88,7 @@ import {
 import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
 import { registrationAsks } from "../../../config/registrationAsks"
 import { useRegistrationPricing } from "../../registration/useRegistrationPricing"
+import { pendingEntry } from "../../registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./OnboardingScreen.copy"
@@ -799,8 +800,7 @@ export function OnboardingScreen({
   // The address shows where the `registrationEntry` task owes its broadcast.
   const entrySettles = mock
     ? settles
-    : record !== null &&
-      pendingEntry(rendered, record, nowMs, claimPublishesAddress, registrationAsks).settles
+    : record !== null && pendingEntry(rendered, record, nowMs, claimPublishesAddress).settles
   const pendingAddressShown =
     step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
 

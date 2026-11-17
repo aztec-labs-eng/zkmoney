@@ -6,7 +6,7 @@
  */
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest"
-import { composeWireNameHash, resolveLocalTag } from "@obsidion/front-core"
+import { composeWireNameHash } from "@obsidion/front-core"
 
 import {
   confirmTag,
@@ -14,6 +14,7 @@ import {
   tagMatches,
   type EnteredClaim,
 } from "../../../../src/features/onboarding/oxideOnboarding"
+import { resolveLocalTag } from "../../../../src/features/registration/webRegistration"
 import { answered } from "../../../support/query"
 
 const DOMAIN = "oxidestaging.eth"
