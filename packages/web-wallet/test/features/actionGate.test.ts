@@ -5,11 +5,11 @@ import {
   actionVerdicts,
   memoryStore,
   type ActionState,
+  type RailQuery,
   type WalletAction as Action,
 } from "@obsidion/front-core"
 import { setIdentity } from "../support/identity"
 import { L2_ADDRESS, pendingRecord, seedRegistration } from "../support/registrationFixtures"
-import type { RailQuery } from "../../src/features/registration/sponsoredRailReadiness"
 
 const { useActionGuard, useActionState } = await import("../../src/features/actionGate")
 const { migrationDialogReason, setUpgradeStatus } = await import(

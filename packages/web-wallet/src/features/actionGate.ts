@@ -15,6 +15,7 @@ import {
   actionVerdict,
   balanceMovingNow,
   derived,
+  railWaits,
   useStore,
   type ActionState,
   type ActionVerdict,
@@ -29,7 +30,6 @@ import {
   depositOwedOf,
   openRegistrationView,
 } from "./registration/openRegistration"
-import { railWaits } from "./registration/sponsoredRailReadiness"
 
 export function useActionState(): ActionState {
   const session = useSession()
