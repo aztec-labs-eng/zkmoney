@@ -6,7 +6,6 @@ import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
   type WithdrawalRecord,
-  runOperation,
 } from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
@@ -23,6 +22,7 @@ import { requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { runOperation } from "../operations/operations"
 import {
   burnContext,
   runSponsoredBurn,

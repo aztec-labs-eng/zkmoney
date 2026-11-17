@@ -15,11 +15,10 @@ import {
   resolveAssetConstants,
   WalletError,
   type Contacts,
-  runOperation,
-  type OperationHandle,
   RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { accountContacts } from "../../session/contacts"
 import {
