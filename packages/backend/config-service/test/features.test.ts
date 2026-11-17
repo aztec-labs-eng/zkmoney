@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
-import { join } from "path"
+import { join, resolve } from "path"
+import { COMMITTED_FEATURES_DIR } from "@obsidion/config-client/bake"
 import { afterEach, describe, expect, it } from "vitest"
 import { DEFAULT_FEATURES_DIR, loadFeaturesDir, loadFeaturesFile } from "../src/features.ts"
 import { planFeaturesPublish } from "../src/publishFeatures.ts"
@@ -34,6 +35,10 @@ afterEach(async () => {
 describe("features documents", () => {
   it("commits only documents that pass the strict checks", () => {
     expect(() => loadFeaturesDir(DEFAULT_FEATURES_DIR)).not.toThrow()
+  })
+
+  it("sits where a page's build bakes them from", () => {
+    expect(resolve(COMMITTED_FEATURES_DIR)).toBe(DEFAULT_FEATURES_DIR)
   })
 
   it.each<[string, any, string, RegExp]>([
