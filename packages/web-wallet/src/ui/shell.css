@@ -1745,25 +1745,23 @@ dialog.ww-modal-overlay[data-closing] {
     gap: 24px;
   }
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+    padding-bottom: calc(87px + max(12px, var(--ww-safe-area-bottom)));
   }
-  /* Figma 11756:63978: Home and the four payment actions on a solid strip above the browser bar. */
+  /* Home and the four payment actions on the design system's glass pill, floating above the
+     browser bar. Only the pill takes taps. */
   .ww-tabbar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 20;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: calc(67px + var(--ww-safe-area-bottom));
-    padding: 0 calc(12px + var(--ww-safe-area-right)) var(--ww-safe-area-bottom)
+    padding: 0 calc(12px + var(--ww-safe-area-right)) max(12px, var(--ww-safe-area-bottom))
       calc(12px + var(--ww-safe-area-left));
-    box-sizing: border-box;
-    border-radius: 16px 16px 0 0;
-    background: var(--surface-sheet);
-    box-shadow: var(--shadow-tabbar);
+    pointer-events: none;
+  }
+  .ww-tabbar > .zkm-tab-bar {
+    width: 100%;
+    pointer-events: auto;
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
      The glass follows the page sliding under it (SidebarLayout sets --ww-header-glass). */
