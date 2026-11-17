@@ -24,9 +24,11 @@ import { withdrawingCopy } from "../../../src/features/cutover/cutoverCopy"
 import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
 import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
+import { cashOutSummary } from "../../../src/features/paylink/paylinkExit"
+import { requestLinkSummary } from "../../../src/features/requests/shortRequestLink"
 import { moveSummary } from "../../../src/features/savings/moveSummary"
 import { fmt } from "../../../src/lib/fmt"
-import { requestAmountLabel, tokenFigure, usdBalance } from "../../../src/ui/format"
+import { tokenFigure, usdBalance } from "../../../src/ui/format"
 import { testCore, testPage } from "../../support/page"
 import { testSession } from "../../support/operations"
 
@@ -96,8 +98,9 @@ const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ["a paylink", "paylink-create", "$25 paylink"],
   ["a paylink's claim", "paylink-claim", "$25 paylink"],
   ["a paylink's recovery", "paylink-reclaim", "$25 paylink"],
-  ["a paylink's cash-out", "paylink-claim-l1", "Paylink to Ethereum"],
-  ["a request link", "request-link", `${requestAmountLabel(1500)} request link`],
+  ["a paylink's cash-out", "paylink-claim-l1", cashOutSummary()],
+  ["a request link", "request-link", requestLinkSummary(1500)],
+  ["a request link for any amount", "request-link", requestLinkSummary(0)],
   ["an upgrade", "migration", migrationSummary("1240")],
   [
     "an upgrade that moves only the account",

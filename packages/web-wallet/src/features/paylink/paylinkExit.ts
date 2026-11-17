@@ -106,6 +106,9 @@ export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint 
   return net > 0n ? net : 0n
 }
 
+/** A cash-out as an operation's one line, after its verb ("Withdrawing"). */
+export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
+
 /**
  * Burn the link's escrow to `recipient`, swap route included (a non-DAI output burns to the planned
  * escrow with the deploy broadcast riding the burn). Returns the persisted record, already mined on
@@ -126,23 +129,19 @@ export function cashOutLink(
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  return runLinkBurn(
-    deps.session,
-    fragment,
-    `Paylink to ${bridge?.chain.name ?? "Ethereum"}`,
-    (op) =>
-      cashOutLinkFlow(
-        op,
-        deps,
-        fragment,
-        recipient,
-        onStage,
-        receiveAsset,
-        quote,
-        zkProof,
-        swap,
-        bridge,
-      ),
+  return runLinkBurn(deps.session, fragment, cashOutSummary(bridge?.chain.name), (op) =>
+    cashOutLinkFlow(
+      op,
+      deps,
+      fragment,
+      recipient,
+      onStage,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+      bridge,
+    ),
   )
 }
 

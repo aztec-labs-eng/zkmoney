@@ -1158,11 +1158,8 @@ export function MigrationDetectionMount() {
           (a, b) => Number(destinationOf(b) === current) - Number(destinationOf(a) === current),
         )
       : []
-  // The old versions whose funds starting now moves, and what they move in DAI.
+  // The old versions whose funds starting now moves.
   const legSources = registers ? followers : upgradeSources
-  const legsMoving = residuals
-    .filter((r) => legSources.some((t) => t.portal.toLowerCase() === r.tuple.portal.toLowerCase()))
-    .reduce((total, r) => total + valueOf(r, quoteOf(r)?.movable ?? 0n), 0n)
   const legs = legSources.length
   const funnelSource = migrationSource(legSources.map((tuple) => tuple.version))
   const runSource =
@@ -1621,6 +1618,16 @@ export function MigrationDetectionMount() {
       if (upgradeSources.length > 1 || registers || lead) {
         const jobs = await queueJobs(lead, run.signal)
         const handle = identity.get().value?.handle
+        // What the queued old versions move, in DAI: a source that couldn't be opened moves nothing.
+        const queued = jobs.map((job) => job.tuple.portal.toLowerCase())
+        const legsMoving = residuals
+          .filter((r) => {
+            const portal = r.tuple.portal.toLowerCase()
+            return (
+              queued.includes(portal) && legSources.some((t) => t.portal.toLowerCase() === portal)
+            )
+          })
+          .reduce((total, r) => total + valueOf(r, quoteOf(r)?.movable ?? 0n), 0n)
         const count = () => {
           const records = jobs.map((job) => job.controller.getSnapshot())
           setQueueRecords(records)
