@@ -62,7 +62,10 @@ import { UnverifiedOxideIdentityError } from "@obsidion/front-core"
 import { railByName } from "@obsidion/sdk"
 import { errorMessage } from "../../../src/errors/catalog"
 import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED } from "@obsidion/front-core"
+import {
+  RAIL_REGISTRATION_BROADCAST,
+  RAIL_REGISTERED,
+} from "../../../src/features/registration/rails"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"

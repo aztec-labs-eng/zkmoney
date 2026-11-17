@@ -34,7 +34,7 @@ import {
   noteSubscribed,
   type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "@obsidion/front-core"
+import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
