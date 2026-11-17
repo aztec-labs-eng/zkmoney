@@ -94,9 +94,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
 
-  /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
-  const pinnedTuple = async () => (await chain.oxideDeployment.read()).pinned.tuple
-
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
     const { rollupVersion } = ctx
@@ -306,7 +303,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     /** The deployment's facts, which the page reads once for every account and the sign-up. */
     chain,
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
-      const tuple = await pinnedTuple()
+      // The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain.
+      const tuple = await chain.oxideTuple.read()
       const found = await signIn(await signInChain(tuple), assertion)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
