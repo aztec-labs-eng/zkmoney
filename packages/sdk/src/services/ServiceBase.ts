@@ -1,6 +1,6 @@
 import { EventEmitter } from "eventemitter3"
 import type { ContractName, ContractService } from "@obsidion/contracts"
-import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import type { ObsidionWallet, TxHashCallback } from "../obsidion/ObsidionWallet.js"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type BatchCall,
@@ -177,7 +177,7 @@ export class ServiceBase extends EventEmitter {
         receipt: TxReceipt
       } & OffchainOutput,
     ) => TResult | Promise<TResult>,
-    options?: BaseServiceMethodOptions,
+    options?: BaseServiceMethodOptions & { onTxHash?: TxHashCallback },
   ): {
     txPromise: Promise<TResult>
     txHash: Promise<string>
@@ -222,6 +222,7 @@ export class ServiceBase extends EventEmitter {
             kind: options.kind,
             finalize: init.sendOpts?.finalize,
             confirmGate: options.confirmGate,
+            onTxHash: options.onTxHash,
           }
 
           const { txHash, offchainMessages, offchainEffects } = await init.interaction.send({

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   Network,
   NodeContractServiceStorage,
 } from "@obsidion/contracts"
-import type { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import type { ObsidionWallet, TxHashCallback } from "../../src/obsidion/ObsidionWallet.js"
 import { ServiceBase, ServiceContractBase } from "../../src/services/ServiceBase.js"
 
 const fakeSigner = () => ({} as RegisteredTeeSigner)
@@ -93,5 +94,65 @@ describe("ServiceContractBase registration", () => {
     await new TokenProbe(second.wallet).registered()
     expect(first.pxe.registered).toBe(1)
     expect(second.pxe.registered).toBe(1)
+  })
+})
+
+describe("ServiceBase.sendAndWait onTxHash", () => {
+  const HASH = `0x${"2a".repeat(32)}`
+  const SENDER = AztecAddress.fromStringUnsafe(`0x${"05".repeat(32)}`)
+  const MINED = {
+    status: TxStatus.FINALIZED,
+    isDropped: () => false,
+    isPending: () => false,
+    isMined: () => true,
+    hasExecutionSucceeded: () => true,
+  }
+
+  class SendProbe extends ServiceBase {
+    readonly events: string[] = []
+
+    constructor() {
+      super({
+        node: { getTxReceipt: async () => MINED },
+        defaultWaitOpts: {},
+        pace: { wait: async () => {} },
+      } as never)
+    }
+
+    /** Sends through a stand-in for `ObsidionWallet.sendTx`, which hands over the hash before submitting. */
+    send(onTxHash?: TxHashCallback) {
+      const interaction = {
+        send: async (opts: { onTxHash?: TxHashCallback }) => {
+          await opts.onTxHash?.(HASH, { expiresAtMs: 0 })
+          this.events.push("submitted")
+          return { txHash: TxHash.fromString(HASH) }
+        },
+      }
+      return this.sendAndWait(
+        async () => ({ interaction: interaction as never }),
+        ({ txHash }) => txHash,
+        { sendOptions: { from: SENDER }, onTxHash },
+      )
+    }
+  }
+
+  it.each([
+    {
+      name: "hands the hash to the caller before the node gets the transaction",
+      hooked: true,
+      events: [`hash ${HASH}`, "submitted"],
+    },
+    { name: "sends as before without a hook", hooked: false, events: ["submitted"] },
+  ])("$name", async ({ hooked, events }) => {
+    const probe = new SendProbe()
+    const sent = probe.send(
+      hooked
+        ? async (txHash) => {
+            probe.events.push(`hash ${txHash}`)
+          }
+        : undefined,
+    )
+    expect(await sent.txPromise).toBe(HASH)
+    expect(probe.events).toEqual(events)
   })
 })

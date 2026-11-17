@@ -438,6 +438,8 @@ export class TokenService extends ServiceContractBase {
       recipientTag?: string
       /** Free-text memo, ≤ `TRANSFER_MEMO_MAX_BYTES` UTF-8 bytes. */
       memo?: string
+      /** Gets the transaction's hash once it is proven, before the node receives it. */
+      onTxHash?: TxHashCallback
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
@@ -557,6 +559,7 @@ export class TokenService extends ServiceContractBase {
         // All undefined for non-lazy callers (inert).
         confirmGate: options?.confirmGate,
         silent: options?.silent,
+        onTxHash: options?.onTxHash,
       },
     )
   }

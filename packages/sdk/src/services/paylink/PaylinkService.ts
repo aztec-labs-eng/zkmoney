@@ -771,6 +771,8 @@ export class PaylinkService extends ServiceBase {
     options?: MethodOptions<{
       resolveSpendMetadata?: SpendMetadataResolver
       resolveDepositSpendMetadata?: DepositSpendMetadataResolver
+      /** Gets the deposit's hash once it is proven, before the node receives it. */
+      onTxHash?: TxHashCallback
     }>,
   ) {
     // `args.token` has two consumers that MUST agree
@@ -904,6 +906,7 @@ export class PaylinkService extends ServiceBase {
         // sign/prove/submit until the UI resolves it. Already on
         // `BaseServiceMethodOptions`; behavior-neutral when absent.
         confirmGate: options?.confirmGate,
+        onTxHash: options?.onTxHash,
       },
     )
 
