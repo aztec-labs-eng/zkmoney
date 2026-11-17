@@ -412,6 +412,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      services: { wallet, account, token: main, contractService: contracts },
       contacts,
       balance: {
         view: figure.view,
