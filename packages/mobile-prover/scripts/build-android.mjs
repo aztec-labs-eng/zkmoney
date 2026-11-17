@@ -17,9 +17,14 @@ const pin = loadPin(pinName)
 const dist = path.join(pkg, "dist")
 const libraries = path.join(dist, "android")
 const record = path.join(dist, `${pin.framework}.android.json`)
-// Removed first, so a build that fails leaves neither a library nor a record of an earlier one.
-rmSync(libraries, { recursive: true, force: true })
+// This version's libraries and record are removed first, so a build that fails leaves neither. Other
+// versions' libraries stay, so a migration's app ships both.
 rmSync(record, { force: true })
+for (const slice of ANDROID_SLICES) {
+  rmSync(path.join(libraries, slice.replace(/^android-/, ""), `lib${pin.library}.so`), {
+    force: true,
+  })
+}
 
 const built = ANDROID_SLICES.map((slice) => {
   const { library, minApi, ndk, check } = linkShared(
