@@ -7,7 +7,7 @@ import {
   openDatabase,
   type ReadonlyStore,
 } from "@obsidion/front-core"
-import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
+import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
 import type { ActivityItem, EngineActivity } from "../src/protocol"
@@ -35,6 +35,7 @@ import {
   SIGN_IN,
   TOKEN,
 } from "./harness"
+import { read, registration } from "./support/passkeyAnswers"
 
 let open: { engine: Engine; stop: () => void } | undefined
 afterEach(() => {
@@ -593,5 +594,54 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+})
+
+describe("engine passkey creation", () => {
+  const recording = (userHandle: string) =>
+    JSON.stringify({ userHandle, created: registration(), read })
+  const ADA = bytesToHex(encodeUserHandle("ada"))
+  const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+
+  it.each([
+    {
+      name: "holds a recorded creation for the account that follows",
+      method: "createPasskeyFromRecord",
+      params: recording(ADA),
+      reply: { ok: true, value: null },
+    },
+    {
+      name: "refuses a recording whose passkey carries no name",
+      method: "createPasskeyFromRecord",
+      params: recording("00"),
+      reply: refused,
+    },
+    {
+      name: "refuses a creation with no app to ask",
+      method: "createPasskey",
+      params: JSON.stringify({ name: "ada" }),
+      reply: refused,
+    },
+  ])("$name", async ({ method, params, reply }) => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request(method, params)).toEqual(reply)
+  })
+
+  it("says a passkey was saved when the creation fails after iOS saved it", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const noRead = JSON.stringify({ userHandle: ADA, created: registration() })
+    expect(await page.request("createPasskeyFromRecord", noRead)).toEqual({
+      ok: false,
+      failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+    })
+  })
+
+  it("refuses a passkey once an account has signed in, since the app signs with the new one", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("createPasskeyFromRecord", recording(ADA))).toEqual(refused)
   })
 })
