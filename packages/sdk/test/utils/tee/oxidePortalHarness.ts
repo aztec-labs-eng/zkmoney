@@ -389,7 +389,7 @@ export async function deploySandboxOxidePortalStack(
     sipaFactory,
     addPasskeySIPAImplementation,
   )
-  // Each executor's subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
+  // The executor's own subsidy prices its payout off an ETH/USD feed: 8 decimals, $3000.
   const { address: priceFeed } = await deployL1Contract(
     extendedClient,
     MockV3AggregatorAbi,
