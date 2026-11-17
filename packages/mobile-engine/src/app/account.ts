@@ -8,6 +8,7 @@ import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   claimSipaDeposits,
   createContacts,
+  createOperations,
   createOxideL1Reader,
   createOxideTeeSignerSource,
   createSipaDeposits,
@@ -25,6 +26,7 @@ import {
   sipaRows,
   within,
   type Database,
+  type Prover,
   type QueryFactory,
   type SipaRow,
 } from "@obsidion/front-core"
@@ -75,6 +77,8 @@ export interface WalletContext {
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  /** The page's one prover: every send of the wallet takes its turn on it. */
+  prover: Prover
   sign?: NativeSign
 }
 
@@ -247,6 +251,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
     const book = createContacts({ db: accountDb, now: page.now })
+    const operations = createOperations({ db: accountDb, now: page.now })
     const payments = openPayments({
       node: wallet.node,
       account,
@@ -274,6 +279,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       info: { address: mainAddress, symbol, decimals },
       contracts,
       deposits: store,
+      operations,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
       network,
@@ -293,6 +299,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
+      operations,
+      node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
       async replayDeposits(signal, reread) {
