@@ -14,15 +14,14 @@ import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
-import { ShortLinkNotFound } from "../../ui/ShortLinkNotFound/ShortLinkNotFound"
 import { BootSplash } from "../../ui/PxeBoot"
 import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { PaylinkVisitorScreen } from "./PaylinkVisitorScreen"
-import { EmailPaylinkUnsupportedError, withExpiry } from "@obsidion/front-core"
-import { emitLinkOpened } from "./sponsoredPaylink"
+import { EmailPaylinkUnsupportedError, emitLinkOpened } from "./sponsoredPaylink"
 import { seededLink, watchLink } from "./linkStatus"
 import { usePolledChainSeconds } from "./chainTime"
+import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
@@ -54,37 +53,33 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
       return params && encodePaylinkInline(params)
     }
   }, [session, walletBuilt, contracts, seed])
-  const { refused, notFound, retry } = useShortLinkLookup(
+  const refused = useShortLinkLookup(
     resolve,
     (fragment) => navigate(`/link#${fragment}`, { replace: true }),
     // eslint-disable-next-line local/message-in-state -- ZKM-1895
     (e) => (e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined),
   )
 
-  if (!refused && !notFound) return <BootSplash />
+  if (!refused) return <BootSplash />
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
         <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
-        {refused ? (
-          <Card style={{ marginTop: 24 }}>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: 12,
-                padding: "18px 8px",
-                color: "var(--text-secondary)",
-                textAlign: "center",
-              }}
-            >
-              {refused}
-            </div>
-          </Card>
-        ) : (
-          <ShortLinkNotFound onRetry={retry} />
-        )}
+        <Card style={{ marginTop: 24 }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 12,
+              padding: "18px 8px",
+              color: "var(--text-secondary)",
+              textAlign: "center",
+            }}
+          >
+            {refused}
+          </div>
+        </Card>
       </div>
     </OnboardingLayout>
   )

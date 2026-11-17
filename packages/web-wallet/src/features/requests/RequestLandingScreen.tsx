@@ -40,7 +40,6 @@ import { fireEvent, reportLanding, requestAmountBucket } from "../../lib/analyti
 import { usdBalance } from "../../ui/format"
 import { useBack, useLinkSharing } from "../../ui/hooks"
 import { BootSplash, usePxeBoot, verifiedIdentity } from "../../ui/PxeBoot"
-import { ShortLinkNotFound } from "../../ui/ShortLinkNotFound/ShortLinkNotFound"
 import { enteredIdentity } from "../../session/account"
 import { useSession } from "../../session/session"
 import { resolveTagForCommit } from "../contacts/registryResolution"
@@ -170,16 +169,10 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
       ),
     [node, contracts, contractService, seed],
   )
-  const { notFound, retry } = useShortLinkLookup(resolve, (fragment) =>
+  useShortLinkLookup(resolve, (fragment) =>
     navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
   )
-  if (!notFound) return <BootSplash />
-  return (
-    <div className="ww-flow">
-      <ScreenNavBar title={copy.title} />
-      <ShortLinkNotFound onRetry={retry} />
-    </div>
-  )
+  return <BootSplash />
 }
 
 function FullRequestLanding({
