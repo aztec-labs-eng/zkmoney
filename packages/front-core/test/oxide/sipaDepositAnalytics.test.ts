@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { SipaDeposit } from "@obsidion/front-core"
-import {
-  createClaimSweepReporter,
-  createSyncFailureReporter,
-} from "../../../../src/features/deposit/sipaTasks"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import { createClaimSweepReporter, createSyncFailureReporter } from "../../src/oxide/sipaTasks"
 
 function record(over: Partial<SipaDeposit>): SipaDeposit {
   return {
