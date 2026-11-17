@@ -142,6 +142,7 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   create: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   names: NAMES,
+  signupStore: openDatabase(memoryBackend()),
   ...over,
 })
 
@@ -506,6 +507,15 @@ describe("engine account", () => {
     )
     expect(await reply).toMatchObject({ ok: false, failure: { code: "aborted" } })
     expect(claims).toBe(0)
+  })
+
+  it("drops the sign-up the wallet's store kept once an account signs in", async () => {
+    const signupStore = openDatabase(memoryBackend())
+    await signupStore.write(async (w) => w.put("drawn", "brisk-otter"))
+    const page = (open = running(() => Promise.resolve(booted({ signupStore }))))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    await vi.waitFor(async () => expect(await signupStore.range("")).toEqual([]))
   })
 
   /** A wallet whose PXE holds another account, then the wallet booted after it. */

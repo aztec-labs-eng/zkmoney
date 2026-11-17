@@ -88,6 +88,11 @@ export interface EngineSignup {
   failure?: EngineFailure
   /** What the last account or claim failure leaves the person to do. The next action clears it. */
   refusal?: SignupRefusal
+  /**
+   * The sign-up an earlier launch left may have made a passkey, and filed no claim with it. Another
+   * passkey opens another account, and the earlier one may stay in the person's passwords.
+   */
+  unsaved?: true
 }
 
 /** One step of the sign-up. Each one but "claim" refuses once an account is open on the page. */
@@ -98,7 +103,7 @@ export type SignupAction =
   | { action: "shuffle" }
   /** Chooses the drawn tag. */
   | { action: "keep" }
-  /** Drops the drawn and the chosen tag, and stops a draw. */
+  /** Drops the drawn and the chosen tag, and what the page kept of them, and stops a draw. */
   | { action: "startOver" }
   /** Sets the own tag's text, which the page checks with the claim server. */
   | { action: "checkTag"; tag: string }

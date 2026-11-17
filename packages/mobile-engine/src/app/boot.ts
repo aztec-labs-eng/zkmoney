@@ -114,6 +114,7 @@ export async function bootWallet(
         prover: page.prover,
       },
     )
+    const db = openDatabase(saved.backend)
     const accounts = openAccounts(
       {
         wallet,
@@ -131,7 +132,7 @@ export async function bootWallet(
           // The sandbox's claim server skips its gate for the subject the bootstrap key names.
           accountServiceTestMode: network === Network.SANDBOX,
         },
-        saved: openDatabase(saved.backend),
+        saved: db,
       },
       page,
     )
@@ -148,6 +149,7 @@ export async function bootWallet(
         config: { accountServiceUrl: profile.version.accountServiceUrl },
         chain: accounts.chain,
       },
+      signupStore: db.scoped("signup/"),
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

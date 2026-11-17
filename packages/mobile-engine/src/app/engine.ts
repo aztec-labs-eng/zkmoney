@@ -16,6 +16,7 @@ import {
   valueOf,
   within,
   type Backoff,
+  type Database,
   type Milestones,
   type NamePage,
   type Operations,
@@ -109,6 +110,8 @@ export interface BootedWallet
   find(assertion: PasskeyAssertion, earlier?: PasskeyAssertion): Promise<FoundAccount>
   /** The claim server and the bridge a sign-up draws and checks its tag with. */
   names: NamePage
+  /** The scope of the wallet's store that keeps a sign-up across the app's close. */
+  signupStore: Database
   /** The account of a passkey a sign-up created. */
   create(passkey: PasskeyCreation): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
@@ -496,6 +499,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const held = await answers(assertion, (earlier) =>
         enter((booted) => booted.find(assertion, earlier), true),
       )
+      signup.forget()
       const tag = held.name.get()
       return { address: held.address, ...(tag && { tag }) }
     },

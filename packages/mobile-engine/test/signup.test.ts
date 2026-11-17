@@ -1,14 +1,17 @@
 // The sign-up's claim of the chosen tag, once its account is open: the stages, the refusals and
-// Activate account.
+// Activate account; and the sign-up the wallet's store keeps across the app's close.
 import { createPace } from "@obsidion/core/cadence"
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  memoryBackend,
   memoryStore,
   NameTakenError,
+  openDatabase,
   queries,
   service,
   type ClaimTagOutcome,
+  type Database,
 } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { TagClaim } from "../src/app/claim"
@@ -28,25 +31,35 @@ const NAMES = {
   },
 }
 
-beforeEach(() =>
+/** The tags the claim server drew. */
+let draws = 0
+beforeEach(() => {
+  draws = 0
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname } = new URL(url)
     if (pathname !== "/domain/draw") throw new Error(`no route ${pathname}`)
+    draws++
     return Response.json({
       tag: "brisk-otter",
       nameHash: "0x01",
       grantToken: "grant-brisk-otter",
       expiresAt: 1,
     })
-  }),
-)
+  })
+})
 afterEach(() => vi.unstubAllGlobals())
 
-/** A sign-up with the drawn tag kept, whose account opens at once and claims with `answers`. */
-async function kept(...answers: (() => Promise<ClaimTagOutcome>)[]) {
+/**
+ * One launch of the app's page: its sign-up over the wallet's store `store`, which outlives it.
+ * Its account opens at once and claims with `answers`.
+ */
+function launch(store: Database, ...answers: (() => Promise<ClaimTagOutcome>)[]) {
   const asked: TagClaim[] = []
   const signup = openSignup({
-    wallet: service("wallet", { from: [], retry: "manual" }, async () => ({ names: NAMES })),
+    wallet: service("wallet", { from: [], retry: "manual" }, async () => ({
+      names: NAMES,
+      signupStore: store,
+    })),
     query,
     asks: ASKS,
     failureOf: (e) => toFailure(e),
@@ -58,10 +71,25 @@ async function kept(...answers: (() => Promise<ClaimTagOutcome>)[]) {
     },
   })
   signup.state.subscribe(() => undefined)
-  await signup.act({ action: "start" })
-  await signup.act({ action: "keep" })
   return { signup, asked, state: () => signup.state.get() }
 }
+
+/** A sign-up with the drawn tag kept, whose account opens at once and claims with `answers`. */
+async function kept(...answers: (() => Promise<ClaimTagOutcome>)[]) {
+  const page = launch(openDatabase(memoryBackend()), ...answers)
+  await page.signup.act({ action: "start" })
+  await page.signup.act({ action: "keep" })
+  return page
+}
+
+/** The page iOS ends once its writes land. */
+async function closing(page: ReturnType<typeof launch>, store: Database) {
+  page.signup.close()
+  await store.write(async () => undefined)
+}
+
+const HUNG_UP = new Error("socket hang up")
+const CLAIMED = { tag: "brisk-otter", route: "random", grantToken: "grant-brisk-otter", asks: ASKS }
 
 describe("the sign-up's claim", () => {
   it("claims a drawn tag at the earned price with its grant, and is registered once it lands", async () => {
@@ -109,5 +137,86 @@ describe("the sign-up's claim", () => {
     await creating
     await expect(page.signup.act({ action: "claim" })).rejects.toMatchObject({ code: "invariant" })
     expect(page.state().step).toBe("claimed")
+  })
+})
+
+describe("the sign-up across the app's close", () => {
+  it.each([
+    { left: "a drawn tag", steps: ["start"], restored: { step: "drawn", drawnTag: "brisk-otter" } },
+    {
+      left: "a kept tag",
+      steps: ["start", "keep"],
+      restored: { step: "drawn", chosenTag: { tag: "brisk-otter", paid: false } },
+    },
+  ] as const)("puts back $left, whose claim spends the grant drawn with it", async (case_) => {
+    const store = openDatabase(memoryBackend())
+    const first = launch(store)
+    for (const action of case_.steps) await first.signup.act({ action })
+    await closing(first, store)
+    const next = launch(store, () => Promise.resolve(PENDING))
+    // Create Account at once draws nothing: the action waits for the kept sign-up.
+    await next.signup.act({ action: "start" })
+    expect(next.state()).toMatchObject(case_.restored)
+    await next.signup.act({ action: "keep" })
+    await next.signup.act({ action: "create" })
+    expect(next.asked).toEqual([CLAIMED])
+    expect(draws).toBe(1)
+    expect(next.state()).not.toHaveProperty("unsaved")
+  })
+
+  it.each([
+    { left: "while iOS made its passkey", claims: [] },
+    { left: "after its claim failed", claims: [() => Promise.reject(HUNG_UP)] },
+  ])("says a passkey may be left by a sign-up closed $left", async ({ claims }) => {
+    const store = openDatabase(memoryBackend())
+    const first = launch(store, ...claims)
+    await first.signup.act({ action: "start" })
+    await first.signup.act({ action: "keep" })
+    if (claims.length === 0) void first.signup.creatingPasskey(() => new Promise(() => undefined))
+    else {
+      await first.signup.creatingPasskey(() => Promise.resolve())
+      await expect(first.signup.act({ action: "create" })).rejects.toBe(HUNG_UP)
+    }
+    await closing(first, store)
+    const next = launch(store, () => Promise.resolve(PENDING))
+    await vi.waitFor(() =>
+      expect(next.state()).toMatchObject({ unsaved: true, chosenTag: { tag: "brisk-otter" } }),
+    )
+    // Another passkey's account claims the same tag with the same grant.
+    await next.signup.act({ action: "create" })
+    expect(next.asked).toEqual([CLAIMED])
+    expect(next.state()).not.toHaveProperty("unsaved")
+  })
+
+  it.each([
+    {
+      after: "its claim is filed",
+      end: async ({ signup }: ReturnType<typeof launch>) => {
+        await signup.creatingPasskey(() => Promise.resolve())
+        await signup.act({ action: "create" })
+      },
+    },
+    {
+      after: "Start over",
+      end: async ({ signup }: ReturnType<typeof launch>) => {
+        await signup.creatingPasskey(() => Promise.resolve())
+        await signup.act({ action: "startOver" })
+      },
+    },
+    { after: "a sign-in", end: async ({ signup }: ReturnType<typeof launch>) => signup.forget() },
+  ])("keeps nothing after $after", async ({ end }) => {
+    const store = openDatabase(memoryBackend())
+    const first = launch(store, () => Promise.resolve(PENDING))
+    await first.signup.act({ action: "start" })
+    await first.signup.act({ action: "keep" })
+    await end(first)
+    await vi.waitFor(async () => expect(await store.range("")).toEqual([]))
+    await closing(first, store)
+    const next = launch(store)
+    await next.signup.act({ action: "start" })
+    expect(draws).toBe(2)
+    expect(next.state().step).toBe("drawn")
+    expect(next.state()).not.toHaveProperty("chosenTag")
+    expect(next.state()).not.toHaveProperty("unsaved")
   })
 })
