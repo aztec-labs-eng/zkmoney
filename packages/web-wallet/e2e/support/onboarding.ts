@@ -142,7 +142,7 @@ export async function onboard(
   await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
   // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 180_000 })
+  await expect(page.getByText(/^(Balance|Account)$/i)).toBeVisible({ timeout: 180_000 })
   const address = (
     JSON.parse((await readWalletKey(page, "webwallet.identity"))!) as { address: string }
   ).address

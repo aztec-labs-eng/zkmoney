@@ -1,12 +1,15 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import type { SavingsAccount } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
-import { useDomEffect } from "../../../ui/useDomEffect"
+import { usePickerDismiss } from "../../../ui/usePickerDismiss"
 import copy from "./AccountSwitcher.copy"
 import styles from "./AccountSwitcher.module.css"
 
-/** Home's account pill: Main or Savings, with both balances and their total in the menu. */
+/**
+ * Home's account pill and its menu: both balances and their total. With no account `selected` the
+ * pill names the whole account, as Home shows it.
+ */
 export function AccountSwitcher({
   selected,
   onSelect,
@@ -15,7 +18,7 @@ export function AccountSwitcher({
   total,
   apyLabel,
 }: {
-  selected: SavingsAccount
+  selected?: SavingsAccount
   onSelect: (account: SavingsAccount) => void
   /** Display figures, hidden or unknown as the caller decides; whole dollars and cents, no ticking digits. */
   mainBalance: string
@@ -24,25 +27,14 @@ export function AccountSwitcher({
   apyLabel?: string
 }) {
   const [open, setOpen] = useState(false)
+  const listboxId = useId()
   const ref = useRef<HTMLDivElement>(null)
-  useDomEffect(() => {
-    if (!open) return
-    const outside = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false)
-    }
-    document.addEventListener("pointerdown", outside)
-    document.addEventListener("keydown", escape)
-    return () => {
-      document.removeEventListener("pointerdown", outside)
-      document.removeEventListener("keydown", escape)
-    }
-  }, [open])
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  usePickerDismiss(open, setOpen, ref, triggerRef)
   const pick = (account: SavingsAccount) => {
     onSelect(account)
     setOpen(false)
+    triggerRef.current?.focus()
   }
   const option = (
     account: SavingsAccount,
@@ -73,18 +65,20 @@ export function AccountSwitcher({
   return (
     <div className={styles.switcher} ref={ref}>
       <button
+        ref={triggerRef}
         type="button"
         className={`zkm-btn-reset ${styles.trigger}`}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={listboxId}
         aria-label={copy.select}
         onClick={() => setOpen(!open)}
       >
-        {copy[selected]}
+        {selected ? copy[selected] : copy.account}
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
-        <div className={styles.menu} role="listbox" aria-label={copy.accounts}>
+        <div id={listboxId} className={styles.menu} role="listbox" aria-label={copy.accounts}>
           <small>{copy.accounts}</small>
           {option("main", copy.mainInitial, copy.mainNote, mainBalance)}
           {option(

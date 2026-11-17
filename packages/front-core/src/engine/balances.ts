@@ -218,6 +218,29 @@ export function selectHomeMain(
   }
 }
 
+/**
+ * What Home knows of Savings: its figure once read, with funds on their way into it, or why it has
+ * none. `none`: the account has no Savings.
+ */
+export type HomeSavings =
+  | { status: "read"; atomic: bigint }
+  | { status: "none" | "loading" | "failed" }
+
+/**
+ * Home's headline: Main and Savings together, both at `DEFAULT_DECIMALS`. Each figure counts the
+ * funds on their way where they land, so a move between the two counts once. Until Savings is
+ * read the figure is Main's alone and `missing` says why. Undefined until Main is known.
+ */
+export function selectHomeTotal(
+  main: { shown: bigint | undefined; known: boolean },
+  savings: HomeSavings,
+): { shown: bigint | undefined; missing?: "loading" | "failed" } {
+  if (!main.known || main.shown === undefined) return { shown: undefined }
+  if (savings.status === "read") return { shown: main.shown + savings.atomic }
+  if (savings.status === "none") return { shown: main.shown }
+  return { shown: main.shown, missing: savings.status }
+}
+
 const sameWallet = (a: WalletTokens | null, b: WalletTokens | null) =>
   a === b ||
   (!!a &&

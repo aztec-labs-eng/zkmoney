@@ -1,38 +1,30 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { holdingCatalog, type DeploymentHoldings } from "@obsidion/core/oxide"
+import type { ObsidionAccount } from "@obsidion/sdk"
+import type { WithdrawalRecord } from "../core/services/bridge/types"
+import { assetUsd, holdingValue, type HoldingPrice } from "../core/services/holdings/holdingFigures"
+import type { SavingsDirection } from "../core/services/savings/types"
+import type { ChainReads, SavingsPrice, SavingsPriceRead } from "../oxide/chainReads"
+import { balanceToMove, type BackupRotationRecord } from "./backupRotations"
+import { balanceScope, type BalanceEntry, type HomeSavings } from "./balances"
+import { WalletError } from "./errors"
 import {
-  assetUsd,
-  balanceScope,
-  balanceToMove,
-  derived,
-  memoryStore,
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
-  holdingValue,
   lineMoves,
-  savingsHoldings,
-  selectHoldings,
-  type BackupRotationRecord,
-  type BalanceEntry,
-  type HoldingLine,
   type HoldingLedger,
-  type HoldingPrice,
   type LedgerBurn,
-  type MoveRecord,
-  type QueryState,
-  type ReadonlyStore,
-  type RecordSet,
-  type SavingsDirection,
-  type Service,
-  type WithdrawalRecord,
-  type Loaded,
-  WalletError,
-} from "@obsidion/front-core"
-import type { ObsidionAccount } from "@obsidion/sdk"
-import type { Session } from "../../session/session"
-import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
-import type { PageChain } from "../../session/pageChain"
+} from "./holdingLedger"
+import { savingsHoldings, selectHoldings, type HoldingLine } from "./holdings"
+import type { MoveRecord } from "./moveTransition"
+import type { MoveStore } from "./moves"
+import type { RecordSet } from "./persistentStore"
+import type { QueryState } from "./query"
+import type { Loaded } from "./recordSource"
+import type { Service } from "./service"
+import { derived, memoryStore, type ReadonlyStore } from "./store"
+import type { Withdrawals } from "./withdrawals"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {
@@ -76,22 +68,32 @@ export interface SavingsLine {
   /** Every line's shares are read and the first price read has answered, with a price or not. */
   hydrated: boolean
   /**
+   * Whether `lines` is complete: `pending` until the deployment's holdings, the account and every
+   * holding's shares are read, as an unlisted holding is a line only once its shares are read.
+   * `failed` while the holdings' read has failed.
+   */
+  linesRead: "pending" | "failed" | "ready"
+  /**
    * When the balance store last read each of the deployment's holdings' shares, by holding id. A
    * holding without a line keeps its read, so a claim into a line since emptied stays read.
    */
   sharesReadAt: ReadonlyMap<string, number>
+  /** The block the balance store last read each holding's shares at, by holding id. */
+  sharesAnchor: ReadonlyMap<string, number>
 }
 
 /** A visitor's: it holds no Savings. */
 export const NO_SAVINGS: ReadonlyStore<SavingsLine> = memoryStore<SavingsLine>({
   lines: [],
   hydrated: false,
+  linesRead: "ready",
   sharesReadAt: new Map(),
+  sharesAnchor: new Map(),
 }).readonly
 
 /** What one whole share of the holding held at `portal` redeems for. */
 export async function sharePriceAt(
-  chain: Pick<PageChain, "holdings" | "holdingPrice">,
+  chain: Pick<ChainReads, "holdings" | "holdingPrice">,
   portal: string,
   signal?: AbortSignal,
 ): Promise<bigint> {
@@ -153,6 +155,14 @@ export function selectSavingsLine(
     const token = holding.l2Token.toLowerCase()
     return balances.records.find((e) => e.scope === scope && e.token.toLowerCase() === token)
   }
+  const byHolding = (pick: (entry: BalanceEntry) => number | undefined) =>
+    new Map(
+      (deployment?.holdings ?? []).flatMap((holding) => {
+        const entry = entryOf(holding)
+        const value = entry && pick(entry)
+        return value === undefined ? [] : [[holding.id, value] as const]
+      }),
+    )
   const lines = held.map((line): SavingsLineFigures => {
     const token = line.l2Token.toLowerCase()
     const read = ready(prices)?.find((p) => p.holding.l2Token.toLowerCase() === token)
@@ -186,12 +196,16 @@ export function selectSavingsLine(
     lines,
     hydrated:
       prices.status !== "pending" && lines.length > 0 && lines.every((l) => l.shares !== undefined),
-    sharesReadAt: new Map(
-      (deployment?.holdings ?? []).flatMap((holding) => {
-        const at = entryOf(holding)?.readAt
-        return at === undefined ? [] : [[holding.id, at] as const]
-      }),
-    ),
+    linesRead:
+      holdings.status === "failed"
+        ? "failed"
+        : deployment &&
+          scope !== undefined &&
+          deployment.holdings.every((holding) => entryOf(holding) !== undefined)
+        ? "ready"
+        : "pending",
+    sharesReadAt: byHolding((entry) => entry.readAt),
+    sharesAnchor: byHolding((entry) => entry.anchor),
   }
 }
 
@@ -210,6 +224,25 @@ export function savingsTotal(savings: SavingsLine, usdOf = usdAsRead): bigint | 
     else if (shares !== 0n) return undefined
   }
   return total
+}
+
+/**
+ * Savings for Home's headline: the upgrade lock's figure while it holds one, else `savingsTotal`
+ * with the funds on their way into Savings. Loading until every line is read and priced, failed
+ * when a line with shares has no price once the read answered.
+ */
+export function selectHomeSavings(
+  savings: SavingsLine,
+  { arriving, held }: { arriving: bigint; held?: bigint },
+): HomeSavings {
+  if (held !== undefined) return { status: "read", atomic: held }
+  if (savings.linesRead === "failed") return { status: "failed" }
+  if (savings.linesRead === "pending") return { status: "loading" }
+  const total = savingsTotal(savings)
+  if (total !== undefined) return { status: "read", atomic: total + arriving }
+  if (savings.lines.length === 0)
+    return arriving > 0n ? { status: "read", atomic: arriving } : { status: "none" }
+  return { status: savings.hydrated ? "failed" : "loading" }
 }
 
 /**
@@ -381,7 +414,14 @@ export const selectVaultSwappable = (
 
 /** The session's Savings, rebuilt as its holdings, prices, shares and moves change. */
 export function savingsLine(
-  session: Pick<Session, "page" | "moves" | "withdrawals">,
+  session: {
+    page: {
+      config: { holdings: readonly string[] | undefined; network: string }
+      chain: Pick<ChainReads, "holdings" | "savingsPrices">
+    }
+    moves: Pick<MoveStore, "view">
+    withdrawals: Pick<Withdrawals, "list">
+  },
   account: Service<ObsidionAccount>,
   balances: { view: ReadonlyStore<RecordSet<BalanceEntry>> },
 ): ReadonlyStore<SavingsLine> {

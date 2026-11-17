@@ -11,7 +11,7 @@ import {
   type Transaction,
 } from "@obsidion/front-core"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
-import { selectBackupShares } from "../../features/savings/savingsLine"
+import { selectBackupShares } from "@obsidion/front-core"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
@@ -66,6 +66,7 @@ export function useFeed({
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
+  const sharesAnchor = useStore(session.savingsLine, (s) => s.sharesAnchor)
   const holdingPrices = useHoldingPrices()
   // Pending until the deployment's holdings are read.
   const savingsTokens = useSavingsTokens()
@@ -92,7 +93,12 @@ export function useFeed({
       chainNowSec: chainNow,
       activeNetworkId,
       account: account ?? address,
-      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
+      balanceReadAt: {
+        main: mainReadAt,
+        holdings: sharesReadAt,
+        mainAnchor,
+        holdingAnchors: sharesAnchor,
+      },
       holdingPrices,
       savingsTokens,
       savingsUnknown,
@@ -112,6 +118,8 @@ export function useFeed({
     chainNow,
     mainReadAt,
     sharesReadAt,
+    mainAnchor,
+    sharesAnchor,
     holdingPrices,
     savingsTokens,
     savingsUnknown,

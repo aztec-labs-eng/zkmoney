@@ -1,5 +1,6 @@
 export * from "./types"
 export * from "./savingsMath"
 export * from "./savingsMove"
+export * from "./earningsCalculator"
 export * from "./savingsMoveCopy"
 export * from "./savingsMoveEta"

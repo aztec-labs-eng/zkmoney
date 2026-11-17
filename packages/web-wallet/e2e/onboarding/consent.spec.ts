@@ -88,7 +88,7 @@ test("consent declined: only identifier-free signup events are sent, and the dec
   // Decline persisted: a reload with asked=true does not re-prompt, and the closed gate still sends
   // nothing that names this browser.
   await page.reload()
-  await expect(page.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: FLOW_TIMEOUT })
+  await expect(page.getByText(/^(Balance|Account)$/i)).toBeVisible({ timeout: FLOW_TIMEOUT })
   await expect(share).toHaveCount(0)
   expect(identified()).toEqual([])
 })

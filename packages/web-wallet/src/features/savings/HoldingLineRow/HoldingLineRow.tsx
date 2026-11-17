@@ -4,14 +4,14 @@ import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { ICONS } from "../../../ui/CoinIcon/coinIcons"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import coin from "../../../assets/deposit/coin.svg"
-import { apyPercent } from "../EarningsCalculator"
-import type { HoldingRowView } from "../holdingRows"
+import { apyPercent, type HoldingRowView } from "@obsidion/front-core"
+import type { HoldingWords } from "../../../config/env"
 import copy from "./HoldingLineRow.copy"
 
 export const COIN = 40
 
 /** How a line names itself: its coin, title, the line under it, and its rate. */
-export function holdingFace(row: HoldingRowView) {
+export function holdingFace(row: HoldingRowView<HoldingWords>) {
   const rateName = row.words?.rateName
   return {
     icon: (row.symbol !== undefined && ICONS[row.symbol]) || coin,
@@ -27,7 +27,7 @@ export function HoldingLineRow({
   hidden,
   onClick,
 }: {
-  row: HoldingRowView
+  row: HoldingRowView<HoldingWords>
   hidden: boolean
   onClick?: () => void
 }) {

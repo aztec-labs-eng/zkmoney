@@ -1,13 +1,11 @@
-import { memoryStore } from "@obsidion/front-core"
+import * as actual from "@obsidion/front-core"
 import { DEMO_COMPLETE_ADDRESS } from "../../../src/dev/demoFixtures"
-import * as actual from "../../../src/features/savings/savingsLine"
 import { savingsFixture } from "./savings-seed"
-export * from "../../../src/features/savings/savingsLine"
 
 type Account = Parameters<typeof actual.savingsLine>[1]
 
 // The demo builds no account service; the line reads only the account's complete address.
-const account = memoryStore({
+const account = actual.memoryStore({
   status: "ready",
   value: { getCompleteAddress: () => DEMO_COMPLETE_ADDRESS },
 }).readonly as unknown as Account
