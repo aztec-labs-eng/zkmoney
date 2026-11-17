@@ -1,17 +1,8 @@
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { memoryStore, serviceStatus, useStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
-/**
- * Unix seconds at the L2 tip. Paylink `from_claimable` / `until_claimable` are chain timestamps;
- * the sandbox clock and `Date.now()` routinely diverge (no ticker, per-block slot warp), so UI
- * gates must not use the wall clock.
- */
-export async function latestChainSeconds(node: AztecNode): Promise<number> {
-  const header = (await node.getBlockData("latest"))?.header
-  if (!header) throw new Error("no L2 block — is the node running?")
-  return Number(header.globalVariables.timestamp)
-}
+/** Unix seconds at the L2 tip, read here so the suites that stub this module keep their seam. */
+export { latestChainSeconds } from "@obsidion/front-core"
 
 /** Calls `notify` with the clock's seconds once read, and with each change. */
 export function subscribeToChainSeconds(

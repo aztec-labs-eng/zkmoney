@@ -5,7 +5,7 @@ import { activeNamespace, switchSession, type Session } from "../../src/session/
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
-import type { PrimedReads } from "../../src/app/pageChain"
+import type { PrimedReads } from "@obsidion/front-core"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
