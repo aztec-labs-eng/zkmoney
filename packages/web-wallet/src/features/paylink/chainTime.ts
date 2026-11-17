@@ -1,6 +1,8 @@
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { memoryStore, serviceStatus, useStore, type ReadonlyStore } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
+
+/** Unix seconds at the L2 tip, read here so the suites that stub this module keep their seam. */
+export { latestChainSeconds } from "@obsidion/front-core"
 
 /** Calls `notify` with the clock's seconds once read, and with each change. */
 export function subscribeToChainSeconds(

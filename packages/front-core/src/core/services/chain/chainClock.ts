@@ -1,12 +1,9 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import {
-  liveStore,
-  WalletError,
-  type QueryEntry,
-  type QueryFactory,
-  type ReadonlyStore,
-  type Service,
-} from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
+import { liveStore } from "../../../engine/liveStore"
+import type { QueryEntry, QueryFactory } from "../../../engine/query"
+import type { Service } from "../../../engine/service"
+import type { ReadonlyStore } from "../../../engine/store"
 
 /**
  * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
@@ -103,6 +100,6 @@ function subscribedSeconds(tip: QueryEntry<Tip>): ReadonlyStore<number | undefin
  */
 export async function latestChainSeconds(node: AztecNode): Promise<number> {
   const header = (await node.getBlockData("latest"))?.header
-  if (!header) throw new Error("no L2 block — is the node running?")
+  if (!header) throw new WalletError("unknown", "no L2 block — is the node running?")
   return Number(header.globalVariables.timestamp)
 }

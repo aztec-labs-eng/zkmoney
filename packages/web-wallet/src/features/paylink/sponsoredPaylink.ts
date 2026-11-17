@@ -1,5 +1,4 @@
 import { WalletError } from "@obsidion/core/errors"
-import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -45,7 +44,6 @@ import {
   encodePaylinkInline,
   decodePaylinkInline,
   nextOperationId,
-  PAYLINK_TERMS_REFUSAL,
   paylinkVoucherUses,
   readClaimFpcAllowance,
   UnknownRailError,
@@ -119,6 +117,15 @@ import {
   noteSubscribed,
 } from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import {
+  decodeLink as decodeLinkView,
+  EmailPaylinkUnsupportedError,
+  linkClaimBlock,
+  NOTE_READ_TIMEOUT_MS,
+  viewLink as readLinkView,
+  type LinkFlavor,
+  type LinkPageFacts,
+} from "@obsidion/front-core"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
@@ -138,7 +145,7 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
+import type { CreateStage, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
@@ -1685,7 +1692,7 @@ export async function linkRefundable(
   row: Pick<PaylinkRecord, "untilClaimable" | "refundableUntil"> | null,
   fragment: string,
 ): Promise<"now" | "later" | "spending" | "spent"> {
-  const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))
+  const spentAt = await linkClaimBlock(deps, fragment)
   if (spentAt !== undefined)
     return spentAt <= (await deps.wallet.node.getBlockNumber("checkpointed")) ? "spent" : "spending"
   const now = await latestChainSeconds(deps.wallet.node)
@@ -1837,4 +1844,36 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
   } catch {
     // Malformed fragment: the screen shows its own error card; nothing to report.
   }
+}
+
+/** What decoding a link reads of the page's config. */
+function linkPageFacts(config: WebWalletConfig): LinkPageFacts {
+  return {
+    network: config.network,
+    l1ChainId: config.l1ChainId,
+    profileRollupVersion: config.profileRollupVersion,
+    emailLockedLinks: emailLockedLinksEnabled,
+  }
+}
+
+/** The link its fragment states, with the URL this wallet shares it at; see front-core's `decodeLink`. */
+export function decodeLink(config: WebWalletConfig, fragment: string): PaymentLink {
+  return {
+    ...decodeLinkView(linkPageFacts(config), fragment),
+    url: paylinkShareUrl(fragment, config.network),
+  }
+}
+
+/** The link read from chain now, its sender tag checked on the page's registry; see front-core's `viewLink`. */
+export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
+  const { page } = deps.session
+  const link = await readLinkView(
+    {
+      ...deps,
+      facts: linkPageFacts(page.config),
+      resolveTag: (tag) => resolveTagViaRegistry(page, tag),
+    },
+    fragment,
+  )
+  return { ...link, url: paylinkShareUrl(fragment, page.config.network) }
 }

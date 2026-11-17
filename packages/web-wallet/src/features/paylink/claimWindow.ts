@@ -9,11 +9,11 @@ import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,
   memoryStore,
+  secondsToOpeningBlock,
   useStore,
 } from "@obsidion/front-core"
-import type { ReadonlyStore } from "@obsidion/front-core"
+import type { LinkStatus, ReadonlyStore, SlotGrid } from "@obsidion/front-core"
 import type { Session } from "../../session/session"
-import type { LinkStatus, PaymentLink } from "./types"
 
 /** A link that can no longer be claimed has nothing else to offer: its message is the whole page. */
 export const CLOSED_LINK_COPY: Record<

@@ -1,4 +1,12 @@
 /**
+ * Recipient-side claim window. `from_claimable` is not in the URL — it lives in the escrow note
+ * (and on this device's create row). Compare against chain-tip seconds, never the wall clock: the
+ * sandbox ticker and `Date.now()` routinely diverge.
+ */
+
+import type { LinkView } from "./linkView"
+
+/**
  * Seconds past `from_claimable` before the wallet offers a claim. The prompt reads the node tip, but the
  * claim proves against the block the PXE has synced to, which trails the tip; a claim taken at the
  * boundary was refused as not yet claimable.
@@ -7,7 +15,7 @@ export const PAYLINK_CLAIM_MARGIN_SECONDS = 30
 
 /** The link at `chainNow`, by the contract's `is_past`. An unknown tip or window reads as open;
  *  the contract still refuses a late claim. */
-export function withExpiry(link: PaymentLink, chainNow: number | undefined): PaymentLink {
+export function withExpiry<L extends LinkView>(link: L, chainNow: number | undefined): L {
   const past = link.claimableUntil != null && chainNow != null && chainNow > link.claimableUntil
   return link.status === "unclaimed" && past ? { ...link, status: "expired" } : link
 }
@@ -26,7 +34,7 @@ export function claimWaitSeconds(
 }
 
 /** Slot boundaries are `genesis + k * slotDuration`, in Unix seconds on a live network. */
-interface SlotGrid {
+export interface SlotGrid {
   genesis: number
   slotDuration: number
 }
