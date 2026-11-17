@@ -29,7 +29,6 @@ import {
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
   valueOf,
-  registrationCustody,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -51,6 +50,7 @@ import { BrowserContractServiceStorage } from "../platform/contracts/BrowserCont
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { pageBackupReminder, type BackupReminder } from "../features/backupPasskey/backupReminder"
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
+import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
 import { createClaims, type Claims } from "../features/paylink/claims"
 import { verifyTag } from "../features/contacts/registryResolution"

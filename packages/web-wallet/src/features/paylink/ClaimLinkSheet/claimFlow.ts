@@ -1,7 +1,6 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
 import {
   bestEffort,
-  committedProverTip,
   memoryStore,
   TxInFlightError,
   valueOf,
@@ -41,6 +40,7 @@ import {
   ticketSignupContinuation,
   ticketSignupSpent,
 } from "../ticketContinuation"
+import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
 import type { LinkFunding } from "../claims"
