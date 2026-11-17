@@ -166,6 +166,7 @@ fi
 
 if [ "$NEEDS_DEPLOY" = "1" ]; then
   echo "Deploying sandbox oxide stack..."
+  drop_oxide_service_state
   (cd "$SANDBOX_ENV_DIR" && "${PNPM[@]}" run oxide:sandbox:deploy)
   echo ""
   # A fresh oxide deploy means a fresh (or reset) chain — run the Obsidion deploy too; its
