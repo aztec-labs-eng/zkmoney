@@ -12,7 +12,6 @@ import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
@@ -21,14 +20,24 @@ import {
   bestEffort,
   broadcastAttemptEnded,
   broadcastJob,
-  refundRuns,
   withdrawalFailure,
-  linkIdFor,
   linkIdOf,
   loadRecords,
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+} from "@obsidion/front-core"
+import {
+  createdLink,
+  createLinkClaimer,
+  linkSummary,
+  linkToken,
+  markLinkClaimed,
+  payout,
+  writing,
+  type ClaimRider,
+  type LinkStores,
+  type Payout,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -47,7 +56,6 @@ import {
   paylinkVoucherUses,
   readClaimFpcAllowance,
   UnknownRailError,
-  ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type PaylinkNoteView,
@@ -71,12 +79,10 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   parseEscrowAmount,
   PaylinkWindowClosedError,
-  type TokenInTxService,
   newWithdrawalLocalId,
   upsertSavedL1WalletContact,
   type AddressScreener,
   type WithdrawalRecord,
-  readPaylinkNote,
   paylinkWindows,
   withdrawalAmounts,
   withdrawalRecipients,
@@ -84,7 +90,6 @@ import {
   goldenTicketCoverage,
   allowanceCovers,
   deriveAllowanceState,
-  type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import {
@@ -286,46 +291,6 @@ async function redeemPendingDeposits(
   await writeDeviceKeys(session.database, { pendingDeposits: JSON.stringify(remaining) })
 }
 
-/** The wallet token as a link's record, and its claim's or refund's row, show it. */
-async function linkToken(
-  deps: ReadyPaylinkDeps,
-  amount: { atomic: bigint; human: number } | undefined,
-): Promise<TokenInTxService> {
-  const token = await deps.tokenService.fetchTokenInformation()
-  return {
-    symbol: token.symbol,
-    name: token.name,
-    address: token.address,
-    logo: "",
-    amount: amount?.human ?? 0,
-    decimals: token.decimals,
-    // Single USD-pegged asset; the activity feed multiplies amount × price.
-    price: 1,
-    hasUnknownAmount: amount === undefined,
-  }
-}
-
-type Payout = Extract<OperationKind, { kind: "paylink-claim" | "paylink-refund" }>
-
-/** What a claim's or refund's row shows. */
-async function payout(
-  deps: ReadyPaylinkDeps,
-  kind: Payout["kind"],
-  params: PaylinkParams,
-  amount: { atomic: bigint; human: number } | undefined,
-): Promise<Payout> {
-  return {
-    kind,
-    payload: {
-      networkId: deps.wallet.networkId.toLowerCase(),
-      token: await linkToken(deps, amount),
-      amountAtomic: String(amount?.atomic ?? 0n),
-      flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
-      linkId: linkIdFor(params),
-    },
-  }
-}
-
 /** A claim's or refund's operation takes what its row shows, before the proof. */
 async function startPayout(
   op: OperationHandle,
@@ -336,33 +301,6 @@ async function startPayout(
 ): Promise<void> {
   await op.transfer(await payout(deps, kind, params, amount))
 }
-
-/**
- * The note a claim reads before its proof. A note the link was not made for is the link's claim's
- * final failure, so the claim's payload goes on before the refusal throws.
- */
-export async function claimNote(
-  op: OperationHandle,
-  deps: ReadyPaylinkDeps,
-  params: PaylinkParams,
-  read: Promise<PaylinkNoteView | undefined>,
-): Promise<PaylinkNoteView | undefined> {
-  try {
-    return await read
-  } catch (e) {
-    if (e instanceof WalletError && e.code === "paylink.termsMismatch")
-      await startPayout(op, deps, "paylink-claim", params, undefined)
-    throw e
-  }
-}
-
-/** The operation's one-line name, e.g. "$25 paylink". */
-function linkSummary(amount: string | number | null | undefined): string {
-  return amount == null ? "Paylink" : `$${amount} paylink`
-}
-
-/** The stores a link's writes commit to together. */
-export type LinkStores = Pick<Session, "paylinks" | "operations" | "db">
 
 /** What a paylink flow reads and writes in the session it runs in: a task's core, or a session. */
 export type PaylinkSession = Pick<
@@ -399,15 +337,6 @@ async function linkOfOperation(
 ): Promise<PaylinkRecord | undefined> {
   const [link] = await loadRecords(paylinks.where("operation", operationId.toLowerCase()))
   return link
-}
-
-/** Runs `fn` in one write, once the operations and link stores are open. */
-async function writing<T>(
-  { operations, paylinks, db }: LinkStores,
-  fn: (w: Write) => Promise<T>,
-): Promise<T> {
-  await Promise.all([operations.ready, paylinks.ready])
-  return db.write(fn)
 }
 
 /**
@@ -490,39 +419,6 @@ export async function paylinkFailure(
   if (inFlight) return new TxInFlightError(inFlight, error)
   await dropCancelledLink(stores, operationId, error)
   return error
-}
-
-/**
- * The link `account` made that `params` names. The flavor and the rollup are part of its identity,
- * so same-day direct and email links, and two rollups' links, never share one.
- */
-async function createdLink(
-  { paylinks }: LinkStores,
-  params: PaylinkParams,
-  account?: string,
-  w?: Write,
-): Promise<PaylinkRecord | undefined> {
-  const link = await paylinks.get(linkIdFor(params), w)
-  return link && (account === undefined || link.obsidionAccountAddress === account)
-    ? link
-    : undefined
-}
-
-/** When this account created the link, marks it claimed by this account. */
-export async function markLinkClaimed(
-  stores: LinkStores,
-  params: PaylinkParams,
-  account: string,
-): Promise<void> {
-  const link = await createdLink(stores, params, account)
-  if (!link) return
-  await stores.paylinks.apply(link.id, {
-    type: "claimed",
-    at: Date.now(),
-    epoch: link.reorgEpoch,
-    refundInFlight: refundRuns(stores.operations, link.id),
-    by: "self",
-  })
 }
 
 /** Marks the creator's link refunded, with the refund's hash: the link carries the round trip. */
@@ -919,7 +815,10 @@ export interface ClaimSponsoredLinkOptions {
   batchRegistrationBroadcast?: boolean
 }
 
-/** Resolves to the claim tx hash. */
+/**
+ * Resolves to the claim tx hash. front-core's claimer runs the claim; the web wallet names its
+ * rail, carries its registration burn, and reports its analytics.
+ */
 async function claimSponsoredLinkFlow(
   op: OperationHandle,
   input: SponsoredPaylinkDeps,
@@ -931,117 +830,83 @@ async function claimSponsoredLinkFlow(
 ): Promise<string> {
   onStage?.("building")
   const deps = await readyPaylinkDeps(input)
-  const stores = deps.session
-  const svc = service(deps)
-  const params = decodePaylinkInline(fragment)
-  const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
-  if (isEmail && !zkProof) {
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
+  const { network } = input.session.page.config
+  const claimer = createLinkClaimer({
+    wallet: deps.wallet,
+    account: deps.account,
+    tokenService: deps.tokenService,
+    contractService: deps.contractService,
+    paylinks: service(deps),
+    sponsor: (params) => claimRail(deps, params, Boolean(opts?.fundRegistration)),
+    landed: (sponsor) => {
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+    },
+    links: deps.session,
+    progress: deps.session.page.prover.progress,
+    network,
+    now: deps.session.page.now,
+  })
+  return claimer.claim(op, fragment, {
+    prepare,
+    onStage,
+    zkProof,
+    rider: (params, note) => registrationRider(deps, params, note, prepare, op.operationId, opts),
+    onClaimed: (params, amount) => {
+      const flavor = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
+      const decimals = tokenDecimalsForNetwork(network)
+      emitPaylinkStage("claimed", flavor, deps, params.secret, amount, decimals)
+    },
+  })
+}
+
+/**
+ * What a claim that funds the account's registration adds to its batch: the burn to the
+ * registration's SIPA, and the broadcast of that address while it is not published. None for a
+ * plain claim. Its reads run under the claim's `prepare`, which it clears before it sends anything.
+ */
+async function registrationRider(
+  deps: ReadyPaylinkDeps,
+  params: PaylinkParams,
+  note: PaylinkNoteView | undefined,
+  prepare: ReturnType<typeof deadline>,
+  operationId: string,
+  opts?: ClaimSponsoredLinkOptions,
+): Promise<ClaimRider | undefined> {
+  const slice = await prepare.within(
+    registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
+  )
+  if (!slice) return undefined
+  const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
+  let publish = slice.unpublished
+    ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
+    : undefined
+  // What follows sends, and is never cut short.
+  prepare.clear()
+  // The address the burn pays is published before the burn, by the batch or on its own.
+  if (publish && !publish.calls) {
+    await publish.alone()
+    publish = undefined
   }
-  // The operation's row is up already; the note read fills it in. The payload names the link, so
-  // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
-  const flavor: LinkFlavor = isEmail ? "email" : "direct"
-  const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
-  op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
-  const { operationId } = op
-  await startPayout(
-    op,
-    deps,
-    "paylink-claim",
-    params,
-    note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
-  )
-  const [{ sponsor, voucherRail }] = await prepare.within(
-    Promise.all([
-      claimRail(deps, params, Boolean(opts?.fundRegistration)),
-      isEmail
-        ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
-        : undefined,
-    ]),
-  )
-  onStage?.("proving")
-  let txHash: string
-  let burn: Awaited<ReturnType<typeof seedRegistrationBurn>> | undefined
-  let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
-  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
-  try {
-    const slice = await prepare.within(
-      registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
-    )
-    const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
-    publish = slice?.unpublished
-      ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
-      : undefined
-    // What follows sends, and is never cut short.
-    prepare.clear()
-    // The address the burn pays is published before the burn, by the batch or on its own.
-    if (publish && !publish.calls) {
-      await publish.alone()
+  const burn = await seedRegistrationBurn(deps, params, slice, operationId)
+  return {
+    withdraw: burnArgs(slice),
+    broadcasts: publish?.calls,
+    stamp: (hash, w) => burn.stamp(hash, w),
+    async alone() {
+      await publish?.alone()
       publish = undefined
-    }
-    burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
-    const send = (broadcasts?: ContractFunctionInteraction[]) =>
-      svc.claimSponsoredPaylink(params, sponsor, {
-        operationId,
-        // The claim's operation and the burn riding it hold the hash, in one write, before the
-        // node takes it.
-        onTxHash: async (hash) => {
-          await writing(stores, async (w) => {
-            if (!(await stores.operations.apply(operationId, { type: "sent", txHash: hash }, w)))
-              throw new WalletError("invariant", "paylink claim: no record for its hash")
-            await burn?.stamp(hash, w)
-          })
-        },
-        ...(isEmail ? { zkProof } : {}),
-        ...(voucherRail
-          ? {
-              voucher: {
-                railId: voucherRail.railId,
-                // Same-batch SIPA burn when this claim is paying for a pending registration.
-                ...(slice ? { withdraw: burnArgs(slice) } : {}),
-              },
-            }
-          : slice
-          ? { withdraw: burnArgs(slice) }
-          : {}),
-        ...(broadcasts ? { broadcasts } : {}),
-      })
-    try {
-      try {
-        txHash = await send(publish?.calls)
-      } catch (err) {
-        if (!publish || !(err instanceof ClaimBatchFullError)) throw err
-        // A batch with no room for the broadcast: it goes first, on its own, and the burn after.
-        await publish.alone()
-        publish = undefined
-        txHash = await send()
-      }
-    } catch (err) {
-      // A batch that went out is a claim that went out: the burn's record keeps its hash, and the
-      // chain settles both.
-      const broadcast = burn ? await burn.recover(err) : null
-      if (!broadcast) throw err
-      await publish?.inFlight(broadcast)
-      throw new TxInFlightError(broadcast, err)
-    }
-    await publish?.landed()
-    await burn?.mined(txHash)
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-    onStage?.("submitting")
-    await bestEffort(
-      "unknown",
-      markLinkClaimed(stores, params, deps.account.getAddress().toString()),
-    )
-  } catch (e) {
-    if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
-  } finally {
-    submission.stop()
+    },
+    async recover(err) {
+      const broadcast = await burn.recover(err)
+      if (broadcast) await publish?.inFlight(broadcast)
+      return broadcast
+    },
+    async landed(txHash) {
+      await publish?.landed()
+      await burn.mined(txHash)
+    },
   }
-  emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
-  return txHash
 }
 
 /** Why a required registration burn could not go into the claim batch. */
@@ -1638,7 +1503,12 @@ async function claimLinkToL1Flow(
     }
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-    await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
+    await markLinkClaimed(
+      deps.session,
+      params,
+      deps.account.getAddress().toString(),
+      deps.session.page.now(),
+    )
     if (deps.session.contacts)
       void upsertSavedL1WalletContact(deps.session.contacts, {
         address: recipient,

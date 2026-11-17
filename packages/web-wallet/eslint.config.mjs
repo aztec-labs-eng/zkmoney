@@ -66,7 +66,6 @@ export default migrated({
     "src/features/operations/operations.ts",
     "src/features/operations/operationsTasks.ts",
     "src/features/paylink/ClaimLinkSheet/claimFlow.ts",
-    "src/features/paylink/claims.ts",
     "src/features/paylink/chainClock.ts",
     "src/features/paylink/paylinkTasks.ts",
     "src/features/paylink/ticketClaim.ts",
