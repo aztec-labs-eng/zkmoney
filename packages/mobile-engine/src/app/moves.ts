@@ -1,6 +1,6 @@
 // An account's Savings moves: front-core's moves Tasks and the page's part of their ports. A move's
-// burn rides the account's ClaimFPC rail, as a withdrawal's does. One out of Savings needs its
-// token's co-signer, which the page has not yet, nor has it an L1 wallet for a move's own Ethereum
+// burn rides the account's ClaimFPC rail, as a withdrawal's does, and one out of Savings connects
+// its token's co-signer from the token's fleet. The page has no L1 wallet for a move's own Ethereum
 // transaction.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
@@ -14,7 +14,10 @@ import {
   savingsLookup,
   settleMoves,
   shareRescanTokens,
+  keyedService,
+  type ChainFacts,
   type ChainReads,
+  type FleetSignerConnector,
   type Milestones,
   type MovePorts,
   type MovesDeps,
@@ -27,15 +30,33 @@ import {
   withdrawalLimitProblem,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
-import type { Address, PublicClient } from "viem"
+import type { Address, Hex, PublicClient } from "viem"
 import { openWithdrawals, type WithdrawalsDeps } from "./withdrawals"
 
 /** The Tasks the engine runs for an account's Savings, given how it wakes one. */
 export type SavingsTasks = (wake: (task: Task) => void) => Task[]
 
-/** What a move's burn reads and the page has none of yet: the burn refuses there, before it proves. */
-export const pageLacks = (what: string) => (): never => {
-  throw new WalletError("invariant", `the page has no ${what} yet`)
+/**
+ * Each Savings token's co-signer, as the web wallet's page chain connects it: its deployment's
+ * fleet, sealing to the domain of the portal its immutables name. One signer per fleet and portal;
+ * a `FleetSigner` re-pins itself when its enclave goes, so it has no dispose.
+ */
+export function tokenCoSigners(
+  chain: Pick<ChainFacts, "bridgeOfToken" | "tokenImmutablesOf">,
+  connect: FleetSignerConnector,
+): MovesPage["chain"]["teeSignerOfToken"] {
+  const signers = keyedService(
+    "fleetSigner",
+    { retry: "manual" },
+    ([fleet, portal]: [string, Hex]) => connect(fleet, portal),
+  )
+  return async (token) => {
+    const [bridge, { portal }] = await Promise.all([
+      chain.bridgeOfToken(token).read(),
+      chain.tokenImmutablesOf(token).read(),
+    ])
+    return signers(bridge.enclaveUrl, portal.toString() as Hex).ready()
+  }
 }
 
 /** A move's L1 step: the person's own Ethereum transaction, which the web wallet sends. */

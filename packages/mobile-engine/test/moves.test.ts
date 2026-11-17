@@ -5,7 +5,8 @@
  * sighting of a vault move's burn binds the vault's rail on the page's moves ports. A move whose burn
  * a killed launch left proving fails with that burn's withdrawal. The page refuses a move's own L1
  * step and a burn over its cap. A burn rides the account's ClaimFPC rail, which a refused one fails
- * its record in the words of, and the activity lists a move's burn as no withdrawal of its own.
+ * its record in the words of. A move out connects its Savings token's co-signer at the token's own
+ * fleet and portal, once for each, and the activity lists a move's burn as no withdrawal of its own.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Network } from "@obsidion/core/constants"
@@ -40,13 +41,14 @@ import type {
   ClaimSponsorContext,
   ObsidionAccount,
   ObsidionWallet,
+  RegisteredTeeSigner,
   TokenService,
 } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { openActivity } from "../src/app/activity"
 import type { OpenedAccount } from "../src/app/engine"
-import { accountMoves, openSavingsTasks, pagePlatform } from "../src/app/moves"
+import { accountMoves, openSavingsTasks, pagePlatform, tokenCoSigners } from "../src/app/moves"
 import type { WithdrawalsDeps } from "../src/app/withdrawals"
 import {
   DAI_PORTAL,
@@ -333,7 +335,7 @@ function onRail(refused?: Error) {
 /**
  * The account's moves as `account.ts` wires them: `accountMoves` over a deployment of `holdings`,
  * none of which the profile lists, and its ports on the page's platform over `l1` and the account's
- * `sponsorship`, with `main` its Main token. `asked` keeps each token the page's token services
+ * `sponsorship`, with `main` its Main token and `teeSignerOfToken` its co-signers. `asked` keeps each token the page's token services
  * are asked for.
  */
 function pagePorts({
@@ -342,6 +344,8 @@ function pagePorts({
   l1 = {} as PublicClient,
   sponsorship = onRail().sponsorship as Parameters<typeof pagePlatform>[0]["sponsorship"],
   main = { getBalance: async () => 100n } as object,
+  teeSignerOfToken = (() =>
+    Promise.reject(new Error("no co-signer"))) as MovesPage["chain"]["teeSignerOfToken"],
 } = {}) {
   const db = openDatabase(memoryBackend())
   const now = () => 5_000
@@ -349,9 +353,12 @@ function pagePorts({
   const operations = createOperations({ db, now })
   const account = { getAddress: () => ADDRESS, getCompleteAddress: () => ADDRESS }
   const asked: string[] = []
+  const signed: RegisteredTeeSigner[] = []
   const share = {
     fetchTokenInformation: async () => ({ symbol: "sUSDS", decimals: 18 }),
     getTokenContract: async () => ({}),
+    getBalance: async () => 100n,
+    setTeeSigner: (signer: RegisteredTeeSigner) => void signed.push(signer),
   }
   const wiring = accountMoves({
     config: { holdings: undefined, network: "sandbox", l1ChainId: 1 },
@@ -362,6 +369,7 @@ function pagePorts({
       holdings: { read: async () => ({ holdings, rejected: [] }) },
       oxideTuple: { read: async () => ({ portal: MAIN }) },
       txAmountCap: () => ({ read: async () => 1_000n }),
+      teeSignerOfToken,
     },
   } as unknown as MovesPage)
   const ports = wiring.ports({
@@ -383,13 +391,13 @@ function pagePorts({
     platform: pagePlatform({ secret: new Fr(1n), l1, recoveryAccount: RECOVERY, sponsorship }),
   } as unknown as Parameters<typeof wiring.ports>[0])
   ends.push(() => ports.close())
-  return { wiring, ports, withdrawals, operations, asked }
+  return { wiring, ports, withdrawals, operations, asked, signed }
 }
 
 /** The account's moves ports over the page's platform, with no holding bound. */
 async function pageMoves(over: Parameters<typeof pagePorts>[0] = {}) {
-  const { ports, withdrawals, operations } = pagePorts(over)
-  return { moves: (await ports.ready()).account, withdrawals, operations }
+  const { ports, withdrawals, operations, signed } = pagePorts(over)
+  return { moves: (await ports.ready()).account, withdrawals, operations, signed }
 }
 
 /** A burn into Savings from Main's bridge. */
@@ -493,6 +501,84 @@ describe("a move's burn on the account's ClaimFPC rail", () => {
       record: await withdrawals.get(sponsored.withdrawalLocalId),
       noted: rail.noted,
     }).toMatchObject({ record: { phase: "failed", failure: { code } }, noted: [] })
+  })
+})
+
+/** The Savings token, on its own bridge: a portal and a fleet that are not Main's. */
+const SHARE = `0x${"5e".repeat(32)}`
+const SAVINGS_PORTAL = getAddress(`0x${"5a".repeat(20)}`)
+const FLEETS: Record<string, string> = {
+  [TOKEN]: "https://main.fleet",
+  [SHARE]: "https://savings.fleet",
+}
+const PORTALS: Record<string, Address> = { [TOKEN]: MAIN, [SHARE]: SAVINGS_PORTAL }
+const SIGNER = { name: "Savings co-signer" } as unknown as RegisteredTeeSigner
+
+/** Each token's co-signer over its own bridge, keeping each fleet and portal connected. The first `fails` connects throw. */
+function coSigned(fails = 0) {
+  const connected: [string, Hex][] = []
+  let failing = fails
+  const chain = {
+    bridgeOfToken: (token: string) => ({ read: async () => ({ enclaveUrl: FLEETS[token] }) }),
+    tokenImmutablesOf: (token: string) => ({
+      read: async () => ({ portal: { toString: () => PORTALS[token] } }),
+    }),
+  } as unknown as Parameters<typeof tokenCoSigners>[0]
+  const teeSignerOfToken = tokenCoSigners(chain, async (fleet, portal) => {
+    connected.push([fleet, portal])
+    if (failing-- > 0) throw new Error("the fleet is down")
+    return SIGNER
+  })
+  return { teeSignerOfToken, connected }
+}
+
+/** A burn out of Savings over its portal's cap: it connects its co-signer, then refuses. */
+const out = {
+  direction: "out",
+  source: { portal: SAVINGS_PORTAL, l2Token: SHARE, tuple: {} },
+  amount: 2_000n,
+  operationId: "op-out",
+  withdrawalLocalId: "wd-out",
+  holdingId: SKY_HOLDING.id,
+} as unknown as BurnRequest
+
+describe("a move out's co-signer", () => {
+  it("connects at its Savings token's own fleet and portal, not Main's, and signs with it", async () => {
+    const { teeSignerOfToken, connected } = coSigned()
+    const { moves, signed } = await pageMoves({ teeSignerOfToken })
+    await expect(moves.burn(out)).rejects.toMatchObject({ code: "move.overNetworkLimit" })
+    expect({ connected, signed }).toEqual({
+      connected: [["https://savings.fleet", SAVINGS_PORTAL]],
+      signed: [SIGNER],
+    })
+  })
+
+  it("connects once for its fleet and portal: a second move out signs with the same signer", async () => {
+    const { teeSignerOfToken, connected } = coSigned()
+    const { moves, signed } = await pageMoves({ teeSignerOfToken })
+    await expect(moves.burn(out)).rejects.toMatchObject({ code: "move.overNetworkLimit" })
+    await expect(moves.burn({ ...out, operationId: "op-out-2" })).rejects.toMatchObject({
+      code: "move.overNetworkLimit",
+    })
+    expect({ connected: connected.length, signed }).toEqual({
+      connected: 1,
+      signed: [SIGNER, SIGNER],
+    })
+  })
+
+  it("refuses a move out whose co-signer fails to connect, with move.signerUnreachable, and connects again on the next", async () => {
+    const { teeSignerOfToken, connected } = coSigned(1)
+    const { moves, signed, withdrawals } = await pageMoves({ teeSignerOfToken })
+    await expect(moves.burn(out)).rejects.toMatchObject({ code: "move.signerUnreachable" })
+    expect(signed).toEqual([])
+    await expect(moves.burn({ ...out, operationId: "op-out-2" })).rejects.toMatchObject({
+      code: "move.overNetworkLimit",
+    })
+    expect({ connected: connected.length, signed, records: await withdrawals.all() }).toEqual({
+      connected: 2,
+      signed: [SIGNER],
+      records: [],
+    })
   })
 })
 
