@@ -4,38 +4,39 @@
 import { DEFAULT_DECIMALS, L1_CHAIN_ID, type Network } from "@obsidion/core/constants"
 import type { Failure } from "@obsidion/core/errors"
 import {
-  checkSpentViaPaylinkService,
-  createCatchUp,
+  chainPass,
   createClock,
   createContactsByL2,
   createTagForwardResolver,
-  createTransferEventSource,
   depositAmounts,
   depositPhaseCopy,
   derived,
   feedBase,
   feedSources,
+  fixed as fixedService,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
   memoryStore,
   normalizeTag,
-  rebuildPaylinks,
   selectContactDirectory,
   selectFeed,
   swapWithdrawalAmounts,
-  sweepLinks,
-  TransferEventScanner,
+  transferScan,
   validateAddress,
+  WalletSyncCoordinator,
   WITHDRAWAL_FUNDS_UNSENT,
   WITHDRAWAL_PHASE_COPY,
   withdrawalGroupAmount,
   withdrawalWait,
   worstWithdrawalPhase,
+  type BalanceStore,
+  type CatchUp,
   type Contacts,
   type Database,
   type FeedItem,
+  type Milestones,
   type Operations,
   type Paylinks,
   type ReadonlyStore,
@@ -45,13 +46,13 @@ import {
   type TokenTransaction,
   type Transaction,
   type Transfers,
-  type TransferScanPass,
+  type TransferScan,
   type WithdrawalPhase,
   type WithdrawalRecord,
   type Withdrawals,
 } from "@obsidion/front-core"
 import {
-  PaylinkService,
+  createWalletSyncSource,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -81,6 +82,14 @@ export interface ActivityDeps {
   now: () => number
   transfers: Transfers
   links: Paylinks
+  /** The transfer scan's, which the Session's Milestones also follow. */
+  catchUp: CatchUp
+  /** The scan's refreshes read only while the page shows. */
+  visible: ReadonlyStore<boolean>
+  /** Where each pass stores Main's balance, read at the anchor it scanned at. */
+  balance: { store: Pick<BalanceStore, "write">; scope: string }
+  /** Each pass marks the first balance and the history at head. */
+  milestones: Pick<Milestones, "mark">
   wallet: ObsidionWallet
   account: ObsidionAccount
   /** Main's token. */
@@ -106,35 +115,47 @@ export interface ActivityDeps {
 }
 
 export interface AccountActivity {
-  /** One pass of the transfer scan. False when a part of it could not complete. */
-  scan(pass: TransferScanPass): Promise<boolean>
-  /** Rebuilds the links the account made and settles the claimed ones. False when a link waits. */
-  links(signal: AbortSignal): Promise<boolean>
+  /** The transfer scan, which stores Main's balance and each token `alsoRead` adds at every pass. */
+  scan: TransferScan
+  /** A pass over the links the account made: their rebuild from chain, then the claim sweep. */
+  links: ReturnType<typeof chainPass>
   list: ReadonlyStore<EngineActivity>
   /** The account's transfers, newest first. */
   transactions: ReadonlyStore<RecordSet<Transaction>>
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info, transfers, links } = deps
+  const { wallet, account, token, contracts, info, transfers, links, catchUp } = deps
   const accountAddress = account.getAddress().toString()
-  const catchUp = createCatchUp()
-  const source = createTransferEventSource({
-    wallet,
-    tokenAddress: info.address,
-    accountAddress,
-    contractService: contracts,
+  // As the web wallet's Session builds it, over the signed-in account's fixed Services.
+  const scan = transferScan({
+    wallet: fixedService("wallet", wallet),
+    account: fixedService("account", account),
+    token: fixedService("token", token),
+    contractService: fixedService("contractService", contracts),
+    now: deps.now,
+    tag: () => deps.tag,
+    visible: deps.visible,
+    coordinator: (ready, readBalances) =>
+      new WalletSyncCoordinator({
+        source: createWalletSyncSource({
+          readBalances,
+          prepareToken: async () => void (await ready.token.getTokenContract()),
+          wallet: ready.wallet,
+          tokenAddress: info.address,
+          accountAddress,
+          contractService: ready.contractService,
+        }),
+        db: deps.db,
+        transactionStore: transfers,
+        tags: createTagForwardResolver(deps.resolveTag),
+        contacts: createContactsByL2(deps.contacts),
+        token: info,
+        catchUp,
+        balance: { ...deps.balance, tokenAddress: info.address },
+        milestones: deps.milestones,
+      }),
   })
-  const scanner = new TransferEventScanner({
-    source,
-    db: deps.db,
-    transactionStore: transfers,
-    tags: createTagForwardResolver(deps.resolveTag),
-    contacts: createContactsByL2(deps.contacts),
-    token: info,
-    catchUp,
-  })
-  const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = { records: [], loaded: true, failed: false }
 
@@ -183,43 +204,16 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   )
 
   return {
-    scan: (pass) =>
-      scanner.pass(
-        {
-          accountAddress,
-          accountTag: deps.tag ?? accountAddress,
-          networkId: wallet.networkId,
-        },
-        pass,
-      ),
-    async links(signal) {
-      const { complete } = await rebuildPaylinks({
-        source,
-        db: deps.db,
-        accountAddress,
-        masterSecret: deps.masterSecret,
-        networkId: wallet.networkId,
-        signal,
-        paylinkService: paylinks,
-        linkFor: deps.linkFor,
-        store: transfers,
-        links,
-        token: info,
-        now: deps.now,
-      })
-      if (signal.aborted) return complete
-      await sweepLinks(
-        {
-          checkSpent: checkSpentViaPaylinkService(paylinks),
-          links,
-          operations: deps.operations,
-          transfers,
-        },
-        wallet.networkId,
-        signal,
-      )
-      return complete
-    },
+    scan,
+    links: chainPass({
+      transfers,
+      paylinks: links,
+      operations: deps.operations,
+      db: deps.db,
+      secretKey: async () => deps.masterSecret,
+      endpointScope: () => undefined,
+      linkFor: deps.linkFor,
+    }),
     list,
     transactions,
   }
