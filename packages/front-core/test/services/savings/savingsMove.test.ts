@@ -4,15 +4,32 @@ import {
   type HoldingPrice,
   type MoveDeposit,
   type MoveQuote,
+  type MoveRecord,
   type MoveState,
-} from "@obsidion/front-core"
+} from "../../../src/index.js"
 import {
   savingsMoveFigure,
   savingsMoveStatus,
   vaultSwapFigures,
-} from "../../../src/features/savings/savingsMove"
-import { savingsEtaCopy } from "../../../src/features/savings/savingsMoveTiming"
-import { moveRecord as move } from "../../support/moves"
+} from "../../../src/core/services/savings/savingsMove"
+
+/** A Sky escrow move into Savings, its burn mined; `over` sets any field. */
+const move = (over: Partial<MoveRecord> = {}): MoveRecord =>
+  ({
+    id: "m1",
+    holdingId: "fea-sky",
+    rail: "skyEscrow",
+    escrow: { factory: `0x${"fa".repeat(20)}`, address: `0x${"e1".repeat(20)}`, tip: 0n },
+    direction: "in",
+    amount: 10n ** 18n,
+    withdrawalLocalId: "w1",
+    nonce: "0x02",
+    recipientCommitment: "0x03",
+    scanFrom: 0n,
+    phase: "burned",
+    startTime: 0,
+    ...over,
+  } as MoveRecord)
 
 const ONE = 10n ** 18n
 /** A vault of an 18-decimal asset whose share redeems for 1.07. */
@@ -152,15 +169,6 @@ describe("vaultSwapFigures", () => {
       fee: (106n * ONE) / 99n,
       net: 106n * ONE,
     })
-  })
-})
-
-describe("savingsEtaCopy", () => {
-  it("counts a leg down, or names a typical duration, in the speed picker's words", () => {
-    expect(savingsEtaCopy({ seconds: 12 * 60 + 20, remaining: true })).toBe("About 12 min left")
-    expect(savingsEtaCopy({ seconds: 25 * 60, remaining: false })).toBe("Usually about 25 min")
-    expect(savingsEtaCopy({ seconds: 90 * 60, remaining: true })).toBe("About 1 h 30 min left")
-    expect(savingsEtaCopy({ seconds: 5, remaining: true })).toBe("About 1 min left")
   })
 })
 

@@ -7,11 +7,11 @@ import {
   type HoldingPrice,
   memoryBackend,
   openDatabase,
-} from "@obsidion/front-core"
+} from "../../../src/index.js"
 import type { Address } from "viem"
 import { describe, expect, it, vi } from "vitest"
-import base from "../../../../front-core/test/fixtures/savingsStore.base.json"
-import { savingsMoveFigure } from "../../../src/features/savings/savingsMove"
+import base from "../../fixtures/savingsStore.base.json"
+import { savingsMoveFigure } from "../../../src/core/services/savings/savingsMove"
 
 const SKY = { id: "fea-sky-v6", factory: base.addresses.factory as Address, fromBlock: 0n }
 /** No move of the store lacks its search floor, so none reads L1. */

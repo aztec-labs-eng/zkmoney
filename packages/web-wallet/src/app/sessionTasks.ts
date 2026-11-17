@@ -38,6 +38,8 @@ import {
   vaultSwapQuotes,
   vaultSwapTargets,
   openMoves,
+  movesPorts,
+  shareRescanTokens,
   boundRails,
   recoverableRails,
   runnableRails,
@@ -135,7 +137,7 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
+import { movesPlatform } from "../features/savings/movesPlatform"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
@@ -432,13 +434,14 @@ export function sessionTasks(session: Core) {
         }),
     })
     const sighted = memoryStore(false)
+    const movesSession = { ...session, auth: deps.auth }
     const ports = movesPorts({
-      ...session,
-      auth: deps.auth,
+      ...movesSession,
       account,
       token,
       balances: balanceStore.view,
       sighted: sighted.readonly,
+      platform: movesPlatform(movesSession),
     })
     const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
     const moves = openMoves(movesDeps)
