@@ -27,9 +27,16 @@ import {
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
-import type { EngineActivity, EngineContacts, EngineState, PasskeyAssertion } from "../src/protocol"
+import type {
+  AppEvent,
+  EngineActivity,
+  EngineContacts,
+  EngineState,
+  PasskeyAssertion,
+} from "../src/protocol"
 
 export const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 export const BLOCK = 42
@@ -186,7 +193,10 @@ export function running(
   runtimeVisible?: ReadonlyStore<boolean>,
 ) {
   const pace = createPace()
-  const visible = memoryStore(true)
+  /** Each time the page told the app its work began, true, and that the last of it ended. */
+  const holds: boolean[] = []
+  const lifecycle = createLifecycle(pace, (held) => holds.push(held))
+  const { visible } = lifecycle
   const now = Date.now
   let reloads = 0
   const engine = createEngine({
@@ -194,6 +204,7 @@ export function running(
     gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
+    lifecycle,
     runtime: {
       db: openDatabase(memoryBackend()),
       visible: runtimeVisible ?? visible,
@@ -212,5 +223,6 @@ export function running(
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
+  const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
+  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
 }
