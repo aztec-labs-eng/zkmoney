@@ -1,12 +1,8 @@
-import {
-  isStuckSweep,
-  selectSipaDeposit,
-  sipaReasonShown,
-  type PendingRegistrationRecord,
-  type RecordSet,
-  type SipaDeposit,
-  type SipaProcessingState,
-} from "@obsidion/front-core"
+import type { RecordSet } from "../../engine/persistentStore"
+import type { PendingRegistrationRecord } from "../../engine/registrationRecord"
+import { selectSipaDeposit, type SipaDeposit } from "../../engine/sipaDeposits"
+import { sipaReasonShown, type SipaProcessingState } from "../services/deposits/sipaProcessing"
+import { isStuckSweep } from "../services/deposits/sipaStuck"
 
 /**
  * The open registration's deposit on the rail at `now`, and why its sweep waits when the bell says
