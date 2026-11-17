@@ -10,7 +10,7 @@ import type { TokenInTxService } from "../types/tokens"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
 import type { OperationKind } from "./operationTransition"
-import type { Operations } from "./operations"
+import { refundRuns, type Operations } from "./operations"
 import { linkIdFor, type Paylinks } from "./paylinks"
 import type { PaylinkRecord } from "./paylinkTransition"
 
@@ -95,6 +95,24 @@ export async function createdLink(
   return link && (account === undefined || link.obsidionAccountAddress === account)
     ? link
     : undefined
+}
+
+/** When this account created the link, marks it claimed by this account, seen at `at`. */
+export async function markLinkClaimed(
+  stores: Pick<LinkStores, "paylinks" | "operations">,
+  params: PaylinkParams,
+  account: string,
+  at: number,
+): Promise<void> {
+  const link = await createdLink(stores, params, account)
+  if (!link) return
+  await stores.paylinks.apply(link.id, {
+    type: "claimed",
+    at,
+    epoch: link.reorgEpoch,
+    refundInFlight: refundRuns(stores.operations, link.id),
+    by: "self",
+  })
 }
 
 /** Marks the creator's link refunded, with the refund's hash: the link carries the round trip. */

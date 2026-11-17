@@ -1,4 +1,4 @@
-import { memoryStore } from "@obsidion/front-core"
+import { memoryStore } from "./store"
 
 /** Home's claim sheet's check of whether a stashed link pays the open registration, for the hero. */
 export interface LinkFunding {

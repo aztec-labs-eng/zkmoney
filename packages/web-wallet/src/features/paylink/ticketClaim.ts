@@ -23,7 +23,7 @@ import {
 } from "./ClaimLinkSheet/claimFlow"
 import { latestChainSeconds } from "./chainTime"
 import { claimWaitSeconds, linkClaimed, withExpiry } from "@obsidion/front-core"
-import type { Claims, ClaimsState } from "./claims"
+import type { Claims, ClaimsState } from "@obsidion/front-core"
 import { peekClaimStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import type { EmailClaimOwner } from "./emailClaim"
