@@ -19,12 +19,13 @@ import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
-import { claimWaitSeconds, withExpiry } from "@obsidion/front-core"
 import {
+  claimWaitSeconds,
   closedLinkMessage,
   LINK_STATUS_LABEL,
   PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
   useClaimCountdown,
+  withExpiry,
 } from "../claimWindow"
 import { paylinkSignupQuote } from "../paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
