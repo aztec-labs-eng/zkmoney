@@ -78,10 +78,11 @@ export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 export const activity = (
   list: ReadonlyStore<EngineActivity>,
   scan: () => unknown = () => {},
+  sweep = () => {},
 ): AccountActivity => ({
   scan: async () => (await scan(), true),
   refreshBalance: async () => void (await scan()),
-  links: () => Promise.resolve(true),
+  links: () => ({ rescan: () => Promise.resolve(true), reconcile: async () => sweep() }),
   list,
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
@@ -165,6 +166,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     deposits: deposits(),
     node: inBlock,
     activity: activity(memoryStore(NOTHING_YET).readonly, pass),
+    services: {} as OpenedAccount["services"],
     balance: { view, symbol: "DAI", decimals: 18, refresh: pass },
     contacts: {
       list: memoryStore(NOBODY).readonly,

@@ -548,6 +548,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       prover: page.prover,
       sponsor: () => registeredSponsor(feeRail),
+      rail: { ...feeRail, tuple: async () => tuple, l1Client: () => l1Scans },
+      registration: {
+        ...claims.ports,
+        resumeDeps: accountRegistration.resumeDeps,
+        reportSchedule: (schedule) => reportShortAsk(page.asks, schedule),
+      },
       subscriptionChecks: subscriptions,
       now: page.now,
     })
@@ -555,6 +561,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      services: { wallet, account, token: main, contractService: contracts },
       contacts,
       balance: {
         view: figure.view,

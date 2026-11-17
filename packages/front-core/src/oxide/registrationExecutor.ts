@@ -61,8 +61,11 @@ export interface RegistrationExecutorDeps extends RegistrationPayloadDeps {
   records(): readonly PendingRegistrationRecord[]
   /** Whether the record's broadcast mined, from `sinceBlock` on when given. Throws when unknown. */
   broadcastSeen(record: PendingRegistrationRecord, sinceBlock?: number): Promise<boolean>
-  /** What sends `account`'s broadcast for the tag `handle`. */
-  broadcaster(account: ObsidionAccount, handle: string): Promise<RegistrationBroadcaster>
+  /**
+   * What sends `account`'s broadcast for the tag `handle`. Throws when its rail cannot sponsor
+   * `account`, before a payload is picked. Absent on a host with no sponsor yet.
+   */
+  broadcaster?(account: ObsidionAccount, handle: string): Promise<RegistrationBroadcaster>
 }
 
 /**
@@ -112,6 +115,35 @@ async function rebuild(
   throw new WalletError("deposit.addressRetired", result.kind)
 }
 
+/** The unlocked account the record belongs to. Defers while there is none. */
+async function unlockedOwner(
+  deps: RegistrationPayloadDeps,
+  record: PendingRegistrationRecord,
+): Promise<UnlockedRegistrant> {
+  if (isTerminalRegistrationPhase(record.phase))
+    throw new WalletError("deposit.addressRetired", "registration ended")
+  if (record.replaced?.broadcastSpent)
+    throw new WalletError("deposit.addressRetired", "registration broadcast spent")
+  const unlocked = await deps.unlocked()
+  const owned =
+    unlocked?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
+  if (!unlocked || !owned) throw new BroadcastDeferred(deps.now() + BROADCAST_WAIT_MS, "unlock")
+  return unlocked
+}
+
+/** The session's own payload while its claim and terms hold, else one rebuilt and re-signed. */
+async function payloadFor(
+  deps: RegistrationPayloadDeps,
+  record: PendingRegistrationRecord,
+  unlocked: UnlockedRegistrant,
+): Promise<RegistrationBroadcastPayload> {
+  // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
+  const cached = deps.registrationPayloads.get(record.sipaAddress.toLowerCase())
+  const fresh =
+    cached && payloadDeadlineMs(cached) > deps.now() + BROADCAST_WAIT_MS ? cached : undefined
+  return fresh ?? (await rebuild(deps, record, unlocked))
+}
+
 /**
  * What publishes a registration's address, and the unlocked account that sends it: the session's
  * own payload while its claim and terms hold, else one rebuilt and re-signed. Throws
@@ -122,22 +154,8 @@ export async function registrationBroadcastPayload(
   deps: RegistrationPayloadDeps,
   record: PendingRegistrationRecord,
 ): Promise<{ payload: RegistrationBroadcastPayload; account: ObsidionAccount }> {
-  if (isTerminalRegistrationPhase(record.phase))
-    throw new WalletError("deposit.addressRetired", "registration ended")
-  if (record.replaced?.broadcastSpent)
-    throw new WalletError("deposit.addressRetired", "registration broadcast spent")
-  const unlocked = await deps.unlocked()
-  const owned =
-    unlocked?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-  if (!unlocked || !owned) throw new BroadcastDeferred(deps.now() + BROADCAST_WAIT_MS, "unlock")
-  // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
-  const cached = deps.registrationPayloads.get(record.sipaAddress.toLowerCase())
-  const fresh =
-    cached && payloadDeadlineMs(cached) > deps.now() + BROADCAST_WAIT_MS ? cached : undefined
-  return {
-    payload: fresh ?? (await rebuild(deps, record, unlocked)),
-    account: unlocked.account,
-  }
+  const unlocked = await unlockedOwner(deps, record)
+  return { payload: await payloadFor(deps, record, unlocked), account: unlocked.account }
 }
 
 /** What the broadcasts task runs for a registration's deposit address. */
@@ -158,9 +176,12 @@ export function registrationBroadcastExecutor(
       // An address the registration moved off (a refund at the earned price) closed as replaced:
       // it is recovered, not swept.
       if (!record) throw new WalletError("deposit.addressRetired", "registration ended")
-      const { payload, account } = await registrationBroadcastPayload(deps, record)
-      const broadcast = await deps.broadcaster(account, record.tag)
-      const txHash = await broadcast(payload, attempt)
+      const unlocked = await unlockedOwner(deps, record)
+      // A rebuild re-signs the claim, which spends one of the tag's claim attempts, so the rail is
+      // checked first: a host with no sponsor waits, and a sponsor that refuses fails the attempt.
+      if (!deps.broadcaster) throw new BroadcastDeferred(deps.now() + BROADCAST_WAIT_MS)
+      const broadcast = await deps.broadcaster(unlocked.account, record.tag)
+      const txHash = await broadcast(await payloadFor(deps, record, unlocked), attempt)
       deps.registrationPayloads.delete(job.address)
       await deps.registrations.broadcastSent(job.address)
       return txHash

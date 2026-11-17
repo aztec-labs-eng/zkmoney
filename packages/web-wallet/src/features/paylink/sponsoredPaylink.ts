@@ -30,12 +30,12 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+  loadedRegistrations,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
   isFlowCancelled,
   runOperation,
   type OperationHandle,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -94,6 +94,7 @@ import {
   quoteExpired,
   registrationOffer,
   signedSchedule,
+  claimSponsorRail,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -114,11 +115,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import {
-  claimSponsorContext,
-  claimSponsorRail,
-  noteSubscribed,
-} from "../registration/claimSponsorship"
+import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"

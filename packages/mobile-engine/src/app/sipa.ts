@@ -47,6 +47,7 @@ import {
   openAccountBroadcasts,
   registrationDeps,
   type AccountBroadcasts,
+  type RegistrationChain,
   type RegistrationPorts,
 } from "./broadcasts"
 
@@ -262,6 +263,8 @@ export interface AccountSipaDeps {
   prover: Prover
   /** The registered rail's ClaimFPC for the account's batches, as its payments use. */
   sponsor(): Promise<ClaimSponsorContext>
+  /** What a registration's broadcast reads to ride its rail. */
+  rail: RegistrationChain["rail"]
   subscriptionChecks: Pick<SubscriptionChecks, "landed">
   registration?: RegistrationPorts
   now(): number
@@ -310,6 +313,7 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
         store,
         page: broadcastPage,
         contracts: deps.contracts,
+        rail: deps.rail,
       }),
     }),
     txState: broadcastState,

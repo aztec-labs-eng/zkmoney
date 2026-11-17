@@ -3,22 +3,34 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  broadcastJob,
+  createCatchUp,
+  createMilestones,
   createNameClaims,
+  createOperations,
+  createProver,
   createSipaDeposits,
   createTurn,
+  fixed,
   memoryBackend,
   memoryStore,
   openDatabase,
+  oweRegistrationBroadcast,
   queries,
+  startRuntime,
   type PendingRegistrationRecord,
   type RecordSet,
+  type RegistrationBroadcastPayload,
   type RegistrationEnvRead,
   type RegistrationStore,
+  type Runtime,
 } from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
-import type { ObsidionAccount } from "@obsidion/sdk"
-import { describe, expect, it } from "vitest"
+import type { ContractService, ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { RegistrationPorts } from "../src/app/broadcasts"
 import { openClaims } from "../src/app/claim"
+import { openAccountSipa, type AccountSipaDeps } from "../src/app/sipa"
 
 const ADDRESS = `0x${"cd".repeat(32)}`
 const PUBKEY = `0x${"0a".repeat(32)}${"0b".repeat(32)}`
@@ -51,11 +63,12 @@ function claims(view: RecordSet<PendingRegistrationRecord>) {
   const secretKey = new Fr(7n)
   const nameClaims = createNameClaims({ db })
   const registrations = { view: memoryStore(view) } as unknown as RegistrationStore
+  const deposits = createSipaDeposits({ db, now, account: true })
   const opened = openClaims({
     registrations,
     nameClaims,
     turn: createTurn(),
-    deposits: createSipaDeposits({ db, now, account: true }),
+    deposits,
     page: {
       config: { accountServiceUrl: "https://account-service.test", accountServiceTestMode: false },
       chain: {
@@ -74,7 +87,7 @@ function claims(view: RecordSet<PendingRegistrationRecord>) {
     credentialId: CREDENTIAL,
     wakeBroadcasts: () => undefined,
   })
-  return { ...opened, account, secretKey, nameClaims, registrations }
+  return { ...opened, account, secretKey, nameClaims, registrations, db, deposits, query, now }
 }
 
 describe("the sign-up's registration ports", () => {
@@ -107,5 +120,115 @@ describe("the sign-up's registration ports", () => {
     const page = claims({ records: [], loaded: true, failed: false })
     expect(page.ports.nameClaims).toBe(page.nameClaims)
     expect(page.ports.registrations).toBe(page.registrations)
+  })
+})
+
+const runtimes: Runtime[] = []
+afterEach(() => {
+  for (const runtime of runtimes.splice(0)) runtime.stop()
+})
+
+const SIPA = RECORD.sipaAddress.toLowerCase()
+const CLAIMED = {
+  ...RECORD,
+  account: ADDRESS,
+  tag: "alice",
+  phase: "awaiting_deposit",
+  broadcast: false,
+} as PendingRegistrationRecord
+/** A payload whose claim lapsed, so a send that picked it first would re-sign. */
+const LAPSED = {
+  domainAuth: { deadline: 0n },
+  signedTerms: { deadline: 0n },
+} as unknown as RegistrationBroadcastPayload
+const noRail = new Error("no rail in this test")
+
+/**
+ * The account's SIPA over the sign-up's deposits, as the account opens it, with the ports handed
+ * over when given. Its rail's ClaimFPC cannot be read, so no rail sponsors a send.
+ */
+function accountSipa(signUp: ReturnType<typeof claims>, registration?: RegistrationPorts) {
+  const { db, deposits, now } = signUp
+  const catchUp = createCatchUp()
+  const page = {
+    config: { l1ChainId: 1 },
+    chain: { oxideTuple: { read: () => Promise.resolve({ ensDomain: "zk.money" }) } },
+    client: () => ({}),
+  } as unknown as AccountSipaDeps["page"]
+  let runtime!: Runtime
+  const sipa = openAccountSipa({
+    page,
+    wallet: fixed("wallet", {} as ObsidionWallet),
+    discovery: (() => {
+      throw new Error("no discovery in this test")
+    }) as unknown as AccountSipaDeps["discovery"],
+    account: signUp.account,
+    msk: signUp.secretKey,
+    token: {} as TokenService,
+    tokenFor: () => Promise.reject(new Error("no sweep in this test")),
+    query: signUp.query,
+    store: deposits,
+    db,
+    milestones: createMilestones({ catchUp, sinceLoad: () => 0 }),
+    catchUp,
+    visible: memoryStore(true).readonly,
+    refreshBalance: () => Promise.resolve(),
+    wake: (task) => runtime.wake(task),
+    chain: {} as AccountSipaDeps["chain"],
+    contracts: fixed("contracts", {} as ContractService),
+    operations: createOperations({ db, now }),
+    prover: createProver({ now }),
+    sponsor: () => Promise.reject(new Error("no address of the account's own in this test")),
+    rail: {
+      contractService: { getContractRecord: () => Promise.reject(noRail) },
+    } as unknown as AccountSipaDeps["rail"],
+    subscriptionChecks: { landed() {} },
+    ...(registration && { registration }),
+    now,
+  })
+  const broadcasts = sipa.tasks.find((task) => task.name === "sipaBroadcasts")!
+  runtime = startRuntime([broadcasts], {
+    db: openDatabase(memoryBackend()),
+    milestones: { after: () => Promise.resolve(true), reached: () => true },
+    visible: memoryStore(true).readonly,
+    pace: createPace(),
+    now,
+    sinceLoad: () => 0,
+  })
+  runtimes.push(runtime)
+  return {
+    run: () => runtime.wake(broadcasts),
+    job: () => broadcastJob(deposits.view.get().records, SIPA),
+  }
+}
+
+describe("the account's SIPA over the sign-up's ports", () => {
+  /** The claim's own step: it owes the address's broadcast with the payload it signed. */
+  const claimed = (signUp: ReturnType<typeof claims>) =>
+    oweRegistrationBroadcast(
+      { registrationPayloads: signUp.ports.registrationPayloads, sipaDeposits: signUp.deposits },
+      () => undefined,
+      CLAIMED,
+      { payload: LAPSED },
+    )
+
+  it("asks the account's rail before it re-signs a claimed address's lapsed claim", async () => {
+    const signUp = claims({ records: [CLAIMED], loaded: true, failed: false })
+    const resumeDeps = vi.fn(() => Promise.reject(new Error("no rebuild in this test")))
+    const sipa = accountSipa(signUp, { ...signUp.ports, resumeDeps, reportSchedule() {} })
+    await claimed(signUp)
+    await sipa.run()
+    expect(sipa.job()?.failure).toEqual({ code: "deposit.broadcastFailed", detail: noRail.message })
+    expect(signUp.ports.registrationPayloads.get(SIPA)).toBe(LAPSED)
+    expect(resumeDeps).not.toHaveBeenCalled()
+  })
+
+  it("asks no rail while the sign-up hands no ports over", async () => {
+    const signUp = claims({ records: [CLAIMED], loaded: true, failed: false })
+    const sipa = accountSipa(signUp)
+    await claimed(signUp)
+    await sipa.run()
+    expect(sipa.job()?.failure?.code).toBe("invariant")
+    expect(signUp.ports.registrationPayloads.get(SIPA)).toBe(LAPSED)
   })
 })
