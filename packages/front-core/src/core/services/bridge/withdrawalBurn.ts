@@ -231,7 +231,8 @@ export async function planSwapLeg(
   daiForGas = 0n,
 ): Promise<SwapOnWithdrawLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
-  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  if (!commit)
+    throw new WalletError("bridge.quoteFailed", "Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
