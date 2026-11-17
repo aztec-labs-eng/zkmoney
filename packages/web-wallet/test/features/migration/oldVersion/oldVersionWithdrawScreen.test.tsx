@@ -66,11 +66,6 @@ vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
   skipUnrefundableSource: vi.fn(),
   useWithdrawableSources: () => [m.source, ...m.extra],
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  isFlowCancelled: () => false,
-  runOperation: (_ops: unknown, _op: unknown, fn: () => Promise<unknown>) => fn(),
-}))
 vi.mock("../../../../src/features/withdraw/frozenExitRun", () => ({
   frozenExitSummary: () => ({ refundable: m.refundable, links: 0n, waiting: 0n }),
   runFrozenExit: vi.fn(),
