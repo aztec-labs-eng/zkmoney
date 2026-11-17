@@ -133,6 +133,13 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
 
 1. Build the page and copy it into the app, as in [Run it on a simulator](#run-it-on-a-simulator). `pnpm engine:sync` copies it into both sides of the native module.
+   To prove natively, build the prover's Android libraries and copy them in too. The build needs Linux on x86_64, and a first build takes about 14 minutes. Without them the page proves with bb.js.
+
+   ```sh
+   pnpm --filter @obsidion/mobile-prover build:android v6
+   cd packages/mobile && pnpm prover:sync
+   ```
+
 2. Generate `android/` from `app.json`:
 
    ```sh
@@ -153,7 +160,7 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
 
-Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares.
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares. Such a build cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 
 The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
 
@@ -161,7 +168,13 @@ The sandbox's services listen on `localhost`, which an emulator or a phone does 
 for port in 8080 8083 8545 8081; do adb reverse tcp:$port tcp:$port; done
 ```
 
-To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`.
+To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`, and so is a line for each native proof, in a release build too ([what it says](../../docs/mobile/android.md#proving)).
+
+A debug build takes the proving mode from its launch intent. The app must start anew, because it picks the mode once:
+
+```sh
+adb shell am start -S -n money.zk.mobile/.MainActivity --ez ZKMProverLowMemory true
+```
 
 ## Send and request
 
