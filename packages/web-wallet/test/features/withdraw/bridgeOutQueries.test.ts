@@ -10,7 +10,10 @@ import {
   type BridgeOutAsk,
   type BridgeOutPriced,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
+import {
+  SWAP_QUOTE_MAX_AGE_MS,
+  SWAP_QUOTE_REFRESH_MS,
+} from "../../../src/features/withdraw/swapQuotes"
 import {
   DEMO_ACROSS_EXIT,
   DEMO_OXIDE_DEPLOYMENT,
