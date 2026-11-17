@@ -12,6 +12,7 @@
 //                         missing tx is fine, a wrong one is not.
 import { OxidePortalAbi } from "@oxide/l1-contracts"
 import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { MAINNET_WETH } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
 import {
   erc20Abi,
   isAddressEqual,
@@ -76,7 +77,6 @@ export interface WithdrawalFinalizationReaderConfig {
 }
 
 /** The WETH the stablecoin withdrawal executor unwraps a gas share from: it swaps only on mainnet. */
-const MAINNET_WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Address
 const WETH_WITHDRAWAL_ABI = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
 
 /** `IExecutor.Flow.Withdrawal`. */
@@ -194,7 +194,7 @@ export class L1WithdrawalFinalizationReader implements WithdrawalFinalizationRea
       logs,
       args: { src: executor },
     })
-      .filter((log) => isAddressEqual(log.address, MAINNET_WETH))
+      .filter((log) => isAddressEqual(log.address, MAINNET_WETH.toString()))
       .reduce((sum, log) => sum + log.args.wad, 0n)
   }
 

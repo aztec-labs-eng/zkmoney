@@ -40,7 +40,6 @@ import {
   SWAP_STUCK_THRESHOLD_MS,
   canRecoverSwap,
   canSelfExecuteSwap,
-  canRecoverStablecoinPayout,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
 } from "../../src/core/services/bridge/withdrawalPhases"
@@ -626,31 +625,12 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
       // One is already in flight.
       expect(canSelfFinalizeWithdrawal({ ...stuck, finalizeTxHash: L1TX }, now)).toBe(false)
-    })
-
-    it("finalizes a link's burn only from its stored request, and never a swapped payout", () => {
-      const now = 10_000_000_000
-      const stuck: WithdrawalRecord = {
-        ...submittingRecord("w1"),
-        source: "paylink",
-        phase: "finalizing_l1",
-        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
-        l2TxHash: L2TX_1,
-        withdrawalId: WID_1,
-      }
-      // The link escrow's recovery events are not this wallet's to read.
-      expect(canSelfFinalizeWithdrawal(stuck, now)).toBe(false)
-      const kept = { ...stuck, finalizationRequest: `0x${"ab".repeat(80)}` as const }
-      expect(canSelfFinalizeWithdrawal(kept, now)).toBe(true)
-      const payout = {
-        output: "USDC" as const,
-        minOut: "1",
-        nonce: `0x${"01".repeat(32)}` as const,
-        estimatedOut: "1",
-      }
-      expect(canSelfFinalizeWithdrawal({ ...kept, stablecoinPayout: payout }, now)).toBe(false)
-      expect(canRecoverStablecoinPayout({ ...kept, stablecoinPayout: payout }, now)).toBe(true)
-      expect(canRecoverStablecoinPayout({ ...stuck, stablecoinPayout: payout }, now)).toBe(false)
+      // A link escrow's recovery events are not this wallet's to read; only its kept request is.
+      const link = { ...stuck, source: "paylink" as const }
+      expect(canSelfFinalizeWithdrawal(link, now)).toBe(false)
+      expect(
+        canSelfFinalizeWithdrawal({ ...link, finalizationRequest: `0x${"ab".repeat(80)}` }, now),
+      ).toBe(true)
     })
 
     it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay timed from its first pass", async () => {

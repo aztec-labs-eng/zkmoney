@@ -56,8 +56,6 @@ export interface StablecoinPayoutQuoteArgs {
   recipient: Address
 }
 
-export type StablecoinPayoutQuote = StablecoinWithdrawalQuote
-
 /**
  * What the recipient would get were the release run now, in the output's decimals, and the ETH its gas share buys. A
  * gas share the pool skips now is priced as paid, so a `minOut` off the quote holds either way. Throws when the release
@@ -66,7 +64,7 @@ export type StablecoinPayoutQuote = StablecoinWithdrawalQuote
 export function quoteStablecoinPayout(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   args: StablecoinPayoutQuoteArgs,
-): Promise<StablecoinPayoutQuote> {
+): Promise<StablecoinWithdrawalQuote> {
   return quoteStablecoinWithdrawal(client, {
     executor: {
       address: EthAddress.fromString(args.executor),

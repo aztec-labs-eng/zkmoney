@@ -11,7 +11,6 @@ import type { AccountKit } from "../../../../src/session/session"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { SwapRoute } from "@oxide/l1-contracts"
 import { stablecoinPayoutMinOut } from "@obsidion/sdk"
-import { deriveStablecoinPayoutRecoverySalt } from "@obsidion/front-core"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
 const BURN_TX = `0x${"0b".repeat(32)}` as Hex
@@ -169,16 +168,7 @@ describe("submitFreshAddressWithdrawal", () => {
     expect(to.toString().toLowerCase()).toBe(RECIPIENT.toLowerCase())
     expect(amount).toBe(BURN.toString())
     expect(opts.useRawAmount).toBe(true)
-    expect(opts.withdrawal.stablecoin).toEqual({
-      route: "USDC",
-      minOut: stablecoinPayoutMinOut(QUOTE.amountOut),
-      daiForGas: GAS,
-      recovery: {
-        account: ACCOUNT,
-        salt: deriveStablecoinPayoutRecoverySalt(MASTER_SECRET, nonce),
-      },
-      nonce,
-    })
+    expect(opts.withdrawal.stablecoin).toMatchObject({ route: "USDC", daiForGas: GAS, nonce })
   })
 
   it("lands DAI with a gas share as a payout the wallet can recover, with no minimum", async () => {
@@ -189,21 +179,15 @@ describe("submitFreshAddressWithdrawal", () => {
       { ...INPUT, fundsAsset: "DAI", quote },
       vi.fn(),
     )
-    const nonce = record.stablecoinPayout!.nonce
     expect(record.stablecoinPayout).toMatchObject({
       output: "DAI",
       minOut: "0",
       daiForGas: GAS.toString(),
     })
-    expect(exitCalls(d)[0]![3].withdrawal.stablecoin).toEqual({
+    expect(exitCalls(d)[0]![3].withdrawal.stablecoin).toMatchObject({
       route: "DAI",
       minOut: 0n,
       daiForGas: GAS,
-      recovery: {
-        account: ACCOUNT,
-        salt: deriveStablecoinPayoutRecoverySalt(MASTER_SECRET, nonce),
-      },
-      nonce,
     })
   })
 

@@ -72,7 +72,7 @@ export interface ClaimToL1Choice {
   recipient: Address
   screener: AddressScreener
   walletName?: string
-  /** DAI burns straight to the recipient; anything else routes through oxide's swap escrow. */
+  /** DAI, USDC and USDT pay through the stablecoin withdrawal executor; ETH through an escrow. */
   receiveAsset: WithdrawalReceiveAsset
   /** Confirm-time swap quote, persisted for the detail sheet; absent on the direct route. */
   quote?: SwapCommit
@@ -93,10 +93,11 @@ export interface ClaimToL1Choice {
  * needing the user: past it `OperationHandOff` hands the burn to the bell. A visitor signs no
  * passkey, so theirs hands off once the proof starts.
  *
- * An email link's zkJWT proof binds the executor and the payload paying the burn destination, and on
- * a swap route that is the escrow, whose address the plan fixes. So the swap leg is planned here,
- * before the Google popup, once per address and asset, and the burn pays the fee that plan was
- * quoted on. The binding is hashed ahead of the click too: the popup must open before any await.
+ * An email link's zkJWT proof binds the executor and the payload paying the burn destination, which
+ * a swap route's plan fixes: the escrow's address, or a payout's minimum and recovery. So the leg
+ * is planned here, before the Google popup, once per address and asset, and the burn pays the fee
+ * that plan was quoted on. The binding is hashed ahead of the click too: the popup must open
+ * before any await.
  */
 export function ClaimToL1Modal({
   link,
