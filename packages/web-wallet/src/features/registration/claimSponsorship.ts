@@ -20,6 +20,7 @@ import {
   withPayer,
   type NameClaimRecord,
   type NameClaims,
+  cacheNameClaimFromLog,
   type RegisteredRailDeps,
   type SponsorAccounts,
   type SubscriptionDeps,
@@ -47,7 +48,6 @@ import {
 import { buildClaimSubscribeWitness } from "./registrationDeps"
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
-import { cacheNameClaimFromLog } from "./webRegistration"
 import type { Session, SponsorParts } from "../../session/session"
 
 export interface SponsorLegDeps {

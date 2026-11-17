@@ -7,7 +7,13 @@ import { act, createElement } from "react"
 import { testCore, testPage, defaultConfig } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  WalletError,
+  type PendingRegistrationRecord,
+  closeRegistration,
+  registrationCustody,
+  registrationTagConfirmed,
+} from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
 import {
@@ -21,7 +27,6 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   abandonPendingRegistration,
   acknowledgeLostRegistration,
-  closeRegistration,
   isLogoutBlockedByRegistration,
   isTagPresentationPending,
   lostRegistrationNotice,
@@ -29,11 +34,7 @@ import {
   registrationScheduleForSipa,
   useTagPresentationPending,
 } from "../../../src/features/registration/webRegistration"
-import {
-  openRegistration,
-  registrationCustody,
-  registrationTagConfirmed,
-} from "../../../src/features/registration/openRegistration"
+import { openRegistration } from "../../../src/features/registration/openRegistration"
 import { useOwedRegistration } from "../../../src/features/registration/owedRegistration"
 import { holdAtSipa } from "../../support/sipaDeposits"
 import { testWalletDbs } from "../../support/fakeWalletDb"

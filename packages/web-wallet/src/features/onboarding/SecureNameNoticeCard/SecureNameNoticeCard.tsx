@@ -20,6 +20,7 @@ import {
   useStore,
   type RailStage,
   type SipaProcessingState,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -45,7 +46,6 @@ import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketCon
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/useDepositAdmission"
 import {
-  loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../../registration/webRegistration"

@@ -30,6 +30,7 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+  loadedRegistrations,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
 } from "@obsidion/front-core"
@@ -146,7 +147,6 @@ import {
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
 } from "../registration/webRegistrationBroadcast"
-import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
