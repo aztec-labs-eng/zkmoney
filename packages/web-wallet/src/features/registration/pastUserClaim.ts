@@ -6,7 +6,7 @@ import {
   deriveBootstrapKey,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import type { PageFacts } from "../../session/pageChain"
 import type { OnboardingKeys } from "../../session/account"
 import { provePastUser } from "./pastUserProver"
