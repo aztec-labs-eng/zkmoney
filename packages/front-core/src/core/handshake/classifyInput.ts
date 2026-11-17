@@ -1,113 +1,124 @@
 import { decodeLinkFragment, decodePaylinkInline, LinkKind } from "@obsidion/sdk"
-import {
-  decodeInline,
-  decodeRequestInline,
-  isPaymentContactEntry,
-  navigateIdFor,
-  normalizeTag,
-  parseConnectLink,
-  parsePayLink,
-  parseUserTagFromQRPayload,
-  type Contact,
-} from "@obsidion/front-core"
 import { bestEffortSync } from "@obsidion/core/errors"
-import { previewConnect } from "../contacts/connectReceive"
+import { isPaymentContactEntry, type Contact } from "../../engine/contacts"
+import { normalizeTag } from "../../utils/normalizeTag"
+import { decodeRequestInline } from "../paymentRequest/requestInlineCodec"
+import { parseConnectLink, parsePayLink, parseUserTagFromQRPayload } from "./connectLink"
+
+/** Why a pasted, scanned or tapped text opens nothing. */
+export type InputRefusal =
+  | "empty"
+  /** The account's own connect link. */
+  | "ownConnect"
+  | "ownTag"
+  | "ownAddress"
+  /** A connect link whose packet does not decode or verify. */
+  | "invalidConnect"
+  /** A connect path without a complete packet. */
+  | "incompleteConnect"
+  /** A pay link with a bad tag or a fragment that is not a request, or a pay path cut short. */
+  | "invalidPay"
+  /** Text that starts as an address but is not one. */
+  | "invalidAddress"
+  /** An address that no saved contact holds. */
+  | "unknownAddress"
+  | "unsupported"
 
 /**
- * In-app route for pasted link text — a full URL from any host (`…/claim#…`, `…/request#…`,
- * `…/link#…`, `…/p#…`, `…/pay/<tag>#…`) or a bare fragment. Paylinks route to `/link`, payment
- * requests to `/request`; null when the text decodes as neither, so a stray paste never
- * navigates. Client-side routing here is what keeps the PXE warm — pasting into the address bar
- * costs a full reload.
+ * What a pasted, scanned or tapped text opens. A paylink's fragment is a bearer secret: whoever
+ * holds it can claim the funds, so nothing logs a destination or the text it came from.
  */
-export function pastedLinkRoute(text: string): string | null {
-  const t = text.trim()
-  const fragment = t.includes("#") ? t.slice(t.indexOf("#") + 1) : t
-  if (!fragment) return null
-  const short = decodeLinkFragment(fragment)
-  if (short) return short.kind === LinkKind.Paylink ? `/link#${fragment}` : `/request#${fragment}`
-  // A paste that is not a paylink may be a request.
-  const paylink = bestEffortSync(() => {
-    decodePaylinkInline(fragment)
-    return true
-  }, false)
-  if (paylink) return `/link#${fragment}`
-  try {
-    decodeRequestInline(fragment)
-    return `/request#${fragment}`
-  } catch {
-    return null
-  }
-}
+export type InputDestination =
+  | { kind: "paylink"; fragment: string }
+  | { kind: "request"; fragment: string }
+  /** A payee's pay page, with the request it carries. */
+  | { kind: "pay"; tag: string; fragment?: string }
+  | { kind: "connect"; packet: string }
+  | { kind: "contact"; contact: Contact }
+  /** A tag no saved contact holds, to look up. */
+  | { kind: "search"; tag: string }
+  | { kind: "error"; reason: InputRefusal }
 
-interface ScanIdentity {
+/** A connect link's check: it decodes and verifies, it is the account's own, or it is invalid. */
+export type PreviewConnect = (
+  payload: string,
+) => Promise<{ kind: "confirm" } | { kind: "self-scan" } | { kind: "error" }>
+
+export interface ClassifyInputDeps {
   ownTag?: string
   ownL2Address?: string
   contacts: readonly Contact[]
+  /** Without it, a well-formed connect link classifies unchecked, and its screen checks it. */
+  previewConnect?: PreviewConnect
 }
 
-/** Camera and manual paste share this route adapter; destination screens own confirmation. */
-export async function scanPayload(text: string, identity: ScanIdentity): Promise<ScanResult> {
+/**
+ * The one rule for text the user pastes, scans or taps: a full link on any host (`/link`, `/p`,
+ * `/claim`, `/request`, `/r`, `/pay/<tag>`, `/connect`), a bare fragment, a short link's seed, an
+ * @tag or an address. Junk never opens anything.
+ */
+export async function classifyInput(
+  text: string,
+  deps: ClassifyInputDeps,
+): Promise<InputDestination> {
   const payload = text.trim()
-  const error = (message: string): ScanResult => ({ kind: "error", message })
-  const route = (to: string, state?: { searchTag: string }): ScanResult => ({
-    kind: "destination",
-    destination: { to, ...(state ? { state } : {}) },
-  })
-  if (!payload) return error("Scan a wallet QR code or paste a link or @tag.")
+  const error = (reason: InputRefusal): InputDestination => ({ kind: "error", reason })
+  if (!payload) return error("empty")
 
   const packet = parseConnectLink(payload)
   if (packet) {
-    const preview = await previewConnect(payload, { decodeInline, ...identity })
-    if (preview.kind === "self-scan") return error("This is your own code.")
-    if (preview.kind === "error") return error("This connect code is invalid. Try another code.")
-    return route(`/connect#${packet}`)
+    const preview = await deps.previewConnect?.(payload)
+    if (preview?.kind === "self-scan") return error("ownConnect")
+    if (preview?.kind === "error") return error("invalidConnect")
+    return { kind: "connect", packet }
   }
-  if (/(?:^|\/)connect(?:[/#?]|$)/i.test(payload)) {
-    return error("This connect link is invalid. Use the complete wallet connect link.")
-  }
+  if (/(?:^|\/)connect(?:[/#?]|$)/i.test(payload)) return error("incompleteConnect")
 
   // A pay link, or the tag host that redirects to one, opens the pay page, which hands off to Send.
   const hostTag = /^https?:\/\//i.test(payload) ? parseUserTagFromQRPayload(payload) : null
   const pay = parsePayLink(payload) ?? (hostTag ? { tag: hostTag } : null)
   if (pay) {
     const tag = normalizeTag(pay.tag)
-    if (!tag || (pay.fragment && !decodesAsRequest(pay.fragment))) {
-      return error("This pay link is invalid. Use the complete pay link.")
-    }
-    if (identity.ownTag && tag === normalizeTag(identity.ownTag)) {
-      return error("This is your own @tag.")
-    }
-    return route(`/pay/${tag}${pay.fragment ? `#${pay.fragment}` : ""}`)
+    if (!tag || (pay.fragment && !decodesAsRequest(pay.fragment))) return error("invalidPay")
+    if (deps.ownTag && tag === normalizeTag(deps.ownTag)) return error("ownTag")
+    return { kind: "pay", tag, ...(pay.fragment ? { fragment: pay.fragment } : {}) }
   }
-  if (/zk\.money\/pay(?:[/#?]|$)/i.test(payload)) {
-    return error("This pay link is invalid. Use the complete pay link.")
-  }
+  if (/zk\.money\/pay(?:[/#?]|$)/i.test(payload)) return error("invalidPay")
 
-  const contacts = identity.contacts.filter(isPaymentContactEntry)
-  const link = pastedLinkRoute(payload)
-  if (link) return route(link)
+  const contacts = deps.contacts.filter(isPaymentContactEntry)
+  const link = linkDestination(payload)
+  if (link) return link
 
   if (/^0x/i.test(payload)) {
-    if (!/^0x(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(payload)) {
-      return error("This address is invalid. Use a wallet link or registered @tag.")
-    }
-    if (identity.ownL2Address?.toLowerCase() === payload.toLowerCase())
-      return error("This is your own address.")
+    if (!/^0x(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(payload)) return error("invalidAddress")
+    if (deps.ownL2Address?.toLowerCase() === payload.toLowerCase()) return error("ownAddress")
     const contact = contacts.find((entry) => entry.address.toLowerCase() === payload.toLowerCase())
-    return contact
-      ? route(`/contacts/${encodeURIComponent(navigateIdFor(contact))}`)
-      : error("This address is not a saved contact. Scan a wallet link or registered @tag instead.")
+    return contact ? { kind: "contact", contact } : error("unknownAddress")
   }
 
   const tag = normalizeTag(parseUserTagFromQRPayload(payload) ?? payload)
-  if (!tag) return error("This code isn't supported. Use a wallet link or registered @tag.")
-  if (identity.ownTag && tag === normalizeTag(identity.ownTag))
-    return error("This is your own @tag.")
+  if (!tag) return error("unsupported")
+  if (deps.ownTag && tag === normalizeTag(deps.ownTag)) return error("ownTag")
   const contact = contacts.find((entry) => entry.tag === tag)
-  return contact
-    ? route(`/contacts/${encodeURIComponent(navigateIdFor(contact))}`)
-    : route("/contacts", { searchTag: tag })
+  return contact ? { kind: "contact", contact } : { kind: "search", tag }
+}
+
+/**
+ * A paylink or request in a full URL from any host, or a bare fragment; null when the text decodes
+ * as neither, so a stray paste never opens a link.
+ */
+function linkDestination(text: string): InputDestination | null {
+  const fragment = text.includes("#") ? text.slice(text.indexOf("#") + 1) : text
+  if (!fragment) return null
+  const short = decodeLinkFragment(fragment)
+  if (short) return { kind: short.kind === LinkKind.Paylink ? "paylink" : "request", fragment }
+  // A paste that is not a paylink may be a request.
+  const paylink = bestEffortSync(() => {
+    decodePaylinkInline(fragment)
+    return true
+  }, false)
+  if (paylink) return { kind: "paylink", fragment }
+  return decodesAsRequest(fragment) ? { kind: "request", fragment } : null
 }
 
 function decodesAsRequest(fragment: string): boolean {
