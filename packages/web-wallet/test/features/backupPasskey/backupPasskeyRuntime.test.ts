@@ -95,10 +95,6 @@ vi.mock("../../../src/features/registration/oxideGenerations", async (importOrig
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   observeSipas: fakes.observe,
-  linkRefundable: fakes.linkRefundable,
-  // Found by the link's secret, as the real lookup does.
-  creatorLinkFor: async (_stores: unknown, fragment: string) =>
-    fakes.rows.find((row) => `frag-${row.secret}` === fragment) ?? null,
 }))
 vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/sipaRecovery")>()),
@@ -131,6 +127,10 @@ vi.mock("../../../src/features/registration/claimSponsorship", async (importOrig
 }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
+  linkRefundable: fakes.linkRefundable,
+  // Found by the link's secret, as the real lookup does.
+  creatorLinkFor: async (_stores: unknown, fragment: string) =>
+    fakes.rows.find((row) => `frag-${row.secret}` === fragment) ?? null,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),

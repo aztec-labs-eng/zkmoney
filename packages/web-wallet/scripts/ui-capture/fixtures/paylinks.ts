@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import { linkIdFor, linkedActivity, markLinkRefunded, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
+import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
@@ -142,7 +142,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   const refundHash = field("5c")
   await operation("paylink-recover", onStage, true, { txHash: refundHash })
   const params = decodePaylinkInline(args[1])
-  await markLinkRefunded(args[0].session, params, signerOf(args[0]).getAddress().toString(), refundHash, "cancel")
+  await actual.markLinkRefunded(args[0].session, params, signerOf(args[0]).getAddress().toString(), refundHash, "cancel")
   return refundHash
 }
 export const viewLink: typeof actual.viewLink = async (...args) => {
