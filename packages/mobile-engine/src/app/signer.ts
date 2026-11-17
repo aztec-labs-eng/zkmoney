@@ -35,7 +35,11 @@ export function passkeySigner(
       const why = cause instanceof Error ? cause.message : String(cause)
       throw new WalletError("tx.failed", `the app did not sign: ${why}`, { cause })
     })
-    if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
+    // Named as a browser's closed prompt is, so a flow reads it as a cancel that sent nothing.
+    if (!answer)
+      throw Object.assign(new WalletError("aborted", "the passkey sheet was closed"), {
+        name: "AbortError",
+      })
     const signed = compactAssertion({
       signatureDer: hexToBytes(answer.signature),
       authenticatorData: hexToBytes(answer.authenticatorData),

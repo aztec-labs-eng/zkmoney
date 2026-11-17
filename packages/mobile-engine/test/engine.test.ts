@@ -27,6 +27,7 @@ import {
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
+import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER } from "../src/app/withdraw"
 import type {
   ActivityItem,
   EngineActivity,
@@ -75,6 +76,10 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
   withdrawalTasks: () => [],
   readWithdrawFacts: () => new Promise(() => {}),
+  withdrawQuote: () => NO_WITHDRAW_QUOTE,
+  withdrawScreener: NO_WITHDRAW_SCREENER,
+  prompting: memoryStore(false).readonly,
+  burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {

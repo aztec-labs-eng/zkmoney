@@ -128,19 +128,29 @@ The page publishes nothing. A deposit sent to the account's name waits at its ad
 
 ## Withdrawals
 
-The page makes no withdrawal, but it follows the account's (`src/app/withdrawals.ts`). At sign-in it opens front-core's `withdrawalsSlice` through `openSessionCore`'s `slice`, so the withdrawals' **Store** opens ahead of the other Stores, as the web wallet's does. Its **Tasks** come from `withdrawalTasks`:
+The page follows the account's withdrawals (`src/app/withdrawals.ts`). At sign-in it opens front-core's `withdrawalsSlice` through `openSessionCore`'s `slice`, so the withdrawals' **Store** opens ahead of the other Stores, as the web wallet's does. Its **Tasks** come from `withdrawalTasks`:
 
 - the tracker, which follows each withdrawal until Ethereum releases it;
 - at sign-in, front-core's `interruptedSweep`, which fails a withdrawal an earlier launch or a reload left before its burn's hash was saved, as it ends such a payment. One whose hash was saved stays for the tracker;
 - a reorg pass every 30 seconds, which reopens a withdrawal or a payment whose transaction the chain took back, and then reads the balance again;
 - the rescan, which rebuilds the account's past withdrawals from its own burn events on chain. It runs once per sign-in, after `firstBalance` and `depositsReplayed`. A sign-in that emptied the PXE and the wallet database gets the account's withdrawals back only this way. The page holds no Savings, so it rescans Main's token alone.
 
-The withdraw flow opens in the page (`src/app/withdraw.ts`), but it sends no withdrawal yet. `account.withdraw` appears once the page has read what the network offers, and `methods` lists the routes beside a typed Ethereum address that receives DAI, which every network takes:
+The withdraw flow opens in the page (`src/app/withdraw.ts`). `account.withdraw` appears once the page has read what the network offers, and `methods` lists the routes beside a typed Ethereum address that receives DAI, which every network takes:
 
 - `fresh`, when the network runs a swap stack and its Oxide deployment names every contract a fresh-address withdrawal reads. Testnet has no swap stack.
 - `bridge`, the features document's Across chains that the token's bridge has an escrow factory for, each with a coin that Oxide delivers there. When the features document alone can't be reached, the chains come from the copy baked into the page's build (see [The features document](#the-features-document)). Any other failure to read it turns every feature off, so the flow offers no bridge until the next launch.
 
-The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The page reads no quote and screens no address yet, so no recipient clears and the review can't be confirmed.
+The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The account quotes the burn and screens its recipient through `withdrawQuote` and `withdrawScreener`. Both refuse until the page reads a live quote and screens addresses, so no recipient clears and no review can be confirmed.
+
+`withdraw` confirms the flow's review, and refuses one the view says can't be confirmed (`flow.view.valid`). It names the flow, not a plan: the page burns the plan it priced. The burn (`src/app/withdrawBurn.ts`) is front-core's `runBurn` over `TokenService.exitToL1Private`. The SponsorFPC pays its fee, as it pays a payment's, so the page refuses a withdrawal on mainnet, as it refuses a payment there. The page quotes no swap, so it burns DAI straight to its recipient alone. The burn screens its recipient again before it seeds a record, as the web wallet's does.
+
+- **The reply comes once the node has the burn**, inside the two minutes the app allows its signature ([Signing a payment](#signing-a-payment)). It carries the withdrawal record's `localId` and the burn's hash. The burn's block comes later, and the tracker takes the withdrawal from there.
+- **`flow.beat` follows the burn**: `preparing` while it builds, `signing` while the passkey sheet is up, `proving` once it is answered, and `sent` once the node has the burn. It goes once the burn is in a block or has failed, and `flow.localId` stays.
+- **Closing the flow while the burn builds cancels it**, and `withdraw` replies `aborted`. Once its proof starts, the burn goes on, and `withdraw` still replies. front-core's Coordinator cancels a burn only by closing, so the flow needs no request of its own for it.
+- **A closed passkey sheet sends nothing.** The signer's refusal reads as a browser's closed prompt does, so the flow goes back to its review with no failure, the operation's record goes, and `withdraw` replies `aborted`.
+- **A withdrawal is an operation**, through `runOperation`, and shares the one-transaction-at-a-time rule with payments: either refuses while the other runs, with `operation.running`. A refused withdrawal stays on its review, which shows why in `flow.failure`.
+
+Nobody has withdrawn through the app on a phone yet, and no device check has shown that the signature's two minutes cover the burn.
 
 ## Paying and requesting
 
@@ -152,7 +162,7 @@ A signed-in account can send to a name, make a paylink and make a request link (
 - **Fees.** Each transaction pays through the SponsorFPC, which pays for any account off mainnet. The page refuses to pay on mainnet.
 - **The TEE signer.** A send needs the token's co-signer, which a balance does not. The first payment connects it, through front-core's `openTeeSigner`.
 - **Each payment is an operation.** A send and a paylink run through front-core's `runOperation`, as the web wallet's do, and the account's operations store keeps their records in the wallet database. The reply comes when the node has the transaction, and its record stays `sent` until a task reads its receipt and settles it. The activity reads a link's funding from its record.
-- **One payment at a time.** The page refuses the next payment while a payment proves or waits for its block, then reads the balance again. The sdk holds a send until the one before it is in a block, and a payment that waited there could outlast the two minutes the app allows its signature ([Signing a payment](#signing-a-payment)). Sent records hold the next payment across a reload too, until the chain settles them. At sign-in, a record an earlier launch left before its hash ends, because nothing will send it now: it fails when its proof had begun, and is dropped when nothing was proven. The page's load time draws the line, so a reload of the web view while the app stays open ends them too.
+- **One payment at a time.** The page refuses the next payment while a payment or a withdrawal proves or waits for its block, then reads the balance again. The sdk holds a send until the one before it is in a block, and a payment that waited there could outlast the two minutes the app allows its signature ([Signing a payment](#signing-a-payment)). Sent records hold the next payment across a reload too, until the chain settles them. At sign-in, a record an earlier launch left before its hash ends, because nothing will send it now: it fails when its proof had begun, and is dropped when nothing was proven. The page's load time draws the line, so a reload of the web view while the app stays open ends them too.
 - **A paylink's address exists only in the reply.** The record holds no address, so the screen says to share the link before leaving.
 - **`<wallet>` is the network's web wallet** (front-core's `walletBaseUrl`). `VITE_LINK_ORIGIN` names another, such as a local one for the sandbox.
 
@@ -233,3 +243,18 @@ These are not built:
 - **Android.**
 
 ## What the page repeats from the web wallet
+
+The page may not import `web-wallet`, so it repeats three small pieces of it:
+
+- the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
+- the two shims in `src/shims`, for a native KZG addon and `node:module`;
+- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
+
+A package below both fronts should own them, beside `passkey-web`.
+
+It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+
+- `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
+
+A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.

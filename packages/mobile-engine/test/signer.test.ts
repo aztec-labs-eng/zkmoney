@@ -1,5 +1,6 @@
 // The account's signer over a software passkey that answers as iOS does.
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
+import { isFlowCancelled } from "@obsidion/front-core"
 import { base64UrlToBytes, bytesToBase64Url, signatureMatchesKey } from "@obsidion/passkey-web"
 // The page's `Buffer`: the npm package, which lacks encodings that Node's has.
 import { Buffer as PageBuffer } from "buffer/"
@@ -63,15 +64,31 @@ describe("passkey signer", () => {
   })
 
   it.each([
-    { name: "another passkey's signature", sign: passkey().sign, code: "passkey.unasked" },
-    { name: "a closed passkey sheet", sign: () => Promise.resolve(undefined), code: "aborted" },
-    { name: "a page with no app to ask", sign: undefined, code: "tx.failed" },
+    {
+      name: "another passkey's signature",
+      sign: passkey().sign,
+      code: "passkey.unasked",
+      cancelled: false,
+    },
+    {
+      name: "a closed passkey sheet",
+      sign: () => Promise.resolve(undefined),
+      code: "aborted",
+      cancelled: true,
+    },
+    { name: "a page with no app to ask", sign: undefined, code: "tx.failed", cancelled: false },
     {
       name: "an app that would not ask the passkey",
       sign: () => Promise.reject(new Error("no confirmed payment")),
       code: "tx.failed",
+      cancelled: false,
     },
-  ])("refuses $name as $code", async ({ sign: asked, code }) => {
-    await expect(passkeySigner(asked, passkey().pubkey)(HASH)).rejects.toMatchObject({ code })
+  ])("refuses $name as $code", async ({ sign: asked, code, cancelled }) => {
+    const refused: unknown = await passkeySigner(asked, passkey().pubkey)(HASH).catch((e) => e)
+    // Only a closed sheet reads as a cancel, which a flow ends without a failure.
+    expect({ refused, cancelled: isFlowCancelled(refused) }).toMatchObject({
+      refused: { code },
+      cancelled,
+    })
   })
 })
