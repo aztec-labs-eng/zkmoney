@@ -1,10 +1,10 @@
-import { UNREAD, useStore, type CoinPricing } from "@obsidion/front-core"
+import { UNREAD, useStore } from "@obsidion/front-core"
 import { ETH_USD_FEED_DECIMALS } from "@obsidion/sdk"
 import { formatUnits, type Address } from "viem"
 import { coinFigure } from "../../../ui/coinDecimals"
 import { useSession } from "../../../session/session"
 import { usdFigureGrouped } from "../../limits/publicLimit"
-import { coinBalanceFigure, coinUsdRate, readValue } from "../coinBalance"
+import { coinBalanceFigure, coinUsdRate, readValue, type CoinPricing } from "../coinBalance"
 import styles from "./CoinBalance.module.css"
 
 /**

@@ -23,10 +23,11 @@ iOS runs a web view's content in a process of its own, so the PXE's memory does 
 | Package | What it is |
 | --- | --- |
 | `packages/mobile-engine` | The page. A workspace member, built with Vite against sdk and front-core. `src/app` composes the wallet, `src/platform` holds the web view adapters, and `src/protocol.ts` types the bridge. |
-| `packages/mobile` | The Expo app. It is outside the pnpm workspace, with its own lockfile, so React Native stays out of the monorepo's install. `modules/wallet-engine` is its one native module, in Swift. In `src`, `views` holds a folder per view with its copy, when it has one; `logic` holds a folder per module of code with no UI (the engine client, and the rules and formatting the views use) with its copy and tests; and `ds` is the design system. |
+| `packages/mobile` | The Expo app. It is outside the pnpm workspace, with its own lockfile, so React Native stays out of the monorepo's install. `modules/wallet-engine` is its one native module, in Swift. In `src`, `views` holds a folder per view with its copy, when it has one; `logic` holds a folder per module of code with no UI (the engine client, and the rules and formatting the views use) with its copy and tests. |
+| `packages/design/mobile` | The app's design system, `@obsidion/mobile-ds`: its tokens and React Native components, over [design-core](../conventions/design-core.md). It sits with the other design packages, but it is a member of the app's pnpm root, so React Native stays out of the monorepo's install. The app's Metro compiles it and resolves its imports from the app. |
 | `packages/mobile-prover` | The build of [the native prover](./native-prover.md). A workspace member with no dependencies, which writes one framework per Aztec major version. |
 
-The app takes two things from the page: its built `dist`, which `pnpm engine:sync` copies into the native module, and the types in `protocol.ts`, which the app's tsconfig maps by path. It takes the prover's built framework the same way, with `pnpm prover:sync`. It imports no workspace package at run time. The app's README has [the steps to run it](../../packages/mobile/README.md#run-it-on-a-simulator).
+The app takes two things from the page: its built `dist`, which `pnpm engine:sync` copies into the native module, and the types in `protocol.ts`, which the app's tsconfig maps by path. It takes the prover's built framework the same way, with `pnpm prover:sync`. At run time it imports no workspace package but design-core's dependency-free modules, which its design system imports from source. The app's README has [the steps to run it](../../packages/mobile/README.md#run-it-on-a-simulator).
 
 ## The bridge
 
@@ -39,7 +40,7 @@ The page and the app exchange JSON text, so neither side converts a value on the
 
 The page words each failure from the wallet's error catalog in front-core: the failure carries its code's words with their data filled in, or the catalog's generic words, and a screen shows them. A failure the app makes itself, when the page cannot answer or iOS cannot ask for the passkey, carries no words, so the app words it by its code. A passkey refusal is the exception: passkey-web words its refusals itself, so the failure carries the refusal's name and those words, and a screen shows them as they are. A failure's `detail` is debug text, and only a development build shows it.
 
-In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a phone loses its network often. The signed-in account is a second **Service**, its deposits a **Task** and its balance a **Query**. In the app, `createEngineClient` turns the native module into a store that a screen reads with `useSyncExternalStore`.
+In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a phone loses its network often. The signed-in account is a second **Service**, its deposits and its transfer scan **Tasks**, and its balance a **Store** the scan writes. In the app, `createEngineClient` turns the native module into a store that a screen reads with `useSyncExternalStore`.
 
 ### A flow on the bridge
 
@@ -115,19 +116,11 @@ A PXE that never held the account reads a balance of zero until it has three thi
 - the senders the account's notes are tagged by (`setupSipaDiscovery`);
 - the account's swept deposits, which the PXE stores again from Ethereum. Storing one is a simulation and sends nothing. A deposit is stored on the token of the row it settled on, so a Savings deposit is stored too, though the state reports Main's balance alone.
 
-A **Task** replays the deposits every minute with front-core's `scanSipaDeposits` and `claimSipaDeposits`, and a **Query** reads the balance every 15 seconds. The state's balance says `complete: true` only while the last pass stored every deposit and the last balance read succeeded. It says `false` while a pass fell short, and while a swept deposit has not reached L2, when the next pass comes after 15 seconds. The balance is read again after a deposit is stored and before `complete` turns true, so a complete figure never predates a stored deposit. The first balance read marks the account's `firstBalance` **Milestone**, and the first pass that does not fall short marks `depositsReplayed`. The page's **Tasks** start at sign-in, over the account's Milestones.
+A **Task** replays the deposits every minute with front-core's `scanSipaDeposits` and `claimSipaDeposits`. The transfer scan reads the balance, as the web wallet's does. The account builds it with front-core's `transferScan`, as a web wallet Session does, and exposes it with the balance **Store**, so a later **Task** can have each pass read a token beside Main with `alsoRead`. Each pass of front-core's `WalletSyncCoordinator` that scans reads Main's balance at the block it scanned to and stores it in the account's balance **Store** (`createBalanceStore`), in the account's scope of the wallet database. A pass skips while the chain's head stays where it was, for a minute at most. Front-core's `createBalances` and `selectHomeMain` turn the stored reads into the figure the state reports, so a figure above zero that an earlier launch stored shows at sign-in, with `updating: true` until this launch's first read lands. A payment spends from no such figure until then. A scan that rebuilds history before the first balance opens the boot sync. While it runs, the state's balance says `syncing`, and `progress` is the share of the pending swept deposits the replay has gone through, once it knows how many there are. The sync ends once the first balance and the deposits are in, three minutes after the first balance, or, when no balance lands, ten minutes after it opened. Meanwhile a stored figure stays hidden until a read lands, because it can be higher than what the account now holds, and the activity shows its skeleton, as the web wallet's does. The page replays no Savings moves and reads no old versions, so it marks those two **Milestones** at sign-in, and the sync waits on neither. `arriving` stays absent until the page follows funds on their way.
+
+The state's balance says `complete: true` only while the last pass stored every deposit and the figure was read after the last one stored. It says `false` while a pass fell short, from the balance read a pass makes after storing deposits until that pass ends, and while a swept deposit has not reached L2, when the next pass comes after 15 seconds. The balance is read again after a deposit is stored and before `complete` turns true, so a complete figure never predates a stored deposit. The scan's first stored read marks the account's `firstBalance` **Milestone**, and the first pass that does not fall short marks `depositsReplayed`. The page's **Tasks** start at sign-in, over the account's Milestones.
 
 The page publishes nothing. A deposit sent to the account's name waits at its address until a wallet publishes that address, which the web wallet does and this page does not. Once it is published and swept, the page's next pass stores it.
-
-## The actions
-
-The account's `actions` hold front-core's action verdict for each action the web wallet gates: `open`, or why the action waits. The page builds them with front-core's `actionState` over the account's reads (`src/app/actions.ts`). Every read is a constant today, and every verdict is `open`, because none of what they wait on happens on the phone yet:
-
-- A sign-in opens only an account whose name the Registry holds, so no name or claim is owed, and the page's payments go through the SponsorFPC, which needs no registration, so the sponsored rail reads as ready. Onboarding will read these.
-- The page runs no upgrade from an old version and holds no old version's funds. The upgrade and the v5 reader will read these.
-- The page adds no backup passkey, so no rotation moves the balance or switches the account. The backup passkey work will read it.
-
-The page reads `actions.withdraw` at each `withdrawOpen` and refuses with `invariant` unless it is `open`, so it opens no withdrawal the app's guard should have stopped. On mainnet a payment is still refused with `sponsorship.paused`, whatever its verdict. The app shows none of the verdicts yet.
 
 ## Withdrawals
 
@@ -156,6 +149,16 @@ Three requests check an address before a withdrawal pays it (`src/app/recipients
 The withdraw flow screens its recipient itself, on the chain the withdrawal lands on, and shows the verdict as `flow.recipient.screening`. Only a `compliant` one lets the review be confirmed. The burn screens the recipient again at the commit point, with no cache, before any record or burn exists.
 
 The page screens by the web wallet's rules, front-core's `resolvePredicateConfig`, from the same settings: `VITE_PREDICATE_VERIFICATION_HASH`, `VITE_PREDICATE_CHAIN`, `VITE_PREDICATE_BASE_URL` and `VITE_PREDICATE_DISABLED`. A mainnet build must screen, the switch that turns screening off is refused on mainnet, and a build that screens nothing passes every address. The page ships inside the app, so it never takes `VITE_PREDICATE_API_KEY`, and the build refuses to run when it is set: Vite would write it into the page. The page calls the web wallet's Predicate proxy, which adds the key, at the absolute URL `VITE_PREDICATE_BASE_URL` names, such as `https://<web wallet>/svc/predicate` for the profile's environment. A boot fails when a build that screens names no absolute URL. The page runs at `zkm-engine://app/`, so the proxy must answer its CORS preflight; each screen sends only `Content-Type` and no credentials. On a tier whose proxy does not answer the page's origin yet, or that sits behind the basic-auth gate, every screen fails, and no withdrawal there can be confirmed.
+
+## The actions
+
+The account's `actions` hold front-core's action verdict for each action the web wallet gates: `open`, or why the action waits. The page builds them with front-core's `actionState` over the account's reads (`src/app/actions.ts`). Every read is a constant today, and every verdict is `open`, because none of what they wait on happens on the phone yet:
+
+- A sign-in opens only an account whose name the Registry holds, so no name or claim is owed, and the page's payments go through the SponsorFPC, which needs no registration, so the sponsored rail reads as ready. Onboarding will read these.
+- The page runs no upgrade from an old version and holds no old version's funds. The upgrade and the v5 reader will read these.
+- The page adds no backup passkey, so no rotation moves the balance or switches the account. The backup passkey work will read it.
+
+The page reads `actions.withdraw` at each `withdrawOpen` and refuses with `invariant` unless it is `open`, so it opens no withdrawal the app's guard should have stopped. On mainnet a payment is still refused with `sponsorship.paused`, whatever its verdict. The app shows none of the verdicts yet.
 
 ## Paying and requesting
 
@@ -224,7 +227,7 @@ A sandbox build cannot ask for a passkey, so a development build of one signs in
 These are not built:
 
 - **Creating an account.** The app signs in with a passkey the web wallet created. It creates none.
-- **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts, deposits and withdrawals) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them. The web wallet's Tasks and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
+- **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts, deposits and withdrawals) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them, apart from the paylink sweep, which it runs from front-core as the web wallet does. The web wallet's other Tasks and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
 - **A request sent to a name.** The web wallet delivers one to the other wallet over XMTP. The page has no XMTP client: the web wallet's sits in `web-wallet/src`, and each page that started one would add an installation to the account's XMTP inbox, which holds ten. A request from the app is a link.
 - **The links an account made.** The app lists none and takes none back. The account's master key finds its paylinks again (`PaylinkService.recoverPaylinks`), which no screen uses.
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
@@ -246,3 +249,6 @@ A package below both fronts should own them, beside `passkey-web`.
 It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
 
 - `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
+
+A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.

@@ -160,21 +160,87 @@ describe("loadConfig", () => {
     })
   })
 
-  it("screens with front-core's Predicate rules", () => {
-    expect(() =>
-      loadConfig({ VITE_NETWORK: "mainnet", VITE_PASSKEY_ENVIRONMENT: "production" }),
-    ).toThrow(/requires L1 address screening/)
-    expect(
-      loadConfig({
+  describe("predicate screening config", () => {
+    const complete = {
+      VITE_PREDICATE_API_KEY: "key",
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "sepolia",
+    }
+
+    it("is off when unset", () => {
+      expect(loadConfig(sandboxEnv).predicate).toBeUndefined()
+      expect(loadConfig(testnetEnv).predicate).toBeUndefined()
+    })
+
+    it("parses the complete triple, defaulting baseUrl to the same-origin proxy", () => {
+      // Predicate serves no CORS — the default must be the /svc/predicate proxy, never direct.
+      expect(loadConfig({ ...testnetEnv, ...complete }).predicate).toEqual({
+        apiKey: "key",
+        verificationHash: "x-managed-policy-abc",
+        chain: "sepolia",
+        baseUrl: "/svc/predicate",
+      })
+    })
+
+    it("honors the staging base URL", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        ...complete,
+        VITE_PREDICATE_BASE_URL: "https://staging.api.predicate.io",
+      })
+      expect(config.predicate?.baseUrl).toBe("https://staging.api.predicate.io")
+    })
+
+    it("VITE_PREDICATE_DISABLED=true turns screening off despite a complete config", () => {
+      expect(
+        loadConfig({ ...testnetEnv, ...complete, VITE_PREDICATE_DISABLED: "true" }).predicate,
+      ).toBeUndefined()
+    })
+
+    it("refuses the disable switch on mainnet", () => {
+      expect(() =>
+        loadConfig({ ...mainnetEnv, ...complete, VITE_PREDICATE_DISABLED: "true" }),
+      ).toThrow(/not valid on mainnet/)
+    })
+
+    it("rejects a partial credential pair", () => {
+      expect(() => loadConfig({ ...sandboxEnv, VITE_PREDICATE_API_KEY: "key" })).toThrow(
+        /Partial Predicate/,
+      )
+      expect(() =>
+        loadConfig({ ...sandboxEnv, ...complete, VITE_PREDICATE_CHAIN: undefined }),
+      ).toThrow(/Partial Predicate/)
+    })
+
+    it("chain/baseUrl alone (committed env file, credentials elsewhere) stay inert", () => {
+      const config = loadConfig({
+        ...testnetEnv,
+        VITE_PREDICATE_CHAIN: "sepolia",
+        VITE_PREDICATE_BASE_URL: "https://staging.api.predicate.io",
+      })
+      expect(config.predicate).toBeUndefined()
+    })
+
+    it("arms key-less on hash+chain — the CDN's /svc proxy owns the key", () => {
+      const config = loadConfig({
         ...testnetEnv,
         VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
         VITE_PREDICATE_CHAIN: "sepolia",
-      }).predicate,
-    ).toEqual({
-      apiKey: undefined,
-      verificationHash: "x-managed-policy-abc",
-      chain: "sepolia",
-      baseUrl: "/svc/predicate",
+      })
+      expect(config.predicate).toEqual({
+        apiKey: undefined,
+        verificationHash: "x-managed-policy-abc",
+        chain: "sepolia",
+        baseUrl: "/svc/predicate",
+      })
+    })
+
+    it("mainnet refuses to build unscreened, with or without a client-side key", () => {
+      const mainnetEnv = { VITE_NETWORK: "mainnet", VITE_PASSKEY_ENVIRONMENT: "production" }
+      expect(() => loadConfig(mainnetEnv)).toThrow(/requires L1 address screening/)
+      expect(loadConfig({ ...mainnetEnv, ...complete }).predicate).toBeDefined()
+      const { VITE_PREDICATE_API_KEY: _key, ...keyless } = complete
+      expect(loadConfig({ ...mainnetEnv, ...keyless }).predicate).toBeDefined()
     })
   })
 })

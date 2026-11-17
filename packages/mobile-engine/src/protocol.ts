@@ -43,16 +43,16 @@ export interface EngineFailure {
 }
 
 export interface EngineAccount extends SignedInAccount {
-  /** Absent until the first read. */
+  /** Absent until a figure may show: the first read, or the one an earlier launch stored. */
   balance?: EngineBalance
   /** Absent until the page lists it. */
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
-  /** Absent until the page knows the network's withdraw routes. */
-  withdraw?: EngineWithdraw
   /** Whether each action may start now. Absent until the page reads it. */
   actions?: EngineActions
+  /** Absent until the page knows the network's withdraw routes. */
+  withdraw?: EngineWithdraw
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */

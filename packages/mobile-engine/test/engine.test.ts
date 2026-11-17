@@ -1,160 +1,41 @@
-import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createBalanceStore,
   createCatchUp,
-  createMilestones,
-  createOperations,
-  createProver,
-  createWithdrawals,
   errorWords,
   memoryBackend,
   memoryStore,
   openDatabase,
-  queries,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
+import type { ActivityItem, EngineActivity } from "../src/protocol"
 import {
-  createEngine,
-  type BootedWallet,
-  type DepositPass,
-  type Engine,
-  type FoundAccount,
-  type OpenedAccount,
-} from "../src/app/engine"
-import { accountActions, signedInReads } from "../src/app/actions"
-import type { AccountActivity } from "../src/app/activity"
-import { serve, type PageEntry } from "../src/app/serve"
-import { recipientsOf } from "./support/recipients"
-import type {
-  ActivityItem,
-  EngineActivity,
-  EngineContacts,
-  EngineState,
-  PasskeyAssertion,
-} from "../src/protocol"
-
-const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
-const BLOCK = 42
-const ADDRESS = `0x${"1f".repeat(32)}`
-/** More base units than a JSON number holds. */
-const ATOMIC = 2n ** 64n + 1n
-const DAI = { atomic: ATOMIC.toString(), decimals: 18, symbol: "DAI" }
-const ASSERTION: PasskeyAssertion = {
-  credentialId: "id",
-  authenticatorData: "00",
-  clientDataJSON: "7b7d",
-  signature: "30",
-}
-const SIGN_IN = JSON.stringify(ASSERTION)
-
-const SENT = { txHash: "0x01" }
-const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
-const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
-
-const NOTHING_YET: EngineActivity = { items: [], complete: true }
-const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
-
-const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
-  scan: () => Promise.resolve((scan(), true)),
-  links: () => Promise.resolve(true),
-  list,
-  transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
-})
-
-const operations = () => createOperations({ db: openDatabase(memoryBackend()), now: Date.now })
-/** A node whose receipts put every transaction in a block. */
-const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
-
-const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
-  address: ADDRESS,
-  operations: operations(),
-  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
-  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
-  withdrawalTasks: () => [],
-  readWithdrawFacts: () => new Promise(() => {}),
-  recipients: recipientsOf(),
-  actions: accountActions(signedInReads(ADDRESS)),
-  node: inBlock,
-  activity: activity(memoryStore(NOTHING_YET).readonly),
-  contacts: {
-    list: memoryStore(NOBODY).readonly,
-    addContact: () => Promise.resolve("added"),
-    renameContact: () => Promise.resolve(null),
-    removeContact: () => Promise.resolve(null),
-  },
-  replayDeposits: () => Promise.resolve("stored"),
-  balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
-  findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-  createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
-  createRequestLink: () => Promise.resolve(REQUEST_LINK),
-  ...over,
-})
-
-const found = (held = account(), stale = false): FoundAccount => ({
-  stale,
-  open: () => Promise.resolve(held),
-})
-
-const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
-  store: "opfs",
-  rollupAddress: ROLLUP,
-  identity: "l1",
-  blockNumber: () => Promise.resolve(BLOCK),
-  find: () => Promise.resolve(found()),
-  stop: () => Promise.resolve(),
-  ...over,
-})
-
-/** A wallet whose sign-in opens `held`. */
-const holding = (held: OpenedAccount) => () =>
-  Promise.resolve(booted({ find: () => Promise.resolve(found(held)) }))
-
-const facts = {
-  build: "2026-11-11T22:00",
-  network: "sandbox",
-  threads: true,
-  prover: "wasm",
-} as const
-/** The facts as the page posts them. */
-const posted = { protocol: 1, ...facts } as const
-
-/** The engine with its states as the app hears them. */
-function running(
-  boot: () => Promise<BootedWallet>,
-  removeData: () => Promise<void> = () => Promise.resolve(),
-  runtimeVisible?: ReadonlyStore<boolean>,
-) {
-  const pace = createPace()
-  const visible = memoryStore(true)
-  const now = Date.now
-  let reloads = 0
-  const engine = createEngine({
-    ...facts,
-    gate: createProver({ now }),
-    boot,
-    query: queries({ pace, visible, now }),
-    runtime: {
-      db: openDatabase(memoryBackend()),
-      visible: runtimeVisible ?? visible,
-      pace,
-      now,
-      sinceLoad: () => performance.now(),
-    },
-    removeData,
-    reload: () => void reloads++,
-  })
-  const states: EngineState[] = []
-  const scope: { zkmEngine?: PageEntry } = {}
-  const stop = serve(engine, scope, (state) => states.push(state))
-  const settled = () => vi.waitFor(() => expect(states.at(-1)?.wallet).not.toBe("loading"))
-  const request = async (method: string, params = "null") =>
-    JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
-  const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
-}
+  account,
+  activity,
+  ADDRESS,
+  ATOMIC,
+  BLOCK,
+  booted,
+  DAI,
+  found,
+  holding,
+  NOBODY,
+  NOTHING_YET,
+  operations,
+  PAYLINK,
+  posted,
+  REQUEST_LINK,
+  ROLLUP,
+  running,
+  SCOPE,
+  SENT,
+  SETTLED,
+  SIGN_IN,
+  TOKEN,
+} from "./harness"
 
 let open: { engine: Engine; stop: () => void } | undefined
 afterEach(() => {
@@ -216,7 +97,7 @@ describe("engine account", () => {
     expect(page.states.at(-1)?.account).toEqual({
       address: ADDRESS,
       tag: "ada",
-      balance: { ...DAI, complete: false },
+      balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
       actions: expect.objectContaining({ send: "open", withdraw: "open" }),
@@ -224,12 +105,12 @@ describe("engine account", () => {
     // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
     endFirst("short")
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: false })
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: false })
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: true })
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
-    expect(page.balance()).toEqual({ ...DAI, complete: false })
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: false })
   })
 
   it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
@@ -262,7 +143,7 @@ describe("engine account", () => {
     expect(watchers).toBe(0)
   })
 
-  it("marks the first balance once it is read, and the deposits replayed once a pass does not fall short", async () => {
+  it("marks what the page replays none of at sign-in, and the deposits replayed once a pass does not fall short", async () => {
     vi.useFakeTimers()
     const passes: DepositPass[] = ["short", "settling"]
     const held = account({ replayDeposits: () => Promise.resolve(passes.shift() ?? "stored") })
@@ -270,7 +151,8 @@ describe("engine account", () => {
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)
     await vi.advanceTimersByTimeAsync(0)
-    expect(held.milestones.reached("firstBalance")).toBe(true)
+    expect(held.milestones.reached("movesReplayed")).toBe(true)
+    expect(held.milestones.reached("oldVersionsRead")).toBe(true)
     expect(held.milestones.reached("depositsReplayed")).toBe(false)
     // A pass that waits on L2 has stored every deposit the chain holds so far.
     await vi.advanceTimersByTimeAsync(20_000)
@@ -278,47 +160,68 @@ describe("engine account", () => {
   })
 
   it.each([
-    { name: "on the first pass", storingPass: 1, readFails: false },
+    { name: "on the first pass", storingPass: 1, readFails: false, ends: "stored" },
     // The balance stays unread through the pass after it, which finds nothing new to store.
-    { name: "on a later pass, with the balance unread", storingPass: 2, readFails: true },
-  ])(
+    {
+      name: "on a later pass, with the balance unread",
+      storingPass: 2,
+      readFails: true,
+      ends: "stored",
+    },
+    // Its read lands before the pass ends, which then waits on L2.
+    {
+      name: "on a later pass that waits on L2",
+      storingPass: 2,
+      readFails: false,
+      ends: "settling",
+    },
+  ] as const)(
     "calls no balance complete over a figure older than a deposit stored $name",
-    async ({ storingPass, readFails }) => {
+    async ({ storingPass, readFails, ends }) => {
       vi.useFakeTimers()
       let passes = 0
       let stored = false
       let failing = false
       let statesAtStore = Infinity
-      const held = account({
-        async balance() {
-          if (failing) throw new WalletError("balance.unread")
-          return { atomic: stored ? 100n : 0n, symbol: "DAI", decimals: 18 }
+      let statesAtEnd = Infinity
+      const balanceRead = async () => {
+        if (failing) throw new WalletError("balance.unread")
+        return stored ? 100n : 0n
+      }
+      const held = account(
+        {
+          async replayDeposits(_signal, reread) {
+            passes++
+            if (passes > storingPass + 1) failing = false
+            if (passes !== storingPass) return "stored"
+            stored = true
+            failing = readFails
+            statesAtStore = page.states.length
+            // As the claim does: a balance it cannot read leaves its pass short.
+            const read = await bestEffort(
+              "balance.unread",
+              reread().then(() => true),
+            )
+            statesAtEnd = page.states.length
+            return read ? ends : "short"
+          },
         },
-        async replayDeposits(_signal, reread) {
-          passes++
-          if (passes > storingPass + 1) failing = false
-          if (passes !== storingPass) return "stored"
-          stored = true
-          failing = readFails
-          statesAtStore = page.states.length
-          // As the claim does: a balance it cannot read leaves its pass short.
-          const read = await bestEffort(
-            "balance.unread",
-            reread().then(() => true),
-          )
-          return read ? "stored" : "short"
-        },
-      })
+        { read: balanceRead },
+      )
       const page = running(holding(held))
       open = page
       await vi.advanceTimersByTimeAsync(0)
       await page.request("signIn", SIGN_IN)
-      await vi.advanceTimersByTimeAsync(180_000)
-      expect(page.balance()).toEqual({ ...DAI, atomic: "100", complete: true })
-      const complete = page.states
-        .slice(statesAtStore)
-        .flatMap((s) => (s.account?.balance?.complete ? [s.account.balance.atomic] : []))
-      expect(new Set(complete)).toEqual(new Set(["100"]))
+      // The scan reads the balance again on its backoff, which reaches a minute.
+      await vi.advanceTimersByTimeAsync(240_000)
+      expect(page.balance()).toEqual({ ...DAI, ...SETTLED, atomic: "100", complete: true })
+      const complete = (to?: number) =>
+        page.states
+          .slice(statesAtStore, to)
+          .flatMap((s) => (s.account?.balance?.complete ? [s.account.balance.atomic] : []))
+      // None while the pass that stored it runs, and none over a figure that lacks it.
+      expect(complete(statesAtEnd)).toEqual([])
+      expect(new Set(complete())).toEqual(new Set(["100"]))
     },
   )
 
@@ -388,6 +291,73 @@ describe("engine account", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request("signOut")).toEqual(reply)
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("engine balance", () => {
+  it.each([
+    { name: "a cold start shows no figure", stored: undefined, shown: undefined },
+    {
+      name: "an earlier launch's figure shows at once, updating,",
+      stored: 5n,
+      shown: { ...DAI, ...SETTLED, atomic: "5", complete: true, updating: true },
+    },
+  ])("$name until a read lands, through the reads that fail", async ({ stored, shown }) => {
+    vi.useFakeTimers()
+    const db = openDatabase(memoryBackend())
+    if (stored !== undefined)
+      await createBalanceStore({ db, now: Date.now }).write(SCOPE, TOKEN, stored, BLOCK - 1)
+    // This launch begins after the earlier one's read.
+    await vi.advanceTimersByTimeAsync(1)
+    let fails = true
+    const read = async () => {
+      if (fails) throw new WalletError("balance.unread")
+      return ATOMIC
+    }
+    const page = (open = running(holding(account({}, { db, read }))))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()).toEqual(shown)
+    // The scan tries again on its backoff.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.balance()).toEqual(shown)
+    fails = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
+  })
+
+  it("reports the boot sync's progress over the deposits it replays, and ends it once they are in", async () => {
+    vi.useFakeTimers()
+    const catchUp = createCatchUp()
+    let replayed!: (pass: DepositPass) => void
+    const held = account(
+      {
+        replayDeposits() {
+          // As the claim reports the sweeps it has settled.
+          held.milestones.progress("deposits", 21, 50)
+          return new Promise((done) => (replayed = done))
+        },
+      },
+      { catchUp },
+    )
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    // A scan that rebuilds the history before the first balance opens the boot sync.
+    const rebuilt = catchUp.begin()
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    rebuilt()
+    expect(page.balance()).toEqual({
+      ...DAI,
+      ...SETTLED,
+      complete: false,
+      syncing: true,
+      progress: 0.42,
+    })
+    replayed("stored")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
   })
 })
 
@@ -500,11 +470,10 @@ describe("engine payments", () => {
     let include!: () => void
     const included = new Promise<void>((resolve) => (include = resolve))
     const figures = [ATOMIC, 7n]
-    const held = account({
-      send: () => Promise.resolve({ ...SENT, included }),
-      balance: () =>
-        Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
-    })
+    const held = account(
+      { send: () => Promise.resolve({ ...SENT, included }) },
+      { read: () => Promise.resolve(figures.shift() ?? 7n) },
+    )
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)
@@ -546,6 +515,68 @@ describe("engine payments", () => {
     include()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
+  })
+
+  it("sweeps the links once the deposits are replayed, and again once a payment is in a block", async () => {
+    vi.useFakeTimers()
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    let replayed!: () => void
+    const row = {
+      ts: 1,
+      direction: "out",
+      pending: false,
+      state: "success",
+      created: true,
+    } as const
+    const link = (id: string): ActivityItem => ({ ...row, id, kind: "paylink", title: "Paylink" })
+    const list = memoryStore(NOTHING_YET)
+    let chain = [link("0x0a")]
+    const held = account({
+      send: () => Promise.resolve({ ...SENT, included }),
+      replayDeposits: () => new Promise((resolve) => (replayed = () => resolve("stored"))),
+      activity: activity(
+        list.readonly,
+        () => held.milestones.mark("firstBalance"),
+        () => list.set({ items: chain, complete: true }),
+      ),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.states.at(-1)?.account?.activity).toEqual(NOTHING_YET)
+    replayed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
+    await page.request("send", PAYMENT)
+    chain = [...chain, link(PAYLINK.txHash)]
+    include()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
+  })
+
+  it("sweeps the links with the account's own wallet, account, token and contracts", async () => {
+    vi.useFakeTimers()
+    const services = {
+      wallet: { is: "wallet" },
+      account: { is: "account" },
+      token: { is: "token" },
+      contractService: { is: "contractService" },
+    } as unknown as OpenedAccount["services"]
+    const swept: unknown[] = []
+    const base = activity(memoryStore(NOTHING_YET).readonly, () =>
+      held.milestones.mark("firstBalance"),
+    )
+    const held = account({
+      services,
+      activity: { ...base, links: (values) => (swept.push(values), base.links(values)) },
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(swept).toEqual([services])
   })
 })
 
