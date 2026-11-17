@@ -46,7 +46,7 @@ To inspect the page, open Safari's Develop menu and pick the simulator. Only a d
 
 ## Browse the design system
 
-The screens are built from the app's own design system, `@obsidion/mobile-ds` in `packages/design/mobile`. It is a member of this folder's pnpm root, so `pnpm install` here links it. [Its README](../design/mobile/README.md) has the rules. To see every component in Storybook, start Metro with `pnpm storybook` in place of `pnpm start`, then open the app.
+The screens are built from the app's own design system, `@obsidion/mobile-ds` in `packages/design/mobile`. It is a member of this folder's pnpm root, so `pnpm install` here links it. [Its README](../design/mobile/README.md) has the rules. `pnpm -r typecheck` and `pnpm -r test` check the app and its design system together. To see every component in Storybook, start Metro with `pnpm storybook` in place of `pnpm start`, then open the app.
 
 ## Prove natively
 
