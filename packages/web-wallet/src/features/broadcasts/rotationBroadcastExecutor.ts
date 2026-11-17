@@ -25,7 +25,6 @@ import {
   type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -43,6 +42,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
 import type { ExecutorSession, Session } from "../../session/session"
