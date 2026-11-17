@@ -201,7 +201,7 @@ No transaction of the wallet's own has gone through the native prover: a simulat
 iOS suspends an app soon after it leaves the foreground, and the web view with it. Work in the page stops there and goes on when the app returns, unless iOS ends the app first, which loses it. A payment is safe once the node has its transaction: the chain finishes it with no app running.
 
 - **The app tells the page where it is.** `AppLifecycle.swift` calls the page's `zkmEngine.lifecycle` with `background` when the app enters the background, and with `foreground` when it returns. A page that loads hears where the app is with its first state. In the background the page's Tasks and Queries pause, as the web wallet's do in a hidden tab, so they spend none of the app's background time. On return each runs at once, and the page wakes every other poll that waits on its pace (`Pace.wake`).
-- **The page asks for time.** `backgroundWork`, in `src/app/lifecycle.ts`, runs the page's long work. It posts `{ kind: "work", body: "start" }` when the first piece starts and `"end"` when the last settles, and Swift holds a `UIApplication` background task in between. A payment holds it from the request until the node has the transaction, not until the block. A native proof holds a task of its own in Swift. No background mode is needed, so `app.json` does not change.
+- **The page asks for time.** `backgroundWork`, in `src/app/lifecycle.ts`, runs the page's long work. It posts `{ kind: "work", body: "start" }` when the first piece starts and `"end"` when the last settles, and Swift holds a `UIApplication` background task in between. A payment holds it from the request until the node has the transaction, not until the block. A native proof holds a task of its own in Swift. No background mode is needed, so `app.config.ts` does not change.
 - **The time is short.** iOS gives about 30 seconds once the app leaves the foreground. That covers a short trip out of the app, not a bb.js proof or a slow node, so the person still needs to keep the app open.
 - **When the time runs out**, iOS calls the task's expiration handler. Swift ends the task and calls `lifecycle` with `expired`, which the page hears when it next runs. The page marks the work that was running as interrupted and aborts the `expired` signal `backgroundWork` gave it, so a record of that work can say so. The work goes on if the app returns.
 - **The state says what runs.** `EngineState.busy` lists the work that needs the app open, `send` or `createPaylink`, and says whether iOS ended its time. A screen that shows it asks the person to keep the app open. None draws it yet.
@@ -210,7 +210,7 @@ iOS suspends an app soon after it leaves the foreground, and the web view with i
 
 ## Links
 
-A tapped paylink, request or connect link on a host the build names opens the app, whether it was running or not ([The store build's settings](#the-store-builds-settings)). A paylink's fragment is a bearer secret, so the link goes from iOS to the page and never through the app's JavaScript:
+A tapped paylink, request or connect link on a host the build names opens the iOS app, whether it was running or not ([The store build's settings](#the-store-builds-settings)). A paylink's fragment is a bearer secret, so the link goes from iOS to the page and never through the app's JavaScript:
 
 1. `UniversalLinkSubscriber` hears the link from the app delegate, keeps it if it is an https link on `zk.money`, and tells the app a link arrived (`modules/wallet-engine/ios/UniversalLinks.swift`). The event carries nothing.
 2. Once the page has loaded, the app asks the native module to open the link (`src/logic/links/links.ts`). The module hands it to the page's `openLink`, which opens it as the state's `openLink` ([Opening a link](#opening-a-link)).
@@ -218,13 +218,15 @@ A tapped paylink, request or connect link on a host the build names opens the ap
 
 React Native's `Linking` also receives the URL. Nothing in the app reads it, and nothing should.
 
+The links module is iOS's alone. Android has no app links yet, so the app there loads no links module and opens no link (`modules/wallet-engine/links.ts`).
+
 ## The store build's settings
 
 `packages/mobile/app.config.ts` holds what App Store Connect checks on each upload. `ios/` is generated from it, so `expo prebuild` runs again after any change.
 
-- **Two builds.** `APP_VARIANT` picks one when `ios/` is generated. `store` is the App Store build, `money.zk.mobile`, on production's passkey domain. `staging`, the default, is `money.zk.mobile.staging` on staging's, named "zk staging" on the home screen. Their bundle IDs differ, so both install on one phone, and App Store Connect takes only the store build under the store record.
+- **Two builds.** `APP_VARIANT` picks one when `ios/` or `android/` is generated. `store` is the App Store build, `money.zk.mobile`, on production's passkey domain. `staging`, the default, is `money.zk.mobile.staging` on staging's, named "zk staging" on an iPhone's home screen. Their IDs differ on both platforms, so both install on one phone, and App Store Connect takes only the store build under the store record.
 - **Version and build number.** `version` is the version the store shows: 1.0.0 for the first release, raised by hand for each one after. `ios.buildNumber` is the minute, in UTC, of the `expo prebuild` that wrote `ios/`, as `YYYYMMDDHHMM`. App Store Connect refuses a build number it already has for a version, so each upload comes from its own `expo prebuild --clean`, and two prebuilds a minute or more apart never collide.
-- **No custom URL scheme.** Expo adds the bundle ID as one to every build. `ios.infoPlist` sets `CFBundleURLTypes` to an empty list, which keeps Expo's out of the Info.plist: a paylink's fragment is a bearer secret, and any app can claim a custom scheme ([What the app does](#what-the-app-does)).
+- **No custom URL scheme.** Expo adds the bundle ID as one to every build. `ios.infoPlist` sets `CFBundleURLTypes` to an empty list, which keeps Expo's out of the Info.plist: a paylink's fragment is a bearer secret, and any app can claim a custom scheme ([Links](#links)).
 - **Universal links.** `ios.associatedDomains` names `applinks:` for the variant's apex and wallet host: `zk.money` and `wallet.zk.money` for `store`, `staging.zk.money` and `wallet.staging.zk.money` for `staging`. Each host's `apple-app-site-association` lists the build's app ID for the pages a link opens on (`/link`, `/p`, `/request`, `/r`, `/pay/<tag>` and `/connect`), so iOS opens those links in the app ([Links](#links)).
 - **Export compliance.** `ios.config.usesNonExemptEncryption` writes `ITSAppUsesNonExemptEncryption` as true, so an upload does not ask the encryption questions each time. The page encrypts and decrypts notes with AES-128 in barretenberg's WebAssembly (`Aes128` in `@aztec/foundation`, and the Oxide token's note delivery), which is encryption beyond the operating system's. The export classification that follows (an exemption, or a self-classification report) is a legal call that nobody has made yet.
 - **Launch screen.** iOS shows `assets/LaunchScreen.storyboard` until the app draws its first frame: the canvas color, `#070707`, and nothing else. A config plugin in `app.config.ts` copies it over the storyboard of Expo's template, which points at an image the app does not have.
@@ -271,13 +273,3 @@ The page may not import `web-wallet`, so it repeats three small pieces of it:
 
 - the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
 - the two shims in `src/shims`, for a native KZG addon and `node:module`;
-- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
-
-A package below both fronts should own them, beside `passkey-web`.
-
-It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
-
-- `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
-- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
-
-A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.
