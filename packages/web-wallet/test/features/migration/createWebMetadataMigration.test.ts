@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ memoryStore, queries, sharePriceAt }) => ({ memoryStore, queries, sharePriceAt }))(
+  ...(({ memoryStore, queries }) => ({ memoryStore, queries }))(
     await importOriginal<typeof import("@obsidion/front-core")>(),
   ),
   createMetadataMigrationSession: h.session,

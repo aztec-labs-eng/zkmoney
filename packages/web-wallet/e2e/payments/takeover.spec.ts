@@ -30,7 +30,7 @@ type Operation = {
   error?: string
 }
 
-const home = (page: Page) => page.getByText(/^(Balance|Account)$/i)
+const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
 /** The app shell on any route: a tab that takes over mounts on the route it was left on. */
 const shell = (page: Page) => page.getByRole("navigation", { name: "Primary navigation" })
 
