@@ -98,8 +98,13 @@ import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
+import {
+  createSipaAddresses,
+  openSipaDiscovery,
+  openSipaKeys,
+  resolverDeployments,
+} from "@obsidion/front-core"
+import { sipaRailPage } from "../features/deposit/sipaRailPage"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
@@ -131,7 +136,10 @@ import {
   registrationRefunds,
   sponsoredRail,
 } from "../features/registration/registrationTasks"
-import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
+import {
+  registrationPendingError,
+  type RailQuery,
+} from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
@@ -612,7 +620,7 @@ export function sessionTasks(session: Core) {
   const sipaKeys = account
     ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
+  const sipaDiscovery = openSipaDiscovery(sipaRailPage(deps.page), wallet, session.contractService)
   // The account's sponsored allowance, read over its services once they are up.
   const sponsorOn =
     account &&
@@ -625,7 +633,7 @@ export function sessionTasks(session: Core) {
       async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
       async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
     )
-  const deployments = resolverDeployments(page.query, deps.page)
+  const deployments = resolverDeployments(page.query, sipaRailPage(deps.page))
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
     owed: session.owedRefuels,
@@ -675,13 +683,13 @@ export function sessionTasks(session: Core) {
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
-      page: deps.page,
+      page: sipaRailPage(deps.page),
       store: sipaDeposits,
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: session.identity,
-      railPending,
+      registrationPending: registrationPendingError(railPending),
       wakeBroadcasts,
       wake,
     })

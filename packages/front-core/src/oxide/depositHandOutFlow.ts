@@ -1,16 +1,10 @@
 /** The deposit screen's address: every caller joins the hand-out in flight or takes the held one. */
-import {
-  broadcastJobs,
-  memoryStore,
-  SELF_SLOTS,
-  type ReadonlyStore,
-  type SipaDeposit,
-  RegistrationPendingError,
-} from "@obsidion/front-core"
-import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import type { ShownAddress } from "../sipa/depositTarget"
+import { broadcastJobs } from "../engine/sipaBroadcasts"
+import type { SipaDeposit } from "../engine/sipaDeposits"
+import { memoryStore, type ReadonlyStore } from "../engine/store"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
+import type { ShownAddress } from "./depositTarget"
+import { SELF_SLOTS } from "./resolverPayments"
 import { unpublishedSlots } from "./sipaAddresses"
 import type { DepositStage, SipaAddresses } from "./sipaAddresses"
 
@@ -24,6 +18,24 @@ interface HandOut {
   /** Refused while too many shown addresses still publish. */
   capped: boolean
   failed: boolean
+}
+
+/** What a hand-out tells the page: its analytics, and the failure the screen reports. */
+export interface HandOutReports {
+  /** A lap timer: each call returns the ms since the call before it, the first since it started. */
+  lap(): () => number
+  /** A derivation started. */
+  resolveStarted(): void
+  /** A derivation handed out an address; `cached` when it came from the pool. */
+  resolveSucceeded(durationMs: number, cached: boolean): void
+  /** A derivation failed: the one report of it. */
+  resolveFailed(error: unknown, durationMs: number): void
+  /** A derivation reached `stage`. */
+  stage(stage: DepositStage, prevStageMs: number): void
+  /** A handed-out address's broadcast landed. */
+  published(durationMs: number): void
+  /** A handed-out address's publish rejected: its broadcast failed, or waits for the registration. */
+  publishFailed(error: unknown, durationMs: number): void
 }
 
 export interface HandOutInputs {
@@ -41,7 +53,7 @@ export interface HandOutInputs {
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
-  friendlyError: (e: unknown) => string,
+  reports: HandOutReports,
 ) {
   const state = memoryStore<HandOut>({ capped: false, failed: false })
   const set = (patch: Partial<HandOut>) => state.set({ ...state.get(), ...patch })
@@ -60,34 +72,23 @@ export function openDepositHandOutFlow(
   const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
     // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
     const quiet = limit === 0
-    const elapsed = lapTimer()
+    const elapsed = reports.lap()
     const signal = screen
-    if (!quiet) fireEvent("address_resolve_started", { fresh: false })
+    if (!quiet) reports.resolveStarted()
     try {
       const next = await derive()
-      if (!quiet)
-        fireEvent("address_resolve_succeeded", {
-          duration_ms: elapsed(),
-          cached: next.source !== "derived",
-          fresh: false,
-        })
+      if (!quiet) reports.resolveSucceeded(elapsed(), next.source !== "derived")
       const { address, name, publish, source } = next
       set({ address: { address, name, source, publishing: !!publish } })
-      const publishLap = lapTimer()
+      const publishLap = reports.lap()
       // The ledger keeps it owed whatever this reports; the status row shows where it stands.
       void publish?.().then(
         () => {
-          if (!quiet) fireEvent("address_published", { duration_ms: publishLap() })
+          if (!quiet) reports.published(publishLap())
           const held = state.get().address
           if (held?.address === address) set({ address: { ...held, publishing: false } })
         },
-        (e) =>
-          e instanceof RegistrationPendingError
-            ? fireEvent("address_publish_deferred", { reason: e.state.pending })
-            : fireEvent("address_publish_failed", {
-                duration_ms: publishLap(),
-                code: failureCode(e),
-              }),
+        (e) => reports.publishFailed(e, publishLap()),
       )
       return true
     } catch (e) {
@@ -97,8 +98,7 @@ export function openDepositHandOutFlow(
         // The limit may have freed since the refusal: check once this run has settled.
         queueMicrotask(release)
       } else if (!quiet) {
-        fireEvent("address_resolve_failed", { duration_ms: elapsed(), code: failureCode(e) })
-        showReportableError(e, "deposit:resolve", { message: friendlyError(e) })
+        reports.resolveFailed(e, elapsed())
         set({ failed: true })
       }
       return false
@@ -115,9 +115,8 @@ export function openDepositHandOutFlow(
       return running.limit >= limit ? running.run : running.run.then((ok) => ok || handOut(limit))
     const { handle, addresses } = latest()
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
-    const stageLap = lapTimer()
-    const onStage = (stage: DepositStage) =>
-      fireEvent("deposit_resolve_stage", { stage, prev_stage_ms: stageLap() })
+    const stageLap = reports.lap()
+    const onStage = (stage: DepositStage) => reports.stage(stage, stageLap())
     const signal = screen
     const next = run(
       () => addresses.depositAddress(handle, { onStage, publishingLimit: limit, signal }),

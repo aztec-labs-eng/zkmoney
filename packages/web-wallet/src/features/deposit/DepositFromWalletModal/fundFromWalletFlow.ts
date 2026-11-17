@@ -23,7 +23,7 @@ import {
   type WalletPromptToken,
 } from "../../../session/walletPrompt"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
-import type { DepositAddress, DepositTarget } from "../../sipa/depositTarget"
+import type { DepositAddress, DepositTarget } from "@obsidion/front-core"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
 import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
