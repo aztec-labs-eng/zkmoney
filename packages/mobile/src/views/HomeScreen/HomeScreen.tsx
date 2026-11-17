@@ -1,6 +1,6 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { color, QuickAction, space, Text, type } from "../../ds"
+import { color, QuickAction, space, Text, type } from "@obsidion/mobile-ds"
 import { heroBalance } from "../../logic/balance/balance"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
