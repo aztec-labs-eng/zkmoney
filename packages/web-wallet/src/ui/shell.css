@@ -1609,9 +1609,10 @@ dialog.ww-modal-overlay[data-closing] {
   .ww-shell--tabbar .ww-content {
     padding-bottom: calc(87px + max(12px, var(--ww-safe-area-bottom)));
   }
-  /* Scrolling an element into view stops above the tab bar, not behind it. */
+  /* Scrolling an element into view stops 28px above the tab bar, not behind it: the 63px pill, the
+     .ww-tabbar bottom padding under it, and the gap. */
   .ww-shell--tabbar .ww-main {
-    scroll-padding-bottom: calc(91px + var(--ww-safe-area-bottom));
+    scroll-padding-bottom: calc(91px + max(12px, var(--ww-safe-area-bottom)));
   }
   /* The tab bar floats over the page's foot, above the browser bar. Only the pill takes taps. */
   .ww-tabbar {
