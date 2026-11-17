@@ -274,3 +274,13 @@ The page may not import `web-wallet`, so it repeats three small pieces of it:
 
 - the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
 - the two shims in `src/shims`, for a native KZG addon and `node:module`;
+- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
+
+A package below both fronts should own them, beside `passkey-web`.
+
+It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+
+- `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
+
+A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.
