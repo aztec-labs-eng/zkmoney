@@ -1,7 +1,51 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import type { ErrorCode } from "@obsidion/core/errors"
 import { errorWords } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
+
+/** Compiles only when `T` is empty; tsc's error names the codes in it. */
+type None<T extends never> = T
+
+type Worded = keyof typeof errorWords
+/** Codes that show the catalog's generic words on the phone. */
+type Generic =
+  // Worded by their own surface: WDR.21 on the phone, and front-core's `failureReason` per row.
+  | "tx.interrupted"
+  | "withdrawal.interrupted"
+  | "withdrawal.reorged"
+  | "withdrawal.dropped"
+  | "withdrawal.inactiveTab"
+  | "withdrawal.failed"
+  | "sponsorship.feesTooHigh"
+  | "sponsorship.allowanceExhausted"
+  // Worded by the app's ContactScreen.
+  | "contact.duplicate"
+  | "contact.nameTaken"
+  // Read and infrastructure faults: the generic words on purpose.
+  | "balance.unread"
+  | "refund.unchecked"
+  | "price.unavailable"
+  | "name.statusUnread"
+  | "paylink.voucherUnread"
+  | "holding.rateUnread"
+  | "savings.feeUnsettled"
+  | "backupPasskey.changeMismatch"
+  | "timeout"
+  // Savings configuration faults: the generic words on purpose.
+  | "holding.missingRole"
+  | "holding.unknownBridge"
+  | "holding.unusableAddress"
+  | "holding.unsupported"
+  | "holding.noExecutor"
+  | "holding.duplicateExecutor"
+  | "move.noVaultSwap"
+  | "move.routeTooLong"
+
+/** Every code the engine can surface has catalog words or is named in `Generic`. */
+export type Unworded = None<Exclude<ErrorCode, Worded | Generic>>
+/** A code that gains catalog words leaves `Generic`. */
+export type WordedGeneric = None<Extract<Generic, Worded>>
 
 const SRC = join(import.meta.dirname, "../src")
 const raises = readdirSync(SRC, { recursive: true, encoding: "utf8" })
