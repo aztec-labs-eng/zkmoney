@@ -129,7 +129,7 @@ export function cashOutLink(
   return runLinkBurn(
     deps.session,
     fragment,
-    `Cash-out to ${bridge?.chain.name ?? "Ethereum"}`,
+    `Paylink to ${bridge?.chain.name ?? "Ethereum"}`,
     (op) =>
       cashOutLinkFlow(
         op,

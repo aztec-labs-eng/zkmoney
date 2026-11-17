@@ -99,7 +99,11 @@ export function FrozenDepositRefundModal({
       run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
           session,
-          { operationId: crypto.randomUUID(), flow: "withdraw", summary: copy.operationSummary },
+          {
+            operationId: crypto.randomUUID(),
+            flow: "withdraw",
+            summary: fmt(copy.operationSummary, { amount: units(frozen.amount) }),
+          },
           async () => {
             const to = target as Address
             const channel = bridgeMode

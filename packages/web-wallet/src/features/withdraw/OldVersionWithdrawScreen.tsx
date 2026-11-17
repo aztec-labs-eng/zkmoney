@@ -233,7 +233,11 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       const result = await runOperation(
         session,
-        { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
+        {
+          operationId: crypto.randomUUID(),
+          flow: "withdraw",
+          summary: withdrawingCopy.summary(usdAtomicFloor(moving ?? total)),
+        },
         () => zk.run(opened.current, to, setZkStage, sourceUsd),
       )
       notifyIfArmed(withdrawDoneCopy.title, withdrawDoneCopy.notice)
@@ -259,7 +263,11 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       await runOperation(
         session,
-        { operationId: crypto.randomUUID(), flow: "withdraw", summary: "Withdraw old version" },
+        {
+          operationId: crypto.randomUUID(),
+          flow: "withdraw",
+          summary: withdrawingCopy.summary(usdAtomicFloor(total)),
+        },
         async () => {
           const channel = bridgeMode
             ? desktopBridgeChannel({

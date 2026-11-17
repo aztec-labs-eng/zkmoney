@@ -126,7 +126,8 @@ export async function publishCode(
   amount: number,
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
-  const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
+  const summary =
+    amount > 0 ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
   const { operations } = session
   try {
     await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {

@@ -7,6 +7,9 @@ import type { BackupProgress } from "./backupScreen"
 export const formatDai = (atomic: bigint) =>
   tokenFigure(formatUnits(atomic, DEFAULT_DECIMALS), "DAI")
 
+/** A backup passkey's funding as an operation's one line, after its verb ("Withdrawing"). */
+export const fundingSummary = (atomic: bigint) => `${formatDai(atomic)} to your backup passkey`
+
 /** The five steps the panel lists, in order. */
 export const rotationSteps = [
   "Create backup",
