@@ -36,7 +36,7 @@ import {
 } from "@obsidion/front-core"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import type { SwapCommit, SwapOnWithdrawLeg, WithdrawStage } from "@obsidion/front-core"
+import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
   useSwapSimulation,
@@ -80,7 +80,7 @@ export interface ClaimToL1Choice {
   quote?: SwapCommit
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: SwapOnWithdrawLeg
+  swap?: SwapLeg
   /** Another chain: the burn pays an Across escrow for the recipient there. */
   bridge?: BridgeOutChoice
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
@@ -128,7 +128,7 @@ export function ClaimToL1Modal({
     quote: SwapCommit,
     amount: bigint,
     proverTip: bigint,
-  ) => Promise<SwapOnWithdrawLeg | undefined>
+  ) => Promise<SwapLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
@@ -165,7 +165,7 @@ export function ClaimToL1Modal({
   // Editing the form cancels email verification, but an unchanged destination can retain its plan.
   const planningAttempt = useRef(0)
   const [swapLeg, setSwapLeg] = useState<{
-    leg: SwapOnWithdrawLeg
+    leg: SwapLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
     proverTip: bigint
