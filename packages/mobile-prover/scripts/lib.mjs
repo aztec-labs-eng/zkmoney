@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -27,9 +28,14 @@ export const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 /** The repository root. A relative path in the environment is read from here, as bootstrap does. */
 export const root = path.resolve(pkg, "../..")
 
+/** The machine this runs on, by the name the pin gives its tools. */
+export const host = `${process.platform}-${process.arch}`
+
 // Refused on load, before a script downloads anything.
-if (process.platform !== "darwin" || process.arch !== "arm64")
-  throw new Error("The native prover builds and tests on an Apple silicon Mac with Xcode")
+if (host !== "darwin-arm64" && host !== "linux-x64")
+  throw new Error(
+    "The native prover builds and tests on an Apple silicon Mac with Xcode, or for Android on Linux x86_64",
+  )
 
 if (process.env.OBSIDION_BUILD_CACHE === "off")
   throw new Error("The native prover needs a build cache: unset OBSIDION_BUILD_CACHE=off")
@@ -40,9 +46,10 @@ export const cache = path.resolve(
 )
 
 export const IOS_SLICES = ["ios-arm64", "ios-arm64-simulator"]
+export const ANDROID_SLICES = ["android-arm64-v8a", "android-x86_64"]
 
-// The macOS slice exists for the parity test and ships nowhere. Like the iOS presets, it builds
-// without the server-side subsystems and the AVM transpiler.
+// The macOS and Linux slices exist for the parity tests and ship nowhere. Like the iOS and Android
+// presets, they build without the server-side subsystems and the AVM transpiler.
 const SLICES = {
   "ios-arm64": {
     preset: "arm64-ios",
@@ -59,6 +66,12 @@ const SLICES = {
   "macos-arm64": {
     preset: "arm64-macos",
     sdk: "macosx",
+    cmakeArgs: ["-DBB_LITE=ON", "-DAVM_TRANSPILER_LIB="],
+  },
+  "android-arm64-v8a": { preset: "arm64-android", abi: "arm64-v8a" },
+  "android-x86_64": { preset: "x86_64-android", abi: "x86_64" },
+  "linux-x64": {
+    preset: "amd64-linux",
     cmakeArgs: ["-DBB_LITE=ON", "-DAVM_TRANSPILER_LIB="],
   },
 }
@@ -92,7 +105,17 @@ export function loadPin(name) {
   }
   const pin = JSON.parse(readFileSync(file, "utf8"))
   const major = pin.aztecVersion.split(".")[0]
-  return { ...pin, name, framework: `ZkmProverV${major}`, symbol: `zkm_prove_v${major}` }
+  const framework = `ZkmProverV${major}`
+  return {
+    ...pin,
+    name,
+    framework,
+    symbol: `zkm_prove_v${major}`,
+    // What Android's System.loadLibrary takes, and the JNI name of the app's
+    // money.zk.walletengine.ZkmProverV<major>.prove.
+    library: `zkm_prover_v${major}`,
+    jni: `Java_money_zk_walletengine_${framework}_prove`,
+  }
 }
 
 /** Downloads a pinned archive once and unpacks it, unless its sha256 differs from the pin's. */
@@ -111,7 +134,9 @@ export function unpackPinned({ url, sha256: expected }, kind) {
   const tmp = `${dir}.tmp`
   rmSync(tmp, { recursive: true, force: true })
   mkdirSync(tmp)
-  run("tar", ["-xf", archive, "-C", tmp])
+  // GNU tar reads no zip, and the NDK and Ninja ship for Linux as nothing else.
+  if (process.platform === "linux" && url.endsWith(".zip")) run("unzip", ["-q", archive, "-d", tmp])
+  else run("tar", ["-xf", archive, "-C", tmp])
   renameSync(tmp, dir)
   rmSync(archive)
   return dir
@@ -129,21 +154,49 @@ const findExecutable = (dir, name) => {
   return undefined
 }
 
+/** The pinned tools of this host. */
+const hostTools = (pin) => {
+  const tools = pin.tools[host]
+  if (!tools) throw new Error(`Pin ${pin.name} has no tools for ${host}`)
+  return tools
+}
+
 /** The environment barretenberg builds in: the pinned Zig, CMake and Ninja in front of PATH. */
 function toolEnv(pin) {
-  const dirs = Object.entries(pin.tools).map(([tool, asset]) =>
+  const dirs = Object.entries(hostTools(pin)).map(([tool, asset]) =>
     path.dirname(findExecutable(unpackPinned(asset, "tools"), tool)),
   )
   // Barretenberg's generators format their output with clang-format-20, by that name. Only the
-  // layout of generated headers depends on it, so Xcode's clang-format answers to the name.
+  // layout of generated headers depends on it, so Xcode's clang-format answers to the name. Linux
+  // has no clang-format to hand, so there the header keeps the generator's layout.
   const shims = path.join(cache, "shims")
   const shim = path.join(shims, "clang-format-20")
   if (!existsSync(shim)) {
     mkdirSync(shims, { recursive: true })
-    writeFileSync(shim, '#!/bin/sh\nexec xcrun clang-format "$@"\n')
+    writeFileSync(
+      shim,
+      host === "darwin-arm64" ? '#!/bin/sh\nexec xcrun clang-format "$@"\n' : "#!/bin/sh\nexit 0\n",
+    )
     chmodSync(shim, 0o755)
   }
   return { ...process.env, PATH: [...dirs, shims, process.env.PATH].join(path.delimiter) }
+}
+
+/** The pinned NDK of this host: its LLVM toolchain, its sysroot and its version. */
+export function androidNdk(pin) {
+  const asset = pin.ndk?.[host]
+  if (!asset) throw new Error(`Pin ${pin.name} has no Android NDK for ${host}`)
+  const unpacked = unpackPinned(asset, "ndk")
+  const [root] = readdirSync(unpacked).map((entry) => path.join(unpacked, entry))
+  const prebuilt = path.join(root, "toolchains/llvm/prebuilt")
+  const toolchain = path.join(prebuilt, readdirSync(prebuilt)[0])
+  return {
+    bin: path.join(toolchain, "bin"),
+    sysroot: path.join(toolchain, "sysroot"),
+    version: /^Pkg\.Revision\s*=\s*(\S+)/m.exec(
+      readFileSync(path.join(root, "source.properties"), "utf8"),
+    )[1],
+  }
 }
 
 // What barretenberg's build reads outside barretenberg/cpp: the IPC runtime's headers and the two
@@ -186,13 +239,12 @@ function checkoutSource(pin) {
  * barretenberg's own preset. Returns what the link needs.
  */
 function buildBarretenberg(pin, slice) {
-  const { preset, platform, cmakeArgs = [] } = SLICES[slice]
+  const { preset: upstream, platform, abi, sdk, cmakeArgs = [] } = SLICES[slice]
   const env = toolEnv(pin)
   const cpp = checkoutSource(pin)
-  const build = path.join(cpp, `build-${preset}`)
-  const compiler = JSON.parse(
-    readFileSync(path.join(cpp, "CMakePresets.json"), "utf8"),
-  ).configurePresets.find((p) => p.name === preset).environment.CXX
+  const presets = JSON.parse(readFileSync(path.join(cpp, "CMakePresets.json"), "utf8"))
+  const environmentOf = (name) => presets.configurePresets.find((p) => p.name === name).environment
+  const compiler = environmentOf(upstream).CXX
 
   // The iOS presets read the SDK's headers from a folder inside the source, which upstream's CI
   // fills with a download. A link to Xcode's SDK stands in. An Xcode update moves the SDK, so
@@ -208,21 +260,72 @@ function buildBarretenberg(pin, slice) {
   // The preset's minimum is what barretenberg compiles for. The pin can name a later one, which
   // Xcode's link then applies.
   const presetMin = /-mios-version-min=([\d.]+)/.exec(compiler)?.[1]
-  if (platform && !presetMin) throw new Error(`Preset ${preset} names no minimum iOS version`)
+  if (platform && !presetMin) throw new Error(`Preset ${upstream} names no minimum iOS version`)
   const minOs = platform ? pin.minimumIos ?? presetMin : undefined
   if (platform && older(minOs, presetMin))
-    throw new Error(`The pin's minimum, iOS ${minOs}, is below preset ${preset}'s ${presetMin}`)
+    throw new Error(`The pin's minimum, iOS ${minOs}, is below preset ${upstream}'s ${presetMin}`)
+
+  // The Android presets read the NDK's headers from a folder inside the source, which upstream's
+  // CI fills with a download. A link to the pinned NDK's headers stands in. Barretenberg's git
+  // ignores that folder, but not a link in its place.
+  const ndk = abi && androidNdk(pin)
+  if (ndk) {
+    const sysrootDir = /-isystem \$\{sourceDir\}\/([^/\s]+)\/usr\/include\s/.exec(compiler)?.[1]
+    if (!sysrootDir) throw new Error(`Preset ${upstream} names no Android sysroot`)
+    const link = path.join(cpp, sysrootDir, "usr")
+    mkdirSync(path.dirname(link), { recursive: true })
+    rmSync(link, { force: true })
+    symlinkSync(path.join(ndk.sysroot, "usr"), link)
+  }
+
+  // The Android presets compile for Zig's default API level, 29, at which thread-local variables
+  // take an ELF TLS segment that Android loads from API 29 only. So a preset of barretenberg's
+  // user presets file, which its git ignores, inherits each Android preset and names the pin's
+  // level in the target instead: below 29, Zig emulates thread-local storage.
+  const minApi = abi && pin.minimumAndroidApi
+  const atLevel = (command) => {
+    const leveled = command.replace(/(-target \S+-linux-android)(?=\s)/, `$1.${minApi}`)
+    if (leveled === command) throw new Error(`Preset ${upstream} names no Android target`)
+    return leveled
+  }
+  const preset = abi ? `${upstream}-api${minApi}` : upstream
+  if (abi)
+    writeFileSync(
+      path.join(cpp, "CMakeUserPresets.json"),
+      `${JSON.stringify(
+        {
+          version: presets.version,
+          configurePresets: ANDROID_SLICES.map((android) => {
+            const name = SLICES[android].preset
+            const { CC, CXX } = environmentOf(name)
+            return {
+              name: `${name}-api${minApi}`,
+              inherits: name,
+              environment: { CC: atLevel(CC), CXX: atLevel(CXX) },
+            }
+          }),
+        },
+        null,
+        2,
+      )}\n`,
+    )
+  const build = path.join(cpp, `build-${preset}`)
 
   // CMake's cache keeps the tools' paths and the configure arguments, so a change to either
-  // needs a new build folder.
+  // needs a new build folder. Ninja does not notice a new NDK behind the sysroot's link either.
   const stamp = path.join(build, ".zkm-configured")
-  const configured = JSON.stringify([cmakeArgs, pin.tools])
+  const configured = JSON.stringify(
+    ndk ? [cmakeArgs, hostTools(pin), pin.ndk[host]] : [cmakeArgs, hostTools(pin)],
+  )
   if (!existsSync(stamp) || readFileSync(stamp, "utf8") !== configured) {
     rmSync(build, { recursive: true, force: true })
     run("cmake", ["--preset", preset, ...cmakeArgs], { cwd: cpp, env })
     writeFileSync(stamp, configured)
   }
-  run("cmake", ["--build", build, "--target", "bb-external", "api_objects"], { cwd: cpp, env })
+  // Xcode compiles libdeflate for the Apple slices (linkSlice). Elsewhere Zig builds it, as
+  // barretenberg's build defines it.
+  const targets = ["bb-external", "api_objects", ...(sdk ? [] : ["libdeflate_static"])]
+  run("cmake", ["--build", build, "--target", ...targets], { cwd: cpp, env })
 
   // Ninja knows every command of the configured build: which objects make up the command-line
   // API, which sources make up libdeflate, and how the Chonk API's own file is compiled.
@@ -231,7 +334,10 @@ function buildBarretenberg(pin, slice) {
   return {
     env,
     minOs,
+    minApi,
+    target: /-target (\S+)/.exec(abi ? atLevel(compiler) : compiler)?.[1],
     library: path.join(build, "lib/libbb-external.a"),
+    deflate: path.join(build, "_deps/libdeflate-build/libdeflate.a"),
     apiObjects: commandsOf("api_objects").map((c) => path.join(build, c.output)),
     deflateSources: commandsOf("libdeflate_static").map((c) => c.file),
     chonkApi: commandsOf("api_objects").find((c) => c.file.endsWith("/api_chonk.cpp")),
@@ -239,6 +345,32 @@ function buildBarretenberg(pin, slice) {
 }
 
 const quote = (text) => `'${text.replaceAll("'", `'\\''`)}'`
+
+/** Writes the wrapper's header, for the pin's symbol, into `out`. */
+function writeHeader(pin, out) {
+  const header = path.join(out, "zkm_prover.h")
+  writeFileSync(
+    header,
+    readFileSync(path.join(pkg, "src/zkm_prover.h.in"), "utf8")
+      .replaceAll("@ZKM_PROVE@", pin.symbol)
+      .replaceAll("@AZTEC_VERSION@", pin.aztecVersion),
+  )
+  return header
+}
+
+/**
+ * Compiles one of the wrapper's sources into `out` with the command barretenberg's build uses for
+ * its own Chonk API file, so both sides of the call agree on every flag.
+ */
+function compileWrapper(pin, bb, out, source, defines = []) {
+  const object = path.join(out, `${path.basename(source, ".cpp")}.o`)
+  const compile = bb.chonkApi.command
+    .replaceAll(bb.chonkApi.output, quote(object))
+    .replaceAll(bb.chonkApi.file, quote(path.join(pkg, "src", source)))
+  const flags = [`-I${quote(out)}`, `-DZKM_PROVE=${pin.symbol}`, ...defines].join(" ")
+  run("sh", ["-c", `${compile} ${flags}`], { cwd: bb.chonkApi.directory, env: bb.env })
+  return object
+}
 
 /** Whether version `a` comes before version `b`. */
 const older = (a, b) => a.localeCompare(b, undefined, { numeric: true }) < 0
@@ -272,22 +404,8 @@ export function linkSlice(pin, slice, installName, out) {
     return file
   }
 
-  const header = path.join(out, "zkm_prover.h")
-  writeFileSync(
-    header,
-    readFileSync(path.join(pkg, "src/zkm_prover.h.in"), "utf8")
-      .replaceAll("@ZKM_PROVE@", pin.symbol)
-      .replaceAll("@AZTEC_VERSION@", pin.aztecVersion),
-  )
-
-  const object = path.join(out, "zkm_prover.o")
-  const compile = bb.chonkApi.command
-    .replaceAll(bb.chonkApi.output, quote(object))
-    .replaceAll(bb.chonkApi.file, quote(path.join(pkg, "src/zkm_prover.cpp")))
-  run("sh", ["-c", `${compile} -I${quote(out)} -DZKM_PROVE=${pin.symbol}`], {
-    cwd: bb.chonkApi.directory,
-    env: bb.env,
-  })
+  const header = writeHeader(pin, out)
+  const object = compileWrapper(pin, bb, out, "zkm_prover.cpp")
 
   // bb-external leaves libdeflate, which unpacks the steps, to whoever links it. Zig fails on it
   // for the simulator, so Xcode compiles the sources barretenberg's build fetched.
@@ -334,4 +452,165 @@ export function linkSlice(pin, slice, installName, out) {
     }
   }
   return { library, header, minOs: bb.minOs }
+}
+
+// What an Android library may need: the NDK's system libraries, which every Android has.
+const ANDROID_SYSTEM_LIBRARIES = ["libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so"]
+
+// The page size Android 15 and later may run with, which Google Play requires of every library's
+// segments.
+const PAGE = 0x4000n
+
+/**
+ * Checks a shared library that linkShared made, with the NDK's tools, and throws on the first
+ * fault: it must export the two entry points and nothing else. An Android library must also need
+ * no library but Android's system ones, align its segments for 16 KB pages, have no text
+ * relocations, and have no ELF TLS segment below API 29. Returns what it read.
+ */
+export function checkShared(pin, library, minApi) {
+  const { bin } = androidNdk(pin)
+  const tool = (name, args) => read(path.join(bin, name), [...args, library])
+  const fail = (fault) => {
+    throw new Error(`${library} ${fault}`)
+  }
+
+  const exported = tool("llvm-nm", ["--dynamic", "--defined-only", "--format=just-symbols"])
+    .split("\n")
+    .filter(Boolean)
+    .sort()
+  const expected = [pin.jni, pin.symbol].sort()
+  if (exported.join() !== expected.join())
+    fail(`exports ${exported.join(", ")}, not only ${expected.join(" and ")}`)
+  if (!minApi) return { exported }
+
+  const dynamic = tool("llvm-readelf", ["--dynamic"])
+  const needed = [...dynamic.matchAll(/\(NEEDED\)\s+Shared library: \[([^\]]+)\]/g)].map(
+    (m) => m[1],
+  )
+  const foreign = needed.filter((name) => !ANDROID_SYSTEM_LIBRARIES.includes(name))
+  if (foreign.length > 0) fail(`needs ${foreign.join(", ")}, which Android does not have`)
+  if (/\bTEXTREL\b/.test(dynamic)) fail("has text relocations, which Android refuses")
+
+  const headers = tool("llvm-readelf", ["--program-headers", "--wide"])
+  const loads = [
+    ...headers.matchAll(
+      /^\s*LOAD\s+(0x[\da-f]+)\s+(0x[\da-f]+)\s+0x[\da-f]+\s+0x[\da-f]+\s+0x[\da-f]+\s+[RWE ]+?\s+(0x[\da-f]+)$/gm,
+    ),
+  ].map(([, offset, address, align]) => ({
+    offset: BigInt(offset),
+    address: BigInt(address),
+    align: BigInt(align),
+  }))
+  if (loads.length === 0) fail("has no loadable segment")
+  for (const { offset, address, align } of loads)
+    if (align % PAGE !== 0n || offset % PAGE !== address % PAGE)
+      fail(
+        `has a segment at 0x${address.toString(16)} aligned to 0x${align.toString(16)}, not 16 KB`,
+      )
+  if (minApi < 29 && /^\s*TLS\s/m.test(headers))
+    fail(
+      `has an ELF TLS segment, which Android loads from API 29, and its minimum is API ${minApi}`,
+    )
+
+  return {
+    exported,
+    needed,
+    alignments: [...new Set(loads.map(({ align }) => `0x${align.toString(16)}`))],
+  }
+}
+
+/**
+ * Links one ELF slice's shared library into `out`: an Android ABI, or Linux for the parity test.
+ * Zig compiles the wrapper and its JNI entry as linkSlice does, and links against Android's API
+ * stubs of the pin's minimum, with no symbol left undefined. Zig's libc++ goes into the library
+ * whole: barretenberg compiled against its headers, which the NDK's libc++ does not match. A
+ * version script keeps every symbol but the two entry points local, libc++'s with them.
+ */
+export function linkShared(pin, slice, out) {
+  const bb = buildBarretenberg(pin, slice)
+  const ndk = androidNdk(pin)
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+
+  writeHeader(pin, out)
+  // The NDK's jni.h stands alone, so the Linux slice compiles the JNI entry with it as well.
+  cpSync(path.join(ndk.sysroot, "usr/include/jni.h"), path.join(out, "jni.h"))
+  const objects = [
+    compileWrapper(pin, bb, out, "zkm_prover.cpp"),
+    compileWrapper(pin, bb, out, "zkm_prover_jni.cpp", [`-DZKM_JNI_PROVE=${pin.jni}`]),
+  ]
+  // An archive, so the link takes the Chonk API and leaves the other commands out.
+  const api = path.join(out, "libbb-api.a")
+  run("zig", ["ar", "rcs", api, ...bb.apiObjects], { env: bb.env })
+
+  const exports = path.join(out, "exports.map")
+  writeFileSync(
+    exports,
+    `{\n  global:\n    ${pin.symbol};\n    ${pin.jni};\n  local:\n    *;\n};\n`,
+  )
+
+  // Zig has no Android libc of its own. This file points it at the NDK's, at the pin's API level.
+  const env = { ...bb.env }
+  if (bb.minApi) {
+    const triple = bb.target.split(".")[0]
+    // Below API 29 every thread-local variable is reached through __emutls_get_address. Zig
+    // 0.15.1's compiler-rt leaves the last slot of a thread's first table uninitialized, so a thread
+    // whose first thread-local variable has index 16 or more gets a garbage address: the crash of
+    // barretenberg's pool threads. The NDK's compiler-rt, which every NDK-built library uses, is
+    // linked in its place. Both define the symbol weak, so the first definition the link reads
+    // wins, and Zig puts its compiler-rt after every input.
+    const builtins = read(path.join(ndk.bin, "clang"), [
+      `--target=${triple}${bb.minApi}`,
+      "-rtlib=compiler-rt",
+      "--print-libgcc-file-name",
+    ])
+    run(path.join(ndk.bin, "llvm-ar"), ["x", `--output=${out}`, builtins, "emutls.c.o"])
+    objects.push(path.join(out, "emutls.c.o"))
+    const libc = path.join(out, "libc.txt")
+    writeFileSync(
+      libc,
+      [
+        `include_dir=${ndk.sysroot}/usr/include`,
+        `sys_include_dir=${ndk.sysroot}/usr/include/${triple}`,
+        `crt_dir=${ndk.sysroot}/usr/lib/${triple}/${bb.minApi}`,
+        "msvc_lib_dir=",
+        "kernel32_lib_dir=",
+        "gcc_dir=",
+        "",
+      ].join("\n"),
+    )
+    env.ZIG_LIBC = libc
+  }
+
+  const name = `lib${pin.library}.so`
+  const library = path.join(out, name)
+  run(
+    "zig",
+    [
+      "c++",
+      "-target",
+      bb.target,
+      "-shared",
+      "-o",
+      library,
+      ...objects,
+      api,
+      bb.library,
+      bb.deflate,
+      `-Wl,--version-script=${exports}`,
+      `-Wl,-soname,${name}`,
+      "-Wl,--gc-sections",
+      "-Wl,--no-undefined",
+      "-Wl,-z,max-page-size=16384",
+    ],
+    { env },
+  )
+  return {
+    library,
+    minApi: bb.minApi,
+    target: bb.target,
+    env: bb.env,
+    ndk: ndk.version,
+    check: checkShared(pin, library, bb.minApi),
+  }
 }
