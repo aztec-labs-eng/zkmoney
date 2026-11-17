@@ -18,5 +18,5 @@ export const Big: Story = { args: { big: true, icon: "menu", iconSize: 30, label
 export const Off: Story = { args: { disabled: true } }
 
 export const Small: Story = {
-  args: { small: true, icon: "pencil", iconSize: 14, label: "Rename contact" },
+  args: { size: 32, icon: "pencil", iconSize: 14, label: "Rename contact" },
 }

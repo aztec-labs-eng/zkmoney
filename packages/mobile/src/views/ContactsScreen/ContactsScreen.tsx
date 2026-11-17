@@ -55,7 +55,7 @@ function Group({
   return (
     <View style={styles.section}>
       <GroupLabel>{label}</GroupLabel>
-      <Card tone="surface" style={styles.group}>
+      <Card tone="surface" padding={space[12]} style={styles.group}>
         {contacts.map((contact) => (
           <ContactItem
             key={contact.tag}
@@ -72,5 +72,5 @@ const styles = StyleSheet.create({
   // The results open over the groups below.
   search: { flexDirection: "row", zIndex: layer.raised },
   section: { gap: space[8] },
-  group: { gap: space[16], padding: space[12] },
+  group: { gap: space[16] },
 })

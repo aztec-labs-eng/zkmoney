@@ -22,7 +22,7 @@ function Review({ onClose }: { onClose(): void }) {
           ["Expiry", "30 days"],
         ]}
       />
-      <Button label="Create paylink" onPress={onClose} />
+      <Button title="Create paylink" onPress={onClose} />
     </Sheet>
   )
 }

@@ -7,7 +7,8 @@ const meta = {
   title: "Foundations/Card",
   component: Card,
   args: {
-    style: { padding: space[16], gap: space[8] },
+    padding: space[16],
+    style: { gap: space[8] },
     children: [
       <Text key="title" variant="bodyBold">
         Send
@@ -41,7 +42,8 @@ export const Surface: Story = {
 export const Sheet: Story = {
   args: {
     tone: "sheet",
-    style: { alignItems: "center", padding: space[24], gap: space[16] },
+    padding: space[24],
+    style: { alignItems: "center", gap: space[16] },
     children: <Text variant="stage">Signing in…</Text>,
   },
 }

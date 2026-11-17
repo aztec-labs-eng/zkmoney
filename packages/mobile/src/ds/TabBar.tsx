@@ -6,7 +6,7 @@ import { Text } from "./Text"
 import { color, opacity, radius, shadow, size, space } from "./tokens"
 
 export interface TabBarItem<K extends string> {
-  key: K
+  name: K
   icon: IconName
   label: string
 }
@@ -18,14 +18,14 @@ export function useTabBarHeight() {
 
 /** The phone shell's tab bar, at the foot of the screen. */
 export function TabBar<K extends string>({
-  items,
-  selected,
-  onSelect,
+  tabs,
+  activeTab,
+  onTabChange,
   label,
 }: {
-  items: readonly TabBarItem<K>[]
-  selected: K
-  onSelect(key: K): void
+  tabs: readonly TabBarItem<K>[]
+  activeTab: K
+  onTabChange(name: K): void
   /** What VoiceOver calls the bar. */
   label: string
 }) {
@@ -37,18 +37,18 @@ export function TabBar<K extends string>({
       accessibilityRole="tablist"
       accessibilityLabel={label}
     >
-      {items.map((item) => {
-        const on = item.key === selected
+      {tabs.map((tab) => {
+        const on = tab.name === activeTab
         return (
           <Pressable
-            key={item.key}
+            key={tab.name}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            onPress={() => onSelect(item.key)}
+            onPress={() => onTabChange(tab.name)}
             style={({ pressed }) => [styles.item, !on && styles.idle, pressed && pressable.pressed]}
           >
-            <Icon name={item.icon} size={24} color={color.textPrimary} />
-            <Text maxFontSizeMultiplier={1.3}>{item.label}</Text>
+            <Icon name={tab.icon} size={24} color={color.textPrimary} />
+            <Text maxFontSizeMultiplier={1.3}>{tab.label}</Text>
           </Pressable>
         )
       })}

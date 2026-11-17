@@ -18,11 +18,11 @@ export function PaylinkInfoSheet({ onClose }: { onClose(): void }) {
       </Text>
       <View style={styles.steps}>
         {copy.steps.map(([title, body], i) => (
-          <NumberedStepRow key={title} number={i + 1} title={title} body={body} />
+          <NumberedStepRow key={title} index={i + 1} title={title} body={body} />
         ))}
       </View>
       <View style={styles.gotIt}>
-        <Button kind="secondary" label={copy.gotIt} onPress={onClose} />
+        <Button buttonStyle="secondary" title={copy.gotIt} onPress={onClose} />
       </View>
     </Sheet>
   )

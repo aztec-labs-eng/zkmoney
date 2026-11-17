@@ -5,7 +5,7 @@ const meta = {
   title: "Rows & Lists/NumberedStepRow",
   component: NumberedStepRow,
   args: {
-    number: 1,
+    index: 1,
     title: "Set an amount, share the link",
     body: "Message, email or QR code. The funds wait in the link, privately.",
   },

@@ -161,7 +161,7 @@ export function ContactScreen({
       {draft === undefined ? (
         <>
           {problem && <ProblemLine problem={problem} />}
-          <Button label={copy.send} disabled={!address} onPress={() => onSend(tag)} />
+          <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
         </>
       ) : (
         <View style={styles.form}>
@@ -182,9 +182,9 @@ export function ContactScreen({
           <View style={styles.buttons}>
             <View style={styles.button}>
               <Button
-                kind="secondary"
-                label={copy.renameForm.cancel}
-                disabled={renaming}
+                buttonStyle="secondary"
+                title={copy.renameForm.cancel}
+                isDisabled={renaming}
                 onPress={() => {
                   setProblem(undefined)
                   setDraft(undefined)
@@ -193,8 +193,8 @@ export function ContactScreen({
             </View>
             <View style={styles.button}>
               <Button
-                label={renaming ? copy.renameForm.saving : copy.renameForm.save}
-                disabled={renaming}
+                title={renaming ? copy.renameForm.saving : copy.renameForm.save}
+                isDisabled={renaming}
                 onPress={() => void rename()}
               />
             </View>

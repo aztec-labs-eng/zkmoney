@@ -1,7 +1,7 @@
 ---
 category: Rows & Lists
 ---
-A transaction's card in a feed, the web design system's `ActivityListRow`: the avatar, the title over the time, and the amount over an optional `StatusBadge`. A long title ends in an ellipsis. An amount that starts with "+" is a credit and shows green.
+A transaction's card in a feed, the web design system's `ActivityListRow`: the avatar, the counterparty over the timestamp, and the amount over an optional `StatusBadge`. A long counterparty ends in an ellipsis. An amount that starts with "+" is a credit and shows green.
 
 `avatar` is `{ name }` for a person's `Avatar`, or `{ icon }` for a 20-point white icon on the brand gradient disc, such as a deposit's or a paylink's.
 

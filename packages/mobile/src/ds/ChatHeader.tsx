@@ -54,7 +54,7 @@ export function ChatHeader({
       <View style={styles.end}>
         {rename && (
           <RoundButton
-            small
+            size={size.chatAction}
             icon="pencil"
             iconSize={size.chatActionIcon}
             label={rename.label}
@@ -63,7 +63,7 @@ export function ChatHeader({
         )}
         {remove && (
           <RoundButton
-            small
+            size={size.chatAction}
             icon="trash"
             iconSize={size.chatActionIcon}
             label={remove.label}

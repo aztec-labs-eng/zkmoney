@@ -4,19 +4,19 @@ import { TabBar, type TabBarItem } from "./TabBar"
 
 type Tab = "home" | "request" | "send"
 
-const ITEMS: readonly TabBarItem<Tab>[] = [
-  { key: "home", icon: "home", label: "Home" },
-  { key: "request", icon: "payments-arrows", label: "Requests" },
-  { key: "send", icon: "send", label: "Send" },
+const TABS: readonly TabBarItem<Tab>[] = [
+  { name: "home", icon: "home", label: "Home" },
+  { name: "request", icon: "payments-arrows", label: "Requests" },
+  { name: "send", icon: "send", label: "Send" },
 ]
 
 function Bar({ initial }: { initial: Tab }) {
   const [tab, setTab] = useState(initial)
   return (
     <TabBar
-      items={ITEMS}
-      selected={tab}
-      onSelect={(next: Tab) => setTab(next)}
+      tabs={TABS}
+      activeTab={tab}
+      onTabChange={(next: Tab) => setTab(next)}
       label="Quick navigation"
     />
   )

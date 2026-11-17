@@ -62,7 +62,7 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
           </Text>
         </View>
         <View style={styles.actions}>
-          <Button label={copy.logIn} disabled={!route} onPress={onSignIn} />
+          <Button title={copy.logIn} isDisabled={!route} onPress={onSignIn} />
           {failure ? (
             <FailureMessage failure={failure} style={styles.message} />
           ) : (
