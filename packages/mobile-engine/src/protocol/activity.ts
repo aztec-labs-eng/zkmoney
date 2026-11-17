@@ -54,6 +54,8 @@ export type ActivityItem = {
       label?: string
       /** The figure is what reached the deposit address, which the balance may never gain. */
       gross?: true
+      /** Its funds wait at the deposit address past when the sweep was due. DEP.10. */
+      stuck?: true
     }
 )
 

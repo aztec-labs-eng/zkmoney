@@ -167,6 +167,18 @@ describe("activityItems", () => {
     expect(unread).not.toHaveProperty("amount")
   })
 
+  it("says a deposit is stuck where the feed says its sweep is overdue", () => {
+    const [stuck, plain] = activityItems(
+      [
+        { ...deposit({ phase: "broadcast" }), subline: "stuck" } as FeedItem,
+        deposit({ phase: "broadcast" }),
+      ],
+      url,
+    )
+    expect(stuck).toMatchObject({ kind: "deposit", stuck: true })
+    expect(plain).not.toHaveProperty("stuck")
+  })
+
   it("reads a deposit's amounts in its own token's units", () => {
     const usd = 10n ** 6n
     const [swapped, ownToken] = activityItems(

@@ -298,6 +298,7 @@ export function activityItems(
             kind: "deposit",
             ...(label && { label }),
             ...(!credited && "amount" in figure && { gross: true as const }),
+            ...(item.subline === "stuck" && { stuck: true as const }),
           },
         ]
       }
