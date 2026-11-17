@@ -2,7 +2,7 @@ import { withBackgrounds } from "@storybook/addon-ondevice-backgrounds"
 import type { Preview } from "@storybook/react-native"
 import { StyleSheet, View } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import { color, space } from "../src/ds"
+import { color, space } from "@obsidion/mobile-ds"
 
 const preview: Preview = {
   decorators: [
