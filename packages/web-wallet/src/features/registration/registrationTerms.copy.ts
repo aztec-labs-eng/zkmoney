@@ -1,6 +1,6 @@
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
-import errorWords from "../../errors/catalog.copy"
+import { errorWords } from "@obsidion/front-core"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
 export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]

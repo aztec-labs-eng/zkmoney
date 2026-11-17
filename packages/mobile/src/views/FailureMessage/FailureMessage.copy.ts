@@ -2,15 +2,9 @@ import type { FailureCopy } from "../../logic/failure/failure"
 
 export const copy: FailureCopy = {
   byCode: {
-    "config.invalid": "The app's settings are wrong.",
     "wallet.notReady": "The wallet is still starting. Try again in a moment.",
-    "account.unlockFailed": "That passkey couldn't sign in.",
-    "tx.failed": "The payment didn't go through.",
-    "operation.running": "Another payment is on its way. Wait for it to finish.",
-    "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
-    "contact.unregistered": "No account uses that @tag.",
-    "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
-    "sponsorship.paused": "Payments aren't available on this network yet.",
+    // Proposed copy for the codes the mobile app's page raises, pending review: the catalog's words.
+    "account.unlockFailed": "Authentication failed. Try again to unlock your account.",
   },
   fallback: "Something went wrong.",
 }

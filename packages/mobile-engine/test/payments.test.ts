@@ -215,6 +215,7 @@ describe("sending to a name", () => {
       payment: { amount: "5", tag: "carol" },
       over: {},
       code: "contact.unregistered",
+      data: { tag: "carol" },
     },
     {
       name: "an amount of zero",
@@ -240,9 +241,9 @@ describe("sending to a name", () => {
       over: { network: Network.MAINNET },
       code: "sponsorship.paused",
     },
-  ])("sends nothing for $name", async ({ payment, over, code }) => {
+  ])("sends nothing for $name", async ({ payment, over, code, data }) => {
     const { made, sendToken } = payments(over)
-    await expect(made.send(payment)).rejects.toMatchObject({ code })
+    await expect(made.send(payment)).rejects.toMatchObject({ code, ...(data && { data }) })
     expect(sendToken).not.toHaveBeenCalled()
   })
 

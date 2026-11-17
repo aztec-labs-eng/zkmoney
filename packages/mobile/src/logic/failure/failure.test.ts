@@ -2,17 +2,25 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { debugText, failureWords } from "./failure.ts"
 
-const WORDS = { byCode: { "config.invalid": "settings" }, fallback: "fallback" }
+const WORDS = { byCode: { "wallet.notReady": "starting" }, fallback: "fallback" }
 const REFUSAL = { name: "NoWalletForPasskeyError", message: "the wallet's own words" }
 
-test("a failure is worded by its code, and an unknown code by the fallback", () => {
-  assert.equal(failureWords({ code: "config.invalid" }, WORDS), "settings")
-  assert.equal(failureWords({ code: "scan.incomplete" }, WORDS), "fallback")
-})
+const wordCases: [what: string, failure: Parameters<typeof failureWords>[0], words: string][] = [
+  ["the page's words", { code: "wallet.notReady", message: "the page's words" }, "the page's words"],
+  ["an app-made failure by its code", { code: "wallet.notReady" }, "starting"],
+  ["an app-made failure with no words by the fallback", { code: "scan.incomplete" }, "fallback"],
+  [
+    "a passkey refusal by its own words",
+    { code: "unknown", message: "the page's words", refusal: REFUSAL },
+    REFUSAL.message,
+  ],
+]
 
-test("a passkey refusal keeps the wallet's words, whatever its code", () => {
-  assert.equal(failureWords({ code: "config.invalid", refusal: REFUSAL }, WORDS), REFUSAL.message)
-})
+for (const [what, failure, words] of wordCases) {
+  test(`a failure shows ${what}`, () => {
+    assert.equal(failureWords(failure, WORDS), words)
+  })
+}
 
 const debugCases: [what: string, failure: Parameters<typeof debugText>[0], text: string][] = [
   ["a bare code", { code: "invariant" }, "invariant"],
