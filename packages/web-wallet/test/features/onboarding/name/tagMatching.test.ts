@@ -5,7 +5,7 @@
  * casing the caller arrived with.
  */
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { composeWireNameHash } from "@obsidion/front-core"
 
 import {
@@ -20,6 +20,9 @@ import { answered } from "../../../support/query"
 const DOMAIN = "oxidestaging.eth"
 
 const reads = { oxideTuple: answered({ ensDomain: DOMAIN }) } as never
+vi.mock("../../../../src/config/oxideTuple", () => ({
+  requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
+}))
 
 function claim(handle: string): EnteredClaim {
   return {

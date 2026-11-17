@@ -76,6 +76,9 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({ readContract }),
 }))
+vi.mock("../../../src/features/token/oxideToken", () => ({
+  portalDomainOfToken: async () => ({}),
+}))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
   noteSubscribed: vi.fn(),
@@ -162,10 +165,7 @@ const rescanDeps = () => ({
   l1Symbol,
   wake: () => {},
   readExecutor: fakeReads({ withdrawalExecutorAt: executorAt }).withdrawalExecutorAt,
-  chain: fakeReads({
-    tokenImmutablesOf: () => ({ portal: WIRED_TUPLE.portal }),
-    portalDomain: () => ({}),
-  }),
+  chain: {} as never,
 })
 
 describe("submitSponsoredWithdrawal", () => {
