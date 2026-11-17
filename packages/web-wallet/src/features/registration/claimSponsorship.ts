@@ -40,7 +40,7 @@ export async function claimSponsorContext(
 }
 
 /** What an account's rail reads on this page, for the session's account. */
-function accountRail(deps: ClaimSponsorDeps): AccountRailDeps {
+export function accountRail(deps: ClaimSponsorDeps): AccountRailDeps {
   const { session, wallet, contractService } = deps
   const { page } = session
   return {
