@@ -5,14 +5,16 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-const { claimSponsorRail, hasClaimFpcSubscription } = vi.hoisted(() => ({
-  claimSponsorRail: vi.fn(),
+const { loadClaimFpcPolicy, registerSponsorFpc, hasClaimFpcSubscription } = vi.hoisted(() => ({
+  loadClaimFpcPolicy: vi.fn(),
+  registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
-  claimSponsorRail,
+  loadClaimFpcPolicy,
+  registerSponsorFpc,
   hasClaimFpcSubscription,
 }))
 const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
@@ -27,12 +29,12 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
   buildClaimSubscribeWitness,
 }))
 
-import type { SponsorAccounts } from "@obsidion/front-core"
 import {
   claimSponsorContext,
   noteSubscribed,
+  type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
-import { RAIL_REGISTERED } from "@obsidion/front-core"
+import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
@@ -48,16 +50,8 @@ let fpcSerial = 0
 async function setup(subscribed: string[], accounts: SponsorAccounts) {
   vi.clearAllMocks()
   const fpc = `0x${(0x1000 + ++fpcSerial).toString(16).padStart(64, "0")}`
-  claimSponsorRail.mockResolvedValue({
-    sponsor: {
-      fpcAddress: address(fpc),
-      fpcArtifact: REGISTERED,
-      railId: RAIL.railId,
-      gate: RAIL.gate,
-      policy: RAIL.policy,
-    },
-    rail: RAIL,
-  })
+  loadClaimFpcPolicy.mockResolvedValue({ rail: RAIL, fpcAddress: address(fpc) })
+  registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockImplementation(async (_w, _f, _a, user: { toString(): string }) =>
     subscribed.includes(user.toString()),
   )
