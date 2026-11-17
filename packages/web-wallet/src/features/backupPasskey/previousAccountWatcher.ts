@@ -20,7 +20,6 @@ import {
   type PreviousMoveDeps,
   type PreviousMoveResult,
   type TxOutcome,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
@@ -35,6 +34,7 @@ import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { singleKeyAccount } from "../registration/sponsorAccounts"
 import { l2TokenService } from "../token/l2TokenService"
