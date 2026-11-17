@@ -452,6 +452,7 @@ export default migrated({
     "test/app/openPage.test.ts",
     "test/app/movedAccountCatchUp.test.ts",
     "test/features/deposit/walletPromptNote.test.tsx",
+    "test/features/deposit/depositHandOutReports.test.ts",
     "test/session/walletPrompt.test.tsx",
     "test/features/accountTasks.test.ts",
     "test/ui/configNotice.test.tsx",
