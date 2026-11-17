@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { testPage, testCore } from "../support/page"
 import { sessionPage } from "../support/session"
-import { createAccountRecord, createOperations, runOperation } from "@obsidion/front-core"
+import { createAccountRecord, createOperations } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import {
@@ -16,6 +16,7 @@ import {
 } from "../../src/session/session"
 import type { CommitSecretInput } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
+import { runOperation } from "../../src/features/operations/operations"
 
 const deviceDb = testPage().database
 
