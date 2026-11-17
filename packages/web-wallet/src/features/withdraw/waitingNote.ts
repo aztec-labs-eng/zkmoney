@@ -11,7 +11,6 @@ import {
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
   WITHDRAWAL_TERMINAL_PHASES,
-  withdrawalFailureText,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core"
@@ -20,6 +19,7 @@ import chainsCopy from "../../ui/chains.copy"
 import copy from "./waitingNote.copy"
 import { unswappableCopy } from "./unswappableCopy"
 import { etaLabel } from "./WithdrawalSpeedPicker"
+import { withdrawalFailureText } from "./withdrawalFailure"
 
 const PROVING =
   "Your device is proving this withdrawal privately. The amount is still in your balance."

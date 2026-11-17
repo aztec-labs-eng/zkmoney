@@ -80,6 +80,7 @@ export default migrated({
     "src/features/savings/moveSummary.ts",
     "src/features/withdraw/etherfiCheck.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
+    "src/features/withdraw/withdrawalFailure.ts",
     "src/features/withdraw/WithdrawFlow/walletRecipient.ts",
     "src/features/withdraw/executorReads.ts",
     "src/lib/fmt.ts",
