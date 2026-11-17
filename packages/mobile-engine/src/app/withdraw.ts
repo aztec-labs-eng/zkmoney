@@ -7,27 +7,33 @@ import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   derived,
+  isFlowCancelled,
   liveStore,
   memoryStore,
   openWithdrawFlow,
   selectWithdrawQuote,
   withdrawInitial,
   WITHDRAWAL_ASSETS,
+  type AddressScreener,
   type BalanceView,
   type BridgeOutChain,
   type QueryEntry,
   type ReadonlyStore,
   type Service,
   type Store,
+  type WithdrawalRecord,
   type WithdrawFlow,
   type WithdrawInputs,
+  type WithdrawPlan,
   type WithdrawQuotes,
+  type WithdrawStage,
   type WithdrawState,
 } from "@obsidion/front-core"
 import { acrossBridgeRoute } from "@obsidion/sdk"
 import { getAddress, isAddress, type Address } from "viem"
 import type {
   EngineFailure,
+  EngineRequests,
   EngineWithdraw,
   WithdrawEntry,
   WithdrawFlowEvent,
@@ -92,6 +98,48 @@ export function withdrawFacts(input: {
   }
 }
 
+/** The burn's quotes on Ethereum, with the gas share and without it. */
+export type WithdrawQuote = Pick<WithdrawQuotes, "swap" | "gasless">
+
+/** Nothing quoted, so no review can be confirmed: an account's quote until the page reads one. */
+export const NO_WITHDRAW_QUOTE: WithdrawQuote = {
+  swap: { status: "unavailable" },
+  gasless: { status: "unavailable" },
+}
+
+/** Screens a withdrawal's recipient: as it is chosen, and again at the burn. */
+export interface WithdrawScreener extends AddressScreener {
+  /** The recipient's verdict is in, and it may receive. */
+  cleared(recipient: string): boolean
+}
+
+/** No recipient clears, and a screen refuses: an account's screener until the page screens. */
+export const NO_WITHDRAW_SCREENER: WithdrawScreener = {
+  cleared: () => false,
+  screen: () => Promise.reject(new WalletError("invariant", "the page screens no address yet")),
+}
+
+/** What `withdraw` replies once the node has the burn. */
+export type WithdrawSent = EngineRequests["withdraw"]["result"]
+
+/** What a flow quotes, screens and burns through: the signed-in account's. */
+export interface WithdrawAccount {
+  quote(state: WithdrawState): WithdrawQuote
+  screener: WithdrawScreener
+  /** The app's passkey sheet is up for a signature. */
+  prompting: ReadonlyStore<boolean>
+  /**
+   * Burns `plan` as one of the account's transactions. `onSent` hears the record once the node
+   * has the burn; the burn resolves once it is in a block, or left to the chain.
+   */
+  burn(
+    plan: WithdrawPlan,
+    screener: AddressScreener,
+    onStage: (stage: WithdrawStage) => void,
+    onSent: (sent: WithdrawSent) => void,
+  ): Promise<WithdrawalRecord>
+}
+
 /** A quote the page reads none of yet: each read refuses. */
 function unread<T>(name: string): QueryEntry<T> {
   const error = new WalletError("invariant", `the page reads no ${name} yet`)
@@ -119,11 +167,8 @@ const balanceView = (main: { atomic: bigint } | undefined): BalanceView => ({
   anchor: undefined,
 })
 
-/**
- * The flow's quotes: none yet. The page has no screening, address facts or speed offer, so no
- * recipient clears and the review cannot be confirmed.
- */
-function quotesOf(facts: WithdrawFacts): WithdrawQuotes {
+/** The flow's quotes: the account's for the burn. The page reads no address facts or speed offer. */
+function quotesOf(facts: WithdrawFacts, quote: WithdrawQuote, cleared: boolean): WithdrawQuotes {
   return {
     l1ChainId: facts.l1ChainId,
     l1Name: "Ethereum",
@@ -133,10 +178,9 @@ function quotesOf(facts: WithdrawFacts): WithdrawQuotes {
     contract: false,
     hasEth: false,
     fresh: false,
-    cleared: false,
+    cleared,
     speedLoading: false,
-    swap: { status: "unavailable" },
-    gasless: { status: "unavailable" },
+    ...quote,
     bridge: { status: "idle" },
   }
 }
@@ -146,6 +190,14 @@ const address = (text: string): Address => {
   return getAddress(text)
 }
 
+/** The flow's burn, from its `withdraw`. */
+interface Burning {
+  /** The passkey sheet has been up for it. */
+  prompted: boolean
+  sent?: WithdrawSent
+  error?: unknown
+}
+
 interface OpenFlow {
   flowId: string
   /** The revision last shown, and the flow it showed as JSON. */
@@ -153,7 +205,11 @@ interface OpenFlow {
   shown?: string
   flow: WithdrawFlow
   facts: WithdrawFacts
+  account: WithdrawAccount
   failure: Store<EngineFailure | undefined>
+  burning: Store<Burning | undefined>
+  /** Answers the `withdraw` in flight. */
+  reply?: (sent: WithdrawSent) => void
   started: AbortController
 }
 
@@ -170,14 +226,16 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
   const current = memoryStore<OpenFlow | undefined>(undefined)
 
   const inputsOf = (held: OpenFlow, s: WithdrawState): WithdrawInputs => {
-    const quotes = quotesOf(held.facts)
+    const { account } = held
+    const cleared = !!s.chosen && account.screener.cleared(s.chosen.recipient)
+    const quotes = quotesOf(held.facts, account.quote(s), cleared)
     const balance = { wallet: balanceView(deps.balance.get()), txAmountCap: held.facts.txAmountCap }
     const onL1 = s.route.chainId === held.facts.l1ChainId
     return {
       view: selectWithdrawQuote(s, quotes, balance),
       quotes,
       balance,
-      screener: { screen: () => Promise.reject(new WalletError("invariant", "no screening")) },
+      screener: account.screener,
       network: onL1
         ? quotes.l1Name
         : held.facts.routes.find((route) => route.chain.chainId === s.route.chainId)?.chain.name ??
@@ -196,6 +254,17 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     const s = held.flow.state.get()
     const view = inputsOf(held, s).view
     const failure = held.failure.get()
+    const burning = held.burning.get()
+    const beat =
+      s.stage &&
+      burning &&
+      (burning.sent?.txHash
+        ? "sent"
+        : held.account.prompting.get()
+        ? "signing"
+        : burning.prompted
+        ? "proving"
+        : "preparing")
     const flow: Omit<WithdrawFlowState, "flowId" | "revision"> = {
       step: view.step ?? "address",
       history: [...s.history],
@@ -207,6 +276,8 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
       gasAtomic: s.gasAtomic.toString(),
       ...(s.speed && { speed: s.speed }),
       ...(failure && { failure }),
+      ...(beat && { beat }),
+      ...(burning?.sent && { localId: burning.sent.localId }),
       view: {
         chainId: view.chainId,
         coin: view.coin,
@@ -243,9 +314,14 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
           return set(undefined)
         }
         const publish = () => set(stateOf(held))
-        const offs = [held.flow.state, held.failure, deps.balance].map((store) =>
-          store.subscribe(publish),
-        )
+        const stores = [
+          held.flow.state,
+          held.failure,
+          held.burning,
+          held.account.prompting,
+          deps.balance,
+        ]
+        const offs = stores.map((store) => store.subscribe(publish))
         follows = () => offs.forEach((off) => off())
         publish()
       }
@@ -316,9 +392,10 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         : undefined,
     ),
 
-    async open(entry: WithdrawEntry): Promise<{ flowId: string }> {
+    async open(entry: WithdrawEntry, account: WithdrawAccount): Promise<{ flowId: string }> {
       const facts = await deps.facts.ready()
       const failure = memoryStore<EngineFailure | undefined>(undefined)
+      const burning = memoryStore<Burning | undefined>(undefined)
       let open: OpenFlow | undefined
       const flow = openWithdrawFlow(
         {
@@ -331,7 +408,21 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
             },
             facts.l1ChainId,
           ),
-          send: () => Promise.reject(new WalletError("invariant", "the page sends no withdrawal")),
+          async send(plan, screener, onStage) {
+            try {
+              const record = await account.burn(plan, screener, onStage, (sent) =>
+                open!.reply?.(sent),
+              )
+              open!.reply?.({
+                localId: record.localId,
+                ...(record.l2TxHash && { txHash: record.l2TxHash }),
+              })
+              return record
+            } catch (error) {
+              burning.update((was) => was && { ...was, error })
+              throw error
+            }
+          },
           auth: { beginSigning: () => new AbortController(), endSigning: () => {} },
           recordBurn: () => Promise.resolve(),
           bridgeOutQuote: () => noBridgeQuote,
@@ -347,7 +438,9 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         revision: 0,
         flow,
         facts,
+        account,
         failure,
+        burning,
         started: new AbortController(),
       }
       flow.start(open.started.signal)
@@ -361,6 +454,43 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
       const open = held(flowId)
       apply(open.flow, event)
       return stateOf(open)
+    },
+
+    /** Burns the review's plan, replying once the node has the burn. */
+    withdraw(flowId: string): Promise<WithdrawSent> {
+      const open = held(flowId)
+      const s = open.flow.state.get()
+      if (s.stage) throw new WalletError("invariant", "the flow's burn is already running")
+      if (s.history.at(-1) !== "review" || !inputsOf(open, s).view.valid)
+        throw new WalletError("invariant", "the flow's review can't be confirmed")
+      const { burning, account } = open
+      burning.set({ prompted: false })
+      const off = account.prompting.subscribe(() => {
+        if (account.prompting.get()) burning.update((was) => was && { ...was, prompted: true })
+      })
+      return new Promise((resolve, reject) => {
+        open.reply = (sent) => {
+          open.reply = undefined
+          burning.update((was) => was && { ...was, sent })
+          resolve(sent)
+        }
+        const ended = () => {
+          off()
+          if (!open.reply) return
+          open.reply = undefined
+          const { error } = burning.get() ?? {}
+          // A cancel or a closed passkey sheet sent nothing.
+          reject(
+            error !== undefined && !isFlowCancelled(error)
+              ? error
+              : new WalletError("aborted", "the withdrawal was cancelled"),
+          )
+        }
+        void open.flow.submit().then(ended, (error: unknown) => {
+          burning.update((was) => was && { ...was, error })
+          ended()
+        })
+      })
     },
 
     close(flowId: string): null {

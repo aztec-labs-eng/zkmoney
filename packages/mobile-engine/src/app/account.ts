@@ -67,7 +67,9 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
-import { withdrawFacts } from "./withdraw"
+import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER, withdrawFacts } from "./withdraw"
+import { openWithdrawBurn } from "./withdrawBurn"
+import { sponsoredFee } from "./withdrawFee"
 import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
@@ -190,10 +192,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     wake: (task: Task) => void,
   ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
+    const prompting = memoryStore(false)
+    const native = page.sign
+    const sign: NativeSign | undefined =
+      native &&
+      (async (hash) => {
+        prompting.set(true)
+        try {
+          return await native(hash)
+        } finally {
+          prompting.set(false)
+        }
+      })
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      passkeySigner(page.sign, key),
+      passkeySigner(sign, key),
       found.passkeys,
     )
     const account = await wallet.createObsidionAccount(found.msk, provider)
@@ -402,6 +416,24 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       sighted: rescan.sighted,
       platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
     })
+    const burnWithdrawal = openWithdrawBurn({
+      network,
+      token: main,
+      account,
+      prepare: async () => main.setTeeSigner(await connected()),
+      fee: () => sponsoredFee(wallet.node, sponsor().ready()),
+      chain: { ...chain, withdrawalExecutorAt },
+      l1,
+      session: {
+        wallet: fixed("wallet", wallet),
+        withdrawals: core.withdrawals,
+        operations,
+        db,
+        page: { now: page.now, prover: page.prover },
+        wake,
+        withdrawalTracker: core.withdrawalTracker,
+      },
+    })
     const contacts = openContacts({
       book,
       transactions: activity.transactions,
@@ -441,6 +473,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         milestones: core.milestones,
         ports: () => ports,
       }),
+      // A refusing quote and screener: no review can be confirmed until the page quotes and screens.
+      withdrawQuote: () => NO_WITHDRAW_QUOTE,
+      withdrawScreener: NO_WITHDRAW_SCREENER,
+      prompting: prompting.readonly,
+      burnWithdrawal,
       async readWithdrawFacts(signal) {
         const [{ deployment }, txAmountCap] = await Promise.all([
           chain.oxideDeployment.read(signal),

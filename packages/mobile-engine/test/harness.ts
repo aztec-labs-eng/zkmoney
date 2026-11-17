@@ -26,10 +26,13 @@ import { mainFigure } from "../src/app/balance"
 import {
   createEngine,
   type BootedWallet,
+  type EngineDeps,
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
+import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER } from "../src/app/withdraw"
 import type { EngineActivity, EngineContacts, EngineState, PasskeyAssertion } from "../src/protocol"
 
 export const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
@@ -128,6 +131,10 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
     withdrawalTasks: () => [],
     readWithdrawFacts: () => new Promise(() => {}),
+    withdrawQuote: () => NO_WITHDRAW_QUOTE,
+    withdrawScreener: NO_WITHDRAW_SCREENER,
+    prompting: memoryStore(false).readonly,
+    burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
     // As an account with no moves: its replay finds none once the balance and the deposits are in.
     savings: memoryStore(undefined).readonly,
     // As an account with no Savings lines: there is nothing to move.
@@ -195,6 +202,13 @@ const facts = {
 /** The facts as the page posts them. */
 export const posted = { protocol: 1, ...facts } as const
 
+/** A page with no app to ask for a passkey, as in a plain browser. */
+const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
+  ceremony: undefined,
+  createPasskey: (ceremony, name) =>
+    createPasskey(ceremony, { rpId: "localhost", name, userAgent: "test" }),
+}
+
 /** The engine with its states as the app hears them. */
 export function running(
   boot: () => Promise<BootedWallet>,
@@ -219,6 +233,7 @@ export function running(
     },
     removeData,
     reload: () => void reloads++,
+    ...BROWSER,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}

@@ -5,20 +5,31 @@
 import { parseServedFeatures, type Features } from "@obsidion/config-client"
 import { createPace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createProver,
+  errorWords,
   memoryBackend,
   memoryStore,
   openDatabase,
   queries,
+  type WithdrawalRecord,
+  type WithdrawPlan,
 } from "@obsidion/front-core"
+import { getAddress } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createEngine, type OpenedAccount } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
-import { withdrawFacts } from "../src/app/withdraw"
-import type { EngineState, WithdrawFlowState } from "../src/protocol"
+import { passkeySigner } from "../src/app/signer"
+import {
+  NO_WITHDRAW_QUOTE,
+  NO_WITHDRAW_SCREENER,
+  withdrawFacts,
+  type WithdrawQuote,
+} from "../src/app/withdraw"
+import type { EngineState, Sent, WithdrawFlowState } from "../src/protocol"
 import { account as heldAccount } from "./harness"
 
 const DAI = 10n ** 18n
@@ -106,8 +117,11 @@ const facts = (network: Network, features: Features, tuple = TUPLE) =>
   })
 
 /** An account with 10,000 DAI in Main, whose withdraw facts `read` gives. */
-const account = (read: OpenedAccount["readWithdrawFacts"]): OpenedAccount =>
-  heldAccount({ readWithdrawFacts: read }, { read: () => Promise.resolve(10_000n * DAI) })
+const account = (
+  read: OpenedAccount["readWithdrawFacts"],
+  over: Partial<OpenedAccount> = {},
+): OpenedAccount =>
+  heldAccount({ readWithdrawFacts: read, ...over }, { read: () => Promise.resolve(10_000n * DAI) })
 
 let close: (() => void) | undefined
 afterEach(() => {
@@ -138,6 +152,8 @@ async function signedIn(held: OpenedAccount, routes = true) {
     query: queries({ pace, visible, now }),
     runtime: { db: openDatabase(memoryBackend()), visible, pace, now, sinceLoad: () => 0 },
     removeData: () => Promise.resolve(),
+    ceremony: undefined,
+    createPasskey: () => Promise.reject(new Error("no passkey")),
     reload: () => {},
   })
   const states: EngineState[] = []
@@ -151,7 +167,7 @@ async function signedIn(held: OpenedAccount, routes = true) {
     JSON.parse(await scope.zkmEngine!.request(method, JSON.stringify(params))) as {
       ok: boolean
       value?: never
-      failure?: { code: string }
+      failure?: { code: string; message?: string }
     }
   await vi.waitFor(() => expect(states.at(-1)?.wallet).toBe("ready"))
   expect((await request("signIn", {})).ok).toBe(true)
@@ -328,5 +344,251 @@ describe("the withdraw flow over the bridge", () => {
       code: "unknown",
       withdraw: undefined,
     })
+  })
+})
+
+/** A promise the test settles. */
+function later<T = void>() {
+  let settle!: (value: T) => void
+  const promise = new Promise<T>((resolve) => (settle = resolve))
+  return { promise, settle }
+}
+
+const FEE = DAI / 2n
+/** The burn's quote on Ethereum, priced: DAI straight to the recipient, less `FEE`. */
+const PRICED: WithdrawQuote = {
+  swap: {
+    status: "ready",
+    fee: {
+      withdrawalFee: FEE,
+      withdrawalRelayerTip: 0n,
+      swapRelayerTip: 0n,
+      proverTip: 0n,
+      floorAtomic: FEE,
+    },
+    estimate: { amountOut: 0n, decimals: 18 },
+  },
+  gasless: { status: "unavailable" },
+}
+const CLEARED = { cleared: () => true, screen: () => Promise.resolve({ compliant: true }) }
+const BURN = `0x${"0b".repeat(32)}`
+
+/**
+ * An account whose burn the test moves: it builds until `built`, asks the passkey through the
+ * account's own signer, then waits for `sent` and `mined`. `sheet` answers the passkey: a closed
+ * sheet answers nothing.
+ */
+function burning(over: Partial<OpenedAccount> = {}) {
+  const prompting = memoryStore(false)
+  const built = later()
+  const sheet = later<boolean>()
+  const sent = later()
+  const mined = later()
+  const burned: WithdrawPlan[] = []
+  const signer = passkeySigner(async () => {
+    prompting.set(true)
+    const signed = await sheet.promise
+    prompting.set(false)
+    // Only a closed sheet matters here: the signer refuses any answer before checking another.
+    return signed ? Promise.reject(new Error("signed")) : undefined
+  }, new Uint8Array(64))
+  const held = account(() => Promise.resolve(facts(Network.SANDBOX, {})), {
+    withdrawQuote: () => PRICED,
+    withdrawScreener: CLEARED,
+    prompting: prompting.readonly,
+    // A payment's settle reads its receipt.
+    node: { getTxReceipt: () => Promise.resolve({ blockNumber: 1 }) } as never,
+    async burnWithdrawal(_op, plan, _screener, onStage, onSent) {
+      burned.push(plan)
+      await built.promise
+      onStage("proving")
+      await signer(Buffer.alloc(32)).catch((e: unknown) => {
+        if ((e as Error).message !== "the app did not sign: signed") throw e
+      })
+      await sent.promise
+      onSent({ localId: "wdraw_1", txHash: BURN })
+      await mined.promise
+      return {
+        localId: "wdraw_1",
+        recipient: plan.recipient,
+        phase: "l2_mined",
+      } as WithdrawalRecord
+    },
+    ...over,
+  })
+  return { held, built, sheet, sent, mined, burned }
+}
+
+/** The flow on a review it can confirm: 12.5 DAI to RECIPIENT. */
+async function reviewed(page: Awaited<ReturnType<typeof signedIn>>) {
+  const { flowId } = (
+    await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+  ).value as unknown as { flowId: string }
+  await vi.waitFor(() => expect(page.withdraw()?.flow?.view.canMax).toBe(true))
+  await page.request("withdrawEvent", {
+    flowId,
+    event: { type: "typed", text: "12.5", side: "from" },
+  })
+  await page.request("withdrawEvent", { flowId, event: { type: "review" } })
+  return flowId
+}
+
+describe("confirming a withdrawal", () => {
+  it("burns the review's plan, replies once the node has it, and follows it to its block", async () => {
+    const burn = burning()
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    expect(page.withdraw()?.flow?.view.valid).toBe(true)
+    const beat = () => page.withdraw()?.flow?.beat
+    const replied = page.request("withdraw", { flowId })
+    await vi.waitFor(() => expect(beat()).toBe("preparing"))
+    burn.built.settle()
+    await vi.waitFor(() => expect(beat()).toBe("signing"))
+    burn.sheet.settle(true)
+    await vi.waitFor(() => expect(beat()).toBe("proving"))
+    burn.sent.settle()
+    expect(await replied).toEqual({ ok: true, value: { localId: "wdraw_1", txHash: BURN } })
+    expect(beat()).toBe("sent")
+    burn.mined.settle()
+    await vi.waitFor(() => expect(beat()).toBeUndefined())
+    expect({
+      localId: page.withdraw()?.flow?.localId,
+      burned: burn.burned.map((plan) => ({ to: plan.recipient, atomic: plan.burnAtomic })),
+    }).toEqual({
+      localId: "wdraw_1",
+      burned: [{ to: getAddress(RECIPIENT), atomic: (125n * DAI) / 10n }],
+    })
+  })
+
+  it.each([
+    { refusal: "a review with no quote", over: { withdrawQuote: () => NO_WITHDRAW_QUOTE } },
+    {
+      refusal: "a recipient the screening has not cleared",
+      over: { withdrawScreener: NO_WITHDRAW_SCREENER },
+    },
+  ])("refuses $refusal, and burns nothing", async ({ over }) => {
+    const burn = burning(over)
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const refused = await page.request("withdraw", { flowId })
+    expect({ code: refused.failure?.code, burned: burn.burned.length }).toEqual({
+      code: "invariant",
+      burned: 0,
+    })
+  })
+
+  it("refuses a flow off its review", async () => {
+    const burn = burning()
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    await page.request("withdrawEvent", { flowId, event: { type: "back" } })
+    const refused = await page.request("withdraw", { flowId })
+    expect({ code: refused.failure?.code, burned: burn.burned.length }).toEqual({
+      code: "invariant",
+      burned: 0,
+    })
+  })
+
+  it("replies aborted to a closed passkey sheet, and leaves the review as it was", async () => {
+    const burn = burning()
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const replied = page.request("withdraw", { flowId })
+    burn.built.settle()
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.beat).toBe("signing"))
+    burn.sheet.settle(false)
+    expect((await replied).failure?.code).toBe("aborted")
+    const flow = page.withdraw()!.flow!
+    expect({
+      step: flow.step,
+      beat: flow.beat,
+      failure: flow.failure,
+      operations: burn.held.operations.view.get().records.length,
+    }).toEqual({ step: "review", beat: undefined, failure: undefined, operations: 0 })
+  })
+
+  it("replies a failed burn's failure, which the flow's review shows", async () => {
+    const burn = burning({
+      burnWithdrawal: () => Promise.reject(new WalletError("tx.failed", "the node refused")),
+    })
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const failed = await page.request("withdraw", { flowId })
+    const flow = page.withdraw()!.flow!
+    expect({ reply: failed.failure?.code, step: flow.step, shown: flow.failure?.code }).toEqual({
+      reply: "tx.failed",
+      step: "review",
+      shown: "tx.failed",
+    })
+  })
+
+  it("cancels a burn the flow closes while it builds", async () => {
+    const burn = burning()
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const replied = page.request("withdraw", { flowId })
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.beat).toBe("preparing"))
+    await page.request("withdrawClose", { flowId })
+    burn.built.settle()
+    expect((await replied).failure?.code).toBe("aborted")
+    expect(burn.held.operations.view.get().records).toEqual([])
+  })
+
+  it("goes on with a burn the flow closes once its proof starts", async () => {
+    const burn = burning()
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const replied = page.request("withdraw", { flowId })
+    burn.built.settle()
+    burn.sheet.settle(true)
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.beat).toBe("proving"))
+    await page.request("withdrawClose", { flowId })
+    burn.sent.settle()
+    expect(await replied).toEqual({ ok: true, value: { localId: "wdraw_1", txHash: BURN } })
+  })
+
+  it("refuses a payment while a burn runs", async () => {
+    const burn = burning()
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const replied = page.request("withdraw", { flowId })
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.beat).toBe("preparing"))
+    const paid = await page.request("send", { tag: "bob", amount: "1" })
+    expect(paid.failure).toEqual({
+      code: "operation.running",
+      message: errorWords["operation.running"],
+    })
+    burn.built.settle()
+    burn.sheet.settle(true)
+    burn.sent.settle()
+    expect((await replied).ok).toBe(true)
+  })
+
+  it("refuses a burn while a payment runs, and says why on the flow's review", async () => {
+    const paying = later<Sent>()
+    const burn = burning({
+      send: async () => ({ ...(await paying.promise), included: Promise.resolve() }),
+    })
+    const page = await signedIn(burn.held)
+    const flowId = await reviewed(page)
+    const paid = page.request("send", { tag: "bob", amount: "1" })
+    await vi.waitFor(() =>
+      expect(burn.held.operations.running.get().map((op) => op.flow)).toEqual(["send"]),
+    )
+    const refused = await page.request("withdraw", { flowId })
+    const flow = page.withdraw()!.flow!
+    expect({
+      failure: refused.failure,
+      step: flow.step,
+      shown: flow.failure?.code,
+      burned: burn.burned.length,
+    }).toEqual({
+      failure: { code: "operation.running", message: errorWords["operation.running"] },
+      step: "review",
+      shown: "operation.running",
+      burned: 0,
+    })
+    paying.settle({ txHash: "0x01" })
+    expect((await paid).ok).toBe(true)
   })
 })

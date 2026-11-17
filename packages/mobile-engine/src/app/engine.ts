@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
@@ -19,7 +20,9 @@ import {
   type BalanceStore,
   type BalanceView,
   type Backoff,
+  type AddressScreener,
   type Milestones,
+  type OperationHandle,
   type Operations,
   type Prover,
   type QueryFactory,
@@ -27,9 +30,21 @@ import {
   type Runtime,
   type RuntimeDeps,
   type Task,
+  type WithdrawalRecord,
   type Withdrawals,
+  type WithdrawPlan,
+  type WithdrawStage,
+  type WithdrawState,
 } from "@obsidion/front-core"
+import {
+  decodeUserHandle,
+  hexToBytes,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
+import { formatUnits } from "viem"
+import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
   EngineAccount,
   EngineMethod,
@@ -45,8 +60,16 @@ import type { AccountContacts } from "./contacts"
 import { failureOf } from "./failure"
 import { openMoveFlows, type MoveReads } from "./move"
 import type { SavingsTasks } from "./moves"
+import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
-import { openWithdrawFlows, type WithdrawFacts } from "./withdraw"
+import {
+  openWithdrawFlows,
+  type WithdrawAccount,
+  type WithdrawFacts,
+  type WithdrawQuote,
+  type WithdrawScreener,
+  type WithdrawSent,
+} from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
 
 /** How a pass over an account's deposits ended. */
@@ -96,6 +119,22 @@ export interface OpenedAccount extends Payments {
   moves: MoveReads
   /** What the network offers a withdrawal of the account's token. */
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
+  /** The burn's quote for a withdraw flow's state. */
+  withdrawQuote(state: WithdrawState): WithdrawQuote
+  withdrawScreener: WithdrawScreener
+  /** The app's passkey sheet is up for one of the account's signatures. */
+  prompting: ReadonlyStore<boolean>
+  /**
+   * Burns a withdrawal's plan as `op`. `onSent` hears the record once the node has the burn,
+   * and the burn resolves once it is in a block or left to the chain.
+   */
+  burnWithdrawal(
+    op: OperationHandle,
+    plan: WithdrawPlan,
+    screener: AddressScreener,
+    onStage: (stage: WithdrawStage) => void,
+    onSent: (sent: WithdrawSent) => void,
+  ): Promise<WithdrawalRecord>
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -131,6 +170,10 @@ export interface EngineDeps {
   removeData(): Promise<void>
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
+  /** The app's passkey sheet. A plain browser has none. */
+  ceremony: PasskeyCeremony | undefined
+  /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
+  createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
 }
 
 /** The page's wallet, as the app sees it. */
@@ -369,12 +412,34 @@ export function createEngine(deps: EngineDeps): Engine {
     if (!held) throw new WalletError("invariant", "no account is signed in")
     return held
   }
+  /** The passkey a sign-up created, until the account that follows opens with it. */
+  const created = heldPasskey()
+  const createPasskey = async (ceremony: PasskeyCeremony | undefined, name: string) => {
+    // The app signs with the passkey it creates, so it must not replace a signed-in account's.
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
+    created.hold(await deps.createPasskey(ceremony, name))
+    return null
+  }
+  /**
+   * One transaction at a time: the sdk holds a send until the one before it is in a block, and the
+   * app allows a signature for two minutes from the tap (docs/mobile/README.md, "Signing a
+   * payment"), so a transaction that waited would outlast it. With no await from this check to the
+   * gate's count, which `runOperation` raises at once.
+   */
+  const refuseBusy = (operations: Operations) => {
+    if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
+      throw new WalletError("operation.running")
+  }
+  /** The operation, the figure and the activity move only once its block is in. */
+  const settled = (held: OpenedAccount) => {
+    void runtime?.wake(settle)
+    void runtime?.wake(held.activity.scan.task)
+    void runtime?.wake(links.task)
+  }
   /**
    * A payment is an operation of the account's, from its request until the chain settles it. The
-   * reply comes once the node has the transaction, and the next payment is refused until then: the
-   * sdk holds a send until the one before it is in a block, and the app allows a signature for two
-   * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
-   * would outlast it.
+   * reply comes once the node has the transaction, and the next transaction is refused until then.
    */
   const pay = async <T extends { txHash: string }>(
     flow: "send" | "paylink-create",
@@ -384,9 +449,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const held = signedIn()
     const { operations } = held
     await operations.ready
-    // No await from this check to the gate's count, which `runOperation` raises at once.
-    if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
-      throw new WalletError("operation.running")
+    refuseBusy(operations)
     let included = Promise.resolve()
     const made = await runOperation(
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
@@ -398,14 +461,38 @@ export function createEngine(deps: EngineDeps): Engine {
         return paid
       },
     )
-    void included.finally(() => {
-      // The operation, the figure and the activity move only now.
-      void runtime?.wake(settle)
-      void runtime?.wake(held.activity.scan.task)
-      void runtime?.wake(links.task)
-    })
+    void included.finally(() => settled(held))
     return made as unknown as T
   }
+  /**
+   * A withdrawal's burn is an operation of the account's too, refused while another transaction
+   * runs, and holds the next one until its block is in, as the web wallet's does.
+   */
+  const withdrawing = (held: OpenedAccount): WithdrawAccount => ({
+    quote: (state) => held.withdrawQuote(state),
+    screener: held.withdrawScreener,
+    prompting: held.prompting,
+    async burn(plan, screener, onStage, onSent) {
+      const { operations } = held
+      await operations.ready
+      refuseBusy(operations)
+      const amount = formatUnits(plan.burnAtomic, DEFAULT_DECIMALS)
+      try {
+        return await runOperation(
+          { operations, page: { prover: deps.gate, now: deps.runtime.now } },
+          {
+            operationId: nextOperationId("withdraw"),
+            flow: "withdraw",
+            summary: `${amount} to ${plan.name?.trim() || "Ethereum"}`,
+          },
+          (op) => held.burnWithdrawal(op, plan, screener, onStage, onSent),
+          (record) => record.l2TxHash,
+        )
+      } finally {
+        settled(held)
+      }
+    },
+  })
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
@@ -472,6 +559,12 @@ export function createEngine(deps: EngineDeps): Engine {
       }
       return null
     },
+    createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
+    async createPasskeyFromRecord(record) {
+      const name = decodeUserHandle(hexToBytes(record.userHandle))
+      if (!name) throw new WalletError("invariant", "the recorded passkey carries no name")
+      return createPasskey(recordedCeremony(record), name)
+    },
     findTag: async (query) => signedIn().findTag(query),
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
@@ -485,11 +578,9 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    withdrawOpen: async ({ entry }) => {
-      signedIn()
-      return withdraw.open(entry)
-    },
+    withdrawOpen: async ({ entry }) => withdraw.open(entry, withdrawing(signedIn())),
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
+    withdraw: async ({ flowId }) => withdraw.withdraw(flowId),
     withdrawClose: async ({ flowId }) => withdraw.close(flowId),
     moveOpen: async ({ entry }) => move.open(entry),
     moveEvent: async ({ flowId, event }) => move.event(flowId, event),
