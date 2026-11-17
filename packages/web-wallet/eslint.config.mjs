@@ -311,7 +311,6 @@ export default migrated({
     "src/profiling/types.ts",
     "src/session/endpointsHold.ts",
     "src/ui/format.ts",
-    "src/ui/groupedCents.ts",
     "src/ui/keyboardInset.ts",
     "src/ui/usePhoneLayout.ts",
     "src/ui/usePickerDismiss.ts",
