@@ -8,8 +8,7 @@ import {
 import coinLogo from "../../assets/receive/coin.webp"
 import { requestAmountLabel } from "../../ui/format"
 import { StyledQr } from "../../ui/StyledQr"
-import type { ReceiveCode } from "@obsidion/front-core"
-import type { CodePayment } from "./useReceiveCode"
+import type { CodePayment, ReceiveCode } from "@obsidion/front-core"
 
 export const CODE_LOGO = coinLogo
 
