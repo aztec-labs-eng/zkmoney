@@ -1,16 +1,12 @@
 /** The token's published address-bound values, checked against its L1 portal. */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import {
-  readOxideTokenImmutables,
-  type OxideTokenImmutables,
-  type PortalDomain,
-} from "@obsidion/sdk"
+import type { OxideTokenImmutables, PortalDomain } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
 import { WalletError } from "../engine/errors"
 import type { ChainFacts } from "./chainFacts"
+import { portalTokenImmutables } from "./tokenImmutables"
 
 /** Waits between the three attempts. */
 const RETRY_DELAYS_MS = [500, 1_000]
@@ -46,27 +42,9 @@ export async function readTokenImmutables(
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
-  const published = bridge?.l2TokenImmutables
-  return readWithRetry(async () => {
-    const contract = portalContract(client(), portal)
-    if (!published) return await readOxideTokenImmutables(contract)
-    const [teeRegistry, maxNoteAmount] = await Promise.all([
-      contract.getTeeRegistry(),
-      contract.getTxAmountCap(),
-    ])
-    if (
-      teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
-      maxNoteAmount !== BigInt(published.maxNoteAmount)
-    ) {
-      throw new Error(`Published L2 token immutables disagree with portal ${portal}`)
-    }
-    return {
-      ...published,
-      portal: EthAddress.fromString(published.portal),
-      teeRegistry,
-      maxNoteAmount,
-    }
-  })
+  return readWithRetry(() =>
+    portalTokenImmutables(portalContract(client(), portal), bridge?.l2TokenImmutables),
+  )
 }
 
 /** The manifest bridge that lists `token`. A token the kept list lacks is looked up in a fresh fetch. */
