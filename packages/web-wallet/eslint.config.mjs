@@ -408,6 +408,7 @@ export default migrated({
     "src/ui/NotificationsBell/NotificationsBell.tsx",
     "src/ui/NotificationsPanel/NotificationsPanel.tsx",
     "src/ui/PasskeysSheet/PasskeysSheet.tsx",
+    "src/ui/ShortLinkNotFound/ShortLinkNotFound.tsx",
     "src/ui/activity/ActivityDetailHost/ActivityDetailHost.tsx",
     "src/ui/activity/ActivityRow/ActivityRow.tsx",
     "src/ui/activity/pagedRows/pagedRows.tsx",

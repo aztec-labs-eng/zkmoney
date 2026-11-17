@@ -14,6 +14,7 @@ import { Card, ScreenNavBar, Spinner } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
 import { enteredIdentity } from "../../session/account"
 import { OnboardingLayout } from "../../ui/OnboardingLayout"
+import { ShortLinkNotFound } from "../../ui/ShortLinkNotFound/ShortLinkNotFound"
 import { BootSplash } from "../../ui/PxeBoot"
 import { stashClaimLink } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
@@ -53,33 +54,37 @@ function ShortLinkView({ seed }: { seed: Uint8Array }) {
       return params && encodePaylinkInline(params)
     }
   }, [session, walletBuilt, contracts, seed])
-  const refused = useShortLinkLookup(
+  const { refused, notFound, retry } = useShortLinkLookup(
     resolve,
     (fragment) => navigate(`/link#${fragment}`, { replace: true }),
     // eslint-disable-next-line local/message-in-state -- ZKM-1895
     (e) => (e instanceof Error && e.message === LINK_CLASS_REFUSAL ? e.message : undefined),
   )
 
-  if (!refused) return <BootSplash />
+  if (!refused && !notFound) return <BootSplash />
   return (
     <OnboardingLayout>
       <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
         <ScreenNavBar title="Payment link" onLeading={() => navigate("/")} />
-        <Card style={{ marginTop: 24 }}>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 12,
-              padding: "18px 8px",
-              color: "var(--text-secondary)",
-              textAlign: "center",
-            }}
-          >
-            {refused}
-          </div>
-        </Card>
+        {refused ? (
+          <Card style={{ marginTop: 24 }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 12,
+                padding: "18px 8px",
+                color: "var(--text-secondary)",
+                textAlign: "center",
+              }}
+            >
+              {refused}
+            </div>
+          </Card>
+        ) : (
+          <ShortLinkNotFound onRetry={retry} />
+        )}
       </div>
     </OnboardingLayout>
   )
