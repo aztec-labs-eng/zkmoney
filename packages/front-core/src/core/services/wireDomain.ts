@@ -1,5 +1,6 @@
 import { namehash } from "viem/ens"
 import type { Hex } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * Compose the oxide Registry wire-domain node from a BARE wallet tag.
@@ -61,6 +62,28 @@ export function reservedTagMatch(
     if (matched) return matched
   }
   return null
+}
+
+/** The recovered on-chain claim, pending a plaintext tag to name it. */
+export interface EnteredClaim {
+  nameHash: string
+  address: string
+  ensDomain: string
+}
+
+/** The bare form of `handle` that hashes to the entered claim's node; null when none does. */
+export function tagMatches(entered: EnteredClaim, handle: string): string | null {
+  return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
+}
+
+export function confirmTag(
+  entered: EnteredClaim,
+  handle: string,
+): { handle: string; address: string } {
+  const matched = tagMatches(entered, handle)
+  if (!matched) throw new WalletError("onboarding.tagMismatch", undefined, { data: { handle } })
+  // The matched form is what re-hashes to the claim on every later detection tick.
+  return { handle: matched, address: entered.address }
 }
 
 function stripSuffixFold(value: string, suffix: string): string {
