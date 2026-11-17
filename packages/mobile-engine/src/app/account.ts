@@ -130,6 +130,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await deployment().read()).pinned.tuple
 
+  const registry = {
+    publicClient: l1,
+    manifestUrl: ctx.oxide.manifestUrl,
+    portal: ctx.oxide.portal,
+    network,
+    ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
+  }
+
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
     const { rollupVersion } = ctx
@@ -237,13 +245,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       async () =>
         new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
     )
-    const registry = {
-      publicClient: l1,
-      manifestUrl: ctx.oxide.manifestUrl,
-      portal: ctx.oxide.portal,
-      network,
-      ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
-    }
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
     const book = createContacts({ db: accountDb, now: page.now })
@@ -332,6 +333,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   }
 
   return {
+    /** The account a tag names on the profile's bridge, for a page with no account. */
+    resolveTag: async (tag: string) =>
+      resolveTagViaRegistry(tag, { ...registry, tuple: await pinnedTuple() }),
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await pinnedTuple()
       const found = await signIn(await signInChain(tuple), assertion)

@@ -28,6 +28,7 @@ import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
+import { openLinkReader } from "./links"
 
 /**
  * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
@@ -137,6 +138,14 @@ export async function bootWallet(
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      links: openLinkReader({
+        wallet,
+        network,
+        l1ChainId,
+        profileRollupVersion: profile.profile.shared.rollupVersion,
+        resolveTag: accounts.resolveTag,
+        query: page.query,
+      }),
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

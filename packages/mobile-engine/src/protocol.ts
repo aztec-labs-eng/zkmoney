@@ -7,7 +7,7 @@
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
-import type { LinkRequests } from "./protocol/links"
+import type { EngineLinkView, LinkRequests } from "./protocol/links"
 import type { PaymentRequests } from "./protocol/payments"
 
 export type * from "./protocol/account"
@@ -60,6 +60,8 @@ export interface EngineState {
   identity?: "l1" | "node"
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
+  /** The paylink the app opened, signed in or not, until it closes it. */
+  openLink?: EngineLinkView
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */

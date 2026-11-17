@@ -19,7 +19,7 @@ function phone({ loaded = false, links = [] as string[], pageAnswers = true } = 
       read = links.shift()
       if (read === undefined) return Promise.resolve(null)
       return pageAnswers
-        ? Promise.resolve('{"ok":true,"value":{"kind":"paylink"}}')
+        ? Promise.resolve('{"ok":true,"value":null}')
         : Promise.reject(new Error("not loaded"))
     },
     openInBrowser() {

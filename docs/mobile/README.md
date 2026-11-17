@@ -33,7 +33,7 @@ The app takes two things from the page: its built `dist`, which `pnpm engine:syn
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `openLink`, which reads a link iOS opened the app with ([Links](#links)), the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, and `classifyInput`, which reads what a pasted, scanned or tapped text opens ([Reading a link](#reading-a-link)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, `classifyInput`, which reads what a pasted, scanned or tapped text opens ([Reading a link](#reading-a-link)), and `openLink` and `closeLink`, which open a paylink in the page and close it ([Opening a link](#opening-a-link)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
 
@@ -138,6 +138,16 @@ On the sandbox, a scripted run in a browser has the page send to another account
 
 The reply is the destination's kind, with the name a pay link, a contact or a search names, or why the text opens nothing. It holds none of the text. A paylink's fragment is a bearer secret, so the app keeps the text it sent and opens the link with it. The page does not check a connect link's packet yet: the contacts work adds that check. No screen calls the request yet.
 
+## Opening a link
+
+`openLink` opens a paylink in the page, which shows it as the state's `openLink` until `closeLink` or the next `openLink` (`src/app/links.ts`). It needs no account: the page reads a link over its booted wallet, so a link opened before sign-in shows as one opened after. The view names the link by an `id` the page makes for each opening, and holds none of the link. The fragment is a bearer secret, so the page keeps it in memory and logs no part of it.
+
+- **What opens.** Only an https link on `zk.money` opens anything, as on the native side ([Links](#links)). The page reads the link with front-core's `classifyInput` ([Reading a link](#reading-a-link)): a paylink on `/link`, `/p` or the legacy `/claim`, whole or as a short link. A paylink's page whose fragment reads as no paylink shows as `malformed`. Any other link, such as a request or a connect link, shows as `refused`.
+- **A whole link.** front-core's `paylinkView` reads it from chain, as the web wallet's link page does. It shows as `unclaimed`, `claimed`, `expired` or `retired`, with the amount, the note, the sender's name, the funding transaction and the claim window once the escrow note is read, and the chain's time of the read. While the note is unread the page reads again every 5 seconds, 12 times at most. A link locked to an email shows as `refused`, because the app neither makes nor claims one.
+- **A short link.** front-core's `shortLinkLookup` looks its seed up on chain every 5 seconds until the transaction that announced it lands, and the page then reads the whole link. A link made with another version shows as `refused`. A link whose transaction has not landed after ten minutes shows as `notFound`, and opening it again looks again.
+- **While the page reads**, and while the wallet boots, the link shows as `resolving`.
+- **Nothing goes to disk.** The page keeps each link's last read in memory, where the web wallet keeps it in the tab's storage. The view's `voucher` is not read yet: the claim to Ethereum that needs it is not built.
+
 ## Signing a payment
 
 An account verifies a passkey's signature over a transaction's hash. So a payment needs the passkey to sign a hash the page built, which is what [signing in](#signing-in) never lets a page do.
@@ -173,8 +183,8 @@ No transaction of the wallet's own has gone through the native prover: a simulat
 A tapped paylink, request or connect link on a host the build names opens the app, whether it was running or not ([The store build's settings](#the-store-builds-settings)). A paylink's fragment is a bearer secret, so the link goes from iOS to the page and never through the app's JavaScript:
 
 1. `UniversalLinkSubscriber` hears the link from the app delegate, keeps it if it is an https link on `zk.money`, and tells the app a link arrived (`modules/wallet-engine/ios/UniversalLinks.swift`). The event carries nothing.
-2. Once the page has loaded, the app asks the native module to open the link (`src/logic/links/links.ts`). The module hands it to the page's `openLink`, which says what it is, a paylink, a request, a connect link or unknown, with none of the link in its reply (`mobile-engine/src/app/links.ts`).
-3. The app has no screen for a link yet, so it opens each one in Safari, where the web wallet takes it. iOS is reported to open an app's own universal link there rather than in the app, which no phone has confirmed yet. Should iOS hand the link back within five seconds, the app drops it instead of opening it again.
+2. Once the page has loaded, the app asks the native module to open the link (`src/logic/links/links.ts`). The module hands it to the page's `openLink`, which opens it as the state's `openLink` ([Opening a link](#opening-a-link)).
+3. No screen draws that state yet, so the app also opens each link in Safari, where the web wallet takes it. iOS is reported to open an app's own universal link there rather than in the app, which no phone has confirmed yet. Should iOS hand the link back within five seconds, the app drops it instead of opening it again.
 
 React Native's `Linking` also receives the URL. Nothing in the app reads it, and nothing should.
 
@@ -222,7 +232,7 @@ These are not built:
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
 - **Mainnet fees.** Mainnet's SponsorFPC holds no funds. The web wallet pays through the ClaimFPC's rails, and the code that picks a rail lives in `web-wallet/src`.
 - **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. The wallet database beside it holds the secret of each link the account made, which can claim the link, in the same backups. That needs a decision before the app signs in on a network with real funds, so the app refuses to sign in on mainnet.
-- **Screens for links.** A link opens the app, which hands it on to the web wallet in Safari ([Links](#links)). Claiming a paylink, paying a request and adding a contact from a link are not built. A screen for one reads the page's `openLink` reply and keeps its link in the app.
+- **Screens for links.** A link opens the app, which opens it in the page and hands it on to the web wallet in Safari ([Links](#links)). Claiming a paylink, paying a request and adding a contact from a link are not built. A paylink's screen draws the page's `openLink` state, and the page keeps the link.
 - **Android.**
 
 ## What the page repeats from the web wallet

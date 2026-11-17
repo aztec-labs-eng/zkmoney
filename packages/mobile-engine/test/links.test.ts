@@ -1,33 +1,58 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { encodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { classifyLink } from "../src/app/links"
+import { linkTarget } from "../src/app/links"
 
-describe("classifyLink", () => {
+const PAYLINK = encodePaylinkInline({
+  secret: new Fr(1n),
+  paylinkType: "paylinkDirect",
+  classId: new Fr(2n),
+  chainId: 31337,
+  fallbackKeyHash: new Fr(3n),
+  rollupVersion: 1,
+  escrowTagSecret: Grumpkin.generator,
+})
+const SEED = new Uint8Array(16).fill(5)
+const SHORT = encodeLinkFragment(LinkKind.Paylink, SEED)
+const SHORT_REQUEST = encodeLinkFragment(LinkKind.Request, SEED)
+
+describe("linkTarget", () => {
   it.each([
-    ["https://wallet.zk.money/link#AAAA", "paylink"],
-    ["https://wallet.zk.money/p#AAAA", "paylink"],
-    ["https://zk.money/p#AAAA", "paylink"],
-    ["https://wallet.staging.zk.money/link#AAAA", "paylink"],
-    ["https://wallet.zk.money/request#AAAA", "request"],
-    ["https://wallet.zk.money/r#AAAA", "request"],
-    ["https://staging.zk.money/r#AAAA", "request"],
-    ["https://zk.money/pay/ada", "request"],
-    ["https://wallet.zk.money/pay/Ada#AAAA", "request"],
-    ["https://wallet.zk.money/connect#AAAA", "connect"],
-    ["https://zk.money/connect#AAAA", "connect"],
-    ["https://zk.money/p?utm_source=messages#AAAA", "paylink"],
-  ])("reads %s as a %s link", (url, kind) => {
-    expect(classifyLink(url)).toEqual({ kind })
+    ["the wallet host's page", `https://wallet.zk.money/link#${PAYLINK}`],
+    ["staging's wallet host", `https://wallet.staging.zk.money/link#${PAYLINK}`],
+    ["the apex's short page", `https://zk.money/p#${PAYLINK}`],
+    ["the legacy claim page", `https://paylink.zk.money/claim#${PAYLINK}`],
+    ["a page with attribution", `https://zk.money/p?utm_source=messages#${PAYLINK}`],
+  ])("opens a paylink on %s", async (_, url) => {
+    expect(await linkTarget(url)).toEqual({ fragment: PAYLINK })
   })
 
   it.each([
-    ["a custom scheme", "zkmoney://p#AAAA"],
-    ["plain http", "http://zk.money/p#AAAA"],
-    ["another domain", "https://zk.money.example.com/p#AAAA"],
-    ["a lookalike domain", "https://notzk.money/p#AAAA"],
-    ["a page with no code", "https://zk.money/p"],
-    ["a page the wallet does not link to", "https://zk.money/claim#AAAA"],
-    ["text that is not a URL", "zk.money/p#AAAA"],
-  ])("refuses %s", (_, url) => {
-    expect(classifyLink(url)).toEqual({ kind: "unknown" })
+    ["the apex", `https://zk.money/p#${SHORT}`],
+    ["the wallet host", `https://wallet.zk.money/link#${SHORT}`],
+  ])("looks a short paylink on %s up by its seed", async (_, url) => {
+    expect(await linkTarget(url)).toEqual({ seed: SEED })
+  })
+
+  it.each([
+    ["a fragment cut short", `https://wallet.zk.money/link#${PAYLINK.slice(0, 20)}`],
+    ["a page with no fragment", "https://zk.money/p"],
+    ["a short request on a paylink's page", `https://zk.money/p#${SHORT_REQUEST}`],
+  ])("reads %s as malformed", async (_, url) => {
+    expect(await linkTarget(url)).toEqual({ status: "malformed" })
+  })
+
+  it.each([
+    ["a custom scheme", `zkmoney://p#${PAYLINK}`],
+    ["plain http", `http://zk.money/p#${PAYLINK}`],
+    ["another domain", `https://zk.money.example.com/p#${PAYLINK}`],
+    ["a lookalike domain", `https://notzk.money/p#${PAYLINK}`],
+    ["text that is not a URL", `zk.money/p#${PAYLINK}`],
+    ["a request", `https://zk.money/r#${SHORT_REQUEST}`],
+    ["a payee's pay page", "https://zk.money/pay/ada"],
+    ["a connect link", "https://zk.money/connect#AAAA"],
+  ])("refuses %s", async (_, url) => {
+    expect(await linkTarget(url)).toEqual({ status: "refused" })
   })
 })

@@ -1,30 +1,249 @@
-import { parseConnectLink, parsePayLink } from "@obsidion/front-core"
-import type { OpenedLink } from "../protocol"
+import type { Pace } from "@obsidion/core/cadence"
+import type { Network } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  classifyInput,
+  latestChainSeconds,
+  liveStore,
+  memoryStore,
+  paylinkView,
+  shortLinkLookup,
+  viewLink,
+  type LinkPageFacts,
+  type LinkReadKey,
+  type PaylinkView,
+  type QueryEntry,
+  type QueryFactory,
+  type QueryState,
+  type ReadonlyStore,
+  type RegistryTagResolution,
+} from "@obsidion/front-core"
+import {
+  decodeLinkFragment,
+  encodePaylinkInline,
+  LINK_CLASS_REFUSAL,
+  resolveShortPaylink,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import type { EngineLinkStatus, EngineLinkView } from "../protocol"
 
-/** The pages a paylink and a request open on: the wallet host's, and the apex's short ones. */
-const PAYLINK_PAGES = ["/link", "/p"]
-const REQUEST_PAGES = ["/request", "/r"]
+/** The pages a paylink opens on: the wallet host's, the apex's short one, and paylink-web's legacy one. */
+const PAYLINK_PAGES = ["/link", "/p", "/claim"]
 /** The registrable domain the wallet's link parsers anchor on. */
 const ZK_MONEY = /^(?:[a-z0-9-]+\.)*zk\.money$/
 
+/** What the page reads a paylink with, over its booted wallet and before any account signs in. */
+export interface LinkReader {
+  /** The view of a full link, read from chain. */
+  view(fragment: string): QueryEntry<PaylinkView>
+  /**
+   * A short link's full fragment, undefined until the transaction that announced it lands. Throws
+   * the sdk's refusal for a link made with another version.
+   */
+  resolveShort(seed: Uint8Array): Promise<string | undefined>
+}
+
 /**
- * What a link that opened the app is. It never throws, so no failure carries the link's text out
- * of the page. It does not decode the fragment: the screen that opens the link reads that.
+ * Reads paylinks on `wallet`. Each link's last read stays in memory: nothing about a link goes to
+ * disk. The app neither makes nor claims a link locked to an email, so it refuses one.
  */
-export function classifyLink(text: string): OpenedLink {
-  let url: URL
-  try {
-    url = new URL(text)
-  } catch {
-    return { kind: "unknown" }
+export function openLinkReader(deps: {
+  wallet: ObsidionWallet
+  network: Network
+  l1ChainId: number
+  /** The rollup the config profile pins: a link made on another rollup of the chain is retired. */
+  profileRollupVersion: string
+  resolveTag(tag: string): Promise<RegistryTagResolution>
+  query: QueryFactory
+}): LinkReader {
+  const { wallet, resolveTag } = deps
+  const { contractService } = wallet
+  const facts: LinkPageFacts = {
+    network: deps.network,
+    l1ChainId: deps.l1ChainId,
+    profileRollupVersion: deps.profileRollupVersion,
+    emailLockedLinks: false,
   }
-  if (url.protocol !== "https:" || !ZK_MONEY.test(url.hostname)) return { kind: "unknown" }
-  // The parsers refuse a query, which on these pages carries attribution alone.
-  const bare = url.origin + url.pathname + url.hash
-  if (parseConnectLink(bare)) return { kind: "connect" }
-  if (parsePayLink(bare)) return { kind: "request" }
-  if (url.hash.length < 2) return { kind: "unknown" }
-  if (PAYLINK_PAGES.includes(url.pathname)) return { kind: "paylink" }
-  if (REQUEST_PAGES.includes(url.pathname)) return { kind: "request" }
-  return { kind: "unknown" }
+  const reads = new Map<LinkReadKey, string>()
+  return {
+    view: paylinkView(deps.query, {
+      facts,
+      stash: {
+        get: (key) => reads.get(key) ?? null,
+        set: (key, value) => void reads.set(key, value),
+        remove: (key) => void reads.delete(key),
+      },
+      view: (fragment) => viewLink({ wallet, contractService, facts, resolveTag }, fragment),
+      chainSeconds: () => latestChainSeconds(wallet.node),
+    }),
+    async resolveShort(seed) {
+      const params = await resolveShortPaylink({ node: wallet.node, contractService }, seed)
+      return params && encodePaylinkInline(params)
+    },
+  }
+}
+
+/** What a URL opens: a paylink's full fragment, a short link's seed, or a status at once. */
+type LinkTarget =
+  | { fragment: string }
+  | { seed: Uint8Array }
+  | { status: Extract<EngineLinkStatus, "malformed" | "refused"> }
+
+/**
+ * What a URL opens, by front-core's rule for pasted, scanned and tapped text. Only an https link on
+ * zk.money opens anything. A paylink's page whose fragment reads as no paylink is malformed, and
+ * any other link is refused. It never throws, so no failure carries the URL out of the page.
+ */
+export async function linkTarget(url: string): Promise<LinkTarget> {
+  try {
+    const { protocol, hostname, pathname } = new URL(url)
+    if (protocol !== "https:" || !ZK_MONEY.test(hostname)) return { status: "refused" }
+    const destination = await classifyInput(url, { contacts: [] })
+    if (destination.kind === "paylink") {
+      const short = decodeLinkFragment(destination.fragment)
+      return short ? { seed: short.seed } : { fragment: destination.fragment }
+    }
+    return { status: PAYLINK_PAGES.includes(pathname) ? "malformed" : "refused" }
+  } catch {
+    return { status: "refused" }
+  }
+}
+
+/**
+ * A read that found a note other than the one the link was made for. Every read finds it again, so
+ * the view stops reading, where it reads a failed one again.
+ */
+const refusedRead = (state: QueryState<PaylinkView>) =>
+  state.status === "failed" &&
+  state.error instanceof WalletError &&
+  state.error.code === "paylink.termsMismatch"
+
+/** What the app sees of a link's read. The fragment and the note's token stay in the page. */
+function shown(id: string, state: QueryState<PaylinkView>): EngineLinkView {
+  if (refusedRead(state)) return { id, flavor: "direct", status: "refused", noteRead: false }
+  if (state.status !== "ready")
+    return { id, flavor: "direct", status: "resolving", noteRead: false }
+  const read = state.value
+  if (!("noteRead" in read)) return { id, flavor: "direct", status: read.status, noteRead: false }
+  return {
+    id,
+    flavor: "direct",
+    status: read.status,
+    amount: read.amount,
+    memo: read.memo,
+    senderTag: read.senderTag,
+    tx: read.txHash,
+    claimableFrom: read.claimableFrom,
+    claimableUntil: read.claimableUntil,
+    chainNow: read.chainNow,
+    noteRead: read.noteRead,
+  }
+}
+
+/**
+ * One opened link's view, read while subscribed over the reader of the wallet that has booted. A
+ * short link is looked up first, every 5 s until its transaction lands, for ten minutes at most.
+ */
+function linkView(
+  id: string,
+  target: LinkTarget,
+  reader: ReadonlyStore<LinkReader | undefined>,
+  clock: { pace: Pick<Pace, "after" | "mark">; now: () => number },
+): ReadonlyStore<EngineLinkView> {
+  const resolving: EngineLinkView = { id, flavor: "direct", status: "resolving", noteRead: false }
+  if ("status" in target) return memoryStore({ ...resolving, status: target.status }).readonly
+  let fragment = "fragment" in target ? target.fragment : undefined
+  let lookup: { reader: LinkReader; store: ReturnType<typeof shortLinkLookup> } | undefined
+  return liveStore(resolving, {
+    whileSubscribed(set) {
+      let following = () => {}
+      const follow = <T>(store: ReadonlyStore<T>, show: (value: T) => void) => {
+        following()
+        following = store.subscribe(() => show(store.get()))
+        show(store.get())
+      }
+      const read = (held: LinkReader, full: string) =>
+        follow(held.view(full), (state) => {
+          set(shown(id, state))
+          if (refusedRead(state)) following()
+        })
+      const open = () => {
+        const held = reader.get()
+        if (!held) {
+          following()
+          following = () => {}
+          return set(resolving)
+        }
+        if (fragment !== undefined) return read(held, fragment)
+        if (!("seed" in target)) return
+        if (lookup?.reader !== held) {
+          const { seed } = target
+          lookup = {
+            reader: held,
+            store: shortLinkLookup(
+              clock,
+              () => held.resolveShort(seed),
+              (e) => e instanceof Error && e.message === LINK_CLASS_REFUSAL,
+            ),
+          }
+        }
+        follow(lookup.store, (found) => {
+          if (found.status === "looking") return set(resolving)
+          if (found.status !== "found") return set({ ...resolving, status: found.status })
+          fragment = found.fragment
+          read(held, found.fragment)
+        })
+      }
+      const stop = reader.subscribe(open)
+      open()
+      return () => {
+        stop()
+        following()
+      }
+    },
+  })
+}
+
+/**
+ * The paylink the app has open, at most one. The page holds the link in memory and shows the app
+ * only its view. A link opened while another is open replaces it.
+ */
+export function openedLinks(deps: {
+  reader: ReadonlyStore<LinkReader | undefined>
+  pace: Pick<Pace, "after" | "mark">
+  now: () => number
+}) {
+  const current = memoryStore<ReadonlyStore<EngineLinkView> | undefined>(undefined)
+  /** Counts each open and close, so a classification that lands after a later one is dropped. */
+  let turn = 0
+  const view = liveStore<EngineLinkView | undefined>(undefined, {
+    whileSubscribed(set) {
+      let following = () => {}
+      const follow = () => {
+        following()
+        const held = current.get()
+        following = held?.subscribe(() => set(held.get())) ?? (() => {})
+        set(held?.get())
+      }
+      const stop = current.subscribe(follow)
+      follow()
+      return () => {
+        stop()
+        following()
+      }
+    },
+  })
+  return {
+    view,
+    async open(url: string): Promise<void> {
+      const opening = ++turn
+      const target = await linkTarget(url)
+      if (opening !== turn) return
+      current.set(linkView(crypto.randomUUID(), target, deps.reader, deps))
+    },
+    close(): void {
+      turn++
+      current.set(undefined)
+    },
+  }
 }

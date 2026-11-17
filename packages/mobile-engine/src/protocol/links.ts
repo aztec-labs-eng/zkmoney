@@ -37,15 +37,46 @@ export type InputDestination =
   | { kind: "error"; reason: InputRefusal }
 
 /**
- * What a universal link that opened the app is. Its fragment can be a bearer secret, so the reply
- * carries none of the link.
+ * Where an opened link stands. `resolving`: its first read, or a short link's lookup, is out.
+ * `notFound`: a short link whose transaction did not land within ten minutes. `malformed`: a
+ * paylink's page whose fragment does not read. `refused`: a link the view does not open, such as
+ * one that is no paylink, an email-locked one, or a short one made with another version.
  */
-export interface OpenedLink {
-  /**
-   * A paylink, on `/link` or `/p`; a request, on `/request`, `/r` or a payee's `/pay/<tag>`; a
-   * link that adds its sharer as a contact; or none the wallet makes.
-   */
-  kind: "paylink" | "request" | "connect" | "unknown"
+export type EngineLinkStatus =
+  | "resolving"
+  | "unclaimed"
+  | "claimed"
+  | "expired"
+  | "retired"
+  | "malformed"
+  | "refused"
+  | "notFound"
+
+/**
+ * The paylink the app opened, as its escrow note shows it. It holds none of the link: the fragment
+ * is a bearer secret, so the page keeps it and the app names the link by `id`.
+ */
+export interface EngineLinkView {
+  /** This opening's own name, which says nothing of the link. */
+  id: string
+  flavor: "direct"
+  status: EngineLinkStatus
+  /** In whole tokens, as decimal text. Absent until the escrow note is read, and once it is spent. */
+  amount?: string
+  memo?: string
+  /** The creator's tag, when the name registry names the account that funded the link. */
+  senderTag?: string
+  /** The transaction that funded the link. */
+  tx?: string
+  /** Chain seconds the link can be claimed from, and until. */
+  claimableFrom?: number
+  claimableUntil?: number
+  /** The chain's seconds at the read, which the window counts against. */
+  chainNow?: number
+  /** This read found the escrow note itself, rather than keeping what an earlier one found. */
+  noteRead: boolean
+  /** Whether the link holds a voucher, which claims it to Ethereum. Not read yet: that claim is not built. */
+  voucher?: boolean
 }
 
 export interface LinkRequests {
@@ -54,6 +85,11 @@ export interface LinkRequests {
    * no account. It sends nothing and never logs the text.
    */
   classifyInput: { params: { text: string }; result: InputDestination }
-  /** Reads a link iOS opened the app with. It needs no account, and never fails. */
-  openLink: { params: { url: string }; result: OpenedLink }
+  /**
+   * Opens a paylink as `EngineState.openLink`, in place of any link open before. It needs no
+   * account, never logs the link, and never fails: a link it cannot open shows as a status.
+   */
+  openLink: { params: { url: string }; result: null }
+  /** Closes the open link, and stops reading it. */
+  closeLink: { params: null; result: null }
 }

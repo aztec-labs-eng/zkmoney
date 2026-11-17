@@ -29,7 +29,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { inputDestination } from "./input"
-import { classifyLink } from "./links"
+import { openedLinks, type LinkReader } from "./links"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -74,6 +74,8 @@ export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** Reads a paylink, with or without an account. */
+  links: LinkReader
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -218,10 +220,17 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const openedLink = openedLinks({
+    reader: derived([wallet], (booted) =>
+      booted.status === "ready" ? booted.value.links : undefined,
+    ),
+    pace: deps.runtime.pace,
+    now: deps.runtime.now,
+  })
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, openedLink.view],
+    (booted, held, read, complete, list, people, link): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -251,6 +260,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
         },
       }),
+      ...(link && { openLink: link }),
     }),
     sameState,
   )
@@ -335,7 +345,14 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) => pay((held) => held.send(payment)),
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    openLink: async ({ url }) => classifyLink(url),
+    async openLink({ url }) {
+      await openedLink.open(url)
+      return null
+    },
+    async closeLink() {
+      openedLink.close()
+      return null
+    },
     classifyInput: async ({ text }) => inputDestination(text, opened.get()),
   }
   return {
