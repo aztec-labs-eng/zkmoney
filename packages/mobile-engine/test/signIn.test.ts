@@ -350,6 +350,15 @@ describe("signIn with an account on a retired rollup", () => {
     )
   })
 
+  it("sends an account whose record stayed on the retired rollup at this generation's address there too", async () => {
+    // A roll between rollups of one Aztec version keeps the address, and only the web wallet moves the record.
+    const key = passkey()
+    const account = { ...(await accountOf(key)), rollupVersion: RETIRED }
+    await expect(signIn(withRetired(chain(account)), key.assert())).rejects.toThrow(
+      RetiredAccountError,
+    )
+  })
+
   it("signs in an account whose record is current, as before", async () => {
     const key = passkey()
     const account = await accountOf(key)

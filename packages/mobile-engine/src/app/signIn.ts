@@ -243,8 +243,8 @@ export async function signIn(
   )
   if (resolved.kind === "ambiguous") throw new AmbiguousPasskeyError()
   if (resolved.kind === "unknown" || resolved.tier === "reservation") {
-    // Neither tier opens an account the Registry names on a retired rollup, and the ledger may
-    // still hold the tag such an account reserved there.
+    // Neither tier opens an account whose record holds another generation's address on a retired
+    // rollup, and the ledger may still hold the tag such an account reserved there.
     const asked =
       resolved.kind === "resolved"
         ? [resolved.msk]
@@ -284,9 +284,11 @@ export async function signIn(
     return { ...opened, unnamed: { reserved: { nameHashes, ensDomain: chain.ensDomain } } }
   }
   // The probe verified this identity; it is read again for the name it registered.
-  const verified = requireVerifiedIdentity(
-    await resolveOxideIdentity(identity, bootstrap.address, address),
-  )
+  const outcome = await resolveOxideIdentity(identity, bootstrap.address, address)
+  // A record still on a retired rollup verifies at this generation's address too, and the web
+  // wallet moves it onto this rollup before the account is used.
+  if (outcome.kind === "verified" && outcome.retired) throw new RetiredAccountError(outcome.retired)
+  const verified = requireVerifiedIdentity(outcome)
   if (!verified) throw new NoWalletForPasskeyError()
   const claim = { nameHash: verified.nameHash, address, ensDomain: chain.ensDomain }
   const tag = name ? tagMatches(claim, name) : null

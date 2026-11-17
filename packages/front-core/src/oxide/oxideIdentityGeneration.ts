@@ -24,7 +24,15 @@ export interface RetiredOxideIdentity {
 }
 
 export type OxideIdentityOutcome =
-  | { kind: "verified"; identity: VerifiedOxideIdentity }
+  | {
+      kind: "verified"
+      identity: VerifiedOxideIdentity
+      /**
+       * Set when the verified record names a retired rollup and no `retiredAddress` was given:
+       * the account never moved its record onto this rollup, which only a wallet that upgrades it can.
+       */
+      retired?: RetiredOxideIdentity
+    }
   | {
       kind: "unverified"
       accounts: Address[]
@@ -167,11 +175,9 @@ export async function resolveOxideIdentity(
     const recorded = record.rollupVersion.toString()
     if (!admissibleRollupVersions.has(recorded)) continue
     const expected = await addressOn(recorded)
-    if (!expected || !sameAddress(record.l2Address, expected)) {
-      if (recorded !== deps.rollupVersion && !retiredAddress)
-        retired = { account, rollupVersion: recorded }
-      continue
-    }
+    if (recorded !== deps.rollupVersion && !retiredAddress)
+      retired = { account, rollupVersion: recorded }
+    if (!expected || !sameAddress(record.l2Address, expected)) continue
     const onCurrentRollup = generation.rollupVersion === deps.rollupVersion
     verifiedByAccount.set(key, {
       account,
@@ -184,16 +190,16 @@ export async function resolveOxideIdentity(
   const accounts = [...named.values()]
   if (accounts.length > 1) throw new AmbiguousOxideIdentityError(accounts)
   const identity = [...verifiedByAccount.values()][0]
-  if (identity) return { kind: "verified", identity }
+  if (identity) return { kind: "verified", identity, ...(retired && { retired }) }
   if (accounts.length > 0) return { kind: "unverified", accounts, ...(retired && { retired }) }
   return deps.catalogIncomplete ? { kind: "inconclusive" } : { kind: "none" }
 }
 
 /**
  * Classifies the sign-in of `bootstrap`'s key as `retired`: the registry names its account, and
- * the account's record holds an address on a retired rollup that this device cannot check without
- * that rollup's generation. Its owner made the account there and never upgraded it. Undefined for
- * every other outcome; a read that fails rejects.
+ * the account's record names a retired rollup. Its owner made the account there and never upgraded
+ * it, whether that rollup's generation derives another address or this one. Undefined for every
+ * other outcome; a read that fails rejects.
  */
 export async function retiredSignIn(
   deps: OxideIdentityDeps,
@@ -201,7 +207,7 @@ export async function retiredSignIn(
   l2Address: string,
 ): Promise<RetiredOxideIdentity | undefined> {
   const outcome = await resolveOxideIdentity(deps, bootstrap, l2Address)
-  return outcome.kind === "unverified" ? outcome.retired : undefined
+  return outcome.kind === "verified" || outcome.kind === "unverified" ? outcome.retired : undefined
 }
 
 export function requireVerifiedIdentity(

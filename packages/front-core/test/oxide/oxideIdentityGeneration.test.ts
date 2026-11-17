@@ -309,6 +309,47 @@ describe("resolveOxideIdentity", () => {
       expect(identity?.generations).toEqual([])
     })
 
+    describe("on a device that derives no address of its own there", () => {
+      const onRetired: Chain = {
+        names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },
+        records: {
+          [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2, rollupVersion: BigInt(RETIRED_ROLLUP) },
+        },
+      }
+      const deps = (chain: Chain) => ({
+        reader: readerFor(chain),
+        registry: REGISTRY,
+        catalog: [CURRENT, RETIRED],
+        rollupVersion: ROLLUP,
+        admissibleRollupVersions: new Set([ROLLUP, RETIRED_ROLLUP]),
+      })
+
+      it("classifies the sign-in of an account that never moved its record as retired", async () => {
+        const retired = { account: NEW_ACCOUNT, rollupVersion: RETIRED_ROLLUP }
+        await expect(resolveOxideIdentity(deps(onRetired), BOOTSTRAP, L2)).resolves.toMatchObject({
+          kind: "verified",
+          retired,
+        })
+        await expect(retiredSignIn(deps(onRetired), BOOTSTRAP, L2)).resolves.toEqual(retired)
+      })
+
+      it("classifies an account whose record is on this rollup as no retired sign-in", async () => {
+        const current: Chain = {
+          ...onRetired,
+          records: { [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2 } },
+        }
+        const outcome = await resolveOxideIdentity(deps(current), BOOTSTRAP, L2)
+        expect(outcome.kind).toBe("verified")
+        expect(outcome).not.toHaveProperty("retired")
+      })
+
+      it("classifies no sign-in as retired once that rollup's address was checked", async () => {
+        const outcome = await resolveOxideIdentity(deps(onRetired), BOOTSTRAP, L2, async () => L2)
+        expect(outcome.kind).toBe("verified")
+        expect(outcome).not.toHaveProperty("retired")
+      })
+    })
+
     it("keeps the retired generation out of the output when a current-rollup one also binds the account, in either catalog order", async () => {
       const chain: Chain = {
         names: { [NEW_ACCOUNT.toLowerCase()]: NAME_HASH },
