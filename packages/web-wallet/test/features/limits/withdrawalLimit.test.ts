@@ -6,6 +6,7 @@ import {
   sendLimitError,
   sharesBurnLimitProblem,
   sharesBurnMax,
+  withdrawalLimitProblem,
   withdrawalLimitRefusal,
   withdrawalMaxAtomic,
 } from "../../../src/features/limits/withdrawalLimit"
@@ -14,6 +15,23 @@ import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)
 /** The source portal's `TX_AMOUNT_CAP()`, as the oxide deployments set it. */
 const CAP = parseUnits("5166", 18)
+
+describe("withdrawalLimitProblem", () => {
+  it(`admits a burn of exactly ${LIMIT_USD} and refuses one atomic unit more`, () => {
+    expect(withdrawalLimitProblem(LIMIT_ATOMIC, CAP)).toBeUndefined()
+    expect(withdrawalLimitProblem(LIMIT_ATOMIC + 1n, CAP)).toBe("public")
+  })
+
+  it("counts in the token's own units", () => {
+    expect(withdrawalLimitProblem(parseUnits(String(LIMIT), 6), CAP, 6)).toBeUndefined()
+    expect(withdrawalLimitProblem(parseUnits(String(LIMIT), 6) + 1n, CAP, 6)).toBe("public")
+  })
+
+  it("refuses a burn over a portal cap below the published limit as the network's", () => {
+    expect(withdrawalLimitProblem(LIMIT_ATOMIC - 1n, LIMIT_ATOMIC - 1n)).toBeUndefined()
+    expect(withdrawalLimitProblem(LIMIT_ATOMIC, LIMIT_ATOMIC - 1n)).toBe("protocol")
+  })
+})
 
 describe("assertWithinWithdrawalLimit", () => {
   it("throws the refusal for the subject over the limit, and nothing within it", () => {

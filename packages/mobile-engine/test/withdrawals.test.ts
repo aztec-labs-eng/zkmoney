@@ -32,6 +32,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { createEngine, type DepositPass, type OpenedAccount } from "../src/app/engine"
 import { openWithdrawals, type WithdrawalsDeps } from "../src/app/withdrawals"
+import { account, activity, NOTHING_YET } from "./harness"
 
 const ADDRESS = `0x${"0a".repeat(32)}`
 const BURN = `0x${"11".repeat(32)}` as Hex
@@ -154,22 +155,19 @@ function opened(
     account: true,
     slice: withdrawals.slice,
   })
-  const held = {
+  const held = account({
     address: ADDRESS,
     operations: session.operations,
     milestones: session.milestones,
     withdrawals: session.withdrawals,
     withdrawalTasks: withdrawals.tasks(session),
-    node: WALLET.node,
-    activity: {
-      scan: async () => true,
-      links: async () => true,
-      list: memoryStore({ items: [], complete: true }).readonly,
-    },
-    contacts: { list: memoryStore({ all: [], recent: [], complete: true }).readonly },
+    node: WALLET.node as OpenedAccount["node"],
+    // Each scan pass reads the first balance, as its coordinator does.
+    activity: activity(memoryStore(NOTHING_YET).readonly, () =>
+      session.milestones.mark("firstBalance"),
+    ),
     replayDeposits,
-    balance: async () => ({ atomic: 0n, symbol: "DAI", decimals: 18 }),
-  } as unknown as OpenedAccount
+  })
   return { held, session }
 }
 
@@ -271,6 +269,35 @@ describe("an account's withdrawals in the engine", () => {
     ])
     await vi.advanceTimersByTimeAsync(5 * 60_000)
     expect(scans).toHaveLength(1)
+  })
+
+  it("rebuilds the burns of the tokens beside Main it is given, Main's too", async () => {
+    vi.useFakeTimers()
+    const getTokenContract = vi.fn(async () => ({}))
+    const share = {
+      tokenService: { ...TOKEN, getTokenContract } as unknown as TokenService,
+      tuple: { ...TUPLE, l2Token: `0x${"5a".repeat(32)}` } as OxideEnvTuple,
+    }
+    const { reads, scans } = chainReads()
+    const { held } = opened(memoryBackend(), { ...reads, shares: async () => [share] })
+
+    await signIn(held)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(scans).toHaveLength(2)
+    expect(getTokenContract).toHaveBeenCalled()
+  })
+
+  it("hands the rescan's sighting of a burn to the onSighted it is given", async () => {
+    vi.useFakeTimers()
+    const onSighted = vi.fn()
+    const { reads, scans } = chainReads()
+    const { held } = opened(memoryBackend(), { ...reads, onSighted })
+
+    await signIn(held)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(scans).toEqual([expect.objectContaining({ onSighted })])
   })
 
   it("resumes to done a burn a killed page left finalizing with its own finalize sent", async () => {

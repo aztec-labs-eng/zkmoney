@@ -15,7 +15,7 @@ import {
   space,
   Text,
   TextButton,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -26,6 +26,7 @@ import {
   checkAmount,
   payRequest,
   shownAmount,
+  spendable,
   type PayOutcome,
   type TagCheck,
 } from "../../logic/pay/pay"
@@ -63,7 +64,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     if (signedOut && !outcome && !working) onClose()
   }, [signedOut, outcome, working, onClose])
 
-  const { balance } = account
+  const balance = spendable(account.balance)
   const toTag = to.kind === "tag"
   const words = toTag ? copy.tag : copy.link
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
@@ -159,7 +160,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
           </Announced>
         )}
         {failure && <FailureMessage failure={failure} />}
-        <Button label={words.confirm} disabled={!request} onPress={() => void onConfirm()} />
+        <Button title={words.confirm} isDisabled={!request} onPress={() => void onConfirm()} />
       </Sheet>
     )
   }
@@ -206,8 +207,8 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
       />
       {!toTag && <DetailRows rows={[[copy.rows.fee, copy.free]]} />}
       <Button
-        label={balance ? words.submit : copy.checking}
-        disabled={!request}
+        title={balance ? words.submit : copy.checking}
+        isDisabled={!request}
         onPress={() => setStep("review")}
       />
     </Sheet>
@@ -233,7 +234,7 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
           {lead}
         </Text>
       </View>
-      <Button label={copy.done} onPress={onClose} />
+      <Button title={copy.done} onPress={onClose} />
     </Sheet>
   )
 }
@@ -288,16 +289,16 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
       <View style={styles.buttons}>
         <View style={styles.half}>
           <Button
-            kind="secondary"
+            buttonStyle="secondary"
             icon="share-forward"
-            label={copy.ready.share}
+            title={copy.ready.share}
             onPress={() => void onShare()}
           />
         </View>
         <View style={styles.half}>
           <Button
             icon={copied ? "check" : "copy"}
-            label={copied ? copy.ready.copied : copy.ready.copy}
+            title={copied ? copy.ready.copied : copy.ready.copy}
             onPress={() => void onCopy()}
           />
         </View>
