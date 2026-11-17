@@ -25,6 +25,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
@@ -76,6 +77,8 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
+  /** Runs the ClaimFPC refuel checks the account's mined batches owe. */
+  refuels: Task
   milestones: Milestones
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
@@ -393,7 +396,7 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
         runtime = startRuntime(
-          [deposits, held.activity.scan.task, links.task, settle, sweep, marks],
+          [deposits, held.activity.scan.task, links.task, settle, sweep, marks, held.refuels],
           {
             ...deps.runtime,
             milestones: held.milestones,
