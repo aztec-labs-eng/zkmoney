@@ -317,7 +317,7 @@ describe("sending to a name", () => {
       code: "contact.notUpgraded",
     },
   ])(
-    "refuses $name before it asks the fee rail or the TEE signer",
+    "refuses $name without waiting for the fee rail or the TEE signer",
     async ({ payment, over, code }) => {
       const never = () => new Promise<never>(() => {})
       const { made, sendTokenSponsored } = payments({ ...over, sponsor: never, prepare: never })

@@ -207,7 +207,8 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     async send({ amount, tag, note }, op) {
-      // A refused payee or amount answers at once, before the fee rail, the TEE signer or the passkey.
+      // A refused payee or amount answers at once, without waiting for the fee rail or the TEE signer,
+      // and before the passkey is asked.
       const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
         lookUp(tag).then(({ tag, resolution }) => ({
           tag,
