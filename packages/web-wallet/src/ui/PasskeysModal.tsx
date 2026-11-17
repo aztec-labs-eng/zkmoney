@@ -9,16 +9,13 @@ import {
 } from "@obsidion/web-ds"
 import {
   UNREAD,
-  selectKeyList,
   useStore,
   serviceStatus,
-  type AccountKeyRow,
-  type AccountKeys,
-  type KeyList,
   type QueryEntry,
   type QueryState,
 } from "@obsidion/front-core"
 import { backupPasskeySettingsEnabled } from "../config/features"
+import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
@@ -47,11 +44,13 @@ const failedAt = (entry?: QueryEntry<AccountKeys | "unverified">): KeysState | u
 }
 
 /** A key's name from the user, else its manager. */
-const keyName = (row: AccountKeyRow, name?: string) => name || row.provider
+const keyName = (row: Row, name?: string) => name || row.provider
 
-const backupKey = (row: AccountKeyRow, name?: string): BackupKey => ({
+const ROLES = { "Sign-up": "sign-up", "Backup": "backup", "Unknown key": "unknown" } as const
+
+const backupKey = (row: Row, name?: string): BackupKey => ({
   pubkeyHex: row.pubkeyHex,
-  role: row.role,
+  role: ROLES[row.label],
   signsHere: row.signsHere,
   ...(name && { name }),
   ...(row.provider && { provider: row.provider }),
@@ -66,15 +65,14 @@ function KeyRow({
   name,
   onRename,
 }: {
-  row: AccountKeyRow
+  row: Row
   name?: string
   onRename: (name: string) => void
 }) {
   const [draft, setDraft] = useState<string>()
-  const icon = row.role === "backup" ? "shield-check" : "key"
-  const label = copy.roles[row.role]
+  const icon = row.label === "Backup" ? "shield-check" : "key"
   const named = keyName(row, name)
-  const description = named ? label : undefined
+  const description = named ? row.label : undefined
   if (draft !== undefined) {
     const save = () => {
       onRename(draft)
@@ -94,7 +92,7 @@ function KeyRow({
           aria-label="Passkey name"
           value={draft}
           maxLength={MAX_PASSKEY_NAME}
-          placeholder={row.provider ?? label}
+          placeholder={row.provider ?? row.label}
           autoFocus
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -125,7 +123,7 @@ function KeyRow({
     <SettingsRow
       className="ww-passkeys__row"
       leading={<IconCircle name={icon} />}
-      label={named ?? label}
+      label={named ?? row.label}
       description={description}
       trailing={
         <span className="ww-passkeys__trailing">
@@ -173,9 +171,18 @@ export function PasskeysModal({
     entry.refresh()
     setWaiting({ entry, state: entry.get() })
   }
-  const { keys, refreshing }: { keys: KeyList; refreshing: boolean } = entry
-    ? selectKeyList(state, waiting.state)
-    : { keys: "unreadable", refreshing: false }
+  // Keys whose last re-read failed stay hidden until the next read lands.
+  const settled =
+    state !== waiting.state &&
+    !(state.status === "ready" && state.error !== undefined && state.refreshing)
+  const keys: AccountKeys | "unreadable" | "unverified" | undefined = !entry
+    ? "unreadable"
+    : !settled || state.status === "pending"
+    ? undefined
+    : state.status === "failed" || state.error !== undefined
+    ? "unreadable"
+    : state.value
+  const refreshing = settled && state.status === "ready" && state.refreshing
 
   // The record the host reads.
   const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
