@@ -36,7 +36,7 @@ import {
   RAIL_REGISTERED,
   RAIL_VOUCHER,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "@obsidion/front-core"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   trackSubmission,
   trackWithdrawalSubmission,
@@ -110,7 +110,6 @@ import {
 } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -126,16 +125,17 @@ import { runLinkBurn } from "./linkBurn"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import { planSwapLeg, sessionSwapRecoverer } from "../withdraw/withdrawGateway"
 import {
   currentDeployment,
+  planSwapLeg,
+  sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type SwapOnWithdrawLeg,
+  type SwapLeg,
   type WithdrawStage,
-} from "@obsidion/front-core"
+} from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
@@ -1183,7 +1183,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(l1PublicClient(deps.session.page.config), tuple)
+    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1428,7 +1428,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapOnWithdrawLeg,
+  swap?: SwapLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
@@ -1463,7 +1463,7 @@ export async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<SwapOnWithdrawLeg | undefined> {
+): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
@@ -1490,7 +1490,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapOnWithdrawLeg,
+  planned?: SwapLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1554,8 +1554,8 @@ async function claimLinkToL1Flow(
       ))
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(l1PublicClient(config), tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(l1PublicClient(config), tuple, swap)
+    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(config, tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
