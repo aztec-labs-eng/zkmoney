@@ -42,8 +42,9 @@ export async function readTokenImmutables(
   const find = (bridges: OxideEnvTuple[]) =>
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
-  const published = bridge?.l2TokenImmutables
-  return readWithRetry(() => portalTokenImmutables(portalContract(client(), portal), published))
+  return readWithRetry(() =>
+    portalTokenImmutables(portalContract(client(), portal), bridge?.l2TokenImmutables),
+  )
 }
 
 /** The manifest bridge that lists `token`. A token the kept list lacks is looked up in a fresh fetch. */
