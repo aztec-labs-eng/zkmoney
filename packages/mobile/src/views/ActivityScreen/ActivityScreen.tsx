@@ -12,7 +12,7 @@ import {
   size,
   space,
   Text,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import {
   FILTERS,
   groupByDay,
