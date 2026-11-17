@@ -1,6 +1,6 @@
 /** The session's registration broadcasts: front-core's executor over this page's keys and reads. */
 import {
-  createRegistrationBroadcaster,
+  readyRegistrationBroadcaster,
   registrationBroadcastExecutor,
   registrationBroadcastSeen,
   type AccountRecord,
@@ -98,7 +98,7 @@ export function registrationExecutor(
     broadcastSeen: (record, sinceBlock) =>
       registrationBroadcastSeen(session.sipaDeposits, record, session.page, wallet, sinceBlock),
     broadcaster: async (account, handle) =>
-      createRegistrationBroadcaster(
+      readyRegistrationBroadcaster(
         registrationBroadcasterDeps(
           wallet,
           account,
