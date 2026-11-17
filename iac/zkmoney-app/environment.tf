@@ -130,7 +130,7 @@ module "app_tier" {
   web_wallet_android_link_apps = var.environment == "prod" ? [
     { package_name = "money.zk.mobile", sha256_cert_fingerprints = ["PLAY_APP_SIGNING_SHA256_PLACEHOLDER"] },
     ] : var.environment == "staging" ? [
-    { package_name = "money.zk.mobile.staging", sha256_cert_fingerprints = ["STAGING_KEY_SHA256_PLACEHOLDER"] },
+    { package_name = "money.zk.mobile.staging", sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"] },
   ] : []
 
   # Each tier feeds account-service from its profile document: the image boots from
