@@ -23,9 +23,11 @@ import type { DepositReads } from "../src/app/deposit"
 import {
   createEngine,
   type BootedWallet,
+  type EngineDeps,
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { EngineActivity, EngineContacts, EngineState, PasskeyAssertion } from "../src/protocol"
 
@@ -170,6 +172,13 @@ const facts = {
 /** The facts as the page posts them. */
 export const posted = { protocol: 1, ...facts } as const
 
+/** A page with no app to ask for a passkey, as in a plain browser. */
+const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
+  ceremony: undefined,
+  createPasskey: (ceremony, name) =>
+    createPasskey(ceremony, { rpId: "localhost", name, userAgent: "test" }),
+}
+
 /** The engine with its states as the app hears them. */
 export function running(
   boot: () => Promise<BootedWallet>,
@@ -194,6 +203,7 @@ export function running(
     },
     removeData,
     reload: () => void reloads++,
+    ...BROWSER,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}

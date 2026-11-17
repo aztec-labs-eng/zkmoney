@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { getPackageVersion } from "@aztec-labs/stdlib/update-checker"
-import { selectWebPasskeyRpId, type WebPasskeyEnv } from "@obsidion/passkey-web"
+import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { passkeyRequest } from "./src/app/passkeyRequest"
@@ -45,10 +45,13 @@ const sqliteRuntimeAssets: Plugin = {
   },
 }
 
+// The domain the build's passkeys belong to. Read when the config loads, so a mistyped environment
+// fails before the build starts.
+const passkeyRpId = (mode: string) =>
+  selectWebPasskeyRpId(loadEnv(mode, import.meta.dirname, "VITE_"))
+
 // The app reads this file from its bundle to ask a passkey (docs/mobile/README.md#signing-in).
-function passkeyRequestAsset(env: WebPasskeyEnv): Plugin {
-  // Read here, so a mistyped environment fails before the build starts.
-  const rpId = selectWebPasskeyRpId(env)
+function passkeyRequestAsset(rpId: string): Plugin {
   return {
     name: "passkey-request-asset",
     apply: "build",
@@ -71,12 +74,14 @@ export default defineConfig(({ command, mode }) => ({
     "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
     // The page asks the app for the native prover of its own Aztec version.
     "__AZTEC_MAJOR__": JSON.stringify(getPackageVersion().split(".")[0]),
+    // The page creates its passkeys under the domain the app's `passkey.json` names.
+    "__PASSKEY_RP_ID__": JSON.stringify(passkeyRpId(mode)),
   },
   plugins: [
     nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
     shimResolveFix,
     sqliteRuntimeAssets,
-    passkeyRequestAsset(loadEnv(mode, import.meta.dirname, "VITE_")),
+    passkeyRequestAsset(passkeyRpId(mode)),
   ],
   server: { headers: crossOriginIsolation },
   preview: { headers: crossOriginIsolation },
