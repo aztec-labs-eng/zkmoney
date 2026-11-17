@@ -18,6 +18,7 @@ import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } fro
 import type { QueryEntry, QueryFactory } from "../engine/query"
 import { withTimeout } from "../utils/withTimeout"
 import { bridgeOfToken, portalContract, readTokenImmutables, readWithRetry } from "./oxideToken"
+import { requireTupleField } from "./oxideTupleField"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
@@ -275,7 +276,7 @@ export function createChainFacts(
     txAmountCap,
     currentTxAmountCap: query<[], bigint>("currentTxAmountCap", {
       load: async (signal) =>
-        txAmountCap((await tuple.read(signal)).portal as Address).read(signal),
+        txAmountCap(requireTupleField(await tuple.read(signal), "portal") as Address).read(signal),
     })(),
     portalDomain: query<[Address], PortalDomain>("portalDomain", {
       load: (portal) => portalContract(client(), portal).getPortalDomain(),
