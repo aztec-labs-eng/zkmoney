@@ -93,6 +93,15 @@ function fire(
   })
 }
 
+describe("TabBar lens", () => {
+  it("is hidden from assistive technology, and absent when no tab is active", () => {
+    render()
+    expect(host.querySelector(".zkm-tab-bar__indicator")?.getAttribute("aria-hidden")).toBe("true")
+    act(() => root.render(createElement(TabBar, { tabs, activeTab: "activity" })))
+    expect([host.querySelector(".zkm-tab-bar__indicator"), current()]).toEqual([null, undefined])
+  })
+})
+
 describe("TabBar drag", () => {
   it("switches to each tab a pressed pointer crosses, pushing once per drag, and the release keeps the last", () => {
     render()

@@ -169,6 +169,7 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
       {activeIndex >= 0 && (
         <Glass
           className="zkm-tab-bar__indicator"
+          aria-hidden
           optics={INDICATOR_OPTICS}
           style={{
             // Glass only honors position from the style prop (it pins relative inline otherwise).
