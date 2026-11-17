@@ -8,6 +8,7 @@ import {
   floorToTypeable,
   NOMINAL_USD_VALUATION,
   publicLimitAtomic,
+  withdrawalLimitProblem,
   withdrawalLimits,
   withdrawalMax,
   withdrawalMaxNet,
@@ -162,6 +163,23 @@ describe("withdrawal limits", () => {
         txAmountCap: undefined,
       }),
     ).toEqual({ publicLimit: "within", protocolCeiling: "credit-unknown" })
+  })
+})
+
+describe("withdrawalLimitProblem", () => {
+  it("admits a burn of exactly the published limit and refuses one atomic unit more", () => {
+    expect(withdrawalLimitProblem(dai(LIMIT), TX_AMOUNT_CAP)).toBeUndefined()
+    expect(withdrawalLimitProblem(dai(LIMIT) + 1n, TX_AMOUNT_CAP)).toBe("public")
+  })
+
+  it("counts in the token's own units", () => {
+    expect(withdrawalLimitProblem(usdc(LIMIT), TX_AMOUNT_CAP, 6)).toBeUndefined()
+    expect(withdrawalLimitProblem(usdc(LIMIT) + 1n, TX_AMOUNT_CAP, 6)).toBe("public")
+  })
+
+  it("refuses a burn over a portal cap below the published limit as the network's", () => {
+    expect(withdrawalLimitProblem(dai(LIMIT) - 1n, dai(LIMIT) - 1n)).toBeUndefined()
+    expect(withdrawalLimitProblem(dai(LIMIT), dai(LIMIT) - 1n)).toBe("protocol")
   })
 })
 

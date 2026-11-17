@@ -27,6 +27,9 @@ import {
   type QueryFactory,
   type RegistryTagResolution,
   withdrawalExecutor,
+  type BridgeOutAsk,
+  type BridgeOutChain,
+  type BridgeOutPriced,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
@@ -41,9 +44,6 @@ import {
 import {
   acrossBridgeOut,
   bridgeOutQueries,
-  type BridgeOutAsk,
-  type BridgeOutChain,
-  type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
