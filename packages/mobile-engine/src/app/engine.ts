@@ -26,7 +26,14 @@ import {
   type Runtime,
   type RuntimeDeps,
 } from "@obsidion/front-core"
-import { PasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  PasskeyPolicyError,
+  decodeUserHandle,
+  hexToBytes,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
+import { recordedCeremony } from "../platform/passkeyCeremony"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
   EngineAccount,
@@ -39,6 +46,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -113,6 +121,10 @@ export interface EngineDeps {
   removeData(): Promise<void>
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
+  /** The app's passkey sheet. A plain browser has none. */
+  ceremony: PasskeyCeremony | undefined
+  /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
+  createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
 }
 
 /** The page's wallet, as the app sees it. */
@@ -328,6 +340,15 @@ export function createEngine(deps: EngineDeps): Engine {
     if (!held) throw new WalletError("invariant", "no account is signed in")
     return held
   }
+  /** The passkey a sign-up created, until the account that follows opens with it. */
+  const created = heldPasskey()
+  const createPasskey = async (ceremony: PasskeyCeremony | undefined, name: string) => {
+    // The app signs with the passkey it creates, so it must not replace a signed-in account's.
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
+    created.hold(await deps.createPasskey(ceremony, name))
+    return null
+  }
   /**
    * A payment is an operation of the account's, from its request until the chain settles it. The
    * reply comes once the node has the transaction, and the next payment is refused until then: the
@@ -411,6 +432,12 @@ export function createEngine(deps: EngineDeps): Engine {
         deps.reload()
       }
       return null
+    },
+    createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
+    async createPasskeyFromRecord(record) {
+      const name = decodeUserHandle(hexToBytes(record.userHandle))
+      if (!name) throw new WalletError("invariant", "the recorded passkey carries no name")
+      return createPasskey(recordedCeremony(record), name)
     },
     findTag: async (query) => signedIn().findTag(query),
     addContact: async (contact) => signedIn().contacts.addContact(contact),
