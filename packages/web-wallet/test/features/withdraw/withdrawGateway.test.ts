@@ -322,12 +322,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   })
 
   it("pays USDC through the stablecoin executor: a buffered minimum, and a recovery only its secret rebuilds", async () => {
-    mockTuple.mockReturnValue({
-      ...SWAP_TUPLE,
-      stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
-      plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-      l2Token: `0x${"2a".repeat(32)}`,
-    })
+    mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
     const d = deps()
     const record = await submitSponsoredWithdrawal(
       d,
