@@ -64,7 +64,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: "money.zk.mobile",
+    package: bundleIdentifier,
     allowBackup: false,
   },
   plugins: [

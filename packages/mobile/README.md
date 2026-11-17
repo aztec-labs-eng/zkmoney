@@ -80,7 +80,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 ## Sign in with a passkey
 
-The app has two builds, and `APP_VARIANT` picks one when `ios/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
 1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`). The node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
 
@@ -202,7 +202,7 @@ To inspect the page, open `chrome://inspect` in Chrome on the computer the phone
 A debug build takes the proving mode from its launch intent. The app must start anew, because it picks the mode once:
 
 ```sh
-adb shell am start -S -n money.zk.mobile/.MainActivity --ez ZKMProverLowMemory true
+adb shell am start -S -n money.zk.mobile.staging/.MainActivity --ez ZKMProverLowMemory true
 ```
 
 ## Send and request
