@@ -11,10 +11,13 @@ import {
   depositAmounts,
   depositPhaseCopy,
   derived,
+  feedBase,
+  feedSources,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
+  memoryStore,
   normalizeTag,
   rebuildPaylinks,
   selectContactDirectory,
@@ -25,7 +28,6 @@ import {
   type Contacts,
   type Database,
   type FeedItem,
-  type FeedSources,
   type Operations,
   type Paylinks,
   type ReadonlyStore,
@@ -51,22 +53,8 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
-const none = (): Omit<
-  FeedSources,
-  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
-> => ({
-  requests: [],
-  requestsLoaded: true,
-  withdrawals: { records: [], hydrated: true },
-  bridgeIns: { records: [], hydrated: true },
-  upgrades: { items: [], recipients: new Set(), loaded: true },
-  moves: { records: [], loaded: true, failed: false },
-  movesReplayed: true,
-  oldVersionWithdrawals: [],
-  processing: new Map(),
-  rotations: [],
-})
+/** A source the page has none of, as an empty slot of the feed. */
+const fixed = <T>(value: T): ReadonlyStore<T> => memoryStore(value).readonly
 
 export interface ActivityDeps {
   /** The account's own part of the wallet store. */
@@ -126,28 +114,29 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   })
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
-  const empty = none()
+  const empty = { records: [], loaded: true, failed: false }
 
   const transactions = transfers.where("time", { reverse: true })
-  const sources = derived(
-    [
-      transactions,
-      links.view,
-      deps.deposits.view,
-      deps.operations.view,
-      catchUp.status,
-      createClock(CLOCK_MS, deps.now),
-    ] as const,
-    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
-      ...empty,
-      rows,
-      links,
-      deposits,
-      operations,
-      catchingUp,
-      now,
-    }),
+  // The page keeps no requests, withdrawals or moves: a slot it has no source for stays empty.
+  const base = feedBase(
+    { view: fixed([]), loaded: fixed(true) },
+    { list: fixed({ records: [], hydrated: true }) },
+    deps.deposits,
+    { list: fixed({ records: [], hydrated: true }) },
+    fixed(new Map()),
+    links,
+    deps.operations,
+    { view: fixed(empty) },
+    fixed(true),
+    {
+      upgrades: fixed({ loaded: true, value: { items: [], recipients: new Set(), loaded: true } }),
+      oldVersionWithdrawals: fixed({ records: [], hydrated: true }),
+    },
+    fixed(empty),
+    catchUp.status,
+    createClock(CLOCK_MS, deps.now),
   )
+  const sources = feedSources(base, transactions)
   const list = derived(
     [sources, deps.contacts.view] as const,
     (sources, book): EngineActivity => {
