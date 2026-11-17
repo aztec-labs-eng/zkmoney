@@ -146,6 +146,17 @@ An iOS app can use the tier's passkeys only when `https://<rpId>/.well-known/app
 
 On staging the RP is the zone apex: the apex's `ios_apps` lists the apps, and the same viewer-request function answers GET and HEAD `/.well-known/apple-app-site-association`. Prod-backed previews' RP, `preview.zk.money`, is an alias of their [preview host](#prod-backed-preview-host): `web_wallet_prod_preview_ios_apps` lists the apps, and its viewer-request function answers the same path there and 404s every other one. Prod's RP, `auth.zk.money`, is served by auth-web, so its list is `packages/auth-web/public/.well-known/apple-app-site-association`.
 
+## iOS universal links
+
+A link opens the iOS app instead of Safari only when its host's `/.well-known/apple-app-site-association` lists the app's ID under `applinks` with a component matching the path, and the app's entitlement names `applinks:<host>`. Apple's CDN fetches the file without credentials or redirects and caches it for up to a day; the app reads it at install and on updates.
+
+| Host | Answered by | Paths | App |
+| --- | --- | --- | --- |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_ios_link_apps`) | `/link`, `/p`, `/pay/<tag>`, `/request`, `/r`, `/connect` | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `ios_link_apps`) | `/p`, `/r`, `/connect`, `/pay/<tag>` | the same |
+
+The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
+
 ## PR previews
 
 A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
