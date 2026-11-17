@@ -130,11 +130,13 @@ export { TextField, type TextFieldProps } from "./components/TextField"
 export { GradientHeroCard, type GradientHeroCardProps } from "./components/GradientHeroCard"
 export { NumberedStepRow, type NumberedStepRowProps } from "./components/NumberedStepRow"
 export {
+  SheetActions,
   SheetShell,
   SheetCard,
   SheetLink,
   type SheetAction,
   type SheetHero,
+  type SheetActionsProps,
   type SheetShellProps,
   type SheetCardProps,
   type SheetLinkProps,
