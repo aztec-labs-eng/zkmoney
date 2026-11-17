@@ -2,9 +2,12 @@ import { createPace } from "@obsidion/core/cadence"
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   evaluateCapacityEligibility,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   queries,
   type CapacityEligibility,
+  type ReadonlyStore,
   type DepositDisplayFacts,
   type DepositToken,
   type DepositTokens,
@@ -15,7 +18,7 @@ import {
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { depositLimits, openDeposit, type DepositReads } from "../src/app/deposit"
-import type { HeldAddress, HeldAddressState } from "../src/app/sipa"
+import { openHeldAddress, type HeldAddress, type HeldAddressState } from "../src/app/sipa"
 import type { DepositLimits } from "../src/protocol"
 
 const DAI = 10n ** 18n
@@ -351,6 +354,41 @@ describe("the deposit slice's address", () => {
     expect(last()).toEqual({
       address: { ...SHOWN, broadcast: { state: "queued" }, phase: "ready" },
     })
+  })
+
+  it("never says a landed address is queued after a relaunch, before the records are read", async () => {
+    const db = openDatabase(memoryBackend())
+    const holding = (records: ReadonlyStore<RecordSet<SipaDeposit>>) =>
+      openHeldAddress({
+        db,
+        records,
+        addresses: { depositAddress: async () => ({ ...SHOWN, address: SIPA as `0x${string}` }) },
+        tag: "ada",
+        account: "0x01",
+        now: Date.now,
+      })
+    await holding(memoryStore(withBroadcast({ state: "landed" }))).handOut()
+    const records = memoryStore<RecordSet<SipaDeposit>>({
+      records: [],
+      loaded: false,
+      failed: false,
+    })
+    const relaunched = holding(records)
+    const deposits = reads(() => Promise.resolve(tokens))
+    const slice = openDeposit({
+      reads: () => deposits,
+      address: () => relaunched,
+      held: relaunched.state,
+      records,
+      failureOf: toFailure,
+    })
+    const said: unknown[] = []
+    stops.push(slice.state.subscribe(() => void said.push(slice.state.get()?.address?.broadcast)))
+    await vi.waitFor(() => expect(slice.state.get()?.address?.address).toBe(SIPA))
+    expect(slice.state.get()?.address).not.toHaveProperty("broadcast")
+    records.set(withBroadcast({ state: "landed" }))
+    expect(slice.state.get()?.address?.broadcast).toEqual({ state: "landed" })
+    expect(said).not.toContainEqual({ state: "queued" })
   })
 
   it("says a hand-out waits for the last addresses to publish, and why one failed", async () => {

@@ -53,7 +53,8 @@ export interface DepositAddress {
   name: string
   /** A published address from the pool, a pool address still publishing, or a new one. */
   source: "pool" | "filling" | "derived"
-  broadcast: AddressBroadcast
+  /** Absent until the page has read the account's records, as just after a launch. */
+  broadcast?: AddressBroadcast
   /** `spotted`: funds reached the address. `arrived`: the balance holds them. DEP.9. */
   phase: "ready" | "spotted" | "arrived"
   /** What reached the address, once spotted. DEP.9. */

@@ -20,7 +20,6 @@ import {
   targetEligibility,
   type AddressRoute,
   type ArrivalGrid,
-  type BroadcastJob,
   type CapacityEligibility,
   type ChainFacts,
   type DepositDisplayFacts,
@@ -181,8 +180,16 @@ const coinOf = (t: DepositToken): DepositCoin => ({
   swapped: t.swapped,
 })
 
-/** Where an address's broadcast stands, as a screen says it. An unread one is queued. */
-export const addressBroadcastOf = (job: BroadcastJob | undefined): AddressBroadcast => {
+/**
+ * Where an address's broadcast stands, as a screen says it: nothing until the account's records are
+ * read, so a launch never shows a landed one as queued. A read record that owes none is queued.
+ */
+export const addressBroadcastOf = (
+  records: RecordSet<SipaDeposit> | undefined,
+  address: string,
+): AddressBroadcast | undefined => {
+  if (!records?.loaded) return undefined
+  const job = broadcastJob(records.records, address)
   if (!job) return { state: "queued" }
   const { state, wait } = job
   return {
@@ -192,13 +199,19 @@ export const addressBroadcastOf = (job: BroadcastJob | undefined): AddressBroadc
   }
 }
 
-const addressOf = (held: ShownAddress, records: readonly SipaDeposit[]): DepositAddress => ({
-  address: held.address,
-  name: held.name,
-  source: held.source ?? "derived",
-  broadcast: addressBroadcastOf(broadcastJob(records, held.address)),
-  phase: "ready",
-})
+const addressOf = (
+  held: ShownAddress,
+  records: RecordSet<SipaDeposit> | undefined,
+): DepositAddress => {
+  const broadcast = addressBroadcastOf(records, held.address)
+  return {
+    address: held.address,
+    name: held.name,
+    source: held.source ?? "derived",
+    ...(broadcast && { broadcast }),
+    phase: "ready",
+  }
+}
 
 export interface DepositSlice {
   /** Absent until a deposit screen asks for something. */
@@ -263,7 +276,7 @@ export function openDeposit({
         ...(shown && { limits: shown }),
         ...(handOut?.handingOut && { handingOut: true }),
         ...(handOut?.capped && { capped: true }),
-        ...(handOut?.address && { address: addressOf(handOut.address, saved?.records ?? []) }),
+        ...(handOut?.address && { address: addressOf(handOut.address, saved) }),
         ...(why !== undefined && { failure: failureOf(why) }),
       }
     },
