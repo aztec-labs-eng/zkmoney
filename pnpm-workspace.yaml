@@ -26,6 +26,8 @@ packages:
   - packages/marketing-web
   - packages/auth-web
   - packages/desktop-download-web
+  # The design packages, one folder each. web-ds moves in as packages/design/web in the convergence after launch.
+  - packages/design/*
   - packages/design-system
   - packages/e2e-harness
   - packages/lint-config

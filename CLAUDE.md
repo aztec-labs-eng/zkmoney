@@ -194,6 +194,8 @@ packages/
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   mobile-prover/     — The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework per Aztec major version (@obsidion/mobile-prover; docs/mobile/native-prover.md)
+  design/            — The design packages, one folder each. web-ds moves in as web/ in the convergence PR after launch.
+    core/            — The platform-neutral design (@obsidion/design-core): tokens, text styles, icons, fonts, the avatar palette and the component inventory and contracts. No dependencies. Drawn by the mobile app; web-ds keeps its own copy until a convergence PR after launch. See docs/conventions/design-core.md.
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
@@ -310,6 +312,8 @@ new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony shared by
   the web fronts                                            → passkey-web
+a design token, glyph, font or component contract shared by
+  the web and native fronts                                 → design-core
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
