@@ -49,7 +49,8 @@ import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStas
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
 import { registrationAsks, reportShortAsk } from "../../config/registrationAsks"
 import {

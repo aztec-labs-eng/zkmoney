@@ -3,7 +3,7 @@ import { toBytes, toHex, type Hex } from "viem"
 import { composeWireNameHash, metadataMigrationBinding } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import type { PageFacts } from "../../session/pageChain"
 import type { OnboardingKeys } from "../../session/account"
 
