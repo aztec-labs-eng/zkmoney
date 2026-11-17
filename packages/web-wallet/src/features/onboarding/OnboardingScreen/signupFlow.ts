@@ -24,6 +24,9 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
   buildRetrySignDeps,
+  closeRegistration,
+  hasCustody,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { registrationAsks, reportShortAsk } from "../../../config/registrationAsks"
@@ -109,9 +112,6 @@ import {
   abandonPendingRegistration,
   buildWebDetectionDeps,
   cacheConfirmedNameClaim,
-  closeRegistration,
-  hasCustody,
-  loadedRegistrations,
   runDetectionTick,
 } from "../../registration/webRegistration"
 import { claimTag, getClaimStatus } from "../oxideOnboarding"

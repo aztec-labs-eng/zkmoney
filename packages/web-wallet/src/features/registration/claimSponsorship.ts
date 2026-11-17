@@ -25,6 +25,7 @@ import {
   type NameClaimRecord,
   type NameClaims,
   type VerifiedOxideIdentity,
+  cacheNameClaimFromLog,
 } from "@obsidion/front-core"
 import {
   type ContractService,
@@ -62,7 +63,6 @@ import {
 } from "./registrationRail"
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
-import { cacheNameClaimFromLog } from "./webRegistration"
 import type { Session, SponsorParts } from "../../session/session"
 
 export interface SponsorLegDeps {
