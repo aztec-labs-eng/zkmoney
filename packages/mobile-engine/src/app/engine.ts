@@ -499,7 +499,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const held = await answers(assertion, (earlier) =>
         enter((booted) => booted.find(assertion, earlier), true),
       )
-      signup.forget()
+      signup.end()
       const tag = held.name.get()
       return { address: held.address, ...(tag && { tag }) }
     },

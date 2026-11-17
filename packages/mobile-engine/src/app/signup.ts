@@ -23,6 +23,7 @@ import {
   type SignupStage as ClaimStage,
   type TabStash,
 } from "@obsidion/front-core"
+import { passkeyWritten } from "@obsidion/passkey-web"
 import type {
   EngineFailure,
   EngineSignup,
@@ -38,8 +39,26 @@ export type RegistrationAsks = Readonly<Record<RegistrationKind, bigint>>
 
 export const ASK_DECIMALS = 18
 
-/** The key that says a passkey may have been made for the kept sign-up, and no claim filed. */
+/** The key the wallet's store keeps the sign-up under. */
+const KEPT = "stash"
+/** The mark that a passkey may have been made for the kept sign-up, and no claim filed. */
 const PASSKEY_MADE = "passkeyMade"
+
+/** The values the wallet's store kept, or none when it holds none it can read. */
+function keptBy(raw: string | undefined): ReadonlyMap<string, string> {
+  if (!raw) return new Map()
+  try {
+    const values: unknown = JSON.parse(raw)
+    if (typeof values !== "object" || values === null) return new Map()
+    return new Map(
+      Object.entries(values).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    )
+  } catch {
+    return new Map()
+  }
+}
 
 /** What an earlier launch kept, read through front-core's stash, which writes nothing back. */
 const leftBy = (left: ReadonlyMap<string, string>): TabStash => ({
@@ -87,37 +106,51 @@ export interface Signup {
   creatingPasskey<T>(
     make: (stage: (now: Extract<SignupStage, "passkey" | "confirming">) => void) => Promise<T>,
   ): Promise<T>
-  /** Drops what the wallet's store keeps of the sign-up, which a sign-in ends. */
-  forget(): void
+  /** Ends the sign-up, which a sign-in does: stops its draw, and drops what the wallet's store keeps. */
+  end(): void
   close(): void
 }
 
 export function openSignup({ wallet, query, asks, failureOf, open, claim }: SignupDeps): Signup {
-  /** The keys the wallet's store holds of the sign-up, which `forget` drops. */
-  const held = new Set<string>()
-  /** Writes a value of the stash to the wallet's store, or removes it. */
+  /** The stash's values and the passkey's mark, which the wallet's store keeps as one. */
+  const kept = new Map<string, string>()
+  /** The store the last write went to, which a wipe of the page's data replaces. */
+  let wroteTo: Database | undefined
+  let flushing = false
+  /**
+   * Writes every value in one transaction, once the change that called it has made all of its own:
+   * a close between two writes never leaves one tag with another's grant.
+   */
+  const flush = () => {
+    if (flushing) return
+    flushing = true
+    queueMicrotask(() => {
+      flushing = false
+      const store = valueOf(wallet)?.signupStore
+      if (!store) return
+      wroteTo = store
+      const value = kept.size > 0 ? JSON.stringify(Object.fromEntries(kept)) : undefined
+      void bestEffort(
+        "unknown",
+        store.write(async (w) => (value === undefined ? w.remove(KEPT) : w.put(KEPT, value))),
+      )
+    })
+  }
   const keep = (key: string, value?: string) => {
-    const store = valueOf(wallet)?.signupStore
-    if (!store) return
-    if (value === undefined) held.delete(key)
-    else held.add(key)
-    void bestEffort(
-      "unknown",
-      store.write(async (w) => (value === undefined ? w.remove(key) : w.put(key, value))),
-    )
+    if (value === undefined) kept.delete(key)
+    else kept.set(key, value)
+    flush()
   }
-  /** Drops what the wallet's store keeps of the sign-up, once the writes before it land. */
-  const forget = () => {
-    const store = valueOf(wallet)?.signupStore
-    if (!store) return
-    const keys = [...held]
-    held.clear()
-    void bestEffort(
-      "unknown",
-      store.write(async (w) => keys.forEach((key) => w.remove(key))),
-    )
+  /** Drops what the wallet's store keeps of the sign-up. */
+  const drop = () => {
+    kept.clear()
+    flush()
   }
-  // Every value is written to the wallet's store, which an earlier launch's are restored from.
+  // A wipe of the page's data boots the wallet again over an empty store, where the sign-up goes on.
+  const offWallet = wallet.subscribe(() => {
+    const store = valueOf(wallet)?.signupStore
+    if (store && wroteTo && store !== wroteTo) flush()
+  })
   const signup = createSignupStash({ get: () => null, set: keep, remove: (key) => keep(key) })
   /** A passkey may have been made for the sign-up an earlier launch kept, and no claim filed. */
   const unsaved = memoryStore(false)
@@ -130,14 +163,14 @@ export function openSignup({ wallet, query, asks, failureOf, open, claim }: Sign
   const restore = () =>
     (restoring ??= wallet.ready().then(
       async ({ signupStore }) => {
-        const left = new Map(await bestEffort("unknown", signupStore.range("")))
+        const left = keptBy(await bestEffort("unknown", signupStore.get(KEPT)))
         const earlier = createSignupStash(leftBy(left)).state.get()
-        for (const key of left.keys()) held.add(key)
         batch(() => {
           if (earlier.grant?.handle)
             signup.stashDrawnGrant(earlier.grant.handle, earlier.grant.token)
           if (earlier.drawnOffer) signup.setDrawnOffer(earlier.drawnOffer)
           if (earlier.chosenTag) signup.setChosenTag(earlier.chosenTag)
+          if (left.has(PASSKEY_MADE)) keep(PASSKEY_MADE, "true")
           unsaved.set(left.has(PASSKEY_MADE))
         })
       },
@@ -185,6 +218,10 @@ export function openSignup({ wallet, query, asks, failureOf, open, claim }: Sign
     draw?.abort()
     draw = undefined
     drawing.set(false)
+  }
+  const end = () => {
+    stopDraw()
+    drop()
   }
   /** Draws a tag once the wallet has booted, and `adopt`s it with the grant its claim spends. */
   const drawn = async (adopt: (tag: string) => void) => {
@@ -242,7 +279,7 @@ export function openSignup({ wallet, query, asks, failureOf, open, claim }: Sign
         unsaved.set(false)
       })
       // The account's records hold the claim now, and a sign-in with its passkey finds it.
-      forget()
+      end()
       return null
     } catch (e) {
       refused(e)
@@ -266,7 +303,7 @@ export function openSignup({ wallet, query, asks, failureOf, open, claim }: Sign
     [signup.state, drawing, failure, refusal, tags.view, stage, reached, unsaved],
     (stash, busy, failed, refusing, field, now, opened, left): EngineSignup => ({
       step: opened ?? (stash.drawnOffer ? "drawn" : "landing"),
-      ...(left && { unsaved: true }),
+      ...(left && !opened && { unsaved: true }),
       ...(now && { stage: now }),
       drawing: busy,
       ...(stash.drawnOffer && { drawnTag: stash.drawnOffer }),
@@ -324,8 +361,8 @@ export function openSignup({ wallet, query, asks, failureOf, open, claim }: Sign
             signup.setDrawnOffer(undefined)
             signup.clearGrant()
             unsaved.set(false)
+            drop()
           })
-          keep(PASSKEY_MADE)
           return null
         case "checkTag": {
           const tag = typedTag(action)
@@ -378,18 +415,23 @@ export function openSignup({ wallet, query, asks, failureOf, open, claim }: Sign
       if (making) throw new WalletError("operation.running", "a passkey is being made")
       making = true
       // iOS may finish the passkey after the page closes, which the next launch must say.
+      const marked = kept.has(PASSKEY_MADE)
       keep(PASSKEY_MADE, "true")
       try {
         return await make((now) => stage.set(now))
+      } catch (e) {
+        if (!marked && !passkeyWritten(e)) keep(PASSKEY_MADE)
+        throw e
       } finally {
         making = false
         stage.set(undefined)
       }
     },
-    forget,
+    end,
     close() {
       stopDraw()
       checks.abort()
+      offWallet()
     },
   }
 }
