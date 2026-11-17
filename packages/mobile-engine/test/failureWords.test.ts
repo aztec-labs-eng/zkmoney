@@ -41,7 +41,7 @@ type Generic =
   | "holding.duplicateExecutor"
   | "move.noVaultSwap"
   | "move.routeTooLong"
-  // Declared in core and raised by no code yet; they take words when a front raises them.
+  // Declared by #4073 and raised by ZKT-239's mobile stack; they take catalog words through #4071.
   | "sponsorship.registrationPending"
   | "account.rotated"
 
