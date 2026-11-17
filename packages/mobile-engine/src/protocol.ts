@@ -2,7 +2,8 @@
  * The bridge between the wallet page and the app that hosts it. Types only, with no package
  * imports: the app sits outside the workspace and reads these files through a path in its
  * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
- * them (docs/mobile/README.md, "A flow on the bridge").
+ * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
+ * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
@@ -10,6 +11,7 @@ import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { signedRequests } from "./protocol/signing"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
@@ -77,14 +79,8 @@ export interface EngineRequests
 
 export type EngineMethod = keyof EngineRequests
 
-/**
- * The requests that ask the app for a passkey's signature: `true` when every call signs, or, for a
- * flow's action request, the actions that sign.
- */
-export interface SignedRequests {
-  send: true
-  createPaylink: true
-}
+/** The requests that ask the app for a passkey's signature (`signedRequests`). */
+export type SignedRequests = typeof signedRequests
 
 export type SignedMethod = keyof SignedRequests
 
