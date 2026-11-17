@@ -2,14 +2,14 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { memoryStore, type RailQuery } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../../support/identity"
 import { resetDemoFlagForTests } from "../../../../src/dev/demoFlag"
 
-type RailState = ReturnType<RailQuery["get"]>
-const RAIL_READY: RailState = { status: "ready", value: false, refreshing: false }
-const rail = memoryStore<RailState>(RAIL_READY)
+const useSponsoredRailPending = vi.fn()
+vi.mock("../../../../src/features/registration/sponsoredRailReadiness", () => ({
+  useSponsoredRailPending,
+}))
 vi.mock("../../../../src/features/contacts/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
 }))
@@ -44,12 +44,13 @@ describe("gates on the wallet's flows", () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
     await checkUpgradeLock(defaultConfig, "0xabc")
     await checkUpgradeLock(defaultConfig, "0xdef")
-    rail.set(RAIL_READY)
-    await openTestSession({ railPending: rail.readonly }).registrations.ready
+    await openTestSession().registrations.ready
     window.history.replaceState({}, "", "/")
     sessionStorage.removeItem("webwallet.demo")
     resetDemoFlagForTests()
     await setIdentity(null)
+    useSponsoredRailPending.mockReset()
+    useSponsoredRailPending.mockReturnValue(false)
     setUpgradeStatus({ state: "none", registration: false })
     host = document.createElement("div")
     document.body.appendChild(host)
@@ -105,7 +106,7 @@ describe("gates on the wallet's flows", () => {
 
     it("asks to upgrade ahead of the registration the upgrade sends", async () => {
       await setIdentity({ address: "0xabc", handle: "taga" })
-      rail.set({ status: "ready", value: { pending: "message" }, refreshing: false })
+      useSponsoredRailPending.mockReturnValue(true)
       setUpgradeStatus({ state: "offered", registration: true })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("home screen")
