@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client"
-import "../../../design-system/src/styles/styles.css"
+import "../../../design/web/src/styles/styles.css"
 import "../../src/ui/shell.css"
 import { ChooseTagStep } from "../../src/features/onboarding/steps/ChooseTagStep/ChooseTagStep"
 
