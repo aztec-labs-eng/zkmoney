@@ -31,6 +31,7 @@ import {
   recoverMove,
   settledMove,
   startMove,
+  startVaultSwap,
 } from "../../scripts/holdings/commands"
 import { startSession } from "../../scripts/holdings/session"
 
@@ -135,6 +136,14 @@ describe("the holdings commands", () => {
     await relay(out, back.routed, back.expectedOut)
     await settledMove(session, out.id)
     expect(await readBalances(session, SKY)).toMatchObject({ holdings: [] })
+  })
+
+  it("refuses a swap on Sky's escrow rail and burns nothing", async () => {
+    const { session } = await world()
+    await expect(startVaultSwap(session, SKY, SKY, 100n)).rejects.toMatchObject({
+      code: "move.noVaultSwap",
+    })
+    expect(await readBalances(session, SKY)).toMatchObject({ holdings: [{ shares: 500n }] })
   })
 
   it("follows a move whose burn was sent with its outcome unread, until it settles", async () => {

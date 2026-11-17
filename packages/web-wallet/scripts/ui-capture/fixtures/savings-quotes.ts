@@ -1,5 +1,10 @@
 import * as actual from "@obsidion/front-core"
-import { savingsFixture, savingsQuote } from "./savings-seed"
+import {
+  savingsFixture,
+  savingsQuote,
+  savingsVaultSwapQuote,
+  savingsVaultSwapTargets,
+} from "./savings-seed"
 export * from "@obsidion/front-core"
 
 type Key = [holdingId: string, direction: actual.MoveDirection, amount: bigint]
@@ -12,3 +17,18 @@ export const moveQuotes: typeof actual.moveQuotes = (query, ports) =>
         stale: actual.MOVE_QUOTE_STALE_MS,
       })
     : actual.moveQuotes(query, ports)
+
+/** A swap's quote from the savings fixture, for the same reason. */
+export const vaultSwapQuotes: typeof actual.vaultSwapQuotes = (query, ports) =>
+  savingsFixture()
+    ? query<[fromId: string, toId: string, amount: bigint], actual.MoveQuote>("vaultSwapQuote", {
+        load: async (fromId, toId, amount) => savingsVaultSwapQuote(fromId, toId, amount),
+        stale: actual.MOVE_QUOTE_STALE_MS,
+      })
+    : actual.vaultSwapQuotes(query, ports)
+
+/** What the engine offers each fixture line to swap into, over the fixture's own rails. */
+export const vaultSwapTargets: typeof actual.vaultSwapTargets = (rails) => {
+  const fixture = savingsFixture()
+  return fixture ? savingsVaultSwapTargets(fixture) : actual.vaultSwapTargets(rails)
+}

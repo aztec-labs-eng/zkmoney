@@ -58,6 +58,7 @@
     "across": {
       "apiUrl": "https://app.across.to/api",
       "multicallHandler": "0x0F7Ae28dE1C8532170AD4ee566B5801485c13a0E",
+      "spokePool": "0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5",
       "oxide": {
         "exit": "fea-across-v6"
       },

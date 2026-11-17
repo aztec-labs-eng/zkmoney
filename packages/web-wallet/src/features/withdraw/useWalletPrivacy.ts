@@ -13,8 +13,7 @@ import {
   historyChains,
   listedChainActivity,
   localVerdict,
-  sameFunders,
-  selectDepositFunders,
+  useDepositFunders,
   withdrawalsTo,
 } from "./addressFacts"
 import type {
@@ -67,10 +66,10 @@ export function ratePrivacy(
  * listed chains' reads count as they answer, never holding a rating back.
  */
 export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPrivacy> {
-  const { page, sipaDeposits } = useSession()
+  const { page } = useSession()
   const { id: chainId, name } = page.config.l1Chain
   const { records } = useWithdrawals()
-  const funders = useStore(sipaDeposits.view, selectDepositFunders, sameFunders)
+  const funders = useDepositFunders()
   const asked = wallets.map((w) => `${w.address}:${isEtherfiContact(w.entry)}`).join(",")
   const reads = useMemo(() => {
     const entries = asked
