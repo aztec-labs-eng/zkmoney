@@ -25,6 +25,7 @@ import {
 } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
+import { recipientsOf } from "./support/recipients"
 import type {
   ActivityItem,
   EngineActivity,
@@ -72,6 +73,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
   withdrawalTasks: () => [],
   readWithdrawFacts: () => new Promise(() => {}),
+  recipients: recipientsOf(),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {

@@ -40,6 +40,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
+import type { Recipients } from "./recipients"
 import { openWithdrawFlows, type WithdrawFacts } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
 
@@ -79,6 +80,8 @@ export interface OpenedAccount extends Payments {
   withdrawalTasks: WithdrawalTasks
   /** What the network offers a withdrawal of the account's token. */
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
+  /** A recipient's ENS name, screening and use of Ethereum, before a withdrawal pays it. */
+  recipients: Recipients
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -155,7 +158,8 @@ function parse(params: string): unknown {
   }
 }
 
-const failureOf = (e: unknown): EngineFailure => ({
+/** A failure as the app shows it. */
+export const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   message: errorCopy(e) ?? errorWords.unknown,
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
@@ -271,6 +275,7 @@ export function createEngine(deps: EngineDeps): Engine {
       (a, b) => a?.atomic === b?.atomic,
     ),
     failure: failureOf,
+    recipients: () => signedIn().recipients,
   })
 
   const state = derived(
@@ -429,6 +434,9 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    resolveEns: async (params) => signedIn().recipients.resolveEns(params),
+    screenAddress: async (params) => signedIn().recipients.screenAddress(params),
+    checkAddress: async (params) => signedIn().recipients.checkAddress(params),
     withdrawOpen: async ({ entry }) => {
       signedIn()
       return withdraw.open(entry)

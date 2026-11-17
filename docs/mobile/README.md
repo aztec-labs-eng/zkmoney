@@ -43,7 +43,7 @@ In the page, `createEngine` builds the wallet as a front-core **Service** and de
 
 ### A flow on the bridge
 
-The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts` and `withdraw.ts`. A new flow adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
+The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts`, `recipient.ts` and `withdraw.ts`. A new flow adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
 
 A flow crosses the bridge in two pieces:
 
@@ -133,7 +133,19 @@ The withdraw flow opens in the page (`src/app/withdraw.ts`), but it sends no wit
 - `fresh`, when the network runs a swap stack and its Oxide deployment names every contract a fresh-address withdrawal reads. Testnet has no swap stack.
 - `bridge`, the features document's Across chains that the token's bridge has an escrow factory for, each with a coin that Oxide delivers there. A features document the page can't read turns every feature off, so the flow offers no bridge until the next launch. The web wallet falls back to a document baked into its build instead.
 
-The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The page reads no quote and screens no address yet, so no recipient clears and the review can't be confirmed.
+The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The page reads no quote yet, so the review can't be confirmed.
+
+### Screening a recipient
+
+Three requests check an address before a withdrawal pays it (`src/app/recipients.ts`, typed in `src/protocol/recipient.ts`):
+
+- `resolveEns` gives the address an ENS name points to, through front-core's `ensAddresses`, or `null` when it points nowhere. `invalid` marks text that is not a name ENS can read, and a lookup that fails is a failure. Mainnet and Sepolia read their own ENS registry; the sandbox has none, so every name points nowhere.
+- `screenAddress` asks Predicate whether the address may receive a withdrawal, on the chain it sends from, through front-core's `screenings` **Query**. The answer is `compliant`, `blocked` with the policy's reason when it gave one, or `error` when no verdict came. Only `compliant` clears an address, so an error blocks as a block does.
+- `checkAddress` reads the address's code, nonce and ETH on the L1, through front-core's `l1AddressActivities`. Another chain is refused until the page reads the bridge chains too, as the web wallet's every-chain history check (#3990) will.
+
+The withdraw flow screens its recipient itself, on the chain the withdrawal lands on, and shows the verdict as `flow.recipient.screening`. Only a `compliant` one lets the review be confirmed. The burn screens the recipient again at the commit point, with no cache, before any record or burn exists.
+
+The page screens by the web wallet's rules, front-core's `resolvePredicateConfig`, from the same settings: `VITE_PREDICATE_VERIFICATION_HASH`, `VITE_PREDICATE_CHAIN`, `VITE_PREDICATE_BASE_URL` and `VITE_PREDICATE_DISABLED`. A mainnet build must screen, the switch that turns screening off is refused on mainnet, and a build that screens nothing passes every address. The page ships inside the app, so it never takes `VITE_PREDICATE_API_KEY`, and the build refuses to run when it is set: Vite would write it into the page. The page calls the web wallet's Predicate proxy, which adds the key, at the absolute URL `VITE_PREDICATE_BASE_URL` names, such as `https://<web wallet>/svc/predicate` for the profile's environment. A boot fails when a build that screens names no absolute URL. The page runs at `zkm-engine://app/`, so the proxy must answer its CORS preflight; each screen sends only `Content-Type` and no credentials. On a tier whose proxy does not answer the page's origin yet, or that sits behind the basic-auth gate, every screen fails, and no withdrawal there can be confirmed.
 
 ## Paying and requesting
 

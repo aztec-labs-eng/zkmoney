@@ -26,7 +26,9 @@ import {
   trackerRails,
   withdrawalReads,
   within,
+  type AddressScreener,
   type Database,
+  type EnsClient,
   type Prover,
   type QueryFactory,
 } from "@obsidion/front-core"
@@ -43,10 +45,11 @@ import {
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
-import type { FoundAccount, OpenedAccount } from "./engine"
+import { failureOf, type FoundAccount, type OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
+import { openRecipients } from "./recipients"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { withdrawFacts } from "./withdraw"
@@ -72,6 +75,10 @@ export interface WalletContext {
   linkOrigin: string
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
+  /** The build's screener: none where the build screens no address. */
+  screener: AddressScreener
+  /** The L1's ENS client, or null on a chain with no ENS registry. */
+  ens: EnsClient | null
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -106,6 +113,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
   const { withdrawalExecutorAt } = withdrawalReads(() => l1, page.query)
+  const recipients = openRecipients({
+    query: page.query,
+    screener: ctx.screener,
+    l1,
+    l1ChainId,
+    ens: ctx.ens,
+    failure: failureOf,
+  })
   // The release search reads L1's logs. The page bridges out to no other chain.
   const withdrawalRails = keyedService(
     "withdrawalRails",
@@ -303,6 +318,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       milestones: core.milestones,
       withdrawals: core.withdrawals,
       withdrawalTasks: withdrawals.tasks(core),
+      recipients,
       async readWithdrawFacts(signal) {
         const [{ deployment }, txAmountCap] = await Promise.all([
           chain.oxideDeployment.read(signal),

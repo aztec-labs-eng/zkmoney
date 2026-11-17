@@ -5,6 +5,7 @@ import { getPackageVersion } from "@aztec-labs/stdlib/update-checker"
 import { selectWebPasskeyRpId, type WebPasskeyEnv } from "@obsidion/passkey-web"
 import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
+import { refuseScreeningKey } from "./src/app/config"
 import { passkeyRequest } from "./src/app/passkeyRequest"
 
 const require = createRequire(import.meta.url)
@@ -62,30 +63,37 @@ function passkeyRequestAsset(env: WebPasskeyEnv): Plugin {
   }
 }
 
-export default defineConfig(({ command, mode }) => ({
-  define: {
-    // Aztec reads the log level when its modules load.
-    "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
-    // The kv-store patch's test switch (docs/conventions/dependency-patches.md), off in this bundle.
-    "globalThis.__KV_SKIP_VALUE_HASH": "false",
-    "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
-    // The page asks the app for the native prover of its own Aztec version.
-    "__AZTEC_MAJOR__": JSON.stringify(getPackageVersion().split(".")[0]),
-  },
-  plugins: [
-    nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
-    shimResolveFix,
-    sqliteRuntimeAssets,
-    passkeyRequestAsset(loadEnv(mode, import.meta.dirname, "VITE_")),
-  ],
-  server: { headers: crossOriginIsolation },
-  preview: { headers: crossOriginIsolation },
-  resolve: {
-    // The dev server reads workspace packages from their source; a build reads their dist.
-    ...(command === "serve" ? { conditions: ["source", ...defaultClientConditions] } : {}),
-    alias: {
-      "@crate-crypto/node-eth-kzg": path.resolve(import.meta.dirname, "src/shims/node-eth-kzg.ts"),
-      "node:module": path.resolve(import.meta.dirname, "src/shims/node-module.ts"),
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, import.meta.dirname, "VITE_")
+  refuseScreeningKey(env)
+  return {
+    define: {
+      // Aztec reads the log level when its modules load.
+      "process.env.LOG_LEVEL": JSON.stringify(process.env.PXE_LOG_LEVEL ?? "info"),
+      // The kv-store patch's test switch (docs/conventions/dependency-patches.md), off in this bundle.
+      "globalThis.__KV_SKIP_VALUE_HASH": "false",
+      "__PAGE_BUILD__": JSON.stringify(`${new Date().toISOString().slice(0, 16)}Z`),
+      // The page asks the app for the native prover of its own Aztec version.
+      "__AZTEC_MAJOR__": JSON.stringify(getPackageVersion().split(".")[0]),
     },
-  },
-}))
+    plugins: [
+      nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
+      shimResolveFix,
+      sqliteRuntimeAssets,
+      passkeyRequestAsset(env),
+    ],
+    server: { headers: crossOriginIsolation },
+    preview: { headers: crossOriginIsolation },
+    resolve: {
+      // The dev server reads workspace packages from their source; a build reads their dist.
+      ...(command === "serve" ? { conditions: ["source", ...defaultClientConditions] } : {}),
+      alias: {
+        "@crate-crypto/node-eth-kzg": path.resolve(
+          import.meta.dirname,
+          "src/shims/node-eth-kzg.ts",
+        ),
+        "node:module": path.resolve(import.meta.dirname, "src/shims/node-module.ts"),
+      },
+    },
+  }
+})

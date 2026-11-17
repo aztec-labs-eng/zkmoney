@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readEngineConfig } from "../src/app/config"
+import { readEngineConfig, refuseScreeningKey } from "../src/app/config"
 import { nativeHost, nativeSign } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
@@ -7,6 +7,31 @@ describe("engine config", () => {
   it("names the sandbox when the build names no network, and drops empty settings", () => {
     const empty = { VITE_NETWORK: "", VITE_L1_RPC_URL: "", VITE_NODE_API_KEY: "" }
     expect(readEngineConfig(empty)).toEqual({ network: "sandbox" })
+  })
+
+  it("takes the web wallet's Predicate settings, and never reads the key", () => {
+    const settings = {
+      VITE_PREDICATE_VERIFICATION_HASH: "x-managed-policy-abc",
+      VITE_PREDICATE_CHAIN: "ethereum",
+      VITE_PREDICATE_BASE_URL: "https://wallet.example/svc/predicate",
+    }
+    const env = new Proxy<Record<string, string>>(
+      { ...settings, VITE_PREDICATE_API_KEY: "key" },
+      {
+        get(target, name) {
+          if (name === "VITE_PREDICATE_API_KEY") throw new Error("the page read the key")
+          return Reflect.get(target, name)
+        },
+      },
+    )
+    expect(readEngineConfig(env).predicate).toEqual(settings)
+  })
+
+  it("refuses a build that sets the Predicate key, which the page would ship", () => {
+    expect(() => refuseScreeningKey({ VITE_PREDICATE_API_KEY: "key" })).toThrow(
+      /VITE_PREDICATE_API_KEY/,
+    )
+    expect(() => refuseScreeningKey({ VITE_PREDICATE_CHAIN: "ethereum" })).not.toThrow()
   })
 })
 

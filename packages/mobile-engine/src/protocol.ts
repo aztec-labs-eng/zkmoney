@@ -8,12 +8,14 @@ import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PaymentRequests } from "./protocol/payments"
+import type { RecipientRequests } from "./protocol/recipient"
 import type { EngineWithdraw, WithdrawRequests } from "./protocol/withdraw"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/payments"
+export type * from "./protocol/recipient"
 export type * from "./protocol/withdraw"
 
 /**
@@ -77,6 +79,7 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
+    RecipientRequests,
     WithdrawRequests {}
 
 export type EngineMethod = keyof EngineRequests

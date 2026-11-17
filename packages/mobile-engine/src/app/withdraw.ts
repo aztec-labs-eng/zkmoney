@@ -16,7 +16,9 @@ import {
   type BalanceView,
   type BridgeOutChain,
   type QueryEntry,
+  type QueryState,
   type ReadonlyStore,
+  type ScreeningVerdict,
   type Service,
   type Store,
   type WithdrawFlow,
@@ -25,14 +27,16 @@ import {
   type WithdrawState,
 } from "@obsidion/front-core"
 import { acrossBridgeRoute } from "@obsidion/sdk"
-import { getAddress, isAddress, type Address } from "viem"
+import type { Address } from "viem"
 import type {
   EngineFailure,
   EngineWithdraw,
+  ScreenVerdict,
   WithdrawEntry,
   WithdrawFlowEvent,
   WithdrawFlowState,
 } from "../protocol"
+import { addressOf, screenVerdict, type Recipients } from "./recipients"
 
 /** The Oxide deployment fields a fresh-address quote or burn reads. */
 const FRESH_FIELDS = [
@@ -120,10 +124,10 @@ const balanceView = (main: { atomic: bigint } | undefined): BalanceView => ({
 })
 
 /**
- * The flow's quotes: none yet. The page has no screening, address facts or speed offer, so no
- * recipient clears and the review cannot be confirmed.
+ * The flow's quotes: none yet. The page reads no quote, address facts or speed offer, so the review
+ * cannot be confirmed.
  */
-function quotesOf(facts: WithdrawFacts): WithdrawQuotes {
+function quotesOf(facts: WithdrawFacts, cleared: boolean): WithdrawQuotes {
   return {
     l1ChainId: facts.l1ChainId,
     l1Name: "Ethereum",
@@ -133,17 +137,12 @@ function quotesOf(facts: WithdrawFacts): WithdrawQuotes {
     contract: false,
     hasEth: false,
     fresh: false,
-    cleared: false,
+    cleared,
     speedLoading: false,
     swap: { status: "unavailable" },
     gasless: { status: "unavailable" },
     bridge: { status: "idle" },
   }
-}
-
-const address = (text: string): Address => {
-  if (!isAddress(text)) throw new WalletError("invariant", "the recipient is not an address")
-  return getAddress(text)
 }
 
 interface OpenFlow {
@@ -153,6 +152,7 @@ interface OpenFlow {
   shown?: string
   flow: WithdrawFlow
   facts: WithdrawFacts
+  recipients: Recipients
   failure: Store<EngineFailure | undefined>
   started: AbortController
 }
@@ -163,21 +163,65 @@ export interface WithdrawFlowsDeps {
   balance: ReadonlyStore<{ atomic: bigint } | undefined>
   /** How a failed burn shows. */
   failure: (error: unknown) => EngineFailure
+  /** The signed-in account's checks on a recipient. */
+  recipients: () => Recipients
 }
 
 /** The account's one withdraw flow at a time, and the slice of state it shows. */
 export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
   const current = memoryStore<OpenFlow | undefined>(undefined)
 
+  /** The verdict on the chosen recipient, on the chain the withdrawal lands on, as the web wallet's. */
+  const verdictOf = (held: OpenFlow, s: WithdrawState): QueryEntry<ScreeningVerdict> | undefined =>
+    s.chosen &&
+    held.recipients.verdict(
+      s.chosen.recipient,
+      s.route.chainId === held.facts.l1ChainId ? undefined : s.route.chainId,
+    )
+
+  /** A verdict as the flow shows it: none yet is `screening`. */
+  const screeningShown = (
+    state: QueryState<ScreeningVerdict> | undefined,
+  ): ScreenVerdict | { status: "screening" } =>
+    state?.status === "ready"
+      ? screenVerdict(state.value)
+      : state?.status === "failed"
+      ? { status: "error", failure: deps.failure(state.error) }
+      : { status: "screening" }
+
+  /** Follows the verdict on each recipient and route the flow picks, which screens it. */
+  const screening = (held: OpenFlow) =>
+    liveStore<QueryState<ScreeningVerdict> | undefined>(undefined, {
+      whileSubscribed(set) {
+        let followed: QueryEntry<ScreeningVerdict> | undefined
+        let off = () => {}
+        const follow = () => {
+          const entry = verdictOf(held, held.flow.state.get())
+          if (entry === followed) return
+          off()
+          followed = entry
+          off = entry?.subscribe(() => set(entry.get())) ?? (() => {})
+          set(entry?.get())
+        }
+        const stop = held.flow.state.subscribe(follow)
+        follow()
+        return () => {
+          stop()
+          off()
+        }
+      },
+    })
+
   const inputsOf = (held: OpenFlow, s: WithdrawState): WithdrawInputs => {
-    const quotes = quotesOf(held.facts)
+    const cleared = screeningShown(verdictOf(held, s)?.get()).status === "compliant"
+    const quotes = quotesOf(held.facts, cleared)
     const balance = { wallet: balanceView(deps.balance.get()), txAmountCap: held.facts.txAmountCap }
     const onL1 = s.route.chainId === held.facts.l1ChainId
     return {
       view: selectWithdrawQuote(s, quotes, balance),
       quotes,
       balance,
-      screener: { screen: () => Promise.reject(new WalletError("invariant", "no screening")) },
+      screener: held.recipients.screener,
       network: onL1
         ? quotes.l1Name
         : held.facts.routes.find((route) => route.chain.chainId === s.route.chainId)?.chain.name ??
@@ -200,7 +244,11 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
       step: view.step ?? "address",
       history: [...s.history],
       ...(s.chosen && {
-        recipient: { address: s.chosen.recipient, ...(s.chosen.name && { name: s.chosen.name }) },
+        recipient: {
+          address: s.chosen.recipient,
+          ...(s.chosen.name && { name: s.chosen.name }),
+          screening: screeningShown(verdictOf(held, s)?.get()),
+        },
       }),
       amount: s.amount,
       route: s.route,
@@ -243,7 +291,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
           return set(undefined)
         }
         const publish = () => set(stateOf(held))
-        const offs = [held.flow.state, held.failure, deps.balance].map((store) =>
+        const offs = [held.flow.state, held.failure, deps.balance, screening(held)].map((store) =>
           store.subscribe(publish),
         )
         follows = () => offs.forEach((off) => off())
@@ -278,7 +326,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         return flow.back()
       case "choose": {
         const chosen = {
-          recipient: address(event.recipient),
+          recipient: addressOf(event.recipient),
           ...(event.name && { name: event.name }),
         }
         return flow.choose(chosen, event.then)
@@ -318,13 +366,14 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
 
     async open(entry: WithdrawEntry): Promise<{ flowId: string }> {
       const facts = await deps.facts.ready()
+      const recipients = deps.recipients()
       const failure = memoryStore<EngineFailure | undefined>(undefined)
       let open: OpenFlow | undefined
       const flow = openWithdrawFlow(
         {
           initial: withdrawInitial(
             {
-              ...(entry.recipient && { recipient: address(entry.recipient) }),
+              ...(entry.recipient && { recipient: addressOf(entry.recipient) }),
               ...(entry.name && { name: entry.name }),
               ...(entry.startChainId !== undefined && { startChainId: entry.startChainId }),
               ...(entry.atAmount && { atAmount: true }),
@@ -347,6 +396,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         revision: 0,
         flow,
         facts,
+        recipients,
         failure,
         started: new AbortController(),
       }

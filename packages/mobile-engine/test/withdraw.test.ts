@@ -5,6 +5,7 @@
 import { parseServedFeatures, type Features } from "@obsidion/config-client"
 import { createPace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -16,16 +17,20 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  passThroughScreener,
   queries,
+  type AddressScreener,
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createEngine, type OpenedAccount } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import { withdrawFacts } from "../src/app/withdraw"
 import type { EngineState, WithdrawFlowState } from "../src/protocol"
+import { recipientsOf } from "./support/recipients"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
+const BLOCKED = { code: "sanctioned", message: "This address is on a sanctions list" }
 const ADDRESS = `0x${"1f".repeat(32)}`
 const FACTORY = `0x${"fa".repeat(20)}`
 const BASE = {
@@ -109,13 +114,17 @@ const facts = (network: Network, features: Features, tuple = TUPLE) =>
     txAmountCap: 1_000_000n * DAI,
   })
 
-const account = (read: OpenedAccount["readWithdrawFacts"]): OpenedAccount => ({
+const account = (
+  read: OpenedAccount["readWithdrawFacts"],
+  screener: AddressScreener = passThroughScreener,
+): OpenedAccount => ({
   address: ADDRESS,
   operations: createOperations({ db: openDatabase(memoryBackend()), now: Date.now }),
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
   withdrawalTasks: () => [],
   readWithdrawFacts: read,
+  recipients: recipientsOf({ screener }),
   node: {} as never,
   activity: {
     scan: () => Promise.resolve(true),
@@ -343,6 +352,46 @@ describe("the withdraw flow over the bridge", () => {
     expect((await page.request("withdrawClose", second)).value).toBeNull()
     expect(page.withdraw()).toEqual({ methods: { fresh: true, bridge: [] } })
     expect((await page.request("withdrawClose", second)).ok).toBe(true)
+  })
+
+  it.each([
+    ["compliant on Ethereum", undefined, { status: "compliant" }],
+    [
+      "blocked on the bridge chain, with the policy's reason",
+      { type: "route", chainId: 8453, coin: "USDC" },
+      { status: "blocked", reason: BLOCKED },
+    ],
+  ])(
+    "screens the recipient on the chain the withdrawal lands on: %s",
+    async (_case, route, screening) => {
+      const blocksOnBase: AddressScreener = {
+        screen: (_address, chainId) =>
+          Promise.resolve(
+            chainId === 8453 ? { compliant: false, reason: BLOCKED } : { compliant: true },
+          ),
+      }
+      const page = await signedIn(
+        account(() => Promise.resolve(facts(Network.MAINNET, PROD)), blocksOnBase),
+      )
+      const { flowId } = (
+        await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+      ).value as unknown as { flowId: string }
+      if (route) await page.request("withdrawEvent", { flowId, event: route })
+      await vi.waitFor(() => expect(page.withdraw()?.flow?.recipient?.screening).toEqual(screening))
+    },
+  )
+
+  it("shows a screen that gave no verdict as an error, and the review stays unconfirmable", async () => {
+    const offline: AddressScreener = { screen: () => Promise.reject(new WalletError("timeout")) }
+    const page = await signedIn(account(() => Promise.resolve(facts(Network.SANDBOX, {})), offline))
+    await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+    await vi.waitFor(() =>
+      expect(page.withdraw()?.flow?.recipient?.screening).toEqual({
+        status: "error",
+        failure: expect.objectContaining({ code: "timeout" }),
+      }),
+    )
+    expect(page.withdraw()?.flow?.view.valid).toBe(false)
   })
 
   it("refuses to open before the page knows the network's routes", async () => {
