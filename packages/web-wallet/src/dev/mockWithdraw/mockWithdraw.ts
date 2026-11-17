@@ -26,7 +26,7 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "../../features/withdraw/bridgeOutQuote"
-import type { L1AddressActivity } from "../../features/withdraw/addressFacts"
+import type { L1AddressActivity } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
 import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
 import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"
@@ -36,7 +36,7 @@ import type { SwapQuote } from "../../features/withdraw/withdrawQuote"
 import type { WithdrawStep } from "../../features/withdraw/withdrawQuoteView"
 import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdrawStart"
 import type { WithdrawSent } from "../../features/withdraw/WithdrawFlow/withdrawTransition"
-import type { WithdrawStage } from "../../features/withdraw/withdrawGateway"
+import type { WithdrawStage } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
 import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE, demoAcrossExit } from "../demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"

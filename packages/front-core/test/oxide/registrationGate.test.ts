@@ -5,15 +5,11 @@ const {
   findRegistrationMessage,
   readPortalChainIdentity,
   registrationInbox,
-  loadClaimFpcPolicy,
-  registerSponsorFpc,
   hasClaimFpcSubscription,
 } = vi.hoisted(() => ({
   findRegistrationMessage: vi.fn(),
   readPortalChainIdentity: vi.fn(),
   registrationInbox: vi.fn(),
-  loadClaimFpcPolicy: vi.fn(),
-  registerSponsorFpc: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -21,34 +17,19 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   findRegistrationMessage,
   readPortalChainIdentity,
   registrationInbox,
-  loadClaimFpcPolicy,
-  registerSponsorFpc,
   hasClaimFpcSubscription,
-}))
-vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => L1_CLIENT,
-  rollupScanFloor: async () => 7_000n,
-}))
-const { createOxideL1Reader, predictAccountAddress, readNameOf } = vi.hoisted(() => ({
-  createOxideL1Reader: vi.fn(),
-  predictAccountAddress: vi.fn(),
-  readNameOf: vi.fn(),
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader,
 }))
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { createPace } from "@obsidion/core/cadence"
 import { bootstrapKeyProof } from "@obsidion/sdk"
-import { deriveBootstrapKey, deriveBootstrapScalar } from "@obsidion/front-core"
-import { claimSponsorContext } from "../../../../src/features/registration/claimSponsorship"
-import { registrationGateWitness } from "../../../../src/features/registration/registrationRail"
-import { RAIL_REGISTERED } from "../../../../src/features/registration/rails"
-import { selfPayingSession } from "../../../support/sponsors"
-import { answered } from "../../../support/query"
+import { registeredRailSponsor } from "../../src/core/sponsorship/registeredRail"
+import { createSubscriptionChecks } from "../../src/core/sponsorship/subscriptions"
+import { queries } from "../../src/engine/query"
+import { memoryStore } from "../../src/engine/store"
+import { deriveBootstrapKey, deriveBootstrapScalar } from "../../src/oxide/oxideAccountKeys"
+import { registrationGateWitness } from "../../src/oxide/registrationGate"
 
 const REGISTRY = "0x1111111111111111111111111111111111111111"
 const INBOX = "0x2222222222222222222222222222222222222222"
@@ -95,12 +76,16 @@ const wallet = {
 
 /** What the caller resolved before it chose a generation: the account and the name it holds. */
 const IDENTITY = { account: OXIDE_ACCOUNT, nameHash: NAME_HASH, generations: [] }
+const CHAIN = {
+  publicClient: L1_CLIENT,
+  portal: PORTAL,
+  l1ChainId: L1_CHAIN_ID,
+  scanFloor: async () => 7_000n,
+}
 const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_TUPLE) =>
   ({
     wallet,
-    page: {
-      config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
-    },
+    chain: CHAIN,
     identity,
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
   } as never)
@@ -124,11 +109,6 @@ describe("the registration message a sponsored subscribe rides on", () => {
     })
     registrationInbox.mockReset()
     registrationInbox.mockReturnValue(INBOX_SOURCE)
-    predictAccountAddress.mockReset()
-    readNameOf.mockReset()
-    predictAccountAddress.mockResolvedValue(OXIDE_ACCOUNT)
-    readNameOf.mockResolvedValue(NAME_HASH)
-    createOxideL1Reader.mockReturnValue({ predictAccountAddress, readNameOf })
   })
 
   it("waits while no published generation holds a name for this wallet's key", async () => {
@@ -217,26 +197,30 @@ describe("the registration message a sponsored subscribe rides on", () => {
       messageHash: MESSAGE_HASH,
       status: "ready",
     })
-    loadClaimFpcPolicy.mockResolvedValue({
-      rail: {
-        railId: 1,
-        name: RAIL_REGISTERED,
-        gate: "registration",
-        policy: { root: "0xroot", witnesses: [{ entry: { kind: 4 } }] },
-      },
-      fpcAddress: FPC,
-    })
-    registerSponsorFpc.mockResolvedValue({ name: "ClaimFPC" })
+    const rail = {
+      railId: 1,
+      name: "registered",
+      gate: "registration",
+      policy: { root: "0xroot", witnesses: [{ entry: { kind: 4 } }] },
+    } as never
     hasClaimFpcSubscription.mockResolvedValue(true)
+    const account = { getAddress: () => AztecAddress.fromNumberUnsafe(15) } as never
+    const subscriptionChecks = createSubscriptionChecks(
+      queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+    )
 
-    const sponsor = await claimSponsorContext(
+    const sponsor = await registeredRailSponsor(
       {
-        session: selfPayingSession({ oxideTuple: answered(CURRENT_TUPLE) }),
         wallet: { pxe: {}, node },
-        account: { getAddress: () => AztecAddress.fromNumberUnsafe(15) },
-        contractService: { getArtifactForContract: vi.fn().mockResolvedValue({}) },
+        subscriptionChecks,
+        token: async () => CURRENT_TUPLE.l2Token,
       } as never,
-      RAIL_REGISTERED,
+      {
+        sponsor: { fpcAddress: FPC, fpcArtifact: {}, railId: 1, gate: "registration", policy: {} },
+        rail,
+        railName: "registered",
+        accounts: { payer: account, acting: account },
+      } as never,
     )
 
     expect(sponsor.subscribe).toBeUndefined()

@@ -35,6 +35,7 @@ const SWAP_TUPLE = {
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
+  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 
 // Each fragment is its own link.
@@ -62,10 +63,13 @@ vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
 }))
-// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped; swap tests
-// override the tuple. A swap asks the account factory for the claimer's account, which recovers
-// the escrow.
-const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}`, l2Token: SWAP_TUPLE.l2Token }
+// Swap tests override the tuple. A swap asks the account factory for the claimer's account, which
+// recovers the escrow.
+const PORTAL_ONLY = {
+  portal: SWAP_TUPLE.portal,
+  l2Token: SWAP_TUPLE.l2Token,
+  plainWithdrawalExecutor: SWAP_TUPLE.plainWithdrawalExecutor,
+}
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
@@ -73,10 +77,6 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === "predictAccountAddress" ? ACCOUNT : undefined,
   }),
-}))
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => FEE,
-  withdrawalExecutor: async () => ({ fee: FEE }),
 }))
 vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({ fpcAddress: {}, policy: {} }),
@@ -135,7 +135,9 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -143,6 +145,11 @@ beforeEach(() => {
   assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
+    withdrawalExecutorAt: async (address: string) => ({
+      address,
+      portal: SWAP_TUPLE.portal,
+      fee: FEE,
+    }),
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })

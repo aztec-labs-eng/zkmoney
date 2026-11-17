@@ -32,11 +32,8 @@ import {
 import { recordBurnDuration } from "../burnTiming"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
 import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
-import {
-  submitSponsoredWithdrawal,
-  type WithdrawDeps,
-  type WithdrawStage,
-} from "../withdrawGateway"
+import { submitSponsoredWithdrawal, type WithdrawDeps } from "../withdrawGateway"
+import { type WithdrawStage } from "@obsidion/front-core"
 import type { SwapQuote } from "../withdrawQuote"
 import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
 import {
