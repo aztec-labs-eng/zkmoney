@@ -1,6 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { floorExceedsAsk, termsUnpriced } from "@obsidion/front-core"
-import { registrationAsks } from "../../config/registrationAsks"
+import { floorExceedsAsk, termsUnpriced } from "./registrationAsk"
 
 /**
  * A campaign hint may refuse a paid quote; it can never authorize a discount. The signature is the
@@ -12,11 +11,7 @@ export function assertEarnedQuote(
   if (
     terms?.reduced !== true ||
     termsUnpriced(terms) ||
-    floorExceedsAsk(
-      { min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) },
-      "earned_tag",
-      registrationAsks,
-    )
+    floorExceedsAsk({ min: BigInt(terms.minDeposit), fee: BigInt(terms.fee) }, "earned_tag")
   )
     throw new WalletError("registration.earnedUnconfirmed")
 }
