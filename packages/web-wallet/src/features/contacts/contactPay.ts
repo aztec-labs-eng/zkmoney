@@ -15,7 +15,6 @@ import {
   resolveAssetConstants,
   WalletError,
   type Contacts,
-  RAIL_REGISTERED,
   runOperation,
   type OperationHandle,
 } from "@obsidion/front-core"
@@ -28,6 +27,7 @@ import {
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 

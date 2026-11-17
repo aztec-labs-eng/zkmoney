@@ -13,7 +13,7 @@ import {
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { PageEnd, pagedItems } from "../../../ui/activity/pagedRows/pagedRows"
-import { mergedRows } from "@obsidion/front-core"
+import { mergedRows } from "../../../ui/activity/feedSources"
 import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "../TransactionsSheet"
 
