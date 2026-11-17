@@ -16,8 +16,6 @@ export function fleetUrl(
   return config.enclaveUrl ? `${config.enclaveUrl}/rpc` : tuple.enclaveUrl
 }
 
-export { requireTupleField } from "@obsidion/front-core"
-
 /** One L1 public client over the configured chain + RPC. */
 export function l1PublicClient(config: WebWalletConfig): PublicClient {
   return createPublicClient({
