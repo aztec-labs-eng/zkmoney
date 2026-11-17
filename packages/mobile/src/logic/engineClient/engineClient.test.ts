@@ -2,7 +2,14 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
-const LOADING = { build: "b", network: "sandbox", wallet: "loading", threads: true, prover: "wasm" }
+const LOADING = {
+  protocol: 1,
+  build: "b",
+  network: "sandbox",
+  wallet: "loading",
+  threads: true,
+  prover: "wasm",
+}
 const READY = { ...LOADING, wallet: "ready", store: "opfs" }
 
 /** The native module, with the page's posts driven by the test. `reply` answers every call. */
