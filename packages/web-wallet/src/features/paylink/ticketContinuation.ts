@@ -3,9 +3,7 @@ import {
   currentRegistration,
   fundsIn,
   isTerminalRegistrationPhase,
-  registrationOffer,
   registrationSpentLink,
-  signedSchedule,
   type PendingRegistrationRecord,
   type RegistrationTerms,
 } from "@obsidion/front-core"
@@ -15,6 +13,8 @@ import {
   updateRegistrationTerms,
   PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
+  registrationOffer,
+  signedSchedule,
 } from "../registration/registrationTerms"
 import { readRegistrationStage } from "../registration/openRegistration"
 import type { Session } from "../../session/session"

@@ -1,11 +1,7 @@
 /** The terms a registration's record carries, and the writes that change them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { seedDeviceKeys, testPage, testCore } from "../../support/page"
-import {
-  registrationOffer,
-  type PendingRegistrationRecord,
-  type RegistrationTerms,
-} from "@obsidion/front-core"
+import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core"
 import {
   activeNamespace,
   closeSession,
@@ -16,6 +12,7 @@ import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import {
   commitRegistrationProverTip,
   loadRegistrationTerms,
+  registrationOffer,
   rememberReissuedClaim,
 } from "../../../src/features/registration/registrationTerms"
 import { releaseLinkDeposit } from "../../../src/features/paylink/ticketContinuation"
