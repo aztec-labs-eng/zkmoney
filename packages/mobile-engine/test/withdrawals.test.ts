@@ -32,6 +32,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { createEngine, type DepositPass, type OpenedAccount } from "../src/app/engine"
 import { openWithdrawals, type WithdrawalsDeps } from "../src/app/withdrawals"
+import { account } from "./harness"
 
 const ADDRESS = `0x${"0a".repeat(32)}`
 const BURN = `0x${"11".repeat(32)}` as Hex
@@ -154,21 +155,16 @@ function opened(
     account: true,
     slice: withdrawals.slice,
   })
-  const held = {
-    address: ADDRESS,
-    operations: session.operations,
-    milestones: session.milestones,
-    withdrawalTasks: withdrawals.tasks(session),
-    node: WALLET.node,
-    activity: {
-      scan: async () => true,
-      links: async () => true,
-      list: memoryStore({ items: [], complete: true }).readonly,
+  const held = account(
+    {
+      operations: session.operations,
+      milestones: session.milestones,
+      withdrawalTasks: withdrawals.tasks(session),
+      node: WALLET.node as OpenedAccount["node"],
+      replayDeposits,
     },
-    contacts: { list: memoryStore({ all: [], recent: [], complete: true }).readonly },
-    replayDeposits,
-    balance: async () => ({ atomic: 0n, symbol: "DAI", decimals: 18 }),
-  } as unknown as OpenedAccount
+    { db },
+  )
   return { held, session }
 }
 

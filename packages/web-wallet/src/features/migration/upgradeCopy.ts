@@ -2,8 +2,8 @@ import type {
   MetadataMigrationPhase,
   MetadataMigrationRecord,
   SavingsAccount,
+  WalletAction,
 } from "@obsidion/front-core"
-import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./migrationDialog"
 import { usd } from "../../ui/format"
 
