@@ -434,7 +434,10 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
         // A burn a reorg reopens or fails moves the balance.
-        const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
+        const withdrawals = held.withdrawalTasks(
+          wake,
+          () => void held.activity.scan.refreshBalance(),
+        )
         const savingsTasks = held.savingsTasks(wake)
         const sweep = interruptedSweep({
           wallet: account,

@@ -38,7 +38,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   formatTimeLabel: () => "14:32",
   isDecimalAmount: (v: string) => /^\d+(\.\d+)?$/.test(v),
   isSafeAmountNumber: () => true,
-  withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
 }))
 vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/passkey-web")>()),
@@ -48,6 +47,7 @@ vi.mock("@obsidion/passkey-web", async (importOriginal) => ({
 const limits = vi.hoisted(() => ({ cap: 10n ** 30n, dollars: 10n ** 30n }))
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({ useTxAmountCap: () => limits.cap }))
 vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
+  withdrawalLimitProblem: (debit: bigint) => (debit > limits.dollars ? "public" : undefined),
   sharesBurnLimitProblem: (shares: bigint, cap?: bigint) =>
     cap !== undefined && shares > cap ? "protocol" : undefined,
   sharesBurnMax: (shares: bigint, cap?: bigint) =>
