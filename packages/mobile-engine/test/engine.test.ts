@@ -484,6 +484,9 @@ describe("engine payments", () => {
       ok: false,
       failure: { code: "tx.failed" },
     })
+    // The refused payment gave its background time back.
+    expect(page.holds).toEqual([true, false])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
@@ -600,6 +603,51 @@ describe("engine payments", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(swept).toEqual([services])
   })
+})
+
+describe("engine lifecycle", () => {
+  it("pauses the balance's poll while the app is in the background, and reads it once on return", async () => {
+    vi.useFakeTimers()
+    let reads = 0n
+    const page = (open = running(holding(account({}, { read: async () => ++reads }))))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    page.hear("background")
+    const hidden = BigInt(page.balance()!.atomic)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()?.atomic).toBe(hidden.toString())
+    page.hear("foreground")
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(page.balance()?.atomic).toBe((hidden + 1n).toString())
+  })
+
+  it.each([
+    { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
+    { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
+  ] as const)(
+    "has the app hold background time while $method proves, until the node has it",
+    async ({ method, params, value }) => {
+      let take!: () => void
+      const taken = new Promise<void>((resolve) => (take = resolve))
+      const page = (open = running(
+        holding(
+          account({
+            [method]: () => taken.then(() => ({ ...value, included: Promise.resolve() })),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      const reply = page.request(method, params)
+      await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: [method] }))
+      expect(page.holds).toEqual([true])
+      take()
+      expect(await reply).toEqual({ ok: true, value })
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+      expect(page.holds).toEqual([true, false])
+    },
+  )
 })
 
 describe("engine requests", () => {
