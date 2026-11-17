@@ -1,7 +1,7 @@
 /** What a withdrawal pays and lands on each route, and when it may continue. */
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { PUBLIC_TX_LIMIT_USD, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { withdrawInitial } from "../../src/engine/withdrawFlow"
 import type { WithdrawState } from "../../src/engine/withdrawTransition"
 import {
@@ -66,7 +66,6 @@ const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   fresh: true,
   cleared: true,
   speedLoading: false,
-  limitProblem: () => undefined,
   swap: quoted("0.1"),
   gasless: quoted("0.1"),
   bridge: { status: "idle" },
@@ -122,6 +121,21 @@ describe("selectWithdrawQuote", () => {
       gasAtomic: 0n,
       route: { kind: "direct" },
     })
+  })
+
+  it("holds a burn over the published limit or the portal's cap, fees included", () => {
+    const limit = String(PUBLIC_TX_LIMIT_USD)
+    const priced = quotes({ swap: quoted("0.1", dai(limit)) })
+    const rich = { wallet: wallet(true, dai("10000")) }
+    const atLimit = selectWithdrawQuote(typed(limit), priced, rich)
+    expect(atLimit.problem).toBeUndefined()
+    expect(atLimit.valid).toBe(true)
+    const over = selectWithdrawQuote(typed(`${limit}.01`), priced, rich)
+    expect(over.problem).toBe("public")
+    expect(over.valid).toBe(false)
+    const capped = selectWithdrawQuote(typed("100"), priced, { ...rich, txAmountCap: dai("99.99") })
+    expect(capped.problem).toBe("protocol")
+    expect(capped.valid).toBe(false)
   })
 
   it("lands a swap's no-gas output, and adds the gas share and what it costs to the burn", () => {

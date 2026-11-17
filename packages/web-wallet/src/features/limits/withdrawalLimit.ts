@@ -1,35 +1,15 @@
 /**
- * The per-withdrawal limit as the sheets and the gateways apply it: each burn counts what it spends,
- * fees included, at the nominal $1 valuation of the settlement token. `txAmountCap` is the source
- * portal's `TX_AMOUNT_CAP()`; a sheet passes undefined until it is read, and the gateway checks the
- * read cap before anything is signed.
+ * The words for front-core's per-withdrawal limit, and the gateways' guard. `txAmountCap` is the
+ * source portal's `TX_AMOUNT_CAP()`; the gateway checks the read cap before anything is signed.
  */
 import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import {
   NOMINAL_USD_VALUATION,
   checkProtocolCeiling,
-  withdrawalLimits,
+  withdrawalLimitProblem,
   withdrawalMax,
 } from "@obsidion/front-core"
 import { formatPublicLimit, type LimitProblem } from "./publicLimit"
-
-/** The first limit a burn of `debitAtomic` breaks; undefined when it fits. */
-export function withdrawalLimitProblem(
-  debitAtomic: bigint,
-  txAmountCap: bigint | undefined,
-  decimals = DEFAULT_DECIMALS,
-): LimitProblem | undefined {
-  const limits = withdrawalLimits({
-    debitAtomic,
-    decimals,
-    valuation: NOMINAL_USD_VALUATION,
-    txAmountCap,
-  })
-  if (limits.publicLimit === "valuation-unavailable") return "valuation"
-  if (limits.publicLimit === "over") return "public"
-  if (limits.protocolCeiling === "over") return "protocol"
-  return undefined
-}
 
 /** Why a burn is refused: a withdrawal from the balance, or a link's whole escrow sent to Ethereum. */
 export function withdrawalLimitRefusal(

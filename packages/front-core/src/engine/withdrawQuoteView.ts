@@ -14,7 +14,11 @@ import {
   type BridgeOutPriced,
 } from "../core/services/bridge/bridgeOutQuote"
 import type { SwapCommit } from "../core/services/bridge/withdrawalBurn"
-import { NOMINAL_USD_VALUATION, withdrawalMaxNet } from "../core/services/limits/amountLimits"
+import {
+  NOMINAL_USD_VALUATION,
+  withdrawalLimitProblem,
+  withdrawalMaxNet,
+} from "../core/services/limits/amountLimits"
 import { amountProblem, chargedAmount } from "../utils/amountInput"
 import { exceedsBalance, type BalanceView } from "./balances"
 import type { FasterWithdrawal, WithdrawalEta } from "./fasterOffers"
@@ -33,9 +37,6 @@ export interface FreshQuote extends SwapCommit {
 export function freshDaiForGas(fundsAsset: SwapEscrowOutput, gasAtomic: bigint): bigint {
   return fundsAsset === "ETH" ? 0n : gasAtomic
 }
-
-/** The first per-withdrawal limit a burn breaks: the public one, the network's, or one it cannot value. */
-export type WithdrawLimitProblem = "public" | "protocol" | "valuation"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
 export type WithdrawRoute =
@@ -129,11 +130,6 @@ export interface WithdrawContext {
   eta?: WithdrawalEta
   /** The first speed quote is out. */
   speedLoading: boolean
-  /** The first per-withdrawal limit a burn of `burnAtomic` breaks under `txAmountCap`. */
-  limitProblem: (
-    burnAtomic: bigint,
-    txAmountCap: bigint | undefined,
-  ) => WithdrawLimitProblem | undefined
 }
 
 /** The live quotes for the current asks. */
@@ -442,7 +438,7 @@ export function selectWithdrawQuote(
 
   // A floor not yet priced counts nothing, so only a known excess shows.
   const problem =
-    burnAtomic !== undefined ? quotes.limitProblem(burnAtomic, txAmountCap) : undefined
+    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
   const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
