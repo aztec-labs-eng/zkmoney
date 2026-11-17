@@ -40,6 +40,7 @@ import {
   slotGrids,
   subscriptionKey,
   within,
+  withRetiredGenerations,
   type AccountServiceConfig,
   type Database,
   type DepositFactsConfig,
@@ -238,13 +239,21 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     } satisfies OxideIdentityDeps
   }
 
-  const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => ({
-    deriveAddress,
-    identity: await identity(tuple),
-    resolveTag: (tag) => resolveTagViaRegistry(tag, { ...registry, tuple }),
-    ensDomain: required(tuple, "ensDomain"),
-    accountService: ctx.accountService,
-  })
+  /** Sign-in also admits an account on a retired rollup, which the web wallet upgrades. */
+  const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
+    const [current, retired] = await Promise.all([
+      identity(tuple),
+      // A failed read leaves no account ruled out, and an account this rollup verifies signs in.
+      bestEffort("unknown", chain.retiredRollupSources.read()),
+    ])
+    return {
+      deriveAddress,
+      identity: withRetiredGenerations(current, retired),
+      resolveTag: (tag) => resolveTagViaRegistry(tag, { ...registry, tuple }),
+      ensDomain: required(tuple, "ensDomain"),
+      accountService: ctx.accountService,
+    }
+  }
 
   /**
    * What the registered rail reads for `account`, which the sign-in's keys sign for: the chain, the

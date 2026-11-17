@@ -52,9 +52,13 @@ export interface AccountRequests {
   /**
    * Finds the account the passkey opens and registers it in the PXE. It sends nothing. When the
    * passkey carries none of the account's tags, the reply is `needsTag`, and `signInAction` opens
-   * the account once the person types the tag.
+   * the account once the person types the tag. When the account is on a rollup the deployment
+   * retired, the reply is `retired` and no account opens: the web wallet upgrades it.
    */
-  signIn: { params: PasskeyAssertion; result: SignedInAccount | { needsTag: true } }
+  signIn: {
+    params: PasskeyAssertion
+    result: SignedInAccount | { needsTag: true } | { retired: true }
+  }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
 }

@@ -4,12 +4,14 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { Linking } from "react-native"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
 import { afterSignIn, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
+import { webWalletUrl } from "../../logic/webWallet/webWallet"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
@@ -23,6 +25,7 @@ import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
 import { SignInScreen } from "../SignInScreen/SignInScreen"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
+import { UpgradeNoticeScreen } from "../UpgradeNoticeScreen/UpgradeNoticeScreen"
 
 interface Props {
   engine: EngineClient
@@ -202,6 +205,14 @@ export function Root({ engine, testPasskey }: Props) {
     )
   }
   if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />
+  if (signIn.retired) {
+    return (
+      <UpgradeNoticeScreen
+        onOpen={() => void Linking.openURL(webWalletUrl(state?.network))}
+        onLogOut={() => setSignIn(IDLE)}
+      />
+    )
+  }
   return (
     <SignInScreen
       route={route?.kind}

@@ -13,7 +13,14 @@ import type { PasskeyAssertResult, PasskeyCreation } from "@obsidion/passkey-web
 import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
 import { bytesToHex, concat, getContractAddress, namehash, type Address, type Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { keptAnswers, nameAccount, signIn, signUp, type SignInChain } from "../src/app/signIn"
+import {
+  keptAnswers,
+  nameAccount,
+  RetiredAccountError,
+  signIn,
+  signUp,
+  type SignInChain,
+} from "../src/app/signIn"
 import type { PasskeyAssertion } from "../src/protocol"
 
 const sha256 = (...parts: Uint8Array[]) =>
@@ -82,6 +89,8 @@ interface Account {
   l2Address: string
   /** The name it registered. The passkey in this file carries "ada". */
   name: string
+  /** The rollup its record names, when not this one. */
+  rollupVersion?: string
 }
 
 /** The registered account of a passkey made on a phone, which binds the second PRF slot. */
@@ -113,7 +122,9 @@ function chain(account?: Account): SignInChain {
     readAccountMetadataRegistry: async () => address("metadata registry"),
     readUserRecord: async (_registry: Address, a: Address) => {
       const held = at(a)
-      return held ? { rollupVersion: BigInt(ROLLUP), l2Address: held.l2Address } : null
+      return held
+        ? { rollupVersion: BigInt(held.rollupVersion ?? ROLLUP), l2Address: held.l2Address }
+        : null
     },
     readNamePortalRegistry: async () => REGISTRY,
     readFactoryImplementation: async (factory: Address) =>
@@ -288,6 +299,95 @@ describe("signIn", () => {
   ])("refuses $name", async ({ world, refusal }) => {
     const { key, chain: read } = await world(passkey())
     await expect(signIn(read, key.assert())).rejects.toMatchObject(refusal)
+  })
+})
+
+/** A rollup the deployment retired, whose Aztec generation derives another address. */
+const RETIRED = "5"
+
+/**
+ * `read` with the retired rollup's generation under the same factory, as `withRetiredGenerations`
+ * builds it; `incomplete` when the retired rollups failed to load.
+ */
+function withRetired(read: SignInChain, incomplete = false): SignInChain {
+  const [current] = read.identity.catalog
+  return {
+    ...read,
+    identity: incomplete
+      ? { ...read.identity, catalogIncomplete: true }
+      : {
+          ...read.identity,
+          admissibleRollupVersions: new Set([ROLLUP, RETIRED]),
+          catalog: [
+            ...read.identity.catalog,
+            { ...current!, fpcAddress: address("retired fpc"), rollupVersion: RETIRED },
+          ],
+        },
+  }
+}
+
+/** The account of `key` made on the retired rollup and never upgraded: its record holds that address. */
+const onRetired = async (key: Passkey): Promise<Account> => ({
+  ...(await accountOf(key)),
+  rollupVersion: RETIRED,
+  l2Address: `0x${"5e".repeat(32)}`,
+})
+
+describe("signIn with an account on a retired rollup", () => {
+  it("sends an account the Registry names only there to the web wallet", async () => {
+    const key = passkey()
+    await expect(signIn(withRetired(chain(await onRetired(key))), key.assert())).rejects.toThrow(
+      RetiredAccountError,
+    )
+  })
+
+  it("sends it there though the claim ledger holds the tag it reserved", async () => {
+    const key = passkey()
+    const account = await onRetired(key)
+    ledger([{ msk: account.msk, tag: "ada" }])
+    await expect(signIn(withRetired(chain(account)), key.assert())).rejects.toThrow(
+      RetiredAccountError,
+    )
+  })
+
+  it("signs in an account whose record is current, as before", async () => {
+    const key = passkey()
+    const account = await accountOf(key)
+    expect(await signIn(withRetired(chain(account)), key.assert())).toMatchObject({
+      address: account.l2Address,
+      tag: "ada",
+    })
+  })
+
+  it.each([
+    {
+      name: "a passkey of no account",
+      world: async () => withRetired(chain()),
+      refusal: { name: "NoWalletForPasskeyError" },
+    },
+    {
+      name: "an account whose record names another address on this rollup",
+      world: async (key: Passkey) =>
+        withRetired(chain({ ...(await accountOf(key)), l2Address: `0x${"cd".repeat(32)}` })),
+      refusal: { name: "NoWalletForPasskeyError" },
+    },
+    {
+      // Finding no account says nothing when the retired rollups' generations are missing.
+      name: "a passkey of no account while the retired rollups failed to load",
+      world: async () => withRetired(chain(), true),
+      refusal: { code: "wallet.notReady" },
+    },
+    {
+      name: "an account on the retired rollup while the retired rollups failed to load",
+      world: async (key: Passkey) => withRetired(chain(await onRetired(key)), true),
+      refusal: { code: "wallet.notReady" },
+    },
+  ])("refuses $name", async ({ world, refusal }) => {
+    const key = passkey()
+    // The earlier answer settles a key no account lists.
+    await expect(signIn(await world(key), key.assert(), key.assert())).rejects.toMatchObject(
+      refusal,
+    )
   })
 })
 

@@ -57,7 +57,7 @@ import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 import type { AccountRegistration } from "./registration"
-import { keptAnswers } from "./signIn"
+import { keptAnswers, RetiredAccountError } from "./signIn"
 import { openSignup, type RegistrationAsks } from "./signup"
 import type { AccountSipa } from "./sipa"
 
@@ -572,10 +572,17 @@ export function createEngine(deps: EngineDeps): Engine {
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
-      // A PXE emptied for this account boots the wallet again, and its lookup keeps the answer.
-      const held = await answers(assertion, (earlier) =>
-        enter((booted) => booted.find(assertion, earlier), true),
-      )
+      let held: OpenedAccount | undefined
+      try {
+        // A PXE emptied for this account boots the wallet again, and its lookup keeps the answer.
+        held = await answers(assertion, (earlier) =>
+          enter((booted) => booted.find(assertion, earlier), true),
+        )
+      } catch (e) {
+        // The web wallet upgrades an account on a retired rollup, and the app opens none.
+        if (e instanceof RetiredAccountError) return { retired: true }
+        throw e
+      }
       if (!held) return { needsTag: true }
       signup.end()
       const tag = held.name.get()

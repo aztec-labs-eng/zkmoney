@@ -6,6 +6,7 @@ import {
   OxideIdentityUnavailableError,
   requireVerifiedIdentity,
   resolveOxideIdentity,
+  retiredSignIn,
   type IdentityGeneration,
 } from "../../src/oxide/oxideIdentityGeneration"
 
@@ -387,6 +388,53 @@ describe("resolveOxideIdentity", () => {
 
     it("leaves the account unverified against this rollup's address", async () => {
       await expect(resolve(async () => L2)).resolves.toMatchObject({ kind: "unverified" })
+    })
+
+    describe("on a device that cannot derive that rollup's address", () => {
+      const deps = (records: Chain["records"], admissible = [ROLLUP, RETIRED_ROLLUP]) => ({
+        reader: readerFor({ ...chain, records }),
+        registry: REGISTRY,
+        catalog: [CURRENT, RETIRED],
+        rollupVersion: ROLLUP,
+        admissibleRollupVersions: new Set(admissible),
+      })
+
+      it("classifies the sign-in as retired", async () => {
+        const retired = { account: NEW_ACCOUNT, rollupVersion: RETIRED_ROLLUP }
+        await expect(resolveOxideIdentity(deps(chain.records), BOOTSTRAP, L2)).resolves.toEqual({
+          kind: "unverified",
+          accounts: [NEW_ACCOUNT],
+          retired,
+        })
+        await expect(retiredSignIn(deps(chain.records), BOOTSTRAP, L2)).resolves.toEqual(retired)
+      })
+
+      it.each([
+        {
+          name: "a record on this rollup under another address",
+          records: { [NEW_ACCOUNT.toLowerCase()]: { l2Address: OTHER_L2 } },
+        },
+        {
+          name: "a current record",
+          records: { [NEW_ACCOUNT.toLowerCase()]: { l2Address: L2 } },
+        },
+        { name: "no record", records: {} },
+      ])("classifies $name as no retired sign-in", async ({ records }) => {
+        await expect(retiredSignIn(deps(records), BOOTSTRAP, L2)).resolves.toBeUndefined()
+      })
+
+      it("classifies a record on a rollup the deployment does not name as no retired sign-in", async () => {
+        await expect(
+          retiredSignIn(deps(chain.records, [ROLLUP]), BOOTSTRAP, L2),
+        ).resolves.toBeUndefined()
+      })
+    })
+
+    it("classifies no sign-in as retired once that rollup's address was checked", async () => {
+      await expect(resolve(async () => L2)).resolves.toEqual({
+        kind: "unverified",
+        accounts: [NEW_ACCOUNT],
+      })
     })
   })
 

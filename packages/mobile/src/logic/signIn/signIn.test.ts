@@ -9,6 +9,13 @@ test("a sign-in that found the account, and a dismissed sheet, leave no message"
   assert.deepEqual(afterSignIn(undefined), IDLE)
 })
 
+test("an account on a retired rollup leaves the upgrade notice", () => {
+  assert.deepEqual(afterSignIn({ ok: true, value: { retired: true } }), {
+    busy: false,
+    retired: true,
+  })
+})
+
 test("a refused sign-in keeps its failure for the screen", () => {
   assert.deepEqual(afterSignIn({ ok: false, failure: REFUSED }), { busy: false, failure: REFUSED })
 })

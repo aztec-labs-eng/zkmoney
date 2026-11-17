@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { retiredIdentityGenerations } from "../../src/oxide/retiredIdentityGenerations"
+import type { Address } from "viem"
+import type { OxideIdentityDeps } from "../../src/oxide/oxideIdentityGeneration"
+import {
+  retiredIdentityGenerations,
+  withRetiredGenerations,
+} from "../../src/oxide/retiredIdentityGenerations"
 
 const tuple = (over: Partial<OxideEnvTuple>): OxideEnvTuple =>
   ({
@@ -41,5 +46,35 @@ describe("retiredIdentityGenerations", () => {
   it("skips an entry missing accountFactory or namePortal", () => {
     expect(retiredIdentityGenerations([tuple({ accountFactory: undefined })])).toEqual([])
     expect(retiredIdentityGenerations([tuple({ namePortal: undefined })])).toEqual([])
+  })
+})
+
+describe("withRetiredGenerations", () => {
+  const current: OxideIdentityDeps = {
+    reader: {} as OxideIdentityDeps["reader"],
+    registry: "0x00000000000000000000000000000000000000f2" as Address,
+    rollupVersion: "7",
+    catalog: [
+      {
+        fpcAddress: `0x${"bb".repeat(32)}`,
+        accountFactory: "0x00000000000000000000000000000000000000c2" as Address,
+        namePortal: "0x00000000000000000000000000000000000000e2" as Address,
+        rollupVersion: "7",
+      },
+    ],
+  }
+
+  it("admits each retired rollup and adds its generation after the current ones", () => {
+    const deps = withRetiredGenerations(current, [tuple({})])
+    expect(deps.admissibleRollupVersions).toEqual(new Set(["7", "6"]))
+    expect(deps.catalog).toEqual([...current.catalog, ...retiredIdentityGenerations([tuple({})])])
+    expect(deps.catalogIncomplete).toBe(false)
+  })
+
+  it("keeps the current catalog alone, and marks it incomplete, when the retired rollups failed to load", () => {
+    const deps = withRetiredGenerations(current, undefined)
+    expect(deps.admissibleRollupVersions).toEqual(new Set(["7"]))
+    expect(deps.catalog).toEqual(current.catalog)
+    expect(deps.catalogIncomplete).toBe(true)
   })
 })

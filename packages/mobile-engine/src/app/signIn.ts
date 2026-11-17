@@ -18,12 +18,14 @@ import {
   reservedTagMatch,
   resolveOxideIdentity,
   resolveRecoveredMsk,
+  retiredSignIn,
   tagMatches,
   type AccountServiceConfig,
   type EnteredClaim,
   type OxideIdentityDeps,
   type OxideL1Reader,
   type RegistryTagResolution,
+  type RetiredOxideIdentity,
 } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
@@ -85,6 +87,17 @@ export interface SignedIn {
   reserved?: string
   /** Set when the passkey carries none of the account's tags: `nameAccount` names it. */
   unnamed?: TagToConfirm
+}
+
+/**
+ * The passkey's account is on a rollup the deployment retired, which only a wallet that loads that
+ * rollup's generation opens. The web wallet upgrades it, so the app sends its owner there.
+ */
+export class RetiredAccountError extends Error {
+  constructor(retired: RetiredOxideIdentity) {
+    super(`the passkey's account ${retired.account} is on retired rollup ${retired.rollupVersion}`)
+    this.name = "RetiredAccountError"
+  }
 }
 
 /** A PRF read without user verification is another secret, so it is never the account's. */
@@ -228,8 +241,26 @@ export async function signIn(
     deriveAddress,
     anchorTiers(chain.accountService, identity),
   )
-  if (resolved.kind === "unknown") throw new NoWalletForPasskeyError()
   if (resolved.kind === "ambiguous") throw new AmbiguousPasskeyError()
+  if (resolved.kind === "unknown" || resolved.tier === "reservation") {
+    // Neither tier opens an account the Registry names on a retired rollup, and the ledger may
+    // still hold the tag such an account reserved there.
+    const asked =
+      resolved.kind === "resolved"
+        ? [resolved.msk]
+        : Object.values(backup?.candidates ?? candidates)
+    for (const msk of asked.filter((key) => key !== undefined)) {
+      const bootstrap = deriveBootstrapKey(msk).address
+      const retired = await retiredSignIn(identity, bootstrap, await deriveAddress(msk))
+      if (retired) throw new RetiredAccountError(retired)
+    }
+  }
+  if (resolved.kind === "unknown") {
+    // Without the retired rollups' generations, an account on one cannot be ruled out.
+    if (identity.catalogIncomplete)
+      throw new WalletError("wallet.notReady", "the retired rollups failed to load")
+    throw new NoWalletForPasskeyError()
+  }
   const { msk } = resolved
   const address = await deriveAddress(msk)
   const opened: SignedIn = {

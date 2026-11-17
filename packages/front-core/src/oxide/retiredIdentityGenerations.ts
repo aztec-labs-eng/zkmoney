@@ -1,6 +1,6 @@
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { IdentityGeneration } from "./oxideIdentityGeneration"
+import type { IdentityGeneration, OxideIdentityDeps } from "./oxideIdentityGeneration"
 
 /**
  * Not a real ClaimFPC — a retired-rollup generation never reads one live, so this placeholder is
@@ -32,4 +32,25 @@ export function retiredIdentityGenerations(
       },
     ]
   })
+}
+
+/**
+ * `current` with a generation for each retired rollup, which sign-in admits too. `retired` is
+ * undefined when the retired rollups failed to load: an account `current` verifies still signs
+ * in, but no account can be ruled out.
+ */
+export function withRetiredGenerations<D extends OxideIdentityDeps>(
+  current: D,
+  retired: readonly OxideEnvTuple[] | undefined,
+): D {
+  const sources = retired ?? []
+  return {
+    ...current,
+    admissibleRollupVersions: new Set([
+      ...(current.admissibleRollupVersions ?? [current.rollupVersion]),
+      ...sources.map((source) => source.rollupVersion),
+    ]),
+    catalog: [...current.catalog, ...retiredIdentityGenerations(sources)],
+    catalogIncomplete: current.catalogIncomplete === true || retired === undefined,
+  }
 }

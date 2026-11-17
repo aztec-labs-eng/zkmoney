@@ -17,6 +17,7 @@ import {
 } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { TagClaim } from "../src/app/claim"
+import { RetiredAccountError } from "../src/app/signIn"
 import type {
   BootedWallet,
   Engine,
@@ -322,6 +323,24 @@ describe("engine account", () => {
     page.engine.close()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(runs).toBe(2)
+  })
+
+  it("replies that an account on a retired rollup is the web wallet's, and opens none", async () => {
+    const answers = [
+      () =>
+        Promise.reject(
+          new RetiredAccountError({ account: `0x${"ab".repeat(20)}`, rollupVersion: "5" }),
+        ),
+      () => Promise.resolve(found()),
+    ]
+    const page = (open = running(() => Promise.resolve(booted({ find: () => answers.shift()!() }))))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: { retired: true } })
+    expect(page.states.at(-1)?.account).toBeUndefined()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: true,
+      value: { address: ADDRESS },
+    })
   })
 
   it("lets a refused sign-in try again, and opens one account for the page's life", async () => {
