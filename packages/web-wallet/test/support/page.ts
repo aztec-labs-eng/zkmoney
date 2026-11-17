@@ -50,7 +50,7 @@ import { rollupMigrationStores } from "../../src/features/migration/rollupMigrat
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
-import { chainClock } from "@obsidion/front-core"
+import { chainClock } from "../../src/features/paylink/chainClock"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
 import { highFees } from "../../src/features/fees/highFees"
