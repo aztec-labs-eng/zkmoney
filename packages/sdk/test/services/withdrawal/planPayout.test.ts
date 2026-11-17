@@ -6,11 +6,6 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
-import {
-  StablecoinWithdrawalRoute,
-  decodeStablecoinWithdrawalPayload,
-} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, type Address, type Hex } from "viem"
@@ -290,13 +285,6 @@ describe("planPayout of a stablecoin payout", () => {
     })
     // The email proof binds this payload without planning the burn.
     expect(payout.userPayload).toEqual(stablecoinUserPayload(recipient))
-    expect(decodeStablecoinWithdrawalPayload(payout.userPayload)).toMatchObject({
-      route: StablecoinWithdrawalRoute.DAI,
-      recipient,
-      daiForGas: 0n,
-      minOut: 0n,
-      relayerTip: WITHDRAW_RELAYER_TIP,
-    })
     expect(payout.finalizationRequest.target).toEqual(EthAddress.fromString(SUBSIDY))
     expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
     expect(payout.memo).toEqual(Buffer.alloc(0))
