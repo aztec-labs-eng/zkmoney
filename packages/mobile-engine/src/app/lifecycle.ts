@@ -17,11 +17,17 @@ export interface Lifecycle {
    * the app is best effort, so a throw there never stops the work or changes its outcome.
    */
   backgroundWork<T>(reason: BusyWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
+  /**
+   * Has the app hold background time while `keep` reads true, alongside `backgroundWork`'s, until
+   * the returned function stops it. The page feeds it the operation it proves (`account.operation`'s
+   * `keep` line), so every flow that runs an operation holds the time with no call of its own.
+   */
+  holdWhile(keep: ReadonlyStore<boolean>): () => void
 }
 
 /**
- * The lifecycle the app reports. `hold` tells the app that work began, with true, and that the last
- * of it ended. A plain browser has no app to tell.
+ * The lifecycle the app reports. `hold` tells the app that the page needs background time, with
+ * true, and that it no longer does. A plain browser has no app to tell.
  */
 export function createLifecycle(
   pace: Pick<Pace, "wake">,
@@ -30,6 +36,16 @@ export function createLifecycle(
   const visible = memoryStore(true)
   const busy = memoryStore<EngineBusy | undefined>(undefined)
   const running: { reason: BusyWork; expired: AbortController }[] = []
+  const keeping = new Set<ReadonlyStore<boolean>>()
+  let held = false
+  // One hold for all of it: the app hears true when the first need starts and false when the last
+  // ends.
+  const sync = () => {
+    const needed = running.length > 0 || [...keeping].some((keep) => keep.get())
+    if (needed === held) return
+    held = needed
+    bestEffortSync(() => hold(needed), undefined)
+  }
   const publish = () =>
     busy.set(
       running.length === 0
@@ -58,14 +74,24 @@ export function createLifecycle(
     async backgroundWork(reason, run) {
       const work = { reason, expired: new AbortController() }
       running.push(work)
-      if (running.length === 1) bestEffortSync(() => hold(true), undefined)
+      sync()
       bestEffortSync(publish, undefined)
       try {
         return await run(work.expired.signal)
       } finally {
         running.splice(running.indexOf(work), 1)
-        if (running.length === 0) bestEffortSync(() => hold(false), undefined)
+        sync()
         bestEffortSync(publish, undefined)
+      }
+    },
+    holdWhile(keep) {
+      keeping.add(keep)
+      const stop = keep.subscribe(sync)
+      sync()
+      return () => {
+        stop()
+        keeping.delete(keep)
+        sync()
       }
     },
   }

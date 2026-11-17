@@ -272,6 +272,10 @@ export function createEngine(deps: EngineDeps): Engine {
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
   const operation = keepOpen(derived([opened], (held) => held?.operations))
+  // Whatever flow runs the operation, leaving the app would pause it while its line is `keep`.
+  const stopHolding = deps.lifecycle.holdWhile(
+    derived([operation], (shown) => shown?.line === "keep"),
+  )
 
   const state = derived(
     [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy, operation],
@@ -338,7 +342,8 @@ export function createEngine(deps: EngineDeps): Engine {
    * sdk holds a send until the one before it is in a block, and the app allows a signature for two
    * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
    * would outlast it. The app holds background time around the operation's run, while the payment
-   * proves and until the node has it: from then the chain needs nothing more of the page.
+   * proves and until the node has it: from then the chain needs nothing more of the page. The
+   * operation's `keep` line holds the same time, so the two overlap and the app holds it once.
    */
   const pay = async <T extends { txHash: string }>(
     reason: BusyWork,
@@ -467,6 +472,7 @@ export function createEngine(deps: EngineDeps): Engine {
     lifecycle: deps.lifecycle.hear,
     close() {
       closed = true
+      stopHolding()
       runtime?.stop()
       opened.get()?.milestones.stop()
       account.close()

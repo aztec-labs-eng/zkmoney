@@ -710,6 +710,45 @@ describe("engine keep-open notice", () => {
     expect(notice(page)).toBeUndefined()
   })
 
+  it("has the app hold background time while a withdrawal's line is keep, with no call of its own", async () => {
+    vi.useFakeTimers()
+    const held = account()
+    const page = (open = running(holding(held)))
+    await signIn(page)
+    const burn = { operationId: "burn", flow: "withdraw", summary: "$5 to 0xb0b…" } as const
+    await held.operations.begin(burn)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notice(page)?.line).toBe("keep")
+    expect(page.holds).toEqual([true])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
+
+    await held.operations.apply("burn", { type: "sent", txHash: SENT.txHash })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notice(page)?.line).toBe("safe")
+    expect(page.holds).toEqual([true, false])
+  })
+
+  it("gives the time back when the operation fails, and when the page closes", async () => {
+    vi.useFakeTimers()
+    const held = account()
+    const page = (open = running(holding(held)))
+    await signIn(page)
+    await held.operations.begin({ operationId: "one", flow: "withdraw", summary: "$1 to 0xb0b…" })
+    await vi.advanceTimersByTimeAsync(0)
+    await held.operations.apply("one", { type: "failed", cause: "dropped", at: Date.now() })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notice(page)).toBeUndefined()
+    expect(page.holds).toEqual([true, false])
+
+    await held.operations.begin({ operationId: "two", flow: "withdraw", summary: "$2 to 0xb0b…" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.holds).toEqual([true, false, true])
+    page.stop()
+    page.engine.close()
+    open = undefined
+    expect(page.holds).toEqual([true, false, true, false])
+  })
+
   it("drops the notice with no safe line when a payment fails", async () => {
     vi.useFakeTimers()
     const { send, take } = proving(new WalletError("tx.failed"))
