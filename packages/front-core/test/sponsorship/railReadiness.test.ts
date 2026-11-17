@@ -4,13 +4,10 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import type { ClaimSponsorContext } from "@obsidion/sdk"
 import {
-  RAIL_REGISTERED,
   railWaits,
   sponsoredRail,
   sponsoredRailPending,
-  type AccountRailDeps,
   type RailServices,
 } from "../../src/core/sponsorship"
 import { memoryStore } from "../../src/engine/store"
@@ -88,7 +85,9 @@ describe("sponsoredRail", () => {
   })
 
   it("keeps a read that cannot answer as read-error", async () => {
-    const r = rail([], () => sponsoredRailPending({} as AccountRailDeps))
+    const r = rail([], () =>
+      sponsoredRailPending(() => Promise.reject(new Error("node unreachable"))),
+    )
     expect(await r.entry.read()).toEqual({ pending: "read-error" })
   })
 
@@ -104,26 +103,18 @@ describe("sponsoredRail", () => {
 })
 
 describe("sponsoredRailPending", () => {
-  const RAIL = {} as AccountRailDeps
-
   it("reads the account as ready once the registered rail sponsors it", async () => {
-    const asked: string[] = []
-    const sponsor = async (_: AccountRailDeps, railName: string) => {
-      asked.push(railName)
-      return {} as ClaimSponsorContext
-    }
-    expect(await sponsoredRailPending(RAIL, sponsor)).toBe(false)
-    expect(asked).toEqual([RAIL_REGISTERED])
+    expect(await sponsoredRailPending(() => Promise.resolve({}))).toBe(false)
   })
 
   it("answers why the rail cannot sponsor the account yet", async () => {
     const sponsor = () => Promise.reject(new RegistrationPendingError(MESSAGE))
-    expect(await sponsoredRailPending(RAIL, sponsor)).toEqual(MESSAGE)
+    expect(await sponsoredRailPending(sponsor)).toEqual(MESSAGE)
   })
 
   it("answers read-error for any other failure", async () => {
     const sponsor = () => Promise.reject(new Error("node unreachable"))
-    expect(await sponsoredRailPending(RAIL, sponsor)).toEqual({ pending: "read-error" })
+    expect(await sponsoredRailPending(sponsor)).toEqual({ pending: "read-error" })
   })
 })
 

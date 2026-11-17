@@ -18,22 +18,21 @@ import { within } from "../../engine/runtime"
 import type { Service } from "../../engine/service"
 import type { ReadonlyStore } from "../../engine/store"
 import { RegistrationPendingError, type RegistrationPending } from "../../oxide/registrationGate"
-import { accountRailSponsor, type AccountRailDeps } from "./accountRail"
-import { RAIL_REGISTERED } from "./rails"
 
 const RAIL_RECHECK_MS = 12_000
 
 /**
  * Why the account cannot ride the sponsored rail yet, or false when it can: it holds a subscription
- * note, or its registration message is ready. A read that cannot answer is `read-error`, which
- * blocks the route and is re-asked on the same timer, so an outage never reads as ready.
+ * note, or its registration message is ready. `sponsor` asks the registered rail
+ * (`RAIL_REGISTERED`) for the account's sponsor, as the account's payments do. A read that cannot
+ * answer is `read-error`, which blocks the route and is re-asked on the same timer, so an outage
+ * never reads as ready.
  */
 export async function sponsoredRailPending(
-  rail: AccountRailDeps,
-  sponsor = accountRailSponsor,
+  sponsor: () => Promise<unknown>,
 ): Promise<RegistrationPending | false> {
   try {
-    await sponsor(rail, RAIL_REGISTERED)
+    await sponsor()
     return false
   } catch (error) {
     if (error instanceof RegistrationPendingError) return error.state

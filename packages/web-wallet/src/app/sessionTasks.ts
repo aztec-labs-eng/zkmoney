@@ -45,6 +45,7 @@ import {
   reorg,
   savingsLookup,
   sipaBroadcasts,
+  RAIL_REGISTERED,
   sponsoredRail,
   sponsoredRailPending,
   transferScan,
@@ -126,7 +127,7 @@ import { chainFunding, fundingTransfers } from "../features/registration/registr
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
-import { accountRail } from "../features/registration/claimSponsorship"
+import { claimSponsorContext } from "../features/registration/claimSponsorship"
 import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
@@ -668,7 +669,10 @@ export function sessionTasks(session: Core) {
     ? sponsoredRail(
         session.page.query,
         { wallet, account, contractService },
-        { read: (ready) => sponsoredRailPending(accountRail({ session, ...ready })) },
+        {
+          read: (ready) =>
+            sponsoredRailPending(() => claimSponsorContext({ session, ...ready }, RAIL_REGISTERED)),
+        },
       )
     : UNREAD_RAIL
   const sipaAddresses =
