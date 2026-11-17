@@ -766,30 +766,20 @@ describe("the flow's live quote", () => {
     })
   })
 
-  it("keeps a mainnet DAI review unconfirmable while nothing pays the burn's fee there", async () => {
+  it("lets a mainnet DAI review be confirmed, since the ClaimFPC pays the burn's fee there", async () => {
     const burn = burning({ readWithdrawFacts: () => Promise.resolve(facts(Network.MAINNET, PROD)) })
     const page = await signedIn(burn.held)
-    const flowId = await reviewed(page)
+    await reviewed(page)
     await vi.waitFor(() =>
       expect(page.withdraw()?.flow?.recipient?.screening.status).toBe("compliant"),
     )
     const { view } = page.withdraw()!.flow!
-    const refused = await page.request("withdraw", { flowId })
     expect({
       coin: view.coin,
       priced: view.feeAtomic !== undefined,
       unsendable: view.unsendable,
       valid: view.valid,
-      refused: refused.failure?.code,
-      burned: burn.burned.length,
-    }).toEqual({
-      coin: "DAI",
-      priced: true,
-      unsendable: "fees",
-      valid: false,
-      refused: "invariant",
-      burned: 0,
-    })
+    }).toEqual({ coin: "DAI", priced: true, unsendable: undefined, valid: true })
   })
 
   it.each([

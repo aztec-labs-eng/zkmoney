@@ -78,7 +78,6 @@ import { sponsorMined } from "./sponsorMined"
 import { passkeySigner } from "./signer"
 import { withdrawFacts, type WithdrawQuoteReads } from "./withdraw"
 import { openWithdrawBurn } from "./withdrawBurn"
-import { sponsoredFee } from "./withdrawFee"
 import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
@@ -367,12 +366,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
-    const sponsor = keyedService<[], AztecAddress>("sponsorFpc", { retry: "manual" }, async () => {
-      await contracts.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-      const address = await contracts.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-      if (!address) throw new WalletError("config.invalid", "the profile names no SponsorFPC")
-      return address
-    })
     const rail = railDeps(
       tuple,
       found,
@@ -389,6 +382,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
     )
     const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
+    /** Who pays each of the account's batches, and what a mined one owes: its payments' and its burns'. */
+    const sponsorship = {
+      sponsor: () => registeredSponsor(rail),
+      sponsorMined: sponsorMined({ subscriptions, account, owed: owedRefuels }),
+    }
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
       { retry: "manual" },
@@ -410,8 +408,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
-      sponsor: () => registeredSponsor(rail),
-      sponsorMined: sponsorMined({ subscriptions, account, owed: owedRefuels }),
+      ...sponsorship,
       paylinks: () => paylinks().ready(),
       voucherAvailable: async () =>
         (await bestEffort(
@@ -471,11 +468,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     /** The runtime's, once the engine starts the account's Tasks. */
     let wake: (task: Task) => void = () => {}
     const burnWithdrawal = openWithdrawBurn({
-      network,
       token: main,
       account,
       prepare: async () => main.setTeeSigner(await connected()),
-      fee: () => sponsoredFee(wallet.node, sponsor().ready()),
+      ...sponsorship,
       chain: { ...chain, withdrawalExecutorAt },
       l1,
       session: {

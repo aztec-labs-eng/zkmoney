@@ -283,7 +283,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
  * A sponsored batch's failure in the codes the app words: what the ClaimFPC refused, or a
  * registration the rail cannot gate on yet. Anything else stays as it was.
  */
-function sponsorshipFailure(e: unknown): unknown {
+export function sponsorshipFailure(e: unknown): unknown {
   if (e instanceof RegistrationPendingError)
     return new WalletError("sponsorship.registrationPending", e.state.pending, { cause: e })
   const refusal = sponsorshipRefusal(e, true)
