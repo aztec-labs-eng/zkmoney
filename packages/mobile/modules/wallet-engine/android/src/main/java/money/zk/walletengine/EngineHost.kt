@@ -22,8 +22,13 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal const val TAG = "WalletEngine"
@@ -50,7 +55,7 @@ internal class EngineHost(activity: Activity) {
      * The handlers the page reads on iOS, `window.webkit.messageHandlers`, over the web view's
      * channel: each post resolves with the app's reply, or rejects with its reason.
      */
-    private val handlers = """
+    private fun handlers(prover: Boolean) = """
       (() => {
         const channel = window.$CHANNEL
         if (!channel || window.webkit) return
@@ -72,6 +77,7 @@ internal class EngineHost(activity: Activity) {
           }),
         })
         const handlers = { $BRIDGE: handler("$BRIDGE") }
+        if ($prover) handlers.${ChonkProver.HANDLER} = handler("${ChonkProver.HANDLER}")
         Object.defineProperty(window, "webkit", {
           value: Object.freeze({ messageHandlers: Object.freeze(handlers) }),
         })
@@ -102,6 +108,10 @@ internal class EngineHost(activity: Activity) {
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
+  /** Signs the payments the page sends. */
+  val signer = PaymentSigner()
+  /** Creates the passkey a sign-up asks for. */
+  val creator = PasskeyCreator()
 
   /** The activity whose window holds the web view: a web view in no window is throttled. */
   private var activity: Activity = activity
@@ -109,11 +119,14 @@ internal class EngineHost(activity: Activity) {
   private val context = MutableContextWrapper(activity)
   private val debug = WalletEngineModule.debuggable(activity)
   private val page = EnginePage(activity.assets)
+  private val prover = ChonkProver.available
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** The app's requests the page has not answered yet, by id. */
   private val replies = mutableMapOf<String, CompletableDeferred<String>>()
   private var web: WebView
 
   init {
+    if (prover) ChonkProver.clear(activity)
     WebView.setWebContentsDebuggingEnabled(debug)
     web = makeWebView()
     attach(activity)
@@ -162,7 +175,7 @@ internal class EngineHost(activity: Activity) {
     // Only frames of the page's own origin get the channel; of those, only the page is heard.
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
-    WebViewCompat.addDocumentStartJavaScript(this, handlers, origin)
+    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover), origin)
     loadUrl(EnginePage.START)
   }
 
@@ -185,8 +198,11 @@ internal class EngineHost(activity: Activity) {
       if (error != null) text.put("error", error) else text.put("value", value ?: JSONObject.NULL)
       reply.postMessage(text.toString())
     }
-    if (body.optString("name") == BRIDGE) receive(body.optJSONObject("body"), answer)
-    else answer(null, "unknown sender")
+    when (body.optString("name")) {
+      BRIDGE -> receive(body.optJSONObject("body"), answer)
+      ChonkProver.HANDLER -> if (prover) prove(body.opt("body"), answer) else answer(null, "unknown message")
+      else -> answer(null, "unknown sender")
+    }
   }
 
   private fun receive(message: JSONObject?, answer: (Any?, String?) -> Unit) {
@@ -198,7 +214,47 @@ internal class EngineHost(activity: Activity) {
         onState(text)
         answer(null, null)
       }
+      kind == "sign" && text != null -> respond(answer) {
+        signer.sign(text, activity, activity.applicationContext)
+      }
+      kind == "create" && text != null -> respond(answer) {
+        creator.create(text, activity, activity.applicationContext)
+      }
+      kind == "read" && text != null -> respond(answer) {
+        creator.read(text, activity, activity.applicationContext)
+      }
       else -> answer(null, "unknown message")
+    }
+  }
+
+  /** Replies with what `work` gives, or with why it failed. */
+  private fun respond(answer: (Any?, String?) -> Unit, work: suspend () -> String) {
+    scope.launch {
+      try {
+        answer(work(), null)
+      } catch (e: Exception) {
+        answer(null, e.message ?: e.toString())
+      }
+    }
+  }
+
+  /** Proves the steps the page sent and replies with the proof's two forms, all as base64. */
+  private fun prove(body: Any?, answer: (Any?, String?) -> Unit) {
+    val steps = (body as? String)?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+      ?: return answer(null, "the steps are not base64")
+    scope.launch {
+      try {
+        val proof = ChonkProver.prove(activity.applicationContext, activity.intent, steps)
+        val encoder = Base64.getEncoder()
+        answer(
+          JSONObject()
+            .put("proof", encoder.encodeToString(proof.fields))
+            .put("compressed", encoder.encodeToString(proof.compressed)),
+          null,
+        )
+      } catch (e: Exception) {
+        answer(null, e.message ?: e.toString())
+      }
     }
   }
 
@@ -214,8 +270,9 @@ internal class EngineHost(activity: Activity) {
     }
   }
 
-  /** A page that loads has not seen the app's earlier requests. */
+  /** A page that loads holds no account: after a sign-out, or after the last page's process died. */
   private fun loaded() {
+    signer.credential = null
     for (reply in replies.values) reply.completeExceptionally(notLoaded())
   }
 

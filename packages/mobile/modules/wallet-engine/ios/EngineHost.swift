@@ -17,6 +17,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   private(set) var state: String?
   /// Signs the payments the page sends.
   let signer = PaymentSigner()
+  /// Creates the passkey a sign-up asks for.
+  let creator = PasskeyCreator()
   private let web: WKWebView
 
   /// Loads the page. WebKit suspends a web view outside a window, so it sits in `window`.
@@ -130,21 +132,13 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       onState(json)
       replyHandler(nil, nil)
     case ("sign", let hash?):
-      Task {
-        do {
-          replyHandler(try await signer.sign(hash, in: web.window), nil)
-        } catch {
-          replyHandler(nil, error.localizedDescription)
-        }
-      }
+      answer(replyHandler) { [web, signer] in try await signer.sign(hash, in: web.window) }
+    case ("create", let ask?):
+      answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
+    case ("read", let ask?):
+      answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
     case ("storeKey", _):
-      Task {
-        do {
-          replyHandler(try await StoreKey.read(), nil)
-        } catch {
-          replyHandler(nil, error.localizedDescription)
-        }
-      }
+      answer(replyHandler) { try await StoreKey.read() }
     case ("forgetStoreKey", _):
       do {
         try StoreKey.forget()
@@ -159,6 +153,20 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     #endif
     default:
       replyHandler(nil, "unknown message")
+    }
+  }
+
+  /// Replies with what `work` gives, or with why it failed.
+  private func answer(
+    _ replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void,
+    _ work: @escaping @MainActor () async throws -> String
+  ) {
+    Task {
+      do {
+        replyHandler(try await work(), nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
     }
   }
 
