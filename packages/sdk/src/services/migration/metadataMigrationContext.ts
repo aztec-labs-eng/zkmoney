@@ -9,7 +9,7 @@ import {
 } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { loadClaimFpcPolicy, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
+import { claimSponsorRail } from "../claimFpc/claimSponsor.js"
 
 /** Bind both gates, the token and the broadcaster to one destination deployment before any signing. */
 export async function metadataMigrationContext(
@@ -19,17 +19,9 @@ export async function metadataMigrationContext(
   user: AztecAddress,
 ) {
   const rail = async (name: string, gate: "nameClaim" | "registration") => {
-    const { rail, fpcAddress } = await loadClaimFpcPolicy(contracts, name)
-    if (!fpcAddress || rail.gate !== gate)
-      throw new Error(`Destination ${name} sponsorship is unavailable`)
-    const sponsor = {
-      fpcAddress,
-      fpcArtifact: await contracts.getArtifactForContract(DEFAULT_CONTRACTS.claimFpc, fpcAddress),
-      railId: rail.railId,
-      gate: rail.gate,
-      policy: rail.policy,
-    }
-    return { ...sponsor, fpcArtifact: await registerSponsorFpc(wallet, sponsor), user }
+    const { sponsor, rail } = await claimSponsorRail(wallet, contracts, name)
+    if (rail.gate !== gate) throw new Error(`Destination ${name} sponsorship is unavailable`)
+    return { ...sponsor, user }
   }
   const bootstrap = await rail("registration-broadcast", "nameClaim")
   const registered = await rail("registered", "registration")
@@ -44,7 +36,12 @@ export async function metadataMigrationContext(
     DEFAULT_CONTRACTS.oxideToken,
     tokenAddress,
   )
-  await ensureContractRegisteredInPXE(wallet.pxe, wallet.node, tokenAddress, async () => tokenArtifact)
+  await ensureContractRegisteredInPXE(
+    wallet.pxe,
+    wallet.node,
+    tokenAddress,
+    async () => tokenArtifact,
+  )
   return {
     bootstrap,
     registered,
