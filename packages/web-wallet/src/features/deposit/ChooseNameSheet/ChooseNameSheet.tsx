@@ -7,10 +7,10 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { InviteFriendActions, InviteFriendRow } from "../../invite/InviteFriendRow"
 import { useInvite } from "../../invite/useInvite"
 import { fireOnboardingEvent } from "../../../lib/analytics"
+import { registrationAsks } from "../../../config/registrationAsks"
 import { usdFigure } from "../../../ui/format"
 import { chooseOwnName, type ChosenNameClaim } from "../../registration/chooseOwnName"
 import { openRegistration } from "../../registration/openRegistration"
-import { askedTotal } from "../../registration/registrationAsk"
 import type { RegistrationRoute } from "@obsidion/front-core"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
@@ -20,7 +20,7 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./ChooseNameSheet.copy"
 import { confirmsAtPick } from "./nameChoice"
 
-export const PAY_PRICE = usdFigure(formatUnits(askedTotal("standard"), 18))
+export const PAY_PRICE = usdFigure(formatUnits(registrationAsks.standard, 18))
 const CHOSEN_ROUTES: Record<"invite" | "past-user" | "pay", string> = {
   "invite": "invite",
   "past-user": "past_user",

@@ -1,4 +1,5 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { WalletError } from "../engine/errors"
 
 /**
  * Read a manifest field a rail cannot run without — a thin manifest fails
@@ -10,7 +11,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
 ): NonNullable<OxideEnvTuple[K]> {
   const value = tuple[field]
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
-    throw new Error(`oxide manifest lacks ${String(field)}`)
+    throw new WalletError("config.invalid", `oxide manifest lacks ${String(field)}`)
   }
   return value
 }
