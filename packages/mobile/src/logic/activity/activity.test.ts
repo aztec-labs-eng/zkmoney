@@ -38,7 +38,7 @@ test("a transfer's row names its verified name, a sent-to address, else the web'
   ]
   for (const [item, title, amount] of cases) {
     const row = rowView(item)
-    assert.deepEqual([row.title, row.amount, row.status], [title, amount, undefined])
+    assert.deepEqual([row.counterparty, row.amount, row.status], [title, amount, undefined])
     assert.deepEqual(row.avatar, { name: title })
   }
 })

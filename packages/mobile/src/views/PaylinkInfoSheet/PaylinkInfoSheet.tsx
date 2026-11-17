@@ -9,7 +9,7 @@ import {
   space,
   StableText,
   type Variants,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { copy } from "./PaylinkInfoSheet.copy"
 
 /** Which wording to show, without a voucher then with one: none while the page checks. */
@@ -48,11 +48,11 @@ export function PaylinkInfoSheet({ voucher, onClose }: { voucher?: boolean; onCl
       />
       <View style={styles.steps}>
         {steps.map(([title, body], i) => (
-          <NumberedStepRow key={title} number={i + 1} title={title} body={body} />
+          <NumberedStepRow key={title} index={i + 1} title={title} body={body} />
         ))}
       </View>
       <View style={styles.gotIt}>
-        <Button kind="secondary" label={copy.gotIt} onPress={onClose} />
+        <Button buttonStyle="secondary" title={copy.gotIt} onPress={onClose} />
       </View>
     </Sheet>
   )
