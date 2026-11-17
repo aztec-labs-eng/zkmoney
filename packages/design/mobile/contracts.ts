@@ -2,7 +2,7 @@
  * Compiled by `pnpm typecheck`: each component a contract covers takes the contract's props, through the
  * export the inventory names for the app. A failure names the component.
  */
-import type { ComponentContracts, components } from "./core/components"
+import type { ComponentContracts, components } from "../core/src/components"
 import type * as ds from "./index"
 
 type Takes<Props, Contract> = {

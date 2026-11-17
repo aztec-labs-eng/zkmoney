@@ -1,19 +1,20 @@
 # The mobile design system
 
-The app's tokens and the components its screens are built from. The design itself, which is the colors, gradients, shadows, spacing, radii, type, glyphs, fonts and the list of components, is `@obsidion/design-core`'s, a copy of the web design system's (`@obsidion/web-ds`) until web-ds draws from it after launch. The components are the app's own.
+The mobile app's design system, `@obsidion/mobile-ds`: the tokens and the components its screens are built from. The design itself, which is the colors, gradients, shadows, spacing, radii, type, glyphs, fonts and the list of components, is `@obsidion/design-core`'s, a copy of the web design system's (`@obsidion/web-ds`) until web-ds draws from it after launch. The components are the app's own.
 
-- `core` holds design-core's modules as `pnpm design:sync` copies them, and the same command copies Sen into `assets/fonts`. Never edit them here: change `packages/design/core`, then run `pnpm design:sync`. `design.test.ts` fails when a copy differs from the source. [The shared design source](../../../../docs/conventions/design-core.md) explains the package.
+It is a member of the app's own pnpm root (`packages/mobile`), not the monorepo's, because React Native installs only there. Install from `packages/mobile`. It asks for the exact React, React Native and library versions the app pins, and `design.test.ts` fails when they differ, so the app bundles one copy of each. The app's Metro resolves every package this folder imports from the app, and compiles it with the app's Babel and TypeScript settings.
 
-- `tokens.ts` holds the values that screens and components share, by the names the app uses, and takes the design's from `core`; `docs/Tokens.md` lists its groups.
+- It imports design-core's modules from `../core/src`, and the app embeds design-core's static Sen fonts from `../core/fonts`. Change the design in `packages/design/core`. [The shared design source](../../../docs/conventions/design-core.md) explains the package.
+- `tokens.ts` holds the values that screens and components share, by the names the app uses, and takes the design's from design-core; `docs/Tokens.md` lists its groups.
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in `docs/<Name>.md`, in the web design system's format.
-- `index.ts` exports them all. Code outside `ds` imports from its `index.ts` and nothing deeper.
+- `index.ts` exports them all. The app imports `@obsidion/mobile-ds` and nothing deeper.
 
 ## Rules
 
 - A screen takes every color, font, spacing, radius, size and layer from the tokens. When it needs one the tokens lack, add a token named by what it styles.
 - A piece of UI that a second screen needs, or that a screen would otherwise style by hand, becomes a component here, with its story and its doc, before a screen uses it. It goes into design-core's list of components first: `design.test.ts` fails on a component that `index.ts` exports and the list does not name.
 - A color, gradient, shadow, spacing, radius, text style or glyph that the design lacks goes into design-core, not into `tokens.ts` as a value. A size or a layout value stays in `tokens.ts`.
-- Components hold no wallet logic and import no code from outside `ds`; Backdrop, BrandLockup and Qr take their images from `assets/`. Their words come in as props, apart from a few labels such as Back and Close in their own `.copy.ts` files.
+- Components hold no wallet logic and import no code from the app; Backdrop, BrandLockup, EmptyState and Qr take their images from this folder's `assets/`. Their words come in as props, apart from a few labels such as Back and Close in their own `.copy.ts` files.
 
 ## Browse it
 

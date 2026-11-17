@@ -1,5 +1,5 @@
 import { Image, StyleSheet, View } from "react-native"
-import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "../../ds"
+import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "@obsidion/mobile-ds"
 import { copy } from "./PaylinkInfoSheet.copy"
 
 /** The web wallet's `PaylinkInfoModal`: what a paylink is, in three steps. */

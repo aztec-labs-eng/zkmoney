@@ -2,7 +2,7 @@ export { ActivityRow, type ActivityRowAction, type ActivityRowProps } from "./Ac
 export { ActivityRowSkeleton } from "./ActivityRowSkeleton"
 export { Announced } from "./Announced"
 export { Avatar } from "./Avatar"
-export { avatarColors } from "./core/avatars"
+export { avatarColors } from "../core/src/avatars"
 export { Backdrop } from "./Backdrop"
 export { BrandLockup } from "./BrandLockup"
 export { Button, type ButtonProps } from "./Button"

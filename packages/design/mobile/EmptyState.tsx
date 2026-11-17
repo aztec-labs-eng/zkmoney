@@ -3,8 +3,8 @@ import { Text } from "./Text"
 import { art as sizes, size, space } from "./tokens"
 
 const ART = {
-  contacts: require("../../assets/empty-contacts.webp"),
-  chat: require("../../assets/empty-txns.webp"),
+  contacts: require("./assets/empty-contacts.webp"),
+  chat: require("./assets/empty-txns.webp"),
 } as const
 
 /** What a page with nothing to list shows: the web's `ww-empty`, with its illustration. */

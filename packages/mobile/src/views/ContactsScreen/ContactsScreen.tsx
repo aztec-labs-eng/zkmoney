@@ -1,6 +1,6 @@
 import type { EngineAccount, EngineContact } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { Card, EmptyState, GroupLabel, layer, ScreenHeader, space } from "../../ds"
+import { Card, EmptyState, GroupLabel, layer, ScreenHeader, space } from "@obsidion/mobile-ds"
 import { recentOf, type Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { ContactItem } from "../ContactItem/ContactItem"

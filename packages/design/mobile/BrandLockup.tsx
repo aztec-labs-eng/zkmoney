@@ -6,7 +6,7 @@ export function BrandLockup() {
   return (
     <View style={styles.brand} accessible accessibilityLabel="zk.money">
       <View style={styles.tile}>
-        <Image source={require("../../assets/app-icon-glow.webp")} style={styles.art} />
+        <Image source={require("./assets/app-icon-glow.webp")} style={styles.art} />
         <Text style={[styles.tileText, { top: 13 }]}>zk.</Text>
         <Text style={[styles.tileText, { top: 21 }]}>money</Text>
       </View>

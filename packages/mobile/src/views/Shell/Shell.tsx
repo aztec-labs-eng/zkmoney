@@ -25,7 +25,7 @@ import {
   TopBar,
   useTabBarHeight,
   type TabBarItem,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"

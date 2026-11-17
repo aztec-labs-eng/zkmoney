@@ -16,7 +16,7 @@ export function Backdrop({ kind }: { kind: "shell" | "landing" }) {
   if (kind === "landing") {
     return (
       <Image
-        source={require("../../assets/landing-glow.webp")}
+        source={require("./assets/landing-glow.webp")}
         resizeMode="stretch"
         style={{
           position: "absolute",
@@ -42,7 +42,7 @@ export function Backdrop({ kind }: { kind: "shell" | "landing" }) {
       ]}
     >
       <Image
-        source={require("../../assets/glow.webp")}
+        source={require("./assets/glow.webp")}
         resizeMode="stretch"
         style={[styles.glowArt, SHELL_GLOW.art]}
       />

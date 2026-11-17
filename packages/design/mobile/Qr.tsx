@@ -83,7 +83,7 @@ export function Qr({
         <Rect x={start} y={start} width={logo} height={logo} rx={logo / 2} fill={color.white} />
         {!busy && (
           <Image
-            href={require("../../assets/coin.webp")}
+            href={require("./assets/coin.webp")}
             x={start + 0.5}
             y={start + 0.5}
             width={logo - 1}

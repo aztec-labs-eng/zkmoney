@@ -1,6 +1,6 @@
-import { statusTones, type StatusTone } from "./core/components"
-import { staticFonts } from "./core/fonts"
-import { px, textStyles, themeValues, type TextStyle, type TextStyleName } from "./core/tokens"
+import { statusTones, type StatusTone } from "../core/src/components"
+import { staticFonts } from "../core/src/fonts"
+import { px, textStyles, themeValues, type TextStyle, type TextStyleName } from "../core/src/tokens"
 
 /**
  * The mobile design system's tokens. The colors, gradients, shadows, spacing, radii, fonts and type

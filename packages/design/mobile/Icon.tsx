@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import Svg, { Circle, G, Path, Rect, type CommonPathProps } from "react-native-svg"
-import { icons, phoneIcons, type IconGlyph, type IconShape } from "./core/icons"
+import { icons, phoneIcons, type IconGlyph, type IconShape } from "../core/src/icons"
 
 /**
  * The glyphs the app draws, by the names its screens use: the web wallet's phone set, and the design
