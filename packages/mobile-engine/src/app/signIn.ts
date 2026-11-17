@@ -19,12 +19,11 @@ import {
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
-  hexToBytes,
-  parseAuthenticatorDataFlags,
   preferredSlot,
   type PasskeyAssertResult,
 } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
+import { assertionResult } from "../platform/passkeyCeremony"
 import type { PasskeyAssertion } from "../protocol"
 
 /** What the sign-in reads the chain through. */
@@ -48,23 +47,6 @@ export interface SignedIn {
   tag?: string
 }
 
-function decode(a: PasskeyAssertion): PasskeyAssertResult {
-  const authenticatorData = hexToBytes(a.authenticatorData)
-  const { backupEligible, userVerified } = parseAuthenticatorDataFlags(authenticatorData)
-  return {
-    credentialId: a.credentialId,
-    ...(a.prfFirst && { prfFirst: hexToBytes(a.prfFirst) }),
-    ...(a.prfSecond && { prfSecond: hexToBytes(a.prfSecond) }),
-    ...(a.attachment && { authenticatorAttachment: a.attachment }),
-    backupEligible,
-    userVerified,
-    signatureDer: hexToBytes(a.signature),
-    authenticatorData,
-    clientDataJSON: hexToBytes(a.clientDataJSON),
-    ...(a.userHandle && { userHandle: hexToBytes(a.userHandle) }),
-  }
-}
-
 /** The master key each PRF slot derives, behind the wallet's own gates on the answer. */
 function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr } {
   // A PRF read without user verification is another secret, so it is never the account's.
@@ -80,7 +62,7 @@ function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr }
 
 /** The account a passkey opens: steps 1 to 3 of the mobile doc's "Signing in". */
 export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Promise<SignedIn> {
-  const assertion = decode(answer)
+  const assertion = assertionResult(answer)
   const candidates = masterKeys(assertion)
   const keys = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
 
