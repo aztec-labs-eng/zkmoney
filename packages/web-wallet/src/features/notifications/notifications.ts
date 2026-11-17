@@ -25,8 +25,8 @@ import {
   type Transaction,
   type UpgradePricing,
 } from "@obsidion/front-core"
-import { mergedRows } from "@obsidion/front-core"
-import type { FeedBase } from "@obsidion/front-core"
+import { mergedRows } from "../../ui/activity/feedSources"
+import type { FeedBase } from "../../ui/activity/feedSources"
 import { flowCopy } from "../operations/operationCopy"
 import { listsEnding } from "../operations/operationEntries"
 

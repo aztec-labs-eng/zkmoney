@@ -28,7 +28,6 @@ import {
   payerApprovals,
   paylinkSweep,
   previousAccountFind,
-  fpcRefuels,
   previousAccountHistory,
   previousAccountScan,
   provingBusy,
@@ -97,6 +96,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
+import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
@@ -156,8 +156,13 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
-import { activityReads, contactActivity } from "../ui/activity/feedSources"
-import { feedBase, feedSources, mergedRows, upgradesStore } from "@obsidion/front-core"
+import {
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+  mergedRows,
+} from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
@@ -241,14 +246,13 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.moves,
     movesReplayed(milestones),
     {
-      upgrades: upgradesStore(session.rollup.upgrades),
+      upgrades: session.rollup.upgrades,
       // A visitor's read would load the page-wide store under no account.
       oldVersionWithdrawals: session.deps.signIn
         ? session.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
     },
     rotationView(session),
-    session.deps.catchUp.status,
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
@@ -629,7 +633,6 @@ export function sessionTasks(session: Core) {
     owed: session.owedRefuels,
     refuel: page.fpcRefuel,
     prover: page.prover,
-    now: page.now,
   })
   const pipeline =
     work && account && token && sipaKeys
