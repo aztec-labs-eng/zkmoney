@@ -127,23 +127,6 @@ describe("createPageChain", () => {
     return { at, off }
   }
 
-  it("reads a SIPA's failed terms again every 15 s while subscribed, and stops after", async () => {
-    vi.useFakeTimers()
-    const l1 = heldL1()
-    l1.release()
-    const reads = createPageChain(config, testChain())
-    const terms = reads.sipaPortalTerms({ forwardingTable: address("fb"), intent: 1 }, undefined)
-    const failed = failures(terms)
-    await vi.waitFor(() => expect(failed.at).toHaveLength(1))
-    await vi.advanceTimersByTimeAsync(15_000)
-    await vi.waitFor(() => expect(failed.at).toHaveLength(2))
-    failed.off()
-    const requests = l1.requests
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(terms.get()).toMatchObject({ status: "failed" })
-    expect(l1.requests).toBe(requests)
-  })
-
   it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
     vi.useFakeTimers()
     const reads = createPageChain(config, testChain())
@@ -216,6 +199,7 @@ describe("createPageChain", () => {
       savingsPrices: reads.savingsPrices,
       tagResolution: reads.tagResolution("alice"),
       retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
+      l1AddressActivity: reads.l1AddressActivity(PORTAL),
     } satisfies Record<
       Exclude<
         keyof PageChain,

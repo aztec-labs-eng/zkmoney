@@ -16,7 +16,7 @@ import {
 } from "@obsidion/front-core"
 import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
 import { selectSavingsLine } from "../../../src/features/savings/savingsLine"
-import type { SavingsPriceRead } from "../../../src/session/pageChain"
+import type { SavingsPriceRead } from "@obsidion/front-core"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n

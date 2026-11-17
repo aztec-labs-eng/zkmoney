@@ -39,7 +39,7 @@ import {
 import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
-import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
+import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
