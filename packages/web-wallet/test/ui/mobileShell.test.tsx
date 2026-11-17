@@ -5,7 +5,7 @@
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 
@@ -24,6 +24,9 @@ const state = vi.hoisted(() => ({
   asked: [] as string[],
   /** The tab bar's change handler from the last render. */
   onTabChange: null as ((name: string, change: { replace: boolean }) => boolean | void) | null,
+  /** The router's path from the last render, and a Back press. */
+  path: "",
+  back: null as (() => void) | null,
 }))
 vi.mock("../../src/features/actionGate", () => ({
   useActionGuard: () => (action: string, run: () => void) => {
@@ -141,6 +144,12 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
+function Location() {
+  const navigate = useNavigate()
+  state.path = useLocation().pathname
+  state.back = () => navigate(-1)
+  return null
+}
 const render = () =>
   act(() => {
     // The session's account: unlocked, or its own, which stays locked.
@@ -149,7 +158,7 @@ const render = () =>
       <MemoryRouter>
         <Routes>
           <Route element={<SidebarLayout />}>
-            <Route path="*" element={null} />
+            <Route path="*" element={<Location />} />
           </Route>
         </Routes>
       </MemoryRouter>,
@@ -288,13 +297,14 @@ describe("theme control", () => {
 
 describe("tab bar", () => {
   /** Asks the tab bar's handler for a tab, as a tap does; true when the bar should buzz. */
-  const change = (path: string) => {
+  const change = (path: string, replace = false) => {
     let changed: boolean | void = undefined
     act(() => {
-      changed = state.onTabChange!(path, { replace: false })
+      changed = state.onTabChange!(path, { replace })
     })
     return changed
   }
+  const back = () => act(() => state.back!())
 
   it("counts a tab change only when the guard lets it through", () => {
     state.upgrade.add("withdraw")
@@ -309,5 +319,25 @@ describe("tab bar", () => {
     render()
     expect(change("/send")).toBe(true)
     expect(change("/withdraw")).toBe(false)
+  })
+
+  it("leaves one history entry per drag, through the guard and a plain navigation", () => {
+    render()
+    change("/send")
+    change("/requests", true)
+    change("/", true)
+    expect(state.asked).toEqual(["send", "requests"])
+    back()
+    expect(state.path).toBe("/")
+  })
+
+  it("leaves one history entry per drag that the activation gate redirects", () => {
+    state.owed = true
+    render()
+    change("/send")
+    change("/withdraw", true)
+    expect(state.path).toBe("/deposit")
+    back()
+    expect(state.path).toBe("/")
   })
 })
