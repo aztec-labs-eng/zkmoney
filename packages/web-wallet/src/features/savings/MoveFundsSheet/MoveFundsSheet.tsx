@@ -4,7 +4,6 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   assetUsd,
   bestEffort,
-  moveNowEta,
   holdingUsd,
   savingsPaybackYears,
   savingsVaultSwapGain,
@@ -62,7 +61,7 @@ import { moveOperationId } from "../movesSession"
 import { holdingRow, type HoldingRowView } from "../holdingRows"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
 import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
-import { savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"

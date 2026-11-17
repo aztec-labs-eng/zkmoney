@@ -13,7 +13,6 @@ import {
   passThroughScreener,
   PredicateScreeningService,
   queries,
-  savingsMoveTimings,
   screenings,
   syncCatchUp,
   type BridgeInProvider,
@@ -29,7 +28,6 @@ import {
   type PrimedReads,
   type QueryEntry,
   type QueryFactory,
-  type SavingsMoveTimings,
   type Screenings,
   type Service,
   type TeeSignerSource,
@@ -103,6 +101,7 @@ import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
+import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
 import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
