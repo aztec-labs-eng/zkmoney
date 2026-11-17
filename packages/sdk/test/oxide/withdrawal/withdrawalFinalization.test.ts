@@ -16,6 +16,7 @@ import {
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
+import { MAINNET_WETH } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 
@@ -222,7 +223,7 @@ describe("recoveryIn", () => {
 })
 
 describe("gasShareIn", () => {
-  const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" as Hex
+  const WETH = MAINNET_WETH.toString() as Hex
   const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
   const unwrapped = (weth: Hex, src: Hex, wad: bigint) => ({
     address: weth,
