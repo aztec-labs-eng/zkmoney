@@ -1,8 +1,13 @@
-import { depositOwed, isTicketSignup, type PendingRegistrationRecord } from "@obsidion/front-core"
-import { useDepositAdmission } from "./admission"
+import {
+  depositOwed,
+  isTicketSignup,
+  signedWithoutSchedule,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
 import { useOpenRegistration } from "./openRegistration"
 import { useRegistrationRefunded } from "./registrationRecovery"
-import { quoteExpired, signedWithoutSchedule, useRegistrationTerms } from "./registrationTerms"
+import { quoteExpired, useRegistrationTerms } from "./registrationTerms"
+import { useDepositAdmission } from "./useDepositAdmission"
 import { useRegistrationPublishStalled } from "./webRegistration"
 
 export interface OwedRegistration {

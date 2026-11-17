@@ -10,10 +10,10 @@ import {
   type QueryState,
 } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { reportShortAsk } from "../../config/registrationAsks"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { readRegistrationSchedule } from "./registrationTerms"
-import { reportShortAsk } from "./registrationAsk"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 

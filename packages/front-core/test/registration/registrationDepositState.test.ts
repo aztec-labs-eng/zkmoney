@@ -1,11 +1,16 @@
 // @vitest-environment node
 // What the registration deposit's detail offers, over the record and what reached the address.
 import { describe, expect, it } from "vitest"
-import type { PendingRegistrationRecord, RegistrationStage } from "@obsidion/front-core"
-import { registrationDepositState } from "../../../../src/features/onboarding/RegistrationDepositDetailModal/registrationDepositState"
-import { pendingRecord } from "../../../support/registrationFixtures"
-import { RANDOM } from "../../../support/registrationPrices"
+import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
+import { registrationDepositState } from "../../src/core/registration/registrationDepositState"
+import type { RegistrationStage } from "../../src/core/services/registration/registrationStage"
+import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
+import { pendingRegistration } from "../__test-helpers__/registrationFixtures"
 
+const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
+/** A registration that commits to the earned fee. */
+const pendingRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
+  pendingRegistration({ fee: String(RANDOM.fee), ...over })
 const record = pendingRecord({ broadcast: false })
 const nothing = { depositAdmitted: false, refunded: false, seen: 0n }
 const short = BigInt(RANDOM.fee) + 1n
