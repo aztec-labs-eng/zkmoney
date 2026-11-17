@@ -13,7 +13,21 @@ import {
   writeFileSync,
 } from "node:fs"
 import path from "node:path"
-import { IOS_SLICES, linkSlice, loadPin, pkg, platformOf, read, root, run, sha256 } from "./lib.mjs"
+import {
+  host,
+  IOS_SLICES,
+  linkSlice,
+  loadPin,
+  pkg,
+  platformOf,
+  read,
+  root,
+  run,
+  sha256,
+} from "./lib.mjs"
+
+if (host !== "darwin-arm64")
+  throw new Error("The XCFramework builds on an Apple silicon Mac with Xcode")
 
 const [pinName] = process.argv.slice(2)
 if (!pinName) {
