@@ -443,6 +443,71 @@ describe("engine account", () => {
     })
   })
 
+  it("opens a sign-up that never paid once the tag the ledger holds is claimed again", async () => {
+    const claims: unknown[] = []
+    const outcomes = [
+      () => Promise.reject(new WalletError("registration.claimConflict")),
+      () => Promise.resolve({ ...PENDING, claim: {} as never }),
+    ]
+    const held = account({
+      reserved: "ada",
+      claim: async (claim) => (claims.push(claim), outcomes.shift()!()),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(page.states.at(-1)?.account).toBeUndefined()
+    // The claim pends until a deposit registers the tag, so the account opens with no name yet.
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: { address: ADDRESS } })
+    expect(claims).toEqual([
+      { tag: "ada", asks: ASKS },
+      { tag: "ada", asks: ASKS },
+    ])
+    expect(page.states.at(-1)?.account).toEqual(expect.objectContaining({ address: ADDRESS }))
+    expect(page.states.at(-1)?.account).not.toHaveProperty("tag")
+  })
+
+  it("keeps a passkey's first answer through the PXE it empties for the account", async () => {
+    const earliers: unknown[] = []
+    const lookup = (stale: boolean) => (_: PasskeyAssertion, earlier?: PasskeyAssertion) => {
+      earliers.push(earlier)
+      return earlier
+        ? Promise.resolve(found(account(), stale))
+        : Promise.reject(new WalletError("account.unlockWithPasskey"))
+    }
+    const boots = [lookup(true), lookup(false)]
+    const page = (open = running(() => Promise.resolve(booted({ find: boots.shift()! }))))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockWithPasskey" },
+    })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(earliers).toEqual([undefined, ASSERTION, ASSERTION])
+  })
+
+  it("claims no reserved tag for a sign-in that lands after the engine closed", async () => {
+    let land!: (held: OpenedAccount) => void
+    const opening: FoundAccount = { stale: false, open: () => new Promise((done) => (land = done)) }
+    const page = running(() => Promise.resolve(booted({ find: () => Promise.resolve(opening) })))
+    const reply = page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(land).toBeDefined())
+    page.stop()
+    page.engine.close()
+    let claims = 0
+    land(
+      account({
+        reserved: "ada",
+        claim: async () => (claims++, { ...PENDING, claim: {} as never }),
+      }),
+    )
+    expect(await reply).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(claims).toBe(0)
+  })
+
   /** A wallet whose PXE holds another account, then the wallet booted after it. */
   const staleThenFresh = () => {
     const boots = [

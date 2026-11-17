@@ -26,7 +26,8 @@ import { AUTH_TYPE, type ObsidionAccount } from "@obsidion/sdk"
 /** A claim of `tag`, by the route the person came to it: a paid tag, their own, costs more. */
 export interface TagClaim {
   tag: string
-  route: ChosenTag["route"]
+  /** Absent for a tag the claim server already holds for the account, which keeps its terms. */
+  route?: ChosenTag["route"]
   /** The grant the claim server drew the tag with, which the claim spends. */
   grantToken?: string
   /** What a registration of each kind is asked to deposit. */
@@ -122,7 +123,14 @@ export function openClaims(deps: ClaimsDeps): ClaimTag {
         reportShortAsk: (schedule) => reportShortAsk(asks, schedule),
       },
       // An unpaid tag is priced as earned, as the web wallet's sign-up prices it.
-      { handle: tag, keys, onStage, requireEarnedQuote: route !== "paid", ticket: null, route },
+      {
+        handle: tag,
+        keys,
+        onStage,
+        requireEarnedQuote: route !== undefined && route !== "paid",
+        ticket: null,
+        ...(route && { route }),
+      },
     )
     // An unpaid tag is settled once it is chosen, so its address's broadcast is owed now.
     if (outcome.kind === "pending" && route !== "paid") {

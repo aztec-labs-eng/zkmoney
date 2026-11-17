@@ -5,6 +5,7 @@ export const copy: FailureCopy = {
     "config.invalid": "The app's settings are wrong.",
     "wallet.notReady": "The wallet is still starting. Try again in a moment.",
     "account.unlockFailed": "That passkey couldn't sign in.",
+    "account.unlockWithPasskey": "Sign in once more with the same passkey to finish.",
     "tx.failed": "The payment didn't go through.",
     "operation.running": "Another payment is on its way. Wait for it to finish.",
     "passkey.unasked": "Another passkey signed. Use the one you signed in with.",

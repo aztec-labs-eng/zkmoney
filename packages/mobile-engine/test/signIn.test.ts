@@ -5,8 +5,8 @@ import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core"
 import type { PasskeyAssertResult, PasskeyCreation } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
 import { getContractAddress, namehash, type Address, type Hex } from "viem"
-import { describe, expect, it } from "vitest"
-import { signIn, signUp, type SignInChain } from "../src/app/signIn"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { keptAnswers, signIn, signUp, type SignInChain } from "../src/app/signIn"
 import type { PasskeyAssertion } from "../src/protocol"
 
 const sha256 = (...parts: Uint8Array[]) =>
@@ -27,9 +27,11 @@ function passkey(opts: { flags?: number; prf?: boolean } = {}) {
   const { x, y } = publicKey.export({ format: "jwk" })
   const prfFirst = randomBytes(32)
   const prfSecond = randomBytes(32)
+  const credentialId = randomBytes(16).toString("base64url")
   return {
     pubkey: hex(Buffer.from(x!, "base64url")) + hex(Buffer.from(y!, "base64url")),
     prfSecond,
+    credentialId,
     assert(): PasskeyAssertion {
       const authenticatorData = Buffer.concat([
         sha256(Buffer.from("staging.zk.money")),
@@ -40,7 +42,7 @@ function passkey(opts: { flags?: number; prf?: boolean } = {}) {
       )
       const signed = Buffer.concat([authenticatorData, sha256(clientDataJSON)])
       return {
-        credentialId: randomBytes(16).toString("base64url"),
+        credentialId,
         userHandle: hex(Buffer.concat([Buffer.from("ada"), Buffer.from([0]), randomBytes(22)])),
         authenticatorData: hex(authenticatorData),
         clientDataJSON: hex(clientDataJSON),
@@ -117,8 +119,27 @@ function chain(account?: Account): SignInChain {
       ],
     },
     ensDomain: ENS_DOMAIN,
+    accountService: {
+      accountServiceUrl: "https://account-service.test",
+      accountServiceTestMode: false,
+    },
   }
 }
+
+/** Account-service's claim ledger, answering with the tags each master key's bootstrap key reserved. */
+function ledger(claims: { msk: Fr; tag: string }[] = []) {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (!url.endsWith("/domain/reservation")) return new Response(null, { status: 404 })
+    const { keyId } = JSON.parse(String(init.body)) as { keyId: string }
+    const nameHashes = claims
+      .filter(({ msk }) => deriveBootstrapKey(msk).address.toLowerCase() === keyId.toLowerCase())
+      .map(({ tag }) => namehash(`${tag}.${ENS_DOMAIN}`))
+    return new Response(JSON.stringify({ nameHashes }), { status: 200 })
+  })
+}
+
+beforeEach(() => ledger())
+afterEach(() => vi.unstubAllGlobals())
 
 describe("signIn", () => {
   it("finds the account the passkey's key is installed on, with its name", async () => {
@@ -154,9 +175,10 @@ describe("signIn", () => {
       refusal: { name: "NoWalletForPasskeyError" },
     },
     {
-      name: "another passkey than the account's",
+      // Its key is on no account, so the passkey is asked once more before the ledger is.
+      name: "another passkey than the account's at first",
       world: async (key: Passkey) => ({ key: passkey(), chain: chain(await accountOf(key)) }),
-      refusal: { name: "NoWalletForPasskeyError" },
+      refusal: { code: "account.unlockWithPasskey" },
     },
     {
       name: "a passkey that returns no PRF",
@@ -180,6 +202,67 @@ describe("signIn", () => {
   ])("refuses $name", async ({ world, refusal }) => {
     const { key, chain: read } = await world(passkey())
     await expect(signIn(read, key.assert())).rejects.toMatchObject(refusal)
+  })
+})
+
+describe("signIn through the claim ledger", () => {
+  it("finds a sign-up that never paid on the passkey's second answer, under its reserved tag", async () => {
+    const key = passkey()
+    const account = await accountOf(key)
+    ledger([{ msk: account.msk, tag: "ada" }])
+    const first = key.assert()
+    await expect(signIn(chain(), first)).rejects.toMatchObject({
+      code: "account.unlockWithPasskey",
+    })
+    const found = await signIn(chain(), key.assert(), first)
+    expect({ ...found, msk: found.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: key.pubkey,
+      credentialId: key.credentialId,
+      passkeys: [key.pubkey],
+      reserved: "ada",
+    })
+  })
+
+  it.each([
+    {
+      name: "a passkey neither Ethereum nor the ledger names",
+      claims: () => [],
+      earlier: (key: Passkey) => key.assert(),
+      refusal: { name: "NoWalletForPasskeyError" },
+    },
+    {
+      name: "a reservation under another tag than the passkey's",
+      claims: (account: { msk: Fr }) => [{ msk: account.msk, tag: "bob" }],
+      earlier: (key: Passkey) => key.assert(),
+      refusal: { code: "onboarding.tagMismatch" },
+    },
+    {
+      name: "an earlier answer from another passkey",
+      claims: (account: { msk: Fr }) => [{ msk: account.msk, tag: "ada" }],
+      earlier: () => passkey().assert(),
+      refusal: { code: "account.unlockFailed" },
+    },
+  ])("refuses $name", async ({ claims, earlier, refusal }) => {
+    const key = passkey()
+    ledger(claims(await accountOf(key)))
+    await expect(signIn(chain(), key.assert(), earlier(key))).rejects.toMatchObject(refusal)
+  })
+
+  it("settles a passkey's key with its next answer alone", async () => {
+    const key = passkey()
+    const other = passkey()
+    ledger([{ msk: (await accountOf(key)).msk, tag: "ada" }])
+    const answers = keptAnswers()
+    const signIns = (on: SignInChain, answer: PasskeyAssertion) =>
+      answers(answer, (earlier) => signIn(on, answer, earlier))
+    const unsettled = { code: "account.unlockWithPasskey" }
+    await expect(signIns(chain(), key.assert())).rejects.toMatchObject(unsettled)
+    // Another passkey's answer settles nothing, and takes the first one's place.
+    await expect(signIns(chain(), other.assert())).rejects.toMatchObject(unsettled)
+    await expect(signIns(chain(), key.assert())).rejects.toMatchObject(unsettled)
+    expect(await signIns(chain(), key.assert())).toMatchObject({ reserved: "ada" })
   })
 })
 

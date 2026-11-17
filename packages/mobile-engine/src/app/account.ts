@@ -177,6 +177,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         })),
       },
       ensDomain: required(tuple, "ensDomain"),
+      accountService: ctx.accountService,
     }
   }
 
@@ -391,6 +392,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       node: wallet.node,
       address: recipient.toString(),
       name,
+      ...(found.reserved && { reserved: found.reserved }),
       async replayDeposits(signal, reread) {
         /** The rows a deposit settles on, each token's symbol and decimals read off L1. */
         const rows = await sipaRows(await chain.deploymentTable.read(signal), l1ChainId, (token) =>
@@ -443,9 +445,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     /** The deployment's facts, which the page reads once for every account and the sign-up. */
     chain,
-    async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
+    async find(assertion: PasskeyAssertion, earlier?: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await pinnedTuple()
-      return foundOn(tuple, await signIn(await signInChain(tuple), assertion))
+      return foundOn(tuple, await signIn(await signInChain(tuple), assertion, earlier))
     },
     async create(passkey: PasskeyCreation): Promise<FoundAccount> {
       const found = await signUp(deriveAddress, passkey)

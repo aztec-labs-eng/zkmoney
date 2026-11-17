@@ -49,6 +49,7 @@ import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 import type { AccountRegistration } from "./registration"
+import { keptAnswers } from "./signIn"
 import { openSignup, type RegistrationAsks } from "./signup"
 
 /** How a pass over an account's deposits ended. */
@@ -88,6 +89,8 @@ export interface OpenedAccount extends Payments {
   claim: ClaimTag
   /** The account's registration, which carries a claimed tag until it is the account's. */
   registration: AccountRegistration
+  /** The tag the claim ledger holds for the account, when no deposit has registered one yet. */
+  reserved?: string
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -102,7 +105,8 @@ export interface FoundAccount {
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
-  find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** `earlier` is the same passkey's answer before, when that one found no key on Ethereum. */
+  find(assertion: PasskeyAssertion, earlier?: PasskeyAssertion): Promise<FoundAccount>
   /** The claim server and the bridge a sign-up draws and checks its tag with. */
   names: NamePage
   /** The account of a passkey a sign-up created. */
@@ -377,7 +381,8 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /**
    * Opens the account `find` names, in this page's PXE, which is emptied first when it holds
-   * another's, and starts the page's tasks over it.
+   * another's, and starts the page's tasks over it. A sign-up that never paid claims its reserved
+   * tag again first, as the web wallet's sign-in does, and the registration carries it from there.
    */
   const enter = async (
     find: (booted: BootedWallet) => Promise<FoundAccount>,
@@ -399,9 +404,13 @@ export function createEngine(deps: EngineDeps): Engine {
           throw new WalletError("invariant", "the emptied PXE still holds another account")
       }
       const held = await found.open()
-      if (closed) {
+      try {
+        if (!closed && held.reserved)
+          await held.claim({ tag: held.reserved, asks: deps.asks }, () => undefined)
+        if (closed) throw new WalletError("aborted", "the engine closed")
+      } catch (e) {
         held.milestones.stop()
-        throw new WalletError("aborted", "the engine closed")
+        throw e
       }
       batch(() => {
         opened.set(held)
@@ -420,6 +429,7 @@ export function createEngine(deps: EngineDeps): Engine {
       throw e
     }
   }
+  const answers = keptAnswers()
   /** The passkey a sign-up created, until the account that follows opens with it. */
   const created = heldPasskey()
   const createPasskey = async (ceremony: PasskeyCeremony | undefined, name: string) => {
@@ -482,7 +492,10 @@ export function createEngine(deps: EngineDeps): Engine {
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
-      const held = await enter((booted) => booted.find(assertion), true)
+      // A PXE emptied for this account boots the wallet again, and its lookup keeps the answer.
+      const held = await answers(assertion, (earlier) =>
+        enter((booted) => booted.find(assertion, earlier), true),
+      )
       const tag = held.name.get()
       return { address: held.address, ...(tag && { tag }) }
     },
