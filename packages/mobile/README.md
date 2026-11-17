@@ -46,7 +46,7 @@ To inspect the page, open Safari's Develop menu and pick the simulator. Only a d
 
 ## Browse the design system
 
-The screens are built from the app's own design system in `src/ds`. [Its README](src/ds/README.md) has the rules. To see every component in Storybook, start Metro with `pnpm storybook` in place of `pnpm start`, then open the app.
+The screens are built from the app's own design system, `@obsidion/mobile-ds` in `packages/design/mobile`. It is a member of this folder's pnpm root, so `pnpm install` here links it. [Its README](../design/mobile/README.md) has the rules. `pnpm -r typecheck` and `pnpm -r test` check the app and its design system together. To see every component in Storybook, start Metro with `pnpm storybook` in place of `pnpm start`, then open the app.
 
 ## Prove natively
 
@@ -82,7 +82,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 The app has two builds, and `APP_VARIANT` picks one when `ios/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
-1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), and the node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable:
+1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`). The node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
 
    ```sh
    VITE_NETWORK=testnet
@@ -90,9 +90,12 @@ The app has two builds, and `APP_VARIANT` picks one when `ios/` is generated. `s
    VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v6
    VITE_PASSKEY_ENVIRONMENT=staging
    VITE_NODE_API_KEY=…
+   VITE_L1_RPC_URL=…
    ```
 
    Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
+
+   Without `VITE_L1_RPC_URL`, the page reads L1 through the staging profile's RPC, a public node that has pruned older event logs. Sign-in scans L1 event logs that are days old, so it then fails right after the passkey answers, with "Something went wrong."
 
 2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
 
