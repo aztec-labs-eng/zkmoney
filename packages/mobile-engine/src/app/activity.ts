@@ -30,6 +30,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
+  type Requests,
   type SipaDeposits,
   type TokenTransaction,
   type Transaction,
@@ -50,13 +51,18 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
+/** The sources the page has none of: it keeps no withdrawals or moves. */
 const none = (): Omit<
   FeedSources,
-  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
+  | "rows"
+  | "links"
+  | "deposits"
+  | "operations"
+  | "catchingUp"
+  | "now"
+  | "requests"
+  | "requestsLoaded"
 > => ({
-  requests: [],
-  requestsLoaded: true,
   withdrawals: { records: [], hydrated: true },
   bridgeIns: { records: [], hydrated: true },
   upgrades: { items: [], recipients: new Set(), loaded: true },
@@ -88,6 +94,8 @@ export interface ActivityDeps {
   deposits: Pick<SipaDeposits, "view">
   /** The account's payments: a link's funding is its operation's. */
   operations: Pick<Operations, "view">
+  /** The account's requests: a paid request link stands in for the receive that paid it. */
+  requests: Pick<Requests, "view" | "loaded">
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
   tag?: string
@@ -150,8 +158,19 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       deps.operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
+      deps.requests.view,
+      deps.requests.loaded,
     ] as const,
-    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
+    (
+      rows,
+      links,
+      deposits,
+      operations,
+      catchingUp,
+      now,
+      requests,
+      requestsLoaded,
+    ): FeedSources => ({
       ...empty,
       rows,
       links,
@@ -159,6 +178,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       operations,
       catchingUp,
       now,
+      requests,
+      requestsLoaded,
     }),
   )
   const list = derived(

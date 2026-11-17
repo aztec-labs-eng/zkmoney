@@ -11,6 +11,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  task,
   type CatchUp,
   type Database,
   type ReadonlyStore,
@@ -25,7 +26,13 @@ import {
   type OpenedAccount,
 } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
-import type { EngineActivity, EngineContacts, EngineState, PasskeyAssertion } from "../src/protocol"
+import type {
+  EngineActivity,
+  EngineContacts,
+  EngineRequestLists,
+  EngineState,
+  PasskeyAssertion,
+} from "../src/protocol"
 
 export const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 export const BLOCK = 42
@@ -53,6 +60,13 @@ export const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 
 export const NOTHING_YET: EngineActivity = { items: [], complete: true }
 export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
+export const NO_REQUESTS: EngineRequestLists = {
+  sent: [],
+  received: [],
+  nonContact: 0,
+  complete: true,
+  unavailable: false,
+}
 
 export const activity = (
   list: ReadonlyStore<EngineActivity>,
@@ -114,6 +128,10 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       addContact: () => Promise.resolve("added"),
       renameContact: () => Promise.resolve(null),
       removeContact: () => Promise.resolve(null),
+    },
+    requests: {
+      list: memoryStore(NO_REQUESTS).readonly,
+      approvals: task("payerApprovals", { needs: {}, every: "once", run: async () => {} }),
     },
     replayDeposits: () => Promise.resolve("stored"),
     findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),

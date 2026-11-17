@@ -40,6 +40,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
+import type { AccountRequests } from "./requests"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -73,6 +74,7 @@ export interface OpenedAccount extends Payments {
   /** What the paylink sweep runs its passes over. */
   services: Parameters<AccountActivity["links"]>[0]
   contacts: AccountContacts
+  requests: AccountRequests
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   milestones: Milestones
@@ -284,10 +286,11 @@ export function createEngine(deps: EngineDeps): Engine {
   const figure = ofAccount((held) => held.balance.view)
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
+  const requests = ofAccount((held) => held.requests.list)
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, feeCap()],
-    (booted, held, view, stored, depositAt, list, people, cap): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts, requests, feeCap()],
+    (booted, held, view, stored, depositAt, list, people, asked, cap): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -310,6 +313,7 @@ export function createEngine(deps: EngineDeps): Engine {
             balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(asked && { requests: asked }),
         },
       }),
     }),
@@ -392,10 +396,10 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("movesReplayed")
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
-        runtime = startRuntime([deposits, transfers, links.task, settle, sweep, marks], {
-          ...deps.runtime,
-          milestones: held.milestones,
-        })
+        runtime = startRuntime(
+          [deposits, transfers, links.task, settle, sweep, marks, held.requests.approvals],
+          { ...deps.runtime, milestones: held.milestones },
+        )
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
