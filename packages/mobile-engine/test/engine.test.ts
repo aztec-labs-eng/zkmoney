@@ -667,6 +667,31 @@ describe("engine lifecycle", () => {
       expect(page.holds).toEqual([true, false])
     },
   )
+
+  it("has the app hold background time while a claim proves, until the node has it", async () => {
+    let take!: () => void
+    const taken = new Promise<void>((resolve) => (take = resolve))
+    const held = account({
+      claimLink: () => taken.then(() => ({ ...CLAIMED, landed: Promise.resolve() })),
+    })
+    const boot = booted({ links: linkReader().reader, find: () => Promise.resolve(found(held)) })
+    const page = (open = running(() => Promise.resolve(boot)))
+    await page.settled()
+    await page.request(
+      "openLink",
+      JSON.stringify({ url: `https://wallet.zk.money/link#${FRAGMENT}` }),
+    )
+    await vi.waitFor(() => expect(page.states.at(-1)?.openLink?.status).toBe("unclaimed"))
+    await page.request("signIn", SIGN_IN)
+    const id = page.states.at(-1)!.openLink!.id
+    const reply = page.request("claimPaylink", JSON.stringify({ id }))
+    await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: ["claimPaylink"] }))
+    expect(page.holds).toEqual([true])
+    take()
+    expect(await reply).toEqual({ ok: true, value: CLAIMED })
+    expect(page.states.at(-1)?.busy).toBeUndefined()
+    expect(page.holds).toEqual([true, false])
+  })
 })
 
 describe("engine requests", () => {

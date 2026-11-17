@@ -553,18 +553,23 @@ export function createEngine(deps: EngineDeps): Engine {
       const link = openedLink.claiming(id)
       let started = false
       try {
-        return await pay("paylink-claim", linkSummary(null), async (held, op) => {
-          started = true
-          link.show({ phase: "running" })
-          const { landed, ...sent } = await held.claimLink(link.fragment, op, mayClaim(held))
-          link.show({ phase: "sent" })
-          return {
-            ...sent,
-            included: landed.then(link.landed, (e: unknown) =>
-              link.show({ phase: "failed", failure: claimFailureOf(e) }),
-            ),
-          }
-        })
+        return await pay(
+          "paylink-claim",
+          linkSummary(null),
+          async (held, op) => {
+            started = true
+            link.show({ phase: "running" })
+            const { landed, ...sent } = await held.claimLink(link.fragment, op, mayClaim(held))
+            link.show({ phase: "sent" })
+            return {
+              ...sent,
+              included: landed.then(link.landed, (e: unknown) =>
+                link.show({ phase: "failed", failure: claimFailureOf(e) }),
+              ),
+            }
+          },
+          "claimPaylink",
+        )
       } catch (e) {
         if (started) link.show({ phase: "failed", failure: claimFailureOf(e) })
         throw e
