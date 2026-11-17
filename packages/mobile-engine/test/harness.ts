@@ -52,6 +52,7 @@ export const SIGN_IN = JSON.stringify(ASSERTION)
 export const SENT = { txHash: "0x01" }
 export const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 export const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+export const REFUND = { txHash: "0x03" }
 
 export const NOTHING_YET: EngineActivity = { items: [], complete: true }
 export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
@@ -123,6 +124,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     voucherAvailable: () => Promise.resolve(true),
     createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
     createRequestLink: () => Promise.resolve(REQUEST_LINK),
+    recoverPaylink: () => Promise.resolve({ ...REFUND, included: Promise.resolve() }),
     ...over,
   }
 }

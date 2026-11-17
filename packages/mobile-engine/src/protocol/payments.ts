@@ -43,6 +43,13 @@ export interface Sent {
   txHash: string
 }
 
+/**
+ * Why the chain refused a take-back, which sent nothing and left the link as it was:
+ * `paylink.claimed` when someone claimed it first, and `paylink.windowClosed` when chain time left
+ * the window the take-back needed, such as a cancel whose window closed before it could land.
+ */
+export type TakeBackRefusal = "paylink.claimed" | "paylink.windowClosed"
+
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
@@ -58,6 +65,12 @@ export interface PaymentRequests {
   voucherAvailable: { params: null; result: boolean }
   /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
   createPaylink: { params: PaylinkPayment; result: Sent & { url: string } }
+  /**
+   * Takes back the funds of a link the account made, by the `id` of its activity item: a cancel
+   * while its `recovery` says `cancel`, else a reclaim once it expires. It asks for one signature,
+   * and fails with a `TakeBackRefusal` code when the chain refuses it.
+   */
+  recoverPaylink: { params: { id: string }; result: Sent }
   /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
   createRequestLink: { params: Payment; result: { url: string } }
 }

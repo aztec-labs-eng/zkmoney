@@ -10,6 +10,7 @@ import {
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
+import { TakeBackRefusedError } from "../src/app/payments"
 import type { ActivityItem, EngineActivity } from "../src/protocol"
 import {
   account,
@@ -26,6 +27,7 @@ import {
   operations,
   PAYLINK,
   posted,
+  REFUND,
   REQUEST_LINK,
   ROLLUP,
   running,
@@ -382,6 +384,8 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    { method: "recoverPaylink", params: '{"id":"0x0a"}', value: REFUND },
+    { method: "recheckLinks", params: "null", value: null },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
     const page = (open = running(holding(account())))
     await page.settled()
@@ -416,6 +420,42 @@ describe("engine payments", () => {
     await vi.waitFor(async () =>
       expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
     )
+  })
+
+  it("takes a link back as the account's reclaim, by the item the app names, and holds payments until it is in a block", async () => {
+    const asked: { id: string; operationId: string }[] = []
+    const held = account({
+      recoverPaylink: (id, op) => {
+        asked.push({ id, operationId: op.operationId })
+        return Promise.resolve({ ...REFUND, included: new Promise<void>(() => {}) })
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("recoverPaylink", '{"id":"0x0a"}')).toEqual({
+      ok: true,
+      value: REFUND,
+    })
+    expect(asked).toEqual([{ id: "0x0a", operationId: expect.stringContaining("paylink-refund") }])
+    expect(held.operations.running.get()).toMatchObject([
+      { flow: "paylink-reclaim", state: "sent", txHash: REFUND.txHash },
+    ])
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+  })
+
+  it("answers a take-back the chain refused by why, with the chain's words as its detail", async () => {
+    const chain = new Error("Existing nullifier")
+    const claimed = new TakeBackRefusedError("paylink.claimed", { cause: chain })
+    const page = (open = running(
+      holding(account({ recoverPaylink: () => Promise.reject(claimed) })),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("recoverPaylink", '{"id":"0x0a"}')).toEqual({
+      ok: false,
+      failure: { code: claimed.code, detail: chain.message },
+    })
   })
 
   it("refuses a second payment while the first one proves", async () => {
@@ -563,6 +603,26 @@ describe("engine payments", () => {
     include()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity?.items).toEqual(chain)
+  })
+
+  it("sweeps the links again when the app asks, ahead of the sweep's cadence", async () => {
+    vi.useFakeTimers()
+    let sweeps = 0
+    const held = account({
+      activity: activity(
+        memoryStore(NOTHING_YET).readonly,
+        () => held.milestones.mark("firstBalance"),
+        () => void sweeps++,
+      ),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sweeps).toBe(1)
+    expect(await page.request("recheckLinks")).toEqual({ ok: true, value: null })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sweeps).toBe(2)
   })
 
   it("sweeps the links with the account's own wallet, account, token and contracts", async () => {

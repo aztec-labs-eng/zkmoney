@@ -6,7 +6,7 @@
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
-import type { EngineActivity } from "./protocol/activity"
+import type { ActivityRequests, EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
@@ -24,7 +24,10 @@ export type * from "./protocol/payments"
  */
 export type ProtocolVersion = 1
 
-/** Why something failed: a `WalletError` code, and debug text only a development build shows. */
+/**
+ * Why something failed: a `WalletError` code, or the page's own `TakeBackRefusal`, and debug text
+ * only a development build shows.
+ */
 export interface EngineFailure {
   code: string
   detail?: string
@@ -73,6 +76,7 @@ export interface EngineState {
 export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
+    ActivityRequests,
     ContactRequests,
     PasskeyCreationRequests {}
 

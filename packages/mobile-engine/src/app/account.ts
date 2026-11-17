@@ -12,6 +12,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  chainClock,
   claimSipaDeposits,
   createBalanceStore,
   createCatchUp,
@@ -48,6 +49,7 @@ import {
 import {
   claimSponsorRail,
   DEFAULT_CONTRACTS,
+  encodePaylinkInline,
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
@@ -68,7 +70,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
-import { openPayments, paylinkUrl } from "./payments"
+import { openPayments } from "./payments"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -166,6 +168,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
   })
   const subscriptions = createSubscriptionChecks(page.query)
+  /**
+   * The chain's seconds, read every few seconds while the page lists the account's activity: a
+   * link offers no take-back without them.
+   */
+  const chainNow = chainClock(page.query, { ready: async () => wallet })
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await deployment().read()).pinned.tuple
@@ -376,14 +383,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = core.contacts
     const { operations } = core
+    /** A subscribe a batch carried landed, so the next one rides without asking again. */
+    const subscribed = (paid: ClaimSponsorContext) => {
+      if (paid.subscribe)
+        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId))
+    }
     const payments = openPayments({
       node: wallet.node,
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => registeredSponsor(rail),
-      subscribed: (paid: ClaimSponsorContext) =>
-        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
+      subscribed,
       paylinks: () => paylinks().ready(),
       voucherAvailable: async () =>
         (await bestEffort(
@@ -402,6 +413,27 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       now: page.now,
+      recovery: async () => ({
+        wallet,
+        account,
+        tokenService: main,
+        contractService: contracts,
+        teeSigner: await connected(),
+        links: { paylinks: core.paylinks, operations, db },
+        progress: page.prover.progress,
+        paylinks: (services) =>
+          new PaylinkService(
+            services.wallet,
+            services.account,
+            services.tokenService,
+            services.contractService,
+            undefined,
+            services.teeSigner,
+          ),
+        sponsor: () => registeredSponsor(rail),
+        landed: subscribed,
+        historic: async () => undefined,
+      }),
     })
 
     const activity = openActivity({
@@ -425,7 +457,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       nodeUrl: ctx.nodeUrl,
       resolveTag,
       contacts: book,
-      linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
+      chainNow,
+      linkFor: (params) => `${ctx.linkOrigin}/link#${encodePaylinkInline(params)}`,
     })
     const contacts = openContacts({
       book,

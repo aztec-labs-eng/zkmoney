@@ -1,6 +1,7 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  linkSummary,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -19,6 +20,8 @@ import {
   type BalanceView,
   type Backoff,
   type Milestones,
+  type OperationFlow,
+  type OperationHandle,
   type Operations,
   type Prover,
   type QueryFactory,
@@ -34,7 +37,7 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import { recordedCeremony } from "../platform/passkeyCeremony"
-import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
+import { nextOperationId, type ObsidionWallet, type TxKind } from "@obsidion/sdk"
 import type {
   EngineAccount,
   EngineFailure,
@@ -47,7 +50,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
-import type { Paid, Payments } from "./payments"
+import { TakeBackRefusedError, type Paid, type Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -150,6 +153,13 @@ const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
 /** As often as the web wallet reads it. */
 const FEE_CAP_MS = 60_000
 
+/** Each payment's flow, by the kind its operation's id names, as the web wallet runs them. */
+const PAYMENT_FLOWS = {
+  "send": "send",
+  "paylink-create": "paylink-create",
+  "paylink-refund": "paylink-reclaim",
+} as const satisfies Partial<Record<TxKind, OperationFlow>>
+
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
 }
@@ -162,10 +172,13 @@ function parse(params: string): unknown {
   }
 }
 
-const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-})
+const failureOf = (e: unknown): EngineFailure => {
+  if (e instanceof TakeBackRefusedError) return { ...toFailure(e.cause), code: e.code }
+  return {
+    ...toFailure(e),
+    ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+  }
+}
 
 // A scan pass republishes an equal figure, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
@@ -357,9 +370,9 @@ export function createEngine(deps: EngineDeps): Engine {
    * would outlast it.
    */
   const pay = async <T extends { txHash: string }>(
-    flow: "send" | "paylink-create",
+    kind: keyof typeof PAYMENT_FLOWS,
     summary: string,
-    run: (held: OpenedAccount, operationId: string) => Promise<Paid<T>>,
+    run: (held: OpenedAccount, op: OperationHandle) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
     const { operations } = held
@@ -370,9 +383,9 @@ export function createEngine(deps: EngineDeps): Engine {
     let included = Promise.resolve()
     const made = await runOperation(
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
-      { operationId: nextOperationId(flow), flow, summary },
+      { operationId: nextOperationId(kind), flow: PAYMENT_FLOWS[kind], summary },
       async (op) => {
-        const { included: inBlock, ...paid } = await run(held, op.operationId)
+        const { included: inBlock, ...paid } = await run(held, op)
         included = inBlock
         op.leaveToChain(paid.txHash)
         return paid
@@ -444,15 +457,22 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `${payment.amount} to @${payment.tag}`, (held, operationId) =>
-        held.send(payment, operationId),
+      pay("send", `${payment.amount} to @${payment.tag}`, (held, op) =>
+        held.send(payment, op.operationId),
       ),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `${payment.amount} paylink`, (held, operationId) =>
-        held.createPaylink(payment, operationId),
+      pay("paylink-create", `${payment.amount} paylink`, (held, op) =>
+        held.createPaylink(payment, op.operationId),
       ),
+    recoverPaylink: ({ id }) =>
+      pay("paylink-refund", linkSummary(null), (held, op) => held.recoverPaylink(id, op)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async recheckLinks() {
+      signedIn()
+      links.recheck()
+      return null
+    },
   }
   return {
     state,

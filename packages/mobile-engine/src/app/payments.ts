@@ -6,14 +6,20 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
   mintRequestLink,
   normalizeTag,
   paylinkWindows,
   randomCodeRequestId,
+  recoverSponsoredLinkFlow,
+  refundParamsFromRow,
   RegistrationPendingError,
   RequestLinkMintError,
   sponsorshipRefusal,
   type Contacts,
+  type LinkRecoveryDeps,
+  type RecoveryOperation,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
@@ -28,7 +34,14 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import type { FoundTag, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
+import type {
+  FoundTag,
+  Payment,
+  PaylinkPayment,
+  Sent,
+  TagQuery,
+  TakeBackRefusal,
+} from "../protocol"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
@@ -66,6 +79,8 @@ export interface PaymentsDeps {
   /** The web wallet a link opens in. */
   linkOrigin: string
   now: () => number
+  /** What a take-back of one of the account's links runs with. It connects the TEE signer. */
+  recovery(): Promise<LinkRecoveryDeps>
 }
 
 /**
@@ -84,24 +99,40 @@ export interface Payments {
     operationId?: string,
   ): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
+  /**
+   * Takes back, as `op`, the link the activity item `id` names: by its funding's hash, so a
+   * refund's item names none.
+   */
+  recoverPaylink(id: string, op: RecoveryOperation): Promise<Paid<Sent>>
 }
 
-/** A link's address: the short form when the create announced it, else the whole link. */
+/** What follows a link's `#`: the short form when the create announced it, else the whole link. */
+export const paylinkFragment = (link: PaylinkParams) =>
+  link.seed ? encodeLinkFragment(LinkKind.Paylink, link.seed) : encodePaylinkInline(link)
+
+/** A link's address, as it is shared. */
 export const paylinkUrl = (origin: string, link: PaylinkParams) =>
-  `${origin}/link#${
-    link.seed ? encodeLinkFragment(LinkKind.Paylink, link.seed) : encodePaylinkInline(link)
-  }`
+  `${origin}/link#${paylinkFragment(link)}`
+
+/** The chain refused a take-back: `code` says why, and nothing was sent. */
+export class TakeBackRefusedError extends Error {
+  constructor(readonly code: TakeBackRefusal, options: { cause: unknown }) {
+    super(code, options)
+    this.name = "TakeBackRefusedError"
+  }
+}
 
 export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
 
   /**
-   * A sponsored batch, answered once the node takes it. A failure before then is the answer; one
-   * after is the chain's, which `included` waits out.
+   * A sponsored batch on `sponsor`, answered once the node takes it. A failure before then is the
+   * answer; one after is the chain's, which `included` waits out. A flow that notes its own
+   * subscribe passes no `sponsor`.
    */
   const submit = async (
-    sponsor: ClaimSponsorContext,
+    sponsor: ClaimSponsorContext | undefined,
     run: (onTxHash: TxHashCallback) => Promise<{ txHash: string }>,
   ): Promise<Paid<Sent>> => {
     let take: (txHash: string) => void = () => {}
@@ -116,7 +147,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       .then(() => landed)
       .then(
         () => {
-          if (sponsor.subscribe) deps.subscribed(sponsor)
+          if (sponsor?.subscribe) deps.subscribed(sponsor)
         },
         (e: unknown) => console.warn("[tx.failed]", e),
       )
@@ -269,6 +300,31 @@ export function openPayments(deps: PaymentsDeps): Payments {
       } catch (e) {
         if (e instanceof RequestLinkMintError)
           throw new WalletError("invariant", e.message, { cause: e })
+        throw e
+      }
+    },
+
+    async recoverPaylink(id, op) {
+      const recovery = await deps.recovery()
+      const { paylinks } = recovery.links
+      const found = (await paylinks.byHash(id)) ?? (await paylinks.get(id))
+      const params =
+        found && (found.txHash ? found.txHash.toLowerCase() : found.id) === id
+          ? await refundParamsFromRow(found)
+          : null
+      if (!params)
+        throw new WalletError("invariant", "the account made no link it can take back as that item")
+      try {
+        return await submit(undefined, (onTxHash) =>
+          recoverSponsoredLinkFlow(op, recovery, encodePaylinkInline(params), params, {
+            onTxHash,
+          }).then((txHash) => ({ txHash })),
+        )
+      } catch (e) {
+        if (isPaylinkAlreadySpentRevert(e))
+          throw new TakeBackRefusedError("paylink.claimed", { cause: e })
+        if (isPaylinkWindowRevert(e))
+          throw new TakeBackRefusedError("paylink.windowClosed", { cause: e })
         throw e
       }
     },

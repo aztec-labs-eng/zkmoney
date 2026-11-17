@@ -6,23 +6,34 @@ import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   createContacts,
+  createOperations,
+  createPaylinks,
   decodeRequestInline,
+  linkIdFor,
   memoryBackend,
+  memoryStore,
   openDatabase,
   RegistrationPendingError,
+  type LinkRecoveryDeps,
+  type PaylinkRecord,
+  type ProvingProgress,
+  type RecoveryOperation,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
   decodePaylinkInline,
+  encodeLinkFragment,
+  encodePaylinkInline,
   LinkKind,
   randomLinkKey,
   type ClaimSponsorContext,
   type PaylinkParams,
+  type TxHashCallback,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { openPayments, TakeBackRefusedError, type PaymentsDeps } from "../src/app/payments"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
@@ -154,6 +165,7 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
     now: () => NOW,
+    recovery: () => Promise.reject(new Error("this test takes no link back")),
     ...over,
   })
   return { made, sendTokenSponsored, createSponsoredPaylink, contacts, batch, noted }
@@ -405,5 +417,168 @@ describe("a request link", () => {
     await expect(made.createRequestLink({ amount: "1" })).rejects.toMatchObject({
       code: "contact.unavailable",
     })
+  })
+})
+
+describe("taking a link back", () => {
+  const MADE = 1_800_000_000
+  /** Cancellable for an hour, claimable for a day. */
+  const WINDOW = { refundableUntil: MADE + 3_600, untilClaimable: MADE + 86_400 }
+  /** The link's funding as the activity names it: its hash in lowercase. */
+  const ITEM = `0x${"ab".repeat(32)}`
+  const REFUNDED = `0x${"1c".repeat(32)}`
+  const OP = "paylink-refund-1"
+
+  /**
+   * A link the account made, stored as the chain pass stores it, and the take-back's deps at chain
+   * time `now`. The refund reaches the node and lands when the test says, or fails before its hash.
+   */
+  async function takingBack({
+    now = MADE + 60,
+    refused,
+    stored = {},
+  }: { now?: number; refused?: Error; stored?: Partial<PaylinkRecord> } = {}) {
+    const db = openDatabase(memoryBackend()).scoped("ns.")
+    const paylinks = createPaylinks({ db, transfers: { ready: Promise.resolve() } })
+    const operations = createOperations({ db, now: () => NOW })
+    await Promise.all([paylinks.ready, operations.ready])
+    const { seed } = randomLinkKey()
+    const made = link({ seed })
+    await paylinks.put({
+      id: linkIdFor(made),
+      timestamp: 1,
+      txHash: ITEM.toUpperCase().replace("0X", "0x"),
+      amountAtomic: 3_000_000n,
+      token: {
+        symbol: "DAI",
+        name: "Dai",
+        address: TOKEN.toString(),
+        logo: "",
+        amount: 3,
+        decimals: 6,
+        price: 1,
+      },
+      flavor: "direct",
+      payToEmailSecret: made.secret.toString(),
+      paylink: `${ORIGIN}/link#${encodePaylinkInline(made)}`,
+      fallbackSecret: new Fr(14n).toString(),
+      obsidionAccountAddress: SENDER.toString(),
+      ...WINDOW,
+      ...stored,
+    } as PaylinkRecord)
+    await operations.begin({ operationId: OP, flow: "paylink-reclaim", summary: "Paylink" })
+    const op: RecoveryOperation = {
+      operationId: OP,
+      describe: () => {},
+      transfer: async (transfer) =>
+        void (await operations.apply(OP, { type: "transfer", transfer })),
+    }
+    const batch = chain()
+    const refund = vi.fn(
+      async (_: PaylinkParams, __: unknown, options?: { onTxHash?: TxHashCallback }) => {
+        if (refused) throw refused
+        await options?.onTxHash?.(REFUNDED, { expiresAtMs: NOW })
+        await batch.landed
+        return REFUNDED
+      },
+    )
+    const landed = vi.fn()
+    const recovery = {
+      wallet: {
+        networkId: ROLLUP,
+        node: {
+          getBlockData: () =>
+            Promise.resolve({ header: { globalVariables: { timestamp: BigInt(now) } } }),
+        },
+      },
+      account: { getAddress: () => SENDER },
+      tokenService: {
+        tokenAddressOrNull: undefined,
+        fetchTokenInformation: () =>
+          Promise.resolve({ address: TOKEN.toString(), name: "Dai", symbol: "DAI", decimals: 6 }),
+      },
+      contractService: {},
+      teeSigner: {},
+      links: { paylinks, operations, db },
+      progress: memoryStore<ProvingProgress>({
+        stages: {},
+        waitingForLastSend: false,
+        signing: { started: 0, ended: 0, failed: false },
+      }).readonly,
+      paylinks: () => ({ refundSponsoredPaylink: refund }),
+      sponsor: () => Promise.resolve(rail()),
+      landed,
+      historic: () => Promise.resolve(undefined),
+    } as unknown as LinkRecoveryDeps
+    return {
+      made: payments({ recovery: () => Promise.resolve(recovery) }).made,
+      op,
+      refund,
+      batch,
+      landed,
+      link: () => paylinks.get(linkIdFor(made)),
+      params: made,
+    }
+  }
+
+  it("takes back the link its activity item names, from the whole link the chain pass stored, and answers once the node has the hash", async () => {
+    const { made, op, refund, batch, landed, link: stored, params } = await takingBack()
+    const sent = await made.recoverPaylink(ITEM, op)
+    expect(sent.txHash).toBe(REFUNDED)
+    expect(refund.mock.calls[0]![0]).toMatchObject({ secret: params.secret, seed: params.seed })
+    expect(landed).not.toHaveBeenCalled()
+    batch.land()
+    await sent.included
+    expect(landed).toHaveBeenCalledWith(rail())
+    expect(await stored()).toMatchObject({ isRefunded: true, refundTxHash: REFUNDED })
+  })
+
+  it.each([
+    { name: "an item that names no link", id: `0x${"99".repeat(32)}`, stored: {} },
+    {
+      name: "the item of a link's refund, which takes nothing back",
+      id: REFUNDED,
+      stored: { refundTxHash: REFUNDED },
+    },
+    {
+      name: "a link stored without its fallback secret",
+      id: ITEM,
+      stored: { fallbackSecret: undefined },
+    },
+    {
+      name: "a link stored as its short address, which holds no escrow",
+      id: ITEM,
+      stored: {
+        paylink: `${ORIGIN}/link#${encodeLinkFragment(LinkKind.Paylink, randomLinkKey().seed)}`,
+      },
+    },
+  ])("refuses $name", async ({ id, stored }) => {
+    const { made, op, refund } = await takingBack({ stored })
+    await expect(made.recoverPaylink(id, op)).rejects.toMatchObject({ code: "invariant" })
+    expect(refund).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      name: "someone claimed the link first",
+      over: { refused: new Error("Existing nullifier") },
+      code: "paylink.claimed",
+    },
+    {
+      name: "its cancel window closed before its expiry",
+      over: { now: MADE + 3_601 },
+      code: "paylink.windowClosed",
+    },
+    {
+      name: "the escrow's window gate turned it down",
+      over: { refused: new Error("Invalid expiration timestamp") },
+      code: "paylink.windowClosed",
+    },
+  ])("says why the chain refused it when $name", async ({ over, code }) => {
+    const { made, op, link: stored } = await takingBack(over)
+    const refusal = made.recoverPaylink(ITEM, op)
+    await expect(refusal).rejects.toBeInstanceOf(TakeBackRefusedError)
+    await expect(refusal).rejects.toMatchObject({ code })
+    expect(await stored()).not.toHaveProperty("refundTxHash")
   })
 })

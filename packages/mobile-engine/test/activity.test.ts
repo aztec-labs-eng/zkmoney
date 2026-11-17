@@ -1,3 +1,4 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import {
   DEPOSIT_PHASE_COPY,
   type FeedItem,
@@ -5,6 +6,14 @@ import {
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core"
+import {
+  DEFAULT_CONTRACTS,
+  encodeLinkFragment,
+  encodePaylinkInline,
+  LinkKind,
+  randomLinkKey,
+  type PaylinkParams,
+} from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { activityItems } from "../src/app/activity"
 
@@ -15,6 +24,18 @@ const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
 /** The title front-core's row view gives a link this account made. */
 const SENT_LINK = "Sent via paylink"
+/** A link whose create announced no short address. */
+const WHOLE: PaylinkParams = {
+  secret: new Fr(11n),
+  paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+  fallbackKeyHash: new Fr(12n),
+  classId: new Fr(13n),
+  chainId: 31_337,
+  rollupVersion: 7,
+}
+const { seed: SEED } = randomLinkKey()
+/** As the chain pass stores a link: whole, so that its take-back can rebuild the escrow. */
+const stored = (params: PaylinkParams) => `https://wallet.test/link#${encodePaylinkInline(params)}`
 
 const transfer = (direction: "in" | "out", tx: Partial<TokenTransaction>, over = {}): FeedItem => ({
   id: tx.txHash!,
@@ -43,7 +64,10 @@ const transfer = (direction: "in" | "out", tx: Partial<TokenTransaction>, over =
   ...over,
 })
 
-const link = (canShare: boolean): FeedItem => ({
+const link = (
+  canShare: boolean,
+  params: PaylinkParams = { ...WHOLE, seed: SEED },
+): Extract<FeedItem, { kind: "link" }> => ({
   id: "link-1",
   ts: 2_000,
   direction: "out",
@@ -56,9 +80,10 @@ const link = (canShare: boolean): FeedItem => ({
     amountAtomic: 3n * DAI,
     flavor: "direct",
     payToEmailSecret: "",
-    paylink: "https://wallet.test/link#s",
+    paylink: stored(params),
     memo: "lunch",
     untilClaimable: 1_900_000_000,
+    refundableUntil: 1_890_000_000,
   } as PaylinkRecord,
   funding: "settled",
   amount: { atomic: 3n * DAI, decimals: 18 },
@@ -120,7 +145,7 @@ describe("activityItems", () => {
     ])
   })
 
-  it("gives a created link's address only while whoever holds it can claim it", () => {
+  it("gives a created link's short address only while whoever holds it can claim it", () => {
     const [open, claimed] = activityItems([link(true), link(false)], url)
     expect(open).toEqual({
       id: "link-1",
@@ -135,11 +160,18 @@ describe("activityItems", () => {
       created: true,
       title: SENT_LINK,
       label: "Unclaimed",
-      url: "https://wallet.test/link#s",
+      url: `https://wallet.test/link#${encodeLinkFragment(LinkKind.Paylink, SEED)}`,
       claimableUntil: 1_900_000_000,
+      refundableUntil: 1_890_000_000,
     })
     expect(claimed).not.toHaveProperty("url")
     expect(claimed).toMatchObject({ label: "Claimed" })
+  })
+
+  it("shares a link whose create announced no short address whole, and offers the take-back the feed offers", () => {
+    const [made] = activityItems([{ ...link(true, WHOLE), creatorAction: "reclaim" }], url)
+    expect(made).toMatchObject({ url: stored(WHOLE), recovery: "reclaim" })
+    expect(activityItems([link(true)], url)[0]).not.toHaveProperty("recovery")
   })
 
   it("credits a deposit's net once its fee is known, and shows what never reaches the balance as gross", () => {
