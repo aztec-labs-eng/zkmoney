@@ -1,43 +1,38 @@
 /**
  * The records the activity feed reads, as stores over the session's domain stores, the records not
- * yet moved onto persistent stores, and the shared clock.
+ * yet moved onto persistent stores, and the shared clock. Also what Home, a contact's page and the
+ * recent people read beside them, and the requests they all list.
  */
-import {
-  bestEffort,
-  derived,
-  OPEN,
-  PENDING,
-  legacyStore,
-  operationRows,
-  syncCatchUp,
-  type BackupRotationRecord,
-  type BridgeIns,
-  type Transfers,
-  type ContactActivitySources,
-  type FeedSources,
-  type Loaded,
-  type OldVersionWithdrawal,
-  type Operations,
-  type PaylinkRecord,
-  type Paylinks,
-  type ReadonlyStore,
-  type RecordSet,
-  type Requests,
-  type MoveStore,
-  type SipaDeposits,
-  type SipaProcessingState,
-  type Sourced,
-  type Transaction,
-  type TransferOperation,
-  type UpgradeActivity,
-  type Withdrawals,
-} from "@obsidion/front-core"
+import type { OldVersionWithdrawal } from "../core/migration/OldVersionWithdrawalStorage"
+import type { UpgradeActivity } from "../core/migration/upgradeActivity"
+import type { SipaProcessingState } from "../core/services/deposits/sipaProcessing"
+import type { Transaction } from "../types/transactions"
+import type { ContactActivitySources } from "../utils/recentContacts"
+import type { FeedSources } from "./activityFeed"
+import type { BackupRotationRecord } from "./backupRotations"
+import type { BridgeIns } from "./bridgeIns"
+import type { Database } from "./database"
+import { bestEffort } from "./errors"
+import { legacyStore, type Sourced } from "./legacyStore"
+import type { MoveStore } from "./moves"
+import { operationRows, type Operations, type TransferOperation } from "./operations"
+import type { PaylinkRecord } from "./paylinkTransition"
+import { OPEN, type Paylinks } from "./paylinks"
+import type { RecordSet } from "./persistentStore"
+import type { Loaded } from "./recordSource"
+import { createRequests, type Requests, type RequestsDeps } from "./requests"
+import type { SipaDeposits } from "./sipaDeposits"
+import { derived, type ReadonlyStore } from "./store"
+import { PENDING, type Transfers } from "./transfers"
+import type { Withdrawals } from "./withdrawals"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
 
 /** The account's upgrade runs: each session's feed loads its own account's. */
-function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
+export function upgradesStore(
+  upgrades: UpgradeActivity,
+): ReadonlyStore<Sourced<FeedSources["upgrades"]>> {
   void bestEffort("unknown", upgrades.changed())
   return legacyStore(
     {
@@ -50,38 +45,6 @@ function upgradesStore(upgrades: UpgradeActivity): ReadonlyStore<Sourced<FeedSou
     },
     NO_UPGRADES,
   )
-}
-
-/**
- * What Home reads beside its window: every pending row, every row that pays a request, the links
- * still in escrow, and this device's transfers, each of which is its operation.
- */
-export interface ActivityReads {
-  pending: ReadonlyStore<RecordSet<Transaction>>
-  open: ReadonlyStore<RecordSet<PaylinkRecord>>
-  paying: ReadonlyStore<RecordSet<Transaction>>
-  transfers: ReadonlyStore<RecordSet<Transaction>>
-}
-
-export function activityReads(
-  transfers: Transfers,
-  paylinks: Paylinks,
-  operations: Pick<Operations, "view">,
-): ActivityReads {
-  return {
-    pending: transfers.where("pending", PENDING),
-    open: paylinks.where("open", OPEN),
-    paying: transfers.where("request", {}),
-    transfers: transferRows(operations),
-  }
-}
-
-/** The rows of this device's transfers `keep` lists. */
-function transferRows(
-  operations: Pick<Operations, "view">,
-  keep?: (op: TransferOperation) => boolean,
-): ReadonlyStore<RecordSet<Transaction>> {
-  return derived([operations.view], (ops) => operationRows(ops, keep))
 }
 
 /** Several reads as one, each record once: loaded once all are, failed if any is. */
@@ -99,20 +62,21 @@ export type FeedBase = Omit<FeedSources, "rows">
 
 /** What every feed reads beside its rows: every link and every operation among the rest. */
 export function feedBase(
-  requests: Requests,
-  withdrawals: Withdrawals,
-  sipaDeposits: SipaDeposits,
-  bridgeIns: BridgeIns,
+  requests: Pick<Requests, "view" | "loaded">,
+  withdrawals: Pick<Withdrawals, "list">,
+  sipaDeposits: Pick<SipaDeposits, "view">,
+  bridgeIns: Pick<BridgeIns, "list">,
   processing: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>>,
   paylinks: Pick<Paylinks, "view">,
   operations: Pick<Operations, "view">,
   moves: Pick<MoveStore, "view">,
   movesReplayed: ReadonlyStore<boolean>,
   rollup: {
-    upgrades: UpgradeActivity
+    upgrades: ReadonlyStore<Sourced<FeedSources["upgrades"]>>
     oldVersionWithdrawals: ReadonlyStore<Loaded<OldVersionWithdrawal>>
   },
   rotations: ReadonlyStore<RecordSet<BackupRotationRecord>>,
+  catchingUp: ReadonlyStore<boolean>,
   wallClock: ReadonlyStore<number>,
 ): ReadonlyStore<FeedBase> {
   return derived(
@@ -124,13 +88,13 @@ export function feedBase(
       sipaDeposits.view,
       withdrawals.list,
       bridgeIns.list,
-      upgradesStore(rollup.upgrades),
+      rollup.upgrades,
       moves.view,
       movesReplayed,
       rollup.oldVersionWithdrawals,
       processing,
       rotations,
-      syncCatchUp.status,
+      catchingUp,
       wallClock,
     ] as const,
     (
@@ -176,6 +140,66 @@ export function feedSources(
   rows: ReadonlyStore<RecordSet<Transaction>>,
 ): ReadonlyStore<FeedSources> {
   return derived([base, rows] as const, (base, rows) => ({ ...base, rows }))
+}
+
+/**
+ * What Home reads beside its window: every pending row, every row that pays a request, the links
+ * still in escrow, and this device's transfers, each of which is its operation.
+ */
+export interface ActivityReads {
+  pending: ReadonlyStore<RecordSet<Transaction>>
+  open: ReadonlyStore<RecordSet<PaylinkRecord>>
+  paying: ReadonlyStore<RecordSet<Transaction>>
+  transfers: ReadonlyStore<RecordSet<Transaction>>
+}
+
+export function activityReads(
+  transfers: Transfers,
+  paylinks: Paylinks,
+  operations: Pick<Operations, "view">,
+): ActivityReads {
+  return {
+    pending: transfers.where("pending", PENDING),
+    open: paylinks.where("open", OPEN),
+    paying: transfers.where("request", {}),
+    transfers: transferRows(operations),
+  }
+}
+
+/** The rows of this device's transfers `keep` lists. */
+function transferRows(
+  operations: Pick<Operations, "view">,
+  keep?: (op: TransferOperation) => boolean,
+): ReadonlyStore<RecordSet<Transaction>> {
+  return derived([operations.view], (ops) => operationRows(ops, keep))
+}
+
+/** The account's requests, each paid by a row carrying its id or by a SIPA deposit to its address. */
+export function openRequests({
+  db,
+  reads,
+  sipaDeposits,
+  legacy,
+}: {
+  db: Database
+  reads: Pick<ActivityReads, "paying" | "transfers">
+  sipaDeposits: Pick<SipaDeposits, "view">
+  legacy?: RequestsDeps["legacy"]
+}): Requests {
+  return createRequests({
+    db,
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
+    legacy,
+  })
 }
 
 /** The rows exchanged with these L2 addresses, this device's sends to them among them. */
