@@ -24,7 +24,6 @@ import {
   keyedService,
   memoryStore,
   moveQuotes,
-  movesPorts,
   openSessionCore,
   openTeeSigner,
   resolveTagViaRegistry,
@@ -62,13 +61,12 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
-import { movesRescan, openSavingsTasks, pagePlatform, sendsNoMove } from "./moves"
+import { accountMoves, openSavingsTasks, pagePlatform, sendsNoMove } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
 import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { withdrawFacts } from "./withdraw"
-import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -244,8 +242,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       config: { holdings: ctx.savings.holdings, network, l1ChainId },
       tokenServices: (_account, l2Token) => others(l2Token),
     }
-    const rescan = movesRescan(movesPage)
-    const withdrawals = openWithdrawals({
+    const savingsMoves = accountMoves(movesPage)
+    const withdrawals = savingsMoves.withdrawals({
       db,
       now: page.now,
       wallet,
@@ -253,8 +251,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       chain: { ...chain, withdrawalExecutorAt },
       rails: () => withdrawalRails().ready(),
-      shares: rescan.shares,
-      onSighted: rescan.onSighted,
     })
     // The scan's: a scan that rebuilds history before the first balance opens the boot sync.
     const catchUp = createCatchUp()
@@ -387,7 +383,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       balances,
     )
     // One for the account: its Tasks and its move flow's quotes go through it.
-    const ports = movesPorts({
+    const ports = savingsMoves.ports({
       ...services,
       token: fixed("token", main),
       contractService: fixed("contractService", contracts),
@@ -397,9 +393,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       moves,
       db,
       wake,
-      page: { ...movesPage, now: page.now, prover: page.prover },
+      page: { now: page.now, prover: page.prover },
       balances: balances.view,
-      sighted: rescan.sighted,
       platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
     })
     const contacts = openContacts({

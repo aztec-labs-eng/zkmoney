@@ -2,7 +2,7 @@
  * An account's Savings moves in the engine: after sign-in the transfer scan reads each holding's
  * share token, a move another device made is rebuilt and settled, and a pending one settles, with
  * neither reaching a send or an L1 step. The withdrawal rescan reads the Sky share tokens, and its
- * sighting of a vault move's burn rebuilds that move on a fresh device. The page refuses a
+ * sighting of a vault move's burn binds the vault's rail on the page's moves ports. The page refuses a
  * move's own L1 step and its send, and the activity lists a move's burn as no withdrawal of its own.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -16,12 +16,9 @@ import {
   createOperations,
   createProver,
   createWithdrawals,
-  executorRoutes,
   fixed,
-  liveMoveRails,
   memoryBackend,
   memoryStore,
-  movesPorts,
   openDatabase,
   openSessionCore,
   service,
@@ -30,6 +27,7 @@ import {
   type MovePorts,
   type MoveStore,
   type MovesAccount,
+  type MovesPage,
   type Service,
   type TransferScan,
 } from "@obsidion/front-core"
@@ -38,14 +36,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { openActivity } from "../src/app/activity"
 import type { OpenedAccount } from "../src/app/engine"
-import { movesRescan, openSavingsTasks, pagePlatform } from "../src/app/moves"
-import { openWithdrawals, type WithdrawalsDeps } from "../src/app/withdrawals"
+import { accountMoves, openSavingsTasks, pagePlatform } from "../src/app/moves"
+import type { WithdrawalsDeps } from "../src/app/withdrawals"
 import {
   DAI_PORTAL,
-  FEED,
   SKY_HOLDING,
   VAULT_HOLDING,
-  fakeEscrowRoutes,
 } from "../../front-core/test/services/moves/fixtures"
 import { moveWorld, runRoute, type MoveWorld } from "../../front-core/test/services/moves/moveWorld"
 import { account, holding, running, SIGN_IN } from "./harness"
@@ -151,46 +147,29 @@ describe("the engine's moves", () => {
     expect(reached).toEqual([])
   })
 
-  it("rebuild a vault move another device made once the rescan sights its burn, with the vault unlisted, no shares held and no record here", async () => {
-    const amount = 1_000n * 10n ** 18n
-    const first = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
-    const made = await first.service.add(VAULT_HOLDING.id, amount, "op-1")
-    const burn = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
-    const world = await moveWorld({
-      rail: "executor",
-      unbound: true,
-      l1: first.l1,
-      account: first.account,
-    })
-    const rescan = movesRescan({
-      chain: { holdings: { read: async () => ({ holdings: [VAULT_HOLDING], rejected: [] }) } },
-    } as unknown as Parameters<typeof movesRescan>[0])
-    const rails = liveMoveRails(
-      [VAULT_HOLDING],
-      [],
-      {
-        sky: () => fakeEscrowRoutes(world.l1) as never,
-        executor: () => ({
-          ...executorRoutes({ l1: world.l1.client, eth: { feed: FEED } }),
-          commitment: async (secret, recipient) => world.l1.commitment(secret, recipient),
-        }),
-      },
-      {
-        moves: world.moves.view,
-        balances: memoryStore(NONE).readonly,
-        sighted: rescan.sighted,
-        scope: "scope",
-      },
-    )
-    const reached: string[] = []
+  it("hand the withdrawal rescan each Sky share token", async () => {
+    const world = await moveWorld()
+    const { wiring, asked } = pagePorts({ holdings: [SKY_HOLDING, VAULT_HOLDING] })
 
-    await signIn(world, fixed("ports", { ...tasksOnly(world, reached), rails }), {
-      withdrawalTasks: sightingRescan(burn, rescan),
+    await signIn(world, fixed("ports", tasksOnly(world, [])), {
+      withdrawalTasks: rescanTasks(wiring),
     })
 
-    const move = () => world.moves.view.get().records.find((m) => m.nonce === made.nonce)
-    await vi.waitFor(() => expect(move()).toMatchObject({ rail: "executor" }), { timeout: 5_000 })
-    expect(reached).toEqual([])
+    await vi.waitFor(() => expect(asked).toEqual([SKY_HOLDING.held.l2Token]), { timeout: 5_000 })
+  })
+
+  it("bind the vault's rail once the withdrawal rescan sights a vault move's burn, with the vault unlisted, no shares held and no record here", async () => {
+    const world = await moveWorld()
+    const { wiring, ports } = pagePorts({ holdings: [VAULT_HOLDING] })
+    const { rails } = await ports.ready()
+    const bound = () => rails.get().flatMap((rail) => rail((r) => r.holdings.map((h) => h.id)))
+    expect(bound()).toEqual([])
+
+    await signIn(world, fixed("ports", tasksOnly(world, [])), {
+      withdrawalTasks: rescanTasks(wiring, `0x${"0b".repeat(32)}`),
+    })
+
+    await vi.waitFor(() => expect(bound()).toEqual([VAULT_HOLDING.id]), { timeout: 5_000 })
   })
 
   it("hold the boot sync until they are replayed", async () => {
@@ -236,15 +215,15 @@ describe("the engine's Savings lookup", () => {
 })
 
 /**
- * The account's withdrawal Tasks as `account.ts` opens them, with `rescan`'s share tokens and
- * sighting. Its only burn is a vault move's `burn`, which the node's source leaves out and
- * sights, as it does every burn whose memo names a vault move.
+ * The account's withdrawal Tasks as `account.ts` opens them through `wiring`. Main's burns are
+ * none, and `sighted` is a vault move's burn, which the node's source leaves out and sights, as it
+ * does every burn whose memo names a vault move.
  */
-function sightingRescan(burn: string, rescan: ReturnType<typeof movesRescan>) {
+function rescanTasks(wiring: ReturnType<typeof accountMoves>, sighted?: string) {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
   const read = (value: unknown) => () => ({ read: async () => value })
-  const withdrawals = openWithdrawals({
+  const withdrawals = wiring.withdrawals({
     db,
     now,
     wallet: { networkId: "0xnet", pxe: { sync: async () => {} } } as unknown as ObsidionWallet,
@@ -262,7 +241,10 @@ function sightingRescan(burn: string, rescan: ReturnType<typeof movesRescan>) {
       withdrawalExecutorAt: read({}),
     } as unknown as WithdrawalsDeps["chain"],
     events: (source) => {
-      const listWithdrawals = async () => (source.onSighted?.(burn), [])
+      const listWithdrawals = async () => {
+        if (sighted) source.onSighted?.(sighted)
+        return []
+      }
       return {
         headBlock: async () => 100,
         listWithdrawals,
@@ -270,8 +252,6 @@ function sightingRescan(burn: string, rescan: ReturnType<typeof movesRescan>) {
         blockTimestampMs: async () => undefined,
       }
     },
-    shares: rescan.shares,
-    onSighted: rescan.onSighted,
   })
   const session = openSessionCore({
     db,
@@ -284,13 +264,37 @@ function sightingRescan(burn: string, rescan: ReturnType<typeof movesRescan>) {
   return withdrawals.tasks(session)
 }
 
-/** The account's moves ports over the page's platform, with no holding bound. */
-async function pageMoves() {
+/**
+ * The account's moves as `account.ts` wires them: `accountMoves` over a deployment of `holdings`,
+ * none of which the profile lists, and its ports on the page's platform over `l1`. `asked` keeps
+ * each token the page's token services are asked for.
+ */
+function pagePorts({
+  holdings = [] as readonly unknown[],
+  moves = createMoveStore(openDatabase(memoryBackend())),
+  l1 = {} as PublicClient,
+} = {}) {
   const db = openDatabase(memoryBackend())
   const now = () => 5_000
   const withdrawals = createWithdrawals({ db, now })
   const account = { getAddress: () => ADDRESS, getCompleteAddress: () => ADDRESS }
-  const session = {
+  const asked: string[] = []
+  const share = {
+    fetchTokenInformation: async () => ({ symbol: "sUSDS", decimals: 18 }),
+    getTokenContract: async () => ({}),
+  }
+  const wiring = accountMoves({
+    config: { holdings: undefined, network: "sandbox", l1ChainId: 1 },
+    tokenServices: (_account: ObsidionAccount, l2Token: string) => (
+      asked.push(l2Token), fixed("token", share)
+    ),
+    chain: {
+      holdings: { read: async () => ({ holdings, rejected: [] }) },
+      oxideTuple: { read: async () => ({ portal: MAIN }) },
+      txAmountCap: () => ({ read: async () => 1_000n }),
+    },
+  } as unknown as MovesPage)
+  const ports = wiring.ports({
     wallet: fixed("wallet", {}),
     account: fixed("account", account),
     token: fixed("token", { getBalance: async () => 100n }),
@@ -298,30 +302,20 @@ async function pageMoves() {
     withdrawals,
     withdrawalTracker: { name: "withdrawalTracker" },
     operations: createOperations({ db, now }),
-    moves: createMoveStore(db),
+    moves,
     db,
     wake: () => undefined,
     balances: memoryStore(NONE).readonly,
-    sighted: memoryStore(false).readonly,
-    page: {
-      now,
-      prover: createProver({ now }),
-      config: { holdings: undefined, network: "sandbox", l1ChainId: 1 },
-      tokenServices: () => fixed("token", {}),
-      chain: {
-        holdings: { read: async () => ({ holdings: [], rejected: [] }) },
-        oxideTuple: { read: async () => ({ portal: MAIN }) },
-        txAmountCap: () => ({ read: async () => 1_000n }),
-      },
-    },
-  } as unknown as Omit<Parameters<typeof movesPorts<never>>[0], "platform">
-  const platform = pagePlatform({
-    secret: new Fr(1n),
-    l1: {} as PublicClient,
-    recoveryAccount: RECOVERY,
-  })
-  const ports = movesPorts({ ...session, platform })
+    page: { now, prover: createProver({ now }) },
+    platform: pagePlatform({ secret: new Fr(1n), l1, recoveryAccount: RECOVERY }),
+  } as unknown as Parameters<typeof wiring.ports>[0])
   ends.push(() => ports.close())
+  return { wiring, ports, withdrawals, asked }
+}
+
+/** The account's moves ports over the page's platform, with no holding bound. */
+async function pageMoves() {
+  const { ports, withdrawals } = pagePorts()
   return { moves: (await ports.ready()).account, withdrawals }
 }
 
