@@ -28,8 +28,8 @@ import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import { passkeySigner } from "../src/app/signer"
 import type { AccountActivity } from "../src/app/activity"
-import { NO_WITHDRAW_QUOTE } from "../src/app/withdraw"
 import { recipientsOf } from "./support/recipients"
+import { quotesOf } from "./support/withdrawQuotes"
 import type {
   ActivityItem,
   EngineActivity,
@@ -78,7 +78,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
   withdrawalTasks: () => [],
   readWithdrawFacts: () => new Promise(() => {}),
-  withdrawQuote: () => NO_WITHDRAW_QUOTE,
+  withdrawQuotes: quotesOf(),
   prompting: memoryStore(false).readonly,
   burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
   recipients: recipientsOf(),

@@ -23,13 +23,17 @@ import {
   resolveTagViaRegistry,
   scanSipaDeposits,
   setupSipaDiscovery,
+  simulateSwapRoute,
   sipaRows,
+  swapQuotes,
   trackerRails,
+  withdrawalExecutor,
   withdrawalReads,
   within,
   type AddressScreener,
   type Database,
   type EnsClient,
+  type ExecutorTerms,
   type Prover,
   type QueryFactory,
   type Task,
@@ -54,7 +58,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openRecipients } from "./recipients"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
-import { NO_WITHDRAW_QUOTE, withdrawFacts } from "./withdraw"
+import { withdrawFacts, type WithdrawQuoteReads } from "./withdraw"
 import { openWithdrawBurn } from "./withdrawBurn"
 import { sponsoredFee } from "./withdrawFee"
 import { openWithdrawals } from "./withdrawals"
@@ -116,7 +120,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     { query: page.query, client: () => l1 },
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
-  const { withdrawalExecutorAt } = withdrawalReads(() => l1, page.query)
+  const { withdrawalExecutorAt, swapSimulator } = withdrawalReads(() => l1, page.query)
+  const executorTerms = (tuple: OxideEnvTuple) =>
+    withdrawalExecutor({ withdrawalExecutorAt }, tuple)
   const recipients = openRecipients({
     query: page.query,
     screener: ctx.screener,
@@ -319,6 +325,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts: book,
       linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
     })
+    // A paylink's token is priced on no deployment here: the page pays no paylink out to L1.
+    const withdrawQuotes: WithdrawQuoteReads = {
+      executor: page.query<[], ExecutorTerms>("withdrawalExecutorTerms", {
+        load: () => executorTerms(tuple),
+      })(),
+      swap: swapQuotes(page.query, {
+        active: () => Promise.resolve(tuple),
+        token: () => Promise.reject(new WalletError("invariant", "the page prices no paylink")),
+        simulate: (args, on) =>
+          simulateSwapRoute(args, on, { swapSimulator, executor: executorTerms }),
+      }),
+    }
     /** The runtime's, once the engine starts the account's Tasks. */
     let wake: (task: Task) => void = () => {}
     const burnWithdrawal = openWithdrawBurn({
@@ -357,8 +375,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         wake = wakeTask
         return withdrawals.tasks(core)(wakeTask, onOutcome)
       },
-      // A refusing quote: no review can be confirmed until the page quotes.
-      withdrawQuote: () => NO_WITHDRAW_QUOTE,
+      withdrawQuotes,
       prompting: prompting.readonly,
       burnWithdrawal,
       recipients,

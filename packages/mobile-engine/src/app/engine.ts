@@ -32,7 +32,6 @@ import {
   type Withdrawals,
   type WithdrawPlan,
   type WithdrawStage,
-  type WithdrawState,
 } from "@obsidion/front-core"
 import {
   PasskeyPolicyError,
@@ -61,7 +60,7 @@ import {
   openWithdrawFlows,
   type WithdrawAccount,
   type WithdrawFacts,
-  type WithdrawQuote,
+  type WithdrawQuoteReads,
   type WithdrawSent,
 } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
@@ -102,8 +101,8 @@ export interface OpenedAccount extends Payments {
   withdrawalTasks: WithdrawalTasks
   /** What the network offers a withdrawal of the account's token. */
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
-  /** The burn's quote for a withdraw flow's state. */
-  withdrawQuote(state: WithdrawState): WithdrawQuote
+  /** What a withdraw flow prices its burn with. */
+  withdrawQuotes: WithdrawQuoteReads
   /** The app's passkey sheet is up for one of the account's signatures. */
   prompting: ReadonlyStore<boolean>
   /**
@@ -426,7 +425,7 @@ export function createEngine(deps: EngineDeps): Engine {
    * runs, and holds the next one until its block is in, as the web wallet's does.
    */
   const withdrawing = (held: OpenedAccount): WithdrawAccount => ({
-    quote: (state) => held.withdrawQuote(state),
+    quotes: held.withdrawQuotes,
     prompting: held.prompting,
     async burn(plan, screener, onStage, onSent) {
       const { operations } = held
