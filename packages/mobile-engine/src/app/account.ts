@@ -42,6 +42,7 @@ import {
   type OxideIdentityDeps,
   type Prover,
   type QueryFactory,
+  type ReadonlyStore,
   type RegisteredRailDeps,
   type SipaRow,
 } from "@obsidion/front-core"
@@ -97,6 +98,8 @@ export interface WalletContext {
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  /** Whether the page shows: the transfer scan's refreshes read only then. */
+  visible: ReadonlyStore<boolean>
   /** Ms since the page loaded: when each of an account's Milestones is reached. */
   sinceLoad: () => number
   /** The page's one prover: every send of the wallet takes its turn on it. */
@@ -410,6 +413,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       transfers: core.transfers,
       links: core.paylinks,
       catchUp,
+      visible: page.visible,
       balance: { store: balances, scope: figure.scope },
       milestones: core.milestones,
       wallet,
@@ -439,12 +443,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       activity,
       services: { wallet, account, token: main, contractService: contracts },
       contacts,
-      balance: {
-        view: figure.view,
-        symbol,
-        decimals,
-        refresh: activity.refreshBalance,
-      },
+      balance: { view: figure.view, store: balances, symbol, decimals },
       operations,
       milestones: core.milestones,
       node: wallet.node,
