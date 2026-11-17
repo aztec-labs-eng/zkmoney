@@ -15,7 +15,7 @@ import {
   type IXmtpSender,
   memoryStore,
 } from "@obsidion/front-core"
-import { errorWords as words } from "@obsidion/front-core"
+import words from "../../errors/catalog.copy"
 import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"

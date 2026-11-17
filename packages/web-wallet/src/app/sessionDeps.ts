@@ -22,7 +22,6 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
-  type PrimedReads,
   type QueryEntry,
   type QueryFactory,
   type Screenings,
@@ -30,7 +29,6 @@ import {
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
   valueOf,
-  type WithdrawStart,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -113,12 +111,14 @@ import {
   slotGrids,
   type PageLoaders,
   type PageReads,
+  type PrimedReads,
 } from "./pageChain"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
+import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 

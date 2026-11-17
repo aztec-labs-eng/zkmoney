@@ -10,6 +10,7 @@ import {
   memoryBackend,
   openDatabase,
   runOperation,
+  type ScreeningVerdict,
   type WithdrawPlan,
 } from "@obsidion/front-core"
 import type { WithdrawalExecutor } from "@obsidion/sdk"
@@ -126,7 +127,7 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}) {
     ...over,
   }
   const sent: WithdrawSent[] = []
-  const burn = (burned = plan(), compliant = true) =>
+  const burn = (burned = plan(), verdict: ScreeningVerdict = { compliant: true }) =>
     runOperation(
       { operations, page: { prover, now } },
       { operationId: "withdraw_1", flow: "withdraw", summary: "$12 to Ada" },
@@ -134,7 +135,7 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}) {
         openWithdrawBurn(deps)(
           op,
           burned,
-          { screen: () => Promise.resolve({ compliant }) },
+          { screen: () => Promise.resolve(verdict) },
           () => {},
           (s) => sent.push(s),
         ),
@@ -189,7 +190,14 @@ describe("a withdrawal's burn", () => {
   })
 
   const swap = plan({ coin: "USDC", route: { kind: "swap", quote: plan().route as never } })
-  it.each([
+  it.each<{
+    refusal: string
+    over?: Partial<WithdrawBurnDeps>
+    burned?: WithdrawPlan
+    verdict?: ScreeningVerdict
+    code: string
+    data?: Record<string, string>
+  }>([
     {
       refusal: "mainnet, whose SponsorFPC pays nothing",
       over: { network: Network.MAINNET },
@@ -199,14 +207,23 @@ describe("a withdrawal's burn", () => {
     { refusal: "a gas share", burned: plan({ gasAtomic: DAI }), code: "invariant" },
     {
       refusal: "a recipient the screening refuses",
-      compliant: false,
+      verdict: { compliant: false },
       code: "sweep.addressBlocked",
     },
-  ])("refuses $refusal before any record", async ({ over, burned, compliant, code }) => {
+    {
+      refusal: "a recipient the screening refuses with a reason",
+      verdict: {
+        compliant: false,
+        reason: { code: "sanctioned", message: "a sanctioned address" },
+      },
+      code: "sweep.addressRefused",
+      data: { reason: "a sanctioned address" },
+    },
+  ])("refuses $refusal before any record", async ({ over, burned, verdict, code, data }) => {
     const page = burnOver(over)
-    const refused = await page.burn(burned, compliant).catch((e: unknown) => e)
+    const refused = await page.burn(burned, verdict).catch((e: unknown) => e)
     expect({ refused, records: await page.withdrawals.all(), exits: page.exits }).toMatchObject({
-      refused: { code },
+      refused: { code, ...(data && { data }) },
       records: [],
       exits: [],
     })

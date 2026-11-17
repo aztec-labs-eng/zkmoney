@@ -83,26 +83,6 @@ export interface Payments {
   createRequestLink(request: Payment): Promise<{ url: string }>
 }
 
-/** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
-export function refuseMainnet(network: Network) {
-  if (network === Network.MAINNET)
-    throw new WalletError("sponsorship.paused", "nothing pays this page's fees on mainnet")
-}
-
-/** The SponsorFPC's payment of a transaction's fee, at the node's fees now. */
-export async function sponsoredFee(node: AztecNode, sponsor: Promise<AztecAddress>) {
-  const [address, fees, info] = await Promise.all([
-    sponsor,
-    getBlockBaseMaxFees(node),
-    node.getNodeInfo(),
-  ])
-  const settings = GasSettings.fallback({
-    maxFeesPerGas: fees.mul(FEE_MULTIPLIER),
-    gasLimits: Gas.from(info.txsLimits.gas),
-  })
-  return new ObsidionFeeJuicePaymentMethod(address, settings)
-}
-
 /** A link's address: the short form when the create announced it, else the whole link. */
 export const paylinkUrl = (origin: string, link: PaylinkParams) =>
   `${origin}/link#${
@@ -124,8 +104,24 @@ export function openPayments(deps: PaymentsDeps): Payments {
     }
   }
 
-  const offMainnet = () => refuseMainnet(deps.network)
-  const fee = () => sponsoredFee(node, deps.sponsor())
+  /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
+  const offMainnet = () => {
+    if (deps.network === Network.MAINNET)
+      throw new WalletError("sponsorship.paused", "nothing pays this page's fees on mainnet")
+  }
+
+  const fee = async () => {
+    const [address, fees, info] = await Promise.all([
+      deps.sponsor(),
+      getBlockBaseMaxFees(node),
+      node.getNodeInfo(),
+    ])
+    const settings = GasSettings.fallback({
+      maxFeesPerGas: fees.mul(FEE_MULTIPLIER),
+      gasLimits: Gas.from(info.txsLimits.gas),
+    })
+    return new ObsidionFeeJuicePaymentMethod(address, settings)
+  }
 
   /** The name in its registered form, and the account it names on this rollup. */
   const lookUp = async (input: string) => {

@@ -15,7 +15,7 @@ import {
 import type { ObsidionAccount, ObsidionFeeJuicePaymentMethod, TokenService } from "@obsidion/sdk"
 import { formatUnits, type Address, type PublicClient } from "viem"
 import type { OpenedAccount } from "./engine"
-import { refuseMainnet } from "./payments"
+import { refuseMainnet } from "./withdrawFee"
 
 export interface WithdrawBurnDeps {
   network: Network
