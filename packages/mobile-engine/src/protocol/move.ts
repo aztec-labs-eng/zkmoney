@@ -1,4 +1,5 @@
 /** Moving funds between Main and a Savings vault, or out of one vault into another. */
+import type { EngineFailure } from "../protocol"
 
 export type MoveDirection = "in" | "out"
 
@@ -12,7 +13,7 @@ export interface MoveEntry {
   holdingId?: string
 }
 
-/** What the user did in the flow. The flow sends nothing. */
+/** What the user did in the flow. No event sends: `moveSend` does. */
 export type MoveFlowEvent =
   | { type: "go"; step: Exclude<MoveStep, "working"> }
   /** The amount field's text, in dollars. */
@@ -82,6 +83,9 @@ export interface MoveView {
   valid: boolean
 }
 
+/** Where a sent move's burn is: building, at the passkey sheet, proving, then with the node. */
+export type MoveBeat = "preparing" | "signing" | "proving" | "sent"
+
 export interface MoveFlowState {
   flowId: string
   /**
@@ -91,6 +95,12 @@ export interface MoveFlowState {
   revision: number
   step: MoveStep
   amount: { text: string; maxed: boolean }
+  /** Why the last send failed. */
+  failure?: EngineFailure
+  /** The flow's burn, from `moveSend` until its send ends. */
+  beat?: MoveBeat
+  /** The move's id, which its burn's withdrawal record shares, once the node has the burn. */
+  localId?: string
   view: MoveView
 }
 
@@ -107,6 +117,18 @@ export interface MoveRequests {
   moveOpen: { params: { entry: MoveEntry }; result: { flowId: string } }
   /** Moves the open flow. The reply is the flow after the event, as the state will show it. */
   moveEvent: { params: { flowId: string; event: MoveFlowEvent }; result: MoveFlowState }
-  /** Closes the flow, dropping a quote still out. A flow already closed stays closed. */
+  /**
+   * Sends the move the flow's review shows, which must be one it can confirm, while no other
+   * transaction runs. The app signs it, and the reply comes once the burn's hash is saved, as the
+   * node takes it; the account's moves Tasks carry the move from there. A quote that changed since
+   * the review replies `move.quoteChanged` and brings the review back with the new figures. A
+   * closed passkey sheet replies `aborted` and sends nothing.
+   */
+  moveSend: { params: { flowId: string }; result: { localId: string; txHash?: string } }
+  /**
+   * Closes the flow, dropping a quote still out. Closing while its burn builds cancels the burn,
+   * and `moveSend` replies `aborted`; once the proof starts, the burn goes on and `moveSend`
+   * still replies. A flow already closed stays closed.
+   */
   moveClose: { params: { flowId: string }; result: null }
 }

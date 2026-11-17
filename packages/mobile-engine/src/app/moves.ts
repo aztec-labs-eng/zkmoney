@@ -1,10 +1,13 @@
-// An account's Savings moves: front-core's moves Tasks and the page's part of their ports. The page
-// sends no move yet, and has no L1 wallet for a move's own Ethereum transaction.
+// An account's Savings moves: front-core's moves Tasks and the page's part of their ports. A move's
+// burn needs a ClaimFPC sponsor, and one out of Savings its token's co-signer, which the page has
+// neither of yet; nor has it an L1 wallet for a move's own Ethereum transaction.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  checkProtocolCeiling,
   memoryStore,
   movesPorts,
+  moveSummary,
   moveWords,
   replayMoves,
   savingsLookup,
@@ -19,6 +22,7 @@ import {
   type Service,
   type Task,
   type TransferScan,
+  withdrawalLimitProblem,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
@@ -27,9 +31,9 @@ import { openWithdrawals, type WithdrawalsDeps } from "./withdrawals"
 /** The Tasks the engine runs for an account's Savings, given how it wakes one. */
 export type SavingsTasks = (wake: (task: Task) => void) => Task[]
 
-/** What only a move's send reads. The page sends none yet, so nothing reaches it. */
-export const sendsNoMove = (what: string) => (): never => {
-  throw new WalletError("invariant", `the page sends no move yet: ${what}`)
+/** What a move's burn reads and the page has none of yet: the burn refuses there, before it proves. */
+export const pageLacks = (what: string) => (): never => {
+  throw new WalletError("invariant", `the page has no ${what} yet`)
 }
 
 /** A move's L1 step: the person's own Ethereum transaction, which the web wallet sends. */
@@ -64,8 +68,8 @@ export function accountMoves(page: MovesPage) {
 
 /**
  * The page's part of the moves ports: the signed-in key, the L1 it reads, the account a move's
- * recovery opens to, and front-core's words. A recovery's signature and every L1 send refuse, as do
- * the send's own parts: its sponsor, its limit and its summary line.
+ * recovery opens to, the burn's limits and front-core's words. A recovery's signature and every L1
+ * send refuse, and so does a burn's sponsor: the page has no ClaimFPC rail yet.
  */
 export function pagePlatform(page: {
   secret: Fr
@@ -81,9 +85,16 @@ export function pagePlatform(page: {
       signAccount: () => noL1Wallet("a recovery's signature"),
     }),
     l1Exit: (title) => noL1Wallet(title),
-    sponsoring: sendsNoMove("its sponsor"),
-    assertWithinLimit: sendsNoMove("its limit"),
-    copy: { ...moveWords, summary: sendsNoMove("its summary") },
+    sponsoring: pageLacks("ClaimFPC sponsor for a move's burn"),
+    assertWithinLimit(direction, amount, cap) {
+      // The web wallet's: Main's withdrawal limits on a move in, the portal's cap on a move's shares.
+      const over =
+        direction === "in"
+          ? withdrawalLimitProblem(amount, cap) !== undefined
+          : checkProtocolCeiling(amount, cap) === "over"
+      if (over) throw new WalletError("move.overNetworkLimit", `${amount} over ${cap}`)
+    },
+    copy: { ...moveWords, summary: moveSummary },
   }
 }
 

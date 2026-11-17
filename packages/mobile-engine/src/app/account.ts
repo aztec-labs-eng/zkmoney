@@ -24,6 +24,7 @@ import {
   keyedService,
   memoryStore,
   moveQuotes,
+  openMoves,
   openSessionCore,
   openTeeSigner,
   resolveTagViaRegistry,
@@ -61,7 +62,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
-import { accountMoves, openSavingsTasks, pagePlatform, sendsNoMove } from "./moves"
+import { accountMoves, openSavingsTasks, pageLacks, pagePlatform } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
 import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
@@ -251,7 +252,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         portalTuple: chain.portalTuple,
         withdrawalExecutorAt,
         executorPortalAt,
-        teeSignerOfToken: sendsNoMove("a Savings token's co-signer"),
+        teeSignerOfToken: pageLacks("Savings token's co-signer"),
       },
       config: { holdings: ctx.savings.holdings, network, l1ChainId },
       tokenServices: (_account, l2Token) => others(l2Token),
@@ -455,6 +456,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         vaultSwapTargets: derived([boundRails(ports)], vaultSwapTargets),
         txAmountCap: (portal) => chain.txAmountCap(portal as Address),
         portal: tuple.portal,
+        commands: openMoves({ db, moves, withdrawals: core.withdrawals, now: page.now, ports }),
       },
       savingsTasks: openSavingsTasks({
         ...services,

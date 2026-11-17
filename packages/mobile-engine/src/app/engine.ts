@@ -341,7 +341,20 @@ export function createEngine(deps: EngineDeps): Engine {
     balance: mainBalance,
     failure: failureOf,
   })
-  const move = openMoveFlows({ account: () => signedIn(), balance: mainBalance })
+  const move = openMoveFlows({
+    account: () => signedIn(),
+    balance: mainBalance,
+    failure: failureOf,
+    claim() {
+      refuseBusy(signedIn().operations)
+      moving = true
+      return () => void (moving = false)
+    },
+    settled() {
+      const held = opened.get()
+      if (held) settled(held)
+    },
+  })
 
   const state = derived(
     [
@@ -425,12 +438,15 @@ export function createEngine(deps: EngineDeps): Engine {
    * One transaction at a time: the sdk holds a send until the one before it is in a block, and the
    * app allows a signature for two minutes from the tap (docs/mobile/README.md, "Signing a
    * payment"), so a transaction that waited would outlast it. With no await from this check to the
-   * gate's count, which `runOperation` raises at once.
+   * gate's count, which `runOperation` raises at once. A move reads its quote and builds its record
+   * before its burn's operation begins, so its send holds `moving` until the node has the burn or the
+   * send ends.
    */
   const refuseBusy = (operations: Operations) => {
-    if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
+    if (moving || userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
       throw new WalletError("operation.running")
   }
+  let moving = false
   /** The operation, the figure and the activity move only once its block is in. */
   const settled = (held: OpenedAccount) => {
     void runtime?.wake(settle)
@@ -584,6 +600,10 @@ export function createEngine(deps: EngineDeps): Engine {
     withdrawClose: async ({ flowId }) => withdraw.close(flowId),
     moveOpen: async ({ entry }) => move.open(entry),
     moveEvent: async ({ flowId, event }) => move.event(flowId, event),
+    async moveSend({ flowId }) {
+      await signedIn().operations.ready
+      return move.send(flowId)
+    },
     moveClose: async ({ flowId }) => move.close(flowId),
   }
   return {

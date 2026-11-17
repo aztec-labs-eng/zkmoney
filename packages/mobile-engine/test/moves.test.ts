@@ -2,8 +2,10 @@
  * An account's Savings moves in the engine: after sign-in the transfer scan reads each holding's
  * share token, a move another device made is rebuilt and settled, and a pending one settles, with
  * neither reaching a send or an L1 step. The withdrawal rescan reads the Sky share tokens, and its
- * sighting of a vault move's burn binds the vault's rail on the page's moves ports. The page refuses a
- * move's own L1 step and its send, and the activity lists a move's burn as no withdrawal of its own.
+ * sighting of a vault move's burn binds the vault's rail on the page's moves ports. A move whose burn
+ * a killed launch left proving fails with that burn's withdrawal. The page refuses a move's own L1
+ * step, and a burn over its cap or at its sponsor, and the activity lists a move's burn as no
+ * withdrawal of its own.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Network } from "@obsidion/core/constants"
@@ -19,6 +21,7 @@ import {
   fixed,
   memoryBackend,
   memoryStore,
+  moveSummary,
   openDatabase,
   openSessionCore,
   service,
@@ -30,6 +33,7 @@ import {
   type MovesPage,
   type Service,
   type TransferScan,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -102,6 +106,7 @@ async function signIn(
       "alsoRead" | "refreshBalance"
     >,
     withdrawalTasks = (() => []) as OpenedAccount["withdrawalTasks"],
+    withdrawals = undefined as Withdrawals | undefined,
   } = {},
 ) {
   const milestones = createMilestones({ catchUp, sinceLoad: () => 0 })
@@ -109,6 +114,7 @@ async function signIn(
   const held = account({
     milestones,
     withdrawalTasks,
+    ...(withdrawals && { withdrawals }),
     savingsTasks: openSavingsTasks({
       ...world.deps,
       wallet: fixed("wallet", {} as ObsidionWallet),
@@ -170,6 +176,25 @@ describe("the engine's moves", () => {
     })
 
     await vi.waitFor(() => expect(bound()).toEqual([VAULT_HOLDING.id]), { timeout: 5_000 })
+  })
+
+  it("fail a move whose burn an earlier launch left proving, once that launch's withdrawal fails", async () => {
+    const first = await moveWorld()
+    // The earlier launch was killed while the burn proved: its record holds no hash.
+    const proving = { ...first.account, burn: () => new Promise<never>(() => {}) }
+    const world = await moveWorld({ l1: first.l1, account: proving })
+    void world.service.add(SKY_HOLDING.id, 100n, "op-1")
+    await vi.waitFor(async () => expect(await world.withdrawals.all()).toHaveLength(1))
+
+    await signIn(world, fixed("ports", tasksOnly(world, [])), { withdrawals: world.withdrawals })
+
+    await vi.waitFor(
+      () =>
+        expect(world.moves.view.get().records).toMatchObject([
+          { phase: "failed", failure: { code: "withdrawal.interrupted" } },
+        ]),
+      { timeout: 5_000 },
+    )
   })
 
   it("hold the boot sync until they are replayed", async () => {
@@ -277,6 +302,7 @@ function pagePorts({
   const db = openDatabase(memoryBackend())
   const now = () => 5_000
   const withdrawals = createWithdrawals({ db, now })
+  const operations = createOperations({ db, now })
   const account = { getAddress: () => ADDRESS, getCompleteAddress: () => ADDRESS }
   const asked: string[] = []
   const share = {
@@ -301,7 +327,7 @@ function pagePorts({
     contractService: fixed("contractService", {}),
     withdrawals,
     withdrawalTracker: { name: "withdrawalTracker" },
-    operations: createOperations({ db, now }),
+    operations,
     moves,
     db,
     wake: () => undefined,
@@ -310,13 +336,13 @@ function pagePorts({
     platform: pagePlatform({ secret: new Fr(1n), l1, recoveryAccount: RECOVERY }),
   } as unknown as Parameters<typeof wiring.ports>[0])
   ends.push(() => ports.close())
-  return { wiring, ports, withdrawals, asked }
+  return { wiring, ports, withdrawals, operations, asked }
 }
 
 /** The account's moves ports over the page's platform, with no holding bound. */
 async function pageMoves() {
-  const { ports, withdrawals } = pagePorts()
-  return { moves: (await ports.ready()).account, withdrawals }
+  const { ports, withdrawals, operations } = pagePorts()
+  return { moves: (await ports.ready()).account, withdrawals, operations }
 }
 
 /** A burn into Savings from Main's bridge. */
@@ -339,13 +365,26 @@ describe("the page's moves ports", () => {
     await expect(run(moves)).rejects.toMatchObject({ code: "move.l1WalletNeeded" })
   })
 
-  it("refuse a move's burn at its summary, before its withdrawal is recorded: the page sends no move yet", async () => {
-    const { moves, withdrawals } = await pageMoves()
-    await expect(moves.burn(burn)).rejects.toMatchObject({
+  it.each([
+    { name: "a burn over its portal's cap", amount: 2_000n, code: "move.overNetworkLimit" },
+    {
+      name: "a burn at its sponsor: the page has no ClaimFPC rail yet",
+      amount: 1n,
       code: "invariant",
-      detail: expect.stringContaining("summary"),
-    })
-    expect(await withdrawals.all()).toEqual([])
+    },
+  ])("refuse $name, before it proves, and leave no record", async ({ amount, code }) => {
+    const { moves, withdrawals, operations } = await pageMoves()
+    const summaries = new Set<string>()
+    const off = operations.view.subscribe(() =>
+      operations.view.get().records.forEach(({ summary }) => summaries.add(summary)),
+    )
+    await expect(moves.burn({ ...burn, amount })).rejects.toMatchObject({ code })
+    off()
+    expect({
+      summaries: [...summaries],
+      withdrawals: await withdrawals.all(),
+      operations: operations.view.get().records,
+    }).toEqual({ summaries: [moveSummary("in", amount)], withdrawals: [], operations: [] })
   })
 })
 

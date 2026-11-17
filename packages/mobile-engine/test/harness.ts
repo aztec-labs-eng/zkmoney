@@ -8,6 +8,7 @@ import {
   createOperations,
   createProver,
   createWithdrawals,
+  fixed,
   memoryBackend,
   memoryStore,
   NO_SAVINGS,
@@ -70,6 +71,8 @@ export const unanswered = <T>(name: string): QueryEntry<T> => ({
   refresh: () => {},
 })
 export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
+
+const noMove = () => Promise.reject(new Error("no move"))
 
 export const activity = (
   list: ReadonlyStore<EngineActivity>,
@@ -146,6 +149,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       vaultSwapTargets: memoryStore(new Map()).readonly,
       txAmountCap: () => unanswered("txAmountCap"),
       portal: TOKEN,
+      commands: fixed("moveCommands", { add: noMove, withdraw: noMove, vaultSwap: noMove }),
     },
     savingsTasks: () => [
       task("replayMoves", {
