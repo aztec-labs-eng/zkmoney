@@ -56,6 +56,8 @@ export function withdrawableSourceFor(portal: string): WithdrawableSource | unde
   return published.find((s) => s.source.portal.toLowerCase() === portal.toLowerCase())
 }
 
+export const withdrawableSourcesStore = withdrawable.readonly
+
 export function useWithdrawableSources(): readonly WithdrawableSource[] {
   return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
 }
