@@ -33,6 +33,8 @@ import {
   PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
+  markPasskeyWritten,
+  passkeyWritten,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
@@ -193,6 +195,7 @@ function parse(params: string): unknown {
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
 })
 
 // A scan pass republishes an equal figure, which the app need not hear again.
@@ -520,8 +523,11 @@ export function createEngine(deps: EngineDeps): Engine {
       ),
     )
     // A sign-in while iOS made it: the app would sign that account's payments with this passkey.
+    // iOS has saved it by now, so the refusal says so.
     if (entered)
-      throw new WalletError("invariant", "an account signed in while the passkey was made")
+      throw markPasskeyWritten(
+        new WalletError("invariant", "an account signed in while the passkey was made"),
+      )
     created.hold(passkey)
     return null
   }
