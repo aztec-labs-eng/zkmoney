@@ -1,9 +1,12 @@
 import {
   DEPOSIT_PHASE_COPY,
+  selectFeed,
   type FeedItem,
   type PaylinkRecord,
+  type PaymentRequest,
   type SipaDeposit,
   type TokenTransaction,
+  type Transaction,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { activityItems } from "../src/app/activity"
@@ -85,6 +88,32 @@ const deposit = (record: Partial<SipaDeposit>): FeedItem =>
     offer: null,
   } as FeedItem)
 
+const NONE = { records: [], loaded: true, failed: false }
+
+/** The feed over transfers and requests alone, as the page's feed sources give them. */
+const feedOf = (rows: Transaction[], requests: PaymentRequest[]) =>
+  selectFeed(
+    {
+      rows: { ...NONE, records: rows },
+      links: NONE,
+      operations: NONE,
+      requests,
+      requestsLoaded: true,
+      deposits: NONE,
+      withdrawals: { records: [], hydrated: true },
+      bridgeIns: { records: [], hydrated: true },
+      upgrades: { items: [], recipients: new Set(), loaded: true },
+      moves: NONE,
+      movesReplayed: true,
+      oldVersionWithdrawals: [],
+      processing: new Map(),
+      rotations: [],
+      catchingUp: false,
+      now: 2_000,
+    },
+    { contacts: { rows: [], hydrated: true, failed: false }, registrations: { records: [] } },
+  ).items
+
 describe("activityItems", () => {
   it("names a transfer by the name the chain verified, else by its address, and the zero address as the faucet", () => {
     const items = activityItems(
@@ -101,6 +130,7 @@ describe("activityItems", () => {
         { id: "reg", ts: 0, direction: "in", pending: true, kind: "registration" },
       ],
       url,
+      [],
     )
     expect(items).toEqual([
       {
@@ -120,8 +150,46 @@ describe("activityItems", () => {
     ])
   })
 
+  it("keeps the receive that paid Receive's code in the activity, as that transfer", () => {
+    const paying = transfer("in", {
+      txHash: "0xp1",
+      from: BOB,
+      senderL2Address: BOB,
+      to: ME,
+      memo: "coffee",
+      requestId: "code-1",
+    })
+    const receive = (paying as Extract<FeedItem, { kind: "tx" }>).tx as TokenTransaction
+    const code = {
+      id: "code-1",
+      contactTag: "",
+      amount: 0,
+      asset: "DAI",
+      direction: "outgoing",
+      status: "fulfilled",
+      createdAt: 500,
+      kind: "link",
+      unlisted: true,
+      fulfillmentTxHash: "0xp1",
+    } as PaymentRequest
+    expect(activityItems(feedOf([receive], [code]), url, [receive])).toEqual([
+      {
+        id: "code-1",
+        ts: 1_000,
+        direction: "in",
+        pending: false,
+        amount: { atomic: (5n * DAI).toString(), decimals: 18 },
+        tx: { hash: "0xp1", url: url("0xp1") },
+        note: "coffee",
+        kind: "transfer",
+        state: "success",
+        counterparty: { address: BOB },
+      },
+    ])
+  })
+
   it("gives a created link's address only while whoever holds it can claim it", () => {
-    const [open, claimed] = activityItems([link(true), link(false)], url)
+    const [open, claimed] = activityItems([link(true), link(false)], url, [])
     expect(open).toEqual({
       id: "link-1",
       ts: 2_000,
@@ -150,6 +218,7 @@ describe("activityItems", () => {
         deposit({ phase: "resolved", amount: "0" }),
       ],
       url,
+      [],
     )
     expect(swept).toEqual({
       id: "dep",
@@ -186,6 +255,7 @@ describe("activityItems", () => {
         }),
       ],
       url,
+      [],
     )
     expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
     expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })

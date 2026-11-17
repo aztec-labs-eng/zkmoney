@@ -12,6 +12,7 @@ import {
   feedBase,
   feedSources,
   fixed as fixedService,
+  fulfillingReceive,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
@@ -172,7 +173,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
       })
       return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`),
+        items: activityItems(feed.items, (hash) => `${explorer}${hash}`, sources.rows.records),
         complete: feed.hydrated,
       }
     },
@@ -198,7 +199,9 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
 
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
-function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
+function counterpartyOf(
+  item: Pick<Extract<FeedItem, { kind: "tx" }>, "direction" | "tx" | "contact">,
+): Counterparty {
   const tx = item.tx as TokenTransaction
   const other = item.direction === "out" ? tx.to : tx.from
   if (item.direction === "in" && isZeroAddress(other)) return { faucet: true }
@@ -216,6 +219,8 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
+  /** The feed's transfers, where a paid request link's receive is. */
+  rows: readonly Transaction[],
 ): ActivityItem[] {
   return items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -246,6 +251,23 @@ export function activityItems(
           ]
         }
         return [{ ...shared, kind: "transfer", counterparty: counterpartyOf(item) }]
+      }
+      // A paid request link, Receive's code among them, lists as the receive that paid it until
+      // APP.8's paid-link rows replace it (ZKT-248): a stopgap.
+      case "paidLink": {
+        const { request } = item
+        const receive = fulfillingReceive(request, rows)
+        return [
+          {
+            ...base,
+            ...amount(item.amount.atomic, item.amount.decimals),
+            ...onChain(request.fulfillmentTxHash),
+            ...noted(receive?.memo),
+            kind: "transfer",
+            state: receive?.status ?? "success",
+            counterparty: receive ? counterpartyOf({ direction: "in", tx: receive }) : {},
+          },
+        ]
       }
       case "link": {
         const { link, view } = item
