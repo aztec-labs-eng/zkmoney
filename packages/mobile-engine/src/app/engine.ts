@@ -36,6 +36,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
+import type { WithdrawalTasks } from "./withdrawals"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -67,6 +68,8 @@ export interface OpenedAccount extends Payments {
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   milestones: Milestones
+  /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
+  withdrawalTasks: WithdrawalTasks
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -360,7 +363,12 @@ export function createEngine(deps: EngineDeps): Engine {
           throw new WalletError("aborted", "the engine closed")
         }
         opened.set(held)
-        runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
+        const withdrawals = held.withdrawalTasks(
+          (task) => void runtime?.wake(task),
+          // A burn a reorg reopens or fails moves the balance.
+          () => balance().refresh(),
+        )
+        runtime = startRuntime([deposits, transfers, links, settle, sweep, marks, ...withdrawals], {
           ...deps.runtime,
           milestones: held.milestones,
         })

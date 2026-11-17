@@ -67,6 +67,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   operations: operations(),
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
+  withdrawalTasks: () => [],
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {

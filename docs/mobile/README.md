@@ -117,6 +117,14 @@ A **Task** replays the deposits every minute with front-core's `scanSipaDeposits
 
 The page publishes nothing. A deposit sent to the account's name waits at its address until a wallet publishes that address, which the web wallet does and this page does not. Once it is published and swept, the page's next pass stores it.
 
+## Withdrawals
+
+The page makes no withdrawal, but it follows the account's (`src/app/withdrawals.ts`). At sign-in it opens front-core's `withdrawalsSlice` through `openSessionCore`'s `slice`, so the withdrawals' **Store** opens ahead of the other Stores, as the web wallet's does. Its **Tasks** come from `withdrawalTasks`:
+
+- the tracker, which follows each withdrawal until Ethereum releases it;
+- a reorg pass every 30 seconds, which reopens a withdrawal or a payment whose transaction the chain took back, and then reads the balance again;
+- the rescan, which rebuilds the account's past withdrawals from its own burn events on chain. It runs once per sign-in, after `firstBalance` and `depositsReplayed`. A sign-in that emptied the PXE and the wallet database gets the account's withdrawals back only this way. The page holds no Savings, so it rescans Main's token alone.
+
 ## Paying and requesting
 
 A signed-in account can send to a name, make a paylink and make a request link (`src/app/payments.ts`). The page calls the sdk's token and paylink services itself, as the keyboard prototype's page does.
@@ -184,7 +192,7 @@ A sandbox build cannot ask for a passkey, so a development build of one signs in
 These are not built:
 
 - **Creating an account.** The app signs in with a passkey the web wallet created. It creates none.
-- **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts and deposits) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them. The web wallet's Tasks and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
+- **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts, deposits and withdrawals) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them. The web wallet's Tasks and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
 - **A request sent to a name.** The web wallet delivers one to the other wallet over XMTP. The page has no XMTP client: the web wallet's sits in `web-wallet/src`, and each page that started one would add an installation to the account's XMTP inbox, which holds ten. A request from the app is a link.
 - **The links an account made.** The app lists none and takes none back. The account's master key finds its paylinks again (`PaylinkService.recoverPaylinks`), which no screen uses.
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.

@@ -22,6 +22,8 @@ import {
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
+  trackerRails,
+  withdrawalReads,
   within,
   type Database,
   type Prover,
@@ -46,6 +48,7 @@ import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -98,6 +101,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     { query: page.query, client: () => l1 },
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
+  const { withdrawalExecutorAt } = withdrawalReads(() => l1, page.query)
+  // The release search reads L1's logs. The page bridges out to no other chain.
+  const withdrawalRails = keyedService(
+    "withdrawalRails",
+    { retry: "manual" },
+    async (_args, _inputs, signal) =>
+      trackerRails(l1Scans, await chain.oxideTuple.read(signal), undefined),
+  )
 
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
@@ -165,6 +176,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     // One scope per account, as a web wallet Session's namespace is.
     const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
+    const withdrawals = openWithdrawals({
+      db,
+      now: page.now,
+      wallet,
+      account,
+      token: main,
+      chain: { ...chain, withdrawalExecutorAt },
+      rails: () => withdrawalRails().ready(),
+    })
     const core = openSessionCore({
       db,
       now: page.now,
@@ -172,6 +192,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       // Not the scan's: its boot sync would hold the activity's catch-up for minutes.
       catchUp: createCatchUp(),
       account: true,
+      slice: withdrawals.slice,
     })
     const store = core.sipaDeposits
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
@@ -276,6 +297,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       operations,
       milestones: core.milestones,
+      withdrawalTasks: withdrawals.tasks(core),
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
