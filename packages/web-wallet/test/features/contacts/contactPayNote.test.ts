@@ -83,7 +83,7 @@ vi.mock("../../../src/features/contacts/registryResolution", () => ({
       : { status: "resolved", l2Address: "0xabc", xmtpAddress: "0xxmtp" },
   resolveTagViaRegistry: async () => ({ status: "resolved" }),
 }))
-const { runContactPay, RecipientNotUpgradedError } = await import(
+const { runContactPay } = await import(
   "../../../src/features/contacts/contactPay"
 )
 const { closeSession } = await import("../../../src/session/session")
@@ -131,7 +131,7 @@ describe("recipient upgrade check", () => {
         },
         () => {},
       ),
-    ).rejects.toBeInstanceOf(RecipientNotUpgradedError)
+    ).rejects.toMatchObject({ code: "contact.notUpgraded", data: { tag: "stale" } })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
