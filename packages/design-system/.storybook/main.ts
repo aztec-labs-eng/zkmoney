@@ -4,8 +4,6 @@ import { dirname, resolve } from "path"
 
 import { fileURLToPath } from "url"
 
-import { defaultClientConditions } from "vite"
-
 /**
  * This function is used to resolve the absolute path of a package.
  * It is needed in projects that use Yarn PnP or are set up within a monorepo.
@@ -24,8 +22,6 @@ const config: StorybookConfig = {
       "@obsidion/web-ds": resolve(dirname(fileURLToPath(import.meta.url)), "../src/index.ts"),
     }
     viteConfig.resolve ??= {}
-    // @obsidion/design-core from source, as the wallet's dev server reads it.
-    viteConfig.resolve.conditions = ["source", ...defaultClientConditions]
     viteConfig.resolve.alias = Array.isArray(viteConfig.resolve.alias)
       ? [
           ...viteConfig.resolve.alias,

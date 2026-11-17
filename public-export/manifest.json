@@ -18,7 +18,6 @@
     "@obsidion/config-client",
     "@obsidion/contracts",
     "@obsidion/core",
-    "@obsidion/design-core",
     "@obsidion/front-core",
     "@obsidion/generation-v5",
     "@obsidion/lint-config",
