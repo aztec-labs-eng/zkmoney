@@ -6,6 +6,7 @@
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
+import type { EngineActions } from "./protocol/actions"
 import type { ActivityRequests, EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
@@ -13,6 +14,7 @@ import type { PaymentRequests } from "./protocol/payments"
 import type { signedRequests } from "./protocol/signing"
 
 export type * from "./protocol/account"
+export type * from "./protocol/actions"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/passkeyCreation"
@@ -42,6 +44,8 @@ export interface EngineAccount extends SignedInAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** Whether each action may start now. Absent until the page reads it. */
+  actions?: EngineActions
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */

@@ -1,7 +1,7 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { Network } from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING, type Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   loadOxideDeployment,
@@ -23,6 +23,8 @@ import {
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fixed,
+  fpcRefuels,
   keyedService,
   memoryStore,
   openSessionCore,
@@ -37,12 +39,12 @@ import {
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
-  subscriptionKey,
   within,
   type Database,
   type OxideIdentityDeps,
   type Prover,
   type QueryFactory,
+  type ReadonlyStore,
   type RegisteredRailDeps,
   type SipaRow,
 } from "@obsidion/front-core"
@@ -50,6 +52,7 @@ import {
   claimSponsorRail,
   DEFAULT_CONTRACTS,
   encodePaylinkInline,
+  FpcRefuelService,
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
@@ -57,7 +60,7 @@ import {
   readClaimFpcIdentityCatalog,
   readDeploymentTable,
   sipaNullifierHidingKey,
-  type ClaimSponsorContext,
+  type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
   type OxideTokenImmutables,
@@ -73,6 +76,7 @@ import { openContacts } from "./contacts"
 import { openPayments } from "./payments"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { sponsorMined } from "./sponsorMined"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -99,6 +103,8 @@ export interface WalletContext {
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  /** Whether the page shows: the transfer scan's refreshes read only then. */
+  visible: ReadonlyStore<boolean>
   /** Ms since the page loaded: when each of an account's Milestones is reached. */
   sinceLoad: () => number
   /** The page's one prover: every send of the wallet takes its turn on it. */
@@ -173,6 +179,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    * link offers no take-back without them.
    */
   const chainNow = chainClock(page.query, { ready: async () => wallet })
+  /** The page's ClaimFPC refuel check, at the network's threshold, as the web wallet's is. */
+  const fpcRefuel = fixed(
+    "fpcRefuel",
+    new FpcRefuelService(wallet, wallet.node, l1Scans, {
+      threshold: CLAIM_FPC_FUNDING[network].refuelBelow,
+    }),
+  )
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await deployment().read()).pinned.tuple
@@ -367,6 +380,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         db: ctx.saved.scoped(`feePayer/${recipient.toString()}/`),
       }),
     )
+    const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
       { retry: "manual" },
@@ -383,18 +397,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = core.contacts
     const { operations } = core
-    /** A subscribe a batch carried landed, so the next one rides without asking again. */
-    const subscribed = (paid: ClaimSponsorContext) => {
-      if (paid.subscribe)
-        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId))
-    }
+    const mined = sponsorMined({ subscriptions, account, owed: owedRefuels })
     const payments = openPayments({
       node: wallet.node,
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => registeredSponsor(rail),
-      subscribed,
+      sponsorMined: mined,
       paylinks: () => paylinks().ready(),
       voucherAvailable: async () =>
         (await bestEffort(
@@ -431,7 +441,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             services.teeSigner,
           ),
         sponsor: () => registeredSponsor(rail),
-        landed: subscribed,
+        landed: mined,
         historic: async () => undefined,
       }),
     })
@@ -442,6 +452,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       transfers: core.transfers,
       links: core.paylinks,
       catchUp,
+      visible: page.visible,
       balance: { store: balances, scope: figure.scope },
       milestones: core.milestones,
       wallet,
@@ -470,14 +481,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      refuels: fpcRefuels({
+        owed: owedRefuels,
+        refuel: fpcRefuel,
+        prover: page.prover,
+        now: page.now,
+      }),
       services: { wallet, account, token: main, contractService: contracts },
       contacts,
-      balance: {
-        view: figure.view,
-        symbol,
-        decimals,
-        refresh: activity.refreshBalance,
-      },
+      balance: { view: figure.view, store: balances, symbol, decimals },
       operations,
       milestones: core.milestones,
       node: wallet.node,

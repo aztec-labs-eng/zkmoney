@@ -116,6 +116,7 @@ describe("engine account", () => {
       balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
+      actions: expect.objectContaining({ send: "open", withdraw: "open" }),
     })
     // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
     endFirst("short")
@@ -396,6 +397,18 @@ describe("engine payments", () => {
     })
     await page.request("signIn", SIGN_IN)
     expect(await page.request(method, params)).toEqual({ ok: true, value })
+  })
+
+  it.each([
+    { method: "send", params: PAYMENT, summary: "$5 to @bob" },
+    { method: "createPaylink", params: '{"amount":"5"}', summary: "$5 paylink" },
+  ])("names a $method operation with its dollar amount", async ({ method, params, summary }) => {
+    const held = account()
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(method, params)).toMatchObject({ ok: true })
+    expect(held.operations.view.get().records).toMatchObject([{ summary }])
   })
 
   it("refuses a second payment until the first one's transaction is in a block", async () => {

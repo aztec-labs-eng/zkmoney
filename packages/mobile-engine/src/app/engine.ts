@@ -13,10 +13,10 @@ import {
   serviceStatus,
   startRuntime,
   task,
-  transferScanTask,
   userFlowActive,
   valueOf,
   within,
+  type BalanceStore,
   type BalanceView,
   type Backoff,
   type Milestones,
@@ -28,6 +28,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
 } from "@obsidion/front-core"
 import {
   PasskeyPolicyError,
@@ -47,6 +48,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
@@ -64,10 +66,10 @@ export type DepositPass =
 /** Main's figure over its stored reads: each pass of the transfer scan stores one. */
 export interface AccountBalance {
   view: ReadonlyStore<BalanceView>
+  /** The reads the scan stores: Main's, and each token a later Task adds through `alsoRead`. */
+  store: BalanceStore
   symbol: string
   decimals: number
-  /** Reads the balance alone at a fresh anchor, and stores it. */
-  refresh(): Promise<void>
 }
 
 /** A signed-in account, registered in the PXE. */
@@ -86,6 +88,8 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
+  /** Runs the ClaimFPC refuel checks the account's mined batches owe. */
+  refuels: Task
   milestones: Milestones
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
@@ -233,7 +237,7 @@ export function createEngine(deps: EngineDeps): Engine {
         // The pass may store more, and the figure predates this one until a later read lands.
         replayed.set(false)
         storedAt.set(deps.runtime.now())
-        await within(held.balance.refresh(), "balance", { signal })
+        await within(held.activity.scan.refreshBalance(), "balance", { signal })
       }
       let pass: DepositPass = "short"
       try {
@@ -246,9 +250,6 @@ export function createEngine(deps: EngineDeps): Engine {
       if (pass === "settling") return { nextMs: SETTLING_MS }
     },
   })
-  const transfers = transferScanTask({ account }, (pass, { account: held }) =>
-    held.activity.scan(pass),
-  )
   /** One of the signed-in account's services, which the paylink sweep needs. */
   const accountService = <K extends keyof OpenedAccount["services"]>(key: K) =>
     service(
@@ -309,10 +310,11 @@ export function createEngine(deps: EngineDeps): Engine {
   const figure = ofAccount((held) => held.balance.view)
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
+  const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, feeCap()],
-    (booted, held, view, stored, depositAt, list, people, cap): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions, feeCap()],
+    (booted, held, view, stored, depositAt, list, people, verdicts, cap): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -335,6 +337,7 @@ export function createEngine(deps: EngineDeps): Engine {
             balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
     }),
@@ -394,7 +397,7 @@ export function createEngine(deps: EngineDeps): Engine {
     void included.finally(() => {
       // The operation, the figure and the activity move only now.
       void runtime?.wake(settle)
-      void runtime?.wake(transfers)
+      void runtime?.wake(held.activity.scan.task)
       void runtime?.wake(links.task)
     })
     return made as unknown as T
@@ -426,10 +429,13 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("movesReplayed")
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
-        runtime = startRuntime([deposits, transfers, links.task, settle, sweep, marks], {
-          ...deps.runtime,
-          milestones: held.milestones,
-        })
+        runtime = startRuntime(
+          [deposits, held.activity.scan.task, links.task, settle, sweep, marks, held.refuels],
+          {
+            ...deps.runtime,
+            milestones: held.milestones,
+          },
+        )
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
@@ -457,12 +463,12 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `${payment.amount} to @${payment.tag}`, (held, op) =>
+      pay("send", `$${payment.amount} to @${payment.tag}`, (held, op) =>
         held.send(payment, op.operationId),
       ),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `${payment.amount} paylink`, (held, op) =>
+      pay("paylink-create", `$${payment.amount} paylink`, (held, op) =>
         held.createPaylink(payment, op.operationId),
       ),
     recoverPaylink: ({ id }) =>
@@ -491,6 +497,7 @@ export function createEngine(deps: EngineDeps): Engine {
       closed = true
       runtime?.stop()
       opened.get()?.milestones.stop()
+      opened.get()?.activity.scan.dispose()
       for (const need of Object.values(linkNeeds)) need.close()
       account.close()
       wallet.close()
