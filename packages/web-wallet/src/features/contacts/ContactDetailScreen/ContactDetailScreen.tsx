@@ -850,7 +850,12 @@ function ContactDetail() {
           <DropdownMenuList items={menuItems} onPick={() => setMenuOpen(false)} />
         </Modal>
       )}
-      {explainerOpen && <PrivacyRatedModal onClose={() => setExplainerOpen(false)} />}
+      {explainerOpen && (
+        <PrivacyRatedModal
+          {...(kind === "friend" && { note: copy.privacyFriend })}
+          onClose={() => setExplainerOpen(false)}
+        />
+      )}
       {requestDetail && (
         <RequestDetailModal
           requestId={requestDetail.id}
