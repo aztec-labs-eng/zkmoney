@@ -114,13 +114,14 @@ import {
   loadedRegistrations,
   runDetectionTick,
 } from "../../registration/webRegistration"
-import { claimTag, getClaimStatus } from "../oxideOnboarding"
 import {
+  claimTag,
+  getClaimStatus,
   isRegistrationStage,
   NameTakenError,
   type ClaimTagOutcome,
   type LinkDeposit,
-} from "@obsidion/front-core"
+} from "../oxideOnboarding"
 import { prewarmGoldenTicket } from "../goldenTicket"
 import { classifyCreateFailure, type CreateAttempt } from "./createFailure"
 import copy from "./OnboardingScreen.copy"

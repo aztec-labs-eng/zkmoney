@@ -139,6 +139,7 @@ export default migrated({
     "src/features/registration/chooseOwnName.ts",
     "src/features/registration/claimSponsorship.ts",
     "src/features/registration/depositAmounts.ts",
+    "src/features/registration/earnedQuote.ts",
     "src/features/registration/generationAddresses.ts",
     "src/features/registration/nameAvailability.ts",
     "src/features/registration/nameClaim.ts",

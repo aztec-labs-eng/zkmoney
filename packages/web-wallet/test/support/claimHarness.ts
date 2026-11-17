@@ -2,13 +2,9 @@
 import { vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  admissionFloor,
-  createRegistrationRecovery,
-  refundedEntry,
-  type ClaimDeps,
-} from "@obsidion/front-core"
-import { registrationAsks, reportShortAsk } from "../../src/config/registrationAsks"
+import { admissionFloor, createRegistrationRecovery, refundedEntry } from "@obsidion/front-core"
+import { registrationAsks } from "../../src/config/registrationAsks"
+import type { ClaimDeps } from "../../src/features/onboarding/oxideOnboarding"
 import { makeRegistrationDepositSeeder } from "../../src/features/registration/registrationDepositSeed"
 import type { Session } from "../../src/session/session"
 
@@ -138,8 +134,6 @@ export function claimHarness(session: Session, tag = "demo") {
     }),
     redeemTicket: (onProving) => h.redeem(onProving),
     withdrawalFee: () => h.withdrawalFee(),
-    asks: registrationAsks,
-    reportShortAsk,
   }
   h.registeredOwner.mockResolvedValue(`0x${"00".repeat(20)}`)
   h.heldName.mockResolvedValue(`0x${"00".repeat(32)}`)
