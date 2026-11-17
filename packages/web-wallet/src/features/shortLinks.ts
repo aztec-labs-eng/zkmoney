@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useRef } from "react"
-import { memoryStore, shortLinkLookup, useStore, type ShortLinkLookup } from "@obsidion/front-core"
+import { useEffect, useRef, useState } from "react"
 import { decodePaylinkInline, encodeLinkFragment, LinkKind, Network } from "@obsidion/sdk"
 import { zkMoneyLinkHostEnabled } from "../config/features"
-import { useSession } from "../session/session"
 import { requestLinkOrigin } from "./requests/requestLinkCreation"
 
 /** The zk.money apex for this network, once it routes short links. */
@@ -49,42 +47,47 @@ export function shortRequestUrl(seed: Uint8Array, network: Network): string {
   return host ? `${host}/r#${fragment}` : `${requestLinkOrigin(network)}/request#${fragment}`
 }
 
-/** The lookup of a link that cannot be resolved yet, such as before the wallet is built. */
-const LOOKING = memoryStore<ShortLinkLookup>({ status: "looking" }).readonly
+/** How often a short link that isn't on chain yet is looked up again. */
+const SHORT_LINK_RETRY_MS = 5_000
 
 /**
  * Look a short link up until its announcing tx lands, then hand its full fragment to `open`.
- * `refusal` names an error that ends the lookup; the hook returns its message. `notFound` says the
- * lookup gave up, and `retry` looks again.
+ * `refusal` names an error that ends the lookup; the hook returns its message.
  */
 export function useShortLinkLookup(
   resolve: (() => Promise<string | undefined>) | undefined,
   open: (fragment: string) => void,
   refusal?: (error: unknown) => string | undefined,
-): { refused: string | undefined; notFound: boolean; retry(): void } {
-  const { page } = useSession()
+): string | undefined {
+  const [refused, setRefused] = useState<string>()
   const latest = useRef({ open, refusal })
   latest.current = { open, refusal }
-  const lookup = useMemo(
-    () =>
-      resolve &&
-      shortLinkLookup(
-        { pace: page.pace, now: page.now },
-        resolve,
-        (e) => latest.current.refusal?.(e) !== undefined,
-      ),
-    [page, resolve],
-  )
-  const state = useStore(lookup ?? LOOKING)
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
   useEffect(() => {
-    if (state.status === "found") latest.current.open(state.fragment)
-  }, [state])
+    if (!resolve) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const attempt = async () => {
+      try {
+        const fragment = await resolve()
+        if (stopped) return
+        if (fragment) return latest.current.open(fragment)
+      } catch (e) {
+        if (stopped) return
+        const message = latest.current.refusal?.(e)
+        if (message) return setRefused(message)
+        console.warn("[short link] lookup failed:", e)
+      }
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+      timer = setTimeout(() => void attempt(), SHORT_LINK_RETRY_MS)
+    }
+    void attempt()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [resolve])
 
-  return {
-    refused: state.status === "refused" ? refusal?.(state.error) : undefined,
-    notFound: state.status === "notFound",
-    retry: () => lookup?.retry(),
-  }
+  return refused
 }
