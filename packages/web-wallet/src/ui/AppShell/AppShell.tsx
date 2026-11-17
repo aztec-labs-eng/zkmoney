@@ -262,12 +262,24 @@ export function SidebarLayout({
     return () => scroller.removeEventListener("scroll", update)
   }, [phone])
 
+  /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(path)) return navigate("/deposit", { replace })
+    if (awaitingActivation && ACTIVATION_GATED.has(path)) {
+      navigate("/deposit", { replace })
+      return active !== "/deposit"
+    }
     const action = NAV_ACTIONS[path]
-    if (action && unlocked) guard(action, () => navigate(path, { replace }))
-    else navigate(path, { replace })
+    if (!action || !unlocked) {
+      navigate(path, { replace })
+      return true
+    }
+    let went = false
+    guard(action, () => {
+      went = true
+      navigate(path, { replace })
+    })
+    return went
   }
 
   const navButton = (item: NavItem) => (
