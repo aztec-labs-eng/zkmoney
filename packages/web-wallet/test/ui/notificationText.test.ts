@@ -80,7 +80,10 @@ describe("a vault move's burn", () => {
   const sky = (direction: "in" | "out") =>
     burn({ skyMove: { direction } as WithdrawalRecord["skyMove"] })
   const vault = burn({ vaultMove: { holdingId: "vault", nonce: "0x01" } })
-  const ended = (record: WithdrawalRecord, move?: { direction: "in" | "out" }) =>
+  const ended = (
+    record: WithdrawalRecord,
+    move?: { direction: "in" | "out"; intoHoldingId?: string },
+  ) =>
     notificationText({
       about: {
         kind: "bridgeEnded",
@@ -99,6 +102,12 @@ describe("a vault move's burn", () => {
       expect(text).not.toEqual(ended(burn({})))
     },
   )
+
+  it("reads a swap as neither a move to Main nor a withdrawal", () => {
+    const text = ended(vault, { direction: "out", intoHoldingId: "vault-b" })
+    expect(text.title).not.toEqual(ended(vault, { direction: "out" }).title)
+    expect(text.title).not.toEqual(ended(burn({})).title)
+  })
 })
 
 describe("operationIdOf", () => {

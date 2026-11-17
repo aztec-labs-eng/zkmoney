@@ -42,10 +42,12 @@ import { VaultDetails } from "../../../features/savings/VaultDetails/VaultDetail
 import { useSavings } from "../../../features/savings/useSavings"
 import {
   earnedInputsNote,
+  moveInLine,
   savingsTotal,
   selectEarnedPending,
   selectHomeSavings,
   selectSavingsRate,
+  selectVaultSwappable,
   type SavingsLine,
 } from "../../../features/savings/savingsLine"
 import {
@@ -124,7 +126,8 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
-  const apy = selectSavingsRate(savings)
+  const { feed } = useActivityHost()
+  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const slides = [
     ...(savings.available
       ? [
@@ -289,9 +292,12 @@ function Home() {
   // Held, Main stays at what the upgrade will land, with nothing from the new version.
   const frozen = lock.state === "held"
   const savingsFrozen = frozen && lock.savings !== undefined
-  const { database, device } = useSession()
+  const { database, device, vaultSwapTargets } = useSession()
   const hideBal = useStore(device, (s) => s.hideBalances)
   const savings = useSavings()
+  const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
+    selectVaultSwappable(savings, targets),
+  )
   const { pathname } = useLocation()
   // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
   const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
@@ -312,9 +318,9 @@ function Home() {
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
   const onSavings = account === "savings"
-  const apy = selectSavingsRate(savings)
-  const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { feed, movePrice } = useActivityHost()
+  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
   const { items: savingsItems, hydrated: savingsHydrated } = feed.savings
   // What old versions still hold that no balance here shows.
@@ -420,7 +426,7 @@ function Home() {
           run: () => openMove("in"),
         },
         {
-          title: copy.actions.moveToMain,
+          title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveToMain,
           icon: "payments-arrows-horizontal",
           run: () => openMove("out"),
         },
@@ -744,7 +750,8 @@ function Home() {
       )}
       {sheet === "calculator" && (
         <EarningsCalculatorSheet
-          apy={apy}
+          // Unfunded, it assumes the rate of the vault its move goes to.
+          apy={apy ?? moveInLine(savings)?.price?.rate}
           balances={{
             savings: savingsTotal(savings),
             main: balance.known ? balance.main?.atomic ?? 0n : undefined,

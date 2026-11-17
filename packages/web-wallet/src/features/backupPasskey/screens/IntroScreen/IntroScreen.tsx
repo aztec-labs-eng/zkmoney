@@ -3,6 +3,7 @@ import type { Fact } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { usdFromCents } from "../../../../ui/format"
 import { addCost, feeSplit } from "../../backupCost"
+import { reportIntroAnswered } from "../../backupFunnel"
 import type { BackupScreenProps, IntroCost } from "../../backupScreen"
 import copy from "./IntroScreen.copy"
 
@@ -47,7 +48,10 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
         <TopNavIconButton
           icon="chevron-left"
           ariaLabel={copy.back}
-          onClick={() => actions.start()}
+          onClick={() => {
+            reportIntroAnswered("back", screen)
+            actions.start()
+          }}
           disabled={busy}
           testId="backup-back"
         />
@@ -58,7 +62,11 @@ export function IntroScreen({ screen, actions }: BackupScreenProps<"intro">) {
         lead={copy.lead}
         primary={{
           label: picker ? copy.choose : copy.continue,
-          onClick: () => (picker ? actions.start("place") : actions.add()),
+          onClick: () => {
+            reportIntroAnswered("continue", screen)
+            if (picker) actions.start("place")
+            else actions.add()
+          },
           loading: busy,
           testId: "backup-continue",
         }}

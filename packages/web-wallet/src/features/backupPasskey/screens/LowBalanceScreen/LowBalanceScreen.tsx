@@ -5,6 +5,7 @@ import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
 import { formatDepositDue } from "../../../registration/depositAmounts"
+import { reportBlockAction } from "../../backupFunnel"
 import type { BackupScreenProps } from "../../backupScreen"
 import copy from "./LowBalanceScreen.copy"
 
@@ -20,7 +21,10 @@ export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBala
       {...(actions.act && {
         primary: {
           label: copy.deposit,
-          onClick: () => actions.act?.("deposit"),
+          onClick: () => {
+            reportBlockAction("balance", "deposit")
+            actions.act?.("deposit")
+          },
           testId: "backup-deposit",
         },
       })}

@@ -5,7 +5,7 @@ import { activeNamespace, switchSession, type Session } from "../../src/session/
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
 import type { WebWalletConfig } from "../../src/config/env"
-import type { PrimedReads } from "../../src/app/pageChain"
+import type { PrimedReads } from "@obsidion/front-core"
 
 /** What a screen reads from the session beside its stores; each a fake of the real value. */
 export interface SessionValues {
@@ -42,6 +42,8 @@ export interface SessionValues {
   sponsoredAllowance?: unknown
   fasterOffer?: unknown
   backupAddRelease?: unknown
+  vaultSwapTargets?: unknown
+  vaultSwapQuote?: unknown
 }
 
 /** Values the session holds as they are, not as services. */
@@ -64,6 +66,8 @@ const PLAIN = new Set([
   "sponsoredAllowance",
   "fasterOffer",
   "backupAddRelease",
+  "vaultSwapTargets",
+  "vaultSwapQuote",
 ])
 
 /** Services the session builds once something asks: a value stands as the one each builds. */

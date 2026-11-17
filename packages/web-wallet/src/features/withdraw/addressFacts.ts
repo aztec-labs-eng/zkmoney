@@ -2,17 +2,25 @@
  * What the chain and this wallet know about one L1 address. The fresh verdict and the privacy
  * rating both derive from it.
  */
-import type { Address, PublicClient } from "viem"
+import type { Address } from "viem"
+import { useMemo } from "react"
 import {
+  derived,
   memoryStore,
   useLookup,
   useStore,
-  type QueryFactory,
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
 } from "@obsidion/front-core"
-import type { Contact, SipaDeposit, WithdrawalRecord } from "@obsidion/front-core"
+import type {
+  BridgeInRecord,
+  Contact,
+  L1AddressActivity,
+  Loaded,
+  SipaDeposit,
+  WithdrawalRecord,
+} from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
 /** Each chain fact is undefined when its read did not answer. */
@@ -30,9 +38,6 @@ export interface AddressFacts {
   localRead: boolean
 }
 
-/** An address's activity on the L1; each fact is undefined when its read did not answer. */
-export type L1AddressActivity = Pick<AddressFacts, "code" | "nonce" | "balance">
-
 export type AddressFactsRead =
   | { kind: "idle" }
   | { kind: "checking" }
@@ -40,9 +45,6 @@ export type AddressFactsRead =
   | { kind: "read"; facts: AddressFacts }
 
 const DEBOUNCE_MS = 300
-
-const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
-  result.status === "fulfilled" ? result.value : undefined
 
 /** A tombstoned contact is revived by activity newer than its removal. */
 const isLiveL1Contact = (contact: Contact): boolean => {
@@ -69,18 +71,25 @@ export interface DepositFunders {
   addresses: readonly string[]
 }
 
-/** An Across fill's sender is not the user. */
-export const selectDepositFunders = ({
-  records,
-  loaded,
-  failed,
-}: RecordSet<SipaDeposit>): DepositFunders => ({
-  read: loaded && !failed,
+/**
+ * A bridge fill's sender is its relayer, not the user: the bridge-in that paid this wallet names
+ * who sent it.
+ */
+export const selectDepositFunders = (
+  { records, loaded, failed }: RecordSet<SipaDeposit>,
+  bridgeIns: Loaded<BridgeInRecord>,
+): DepositFunders => ({
+  read: loaded && !failed && bridgeIns.hydrated,
   addresses: [
     ...new Set(
-      records.flatMap((d) =>
-        d.funding !== "bridge" && d.fundingFromAddress ? [d.fundingFromAddress.toLowerCase()] : [],
-      ),
+      [
+        ...records.flatMap((d) =>
+          d.funding !== "bridge" && d.fundingFromAddress ? [d.fundingFromAddress] : [],
+        ),
+        ...bridgeIns.records.flatMap((r) =>
+          !r.pays && (r.status === "pending" || r.status === "filled") ? [r.depositor] : [],
+        ),
+      ].map((address) => address.toLowerCase()),
     ),
   ].sort(),
 })
@@ -89,6 +98,16 @@ export const sameFunders = (a: DepositFunders, b: DepositFunders): boolean =>
   a.read === b.read &&
   a.addresses.length === b.addresses.length &&
   a.addresses.every((address, i) => address === b.addresses[i])
+
+/** Who funded the session's deposits, from its deposits and bridge-ins. */
+export function useDepositFunders(): DepositFunders {
+  const { sipaDeposits, bridgeIns } = useSession()
+  const funders = useMemo(
+    () => derived([sipaDeposits.view, bridgeIns.list], selectDepositFunders),
+    [sipaDeposits, bridgeIns],
+  )
+  return useStore(funders, (value) => value, sameFunders)
+}
 
 /** What this wallet already did with the address; the deposit link outranks a prior withdrawal. */
 export function localVerdict(
@@ -104,30 +123,6 @@ export function localVerdict(
     return { kind: "linked-deposit" }
   if (provenance.includes("saved-recipient")) return { kind: "withdrew-before" }
   return withdrawalsTo(target, withdrawals) > 0 ? { kind: "withdrew-before" } : null
-}
-
-/** Each address's nonce, ETH balance and code on the L1, read again on every read. */
-export function l1AddressActivities(
-  query: QueryFactory,
-  client: () => Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">,
-) {
-  return query<[Address], L1AddressActivity>("l1AddressActivity", {
-    load: async (address) => {
-      const l1 = client()
-      const [nonce, balance, code] = await Promise.allSettled([
-        l1.getTransactionCount({ address }),
-        l1.getBalance({ address }),
-        l1.getCode({ address }),
-      ])
-      const codeRead = settled(code)
-      return {
-        code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
-        nonce: settled(nonce),
-        balance: settled(balance),
-      }
-    },
-    stale: 0,
-  })
 }
 
 /** The facts from the L1 activity, the ENS name and the wallet's own records. */
@@ -202,7 +197,7 @@ export function useAddressFacts(
   const name = useStore(address ? page.chain.ensName(address) : NO_NAME)
   const withdrawals = useStore(session.withdrawals.list)
   const contacts = useStore(session.contacts?.view ?? NO_CONTACTS)
-  const funders = useStore(session.sipaDeposits.view, selectDepositFunders, sameFunders)
+  const funders = useDepositFunders()
   const { retry } = lookup
   if (lookup.status === "idle" || !address) return { kind: "idle", retry }
   const named = name.status !== "pending"

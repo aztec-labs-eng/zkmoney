@@ -26,7 +26,7 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "../../features/withdraw/bridgeOutQuote"
-import type { L1AddressActivity } from "../../features/withdraw/addressFacts"
+import type { L1AddressActivity } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
 import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
 import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"
@@ -480,7 +480,7 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
     }),
   },
   "review-bridge": {
-    start: bridged({ history: ["address", "amount", "review"] }),
+    start: bridged({ history: ["address", "amount", "review"], speed: "standard" }),
   },
   "review-fee-changed": {
     start: amount({
@@ -699,7 +699,7 @@ export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | 
           else await create(next)
         },
       }))
-      if (played) playJourney(session.page.pace, played)
+      if (played) playJourney(session, played)
       const status = rest.history?.includes("status")
       return { withdraw: { ...rest, ...(status && { signing: prompt.readonly }) } }
     },

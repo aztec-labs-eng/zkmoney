@@ -30,7 +30,49 @@ const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const TIMESTAMP = "2026-08-19T12:00:00Z"
 const PROFILE = `${TARGET}-v5.json`
 const SKY_PORTAL = "0xd4a284652f5bB2D3884cc3dE2fd2D328BcCbaEd0"
-const SKY_SHA = "5".repeat(40)
+const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
+const OXIDE_SHA = "d".repeat(40)
+const STAGING = JSON.parse(readFileSync(join(REPO_ROOT, "targets/staging.json"), "utf8"))
+
+const address = (byte: string) => "0x" + byte.repeat(20)
+const bridge = (key: string, portal: string, token: string) => ({
+  key,
+  bridgeId: `brg-${key}-v6`,
+  token,
+  underlying: token,
+  portal,
+  l2Token: "0x" + key.length.toString(16).padStart(2, "0").repeat(32),
+})
+const SKY_FEATURE = {
+  project: "sky",
+  bridges: { dai: "brg-dai-v6", sUsds: "brg-susds-v6" },
+  contracts: { skyEscrowFactory: address("fa"), skyWithdrawalExecutor: address("e5") },
+}
+/** A manifest of one deployment, as Oxide publishes it, written to `file`. */
+const writeManifest = (
+  file: string,
+  deployment: { label: string; updatedAt: string; rollupVersion: string; chainId: string },
+  bridges: readonly object[],
+  features: Record<string, unknown>,
+) =>
+  writeFileSync(
+    file,
+    JSON.stringify({
+      schemaVersion: "5",
+      deployments: [
+        {
+          ...deployment,
+          gitSha: OXIDE_SHA,
+          deployedAt: TIMESTAMP,
+          enclaveUrl: "https://enclave.example/rpc",
+          feeToken: DAI,
+          bridges,
+          features,
+        },
+      ],
+    }),
+  )
 
 const envelope = (overrides: Record<string, unknown> = {}) => ({
   network: NETWORK,
@@ -59,7 +101,7 @@ const stub = (path: string, body: string) => {
   chmodSync(path, 0o755)
 }
 
-const runPublish = (overrides: Record<string, string | undefined> = {}) => {
+const runPublish = (overrides: Record<string, string | undefined> = {}, target = TARGET) => {
   const merged: Record<string, string | undefined> = {
     ...process.env,
     MANIFEST_AZTEC_VERSION: "v5",
@@ -76,7 +118,7 @@ const runPublish = (overrides: Record<string, string | undefined> = {}) => {
   for (const [key, value] of Object.entries(merged)) {
     if (value !== undefined) env[key] = value
   }
-  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), TARGET, SHA], {
+  return spawnSync("bash", [join(PROFILE_SCRIPTS, "compose_contracts_slice.sh"), target, SHA], {
     cwd: REPO_ROOT,
     env,
     encoding: "utf8",
@@ -98,24 +140,36 @@ beforeEach(() => {
   // any aws call at all would mean the publish reached past the boundary under test.
   stub(join(dir, "bin", "read-ssm-facts.sh"), "echo NONE\necho NONE")
   stub(join(dir, "bin", "aws"), 'echo "unexpected aws call: $*" >&2\nexit 1')
-  // The publish reads the manifest to pin the target's assets: the DAI entry as the deploy read it,
-  // and a Sky entry for a target that lists sUSDS.
-  const manifest = join(dir, "staging.v4.json")
-  writeFileSync(
+  serveStaging()
+})
+
+/**
+ * Serves the staging target's manifest, which the publish reads to check the target's holdings:
+ * the DAI entry as the deploy read it, and Sky's savings under `features`, by default keyed by
+ * the Sky feature the target words.
+ */
+const serveStaging = (
+  features: Record<string, unknown> = Object.fromEntries(
+    Object.keys(STAGING.holdingCopy).map((id) => [id, SKY_FEATURE]),
+  ),
+) => {
+  const manifest = join(dir, "staging.json")
+  writeManifest(
     manifest,
-    JSON.stringify({
-      schemaVersion: "4",
-      deployments: [
-        { label: "v12", portal: PORTAL, updatedAt: TIMESTAMP },
-        { label: "v12-sky", portal: SKY_PORTAL, gitSha: SKY_SHA },
-      ],
-    }),
+    {
+      label: "v12",
+      updatedAt: TIMESTAMP,
+      rollupVersion: STAGING.shared.rollupVersion,
+      chainId: String(STAGING.shared.l1ChainId),
+    },
+    [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
+    features,
   )
   stub(
     join(dir, "bin", "curl"),
     `[ "\${@: -1}" = "${MANIFEST_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
   )
-})
+}
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -255,6 +309,14 @@ describe("contracts publish: composition", () => {
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
   })
 
+  it("refuses a target with no words for the Sky holding its manifest lists", () => {
+    serveStaging({ "fea-sky-unworded": SKY_FEATURE })
+    write(envelope())
+    const { status, stderr } = runPublish()
+    expect(status).toBe(1)
+    expect(stderr).toContain("holding fea-sky-unworded has no words in holdingCopy")
+  })
+
   it("pins the entry's commit too when the envelope names one", () => {
     const oxideSha = "b".repeat(40)
     write(
@@ -297,10 +359,141 @@ describe("contracts publish: composition", () => {
       "contracts",
       "deployedAt",
       "gitSha",
+      "holdingCopy",
       "oxide",
       "schemaVersion",
       "vkeys",
     ])
+  })
+})
+
+describe("contracts publish: the target's portals and holdings", () => {
+  // The committed prod target, against a manifest built from the portals it names.
+  const prod = JSON.parse(readFileSync(join(REPO_ROOT, "targets/prod.json"), "utf8"))
+  const PROD_URL = "https://oxide.example/v6/v6-prod/releases.json"
+  const [DAI_PORTAL] = prod.portals.main
+  const SKY = "fea-sky-v6"
+  const savings = (id: string) =>
+    prod.portals.savings.find((entry: { id: string }) => entry.id === id)
+  const sky = savings(SKY)
+  const BRIDGES = [
+    bridge("dai", DAI_PORTAL, DAI),
+    bridge("susds", sky.portal, SUSDS),
+    // In the live manifest; the profile names it nowhere.
+    bridge(
+      "steakusdc",
+      "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+      "0xbeef088055857739C12CD3765F20b7679Def0f51",
+    ),
+  ]
+  const FEATURES = {
+    [SKY]: SKY_FEATURE,
+    "fea-multistep-v6": {
+      project: "multistep",
+      bridges: {},
+      contracts: {
+        multiStepExecutor: address("e7"),
+        erc4626Adapter: address("a1"),
+        portalDepositAdapter: address("a2"),
+        skyConverterAdapter: address("a3"),
+        makerPsmAdapter: address("a4"),
+        uniswapV3Adapter: address("a5"),
+      },
+    },
+  }
+  const serve = ({
+    bridges = BRIDGES,
+    features = FEATURES as Record<string, unknown>,
+    updatedAt = TIMESTAMP,
+  } = {}) => {
+    const manifest = join(dir, "v6-prod.json")
+    writeManifest(
+      manifest,
+      { label: "v6", updatedAt, chainId: "1", rollupVersion: prod.shared.rollupVersion },
+      bridges,
+      features,
+    )
+    stub(
+      join(dir, "bin", "curl"),
+      `[ "\${@: -1}" = "${PROD_URL}" ] || { echo "unexpected curl: $*" >&2; exit 1; }\ncat "${manifest}"`,
+    )
+  }
+  const composeProd = () => {
+    write(
+      envelope({
+        network: prod.network,
+        oxide: {
+          manifestUrl: PROD_URL,
+          portal: DAI_PORTAL,
+          timestamp: TIMESTAMP,
+          gitSha: OXIDE_SHA,
+        },
+      }),
+    )
+    return runPublish(
+      { MANIFEST_AZTEC_VERSION: "v6", OXIDE_MANIFEST_URL: PROD_URL, OXIDE_PORTAL: DAI_PORTAL },
+      "prod",
+    )
+  }
+  const prodProfile = () => JSON.parse(readFileSync(join(outDir, "prod-v6.json"), "utf8"))
+  const prodVersion = () => {
+    const profile = prodProfile()
+    return profile.versions[profile.current]
+  }
+
+  it("writes them as the target has them once the pinned deployment carries them", () => {
+    serve()
+    const { status, stderr } = composeProd()
+    expect(status, stderr).toBe(0)
+    const version = prodVersion()
+    expect(version.portals).toEqual(prod.portals)
+    expect(version.holdings).toEqual(prod.holdings)
+    expect(version.holdingCopy).toEqual(prod.holdingCopy)
+  })
+
+  it("composes a version the profile validator accepts", () => {
+    serve()
+    expect(composeProd().status).toBe(0)
+    const profile = prodProfile()
+    profile.versions[profile.current] = {
+      ...prodVersion(),
+      nodeUrl: "https://node.example",
+      l1RpcUrl: prod.l1RpcUrl,
+      accountServiceUrl: "https://account.example",
+      zkmoneyApiUrl: "https://api.example",
+      paylinkDomain: "https://paylink.example",
+    }
+    mkdirSync(join(dir, "full"))
+    const file = join(dir, "full", "prod-v6.json")
+    writeFileSync(file, JSON.stringify(profile))
+    const { status, stdout, stderr } = spawnSync(
+      "pnpm",
+      ["--dir", "packages/backend/config-service", "--silent", "validate", file],
+      { cwd: REPO_ROOT, encoding: "utf8" },
+    )
+    expect(status, stdout + stderr).toBe(0)
+  })
+
+  it("refuses a savings portal the pinned deployment lacks", () => {
+    serve({ bridges: BRIDGES.filter(({ key }) => key !== "susds") })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain("holdings do not fit")
+    expect(stderr).toContain(`savings portal ${SKY}'s portal ${sky.portal} is no bridge of v6`)
+  })
+
+  it("refuses a savings portal named for a manifest feature that is no holding", () => {
+    serve({ features: { ...FEATURES, [SKY]: { ...FEATURES[SKY], project: "swap" } } })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain(`holding ${SKY} is refused: holding.unsupported`)
+  })
+
+  it("refuses a manifest republished since the contracts deploy read it", () => {
+    serve({ updatedAt: "2026-08-20T12:00:00Z" })
+    const { status, stderr } = composeProd()
+    expect(status).toBe(1)
+    expect(stderr).toContain("since the contracts deploy read it")
   })
 })
 

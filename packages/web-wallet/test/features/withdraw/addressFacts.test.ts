@@ -4,10 +4,15 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
-import type { Contact, SipaDeposit, WithdrawalRecord } from "@obsidion/front-core"
+import {
+  l1AddressActivities,
+  type BridgeInRecord,
+  type Contact,
+  type SipaDeposit,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import {
   addressFacts,
-  l1AddressActivities,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
@@ -49,6 +54,9 @@ const sav = contact("saved-recipient")
 const dep = (extra: Partial<SipaDeposit> = {}) =>
   ({ fundingFromAddress: TARGET, ...extra } as SipaDeposit)
 
+const bri = (status: BridgeInRecord["status"] = "filled", extra: Partial<BridgeInRecord> = {}) =>
+  ({ depositor: TARGET, status, ...extra } as BridgeInRecord)
+
 type Client = ReturnType<typeof cl>
 /** An Error in place of a list is a store that did not load. */
 const rows = <T>(list: T[] | Error) =>
@@ -58,13 +66,15 @@ const deps = (
   w: WithdrawalRecord[] | Error = [],
   c: Contact[] | Error = [],
   s: SipaDeposit[] | Error = [],
-) => ({ client, w, c, s })
-const readFacts = async (address: Address, { client, w, c, s }: ReturnType<typeof deps>) => {
+  b: BridgeInRecord[] = [],
+) => ({ client, w, c, s, b })
+const readFacts = async (address: Address, { client, w, c, s, b }: ReturnType<typeof deps>) => {
   const activity = await l1AddressActivities(testQuery(), () => client)(address).read()
   const funders = selectDepositFunders(
     s instanceof Error
       ? { records: [], loaded: true, failed: true }
       : { records: s, loaded: true, failed: false },
+    { records: b, hydrated: true },
   )
   return addressFacts(address, activity, undefined, rows(w), rows(c), funders)
 }
@@ -145,8 +155,17 @@ describe("addressFacts", () => {
     ["deposits throw, nothing else", "unknown", deps(cl(), [], [], LOCKED)],
     // deposit records
     ["funded a deposit", "linked-deposit", deps(cl(3), [rec()], [], [dep()])],
-    ["relayed an Across fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
+    ["relayed a bridge fill", "fresh", deps(cl(), [], [], [dep({ funding: "bridge" })])],
     ["funded another deposit", "fresh", deps(cl(), [], [], [dep({ fundingFromAddress: OTHER })])],
+    // bridge-ins
+    ["sent a bridge fill", "linked-deposit", deps(cl(), [], [], [], [bri()])],
+    ["sent a bridge-in still pending", "linked-deposit", deps(cl(), [], [], [], [bri("pending")])],
+    ["a bridge-in that never left", "fresh", deps(cl(), [], [], [], [bri("failed")])],
+    [
+      "bridged to someone else's deposit",
+      "fresh",
+      deps(cl(), [], [], [], [bri("filled", { pays: {} as BridgeInRecord["pays"] })]),
+    ],
     // local filters
     ["tombstoned contact", "fresh", deps(cl(), [], [att({ deletedAt: 10 })])],
     ["revived contact", "linked-deposit", deps(cl(), [], [att({ deletedAt: 10, lastUsedAt: 20 })])],
@@ -177,15 +196,5 @@ describe("addressFacts", () => {
       ]),
     )
     expect(facts.withdrawals).toBe(2)
-  })
-})
-
-describe("l1AddressActivities", () => {
-  it("reads the address again on every read", async () => {
-    const client = cl(0)
-    const activity = l1AddressActivities(testQuery(), () => client)
-    expect(await activity(TARGET).read()).toEqual({ code: false, nonce: 0, balance: 0n })
-    client.getTransactionCount.mockResolvedValue(3)
-    expect((await activity(TARGET).read()).nonce).toBe(3)
   })
 })

@@ -40,6 +40,7 @@ export { isAllZeroHex, requireNonZeroL1Address, requireNonZeroL2Address } from "
 export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
+export * from "./profileHoldings.js"
 export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -705,4 +706,32 @@ export async function loadRetiredRollupSources(
   const manifest = await response.json()
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
   return retiredRollupSources(manifest, pinned)
+}
+
+async function fetchManifest(manifestUrl: string): Promise<unknown> {
+  const response = await fetch(manifestUrl)
+  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
+  return response.json()
+}
+
+/** Every bridge `manifestUrl` lists. A malformed entry is skipped. */
+export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
+    try {
+      return [parseDeployment(entry).tuple]
+    } catch {
+      return []
+    }
+  })
+}
+
+/** Every deployment the profile's manifest lists. On mainnet one that fails the mainnet gate is left out. */
+export async function loadManifestDeployments(config: {
+  oxideProfile: Pick<OxideEnvProfile, "manifestUrl">
+  network: Network
+}): Promise<OxideDeployment[]> {
+  return oxideManifestDeployments(
+    await fetchManifest(config.oxideProfile.manifestUrl),
+    pinnedEntryPolicy({ network: config.network }),
+  )
 }

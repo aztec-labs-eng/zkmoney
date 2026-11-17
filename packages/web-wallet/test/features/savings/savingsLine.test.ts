@@ -38,10 +38,12 @@ import {
   selectBackupShares,
   selectSavingsRate,
   selectSavingsTokens,
+  selectVaultSwappable,
 } from "../../../src/features/savings/savingsLine"
+import { selectHoldingRows } from "../../../src/features/savings/holdingRows"
 import prodReleases from "../../../../front-core/test/fixtures/oxideReleases.v6-prod.json"
 import { moveRecord } from "../../support/moves"
-import type { SavingsPrice, SavingsPriceRead } from "../../../src/session/pageChain"
+import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
 
 const SCOPE = "sandbox:0xacc"
 const WAD = 10n ** 18n
@@ -301,6 +303,18 @@ describe("a vault's line beside Sky's", () => {
     expect(ids(moveLines(delisted, "out"))).toEqual([LISTED.id, VAULT.id])
   })
 
+  it("names a move out a swap only from a line with shares the engine can swap", () => {
+    const savings = select(held(5n * WAD, 0n))
+    const targets = new Map([
+      [LISTED.id, [VAULT.id]],
+      [VAULT.id, [LISTED.id]],
+    ])
+    expect(selectVaultSwappable(savings, targets)).toBe(true)
+    expect(selectVaultSwappable(savings, targets, LISTED.id)).toBe(true)
+    expect(selectVaultSwappable(savings, targets, VAULT.id)).toBe(false)
+    expect(selectVaultSwappable(savings, new Map([[LISTED.id, []]]))).toBe(false)
+  })
+
   it("earns in dollars on the vault's line: its value less what its shares cost", () => {
     const put = moveRecord({
       holdingId: VAULT.id,
@@ -343,13 +357,21 @@ describe("a vault's line beside Sky's", () => {
       expect(selectSavingsRate(select(held(0n, 100n * WAD), [skyPrice, unrated]))).toBeUndefined()
     })
 
-    it("shows the first listed line's rate while nothing is held", () => {
-      expect(selectSavingsRate(select(held(0n, 0n)))).toBe(rate(4n))
-      const vaultFirst = select(held(0n, 0n), undefined, [VAULT.id, LISTED.id])
-      expect(selectSavingsRate(vaultFirst)).toBe(rate(8n))
+    it("shows no rate while nothing is held or arriving", () => {
+      expect(selectSavingsRate(select(held(0n, 0n)))).toBeUndefined()
+      expect(selectSavingsRate(select(held(undefined, undefined)))).toBeUndefined()
     })
 
-    it("is the line's own rate, to the unit, wherever one line is all there is", () => {
+    it("weighs funds arriving into a vault before its shares are read", () => {
+      // 10 held at 4%, 100 on its way into the vault at 8%.
+      const arriving = new Map([[VAULT.id, 100n * WAD]])
+      const expected = (10n * rate(4n) + 100n * rate(8n)) / 110n
+      expect(selectSavingsRate(select(held(5n * WAD, 0n)), arriving)).toBe(expected)
+      expect(selectSavingsRate(select(held(5n * WAD, undefined)), arriving)).toBe(expected)
+      expect(selectSavingsRate(select(held(0n, 0n)), arriving)).toBe(rate(8n))
+    })
+
+    it("is the funded line's own rate, to the unit, wherever one line is all there is", () => {
       const one = (shares: bigint | undefined, read: SavingsPriceRead = skyPrice) =>
         select(held(shares, undefined), [read], [LISTED.id])
       // A rate no division by a value returns whole.
@@ -360,8 +382,6 @@ describe("a vault's line beside Sky's", () => {
         one(1n, odd),
         // Shares worth nothing.
         one(1n, { ...odd, sharePrice: WAD / 2n }),
-        one(0n, odd),
-        one(undefined, odd),
         one(5n * WAD, unrated),
         one(5n * WAD, { holding: LISTED, failed: true }),
       ]
@@ -369,7 +389,7 @@ describe("a vault's line beside Sky's", () => {
         expect(savings.lines).toHaveLength(1)
         expect(selectSavingsRate(savings)).toBe(savings.lines[0]!.position?.rate)
       }
-      expect(cases.slice(0, 4).map(selectSavingsRate)).toEqual(Array(4).fill(odd.rate))
+      expect(cases.slice(0, 3).map((s) => selectSavingsRate(s))).toEqual(Array(3).fill(odd.rate))
     })
   })
 })
@@ -451,6 +471,70 @@ describe("what the feed counts in each holding", () => {
       balanceReadAt: { main: 900, holdings: savings.sharesReadAt },
     })
     expect(arriving.savings).toBe(0n)
+  })
+
+  it("counts a swap on the line it leaves until the line it lands in is read, then there", () => {
+    const [a, b] = [vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")]
+    const holdings = ready<DeploymentHoldings>({ holdings: [a, b], rejected: [] })
+    const prices = ready([price(a, WAD), price(b, 2n * WAD)])
+    const vaultSwapped = moveRecord({
+      holdingId: a.id,
+      intoHoldingId: b.id,
+      direction: "out",
+      amount: 10n * WAD,
+      phase: "claimed",
+      deposit: { inboxIndex: 1n, amount: 5n * WAD, at: 400 },
+      endTime: 500,
+    })
+    const burns = [{ localId: "w1", phase: "done" } as WithdrawalRecord]
+    const figures = (records: BalanceEntry[]) => {
+      const stored = { ...balances, records }
+      const savings = selectSavingsLine([a.id, b.id], holdings, prices, stored, SCOPE, [], burns)
+      const arriving = arrivingFunds({
+        deposits: [],
+        burns,
+        moves: [vaultSwapped],
+        rows: [],
+        holdingPrices: selectHoldingPrices(holdings, prices),
+        balanceReadAt: { main: 900, holdings: savings.sharesReadAt },
+      })
+      const rows = selectHoldingRows(savings, {}, arriving.vaultSwapping)
+      return { shown: savingsTotal(savings)! + arriving.savings, rows: rows.map((r) => r.value) }
+    }
+    expect(figures([entry(a, 0n, 900), entry(b, 0n, 499)])).toEqual({
+      shown: 10n * WAD,
+      rows: [10n * WAD, 0n],
+    })
+    expect(figures([entry(a, 0n, 900), entry(b, 5n * WAD, 500)])).toEqual({
+      shown: 10n * WAD,
+      rows: [0n, 10n * WAD],
+    })
+  })
+
+  it("counts a swap into the ledger of the line it lands in", () => {
+    const [a, b] = [vault("fea-vault-a", "c1"), vault("fea-vault-b", "c2")]
+    const holdings = ready<DeploymentHoldings>({ holdings: [a, b], rejected: [] })
+    const prices = ready([price(a, WAD), price(b, WAD)])
+    const vaultSwapped = moveRecord({
+      holdingId: a.id,
+      intoHoldingId: b.id,
+      direction: "out",
+      phase: "claimed",
+      deposit: { inboxIndex: 1n, amount: 5n * WAD, at: 400 },
+      endTime: 500,
+    })
+    const burns = [{ localId: "w1", phase: "done" } as WithdrawalRecord]
+    const stored = { ...balances, records: [entry(a, 0n, 900), entry(b, 5n * WAD, 900)] }
+    const savings = selectSavingsLine(
+      [a.id, b.id],
+      holdings,
+      prices,
+      stored,
+      SCOPE,
+      [vaultSwapped],
+      burns,
+    )
+    expect(savings.lines[1]?.ledger).toMatchObject({ counted: 1, shares: 5n * WAD })
   })
 
   const profiles: [string, Holding, Holding][] = [
