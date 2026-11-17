@@ -14,7 +14,6 @@ import {
   selectSipaDeposit,
   useStore,
   type SipaProcessingState,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -41,6 +40,7 @@ import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketCon
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import {
+  loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../../registration/webRegistration"
