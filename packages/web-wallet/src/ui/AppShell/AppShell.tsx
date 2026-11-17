@@ -319,12 +319,24 @@ export function SidebarLayout({
     ;(match ?? main.current)?.focus({ preventScroll: true })
   }, [phone])
 
-  const go = (item: NavItem) => {
+  /** False when the tab stays as it is, so the tab bar does not buzz. */
+  const go = (path: string, { replace = false } = {}) => {
     setOpen(false)
-    if (awaitingActivation && ACTIVATION_GATED.has(item.path)) return navigate("/deposit")
-    const action = NAV_ACTIONS[item.path]
-    if (action && unlocked) guard(action, () => navigate(item.path))
-    else navigate(item.path)
+    if (awaitingActivation && ACTIVATION_GATED.has(path)) {
+      navigate("/deposit", { replace })
+      return active !== activePath("/deposit")
+    }
+    const action = NAV_ACTIONS[path]
+    if (!action || !unlocked) {
+      navigate(path, { replace })
+      return true
+    }
+    let went = false
+    guard(action, () => {
+      went = true
+      navigate(path, { replace })
+    })
+    return went
   }
 
   const navItem = (item: NavItem, extra?: { comingSoon?: string; badge?: ReactNode }) => (
@@ -333,7 +345,7 @@ export function SidebarLayout({
       icon={item.icon}
       label={item.label}
       selected={active === item.path}
-      onClick={() => go(item)}
+      onClick={() => go(item.path)}
       {...extra}
     />
   )
@@ -363,7 +375,7 @@ export function SidebarLayout({
         ariaLabel={copy.receiveCode}
         onClick={openReceive}
       />
-      {accountPill(() => go(NAV.portfolio), fmt(copy.home, { identity: identityLabel }))}
+      {accountPill(() => go(NAV.portfolio.path), fmt(copy.home, { identity: identityLabel }))}
     </div>
   )
 
@@ -436,7 +448,7 @@ export function SidebarLayout({
         label={NAV.wallet.label}
         selected={active === WALLET_PATH}
         childSelected={active === PAYMENTS_PATH || active === REQUESTS_PATH}
-        onSelect={() => go(NAV.wallet)}
+        onSelect={() => go(NAV.wallet.path)}
         toggleLabel={copy.nav.walletToggle}
         expanded={walletOpen}
         onExpandedChange={setWalletOpen}
@@ -461,7 +473,8 @@ export function SidebarLayout({
       <TabBar
         tabs={tabs.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
         activeTab={WALLET_PAGES.includes(active) && active !== PAYMENTS_PATH ? WALLET_PATH : active}
-        onTabChange={(path) => go(tabs.find((item) => item.path === path)!)}
+        onTabChange={go}
+        gap={4}
       />
     </nav>
   )
