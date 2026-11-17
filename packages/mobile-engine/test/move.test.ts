@@ -23,7 +23,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OpenedAccount } from "../src/app/engine"
 import type { MoveReads } from "../src/app/move"
 import { passkeySigner } from "../src/app/signer"
-import type { EngineSavings, MoveFlowState } from "../src/protocol"
+import type { WithdrawQuote } from "../src/app/withdraw"
+import type { EngineSavings, MoveEntry, MoveFlowState } from "../src/protocol"
 import { signedRequests } from "../src/protocol/signing"
 import { account, holding, running, SIGN_IN, unanswered } from "./harness"
 
@@ -52,6 +53,27 @@ const LINES: EngineSavings = {
   lines: [{ id: SKY.id }],
 }
 
+/** What one share redeems for, in DAI. */
+const SHARE_PRICE = (11n * DAI) / 10n
+/** A line the profile no longer lists: a move out empties it first. */
+const SPARK = { id: "fea-spark-v5", exitOnly: true, held: { portal: `0x${"5e".repeat(20)}` } }
+/** `line` holding 100 shares, worth 110 DAI. */
+const priced = (line: object) =>
+  ({
+    ...LINE,
+    line,
+    shares: 100n * DAI,
+    position: {
+      shares: 100n * DAI,
+      value: 110n * DAI,
+      sharePrice: SHARE_PRICE,
+      readAt: 0,
+      shareDecimals: 18,
+      assetDecimals: 18,
+    },
+  } as unknown as SavingsLineFigures)
+const HELD: SavingsLine = { ...SAVINGS, lines: [priced(SKY), priced(SPARK)] }
+
 /** A move in of `amount` DAI: the tips, `fee`, come out of it, and the rest lands. */
 const quoteOf = (amount: bigint, fee = FEE): MoveQuote => ({
   routed: amount - fee,
@@ -63,6 +85,20 @@ const quoteOf = (amount: bigint, fee = FEE): MoveQuote => ({
   withdrawalFee: PROTOCOL_FEE,
 })
 
+/** A move out of `shares`: what they redeem for lands in Main, less the tips, `fee`. */
+const outQuoteOf = (shares: bigint, fee = FEE): MoveQuote => {
+  const out = (shares * SHARE_PRICE) / DAI
+  return {
+    routed: out - fee,
+    relayerTip: fee - PROTOCOL_FEE,
+    conversionOut: out - fee,
+    conversionMinOut: out - fee,
+    expectedOut: out,
+    minOut: out,
+    withdrawalFee: PROTOCOL_FEE,
+  }
+}
+
 const ready = <T>(name: string, value: T): QueryEntry<T> => ({
   ...unanswered<T>(name),
   get: () => ({ status: "ready", value, refreshing: false }),
@@ -72,25 +108,31 @@ type MoveCommands = Pick<Moves, "add" | "withdraw" | "vaultSwap">
 
 /**
  * The reads of an account with one Sky line, recording each amount a quote is read for, its quotes'
- * tips `fee()` and its move in `add`.
+ * tips `fee()`, its moves `commands`, and `over` in place of the rest.
  */
-function reads(asked: bigint[], fee: () => bigint, add: Moves["add"]): MoveReads {
-  const none = () => Promise.reject(new Error("no move out"))
+function reads(
+  asked: bigint[],
+  fee: () => bigint,
+  commands: Pick<MoveCommands, "add" | "withdraw">,
+  over: Partial<MoveReads>,
+): MoveReads {
+  const none = () => Promise.reject(new Error("no vault swap"))
   return {
     line: memoryStore(SAVINGS).readonly,
     words: { [SKY.id]: { rateName: "Sky" } as unknown as HoldingWords },
-    quote: (_holdingId, _direction, amount) => ({
+    quote: (_holdingId, direction, amount) => ({
       ...unanswered<MoveQuote>("moveQuote"),
       read: async () => {
         asked.push(amount)
-        return quoteOf(amount, fee())
+        return (direction === "in" ? quoteOf : outQuoteOf)(amount, fee())
       },
     }),
     vaultSwapQuote: () => unanswered("vaultSwapQuote"),
     vaultSwapTargets: memoryStore(new Map()).readonly,
     txAmountCap: () => ready("txAmountCap", 1_000_000n * DAI),
     portal: `0x${"02".repeat(20)}`,
-    commands: fixed<MoveCommands>("moveCommands", { add, withdraw: none, vaultSwap: none }),
+    commands: fixed<MoveCommands>("moveCommands", { ...commands, vaultSwap: none }),
+    ...over,
   }
 }
 
@@ -102,6 +144,31 @@ interface Reply {
   value?: never
   failure?: { code: string }
 }
+
+const RECIPIENT = "0x00000000000000000000000000000000000000aa"
+/** A withdrawal's quote on Ethereum, priced: DAI straight to the recipient, less its fee. */
+const WITHDRAW_QUOTE: WithdrawQuote = {
+  swap: {
+    status: "ready",
+    fee: {
+      withdrawalFee: FEE,
+      withdrawalRelayerTip: 0n,
+      swapRelayerTip: 0n,
+      proverTip: 0n,
+      floorAtomic: FEE,
+    },
+    estimate: { amountOut: 0n, decimals: 18 },
+  },
+  gasless: { status: "unavailable" },
+}
+/** An account that withdraws to a fresh address, its withdrawal's burn running `burn`. */
+const withdrawable = (burn: OpenedAccount["burnWithdrawal"]): Partial<OpenedAccount> => ({
+  readWithdrawFacts: () =>
+    Promise.resolve({ l1ChainId: 31337, fresh: true, routes: [], txAmountCap: 1_000_000n * DAI }),
+  withdrawQuote: () => WITHDRAW_QUOTE,
+  withdrawScreener: { cleared: () => true, screen: () => Promise.resolve({ compliant: true }) },
+  burnWithdrawal: burn,
+})
 
 const MOVE_ID = "move-1"
 const BURN = `0x${"b0".repeat(32)}` as const
@@ -142,13 +209,18 @@ function step() {
 
 /**
  * The engine signed in to an account with 10,000 DAI in Main and one Sky line. Its move in runs
- * `add`, its quotes' tips are `fee()`, and `over` replaces more of the account.
+ * `add` and its move out `withdraw`, its quotes' tips are `fee()`, `reading` replaces more of its
+ * move reads and `over` more of the account.
  */
 async function signedIn({
   add = (_burning: Burning): Moves["add"] =>
     () =>
       Promise.reject(new Error("no move in")),
+  withdraw = (_burning: Burning): Moves["withdraw"] =>
+    () =>
+      Promise.reject(new Error("no move out")),
   fee = () => FEE,
+  reading = {} as Partial<MoveReads>,
   over = {} as Partial<OpenedAccount>,
 } = {}) {
   const asked: bigint[] = []
@@ -159,7 +231,7 @@ async function signedIn({
   const held = account(
     {
       savings: memoryStore(LINES).readonly,
-      moves: reads(asked, fee, add(burning)),
+      moves: reads(asked, fee, { add: add(burning), withdraw: withdraw(burning) }, reading),
       withdrawals: burning.withdrawals,
       prompting: burning.prompting.readonly,
       ...over,
@@ -172,25 +244,49 @@ async function signedIn({
   const request = async (method: string, params: unknown) =>
     (await page.request(method, JSON.stringify(params))) as Reply
   const move = () => page.states.at(-1)?.account?.savings?.move?.flow
-  /** Opens a move in at the Sky line, once Main's balance from this launch is in. */
-  const open = async () => {
-    const opened = await request("moveOpen", { entry: { direction: "in", holdingId: SKY.id } })
+  /** Opens a move, by default in at the Sky line, once its MAX is known. */
+  const open = async (entry: MoveEntry = { direction: "in", holdingId: SKY.id }) => {
+    const opened = await request("moveOpen", { entry })
     const { flowId } = opened.value as unknown as { flowId: string }
     await vi.waitFor(() => expect(move()?.view.maxAmount).toBeDefined())
     return flowId
   }
   const event = async (flowId: string, event: object) =>
     (await request("moveEvent", { flowId, event })).value as unknown as MoveFlowState
-  /** Opens a move in of $5 and brings it to its review, once its quote is in. */
-  const review = async () => {
-    const flowId = await open()
+  /** Opens a move of $5, by default in, and brings it to its review once its quote is in. */
+  const review = async (entry?: MoveEntry) => {
+    const flowId = await open(entry)
     await event(flowId, { type: "terms", accepted: true })
     await event(flowId, { type: "typed", text: "5" })
     await vi.waitFor(() => expect(move()?.view.valid).toBe(true))
     await event(flowId, { type: "go", step: "confirm" })
     return flowId
   }
-  return { request, move, open, event, review, asked, held, states: page.states, ...burning }
+  /** Opens a withdrawal of 12.5 DAI to a fresh address and brings it to its review. */
+  const withdrawal = async () => {
+    const opened = await request("withdrawOpen", {
+      entry: { recipient: RECIPIENT, atAmount: true },
+    })
+    const { flowId } = opened.value as unknown as { flowId: string }
+    const flow = () => page.states.at(-1)?.account?.withdraw?.flow
+    await vi.waitFor(() => expect(flow()?.view.canMax).toBe(true))
+    await request("withdrawEvent", { flowId, event: { type: "typed", text: "12.5", side: "from" } })
+    await request("withdrawEvent", { flowId, event: { type: "review" } })
+    await vi.waitFor(() => expect(flow()?.view.valid).toBe(true))
+    return flowId
+  }
+  return {
+    request,
+    move,
+    open,
+    event,
+    review,
+    withdrawal,
+    asked,
+    held,
+    states: page.states,
+    ...burning,
+  }
 }
 
 describe("the move flow over the bridge", () => {
@@ -383,6 +479,49 @@ describe("sending a move over the bridge", () => {
     })
   })
 
+  it("refuses a withdrawal while the send builds its move", async () => {
+    const builds = step()
+    const burns: unknown[] = []
+    const page = await signedIn({
+      add: () => async (_holdingId, _amount, _operationId, _reviewed, signal) => {
+        await builds.taken
+        if (signal?.aborted) throw new WalletError("aborted", "Cancelled")
+        return MOVED
+      },
+      over: withdrawable((...burn) => {
+        burns.push(burn)
+        return new Promise(() => {})
+      }),
+    })
+    const flowId = await page.review()
+    const withdrawal = await page.withdrawal()
+    const reply = page.request("moveSend", { flowId })
+    await vi.waitFor(() => expect(page.move()?.beat).toBe("preparing"))
+    const during = await page.request("withdraw", { flowId: withdrawal })
+    await page.request("moveClose", { flowId })
+    builds.take()
+    expect({
+      during: during.failure?.code,
+      ended: (await reply).failure?.code,
+      burns: burns.length,
+    }).toEqual({ during: "operation.running", ended: "aborted", burns: 0 })
+  })
+
+  it("refuses the send while a withdrawal's burn runs, and leaves the flow on its review", async () => {
+    const page = await signedIn({ over: withdrawable(() => new Promise(() => {})) })
+    const flowId = await page.review()
+    const withdrawal = await page.withdrawal()
+    void page.request("withdraw", { flowId: withdrawal })
+    await vi.waitFor(() =>
+      expect(page.held.operations.running.get().map((op) => op.flow)).toEqual(["withdraw"]),
+    )
+    const refused = await page.request("moveSend", { flowId })
+    expect({ code: refused.failure?.code, step: page.move()?.step }).toEqual({
+      code: "operation.running",
+      step: "confirm",
+    })
+  })
+
   it.each([
     {
       name: "fails a send whose burn failed, and shows why on the review",
@@ -481,5 +620,84 @@ describe("sending a move over the bridge", () => {
       beat: flow?.beat,
       localId: flow?.localId,
     }).toEqual({ code: "aborted", failure: undefined, beat: undefined, localId: undefined })
+  })
+})
+
+describe("a move out over the bridge", () => {
+  /** The shares $5 of SKY's are, at 110 DAI for 100. */
+  const SHARES = (5n * DAI * 100n) / 110n
+  const held = { line: memoryStore(HELD).readonly }
+
+  it("opens at the line Savings empties first, and MAX takes the shares one burn of it may", async () => {
+    const page = await signedIn({
+      reading: {
+        ...held,
+        txAmountCap: (portal) =>
+          ready("txAmountCap", portal === SPARK.held.portal ? 40n * DAI : 1_000_000n * DAI),
+      },
+    })
+    const flowId = await page.open({ direction: "out" })
+    const maxed = await page.event(flowId, { type: "max" })
+    await vi.waitFor(() => expect(page.move()?.view.valid).toBe(true))
+    expect({
+      view: page.move()?.view,
+      amount: maxed.amount,
+      asked: page.asked.at(-1),
+    }).toMatchObject({
+      view: {
+        direction: "out",
+        holdingId: SPARK.id,
+        availableAtomic: (110n * DAI).toString(),
+        maxAmount: "44",
+        termsNeeded: false,
+      },
+      amount: { text: "44", maxed: true },
+      asked: 40n * DAI,
+    })
+  })
+
+  it("sends through the account's withdraw the shares its review burns, and replies once the burn's hash is saved", async () => {
+    const sent: { holdingId: string; shares: bigint; reviewed?: MoveQuote }[] = []
+    const page = await signedIn({
+      reading: held,
+      withdraw: (burning) => async (holdingId, shares, operationId, reviewed) => {
+        sent.push({ holdingId, shares, reviewed })
+        await seed(burning, operationId)
+        await stamp(burning)
+        return MOVED
+      },
+    })
+    const flowId = await page.review({ direction: "out", holdingId: SKY.id })
+    expect(page.move()?.view.quote).toEqual({
+      valueAtomic: ((SHARES * SHARE_PRICE) / DAI).toString(),
+      netAtomic: ((SHARES * SHARE_PRICE) / DAI - FEE).toString(),
+      feeAtomic: FEE.toString(),
+      protocolFeeAtomic: PROTOCOL_FEE.toString(),
+    })
+    expect({ reply: await page.request("moveSend", { flowId }), sent }).toEqual({
+      reply: { ok: true, value: { localId: MOVE_ID, txHash: BURN } },
+      sent: [{ holdingId: SKY.id, shares: SHARES, reviewed: outQuoteOf(SHARES) }],
+    })
+  })
+
+  it("brings the review back with the new figures when the quote changed at send", async () => {
+    let tips = FEE
+    const page = await signedIn({
+      fee: () => tips,
+      reading: held,
+      withdraw: () => async () => {
+        tips = 2n * FEE
+        throw new WalletError("move.quoteChanged")
+      },
+    })
+    const flowId = await page.review({ direction: "out", holdingId: SKY.id })
+    const reply = await page.request("moveSend", { flowId })
+    await vi.waitFor(() => expect(page.move()?.view.quote?.feeAtomic).toBe((2n * FEE).toString()))
+    const flow = page.move()
+    expect({ code: reply.failure?.code, step: flow?.step, failure: flow?.failure }).toEqual({
+      code: "move.quoteChanged",
+      step: "confirm",
+      failure: undefined,
+    })
   })
 })
