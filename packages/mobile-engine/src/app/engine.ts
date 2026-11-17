@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
@@ -18,14 +19,20 @@ import {
   valueOf,
   within,
   type Backoff,
+  type AddressScreener,
   type Milestones,
+  type OperationHandle,
   type Operations,
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type WithdrawalRecord,
   type Withdrawals,
+  type WithdrawPlan,
+  type WithdrawStage,
+  type WithdrawState,
 } from "@obsidion/front-core"
 import {
   PasskeyPolicyError,
@@ -35,6 +42,7 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
+import { formatUnits } from "viem"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
   EngineFailure,
@@ -48,7 +56,14 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
-import { openWithdrawFlows, type WithdrawFacts } from "./withdraw"
+import {
+  openWithdrawFlows,
+  type WithdrawAccount,
+  type WithdrawFacts,
+  type WithdrawQuote,
+  type WithdrawScreener,
+  type WithdrawSent,
+} from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
 
 /** How a pass over an account's deposits ended. */
@@ -87,6 +102,22 @@ export interface OpenedAccount extends Payments {
   withdrawalTasks: WithdrawalTasks
   /** What the network offers a withdrawal of the account's token. */
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
+  /** The burn's quote for a withdraw flow's state. */
+  withdrawQuote(state: WithdrawState): WithdrawQuote
+  withdrawScreener: WithdrawScreener
+  /** The app's passkey sheet is up for one of the account's signatures. */
+  prompting: ReadonlyStore<boolean>
+  /**
+   * Burns a withdrawal's plan as `op`. `onSent` hears the record once the node has the burn,
+   * and the burn resolves once it is in a block or left to the chain.
+   */
+  burnWithdrawal(
+    op: OperationHandle,
+    plan: WithdrawPlan,
+    screener: AddressScreener,
+    onStage: (stage: WithdrawStage) => void,
+    onSent: (sent: WithdrawSent) => void,
+  ): Promise<WithdrawalRecord>
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -344,11 +375,25 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
+   * One transaction at a time: the sdk holds a send until the one before it is in a block, and the
+   * app allows a signature for two minutes from the tap (docs/mobile/README.md, "Signing a
+   * payment"), so a transaction that waited would outlast it. With no await from this check to the
+   * gate's count, which `runOperation` raises at once.
+   */
+  const refuseBusy = (operations: Operations) => {
+    if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
+      throw new WalletError("operation.running")
+  }
+  /** Each moves the balance, the operation and the activity once its block is in. */
+  const settled = () => {
+    void runtime?.wake(settle)
+    balance().refresh()
+    void runtime?.wake(transfers)
+    void runtime?.wake(links)
+  }
+  /**
    * A payment is an operation of the account's, from its request until the chain settles it. The
-   * reply comes once the node has the transaction, and the next payment is refused until then: the
-   * sdk holds a send until the one before it is in a block, and the app allows a signature for two
-   * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
-   * would outlast it.
+   * reply comes once the node has the transaction, and the next transaction is refused until then.
    */
   const pay = async <T extends { txHash: string }>(
     flow: "send" | "paylink-create",
@@ -358,9 +403,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const held = signedIn()
     const { operations } = held
     await operations.ready
-    // No await from this check to the gate's count, which `runOperation` raises at once.
-    if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
-      throw new WalletError("operation.running")
+    refuseBusy(operations)
     let included = Promise.resolve()
     const made = await runOperation(
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
@@ -372,15 +415,38 @@ export function createEngine(deps: EngineDeps): Engine {
         return paid
       },
     )
-    void included.finally(() => {
-      // The operation, the figure and the activity move only now.
-      void runtime?.wake(settle)
-      balance().refresh()
-      void runtime?.wake(transfers)
-      void runtime?.wake(links)
-    })
+    void included.finally(settled)
     return made as unknown as T
   }
+  /**
+   * A withdrawal's burn is an operation of the account's too, refused while another transaction
+   * runs, and holds the next one until its block is in, as the web wallet's does.
+   */
+  const withdrawing = (held: OpenedAccount): WithdrawAccount => ({
+    quote: (state) => held.withdrawQuote(state),
+    screener: held.withdrawScreener,
+    prompting: held.prompting,
+    async burn(plan, screener, onStage, onSent) {
+      const { operations } = held
+      await operations.ready
+      refuseBusy(operations)
+      const amount = formatUnits(plan.burnAtomic, DEFAULT_DECIMALS)
+      try {
+        return await runOperation(
+          { operations, page: { prover: deps.gate, now: deps.runtime.now } },
+          {
+            operationId: nextOperationId("withdraw"),
+            flow: "withdraw",
+            summary: `${amount} to ${plan.name?.trim() || "Ethereum"}`,
+          },
+          (op) => held.burnWithdrawal(op, plan, screener, onStage, onSent),
+          (record) => record.l2TxHash,
+        )
+      } finally {
+        settled()
+      }
+    },
+  })
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
@@ -456,11 +522,9 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    withdrawOpen: async ({ entry }) => {
-      signedIn()
-      return withdraw.open(entry)
-    },
+    withdrawOpen: async ({ entry }) => withdraw.open(entry, withdrawing(signedIn())),
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
+    withdraw: async ({ flowId }) => withdraw.withdraw(flowId),
     withdrawClose: async ({ flowId }) => withdraw.close(flowId),
   }
   return {

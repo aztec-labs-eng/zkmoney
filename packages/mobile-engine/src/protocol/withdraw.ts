@@ -71,6 +71,9 @@ export interface WithdrawView {
   valid: boolean
 }
 
+/** Where a confirmed burn is: building, at the passkey sheet, proving, then with the node. */
+export type WithdrawBeat = "preparing" | "signing" | "proving" | "sent"
+
 export interface WithdrawFlowState {
   flowId: string
   /**
@@ -90,6 +93,10 @@ export interface WithdrawFlowState {
   speed?: "standard" | "faster"
   /** Why the last burn failed. */
   failure?: EngineFailure
+  /** The flow's burn, from `withdraw` until the burn is in a block or has failed. */
+  beat?: WithdrawBeat
+  /** The burn's withdrawal record, once the node has the burn. */
+  localId?: string
   view: WithdrawView
 }
 
@@ -107,6 +114,15 @@ export interface WithdrawRequests {
     params: { flowId: string; event: WithdrawFlowEvent }
     result: WithdrawFlowState
   }
-  /** Closes the flow. A flow already closed stays closed. */
+  /**
+   * Burns the plan the flow's review shows, which must be one it can confirm, while no other
+   * transaction runs. The app signs it, and the reply comes once the node has the burn; the flow's
+   * `beat` follows it to its block. A closed passkey sheet replies `aborted` and sends nothing.
+   */
+  withdraw: { params: { flowId: string }; result: { localId: string; txHash?: string } }
+  /**
+   * Closes the flow. Closing while its burn builds cancels the burn, and `withdraw` replies
+   * `aborted`; once the proof starts, the burn goes on. A flow already closed stays closed.
+   */
   withdrawClose: { params: { flowId: string }; result: null }
 }

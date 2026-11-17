@@ -15,6 +15,7 @@ import {
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fixed,
   keyedService,
   memoryStore,
   openSessionCore,
@@ -29,6 +30,7 @@ import {
   type Database,
   type Prover,
   type QueryFactory,
+  type Task,
 } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
@@ -46,10 +48,11 @@ import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
-import { openPayments, paylinkUrl } from "./payments"
+import { openPayments, paylinkUrl, sponsoredFee } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
-import { withdrawFacts } from "./withdraw"
+import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER, withdrawFacts } from "./withdraw"
+import { openWithdrawBurn } from "./withdrawBurn"
 import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
@@ -142,10 +145,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    */
   const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
+    const prompting = memoryStore(false)
+    const native = page.sign
+    const sign: NativeSign | undefined =
+      native &&
+      (async (hash) => {
+        prompting.set(true)
+        try {
+          return await native(hash)
+        } finally {
+          prompting.set(false)
+        }
+      })
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      passkeySigner(page.sign, key),
+      passkeySigner(sign, key),
       found.passkeys,
     )
     const account = await wallet.createObsidionAccount(found.msk, provider)
@@ -288,6 +303,26 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts: book,
       linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
     })
+    /** The runtime's, once the engine starts the account's Tasks. */
+    let wake: (task: Task) => void = () => {}
+    const burnWithdrawal = openWithdrawBurn({
+      network,
+      token: main,
+      account,
+      prepare: async () => main.setTeeSigner(await connected()),
+      fee: () => sponsoredFee(wallet.node, sponsor().ready()),
+      chain: { ...chain, withdrawalExecutorAt },
+      l1,
+      session: {
+        wallet: fixed("wallet", wallet),
+        withdrawals: core.withdrawals,
+        operations,
+        db,
+        page: { now: page.now, prover: page.prover },
+        wake: (task) => wake(task),
+        withdrawalTracker: core.withdrawalTracker,
+      },
+    })
     const contacts = openContacts({
       book,
       transactions: activity.transactions,
@@ -302,7 +337,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       withdrawals: core.withdrawals,
-      withdrawalTasks: withdrawals.tasks(core),
+      withdrawalTasks(wakeTask, onOutcome) {
+        wake = wakeTask
+        return withdrawals.tasks(core)(wakeTask, onOutcome)
+      },
+      // A refusing quote and screener, so no review can be confirmed until WDR.13 and WDR.10.
+      withdrawQuote: () => NO_WITHDRAW_QUOTE,
+      withdrawScreener: NO_WITHDRAW_SCREENER,
+      prompting: prompting.readonly,
+      burnWithdrawal,
       async readWithdrawFacts(signal) {
         const [{ deployment }, txAmountCap] = await Promise.all([
           chain.oxideDeployment.read(signal),
