@@ -1,7 +1,6 @@
-import type { HandOutReports } from "@obsidion/front-core"
+import { RegistrationPendingError, type HandOutReports } from "@obsidion/front-core"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { RegistrationPendingError } from "../registration/registrationRail"
 
 /**
  * The deposit screen's hand-out as analytics events. A failed derivation opens the error modal with

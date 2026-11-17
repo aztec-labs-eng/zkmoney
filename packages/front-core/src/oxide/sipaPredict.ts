@@ -29,3 +29,12 @@ export async function predictSipaCandidate(
         candidate.args.forwardingTable,
       )
 }
+
+/** Whether the SIPA clone already exists on L1. */
+export async function readSipaDeployed(
+  publicClient: Pick<PublicClient, "getCode">,
+  sipa: Address,
+): Promise<boolean> {
+  const code = await publicClient.getCode({ address: sipa })
+  return !!code && code !== "0x"
+}

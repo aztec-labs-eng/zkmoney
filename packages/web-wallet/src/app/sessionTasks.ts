@@ -4,12 +4,12 @@
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
   bestEffort,
   bridgeInRebuild,
+  broadcastGate,
   bridgeInTracker,
   chainPricing,
   createCatchUp,
@@ -28,7 +28,6 @@ import {
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
-  provingBusy,
   provingMarks,
   rebuildPaylinks,
   registrationPricing,
@@ -60,10 +59,8 @@ import {
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
-  type Prover,
   type ReadonlyStore,
   type RegistrationPricing,
-  type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
   type SponsoredAllowance,
@@ -292,34 +289,6 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     },
   }
 }
-
-/**
- * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
- * local proving is single-flight, so an attempt never starts under another proof.
- */
-const broadcastGate = (
-  proving: Prover,
-): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
-  // Checked in the same synchronous block that registers the proof, so a user flow raised during
-  // the attempt's reads makes it wait instead of colliding with it.
-  runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) throw new BroadcastDeferred(Date.now())
-    let result!: Awaited<ReturnType<typeof attempt>>
-    await proving.runBackground(async () => {
-      result = await attempt()
-    })
-    return result
-  },
-  busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
-})
 
 /** Builds the session's feature tasks, services and views over its core, `session`. */
 export function sessionTasks(session: Core) {
@@ -762,7 +731,7 @@ export function sessionTasks(session: Core) {
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
   })
-  const gate = broadcastGate(page.prover)
+  const gate = broadcastGate(page.prover, page.now)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({

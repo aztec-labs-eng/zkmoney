@@ -32,10 +32,10 @@ import {
   type WithdrawalRecord,
   type OperationHandle,
   withTimeout,
+  RAIL_VOUCHER,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { claimSponsorRail } from "../registration/claimSponsorship"
-import { RAIL_VOUCHER } from "../registration/rails"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"

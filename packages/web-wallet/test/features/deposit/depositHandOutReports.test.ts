@@ -1,4 +1,5 @@
 /** The deposit screen's hand-out reports: the events it posts, and the modal a failed derivation opens. */
+import { RegistrationPendingError } from "@obsidion/front-core"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
 
@@ -6,9 +7,6 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
 const { subscribeErrorModal } = await import("../../../src/errors/errorModal")
-const { RegistrationPendingError } = await import(
-  "../../../src/features/registration/registrationRail"
-)
 const { depositHandOutReports } = await import(
   "../../../src/features/deposit/depositHandOutReports"
 )

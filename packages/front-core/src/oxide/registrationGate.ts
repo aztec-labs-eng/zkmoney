@@ -22,19 +22,23 @@ import {
   type ClaimFpcGateWitness,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  deriveBootstrapKey,
-  registrationKeyProof,
-  type VerifiedOxideIdentity,
-} from "@obsidion/front-core"
-import type { Hex } from "viem"
-import type { PageFacts } from "../../session/pageChain"
-import { l1PublicClient, rollupScanFloor } from "../../config/oxideTuple"
-import type { OnboardingKeys } from "../../session/account"
+import type { Hex, PublicClient } from "viem"
+import { registrationKeyProof } from "./metadataMigrationBinding"
+import { deriveBootstrapKey } from "./oxideAccountKeys"
+import type { VerifiedOxideIdentity } from "./oxideIdentityGeneration"
+
+/** The L1 a registration gate reads: the portal, whose word names the Inbox, and where to scan it from. */
+export interface RegistrationGateChain {
+  publicClient: PublicClient
+  portal: Hex
+  l1ChainId: number
+  /** The first block of the rollup's first deployment; undefined walks back from the head. */
+  scanFloor(rollupVersion: string): Promise<bigint | undefined>
+}
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet
-  page: PageFacts
+  chain: RegistrationGateChain
   /**
    * The L1 account the portal attested about and the name it holds, or undefined when no published
    * generation holds a name for this wallet's key.
@@ -72,20 +76,16 @@ export class RegistrationPendingError extends Error {
 
 export async function registrationGateWitness(
   deps: RegistrationRailDeps,
-  keys: Pick<OnboardingKeys, "secretKey">,
+  keys: { secretKey: Fr },
 ): Promise<RegistrationGate> {
   if (!deps.identity) return { pending: "message" }
   const { nameHash } = deps.identity
-  const publicClient = l1PublicClient(deps.page.config)
+  const { publicClient } = deps.chain
   // The message binds chain id and rollup version: the wallet's pinned identity. The Inbox to scan
   // is the portal's word on L1, not the node's.
   const [{ l1ChainId, rollupVersion }, { inboxAddress }] = await Promise.all([
     deps.wallet.getNodeIdentity(),
-    readPortalChainIdentity(
-      publicClient,
-      deps.page.config.oxideProfile.portal as Hex,
-      deps.page.config.l1ChainId,
-    ),
+    readPortalChainIdentity(publicClient, deps.chain.portal, deps.chain.l1ChainId),
   ])
 
   const message = await findRegistrationMessage(
@@ -99,7 +99,7 @@ export async function registrationGateWitness(
       rollupVersion,
       l1ChainId,
     },
-    { fromBlock: await rollupScanFloor(deps.page.chain, publicClient, String(rollupVersion)) },
+    { fromBlock: await deps.chain.scanFloor(String(rollupVersion)) },
   )
   if (!message) return { pending: "message" }
   if (message.status === "pending") return { pending: "import", messageHash: message.messageHash }
