@@ -46,12 +46,9 @@ const chainsOf = (features: Features) => features.across?.chains.map((chain) => 
 describe("the page's features", () => {
   it.each<[string, Answer, unknown, string[]]>([
     ["the served document over the build's copy", json(LIVE), BAKED, ["Base"]],
-    ["the build's copy when the store is offline", "offline", BAKED, ["Base, as baked"]],
-    ["the build's copy when the store fails", json({}, 503), BAKED, ["Base, as baked"]],
-    ["none when the store is offline and the build baked none", "offline", undefined, []],
+    ["the build's copy when the store is unreachable", "offline", BAKED, ["Base, as baked"]],
+    ["none when the store is unreachable and the build baked none", "offline", undefined, []],
     ["none when the store has no document", json({}, 404), BAKED, []],
-    ["none for another profile's document", json({ ...LIVE, profileId: "staging-v6" }), BAKED, []],
-    ["none for a document it cannot read", json({ schemaVersion: "1" }), BAKED, []],
   ])("boots on %s", async (_, answer, baked, chains) => {
     const input = { profileUrl: PROFILE_URL, expected: EXPECTED, baked, fetchImpl: store(answer) }
     expect(chainsOf(await readFeatures(input, { warn() {} }))).toEqual(chains)

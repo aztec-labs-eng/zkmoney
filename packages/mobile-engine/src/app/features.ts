@@ -12,10 +12,13 @@ export async function readFeatures(
   input: LoadWalletFeaturesInput,
   log: { warn(message: string): void },
 ): Promise<Features> {
-  const { features, issue, bootedFromBaked } = await loadWalletFeatures(input)
+  const { features, issue, rejected, bootedFromBaked } = await loadWalletFeatures(input)
   if (issue) {
-    const fallback = bootedFromBaked ? "the build's copy stands in" : "every feature is off"
-    log.warn(`no features document (${issue.code}): ${fallback}`)
+    const fallback = bootedFromBaked
+      ? "unreachable; the build's copy stands in"
+      : "not read; every feature is off"
+    log.warn(`features document ${fallback} (${issue.code}: ${issue.message})`)
   }
+  for (const { id, reason } of rejected) log.warn(`feature "${id}" is off: ${reason}`)
   return features
 }
