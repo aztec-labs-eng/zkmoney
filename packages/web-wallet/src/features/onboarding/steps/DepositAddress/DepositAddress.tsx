@@ -8,7 +8,6 @@ import {
   isCapacityAffirmative,
   registrationAt,
   registrationPayment,
-  targetEligibility,
   unresolvedSendState,
   useStore,
   type DepositAdmission,
@@ -34,6 +33,7 @@ import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCo
 import {
   capacityHold,
   registrationAdmission,
+  targetEligibility,
   useTargetCapacity,
   type CapacityHold,
   type TargetCapacity,

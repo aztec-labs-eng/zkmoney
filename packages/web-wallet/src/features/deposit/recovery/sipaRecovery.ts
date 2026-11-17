@@ -49,8 +49,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
 import {
   healRegistrationDeposits,
   type RegistrationSeedStores,
@@ -65,7 +64,7 @@ import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
 import { EmptyDepositError } from "../depositReadErrors"
 import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
-import { predictSipaCandidate } from "@obsidion/front-core"
+import { predictSipaCandidate } from "../sipaPredict"
 import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"

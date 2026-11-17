@@ -19,7 +19,7 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { requireTupleField } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"

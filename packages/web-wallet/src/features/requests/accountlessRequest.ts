@@ -33,7 +33,9 @@ import {
   SELF_BROADCAST_RESWEEPABLE,
   SipaNameUndepositableError,
 } from "@obsidion/sdk"
-import { predictSipaCandidate, requireTupleField, withTimeout } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
+import { withTimeout } from "../../lib/withTimeout"
+import { predictSipaCandidate } from "../deposit/sipaPredict"
 import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
