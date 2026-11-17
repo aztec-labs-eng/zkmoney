@@ -56,10 +56,11 @@ import {
   claimTag,
   confirmTag,
   enterWithPasskey,
+  reservedTagMatch,
   type EnteredClaim,
   type EnterResult,
 } from "../oxideOnboarding"
-import { boundNameGrantOwner, reservedNameHashes, reservedTagMatch } from "@obsidion/front-core"
+import { boundNameGrantOwner, reservedNameHashes } from "../recoveryProbes"
 import {
   keyOptions,
   oneRowPerWallet,

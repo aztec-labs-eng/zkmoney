@@ -750,6 +750,19 @@ export function tagMatches(entered: EnteredClaim, handle: string): string | null
   return matchWireNameHash(handle, entered.ensDomain, entered.nameHash as Hex)
 }
 
+/** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
+export function reservedTagMatch(
+  nameHashes: readonly Hex[],
+  ensDomain: string,
+  handle: string,
+): string | null {
+  for (const nameHash of nameHashes) {
+    const matched = matchWireNameHash(handle, ensDomain, nameHash)
+    if (matched) return matched
+  }
+  return null
+}
+
 export function confirmTag(
   entered: EnteredClaim,
   handle: string,
