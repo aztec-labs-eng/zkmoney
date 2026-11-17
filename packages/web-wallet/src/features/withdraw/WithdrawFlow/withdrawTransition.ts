@@ -1,7 +1,6 @@
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { BridgeOutAnswer } from "../bridgeOutQuote"
-import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
-import type { WithdrawStage } from "@obsidion/front-core"
+import type { WithdrawalSpeed, WithdrawStage } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import type {
   Chosen,

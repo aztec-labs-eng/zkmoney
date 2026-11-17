@@ -27,8 +27,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { acrossBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
 import { fillReader } from "../deposit/bridgeChains"
-import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
-import { withdrawalExecutor } from "@obsidion/front-core"
+import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS, withdrawalExecutor } from "@obsidion/front-core"
 
 type BridgeConfig = Pick<WebWalletConfig, "features">
 

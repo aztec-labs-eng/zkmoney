@@ -5,7 +5,7 @@ import { usdFigure } from "../../../../ui/format"
 import type { SpeedChoice, SpeedOutcome } from "../../speedChoice"
 import { etaLabel } from "../../WithdrawalSpeedPicker"
 import speedCopy from "../../WithdrawalSpeedPicker.copy"
-import type { WithdrawalSpeed } from "../../WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "@obsidion/front-core"
 import copy from "./SpeedCards.copy"
 import styles from "./SpeedCards.module.css"
 

@@ -2,23 +2,26 @@
  * The fresh-address verdict: what the L1 reads and this wallet's own records say about a
  * destination, and which of them wins when several apply.
  */
-import { describe, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
+import { describe, expect, it } from "vitest"
 import { getAddress, type Address } from "viem"
-import {
-  l1AddressActivities,
-  type BridgeInRecord,
-  type Contact,
-  type SipaDeposit,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
+import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import {
   addressFacts,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
   type FreshAddressVerdict,
-} from "../../../src/features/withdraw/addressFacts"
-import { testQuery } from "../../support/query"
+} from "../../src/engine/addressFacts"
+import type { Contact } from "../../src/engine/contacts"
+import { queries } from "../../src/engine/query"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import { memoryStore } from "../../src/engine/store"
+import { l1AddressActivities } from "../../src/oxide/chainReads"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const LOWER = TARGET.toLowerCase() as Address
@@ -26,11 +29,13 @@ const OTHER = getAddress(`0x${"ee".repeat(20)}`)
 const LOCKED = new Error("store locked")
 
 const cl = (nonce = 0, balance = 0n, code = "0x") => ({
-  getTransactionCount: vi.fn().mockResolvedValue(nonce),
-  getBalance: vi.fn().mockResolvedValue(balance),
-  getCode: vi.fn().mockResolvedValue(code),
+  getTransactionCount: async () => nonce,
+  getBalance: async () => balance,
+  getCode: async () => code,
 })
-const down = () => vi.fn().mockRejectedValue(new Error("rpc down"))
+const down = () => async (): Promise<never> => {
+  throw new Error("rpc down")
+}
 const allDown = () => ({ getTransactionCount: down(), getBalance: down(), getCode: down() })
 
 const rec = (extra: Partial<WithdrawalRecord> = {}) =>

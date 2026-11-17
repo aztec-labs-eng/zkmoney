@@ -24,10 +24,14 @@ import {
   type BridgeOutPriced,
 } from "./bridgeOutQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
-import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "./useFasterWithdrawal"
-import type { WithdrawalSpeed } from "./WithdrawalSpeedPicker"
+import {
+  speedTerms,
+  type FasterWithdrawal,
+  type WithdrawalEta,
+  type WithdrawalQuoteState,
+  type WithdrawalSpeed,
+} from "@obsidion/front-core"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import type { WithdrawalQuoteState } from "./withdrawQuote"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
 export type WithdrawRoute =
@@ -244,8 +248,7 @@ export function withdrawAsks(
   // Speed: Faster whenever an offer stands, unless picked otherwise.
   const { offer } = ctx
   const speed = state.speed ?? (offer ? "faster" : "standard")
-  const settled = !!offer && !fasterIsWorthIt(offer)
-  const pricedTip = speed === "faster" && offer && !settled ? offer.proverTip : 0n
+  const { settled, pricedTip } = speedTerms({ speed, offer })
   const gaslessLive = onL1 && gasAtomic > 0n && (step === "gas" || step === "review")
   return {
     bridgeRoutes,
@@ -444,8 +447,7 @@ export function selectWithdrawQuote(
       ? fundsAtomic > bridgeQuote.withdrawalFee + WITHDRAW_RELAYER_TIP + offer.proverTip
       : undefined
   // A blocked Faster falls back to Standard.
-  const blocked = !!offer && !settled && covers === false
-  const proverTip = asks.speed === "faster" && offer && !settled && !blocked ? offer.proverTip : 0n
+  const { blocked, proverTip } = speedTerms({ speed: asks.speed, offer, covers })
   const fast = proverTip > 0n || settled
   const etaSeconds = offer
     ? fast

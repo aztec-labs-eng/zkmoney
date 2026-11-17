@@ -4,24 +4,37 @@
  * nothing when a quote fails or outruns its wait, at a zero tip, or past the tip cutoff, and it
  * re-quotes while a view offers it. A view shows only an offer younger than two refreshes, takes it
  * as settled only once no quote is out, and stops loading once a quote gives up or its own wait
- * ends.
+ * ends. One quote reads where this device's burn lands and the tip for its checkpoint.
  */
+import { createPace } from "@obsidion/core/cadence"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import type { ProverTipQuote, quoteWithdrawalProverTip } from "@obsidion/sdk"
+import type { PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WithdrawalSpeedupEstimate } from "@obsidion/front-core"
-import type { ProverTipQuote } from "@obsidion/sdk"
-import { createClock, type QueryState } from "@obsidion/front-core"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
+import type {
+  BurnLanding,
+  WithdrawalSpeedupEstimate,
+} from "../../src/core/services/bridge/withdrawalSpeedup"
+import { createBurnDurations } from "../../src/engine/burnDurations"
+import { DEFAULT_BURN_LANDING } from "../../src/engine/burnTiming"
+import { createClock } from "../../src/engine/clock"
+import { openDatabase } from "../../src/engine/database"
 import {
+  fasterOffers,
+  quoteFasterWithdrawal,
   shownOffer,
   type FasterWithdrawal,
   type FasterWithdrawalQuote,
   type QuotedOffer,
-} from "../../../src/features/withdraw/useFasterWithdrawal"
-import {
-  SWAP_QUOTE_MAX_AGE_MS,
-  SWAP_QUOTE_REFRESH_MS,
-} from "../../../src/features/withdraw/swapQuotes"
-import { testQuery } from "../../support/query"
+} from "../../src/engine/fasterOffers"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { queries, type QueryState } from "../../src/engine/query"
+import { fixed } from "../../src/engine/service"
+import { memoryStore } from "../../src/engine/store"
+import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "../../src/engine/swapQuotes"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const TIP = 42n * 10n ** 16n
 const speedup = (seconds: number, pastTipCutoff = false): WithdrawalSpeedupEstimate => ({
@@ -211,5 +224,37 @@ describe("shownOffer", () => {
     expect(shownOffer(entry.get(), seconds.get()).offer?.proverTip).toBe(TIP)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(shownOffer(entry.get(), seconds.get()).offer).toBeUndefined()
+  })
+})
+
+describe("quoteFasterWithdrawal", () => {
+  const PROVER_SUBSIDY = `0x${"33".repeat(20)}`
+
+  it("estimates the burn's landing and quotes the tip for its checkpoint and the deployment's subsidy", async () => {
+    const landings: BurnLanding[] = []
+    const asks: Parameters<typeof quoteWithdrawalProverTip>[1][] = []
+    const result = await quoteFasterWithdrawal(
+      {
+        durations: createBurnDurations({ db: openDatabase(memoryBackend()) }),
+        oxideTuple: { read: async () => ({ proverSubsidy: PROVER_SUBSIDY } as OxideEnvTuple) },
+        speedupEstimator: fixed("speedupEstimator", {
+          estimate: async (landing: BurnLanding) => {
+            landings.push(landing)
+            return speedup(1_200)
+          },
+        }),
+        publicClient: {} as PublicClient,
+        l1ChainId: 1,
+        quoteTip: async (_client, ask) => {
+          asks.push(ask)
+          return tipQuote(TIP)
+        },
+      },
+      new AbortController().signal,
+    )
+
+    expect(landings).toEqual([DEFAULT_BURN_LANDING])
+    expect(asks).toEqual([{ chainId: 1n, proverSubsidy: PROVER_SUBSIDY, checkpointCount: 3n }])
+    expect(result.quote.proverTip).toBe(TIP)
   })
 })
