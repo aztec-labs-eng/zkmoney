@@ -65,7 +65,6 @@ import { acrossBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
-import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
   type RegistrationDepositEntry,
@@ -619,7 +618,6 @@ export function ActivityDetailHost({
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
         return (
           <DepositDetailModal
-            readsFills={readsBridgeFills(session.page.config)}
             record={record}
             bridgeIn={
               bridgeIn && {

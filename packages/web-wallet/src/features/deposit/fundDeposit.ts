@@ -186,11 +186,7 @@ export async function fundDeposit(
    */
   const stampFunding = async (stamp: FundingStamp) => {
     try {
-      // A wallet's own transfer: its receipt needs no read for a bridge fill.
-      await deps.deposits.apply(address, {
-        type: "fundingSent",
-        fields: { ...stamp, funding: "plain" },
-      })
+      await deps.deposits.apply(address, { type: "fundingSent", fields: stamp })
     } catch (err) {
       console.warn("[fundDeposit] could not record the funding transaction locally", err)
     }

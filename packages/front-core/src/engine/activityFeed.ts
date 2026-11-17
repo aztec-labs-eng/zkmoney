@@ -342,7 +342,7 @@ export interface Feed {
    */
   savings: { items: MoveItem[]; hydrated: boolean }
   /** The exports' records; the view adds the Main token's metadata once it is read. */
-  csv: Omit<ActivityCsvSources, "walletToken" | "chainName" | "readsFills">
+  csv: Omit<ActivityCsvSources, "walletToken">
   savingsCsv: Omit<SavingsCsvSources, "walletToken">
 }
 
@@ -1167,7 +1167,6 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       })),
       items: bridge,
       requests: sources.requests,
-      bridgeIns: sources.bridgeIns.records,
     },
     savingsCsv: { moves, burns, prices: ctx.holdingPrices ?? new Map() },
   }

@@ -9,7 +9,7 @@ import {
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
-import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
+import { localVerdict, sameFunders, selectDepositFunders, withdrawalsTo } from "./addressFacts"
 import type { AddressFacts, L1AddressActivity } from "./addressFacts"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
@@ -44,9 +44,9 @@ export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivac
  * rating shows once both read and the deposits load; a new mount reads the activity again.
  */
 export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPrivacy> {
-  const { page } = useSession()
+  const { page, sipaDeposits } = useSession()
   const { records } = useWithdrawals()
-  const funders = useDepositFunders()
+  const funders = useStore(sipaDeposits.view, selectDepositFunders, sameFunders)
   const asked = wallets.map((w) => `${w.address}:${isEtherfiContact(w.entry)}`).join(",")
   const reads = useMemo(() => {
     const entries = asked

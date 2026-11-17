@@ -17,18 +17,15 @@ import {
   claimReversalReports,
   derived,
   ensContactNames,
-  interruptedSweep,
   liveStore,
   memoryStore,
   notificationStamps,
   oldVersionWithdrawalTask,
-  operationsSettle,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
   provingBusy,
-  provingMarks,
   rebuildPaylinks,
   isMoveBurn,
   keyedService,
@@ -110,6 +107,11 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
+import {
+  interruptedSweep,
+  operationsSettle,
+  provingMarks,
+} from "../features/operations/operationsTasks"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
@@ -777,16 +779,13 @@ export function sessionTasks(session: Core) {
       now: session.page.now,
     }),
     rebuild: bridgeInRebuild({
-      db,
       deposits: sipaDeposits,
       bridgeIns: session.bridgeIns,
-      fills: bridgeFills(config, session.page.query),
-      provider: (bridge) => ({ across: acrossDeposits }[bridge]),
+      fills: bridgeFills(config),
+      provider: () => acrossDeposits,
       origin,
-      listsChain: (chainId) => !!acrossBridge(config)?.chains.some((c) => c.chainId === chainId),
       listedSymbol: (chainId, token) => listedBridgeSymbol(config, chainId, token),
       landingDecimals: async (token) => (await tokenMetadata(session.page, token)).decimals,
-      now: session.page.now,
     }),
   }
   const tasks = [
@@ -822,7 +821,6 @@ export function sessionTasks(session: Core) {
       withdrawals,
       operations,
       activeSince: () => deps.page.activeSince.get(),
-      now: deps.page.now,
     }),
     ...(work?.tasks ?? []),
   ]

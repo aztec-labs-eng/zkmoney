@@ -15,9 +15,6 @@ import type { PaylinkRecord } from "../../../engine/paylinkTransition"
 import { fundingKeys, isLinkFunding } from "../../../engine/paylinks"
 import type { PaymentRequest } from "../../../engine/requests"
 import type { ActivityItem } from "../../../engine/feedRules"
-import { bridgeInPaying } from "../../../engine/bridgeIns"
-import { depositFunder } from "../../../engine/depositFunding"
-import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
@@ -62,8 +59,7 @@ export type ActivityCsvType =
 interface Counterparty {
   name?: string
   address?: string
-  /** "Aztec", "Ethereum", or a bridge's origin chain. */
-  network?: string
+  network?: "Aztec" | "Ethereum"
 }
 
 interface Money {
@@ -97,11 +93,6 @@ export interface ActivityCsvSources {
   links?: readonly { link: PaylinkRecord; status: TransactionStatus }[]
   items: readonly ActivityItem[]
   requests: readonly PaymentRequest[]
-  /** What paid the deposits from another chain. */
-  bridgeIns: readonly BridgeInRecord[]
-  chainName: (chainId: number) => string
-  /** Whether the profile reads deposits' funding for bridge fills. */
-  readsFills: boolean
 }
 
 export interface SavingsCsvSources {
@@ -243,9 +234,6 @@ interface ItemContext {
   migrationArrivals: ReadonlySet<string>
   /** The deposit payments fulfilled requests count, by `paymentKey`. */
   requestPayments: ReadonlySet<string>
-  bridgeIns: readonly BridgeInRecord[]
-  chainName: (chainId: number) => string
-  readsFills: boolean
 }
 
 const paymentKey = (address: string, inboxIndex: string | undefined) =>
@@ -295,9 +283,6 @@ export function buildActivityCsvRows(sources: ActivityCsvSources): ActivityCsvRo
         paid ? [paymentKey(paid.sipaAddress, paid.inboxIndex)] : [],
       ),
     ),
-    bridgeIns: sources.bridgeIns,
-    chainName: sources.chainName,
-    readsFills: sources.readsFills,
   }
   const funded = fundingKeys((sources.links ?? []).map(({ link }) => link))
   const transfers = sources.transactions.filter((tx) => !isLinkFunding(tx, funded))
@@ -451,10 +436,7 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const gross = withdrawalAmounts(record).grossAtomic
   const currency = displayTokenSymbol(record.tokenSymbol)
   const decimals = record.tokenDecimals
-  // A recovery pays out of the escrow on Ethereum; a bridge-out lands on its own chain.
-  const recovered = record.phase === "recovered" && record.recoveryTarget
-  const paidTo = recovered || record.recipient
-  const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
+  const paidTo = (record.phase === "recovered" && record.recoveryTarget) || record.recipient
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =
     record.receivedAmount != null && !record.swapOutput ? BigInt(record.receivedAmount) : undefined
@@ -463,7 +445,7 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],
     sent: money(received ?? gross, decimals, currency),
     fee: received === undefined ? undefined : money(gross - received, decimals, currency),
-    counterparty: { name: record.recipientAlias, address: paidTo, network },
+    counterparty: { name: record.recipientAlias, address: paidTo, network: "Ethereum" },
     aztecTxHash: record.l2TxHash,
     ethereumTxHash: record.swapExecuteTxHash ?? record.recoveryTxHash ?? record.l1TxHash,
   }
@@ -509,12 +491,8 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
       : ctx.requestPayments.has(paymentKey(address, sweep.inboxIndex))
       ? "request"
       : "deposit")
-  const bridged = bridgeInPaying(ctx.bridgeIns, record.sipaAddress)
-  const funder = depositFunder(record, ctx.readsFills)
-  const counterparty: Counterparty | undefined = bridged
-    ? { address: bridged.depositor, network: ctx.chainName(bridged.originChainId) || undefined }
-    : funder
-    ? { address: funder, network: "Ethereum" }
+  const counterparty: Counterparty | undefined = record.fundingFromAddress
+    ? { address: record.fundingFromAddress, network: "Ethereum" }
     : undefined
   return settledSweeps(record).map((sweep, i) => {
     // As in `creditOf`: a sweep that names no token credited the wallet token.

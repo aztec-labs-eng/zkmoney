@@ -1,8 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
-  createOperations,
-  createProver,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -62,14 +60,8 @@ const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): Account
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
 
-const operations = () => createOperations({ db: openDatabase(memoryBackend()), now: Date.now })
-/** A node whose receipts put every transaction in a block. */
-const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
-
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
-  operations: operations(),
-  node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
     list: memoryStore(NOBODY).readonly,
@@ -135,7 +127,6 @@ function running(
   let reloads = 0
   const engine = createEngine({
     ...facts,
-    gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
     lifecycle,
@@ -377,62 +368,17 @@ describe("engine payments", () => {
       { ...SENT, included },
       { ...SENT, included: Promise.resolve() },
     ]
-    const held = account({ send: () => Promise.resolve(sends.shift()!) })
-    const page = (open = running(holding(held)))
+    const page = (open = running(holding(account({ send: () => Promise.resolve(sends.shift()!) }))))
     await page.settled()
     await page.request("signIn", SIGN_IN)
     // The node has the first payment, and no block does yet.
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
-    expect(held.operations.running.get()).toMatchObject([
-      { flow: "send", state: "sent", txHash: SENT.txHash },
-    ])
     expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
     expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
     include()
     await vi.waitFor(async () =>
       expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
     )
-  })
-
-  it("refuses a second payment while the first one proves", async () => {
-    let take!: () => void
-    const taken = new Promise<void>((resolve) => (take = resolve))
-    const send = async () => {
-      await taken
-      return { ...SENT, included: Promise.resolve() }
-    }
-    const page = (open = running(holding(account({ send }))))
-    await page.settled()
-    await page.request("signIn", SIGN_IN)
-    const first = page.request("send", PAYMENT)
-    expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
-    take()
-    expect(await first).toEqual({ ok: true, value: SENT })
-  })
-
-  it("fails what an earlier launch left unsent, and holds payments until what it sent settles", async () => {
-    vi.useFakeTimers()
-    const earlier = operations()
-    const before = async (operationId: string, event: Parameters<typeof earlier.apply>[1]) => {
-      await earlier.begin({ operationId, flow: "send", summary: "$1 to @bob" }, 1_000)
-      await earlier.apply(operationId, event)
-      earlier.release(operationId)
-    }
-    await before("cut-off", { type: "proving", at: 1_000 })
-    await before("on-chain", { type: "sent", txHash: SENT.txHash })
-    let receipt: { blockNumber: number } | undefined
-    const node = { getTxReceipt: () => Promise.resolve(receipt) } as never
-    const page = (open = running(holding(account({ operations: earlier, node }))))
-    await vi.advanceTimersByTimeAsync(0)
-    await page.request("signIn", SIGN_IN)
-    await vi.advanceTimersByTimeAsync(0)
-    const record = (id: string) => earlier.view.get().records.find((r) => r.operationId === id)
-    expect(record("cut-off")).toMatchObject({ state: "failed", cause: "interrupted" })
-    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
-    receipt = { blockNumber: BLOCK }
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(record("on-chain")?.state).toBe("settled")
-    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
   it("takes the next payment after one the page refused", async () => {

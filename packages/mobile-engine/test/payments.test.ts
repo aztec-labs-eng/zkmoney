@@ -169,17 +169,12 @@ describe("finding a name", () => {
 describe("sending to a name", () => {
   it("sends base units to the name's account, with both names, the note and a sponsored fee", async () => {
     const { made, sendToken } = payments()
-    const sent = await made.send({ amount: "12.5", tag: "@bob", note: "lunch" }, "send-1")
+    const sent = await made.send({ amount: "12.5", tag: "@bob", note: "lunch" })
     expect(sent.txHash).toBe(SENT)
     const [to, amount, options] = sendToken.mock.calls[0]!
     expect(to.toString()).toBe(BOB)
     expect({ amount, raw: options?.useRawAmount }).toEqual({ amount: "12500000", raw: true })
-    expect(options).toMatchObject({
-      recipientTag: "bob",
-      senderTag: "ada",
-      memo: "lunch",
-      operationId: "send-1",
-    })
+    expect(options).toMatchObject({ recipientTag: "bob", senderTag: "ada", memo: "lunch" })
     expect(options?.sendOptions?.from).toEqual(SENDER)
     const fee = await options!.sendOptions!.fee!.paymentMethod!.getExecutionPayload()
     expect(fee.feePayer).toEqual(SPONSOR)
@@ -266,11 +261,10 @@ describe("sending to a name", () => {
 describe("a paylink", () => {
   it("escrows base units for thirty days from the chain's clock, and names its sender", async () => {
     const { made, createPaylinkContract } = payments()
-    const created = await made.createPaylink({ amount: "3", note: "coffee" }, "paylink-1")
+    const created = await made.createPaylink({ amount: "3", note: "coffee" })
     expect(created.txHash).toBe(LINKED)
-    const [args, kind, options] = createPaylinkContract.mock.calls[0]!
+    const [args, kind] = createPaylinkContract.mock.calls[0]!
     expect(kind).toBe(DEFAULT_CONTRACTS.paylinkDirect)
-    expect(options).toMatchObject({ operationId: "paylink-1" })
     const until = CHAIN_SECONDS + BigInt(30 * DAY)
     expect(args).toMatchObject({
       amount: 3_000_000n,
