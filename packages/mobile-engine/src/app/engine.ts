@@ -37,6 +37,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
@@ -278,9 +279,11 @@ export function createEngine(deps: EngineDeps): Engine {
     recipients: () => signedIn().recipients,
   })
 
+  const actions = listOf((held) => accountActions(held.address))
+
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, withdraw.state],
-    (booted, held, read, complete, list, people, withdrawing): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, withdraw.state, actions],
+    (booted, held, read, complete, list, people, withdrawing, verdicts): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -309,6 +312,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(withdrawing && { withdraw: withdrawing }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
     }),
