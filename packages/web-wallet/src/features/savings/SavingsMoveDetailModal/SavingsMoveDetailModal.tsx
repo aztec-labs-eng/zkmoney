@@ -1,15 +1,8 @@
 import { formatUnits } from "viem"
 import {
-  isStrandedMove,
-  moveNet,
-  moveValue,
   REORGED_ERROR,
-  savingsMoveDestination,
-  savingsMoveFigure,
   savingsMoveLabel,
-  savingsMoveStatus,
   shortHex,
-  vaultSwapFigures,
   type HoldingPrice,
   type MoveRecord,
   type MoveState,
@@ -28,6 +21,15 @@ import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
 import { useWithdrawableSources } from "../../migration/oldVersionWithdraw"
 import shared from "../savingsMove.copy"
+import {
+  isStrandedMove,
+  moveNet,
+  moveValue,
+  savingsMoveDestination,
+  savingsMoveFigure,
+  savingsMoveStatus,
+  vaultSwapFigures,
+} from "../savingsMove"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import { useSession } from "../../../session/session"
 import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"

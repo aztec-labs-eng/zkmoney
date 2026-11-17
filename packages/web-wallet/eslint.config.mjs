@@ -76,7 +76,7 @@ export default migrated({
     "src/features/savings/savingsLine.ts",
     "src/features/savings/landingRate.ts",
     "src/features/savings/useSavings.ts",
-    "src/features/savings/movesPlatform.ts",
+    "src/features/savings/movesSession.ts",
     "src/features/savings/moveSummary.ts",
     "src/features/withdraw/etherfiCheck.ts",
     "src/features/withdraw/oldVersionWithdrawals.ts",
