@@ -57,7 +57,7 @@ import {
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import { registeredOxideToken } from "@obsidion/front-core"
+import { getWebOxideToken } from "../../config/classArtifacts"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
@@ -660,7 +660,7 @@ export async function buildBackupFlowDeps(input: {
     fundable: () =>
       withTimeout(
         Promise.all([
-          registeredOxideToken(wallet, contractService, l2Token).then((oxide) =>
+          getWebOxideToken(wallet, contractService, l2Token).then((oxide) =>
             readSpendShape(wallet, oxide, keys.account.getAddress()),
           ),
           moveCap(chain, l2Token),
@@ -785,7 +785,7 @@ export async function buildBackupFlowDeps(input: {
         const { source } = await signedChange()
         return readSpendShape(
           wallet,
-          await registeredOxideToken(wallet, contractService, token),
+          await getWebOxideToken(wallet, contractService, token),
           (await oneKeyAccount(source)).getAddress(),
         )
       },

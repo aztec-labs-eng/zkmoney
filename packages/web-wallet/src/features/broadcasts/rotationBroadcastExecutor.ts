@@ -38,14 +38,14 @@ import {
 } from "@obsidion/sdk"
 import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-contracts"
 import type { Address, Hex } from "viem"
-import { registeredOxideToken } from "@obsidion/front-core"
+import { getWebOxideToken } from "../../config/classArtifacts"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { registeredBroadcaster } from "@obsidion/front-core"
+import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
 import type { ExecutorSession, Session } from "../../session/session"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
@@ -127,7 +127,7 @@ export function rotationExecutor(
       const sipa = rotation.sipa
       const [sponsor, token, broadcaster, deployed, routes] = await Promise.all([
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
-        registeredOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
+        getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
         registeredBroadcaster(chain, wallet, tuple),
         readSipaDeployed(l1PublicClient(config), sipa),
         getSipaSweepRoutes(
