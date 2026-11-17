@@ -4,8 +4,9 @@ import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
+import type { Contacts } from "./contacts"
 import type { Database, Reads, Write } from "./database"
-import { loadRecords, persistentStore } from "./persistentStore"
+import { loadRecords, persistentStore, type RecordSet } from "./persistentStore"
 import { task, type Task } from "./runtime"
 import { derived, type ReadonlyStore } from "./store"
 import { migrateRequests } from "../storageMigrations/requests"
@@ -417,9 +418,10 @@ export function payersToApprove(
 
 export interface PayerApprovalDeps {
   requests: Pick<Requests, "view" | "markPayerApproved">
-  rows: ReadonlyStore<readonly Transaction[]>
-  /** Makes the payer a full contact when the wallet added it; resolves once saved. */
-  approve(l2Address: string): Promise<unknown>
+  /** The rows carrying a request id. */
+  paying: ReadonlyStore<RecordSet<Transaction>>
+  /** Makes a payer it added a full contact; resolves once saved. */
+  contacts: Pick<Contacts, "approveAutoAdded">
 }
 
 /**
@@ -431,8 +433,8 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
     needs: {},
     on: {
       due: derived(
-        [deps.requests.view, deps.rows] as const,
-        payersToApprove,
+        [deps.requests.view, deps.paying] as const,
+        (requests, paying) => payersToApprove(requests, paying.records),
         (a, b) =>
           a.length === b.length &&
           a.every((p, i) => p.requestId === b[i].requestId && p.payer === b[i].payer),
@@ -442,7 +444,7 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
     backoff: { baseMs: 1_000, maxMs: 60_000 },
     run: async ({ due }) => {
       for (const { requestId, payer } of due) {
-        await deps.approve(payer)
+        await deps.contacts.approveAutoAdded(payer)
         await deps.requests.markPayerApproved(requestId)
       }
     },

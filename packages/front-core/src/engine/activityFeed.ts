@@ -90,7 +90,7 @@ import type { Loaded } from "./recordSource"
 import type { RecordSet } from "./persistentStore"
 import { selectMoveState, type MoveState } from "./moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "./moveTransition"
-import { fulfillingReceive, type PaymentRequest } from "./requests"
+import { fulfillingReceive, type PaymentRequest, type RequestStatus } from "./requests"
 
 /** An amount in base units at its decimals. */
 export interface Money {
@@ -1216,5 +1216,72 @@ export function selectRequests(
     sent: unpaid.filter((item) => !isIncomingRequest(item)),
     received,
     receivedCount: received.length + nonContacts,
+  }
+}
+
+/** A request's state as its sheet shows it: an unpaid one past its expiry is expired. */
+export type RequestState = RequestStatus | "expired"
+
+export const requestState = (request: PaymentRequest, now: number): RequestState =>
+  request.status === "pending" && isExpired(request, now) ? "expired" : request.status
+
+/** A request as a list shows it, in its state. */
+export interface ListedRequest {
+  request: PaymentRequest
+  state: RequestState
+  /** Made to the account by someone outside the contact book. */
+  fromNonContact: boolean
+  /** The receive that paid a request the account made, when one did. */
+  paidBy?: TokenTransaction
+}
+
+export interface RequestLists {
+  /** The requests the account made, newest first. */
+  sent: ListedRequest[]
+  /** The requests made to it, newest first: none while the contacts are not read. */
+  received: ListedRequest[]
+  /** How many requests wait in the inbox from non-contacts. */
+  nonContact: number
+  /** The requests and their payments are read, and the contacts are read or failed. */
+  complete: boolean
+  /** The contacts could not be read, so the requests made to the account are hidden. */
+  unavailable: boolean
+}
+
+/**
+ * Every request the account keeps, each in its state. Codes minted without an amount stay out, as
+ * in the feed. A request made to the account lists only while the contacts are read, so none shows
+ * from the wrong person.
+ */
+export function selectRequestLists(
+  requests: { records: readonly PaymentRequest[]; loaded: boolean },
+  contacts: FeedContext["contacts"],
+  rows: readonly Transaction[],
+  now: number,
+): RequestLists {
+  const current = contacts.hydrated && !contacts.failed
+  const tags = approvedContactTags(contacts.rows)
+  const listed = requests.records
+    .filter((r) => !r.unlisted && (current || r.direction === "outgoing"))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((request): ListedRequest => {
+      const paidBy =
+        request.direction === "outgoing" && request.status === "fulfilled"
+          ? fulfillingReceive(request, rows)
+          : undefined
+      return {
+        request,
+        state: requestState(request, now),
+        fromNonContact: isFromNonContact(request, tags),
+        ...(paidBy && { paidBy }),
+      }
+    })
+  return {
+    sent: listed.filter((r) => r.request.direction === "outgoing"),
+    received: listed.filter((r) => r.request.direction === "incoming"),
+    nonContact: current ? nonContactInbox(requests.records, contacts.rows, now).length : 0,
+    // A failed read counts as read: `unavailable` says why the requests made to it are missing.
+    complete: requests.loaded && (contacts.hydrated || contacts.failed),
+    unavailable: contacts.failed,
   }
 }
