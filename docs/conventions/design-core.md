@@ -1,6 +1,6 @@
 # The shared design source
 
-`@obsidion/design-core` (`packages/design-core`) holds the zk.money design as data, for every front to share. The mobile app's design system (`packages/mobile/src/ds`) draws from it. It began as a copy of the web design system's (`@obsidion/web-ds`) tokens, text styles, glyphs, fonts and avatar palette. Until launch, web-ds keeps its own copy and does not read this package. After launch, a convergence PR points web-ds at it and deletes the web's copy. Each platform keeps its own components.
+`@obsidion/design-core` (`packages/design/core`) holds the zk.money design as data, for every front to share. The mobile app's design system (`packages/mobile/src/ds`) draws from it. It began as a copy of the web design system's (`@obsidion/web-ds`) tokens, text styles, glyphs, fonts and avatar palette. Until launch, web-ds keeps its own copy and does not read this package. After launch, a convergence PR points web-ds at it, deletes the web's copy and moves web-ds to `packages/design/web`, so `packages/design` holds every design package. Each platform keeps its own components.
 
 | Subpath | What it holds |
 | --- | --- |
@@ -14,7 +14,7 @@ The package has no dependencies. Its modules import one another's types only, so
 
 ## Changing the design
 
-1. Edit `packages/design-core/src`.
+1. Edit `packages/design/core/src`.
 2. Run `pnpm design:sync` in `packages/mobile`. The app is outside the workspace, so it cannot depend on the package. The command copies design-core's modules into `src/ds/core` and the static Sen fonts into `assets/fonts`, and the app commits the copies. Its `tokens.ts` gives the design's values the names its screens use, and its `Icon` draws design-core's glyphs.
 
 A new component goes into the inventory first. A front that draws this package fails its tests on a component it exports that the inventory does not name.
