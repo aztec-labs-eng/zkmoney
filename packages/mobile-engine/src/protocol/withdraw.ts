@@ -73,6 +73,11 @@ export interface WithdrawView {
 
 export interface WithdrawFlowState {
   flowId: string
+  /**
+   * Raised on every change to the flow. An event's reply and a state post reach the app by
+   * different routes, so the app keeps whichever of the two carries the higher revision.
+   */
+  revision: number
   step: WithdrawStep
   /** The steps `back` goes through, `step` last. */
   history: WithdrawStep[]

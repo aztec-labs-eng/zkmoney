@@ -148,6 +148,9 @@ const address = (text: string): Address => {
 
 interface OpenFlow {
   flowId: string
+  /** The revision last shown, and the flow it showed as JSON. */
+  revision: number
+  shown?: string
   flow: WithdrawFlow
   facts: WithdrawFacts
   failure: Store<EngineFailure | undefined>
@@ -193,8 +196,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     const s = held.flow.state.get()
     const view = inputsOf(held, s).view
     const failure = held.failure.get()
-    return {
-      flowId: held.flowId,
+    const flow: Omit<WithdrawFlowState, "flowId" | "revision"> = {
       step: view.step ?? "address",
       history: [...s.history],
       ...(s.chosen && {
@@ -222,6 +224,12 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         valid: view.valid,
       },
     }
+    const shown = JSON.stringify(flow)
+    if (shown !== held.shown) {
+      held.revision += 1
+      held.shown = shown
+    }
+    return { flowId: held.flowId, revision: held.revision, ...flow }
   }
 
   const flowState = liveStore<WithdrawFlowState | undefined>(undefined, {
@@ -334,7 +342,14 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         },
         () => inputsOf(open!, open!.flow.state.get()),
       )
-      open = { flowId: crypto.randomUUID(), flow, facts, failure, started: new AbortController() }
+      open = {
+        flowId: crypto.randomUUID(),
+        revision: 0,
+        flow,
+        facts,
+        failure,
+        started: new AbortController(),
+      }
       flow.start(open.started.signal)
       const previous = current.get()
       current.set(open)
