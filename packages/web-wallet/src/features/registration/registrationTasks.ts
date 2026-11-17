@@ -31,6 +31,7 @@ import {
   type SipaDeposits,
   type Task,
   type WalletIdentity,
+  type RegistrationPending,
 } from "@obsidion/front-core"
 import {
   waitForRegistrationMessage,
@@ -46,7 +47,6 @@ import { healRegistrationDeposits, type RegistrationSeedStores } from "./registr
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { sponsoredRailPending } from "./sponsoredRailReadiness"
-import type { RegistrationPending } from "./registrationRail"
 import { hasCustody, runDetectionTick, type WebDetectionDeps } from "./webRegistration"
 
 const FAST_MS = 5_000

@@ -5,10 +5,10 @@ import {
   SELF_SLOTS,
   type ReadonlyStore,
   type SipaDeposit,
+  RegistrationPendingError,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { RegistrationPendingError } from "../registration/registrationRail"
 import type { ShownAddress } from "../sipa/depositTarget"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"

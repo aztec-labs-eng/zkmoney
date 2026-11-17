@@ -76,7 +76,7 @@ and `railByName` resolves the name to the `rail_id` the entrypoints take. A name
 not offer fails loudly instead of producing a batch the FPC refuses. See
 [`railByName`](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L418),
 [the manifest shape](../../packages/sdk/src/feePaymentMethod/claimFpc/claimSponsoredCall.ts#L89), and
-[the wallet's declared names](../../packages/web-wallet/src/features/registration/rails.ts).
+[the wallet's declared names](../../packages/front-core/src/core/sponsorship/rails.ts).
 
 ### 1.2 Entrypoints and gate dispatch
 
@@ -140,7 +140,7 @@ The sdk's sandbox suite covers the gate without a deployed portal: it sends the 
 an anvil EOA pinned as `name_portal_address`, and since the gate checks only the sender, an EOA is a
 faithful portal for it. See
 [`sendRegistrationMessage`](../../packages/sdk/test/utils/claimFpc/claimFpcFixture.ts#L132) and
-[`registrationRail.ts`](../../packages/web-wallet/src/features/registration/registrationRail.ts).
+[`registrationGate.ts`](../../packages/front-core/src/oxide/registrationGate.ts).
 
 ### 1.5 General `sponsor` batches
 

@@ -17,6 +17,8 @@ export type ErrorCode =
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
   | "sponsorship.unconfirmed"
+  /** The batch needs a subscribe, and the account's registration has not reached the rollup yet. */
+  | "sponsorship.registrationPending"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
