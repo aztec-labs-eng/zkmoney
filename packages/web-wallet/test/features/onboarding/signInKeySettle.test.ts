@@ -48,7 +48,6 @@ const fakeAuth = () => ({
   recordRecoveryMetadata: h.recordRecoveryMetadata,
 })
 vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/features/onboarding/recoveryProbes", async (importOriginal) => ({
@@ -86,6 +85,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   h.readInstalledPasskeyKey.mockImplementation(actual.readInstalledPasskeyKey)
   return {
     ...actual,
+    requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
     createOxideL1Reader: () => ({
       readNameOf: h.installedNameOf,
       getCode: h.getCode,

@@ -15,7 +15,7 @@ import {
   ticketSignupContinuation,
   ticketSignupRegistration,
 } from "../../../src/features/paylink/ticketContinuation"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
+import { loadRegistrationTerms } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
