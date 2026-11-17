@@ -1,5 +1,5 @@
 import * as actual from "../../../src/features/registration/webRegistration"
-import { currentRegistration } from "@obsidion/front-core"
+import { currentRegistration, loadedRegistrations } from "@obsidion/front-core"
 import { captureSession, fixtureState, operation } from "./control"
 import { putRegistration } from "./registration-seed"
 export * from "../../../src/features/registration/webRegistration"
@@ -14,7 +14,7 @@ export const runDetectionTick: typeof actual.runDetectionTick = async (...args) 
   if (!args[1]?.force) return { outcome: "pending", nextMs: 0 }
   await operation("registration-check")
   const session = captureSession()
-  const record = currentRegistration(actual.loadedRegistrations(session.registrations))
+  const record = currentRegistration(loadedRegistrations(session.registrations))
   if (record)
     await putRegistration(session, {
       ...record,
