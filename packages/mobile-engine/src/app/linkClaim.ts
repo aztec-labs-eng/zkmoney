@@ -1,10 +1,10 @@
 // The claim of a paylink into the signed-in account (docs/mobile/README.md, "Claiming a link").
 import {
+  chooseClaimRail,
   claimFailure,
   createLinkClaimer,
   type ClaimFailure,
   type ClaimOperation,
-  type ClaimRail,
   type LinkClaimerDeps,
 } from "@obsidion/front-core"
 import type { ClaimSponsorContext, PaylinkParams, PaylinkService } from "@obsidion/sdk"
@@ -51,20 +51,6 @@ export const claimRefusal = (e: unknown): LinkClaimRefusal | undefined => {
 export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
   const { operations } = deps.links
 
-  /**
-   * As the web wallet's `claimRail`: the registered rail, and the link's own voucher when the
-   * account cannot ride it.
-   */
-  const claimRail = async (params: PaylinkParams): Promise<ClaimRail> => {
-    try {
-      return { sponsor: await deps.sponsor(), voucherRail: undefined }
-    } catch (e) {
-      const voucher = await deps.voucher(params)
-      if (!voucher) throw e
-      return { sponsor: voucher, voucherRail: voucher }
-    }
-  }
-
   /** The hash the operation's record holds, once it does. `stop` ends the watch. */
   const hashOf = (operationId: string) => {
     let stop = () => {}
@@ -84,7 +70,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       const claimer = createLinkClaimer({
         ...deps,
         paylinks: await deps.paylinks(),
-        sponsor: claimRail,
+        sponsor: (params) =>
+          chooseClaimRail({ registered: deps.sponsor, voucher: deps.voucher }, params, false),
         landed: (sponsor) => {
           if (sponsor.subscribe) deps.subscribed(sponsor)
         },
