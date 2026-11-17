@@ -424,17 +424,29 @@ export interface PayerApprovalDeps {
   contacts: Pick<Contacts, "approveAutoAdded">
 }
 
+/** `PayerApprovalDeps` as the XMTP bot passes them. */
+export interface PayerApprovalRowDeps {
+  requests: Pick<Requests, "view" | "markPayerApproved">
+  /** The rows carrying a request id. */
+  rows: ReadonlyStore<readonly Transaction[]>
+  /** Makes the payer a full contact when the wallet added it; resolves once saved. */
+  approve(l2Address: string): Promise<unknown>
+}
+
 /**
  * Approves the payer of each request `payersToApprove` names, then records it on the request, on
  * each change of what it reads. A failed approval runs again after 1 s, doubling to a minute.
  */
-export function payerApprovals(deps: PayerApprovalDeps): Task {
+export function payerApprovals(deps: PayerApprovalDeps | PayerApprovalRowDeps): Task {
+  const rows = "rows" in deps ? deps.rows : derived([deps.paying], (paying) => paying.records)
+  const approve =
+    "approve" in deps ? deps.approve : (payer: string) => deps.contacts.approveAutoAdded(payer)
   return task("payerApprovals", {
     needs: {},
     on: {
       due: derived(
-        [deps.requests.view, deps.paying] as const,
-        (requests, paying) => payersToApprove(requests, paying.records),
+        [deps.requests.view, rows] as const,
+        payersToApprove,
         (a, b) =>
           a.length === b.length &&
           a.every((p, i) => p.requestId === b[i].requestId && p.payer === b[i].payer),
@@ -444,7 +456,7 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
     backoff: { baseMs: 1_000, maxMs: 60_000 },
     run: async ({ due }) => {
       for (const { requestId, payer } of due) {
-        await deps.contacts.approveAutoAdded(payer)
+        await approve(payer)
         await deps.requests.markPayerApproved(requestId)
       }
     },
