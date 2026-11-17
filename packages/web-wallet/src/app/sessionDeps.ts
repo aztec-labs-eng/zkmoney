@@ -25,7 +25,6 @@ import {
   type Store,
   type ArrivalGrid,
   type PortalCapacityRegistry,
-  type PrimedReads,
   type QueryEntry,
   type QueryFactory,
   type Screenings,
@@ -113,6 +112,7 @@ import {
   depositTokenReads,
   type PageLoaders,
   type PageReads,
+  type PrimedReads,
 } from "./pageChain"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
