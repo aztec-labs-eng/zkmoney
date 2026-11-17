@@ -9,12 +9,14 @@ import type { EngineActions } from "./protocol/actions"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EngineSavings } from "./protocol/savings"
 
 export type * from "./protocol/account"
 export type * from "./protocol/actions"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/payments"
+export type * from "./protocol/savings"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -47,6 +49,8 @@ export interface EngineAccount extends SignedInAccount {
   contacts?: EngineContacts
   /** Whether each action may start now. Absent until the page reads it. */
   actions?: EngineActions
+  /** Absent until the deployment's holdings and the account's shares are read. */
+  savings?: EngineSavings
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */

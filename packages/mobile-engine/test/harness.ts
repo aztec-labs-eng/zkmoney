@@ -115,6 +115,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     milestones,
     withdrawalTasks: () => [],
     // As an account with no moves: its replay finds none once the balance and the deposits are in.
+    savings: memoryStore(undefined).readonly,
     savingsTasks: () => [
       task("replayMoves", {
         needs: {},

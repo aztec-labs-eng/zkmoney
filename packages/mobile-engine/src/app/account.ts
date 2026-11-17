@@ -14,6 +14,7 @@ import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
   deploymentScanRange,
+  derived,
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
@@ -24,7 +25,9 @@ import {
   openSessionCore,
   openTeeSigner,
   resolveTagViaRegistry,
+  savingsLine,
   savingsLookup,
+  selectSavingsListed,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
@@ -56,6 +59,7 @@ import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
 import { moveTasks, pagePlatform, sendsNoMove } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
+import { accountSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { openWithdrawals } from "./withdrawals"
@@ -357,6 +361,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       withdrawalTasks: withdrawals.tasks(core),
+      savings: derived(
+        [
+          reads.holdings,
+          savingsLine(
+            {
+              page: { config: { holdings: ctx.savings.holdings, network }, chain: reads },
+              moves,
+              withdrawals: core.withdrawals,
+            },
+            fixed("account", account),
+            balances,
+          ),
+        ],
+        (holdings, line) =>
+          accountSavings(selectSavingsListed(holdings, ctx.savings.holdings), line),
+      ),
       savingsTasks(wake) {
         const services = { wallet: fixed("wallet", wallet), account: fixed("account", account) }
         const ports = movesPorts({

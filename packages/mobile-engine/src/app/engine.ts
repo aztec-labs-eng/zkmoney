@@ -32,6 +32,7 @@ import type {
   EngineAccount,
   EngineMethod,
   EngineRequests,
+  EngineSavings,
   EngineState,
   PasskeyAssertion,
   ProtocolVersion,
@@ -83,6 +84,8 @@ export interface OpenedAccount extends Payments {
   withdrawalTasks: WithdrawalTasks
   /** Its Savings: the share tokens' lookup, and its moves' settle pass and replay. */
   savingsTasks: SavingsTasks
+  /** Its Savings lines; undefined until they are read. */
+  savings: ReadonlyStore<EngineSavings | undefined>
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -272,10 +275,11 @@ export function createEngine(deps: EngineDeps): Engine {
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
   const actions = ofAccount((held) => accountActions(held.address))
+  const savings = ofAccount((held) => held.savings)
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions],
-    (booted, held, view, stored, depositAt, list, people, verdicts): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions, savings],
+    (booted, held, view, stored, depositAt, list, people, verdicts, lines): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -298,6 +302,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(verdicts && { actions: verdicts }),
+          ...(lines && { savings: lines }),
         },
       }),
     }),
