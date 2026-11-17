@@ -23,8 +23,6 @@ class WalletEngineModule : Module() {
      */
     private var host: EngineHost? = null
 
-    /** The page's requests that send a transaction (`SignedMethod` in its protocol). */
-    private val signed = setOf("send", "createPaylink")
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey")
     /** The page's requests that take a recorded passkey answer, which a release build refuses. */
@@ -77,12 +75,15 @@ class WalletEngineModule : Module() {
 
     /**
      * A payment the user has just confirmed: the page may ask the signed-in passkey for one
-     * signature while the request runs.
+     * signature while the request runs. Only a request the page's signing policy allows opens
+     * that window, and an action request only for the action it names.
      */
     AsyncFunction("requestSigned") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
         val host = started()
-        if (method !in signed) throw EngineException("WalletEngineRefused", "$method takes no signature.")
+        if (SigningPolicy.bundled(context)?.signs(method, params) != true) {
+          throw EngineException("WalletEngineRefused", "$method takes no signature.")
+        }
         host.signer.approving { host.request(method, params) }
       }
     }
