@@ -40,6 +40,7 @@ export default migrated({
     "src/hooks/useResource.ts",
     "src/hooks/createAccount.ts",
     "src/hooks/useAfter.ts",
+    "src/core/errors/*.ts",
   ],
   tests: [
     "test/engine/**/*.ts",

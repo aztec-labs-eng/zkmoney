@@ -20,9 +20,17 @@ export type * from "./protocol/payments"
  */
 export type ProtocolVersion = 1
 
-/** Why something failed: a `WalletError` code, and debug text only a development build shows. */
+/**
+ * Why something failed: a `WalletError` code, the wallet's words for it, and debug text only a
+ * development build shows.
+ */
 export interface EngineFailure {
   code: string
+  /**
+   * The code's words from the wallet's error catalog, its data filled in, else the catalog's
+   * generic words. Absent from a failure the app makes itself.
+   */
+  message?: string
   detail?: string
   /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
