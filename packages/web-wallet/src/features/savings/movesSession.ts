@@ -42,11 +42,8 @@ import {
   type MovesAccount,
   type ReadonlyStore,
   type RecordSet,
-  type RescanToken,
   type Service,
   type WithdrawalRecord,
-  runOperation,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -63,13 +60,20 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { runOperation } from "../operations/operations"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { l2TokenService } from "../token/l2TokenService"
-import { portalContract } from "@obsidion/front-core"
+import { portalContract } from "../token/oxideToken"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
-import { noteSponsoredMine } from "../withdraw/withdrawGateway"
-import { runBurn, withdrawalOptions, type BurnSession } from "@obsidion/front-core"
+import {
+  noteSponsoredMine,
+  runBurn,
+  withdrawalOptions,
+  type BurnSession,
+  type RescanToken,
+} from "../withdraw/withdrawGateway"
 import type { Session } from "../../session/session"
 import { moveSummary } from "./moveSummary"
 
@@ -295,7 +299,7 @@ function browserAccount(
       const kit = { ...parts, tokenService: main }
       const sponsor = await claimSponsorContext(kit, RAIL_REGISTERED)
       const tokenInfo = await sourceToken.fetchTokenInformation()
-      const options = withdrawalOptions(l1PublicClient(page.config), source.tuple)
+      const options = withdrawalOptions(page.config, source.tuple)
       const { escrow, multiStep } = request.withdrawal
       const skyArgs = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
       if (!skyArgs && !multiStep)

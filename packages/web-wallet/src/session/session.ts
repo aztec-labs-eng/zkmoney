@@ -15,6 +15,7 @@ import {
   createBackupNudges,
   createBackupRotations,
   createBalanceStore,
+  createContacts,
   createMoveStore,
   savingsHoldingRef,
   findBlockAtTime,
@@ -27,23 +28,27 @@ import {
   createBurnDurations,
   createIdentity,
   type AccountRecord,
+  createTransfers,
+  createOperations,
+  createPaylinks,
   createBalances,
   createBridgeIns,
+  createMilestones,
   createNotifications,
   createNameClaims,
   createUnresolvedSends,
   createZkJwtProofs,
   createRegistrations,
   createSavedPreviousAccount,
-  createSubscriptionChecks,
+  createSipaDeposits,
+  createWithdrawals,
   derived,
   memoryStore,
-  openSessionCore,
   startRuntime,
   openTeeSigner,
   openToken,
   useStore,
-  withdrawalsSlice,
+  withdrawalTracker,
   type AccountService,
   type Balances,
   type CatchUp,
@@ -60,6 +65,7 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
+  type QueryFactory,
   type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -214,6 +220,28 @@ const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
 }).readonly
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
 
+/** One subscription read: it keys by its (account, ClaimFPC, rail), and `read` asks the PXE. */
+export interface SubscriptionRead {
+  toString(): string
+  read(): Promise<boolean>
+}
+
+/**
+ * Whether each (account, ClaimFPC, rail) holds its subscription. A held one stays known. A missing
+ * one is read again next time, unless a subscribe of its key landed since.
+ */
+export function createSubscriptionChecks(query: QueryFactory) {
+  const landed = new Set<string>()
+  return {
+    held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
+      load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
+      stale: (held) => !held,
+    }),
+    /** A subscribe of `key` landed. */
+    landed: (key: string) => void landed.add(key),
+  }
+}
+
 /**
  * What a session builds before its features: its stores, services and milestones. `detect` wakes
  * registration detection: a record opened, or its address showed its first funds.
@@ -225,38 +253,18 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
-  const withdrawalSlice = withdrawalsSlice({
-    db,
-    now,
-    wallet,
-    rails: () => deps.page.chain.withdrawalRails().ready(),
-  })
+  const withdrawals = createWithdrawals({ db, now })
   const bridgeIns = createBridgeIns({ db })
-  const {
-    sipaDeposits,
-    transfers,
-    operations,
-    contacts,
-    paylinks,
-    milestones,
-    withdrawals,
-    withdrawalTracker,
-  } = openSessionCore({
+  const sipaDeposits = createSipaDeposits({
     db,
     now,
-    sinceLoad: () => performance.now(),
-    catchUp: deps.catchUp,
     account: namespace.id !== null,
     funded: detect,
     legacy: {
-      sipaDeposits: {
-        db: deps.database.scoped(WEB_STORAGE_PREFIX),
-        scope: namespace.id,
-        slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
-      },
-      operations: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+      db: deps.database.scoped(WEB_STORAGE_PREFIX),
+      scope: namespace.id,
+      slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
     },
-    slice: withdrawalSlice,
   })
   const registrations = createRegistrations({
     db,
@@ -270,6 +278,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
+  const transfers = createTransfers({ db, now })
+  const operations = createOperations({
+    db,
+    now,
+    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+    transfers,
+  })
   const zkJwtProofs = createZkJwtProofs({ db, now })
   /** The account's address as this browser's passkey map records it, at the session's open. */
   const opened = () => {
@@ -292,6 +307,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const assetsWanted = memoryStore(false)
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
   const accountRecord = signIn ? createAccountRecord({ db, now }) : null
+  const contacts = signIn ? createContacts({ db, now }) : null
   const backupRotations = signIn
     ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
     : null
@@ -341,7 +357,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     contractService,
     transfers,
     operations,
-    paylinks,
+    paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     bridgeIns,
     sipaDeposits,
@@ -354,7 +370,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
-    milestones,
+    milestones: createMilestones({ catchUp: deps.catchUp, sinceLoad: () => performance.now() }),
     teeSigner,
     assetsWanted,
     accountRecord,
@@ -375,7 +391,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     token,
     page: deps.page,
     subscriptionChecks: createSubscriptionChecks(deps.page.query),
-    withdrawalTracker,
+    withdrawalTracker: withdrawalTracker({
+      wallet,
+      store: withdrawals,
+      operations,
+      rails: () => deps.page.chain.withdrawalRails().ready(),
+      now,
+    }),
     wake,
     auth: deps.auth,
     owedRefuels,

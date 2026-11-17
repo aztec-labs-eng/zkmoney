@@ -1,5 +1,7 @@
 /** The wallet and the account it opens: sign-in, sign-out and the balance. */
 
+import type { EngineAmount } from "./activity"
+
 /**
  * A passkey's answer to a sign-in, as iOS returns it. Bytes are hex, and the credential id is
  * base64url. The app picks its challenge and PRF salts, never the page.
@@ -24,6 +26,14 @@ export interface EngineBalance {
   symbol: string
   /** False while a deposit the chain holds is not in this PXE yet: the figure can still climb. */
   complete: boolean
+  /** While the boot sync replays what the chain holds for the account: the figure can only climb. */
+  syncing: boolean
+  /** Share of the boot sync done, 0 to 1; null while it is not syncing or its total is unknown. */
+  progress: number | null
+  /** The figure is the one stored at an earlier launch, which can be days old, until a read lands. */
+  updating: boolean
+  /** Funds on their way, which the figure counts. Absent until the page follows them. */
+  arriving?: EngineAmount
 }
 
 /** The account a sign-in opened. */
