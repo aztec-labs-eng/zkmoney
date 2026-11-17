@@ -9,11 +9,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  createCatchUp,
-  createMilestones,
-  createOperations,
   createProver,
-  createWithdrawals,
   errorWords,
   memoryBackend,
   memoryStore,
@@ -33,6 +29,7 @@ import { withdrawFacts } from "../src/app/withdraw"
 import type { EngineState, Sent, WithdrawFlowState } from "../src/protocol"
 import { recipientsOf } from "./support/recipients"
 import { quotesOf } from "./support/withdrawQuotes"
+import { account as heldAccount } from "./harness"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
@@ -123,38 +120,18 @@ const facts = (network: Network, features: Features, tuple = TUPLE) =>
 const account = (
   read: OpenedAccount["readWithdrawFacts"],
   over: Partial<OpenedAccount> = {},
-): OpenedAccount => ({
-  address: ADDRESS,
-  operations: createOperations({ db: openDatabase(memoryBackend()), now: Date.now }),
-  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
-  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
-  withdrawalTasks: () => [],
-  readWithdrawFacts: read,
-  withdrawQuotes: quotesOf(),
-  prompting: memoryStore(false).readonly,
-  burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
-  recipients: recipientsOf(),
-  node: {} as never,
-  activity: {
-    scan: () => Promise.resolve(true),
-    links: () => Promise.resolve(true),
-    list: memoryStore({ items: [], complete: true }).readonly,
-    transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
-  },
-  contacts: {
-    list: memoryStore({ all: [], recent: [], complete: true }).readonly,
-    addContact: () => Promise.resolve("added"),
-    renameContact: () => Promise.resolve(null),
-    removeContact: () => Promise.resolve(null),
-  },
-  replayDeposits: () => Promise.resolve("stored"),
-  balance: () => Promise.resolve({ atomic: 10_000n * DAI, symbol: "DAI", decimals: 18 }),
-  findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.reject(new Error("no payment")),
-  createPaylink: () => Promise.reject(new Error("no payment")),
-  createRequestLink: () => Promise.reject(new Error("no payment")),
-  ...over,
-})
+): OpenedAccount =>
+  heldAccount(
+    {
+      address: ADDRESS,
+      readWithdrawFacts: read,
+      send: () => Promise.reject(new Error("no payment")),
+      createPaylink: () => Promise.reject(new Error("no payment")),
+      createRequestLink: () => Promise.reject(new Error("no payment")),
+      ...over,
+    },
+    { read: () => Promise.resolve(10_000n * DAI) },
+  )
 
 let close: (() => void) | undefined
 afterEach(() => {
@@ -179,6 +156,7 @@ async function signedIn(held: OpenedAccount, routes = true) {
         rollupAddress: "0x01",
         identity: "l1",
         blockNumber: () => Promise.resolve(1),
+        feesAboveCap: () => Promise.resolve(false),
         find: () => Promise.resolve({ stale: false, open: () => Promise.resolve(held) }),
         stop: () => Promise.resolve(),
       }),

@@ -1,67 +1,69 @@
 // What a signed-in account sends: a payment to a name, a paylink and a request link
 // (docs/mobile/README.md, "Paying and requesting").
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import type { Pace } from "@obsidion/core/cadence"
-import { FEE_MULTIPLIER, Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
+import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   mintRequestLink,
   normalizeTag,
   paylinkWindows,
   randomCodeRequestId,
+  RegistrationPendingError,
   RequestLinkMintError,
+  sponsorshipRefusal,
   type Contacts,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
-  DEFAULT_CONTRACTS,
   encodeLinkFragment,
   encodePaylinkInline,
-  getBlockBaseMaxFees,
   LinkKind,
-  ObsidionFeeJuicePaymentMethod,
+  type ClaimSponsorContext,
   type ObsidionAccount,
   type PaylinkParams,
   type PaylinkService,
   type TokenService,
+  type TxHashCallback,
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
+import type { FoundTag, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
 /** How long a request link asks, as the web wallet's. */
 const REQUEST_LASTS_MS = 7 * 86_400_000
-const INCLUDED_POLL_MS = 2_000
-/** As long as the sdk holds a send for the one before it. */
-const INCLUDED_WAIT_MS = 5 * 60_000
-/** A node can call a transaction dropped in the moment after it took it. */
-const DROPPED_AFTER_MS = 10_000
 
 export interface PaymentsDeps {
   node: AztecNode
   account: Pick<ObsidionAccount, "getAddress" | "makeSpendMetadataResolver">
   /** Main's token. */
-  token: Pick<TokenService, "fetchTokenInformation" | "sendToken" | "tokenAddress">
+  token: Pick<TokenService, "fetchTokenInformation" | "sendTokenSponsored" | "tokenAddress">
   /** Gives the token what a send needs and a balance read does not: its TEE signer. */
   prepare(): Promise<unknown>
-  /** The SponsorFPC's address, once the PXE holds the contract. */
-  sponsor(): Promise<AztecAddress>
-  paylinks(): Promise<Pick<PaylinkService, "createPaylinkContract" | "computeCommitmentHash">>
+  /**
+   * The ClaimFPC a batch of the account's rides on the registered rail, with the subscribe leg it
+   * carries while the account holds no note.
+   */
+  sponsor(): Promise<ClaimSponsorContext>
+  /**
+   * A batch on `sponsor` landed: notes the subscribe it carried, so the next batch rides without
+   * asking again, and owes its FPC a refuel check. It never throws.
+   */
+  sponsorMined(sponsor: ClaimSponsorContext): void
+  paylinks(): Promise<Pick<PaylinkService, "createSponsoredPaylink">>
+  /** Whether a paylink made now can carry a voucher. Never rejects. */
+  voucherAvailable(): Promise<boolean>
+  /** The voucher rail, whose id a vouchered link's escrow holds. */
+  voucherRail(): Promise<ClaimSponsorContext>
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contact book, which a payment adds its payee to. */
   contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry">
-  /** What the page's polls wait on. */
-  pace: Pick<Pace, "wait">
   msk: Fr
   /** The account's name, which a payment carries and a request link asks for. */
   tag?: string
-  network: Network
   /** What a request link names its rollup by. */
   networkId: string
   /** The web wallet a link opens in. */
@@ -70,8 +72,8 @@ export interface PaymentsDeps {
 }
 
 /**
- * What the node took. `included` settles once its transaction is in a block, the node has
- * dropped it, or the wait gave up. It never rejects.
+ * What the node took. `included` settles once its transaction is in a block, or failed after the
+ * node took it. It never rejects.
  */
 export type Paid<T> = T & { included: Promise<void> }
 
@@ -79,7 +81,11 @@ export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   /** `operationId` names the operation the send's stages report under. */
   send(payment: Payment & TagQuery, operationId?: string): Promise<Paid<Sent>>
-  createPaylink(payment: Payment, operationId?: string): Promise<Paid<Sent & { url: string }>>
+  voucherAvailable(): Promise<boolean>
+  createPaylink(
+    payment: PaylinkPayment,
+    operationId?: string,
+  ): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
 }
 
@@ -93,35 +99,37 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
 
-  const included = async (txHash: string) => {
-    const hash = TxHash.fromString(txHash)
-    const started = deps.now()
-    while (deps.now() - started < INCLUDED_WAIT_MS) {
-      const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
-      if (receipt?.isMined()) return
-      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return
-      await deps.pace.wait(INCLUDED_POLL_MS)
+  /**
+   * A sponsored batch, answered once the node takes it. A failure before then is the answer; one
+   * after is the chain's, which `included` waits out.
+   */
+  const submit = async (
+    sponsor: ClaimSponsorContext,
+    run: (onTxHash: TxHashCallback) => Promise<{ txHash: string }>,
+  ): Promise<Paid<Sent>> => {
+    let take: (txHash: string) => void = () => {}
+    const taken = new Promise<string>((resolve) => {
+      take = resolve
+    })
+    const landed = run(async (txHash) => take(txHash)).then(({ txHash }) => {
+      take(txHash)
+      return txHash
+    })
+    const included = taken
+      .then(() => landed)
+      .then(
+        () => deps.sponsorMined(sponsor),
+        (e: unknown) => console.warn("[tx.failed]", e),
+      )
+    try {
+      return { txHash: await Promise.race([taken, landed]), included }
+    } catch (e) {
+      throw sponsorshipFailure(e)
     }
   }
 
-  /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
-  const offMainnet = () => {
-    if (deps.network === Network.MAINNET)
-      throw new WalletError("sponsorship.paused", "nothing pays this page's fees on mainnet")
-  }
-
-  const fee = async () => {
-    const [address, fees, info] = await Promise.all([
-      deps.sponsor(),
-      getBlockBaseMaxFees(node),
-      node.getNodeInfo(),
-    ])
-    const settings = GasSettings.fallback({
-      maxFeesPerGas: fees.mul(FEE_MULTIPLIER),
-      gasLimits: Gas.from(info.txsLimits.gas),
-    })
-    return new ObsidionFeeJuicePaymentMethod(address, settings)
-  }
+  /** The ClaimFPC context the account's next batch rides. */
+  const sponsor = () => deps.sponsor().catch((e: unknown) => Promise.reject(sponsorshipFailure(e)))
 
   /** The name in its registered form, and the account it names on this rollup. */
   const lookUp = async (input: string) => {
@@ -166,12 +174,11 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     async send({ amount, tag, note }, operationId) {
-      offMainnet()
-      const [payee, units, resolveSpendMetadata, paymentMethod] = await Promise.all([
+      const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
         lookUp(tag),
         atomic(amount),
         account.makeSpendMetadataResolver(),
-        fee(),
+        sponsor(),
         deps.prepare(),
       ])
       if (!payee.address) {
@@ -180,64 +187,65 @@ export function openPayments(deps: PaymentsDeps): Payments {
         })
       }
       const addPayee = await bestEffort("unknown", filePayee(payee.tag, payee.address))
-      const sent = await token.sendToken(
-        AztecAddress.fromStringUnsafe(payee.address),
-        units.toString(),
-        {
+      const recipient = AztecAddress.fromStringUnsafe(payee.address)
+      const sent = await submit(paying, (onTxHash) =>
+        token.sendTokenSponsored(recipient, units.toString(), paying, {
           useRawAmount: true,
           resolveSpendMetadata,
           recipientTag: payee.tag,
           ...(deps.tag && { senderTag: deps.tag }),
           ...(note && { memo: note }),
           ...(operationId && { operationId }),
-          sendOptions: { from, fee: { paymentMethod } },
+          onTxHash,
           silent: true,
-        },
+        }),
       )
-      // `included` reports the block; this promise only needs its rejection heard.
-      void bestEffort("tx.failed", sent.txPromise)
-      const txHash = await sent.txHash
       if (addPayee) void bestEffort("unknown", addPayee())
-      return { txHash, included: included(txHash) }
+      return sent
     },
 
-    async createPaylink({ amount, note }, operationId) {
-      offMainnet()
-      const [service, units, block, resolveSpendMetadata, paymentMethod] = await Promise.all([
+    voucherAvailable: () => deps.voucherAvailable(),
+
+    async createPaylink({ amount, note, voucher }, operationId) {
+      const [service, units, block, paying, gift] = await Promise.all([
         deps.paylinks(),
         atomic(amount),
         node.getBlockData("latest"),
-        account.makeSpendMetadataResolver(),
-        fee(),
+        sponsor(),
+        // A link matters more than the gift riding it: a voucher rail that cannot be read since
+        // the sheet asked costs the claimer a cash-out, not the account its link.
+        voucher ? bestEffort("unknown", deps.voucherRail()) : undefined,
       ])
       if (!block) throw new WalletError("wallet.notReady", "the node has no block")
-      const kind = DEFAULT_CONTRACTS.paylinkDirect
-      const created = await service.createPaylinkContract(
-        {
-          amount: units,
-          hash: await service.computeCommitmentHash(kind),
-          token: token.tokenAddress,
-          window: paylinkWindows(
-            BigInt(block.header.globalVariables.timestamp),
-            CLAIM_WINDOW_SECONDS,
-            PAYLINK_GRACE_PERIOD_SECONDS,
-          ),
-          masterSecret: deps.msk,
-          ...(note && { memo: note }),
-          ...(deps.tag && { senderTag: deps.tag }),
-        },
-        kind,
-        {
-          resolveSpendMetadata,
-          ...(operationId && { operationId }),
-          sendOptions: { from, fee: { paymentMethod } },
-        },
+      let link: PaylinkParams | undefined
+      const sent = await submit(paying, (onTxHash) =>
+        service.createSponsoredPaylink(
+          {
+            amount: units,
+            token: token.tokenAddress,
+            window: paylinkWindows(
+              BigInt(block.header.globalVariables.timestamp),
+              CLAIM_WINDOW_SECONDS,
+              PAYLINK_GRACE_PERIOD_SECONDS,
+            ),
+            masterSecret: deps.msk,
+            ...(note && { memo: note }),
+            ...(deps.tag && { senderTag: deps.tag }),
+            ...(gift && { voucher: { railId: gift.railId } }),
+          },
+          paying,
+          {
+            ...(operationId && { operationId }),
+            onPrepared: (prepared) => {
+              link = prepared
+            },
+            onTxHash,
+          },
+        ),
       )
-      return {
-        txHash: created.txHash,
-        url: paylinkUrl(deps.linkOrigin, created),
-        included: included(created.txHash),
-      }
+      // The create prepares the link before it asks the passkey.
+      if (!link) throw new WalletError("invariant", "the paylink's create never prepared it")
+      return { ...sent, url: paylinkUrl(deps.linkOrigin, link) }
     },
 
     async createRequestLink({ amount, note }) {
@@ -269,4 +277,16 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
   }
+}
+
+/**
+ * A sponsored batch's failure in the codes the app words: what the ClaimFPC refused, or a
+ * registration the rail cannot gate on yet. Anything else stays as it was.
+ */
+function sponsorshipFailure(e: unknown): unknown {
+  if (e instanceof RegistrationPendingError)
+    return new WalletError("sponsorship.registrationPending", e.state.pending, { cause: e })
+  const refusal = sponsorshipRefusal(e, true)
+  if (!refusal) return e
+  return new WalletError(refusal, e instanceof Error ? e.message : String(e), { cause: e })
 }

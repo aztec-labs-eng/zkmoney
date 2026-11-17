@@ -17,6 +17,7 @@ import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaylinkInfoSheet } from "../PaylinkInfoSheet/PaylinkInfoSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
+import { useVoucherAvailable } from "../PaySheet/useVoucherAvailable"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
@@ -49,6 +50,8 @@ export function Root({ engine, testPasskey }: Props) {
   const [detail, setDetail] = useState<ActivityItem>()
   const screen = screenFor(state, signIn.busy)
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  /** Read as Send opens, for its paylink line and the sheet that explains paylinks. */
+  const voucher = useVoucherAvailable(engine, screen.name === "home" && tab === "send" && !person)
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -136,10 +139,11 @@ export function Root({ engine, testPasskey }: Props) {
               to={paying.to}
               account={state?.account ?? paying.account}
               signedOut={!state?.account}
+              feesAboveCap={state?.feesAboveCap === true}
               onClose={closePay}
             />
           ) : explaining ? (
-            <PaylinkInfoSheet onClose={() => setExplaining(false)} />
+            <PaylinkInfoSheet voucher={voucher} onClose={() => setExplaining(false)} />
           ) : (
             opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
           )
@@ -161,6 +165,7 @@ export function Root({ engine, testPasskey }: Props) {
             {tab === "home" && (
               <HomeScreen
                 account={account}
+                feesAboveCap={state?.feesAboveCap === true}
                 onReceive={() => open("request")}
                 onSend={() => open("send")}
                 onOpen={setDetail}
@@ -173,6 +178,7 @@ export function Root({ engine, testPasskey }: Props) {
             {tab === "send" && (
               <SendScreen
                 contacts={account.contacts}
+                voucher={voucher}
                 onPaylink={() => pay({ kind: "link" })}
                 onExplain={() => setExplaining(true)}
                 onPick={(tag) => pay({ kind: "tag", tag })}

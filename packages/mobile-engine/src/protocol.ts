@@ -6,6 +6,7 @@
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
+import type { EngineActions } from "./protocol/actions"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
@@ -15,6 +16,7 @@ import type { signedRequests } from "./protocol/signing"
 import type { EngineWithdraw, WithdrawRequests } from "./protocol/withdraw"
 
 export type * from "./protocol/account"
+export type * from "./protocol/actions"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/passkeyCreation"
@@ -45,7 +47,7 @@ export interface EngineFailure {
 }
 
 export interface EngineAccount extends SignedInAccount {
-  /** Absent until the first read. */
+  /** Absent until a figure may show: the first read, or the one an earlier launch stored. */
   balance?: EngineBalance
   /** Absent until the page lists it. */
   activity?: EngineActivity
@@ -53,6 +55,8 @@ export interface EngineAccount extends SignedInAccount {
   contacts?: EngineContacts
   /** Absent until the page knows the network's withdraw routes. */
   withdraw?: EngineWithdraw
+  /** Whether each action may start now. Absent until the page reads it. */
+  actions?: EngineActions
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
@@ -74,6 +78,11 @@ export interface EngineState {
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */
   identity?: "l1" | "node"
+  /**
+   * Network fees are above what the ClaimFPC sponsors, so it refuses every payment until they fall.
+   * Read every minute while an account is signed in; absent until the first read.
+   */
+  feesAboveCap?: boolean
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
 }

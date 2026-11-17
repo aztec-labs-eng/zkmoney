@@ -32,6 +32,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, parseUnits, type Address, type Hex } from "viem"
 import { createEngine, type DepositPass, type OpenedAccount } from "../src/app/engine"
 import { openWithdrawals, type WithdrawalsDeps } from "../src/app/withdrawals"
+import { account } from "./harness"
 
 const ADDRESS = `0x${"0a".repeat(32)}`
 const BURN = `0x${"11".repeat(32)}` as Hex
@@ -154,22 +155,17 @@ function opened(
     account: true,
     slice: withdrawals.slice,
   })
-  const held = {
-    address: ADDRESS,
-    operations: session.operations,
-    milestones: session.milestones,
-    withdrawals: session.withdrawals,
-    withdrawalTasks: withdrawals.tasks(session),
-    node: WALLET.node,
-    activity: {
-      scan: async () => true,
-      links: async () => true,
-      list: memoryStore({ items: [], complete: true }).readonly,
+  const held = account(
+    {
+      address: ADDRESS,
+      operations: session.operations,
+      withdrawals: session.withdrawals,
+      withdrawalTasks: withdrawals.tasks(session),
+      node: WALLET.node,
+      replayDeposits,
     },
-    contacts: { list: memoryStore({ all: [], recent: [], complete: true }).readonly },
-    replayDeposits,
-    balance: async () => ({ atomic: 0n, symbol: "DAI", decimals: 18 }),
-  } as unknown as OpenedAccount
+    { db, milestones: session.milestones, read: async () => 0n },
+  )
   return { held, session }
 }
 
@@ -196,6 +192,7 @@ async function signIn(held: OpenedAccount) {
       rollupAddress: `0x${"a8".repeat(20)}`,
       identity: "l1",
       blockNumber: async () => 100,
+      feesAboveCap: async () => false,
       find: async () => ({ stale: false, open: async () => held }),
       stop: async () => {},
     }),
