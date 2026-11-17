@@ -7,7 +7,7 @@ import {
 } from "@obsidion/sdk"
 import {
   createOxideL1Reader,
-  retiredIdentityGenerations,
+  withRetiredGenerations,
   type OxideIdentityDeps,
 } from "@obsidion/front-core"
 import { requireTupleField } from "@obsidion/front-core"
@@ -26,27 +26,20 @@ export async function loadOxideGenerations(
     bestEffort("unknown", chain.retiredRollupSources.read()),
   ])
   const rollupVersion = String(identity.rollupVersion)
-  const retiredSources = retired ?? []
-  return {
-    reader: createOxideL1Reader(l1PublicClient(config)),
-    registry: requireTupleField(tuple, "registry") as Address,
-    rollupVersion,
-    admissibleRollupVersions: new Set([
+  return withRetiredGenerations(
+    {
+      reader: createOxideL1Reader(l1PublicClient(config)),
+      registry: requireTupleField(tuple, "registry") as Address,
       rollupVersion,
-      ...retiredSources.map((entry) => entry.rollupVersion),
-    ]),
-    catalog: [
-      ...bindings.map((binding) => ({
+      catalog: bindings.map((binding) => ({
         fpcAddress: binding.fpcAddress,
         accountFactory: binding.accountFactory as Address,
         namePortal: binding.namePortal as Address,
         rollupVersion,
       })),
-      ...retiredIdentityGenerations(retiredSources),
-    ],
-    // An account the current rollup verifies still signs in, but no account can be ruled out.
-    catalogIncomplete: retired === undefined,
-  }
+    },
+    retired,
+  )
 }
 
 export function generationFactories(generations: OxideIdentityDeps): Address[] {
