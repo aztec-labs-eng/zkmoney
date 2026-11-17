@@ -194,10 +194,10 @@ packages/
   front-core/        — Shared front-end library (published as @obsidion/front-core)
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   mobile-prover/     — The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework per Aztec major version (@obsidion/mobile-prover; docs/mobile/native-prover.md)
-  design/            — The design packages, one folder each. web-ds moves in as web/ in the convergence PR after launch.
+  design/            — The design packages, one folder each
     core/            — The platform-neutral design (@obsidion/design-core): tokens, text styles, icons, fonts, the avatar palette and the component inventory and contracts. No dependencies. Drawn by the mobile app; web-ds keeps its own copy until a convergence PR after launch. See docs/conventions/design-core.md.
     mobile/          — The mobile app's design system (@obsidion/mobile-ds): React Native tokens and components over design-core. A member of packages/mobile's pnpm root, not the monorepo's, so React Native stays out of the root install
-  design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
+    web/             — Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
     account-service/  — L1 ERC-4337 onboarding operator (gasless tag claim)
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.

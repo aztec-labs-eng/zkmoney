@@ -1,6 +1,6 @@
 # The shared design source
 
-`@obsidion/design-core` (`packages/design/core`) holds the zk.money design as data, for every front to share. The mobile app's design system (`@obsidion/mobile-ds`, `packages/design/mobile`) draws from it. It began as a copy of the web design system's (`@obsidion/web-ds`) tokens, text styles, glyphs, fonts and avatar palette. Until launch, web-ds keeps its own copy and does not read this package. After launch, a convergence PR points web-ds at it, deletes the web's copy and moves web-ds to `packages/design/web`, so `packages/design` holds every design package. Each platform keeps its own components.
+`@obsidion/design-core` (`packages/design/core`) holds the zk.money design as data, for every front to share. The mobile app's design system (`@obsidion/mobile-ds`, `packages/design/mobile`) draws from it. It began as a copy of the web design system's (`@obsidion/web-ds`) tokens, text styles, glyphs, fonts and avatar palette. Until launch, web-ds keeps its own copy and does not read this package. After launch, a convergence PR points web-ds (`packages/design/web`) at it and deletes the web's copy. Each platform keeps its own components.
 
 | Subpath | What it holds |
 | --- | --- |
