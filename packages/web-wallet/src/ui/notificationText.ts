@@ -12,6 +12,7 @@ import {
   tokenAmount,
   truncateMiddle,
   shortenAddressSm,
+  withdrawalFailureText,
   type BridgeActivityItem,
   type BurnMove,
   type MoveDirection,
@@ -29,7 +30,6 @@ import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
 import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
 import copy from "./notifications.copy"
-import { withdrawalFailureText } from "../features/withdraw/withdrawalFailure"
 
 export interface NotificationText {
   title: string
