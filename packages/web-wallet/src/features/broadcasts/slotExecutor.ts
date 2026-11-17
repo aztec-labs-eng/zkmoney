@@ -10,7 +10,7 @@ import {
   type SipaKeys,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { getWebOxideToken } from "../../config/classArtifacts"
+import { registeredOxideToken } from "@obsidion/front-core"
 import type { ExecutorSession } from "../../session/session"
 import { sipaRailPage } from "../deposit/sipaRailPage"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -40,7 +40,8 @@ export function slotExecutor(
     contractService: session.contractService,
     sponsor: (account, contractService) =>
       claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
-    oxideToken: (contractService, l2Token) => getWebOxideToken(wallet, contractService, l2Token),
+    oxideToken: (contractService, l2Token) =>
+      registeredOxideToken(wallet, contractService, l2Token),
     subscriptionChecks: session.subscriptionChecks,
     oweFpcRefuel: session.oweFpcRefuel,
     now: page.now,

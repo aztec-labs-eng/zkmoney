@@ -94,6 +94,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   composeWireNameHash: () => `0x${"aa".repeat(32)}`,
+  registeredOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({
+    l2Token,
+  }),
 }))
 vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
@@ -101,7 +104,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({
   webBroadcasterArtifact: () => broadcasterArtifact,
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: async () => ({

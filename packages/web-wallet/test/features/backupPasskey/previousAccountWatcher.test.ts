@@ -55,10 +55,6 @@ vi.mock("../../../src/features/registration/registrationResume", async (importOr
   >()),
   unlockedSessionKeys: async () => h.unlocked,
 }))
-vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
-}))
 vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
   backupMoveTokens: async () => (h.savingsTuple ? [MAIN_L2, SAVINGS_L2] : [MAIN_L2]),
   moveCap: async (_reads: unknown, token: string) =>
@@ -83,6 +79,9 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   resolveOxideIdentity: h.identity,
+  registeredOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({
+    l2Token,
+  }),
 }))
 
 const { getPreviousAccountWatcher, resetPreviousAccountWatcherForTests } = await import(
