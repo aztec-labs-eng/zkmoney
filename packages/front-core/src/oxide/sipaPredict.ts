@@ -1,5 +1,6 @@
 import { decodeAbiParameters, type Address, type PublicClient } from "viem"
 import { predictLegacySIPA, predictSIPA } from "@obsidion/sdk"
+import { WalletError } from "../engine/errors"
 import type { EncodedSipaDeploy, SipaRecoverCandidate } from "./sipaRecovery"
 
 /** The address `candidate` deploys to, read from its own factory. */
@@ -13,7 +14,7 @@ export async function predictSipaCandidate(
       to: candidate.sipaFactory,
       data: candidate.deployCall,
     })
-    if (!data) throw new Error(`${candidate.sipaFactory} returned no SIPA address`)
+    if (!data) throw new WalletError("config.invalid", `${candidate.sipaFactory} returned no SIPA address`)
     return decodeAbiParameters([{ type: "address" }], data)[0]
   }
   return candidate.protocol === "legacy-eoa"
