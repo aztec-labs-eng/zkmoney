@@ -190,7 +190,8 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       gates: memoryStore({ claimPending: false, depositOwed: false }).readonly,
       act: () => Promise.resolve(null),
     },
-    railPending: memoryStore({ status: "ready", value: false, refreshing: false } as const).readonly,
+    railPending: memoryStore({ status: "ready", value: false, refreshing: false } as const)
+      .readonly,
     ...over,
   }
 }
