@@ -33,7 +33,7 @@ import {
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "../operations/operations"
-import { withTimeout } from "@obsidion/front-core"
+import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { RAIL_VOUCHER } from "../registration/rails"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
