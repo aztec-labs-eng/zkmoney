@@ -1,5 +1,5 @@
 import { Image, StyleSheet, View } from "react-native"
-import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "../../ds"
+import { art, Button, NumberedStepRow, Sheet, SheetHead, size, space, Text } from "@obsidion/mobile-ds"
 import { copy } from "./PaylinkInfoSheet.copy"
 
 /** The web wallet's `PaylinkInfoModal`: what a paylink is, in three steps. */
@@ -18,11 +18,11 @@ export function PaylinkInfoSheet({ onClose }: { onClose(): void }) {
       </Text>
       <View style={styles.steps}>
         {copy.steps.map(([title, body], i) => (
-          <NumberedStepRow key={title} number={i + 1} title={title} body={body} />
+          <NumberedStepRow key={title} index={i + 1} title={title} body={body} />
         ))}
       </View>
       <View style={styles.gotIt}>
-        <Button kind="secondary" label={copy.gotIt} onPress={onClose} />
+        <Button buttonStyle="secondary" title={copy.gotIt} onPress={onClose} />
       </View>
     </Sheet>
   )
