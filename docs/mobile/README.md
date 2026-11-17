@@ -121,7 +121,13 @@ The page publishes nothing. A deposit sent to the account's name waits at its ad
 
 ## The actions
 
-The account's `actions` hold front-core's action verdict for each action the web wallet gates: `open`, or why the action waits. The page builds them with front-core's `actionState`, over what it knows of the account (`src/app/actions.ts`). Every verdict is `open` today. A sign-in opens only an account whose name the Registry holds, so no name or claim is owed. The page registers nothing, adds no backup passkey and runs no upgrade from an old version, so it does not gate on them. Its payments go through the SponsorFPC, which needs no registration, so the sponsored rail reads as ready. On mainnet a payment is still refused with `sponsorship.paused`, whatever its verdict. The app shows none of them yet.
+The account's `actions` hold front-core's action verdict for each action the web wallet gates: `open`, or why the action waits. The page builds them with front-core's `actionState` over the account's reads (`src/app/actions.ts`). Every read is a constant today, and every verdict is `open`, because none of what they wait on happens on the phone yet:
+
+- A sign-in opens only an account whose name the Registry holds, so no name or claim is owed, and the page's payments go through the SponsorFPC, which needs no registration, so the sponsored rail reads as ready. Onboarding will read these.
+- The page runs no upgrade from an old version and holds no old version's funds. The upgrade and the v5 reader will read these.
+- The page adds no backup passkey, so no rotation moves the balance or switches the account. The backup passkey work will read it.
+
+The page reads `actions.withdraw` at each `withdrawOpen` and refuses with `invariant` unless it is `open`, so it opens no withdrawal the app's guard should have stopped. On mainnet a payment is still refused with `sponsorship.paused`, whatever its verdict. The app shows none of the verdicts yet.
 
 ## Withdrawals
 

@@ -30,6 +30,7 @@ import {
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
+  EngineActions,
   EngineFailure,
   EngineMethod,
   EngineRequests,
@@ -37,7 +38,6 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
-import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
@@ -83,6 +83,8 @@ export interface OpenedAccount extends Payments {
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
   /** A recipient's ENS name, screening and use of Ethereum, before a withdrawal pays it. */
   recipients: Recipients
+  /** Whether each action may start now. */
+  actions: ReadonlyStore<EngineActions>
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -279,7 +281,7 @@ export function createEngine(deps: EngineDeps): Engine {
     recipients: () => signedIn().recipients,
   })
 
-  const actions = listOf((held) => accountActions(held.address))
+  const actions = listOf((held) => held.actions)
 
   const state = derived(
     [wallet, opened, balance(), replayed, activity, contacts, withdraw.state, actions],
@@ -442,7 +444,8 @@ export function createEngine(deps: EngineDeps): Engine {
     screenAddress: async (params) => signedIn().recipients.screenAddress(params),
     checkAddress: async (params) => signedIn().recipients.checkAddress(params),
     withdrawOpen: async ({ entry }) => {
-      signedIn()
+      const verdict = signedIn().actions.get().withdraw
+      if (verdict !== "open") throw new WalletError("invariant", `withdraw waits: ${verdict}`)
       return withdraw.open(entry)
     },
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),

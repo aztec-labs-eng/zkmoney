@@ -22,6 +22,7 @@ import {
   type AddressScreener,
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { accountActions, signedInReads, type AccountReads } from "../src/app/actions"
 import { createEngine, type OpenedAccount } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import { withdrawFacts } from "../src/app/withdraw"
@@ -117,8 +118,10 @@ const facts = (network: Network, features: Features, tuple = TUPLE) =>
 const account = (
   read: OpenedAccount["readWithdrawFacts"],
   screener: AddressScreener = passThroughScreener,
+  reads: AccountReads = signedInReads(ADDRESS),
 ): OpenedAccount => ({
   address: ADDRESS,
+  actions: accountActions(reads),
   operations: createOperations({ db: openDatabase(memoryBackend()), now: Date.now }),
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
@@ -403,6 +406,60 @@ describe("the withdraw flow over the bridge", () => {
       ok: false,
       code: "unknown",
       withdraw: undefined,
+    })
+  })
+})
+
+describe("the withdraw gate", () => {
+  const gated = (reads: Partial<AccountReads>) =>
+    signedIn(
+      account(() => Promise.resolve(facts(Network.SANDBOX, {})), passThroughScreener, {
+        ...signedInReads(ADDRESS),
+        ...reads,
+      }),
+    )
+
+  it("refuses a withdraw its verdict blocks, and opens no flow", async () => {
+    const page = await gated({ oldWithdrawable: memoryStore(true).readonly })
+    const opened = await page.request("withdrawOpen", { entry: { recipient: RECIPIENT } })
+    expect({
+      ok: opened.ok,
+      failure: opened.failure,
+      flow: page.withdraw()?.flow,
+      verdict: page.states.at(-1)?.account?.actions?.withdraw,
+    }).toEqual({
+      ok: false,
+      failure: expect.objectContaining({
+        code: "invariant",
+        detail: expect.stringMatching(/refund$/),
+      }),
+      flow: undefined,
+      verdict: "refund",
+    })
+  })
+
+  it("opens a withdraw its verdict leaves open", async () => {
+    const page = await gated({})
+    const opened = await page.request("withdrawOpen", { entry: {} })
+    expect(opened.ok).toBe(true)
+    await vi.waitFor(() =>
+      expect(page.withdraw()?.flow?.flowId).toBe(
+        (opened.value as unknown as { flowId: string }).flowId,
+      ),
+    )
+  })
+
+  it("asks the verdict at each open, whatever blocks it", async () => {
+    const lock = memoryStore<{ state: "pending" | "held" | "released"; checked: boolean }>({
+      state: "pending",
+      checked: true,
+    })
+    const page = await gated({ lock: lock.readonly })
+    expect((await page.request("withdrawOpen", { entry: {} })).ok).toBe(true)
+    lock.set({ state: "held", checked: true })
+    expect((await page.request("withdrawOpen", { entry: {} })).failure).toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/upgrade$/),
     })
   })
 })

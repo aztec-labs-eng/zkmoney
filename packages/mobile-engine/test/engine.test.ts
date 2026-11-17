@@ -23,8 +23,9 @@ import {
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
-import { serve, type PageEntry } from "../src/app/serve"
+import { accountActions, signedInReads } from "../src/app/actions"
 import type { AccountActivity } from "../src/app/activity"
+import { serve, type PageEntry } from "../src/app/serve"
 import { recipientsOf } from "./support/recipients"
 import type {
   ActivityItem,
@@ -74,6 +75,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   withdrawalTasks: () => [],
   readWithdrawFacts: () => new Promise(() => {}),
   recipients: recipientsOf(),
+  actions: accountActions(signedInReads(ADDRESS)),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {

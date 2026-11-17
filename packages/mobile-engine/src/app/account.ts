@@ -46,6 +46,7 @@ import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import { failureOf, type FoundAccount, type OpenedAccount } from "./engine"
+import { accountActions, signedInReads } from "./actions"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
@@ -319,6 +320,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       withdrawals: core.withdrawals,
       withdrawalTasks: withdrawals.tasks(core),
       recipients,
+      actions: accountActions(signedInReads(recipient.toString())),
       async readWithdrawFacts(signal) {
         const [{ deployment }, txAmountCap] = await Promise.all([
           chain.oxideDeployment.read(signal),
