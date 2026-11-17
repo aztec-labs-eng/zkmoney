@@ -28,4 +28,6 @@ pnpm storybook
 
 Then open the app. While Metro runs this way the app shows Storybook in place of the wallet. Run `pnpm start` again to get the wallet back.
 
-Metro writes `.rnstorybook/storybook.requires.ts` each time it starts this way. A new story file needs no other step.
+Storybook opens on Overview › All components. It shows every component under its name and its doc from `docs/`, each story drawn under its own name, and a row of buttons at the top that jumps to a group. The Overview folder also holds one overview per group. Stories that fill the screen, such as Sheet and TabBar, show in scaled-down phone frames. Tap a story's name to open it alone. The bar above a single story leads back to the overview at that component, and its arrows step through the stories in the navigator's order.
+
+Metro writes `.rnstorybook/storybook.requires.ts` each time it starts this way. A new story file needs no other step: the overviews find it and its doc by themselves. A new group needs its name in `groups` in the app's `.rnstorybook/catalog.ts`, which sets the navigator's order, and its own story in `.rnstorybook/Overview.stories.tsx`.
