@@ -6,23 +6,30 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "platforms": ["ios"],
+    "platforms": ["ios", "android"],
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "money.zk.mobile-proto",
       "appleTeamId": "YL5MS3Z639",
       "associatedDomains": ["webcredentials:staging.zk.money"]
     },
+    "android": {
+      "package": "money.zk.mobile",
+      "allowBackup": false
+    },
     "plugins": [
-      ["expo-build-properties", { "ios": { "deploymentTarget": "18.4" } }],
+      [
+        "expo-build-properties",
+        { "ios": { "deploymentTarget": "18.4" }, "android": { "minSdkVersion": 28 } }
+      ],
       [
         "expo-font",
         {
           "fonts": [
-            "./assets/fonts/Sen-Regular.ttf",
-            "./assets/fonts/Sen-Medium.ttf",
-            "./assets/fonts/Sen-SemiBold.ttf",
-            "./assets/fonts/Sen-Bold.ttf"
+            "../design/core/fonts/Sen-Regular.ttf",
+            "../design/core/fonts/Sen-Medium.ttf",
+            "../design/core/fonts/Sen-SemiBold.ttf",
+            "../design/core/fonts/Sen-Bold.ttf"
           ]
         }
       ]

@@ -21,6 +21,7 @@ import {
   PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
+  passkeyWritten,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
@@ -150,6 +151,7 @@ function parse(params: string): unknown {
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
 })
 
 // A balance poll republishes an equal value, which the app need not hear again.

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "expo start --localhost",
     "ios": "expo run:ios --no-bundler",
+    "android": "expo run:android --no-bundler",
     "storybook": "EXPO_PUBLIC_STORYBOOK_ENABLED=true STORYBOOK_DISABLE_TELEMETRY=true expo start --localhost",
     "engine:sync": "node scripts/sync-engine-page.mjs",
     "prover:sync": "node scripts/sync-prover.mjs",
@@ -13,6 +14,7 @@
     "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@obsidion/mobile-ds": "workspace:*",
     "expo": "~58.0.24",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",

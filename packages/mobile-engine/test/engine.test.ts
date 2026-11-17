@@ -553,6 +553,16 @@ describe("engine passkey creation", () => {
     expect(await page.request(method, params)).toEqual(reply)
   })
 
+  it("says a passkey was saved when the creation fails after iOS saved it", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const noRead = JSON.stringify({ userHandle: ADA, created: registration() })
+    expect(await page.request("createPasskeyFromRecord", noRead)).toEqual({
+      ok: false,
+      failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+    })
+  })
+
   it("refuses a passkey once an account has signed in, since the app signs with the new one", async () => {
     const page = (open = running(holding(account())))
     await page.settled()
