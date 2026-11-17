@@ -1,11 +1,10 @@
 import { StyleSheet, View } from "react-native"
+import { statusTones, type StatusTone } from "./core/components"
 import { Icon } from "./Icon"
 import { Text } from "./Text"
 import { badge, radius, shadow, size, space } from "./tokens"
 
-export type BadgeTone = keyof typeof badge
-
-const CLOCK: ReadonlySet<BadgeTone> = new Set(["pending", "awaitingClaim", "request"])
+export type BadgeTone = StatusTone
 
 /** The web design system's `StatusBadge`: the tiny capsule under a row's amount. */
 export function StatusBadge({ label, tone }: { label: string; tone: BadgeTone }) {
@@ -15,7 +14,7 @@ export function StatusBadge({ label, tone }: { label: string; tone: BadgeTone })
       <Text variant="fine" style={{ color: text }}>
         {label}
       </Text>
-      {CLOCK.has(tone) && <Icon name="clock" size={size.badgeIcon} color={text} />}
+      {statusTones[tone].clock && <Icon name="clock" size={size.badgeIcon} color={text} />}
     </View>
   )
 }
