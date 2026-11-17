@@ -15,13 +15,12 @@ import {
   type Ref,
 } from "react"
 import type { OperationRecord } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core"
+import { useStore, currentOperation } from "@obsidion/front-core"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"
 import copy from "./OperationHandOff.copy"
 import { useSession } from "../../session/session"
-import { currentOperation } from "./operations"
 
 export interface OperationHandOffHandle {
   /** Leave now, as the hand-off would: the bell carries the operation, which runs on. */
