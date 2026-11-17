@@ -26,9 +26,6 @@ import { derived, type ReadonlyStore } from "./store"
 import { PENDING, type Transfers } from "./transfers"
 import type { Withdrawals } from "./withdrawals"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const NO_UPGRADES: FeedSources["upgrades"] = { items: [], recipients: new Set(), loaded: false }
-
 /** The account's upgrade runs: each session's feed loads its own account's. */
 export function upgradesStore(
   upgrades: UpgradeActivity,
@@ -43,7 +40,7 @@ export function upgradesStore(
       }),
       subscribe: (listener) => upgrades.onChanged(listener),
     },
-    NO_UPGRADES,
+    { items: [], recipients: new Set(), loaded: false },
   )
 }
 
