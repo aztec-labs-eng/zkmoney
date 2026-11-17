@@ -90,7 +90,7 @@ const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },
   } as never)
 
-/** The unlocked wallet's key material; `buildOxideAccountBinding` runs for real over it. */
+/** The unlocked wallet's key material; `registrationKeyProof` runs for real over it. */
 const keys = (user: AztecAddress) =>
   ({ account: { getAddress: () => user }, secretKey: new Fr(0xb00751n) } as never)
 
