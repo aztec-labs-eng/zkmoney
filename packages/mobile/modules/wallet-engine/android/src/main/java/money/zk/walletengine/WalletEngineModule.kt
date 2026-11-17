@@ -36,7 +36,7 @@ class WalletEngineModule : Module() {
     private fun accepted(reply: String): Boolean =
       runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
 
-    private fun started(): EngineHost =
+    internal fun started(): EngineHost =
       host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
   }
 

@@ -8,8 +8,8 @@ export interface LinksNative {
 }
 
 /**
- * Hands each universal link the app is opened with to the page, once the page has loaded. The app
- * has no screen for a link yet, so the web wallet then takes it in Safari. The link itself never
+ * Hands each link the app is opened with to the page, once the page has loaded. The app has no
+ * screen for a link yet, so the web wallet then takes it in the browser. The link itself never
  * reaches JavaScript.
  */
 export function openLinks(

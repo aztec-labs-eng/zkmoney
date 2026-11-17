@@ -13,6 +13,6 @@ export interface OpenedLink {
 }
 
 export interface LinkRequests {
-  /** Reads a link iOS opened the app with. It needs no account, and never fails. */
+  /** Reads a link the phone opened the app with. It needs no account, and never fails. */
   openLink: { params: { url: string }; result: OpenedLink }
 }

@@ -9,7 +9,7 @@ import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
-if (WalletLinks) openLinks(engine, WalletLinks)
+openLinks(engine, WalletLinks)
 
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.

@@ -38,6 +38,15 @@ if (!Object.hasOwn(VARIANTS, variant)) {
 const { displayName, bundleIdentifier, passkeyDomain, linkDomains } =
   VARIANTS[variant as keyof typeof VARIANTS]
 
+// The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
+// name them (iac): the apex's short links, then the wallet's link pages, each with `/pay/<tag>`.
+// Every other page, `/claim` included, stays in the browser.
+const [apex, walletHost] = linkDomains
+const LINK_PAGES: [string, string[]][] = [
+  [apex, ["/p", "/r", "/connect"]],
+  [walletHost, ["/link", "/p", "/request", "/r", "/connect"]],
+]
+
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
@@ -72,6 +81,17 @@ const config: ExpoConfig = {
   android: {
     package: bundleIdentifier,
     allowBackup: false,
+    // One filter per host: Android joins every `<data>` in a filter, so one filter for both
+    // would also open the wallet's pages on the apex.
+    intentFilters: LINK_PAGES.map(([host, pages]) => ({
+      action: "VIEW",
+      autoVerify: true,
+      category: ["BROWSABLE", "DEFAULT"],
+      data: [
+        ...pages.map((path) => ({ scheme: "https", host, path })),
+        { scheme: "https", host, pathPattern: "/pay/..*" },
+      ],
+    })),
   },
   plugins: [
     [

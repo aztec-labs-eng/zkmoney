@@ -5,6 +5,6 @@
     "appDelegateSubscribers": ["UniversalLinkSubscriber"]
   },
   "android": {
-    "modules": ["money.zk.walletengine.WalletEngineModule"]
+    "modules": ["money.zk.walletengine.WalletEngineModule", "money.zk.walletengine.WalletLinksModule"]
   }
 }
