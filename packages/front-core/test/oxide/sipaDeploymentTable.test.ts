@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { OxideDeployment } from "@obsidion/core/oxide"
-import type { WebWalletConfig } from "../../src/config/env"
-import { testChain } from "../support/query"
+import type { ChainFactsConfig } from "../../src/oxide/chainFacts"
+import { chainDeps } from "./chainFactsDeps"
 
 const h = vi.hoisted(() => ({ readDeploymentTable: vi.fn() }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -11,7 +11,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readDeploymentTable: h.readDeploymentTable,
 }))
 
-const { createPageChain } = await import("../../src/app/pageChain")
+const { createChainFacts } = await import("../../src/oxide/chainFacts")
 
 const MANIFEST_URL = "https://oxide.example/sipa-table.json"
 const address = (byte: string) => `0x${byte.repeat(20)}`
@@ -48,11 +48,10 @@ const manifest = {
   ],
 }
 
-const config = {
+const config: ChainFactsConfig = {
   oxideProfile: { manifestUrl: MANIFEST_URL, portal: address("a1") },
   network: Network.TESTNET,
-  l1RpcUrl: "http://l1.test",
-} as unknown as WebWalletConfig
+}
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -65,7 +64,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("sipaDeploymentTable", () => {
   it("reads an earlier table over the pinned bridges, then every other bridge the manifest lists", async () => {
-    await createPageChain(config, testChain()).sipaDeploymentTable(EARLIER_TABLE).read()
+    await createChainFacts(config, chainDeps()).sipaDeploymentTable(EARLIER_TABLE).read()
 
     const [, read] = h.readDeploymentTable.mock.calls[0] as [unknown, OxideDeployment]
     expect(read.forwardingTable).toBe(EARLIER_TABLE)
