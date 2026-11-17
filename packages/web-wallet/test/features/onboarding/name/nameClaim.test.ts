@@ -18,7 +18,7 @@ import { seedDeviceKeys } from "../../../support/page"
 
 const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
 
-vi.mock("../../../../src/features/registration/registrationDeps", async (importOriginal) => ({
+vi.mock("@obsidion/front-core", async (importOriginal) => ({ // debt-check-ignore: requireNameClaim takes no account-service seam; this mock moved with accountServiceFor
   ...(await importOriginal<object>()),
   accountServiceFor: () => ({ signDomain: mocks.signDomain }),
 }))
