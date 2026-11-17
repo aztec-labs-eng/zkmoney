@@ -34,7 +34,7 @@ import {
   SipaNameUndepositableError,
 } from "@obsidion/sdk"
 import { requireTupleField } from "../../config/oxideTuple"
-import { withTimeout } from "@obsidion/front-core"
+import { withTimeout } from "../../lib/withTimeout"
 import { predictSipaCandidate } from "../deposit/sipaPredict"
 import {
   RequestDecimalsMismatchError,
