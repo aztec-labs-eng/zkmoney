@@ -23,7 +23,7 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: "./assets/icon.png",
   userInterfaceStyle: "dark",
-  platforms: ["ios"],
+  platforms: ["ios", "android"],
   ios: {
     supportsTablet: false,
     bundleIdentifier: "money.zk.mobile-proto",
@@ -44,8 +44,15 @@ const config: ExpoConfig = {
       ],
     },
   },
+  android: {
+    package: "money.zk.mobile",
+    allowBackup: false,
+  },
   plugins: [
-    ["expo-build-properties", { ios: { deploymentTarget: "18.4" } }],
+    [
+      "expo-build-properties",
+      { ios: { deploymentTarget: "18.4" }, android: { minSdkVersion: 28 } },
+    ],
     [
       "expo-font",
       {

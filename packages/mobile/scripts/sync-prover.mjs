@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Copies the built native prover into the native module, where the app's build links it.
 import { getConfig } from "expo/config"
-import { cpSync, existsSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -10,11 +10,42 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const built = resolve(app, "../mobile-prover/dist")
 const framework = resolve(built, `${NAME}.xcframework`)
 const target = resolve(app, `modules/wallet-engine/ios/${NAME}.xcframework`)
+const libraries = resolve(built, "android")
+const jniLibs = resolve(app, "modules/wallet-engine/android/src/main/jniLibs")
+
+// An Android phone that cannot load the library proves with bb.js, so its API level needs no check.
+if (existsSync(libraries)) {
+  // Only finished builds: build:android writes a version's record after its last library, so each
+  // library needs a record that lists it, and each record's libraries must all be there.
+  const expected = readdirSync(built)
+    .filter((file) => file.endsWith(".android.json"))
+    .map((file) => JSON.parse(readFileSync(resolve(built, file), "utf8")))
+    .flatMap(({ library, abis }) => Object.keys(abis).map((abi) => `${abi}/lib${library}.so`))
+  const present = readdirSync(libraries).flatMap((abi) =>
+    readdirSync(resolve(libraries, abi)).map((file) => `${abi}/${file}`),
+  )
+  const unfinished = [
+    ...expected.filter((file) => !present.includes(file)),
+    ...present.filter((file) => !expected.includes(file)),
+  ]
+  if (unfinished.length > 0) {
+    console.error(
+      `The Android prover build at ${libraries} is unfinished (${unfinished.join(", ")}).\n` +
+        "From the repository root, run: pnpm --filter @obsidion/mobile-prover build:android v6",
+    )
+    process.exit(1)
+  }
+  rmSync(jniLibs, { recursive: true, force: true })
+  cpSync(libraries, jniLibs, { recursive: true })
+  console.log(`Copied the native prover's Android libraries to ${jniLibs}`)
+}
 
 if (!existsSync(framework)) {
+  if (existsSync(libraries)) process.exit(0)
   console.error(
-    `No built prover at ${framework}.\n` +
-      "From the repository root, run: pnpm --filter @obsidion/mobile-prover build:xcframework v6",
+    `No built prover at ${framework} or ${libraries}.\n` +
+      "From the repository root, run: pnpm --filter @obsidion/mobile-prover build:xcframework v6\n" +
+      "or, for Android: pnpm --filter @obsidion/mobile-prover build:android v6",
   )
   process.exit(1)
 }
