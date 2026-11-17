@@ -12,14 +12,12 @@
     "typecheck": "tsc --noEmit",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test": "vitest run",
-    "tokens:write": "node --conditions=source scripts/tokens.ts"
+    "test": "vitest run"
   },
   "peerDependencies": {
     "react": ">=18"
   },
   "dependencies": {
-    "@obsidion/design-core": "workspace:*",
     "@samasante/liquid-glass": "^0.1.1"
   },
   "devDependencies": {
@@ -27,7 +25,6 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "jsdom": "^25.0.1",
-    "prettier": "2.8.8",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "storybook": "^10.5.2",
