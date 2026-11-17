@@ -37,6 +37,32 @@ export type WithdrawalPhase =
   | "done"
   | "failed"
 
+/**
+ * What an in-flight withdrawal waits on, as front-core's `withdrawalWait` decides it. The app owns
+ * the words for each.
+ */
+export interface WithdrawalWaiting {
+  kind:
+    | "proving"
+    | "submitting"
+    | "releasing"
+    | "awaiting-relayer"
+    | "awaiting-own-finalization"
+    | "awaiting-swap"
+    | "awaiting-own-swap"
+    | "bridging"
+    | "recoverable"
+    | "failed"
+  /** `releasing` to a bridge's destination chain. Absent for Ethereum. */
+  chainName?: string
+  /** `awaiting-relayer`: the user may send the release themselves. */
+  selfFinalize?: boolean
+  /** `awaiting-swap`: the user may run the swap themselves. */
+  selfExecute?: boolean
+  /** The token the released funds are swapped to before they reach the recipient. */
+  swappedTo?: string
+}
+
 /** One movement of the account's funds, as the activity lists it. */
 export type ActivityItem = {
   id: string
@@ -85,7 +111,9 @@ export type ActivityItem = {
       bridgeFilled?: true
       /** It waits longer than usual. It has not failed. */
       delayed?: true
-      /** Why it failed. */
+      /** What it waits on. Absent once it is paid or recovered. */
+      waiting?: WithdrawalWaiting
+      /** Why it failed, in the words the web wallet shows for a failed withdrawal. */
       failure?: EngineFailure
     }
   | {

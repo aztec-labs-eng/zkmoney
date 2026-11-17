@@ -22,6 +22,8 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
@@ -69,6 +71,9 @@ export interface OpenedAccount extends Payments {
   milestones: Milestones
   /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
   withdrawalTasks: WithdrawalTasks
+  withdrawals: Pick<Withdrawals, "byHash">
+  /** The Task among `withdrawalTasks` that follows each withdrawal on chain. */
+  withdrawalTracker: Task
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -395,6 +400,13 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async checkAgain({ l2TxHash }) {
+      const held = signedIn()
+      if (!(await held.withdrawals.byHash(l2TxHash)))
+        throw new WalletError("invariant", "no withdrawal of the account's has that burn")
+      await runtime?.wake(held.withdrawalTracker)
+      return null
+    },
   }
   return {
     state,

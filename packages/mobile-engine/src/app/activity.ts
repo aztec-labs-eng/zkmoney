@@ -30,6 +30,7 @@ import {
   WITHDRAWAL_FUNDS_UNSENT,
   WITHDRAWAL_PHASE_COPY,
   withdrawalGroupAmount,
+  withdrawalWait,
   worstWithdrawalPhase,
   type Contacts,
   type Database,
@@ -168,7 +169,12 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
       })
       return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`, deps.l1ChainId),
+        items: activityItems(
+          feed.items,
+          (hash) => `${explorer}${hash}`,
+          deps.l1ChainId,
+          sources.now,
+        ),
         complete: feed.hydrated,
       }
     },
@@ -240,6 +246,8 @@ export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
   l1ChainId: number,
+  /** The feed's wall time, which decides when the user may finish a late withdrawal. */
+  now: number,
 ): ActivityItem[] {
   const l1Explorer = L1_EXPLORERS[l1ChainId]
   return items.flatMap((item): ActivityItem[] => {
@@ -249,10 +257,12 @@ export function activityItems(
     const amount = (atomic: bigint, decimals: number) => ({
       amount: { atomic: atomic.toString(), decimals },
     })
-    /** One withdrawal: a record, or a group as its head with the group's phase and sum. */
+    /** One withdrawal: a record, or a group as its head with the group's phase, sum and wait. */
     const withdrawal = (
       record: WithdrawalRecord,
       shown: {
+        /** The record whose wait the item shows: the record, or the leg that sets a group's phase. */
+        waits: WithdrawalRecord
         phase: WithdrawalPhase
         label: string | undefined
         amount: string
@@ -264,6 +274,7 @@ export function activityItems(
     ): ActivityItem => {
       const { bridgeOut, l1TxHash } = record
       const { failure, intent, registrationTag } = shown
+      const waiting = withdrawalWait(shown.waits, now)
       return {
         ...base,
         ...amount(parseUnits(shown.amount, record.tokenDecimals), record.tokenDecimals),
@@ -280,7 +291,8 @@ export function activityItems(
         ...(registrationTag && { registrationTag }),
         ...(bridgeOut?.fillTxHash && { bridgeFilled: true as const }),
         ...(shown.delayed && { delayed: true as const }),
-        ...(failure && { failure: keptFailure(failure) }),
+        ...(waiting && { waiting }),
+        ...(failure && { failure: keptFailure(failure, record) }),
       }
     }
     switch (item.kind) {
@@ -328,6 +340,7 @@ export function activityItems(
         const { record } = item
         return [
           withdrawal(record, {
+            waits: record,
             phase: record.phase,
             label: WITHDRAWAL_PHASE_COPY[record.phase].pill,
             amount: record.amount,
@@ -343,6 +356,7 @@ export function activityItems(
         const phase = worstWithdrawalPhase(group)
         return [
           withdrawal(head, {
+            waits: group.records.find((record) => record.phase === phase) ?? head,
             phase,
             label: item.unsent ? WITHDRAWAL_FUNDS_UNSENT : WITHDRAWAL_PHASE_COPY[phase].pill,
             amount: withdrawalGroupAmount(group),

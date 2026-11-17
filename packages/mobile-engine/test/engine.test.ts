@@ -10,7 +10,9 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  task,
   type ReadonlyStore,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -69,6 +71,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   operations: operations(),
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   withdrawalTasks: () => [],
+  withdrawals: { byHash: () => Promise.resolve(undefined) },
+  withdrawalTracker: { name: "withdrawalTracker" },
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
@@ -565,5 +569,36 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+
+  it("checks the account's withdrawals again at once, and refuses a burn it did not make", async () => {
+    const BURN = `0x${"b1".repeat(32)}`
+    let passes = 0
+    const tracker = task("withdrawalTracker", {
+      needs: {},
+      every: "once",
+      run: () => Promise.resolve(void passes++),
+    })
+    const held = account({
+      withdrawalTasks: () => [tracker],
+      withdrawalTracker: tracker,
+      withdrawals: {
+        byHash: (hash) =>
+          Promise.resolve(hash === BURN ? ({ l2TxHash: BURN } as WithdrawalRecord) : undefined),
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(passes).toBe(1))
+    expect(await page.request("checkAgain", JSON.stringify({ l2TxHash: BURN }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(passes).toBe(2)
+    expect(
+      await page.request("checkAgain", JSON.stringify({ l2TxHash: `0x${"c2".repeat(32)}` })),
+    ).toEqual(unknown)
+    expect(passes).toBe(2)
   })
 })

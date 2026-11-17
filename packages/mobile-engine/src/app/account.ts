@@ -300,6 +300,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       withdrawalTasks: withdrawals.tasks(core),
+      withdrawals: core.withdrawals,
+      withdrawalTracker: core.withdrawalTracker,
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
