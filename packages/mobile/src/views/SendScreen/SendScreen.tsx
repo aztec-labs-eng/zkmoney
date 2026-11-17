@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native"
 import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "../../ds"
 import { recentOf } from "../../logic/contacts/contacts"
 import { ContactItem } from "../ContactItem/ContactItem"
+import { shownVariant } from "../PaylinkInfoSheet/PaylinkInfoSheet"
 import { copy } from "./SendScreen.copy"
 
 /** How many people Send offers, as the web's. */
@@ -11,12 +12,15 @@ const RECENT = 4
 /** The Send page: a paylink, or someone recent, the top bar's search, or Contacts finds. */
 export function SendScreen({
   contacts,
+  voucher,
   onPaylink,
   onExplain,
   onPick,
   onAll,
 }: {
   contacts?: EngineContacts
+  /** Whether a paylink made now can carry a voucher; undefined while the page checks. */
+  voucher?: boolean
   onPaylink(): void
   onExplain(): void
   /** Pays a recent contact. */
@@ -26,6 +30,7 @@ export function SendScreen({
   const recent = recentOf(contacts, RECENT)
   // The list and View all show once the page has read the book, so neither moves under a finger.
   const ready = !!contacts?.complete
+  const shown = shownVariant(voucher)
   return (
     <Card style={styles.panel}>
       <Text variant="title" align="center" accessibilityRole="header">
@@ -35,9 +40,9 @@ export function SendScreen({
         <ListRow
           leading={<Disc icon="link" size={size.optionMark} />}
           title={copy.paylink}
-          subtitle={copy.paylinkLine}
+          subtitle={{ variants: copy.paylinkLine, shown }}
           accessibilityLabel={copy.paylink}
-          accessibilityHint={copy.paylinkLine}
+          accessibilityHint={shown === undefined ? undefined : copy.paylinkLine[shown]}
           onPress={onPaylink}
         />
         <HintRow label={copy.howto} action={copy.open} onPress={onExplain} />

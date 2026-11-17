@@ -153,6 +153,7 @@ export async function bootWallet(
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
+      feesAboveCap: () => wallet.sponsoredFeesAboveCap(),
       find: accounts.find,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }

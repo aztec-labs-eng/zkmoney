@@ -29,6 +29,15 @@ export interface Payment {
   note?: string
 }
 
+/** A paylink's amount and note. */
+export interface PaylinkPayment extends Payment {
+  /**
+   * Gift the link one sponsored transaction out of the account's allowance, so someone with no
+   * account can claim it, as `voucherAvailable` said it can. A link is still made without one.
+   */
+  voucher?: boolean
+}
+
 /** A transaction the node has taken. It is not in a block yet. */
 export interface Sent {
   txHash: string
@@ -42,8 +51,13 @@ export interface PaymentRequests {
    * app for one signature.
    */
   send: { params: Payment & TagQuery; result: Sent }
+  /**
+   * Whether a paylink made now can carry a voucher. Never fails: false when it cannot be read in
+   * time. It sends nothing.
+   */
+  voucherAvailable: { params: null; result: boolean }
   /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
-  createPaylink: { params: Payment; result: Sent & { url: string } }
+  createPaylink: { params: PaylinkPayment; result: Sent & { url: string } }
   /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
   createRequestLink: { params: Payment; result: { url: string } }
 }
