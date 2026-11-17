@@ -106,6 +106,7 @@
   "packages/web-wallet/src/ui/PhoneDepositArt.tsx",
   "packages/web-wallet/src/ui/TeeSignerNotice.tsx",
   "packages/web-wallet/src/ui/bakedProfileNotice.css",
+  "packages/web-wallet/src/ui/groupedCents.ts",
   "packages/web-wallet/src/ui/teeSignerNotice.css",
   "packages/web-wallet/test/admission.test.ts",
   "packages/web-wallet/test/bakedProfileNotice.test.tsx",

@@ -1,11 +1,11 @@
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
-import { groupedCents } from "./groupedCents"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
   decimalPlaces,
   formatDateLabel,
   formatTimeLabel,
+  groupedCents,
   isDecimalAmount,
   isSafeAmountNumber,
 } from "@obsidion/front-core"
