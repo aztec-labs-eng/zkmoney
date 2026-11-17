@@ -17,6 +17,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   let signer = PaymentSigner()
   /// Creates the passkey a sign-up asks for.
   let creator = PasskeyCreator()
+  /// Tells the page about the app's lifecycle, and holds background time for its work.
+  let lifecycle: AppLifecycle
   private let web: WKWebView
 
   /// Loads the page. WebKit suspends a web view outside a window, so it sits in `window`.
@@ -33,6 +35,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
         source: Self.reportErrors, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     #endif
     web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+    lifecycle = AppLifecycle()
     super.init()
     content.addScriptMessageHandler(self, contentWorld: .page, name: Self.bridge)
     #if canImport(ZkmProverV6)
@@ -42,6 +45,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     web.isInspectable = true
     #endif
     web.navigationDelegate = self
+    lifecycle.tell = { [weak self] event in self?.tell(event) }
     web.alpha = 0.01
     web.isUserInteractionEnabled = false
     web.accessibilityElementsHidden = true
@@ -68,6 +72,14 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
         name: "WalletEngineReply", description: "The wallet page replied without text.")
     }
     return reply
+  }
+
+  /// Calls the page's `lifecycle` entry. A page that has not put it on `window` yet hears where
+  /// the app is with its first state.
+  private func tell(_ event: String) {
+    web.callAsyncJavaScript(
+      "window.\(Self.bridge)?.lifecycle(event)", arguments: ["event": event], in: nil, in: .page,
+      completionHandler: nil)
   }
 
   #if DEBUG
@@ -107,6 +119,13 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     case ("state", let json?):
       state = json
       onState(json)
+      lifecycle.pagePosted()
+      replyHandler(nil, nil)
+    case ("work", "start"):
+      lifecycle.pageWorkStarted()
+      replyHandler(nil, nil)
+    case ("work", "end"):
+      lifecycle.pageWorkEnded()
       replyHandler(nil, nil)
     case ("sign", let hash?):
       answer(replyHandler) { [web, signer] in try await signer.sign(hash, in: web.window) }
@@ -156,10 +175,12 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   /// process.
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     signer.credential = nil
+    lifecycle.pageReplaced()
   }
 
   /// iOS kills a web view's process under memory pressure; the page boots again on its saved data.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    lifecycle.pageReplaced()
     state = nil
     onState(nil)
     webView.load(URLRequest(url: EnginePageScheme.start))

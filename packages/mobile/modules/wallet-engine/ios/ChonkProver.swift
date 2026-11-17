@@ -1,5 +1,6 @@
 #if canImport(ZkmProverV6)
 import Foundation
+import OSLog
 import WebKit
 import ZkmProverV6
 
@@ -13,6 +14,8 @@ enum ChonkProver {
   }
 
   struct Failed: LocalizedError {
+    /// Which check failed, for the log: the reason's words may quote an input, the step never does.
+    let step: String
     let errorDescription: String?
   }
 
@@ -31,6 +34,11 @@ enum ChonkProver {
     return ProcessInfo.processInfo.physicalMemory < lowMemoryBelowBytes
   }()
 
+  /// In Release too: each proof's time, mode, outcome and size, and what its CRS cost. Numbers and
+  /// outcomes only, never the steps or the proof.
+  private static let log = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "money.zk.mobile", category: "prover")
+
   /// Each proof's steps, for as long as it runs.
   private static let work = FileManager.default.temporaryDirectory
     .appendingPathComponent("zkm-prover", isDirectory: true)
@@ -46,11 +54,57 @@ enum ChonkProver {
   /// one proof at a time.
   static func prove(_ steps: Data) async throws -> Proof {
     try await withCheckedThrowingContinuation { continuation in
-      let thread = Thread { continuation.resume(with: Result { try proveNow(steps) }) }
+      let thread = Thread { continuation.resume(with: Result { try proveLogged(steps) }) }
       // A thread that a task runs on has 512 KB.
       thread.stackSize = 8 << 20
       thread.qualityOfService = .userInitiated
       thread.start()
+    }
+  }
+
+  private static func proveLogged(_ steps: Data) throws -> Proof {
+    let mode = lowMemory ? "low" : "normal"
+    let started = Date()
+    let cached = crsSizes()
+    log.notice("proof started, \(mode, privacy: .public) memory mode")
+    let made = Result { try proveNow(steps) }
+    let seconds = Date().timeIntervalSince(started)
+    // `zkm_prove_v6` downloads what it lacks of the CRS, so the proof's time includes the download.
+    let fetched = crsSizes().filter { cached[$0.key] != $0.value }
+    let fetchedBytes = fetched.values.reduce(0, +)
+    switch made {
+    case .success(let proof):
+      log.notice(
+        """
+        proof ok in \(seconds, format: .fixed(precision: 2), privacy: .public) s, \
+        \(mode, privacy: .public) memory mode, \(proof.fields.count, privacy: .public) bytes, \
+        \(proof.compressed.count, privacy: .public) compressed, CRS downloaded \
+        \(fetched.count, privacy: .public) files, \(fetchedBytes, privacy: .public) bytes
+        """)
+    case .failure(let error):
+      // The framework's words are free text, which could quote an input, so they stay private.
+      let step = (error as? Failed)?.step ?? "files"
+      log.error(
+        """
+        proof failed at \(step, privacy: .public) in \
+        \(seconds, format: .fixed(precision: 2), privacy: .public) s, \
+        \(mode, privacy: .public) memory mode, CRS downloaded \
+        \(fetched.count, privacy: .public) files, \(fetchedBytes, privacy: .public) bytes: \
+        \(error.localizedDescription)
+        """)
+    }
+    return try made.get()
+  }
+
+  /// Each CRS file's size, by name. Sizes alone: a file's dates are an API the App Store asks a
+  /// reason for.
+  private static func crsSizes() -> [String: Int] {
+    let files =
+      (try? FileManager.default.contentsOfDirectory(
+        at: crs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+    return files.reduce(into: [:]) { sizes, file in
+      let values = try? file.resourceValues(forKeys: [.fileSizeKey])
+      sizes[file.lastPathComponent] = values?.fileSize ?? 0
     }
   }
 
@@ -61,7 +115,8 @@ enum ChonkProver {
       let free = try files.temporaryDirectory
         .resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
       guard let free, free >= lowMemoryFreeBytes else {
-        throw Failed(errorDescription: "too little free storage for a low memory proof")
+        throw Failed(
+          step: "free storage", errorDescription: "too little free storage for a low memory proof")
       }
     }
     let run = work.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -74,7 +129,9 @@ enum ChonkProver {
     var reason = [CChar](repeating: 0, count: 1024)
     let status = zkm_prove_v6(
       inputs.path, out.path, crs.path, lowMemory ? 1 : 0, &reason, Int32(reason.count))
-    guard status == 0 else { throw Failed(errorDescription: String(cString: reason)) }
+    guard status == 0 else {
+      throw Failed(step: "framework", errorDescription: String(cString: reason))
+    }
     return Proof(
       fields: try Data(contentsOf: out.appendingPathComponent("proof")),
       compressed: try Data(contentsOf: out.appendingPathComponent("proof.compressed")))
@@ -90,13 +147,16 @@ extension EngineHost {
     content.addScriptMessageHandler(self, contentWorld: .page, name: Self.prover)
   }
 
-  /// Proves the steps the page sent and replies with the proof's two forms, all as base64.
+  /// Proves the steps the page sent and replies with the proof's two forms, all as base64. The app
+  /// holds background time while it proves.
   func prove(_ body: Any, _ reply: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
     guard let text = body as? String, let steps = Data(base64Encoded: text) else {
       reply(nil, "the steps are not base64")
       return
     }
+    let hold = lifecycle.hold("zk.money native proof")
     Task {
+      defer { hold.end() }
       do {
         let proof = try await ChonkProver.prove(steps)
         reply(
