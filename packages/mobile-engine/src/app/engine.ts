@@ -1,8 +1,6 @@
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
-  errorCopy,
-  errorWords,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -25,10 +23,8 @@ import {
   type Runtime,
   type RuntimeDeps,
 } from "@obsidion/front-core"
-import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
-  EngineFailure,
   EngineMethod,
   EngineRequests,
   EngineState,
@@ -37,6 +33,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { failureOf } from "./failure"
 import type { Paid, Payments } from "./payments"
 import type { WithdrawalTasks } from "./withdrawals"
 
@@ -146,12 +143,6 @@ function parse(params: string): unknown {
     throw new WalletError("invariant", "the request's params are not JSON", { cause })
   }
 }
-
-const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  message: errorCopy(e) ?? errorWords.unknown,
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-})
 
 // A balance poll republishes an equal value, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)

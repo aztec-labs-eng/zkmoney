@@ -1,9 +1,15 @@
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import {
   DEPOSIT_PHASE_COPY,
+  errorWords,
+  selectFeed,
+  WITHDRAWAL_FUNDS_UNSENT,
+  WITHDRAWAL_PHASE_COPY,
   type FeedItem,
   type PaylinkRecord,
   type SipaDeposit,
   type TokenTransaction,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { activityItems } from "../src/app/activity"
@@ -13,6 +19,7 @@ const BOB = `0x${"2e".repeat(32)}`
 const ZERO = `0x${"00".repeat(32)}`
 const DAI = 10n ** 18n
 const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
+const L1 = L1_CHAIN_ID.SEPOLIA
 /** The title front-core's row view gives a link this account made. */
 const SENT_LINK = "Sent via paylink"
 
@@ -101,6 +108,7 @@ describe("activityItems", () => {
         { id: "reg", ts: 0, direction: "in", pending: true, kind: "registration" },
       ],
       url,
+      L1,
     )
     expect(items).toEqual([
       {
@@ -121,7 +129,7 @@ describe("activityItems", () => {
   })
 
   it("gives a created link's address only while whoever holds it can claim it", () => {
-    const [open, claimed] = activityItems([link(true), link(false)], url)
+    const [open, claimed] = activityItems([link(true), link(false)], url, L1)
     expect(open).toEqual({
       id: "link-1",
       ts: 2_000,
@@ -150,6 +158,7 @@ describe("activityItems", () => {
         deposit({ phase: "resolved", amount: "0" }),
       ],
       url,
+      L1,
     )
     expect(swept).toEqual({
       id: "dep",
@@ -186,8 +195,188 @@ describe("activityItems", () => {
         }),
       ],
       url,
+      L1,
     )
     expect(swapped).toMatchObject({ amount: { atomic: (9n * DAI).toString(), decimals: 18 } })
     expect(ownToken).toMatchObject({ amount: { atomic: (9n * usd).toString(), decimals: 6 } })
+  })
+})
+
+describe("activityItems' withdrawals", () => {
+  const NOW = 1_800_000_000_000
+  const HOUR = 3_600_000
+  const TO = "0x00000000000000000000000000000000000000b0"
+  const BURN = `0x${"b1".repeat(32)}` as const
+  const RELEASE = `0x${"e1".repeat(32)}` as const
+  const GROUP = `0x${"9a".repeat(16)}` as const
+  const FIGURE = { atomic: ((125n * DAI) / 10n).toString(), decimals: 18 }
+  const record = (over: Partial<WithdrawalRecord>): WithdrawalRecord => ({
+    localId: "wdraw_1",
+    recipient: TO,
+    recipientProvenance: "saved-recipient",
+    recipientAlias: "savings",
+    amount: "12.5",
+    tokenSymbol: "DAI",
+    tokenDecimals: 18,
+    phase: "submitting",
+    startTime: NOW - 60_000,
+    ...over,
+  })
+  const empty = { records: [], loaded: true, failed: false }
+  /** The account's withdrawals as the page lists them: through front-core's feed, then the mapping. */
+  const listed = (withdrawals: WithdrawalRecord[], l1ChainId: number = L1) =>
+    activityItems(
+      selectFeed(
+        {
+          rows: empty,
+          links: empty,
+          operations: empty,
+          requests: [],
+          requestsLoaded: true,
+          deposits: empty,
+          withdrawals: { records: withdrawals, hydrated: true },
+          bridgeIns: { records: [], hydrated: true },
+          upgrades: { items: [], recipients: new Set(), loaded: true },
+          moves: empty,
+          movesReplayed: true,
+          oldVersionWithdrawals: [],
+          processing: new Map(),
+          rotations: [],
+          catchingUp: false,
+          now: NOW,
+        },
+        { contacts: { rows: [], hydrated: true, failed: false }, registrations: { records: [] } },
+      ).items,
+      url,
+      l1ChainId,
+    )
+
+  it("lists a burn being proven as a pending withdrawal of its amount to its raw address", () => {
+    expect(listed([record({})])).toEqual([
+      {
+        id: "wdraw_1",
+        ts: expect.any(Number),
+        direction: "out",
+        pending: true,
+        amount: FIGURE,
+        kind: "withdrawal",
+        phase: "submitting",
+        label: WITHDRAWAL_PHASE_COPY.submitting.pill,
+        chain: { id: L1 },
+        recipient: TO,
+      },
+    ])
+  })
+
+  it.each([
+    { phase: "l2_mined", pending: true },
+    { phase: "awaiting_proven", pending: true },
+    { phase: "finalizing_l1", pending: true },
+    { phase: "swapping", pending: true },
+    { phase: "bridging", pending: true },
+    { phase: "recoverable", pending: true },
+    { phase: "recovered", pending: false },
+    { phase: "failed", pending: false },
+  ] as const)("lists a sent burn at $phase with its badge and its transaction", (row) => {
+    const [item] = listed([
+      record({ phase: row.phase, l2TxHash: BURN, phaseEnteredAt: NOW - 60_000 }),
+    ])
+    expect(item).toMatchObject({
+      kind: "withdrawal",
+      phase: row.phase,
+      pending: row.pending,
+      label: WITHDRAWAL_PHASE_COPY[row.phase].pill,
+      tx: { hash: BURN, url: url(BURN) },
+    })
+    expect(item).not.toHaveProperty("delayed")
+  })
+
+  it("names the release Ethereum paid on its explorer, and gives only its hash on a local chain", () => {
+    const paid = record({ phase: "done", l2TxHash: BURN, l1TxHash: RELEASE, endTime: NOW })
+    const [item] = listed([paid])
+    expect(item).toMatchObject({
+      phase: "done",
+      pending: false,
+      l1Tx: { hash: RELEASE, url: `https://sepolia.etherscan.io/tx/${RELEASE}` },
+    })
+    expect(item).not.toHaveProperty("label")
+    const [local] = listed([paid], L1_CHAIN_ID.LOCAL)
+    expect(local).toMatchObject({ chain: { id: L1_CHAIN_ID.LOCAL }, l1Tx: { hash: RELEASE } })
+    expect(local).not.toHaveProperty("l1Tx.url")
+  })
+
+  it("names a bridge's destination chain, and says so once the bridge filled it", () => {
+    const bridgeOut = { chainId: 8453, chainName: "Base" } as WithdrawalRecord["bridgeOut"]
+    const [bridging, filled] = listed([
+      record({ localId: "a", phase: "bridging", l2TxHash: BURN, bridgeOut, startTime: NOW - 1 }),
+      record({
+        localId: "b",
+        phase: "done",
+        l2TxHash: BURN,
+        bridgeOut: { ...bridgeOut!, fillTxHash: RELEASE },
+        endTime: NOW - 2,
+      }),
+    ])
+    expect(bridging).toMatchObject({ id: "a", chain: { id: 8453, name: "Base" } })
+    expect(bridging).not.toHaveProperty("bridgeFilled")
+    expect(filled).toMatchObject({ id: "b", chain: { id: 8453, name: "Base" }, bridgeFilled: true })
+  })
+
+  it("says a release that waits past the hour is delayed, and still pending", () => {
+    const [item] = listed([
+      record({ phase: "l2_mined", l2TxHash: BURN, phaseEnteredAt: NOW - 2 * HOUR }),
+    ])
+    expect(item).toMatchObject({ phase: "l2_mined", pending: true, delayed: true })
+    expect(item).not.toHaveProperty("failure")
+  })
+
+  it("words a failure as the error catalog words its code", () => {
+    const [item] = listed([record({ phase: "failed", failure: { code: "tx.failed" } })])
+    expect(item).toMatchObject({
+      phase: "failed",
+      failure: { code: "tx.failed", message: errorWords["tx.failed"] },
+    })
+  })
+
+  it("keeps what a burn paid for when it funded one of the wallet's own addresses", () => {
+    const [item] = listed([record({ intent: "migration", l2TxHash: BURN, phase: "l2_mined" })])
+    expect(item).toMatchObject({ intent: "migration" })
+  })
+
+  it("lists a group's legs as one withdrawal: its head's, with the group's phase, sum and wait", () => {
+    const gas = record({
+      localId: "gas",
+      groupId: GROUP,
+      groupLeg: "gas",
+      amount: "0.5",
+      phase: "done",
+      l2TxHash: BURN,
+      startTime: NOW - 120_000,
+      endTime: NOW - 90_000,
+    })
+    const funds = record({
+      localId: "funds",
+      groupId: GROUP,
+      groupLeg: "funds",
+      amount: "12",
+      phase: "finalizing_l1",
+      l2TxHash: RELEASE,
+      phaseEnteredAt: NOW - 2 * HOUR,
+    })
+    expect(listed([gas, funds])).toEqual([
+      expect.objectContaining({
+        id: GROUP,
+        pending: true,
+        amount: FIGURE,
+        tx: { hash: BURN, url: url(BURN) },
+        kind: "withdrawal",
+        phase: "finalizing_l1",
+        label: WITHDRAWAL_PHASE_COPY.finalizing_l1.pill,
+        recipient: TO,
+        delayed: true,
+      }),
+    ])
+    const [unsent] = listed([gas])
+    expect(unsent).toMatchObject({ id: GROUP, label: WITHDRAWAL_FUNDS_UNSENT })
   })
 })

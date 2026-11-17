@@ -1,6 +1,8 @@
-// The account's activity: the transfers and links the chain gives back and the deposits the page
-// replays, merged by the web wallet's feed and put in the words the app lists.
-import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
+// The account's activity: the transfers and links the chain gives back, the deposits the page
+// replays and the account's withdrawals, merged by the web wallet's feed and put in the words the
+// app lists.
+import { DEFAULT_DECIMALS, L1_CHAIN_ID, type Network } from "@obsidion/core/constants"
+import type { Failure } from "@obsidion/core/errors"
 import {
   checkSpentViaPaylinkService,
   createCatchUp,
@@ -25,6 +27,10 @@ import {
   sweepLinks,
   TransferEventScanner,
   validateAddress,
+  WITHDRAWAL_FUNDS_UNSENT,
+  WITHDRAWAL_PHASE_COPY,
+  withdrawalGroupAmount,
+  worstWithdrawalPhase,
   type Contacts,
   type Database,
   type FeedItem,
@@ -38,6 +44,9 @@ import {
   type Transaction,
   type Transfers,
   type TransferScanPass,
+  type WithdrawalPhase,
+  type WithdrawalRecord,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -48,10 +57,18 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { parseUnits } from "viem"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
+import { keptFailure } from "./failure"
 
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
+
+/** Ethereum's public explorers, as the web wallet's `lib/explorer.ts` lists them. A local chain has none. */
+const L1_EXPLORERS: Readonly<Record<number, string>> = {
+  [L1_CHAIN_ID.MAINNET]: "https://etherscan.io",
+  [L1_CHAIN_ID.SEPOLIA]: "https://sepolia.etherscan.io",
+}
 
 /** A source the page has none of, as an empty slot of the feed. */
 const fixed = <T>(value: T): ReadonlyStore<T> => memoryStore(value).readonly
@@ -71,6 +88,9 @@ export interface ActivityDeps {
   deposits: Pick<SipaDeposits, "view">
   /** The account's payments: a link's funding is its operation's. */
   operations: Pick<Operations, "view">
+  withdrawals: Pick<Withdrawals, "list">
+  /** The chain the account withdraws to. */
+  l1ChainId: number
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
   tag?: string
@@ -117,10 +137,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const empty = { records: [], loaded: true, failed: false }
 
   const transactions = transfers.where("time", { reverse: true })
-  // The page keeps no requests, withdrawals or moves: a slot it has no source for stays empty.
+  // The page keeps no requests or moves: a slot it has no source for stays empty.
   const base = feedBase(
     { view: fixed([]), loaded: fixed(true) },
-    { list: fixed({ records: [], hydrated: true }) },
+    deps.withdrawals,
     deps.deposits,
     { list: fixed({ records: [], hydrated: true }) },
     fixed(new Map()),
@@ -148,7 +168,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
       })
       return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`),
+        items: activityItems(feed.items, (hash) => `${explorer}${hash}`, deps.l1ChainId),
         complete: feed.hydrated,
       }
     },
@@ -219,7 +239,9 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
+  l1ChainId: number,
 ): ActivityItem[] {
+  const l1Explorer = L1_EXPLORERS[l1ChainId]
   return items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
@@ -227,6 +249,40 @@ export function activityItems(
     const amount = (atomic: bigint, decimals: number) => ({
       amount: { atomic: atomic.toString(), decimals },
     })
+    /** One withdrawal: a record, or a group as its head with the group's phase and sum. */
+    const withdrawal = (
+      record: WithdrawalRecord,
+      shown: {
+        phase: WithdrawalPhase
+        label: string | undefined
+        amount: string
+        delayed: boolean
+        failure: Failure | undefined
+        intent: WithdrawalRecord["intent"]
+        registrationTag?: string
+      },
+    ): ActivityItem => {
+      const { bridgeOut, l1TxHash } = record
+      const { failure, intent, registrationTag } = shown
+      return {
+        ...base,
+        ...amount(parseUnits(shown.amount, record.tokenDecimals), record.tokenDecimals),
+        ...onChain(record.l2TxHash),
+        kind: "withdrawal",
+        phase: shown.phase,
+        ...(shown.label && { label: shown.label }),
+        chain: bridgeOut ? { id: bridgeOut.chainId, name: bridgeOut.chainName } : { id: l1ChainId },
+        recipient: record.recipient,
+        ...(l1TxHash && {
+          l1Tx: { hash: l1TxHash, ...(l1Explorer && { url: `${l1Explorer}/tx/${l1TxHash}` }) },
+        }),
+        ...(intent && { intent }),
+        ...(registrationTag && { registrationTag }),
+        ...(bridgeOut?.fillTxHash && { bridgeFilled: true as const }),
+        ...(shown.delayed && { delayed: true as const }),
+        ...(failure && { failure: keptFailure(failure) }),
+      }
+    }
     switch (item.kind) {
       case "tx": {
         const { tx } = item
@@ -266,6 +322,34 @@ export function activityItems(
             ...(view.canShare && link.paylink && { url: link.paylink }),
             ...(link.untilClaimable !== undefined && { claimableUntil: link.untilClaimable }),
           },
+        ]
+      }
+      case "withdrawal": {
+        const { record } = item
+        return [
+          withdrawal(record, {
+            phase: record.phase,
+            label: WITHDRAWAL_PHASE_COPY[record.phase].pill,
+            amount: record.amount,
+            delayed: item.delayed,
+            failure: record.failure,
+            intent: item.intent,
+            ...(item.registrationTag && { registrationTag: item.registrationTag }),
+          }),
+        ]
+      }
+      case "withdrawalGroup": {
+        const { group, head } = item
+        const phase = worstWithdrawalPhase(group)
+        return [
+          withdrawal(head, {
+            phase,
+            label: item.unsent ? WITHDRAWAL_FUNDS_UNSENT : WITHDRAWAL_PHASE_COPY[phase].pill,
+            amount: withdrawalGroupAmount(group),
+            delayed: !!item.delayed,
+            failure: group.records.find((r) => r.failure)?.failure,
+            intent: head.intent,
+          }),
         ]
       }
       case "deposit": {

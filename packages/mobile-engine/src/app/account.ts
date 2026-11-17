@@ -276,6 +276,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts,
       deposits: store,
       operations,
+      withdrawals: core.withdrawals,
+      l1ChainId,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
       network,

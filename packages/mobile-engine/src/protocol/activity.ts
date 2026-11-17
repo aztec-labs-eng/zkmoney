@@ -1,5 +1,7 @@
 /** The account's activity: every movement of its funds. */
 
+import type { EngineFailure } from "../protocol"
+
 /** A figure in a token's base units: whole units as decimal text, and the token's decimals. */
 export interface EngineAmount {
   atomic: string
@@ -18,6 +20,22 @@ export interface Counterparty {
 
 /** A transaction's own state. */
 export type TxState = "pending" | "success" | "failed"
+
+/**
+ * Where a withdrawal is: in flight from `submitting` to `bridging`, then `done`, `recoverable`,
+ * `recovered` or `failed`. `swapping`, `bridging`, `recoverable` and `recovered` are a swap's.
+ */
+export type WithdrawalPhase =
+  | "submitting"
+  | "l2_mined"
+  | "awaiting_proven"
+  | "finalizing_l1"
+  | "swapping"
+  | "bridging"
+  | "recoverable"
+  | "recovered"
+  | "done"
+  | "failed"
 
 /** One movement of the account's funds, as the activity lists it. */
 export type ActivityItem = {
@@ -47,6 +65,28 @@ export type ActivityItem = {
       url?: string
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
+    }
+  | {
+      kind: "withdrawal"
+      phase: WithdrawalPhase
+      /** The withdrawal's badge, in front-core's words. Absent once it is paid. */
+      label?: string
+      /** Where the funds arrive: Ethereum by its chain id, else a bridge's destination chain. */
+      chain: { id: number; name?: string }
+      /** The L1 address the funds go to. */
+      recipient: string
+      /** The L1 transaction that paid the recipient, and its page where the chain has an explorer. */
+      l1Tx?: { hash: string; url?: string }
+      /** The burn paid one of this wallet's own deposit addresses, not a cash-out. */
+      intent?: "registration" | "migration" | "backup"
+      /** The name a burn to this wallet's registration address paid for. */
+      registrationTag?: string
+      /** The bridge filled it on the destination chain. */
+      bridgeFilled?: true
+      /** It waits longer than usual. It has not failed. */
+      delayed?: true
+      /** Why it failed. */
+      failure?: EngineFailure
     }
   | {
       kind: "deposit"

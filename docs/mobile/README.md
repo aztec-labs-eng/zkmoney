@@ -125,6 +125,8 @@ The page makes no withdrawal, but it follows the account's (`src/app/withdrawals
 - a reorg pass every 30 seconds, which reopens a withdrawal or a payment whose transaction the chain took back, and then reads the balance again;
 - the rescan, which rebuilds the account's past withdrawals from its own burn events on chain. It runs once per sign-in, after `firstBalance` and `depositsReplayed`. A sign-in that emptied the PXE and the wallet database gets the account's withdrawals back only this way. The page holds no Savings, so it rescans Main's token alone.
 
+The account's activity lists each withdrawal, from its record in the Store (`src/app/activity.ts`). Front-core's feed builds the item, with its `pending` and `delayed`, and the page sends the record's phase, amount, recipient, destination chain and transactions, front-core's badge for the phase, and a failure in the error catalog's words. A group of legs lists as one withdrawal: its head's, with the group's worst phase, its sum and its wait. Ethereum's release links to Etherscan, and a local chain gives its hash alone.
+
 ## Paying and requesting
 
 A signed-in account can send to a name, make a paylink and make a request link (`src/app/payments.ts`). The page calls the sdk's token and paylink services itself, as the keyboard prototype's page does.
@@ -203,11 +205,12 @@ These are not built:
 
 ## What the page repeats from the web wallet
 
-The page may not import `web-wallet`, so it repeats three small pieces of it:
+The page may not import `web-wallet`, so it repeats four small pieces of it:
 
 - the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
 - the two shims in `src/shims`, for a native KZG addon and `node:module`;
-- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
+- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does;
+- the two Ethereum explorers in `src/app/activity.ts`, which the web wallet's `lib/explorer.ts` lists with the bridge's chains.
 
 A package below both fronts should own them, beside `passkey-web`.
 
