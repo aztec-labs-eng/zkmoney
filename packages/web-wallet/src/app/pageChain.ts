@@ -12,8 +12,6 @@ import {
   fleetSignerConnector,
   keyedService,
   fixed,
-  trackerRails,
-  withdrawalReads,
   type BridgeInProvider,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
@@ -26,10 +24,6 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
-  withdrawalExecutor,
-  type BridgeOutAsk,
-  type BridgeOutChain,
-  type BridgeOutPriced,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
@@ -44,22 +38,26 @@ import {
 import {
   acrossBridgeOut,
   bridgeOutQueries,
+  type BridgeOutAsk,
+  type BridgeOutChain,
+  type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
-import { simulateSwapForTuple } from "../features/withdraw/withdrawQuote"
 import {
-  swapQuotes,
+  simulateSwapForTuple,
   type ExecutorTerms,
-  type FasterWithdrawalQuote,
   type SwapArgs,
   type SwapQuote,
-} from "@obsidion/front-core"
+} from "../features/withdraw/withdrawQuote"
+import { swapQuotes } from "../features/withdraw/swapQuotes"
+import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
+import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
 import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
@@ -68,6 +66,7 @@ export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut |
 
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
+const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
 const sourceGeneration = () => import("../platform/sourceGeneration")
 const depositArrival = () => import("../features/deposit/depositArrival")
 
@@ -150,7 +149,10 @@ export function createPageChain(
   })
   const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
     load: async (token) => {
-      const { paylinkTuple } = await paylinkSource()
+      const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
+        paylinkSource(),
+        withdrawalFee(),
+      ])
       return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
     },
   })
@@ -192,7 +194,10 @@ export function createPageChain(
     ),
     ...withdrawalReads(client, query),
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
-      load: async (signal) => withdrawalExecutor(reads, await tuple.read(signal)),
+      load: async (signal) => {
+        const { withdrawalExecutor } = await withdrawalFee()
+        return withdrawalExecutor(reads, await tuple.read(signal))
+      },
     })(),
     paylinkExecutor: paylinkExecutors,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
