@@ -4,9 +4,10 @@
  * every minute while visible, and reports whether its latest rebuild read every link.
  */
 import { afterEach, expect, it, vi } from "vitest"
-import { startRuntime, type ReadonlyStore, type Task } from "@obsidion/front-core"
-import { paylinkSweep, type SweepPass } from "../../../src/features/paylink/paylinkTasks"
-import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
+import { paylinkSweep, type SweepPass } from "../../src/engine/paylinkTasks"
+import { startRuntime, type Task } from "../../src/engine/runtime"
+import type { ReadonlyStore } from "../../src/engine/store"
+import { later, periodicSteps, sessions, table } from "./taskTable"
 
 const ends: (() => void)[] = []
 afterEach(() => {
