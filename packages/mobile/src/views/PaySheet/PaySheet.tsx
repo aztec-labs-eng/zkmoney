@@ -26,6 +26,7 @@ import {
   checkAmount,
   payRequest,
   shownAmount,
+  spendable,
   type PayOutcome,
   type TagCheck,
 } from "../../logic/pay/pay"
@@ -65,7 +66,7 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
     if (signedOut && !outcome && !working) onClose()
   }, [signedOut, outcome, working, onClose])
 
-  const { balance } = account
+  const balance = spendable(account.balance)
   const toTag = to.kind === "tag"
   const words = toTag ? copy.tag : copy.link
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE

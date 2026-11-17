@@ -5,7 +5,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
 import { afterSignIn, IDLE } from "../../logic/signIn/signIn"
@@ -87,6 +87,11 @@ export function Root({ engine, testPasskey }: Props) {
   const openContacts = () => {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
+  }
+
+  if (screen.name === "outdated") {
+    const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
+    return <BootScreen engine={engine} notHosted={protocols} />
   }
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that

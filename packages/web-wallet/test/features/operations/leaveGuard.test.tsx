@@ -16,7 +16,7 @@ import { resetModulesAsActiveTab } from "../../support/activeTab"
 async function page() {
   await resetModulesAsActiveTab()
   const { trackSubmission } = await import("@obsidion/front-core")
-  const { runOperation } = await import("../../../src/features/operations/operations")
+  const { runOperation } = await import("@obsidion/front-core")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const session = (await import("../../support/operations")).testSession()

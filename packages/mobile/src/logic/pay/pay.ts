@@ -51,6 +51,13 @@ export function amountProblem(text: string): "number" | "places" | undefined {
 
 export type AmountCheck = "blank" | "invalid" | "over" | "ok"
 
+/**
+ * The figure a payment may spend from: none while it is an earlier launch's, which can be days old,
+ * as the web wallet's pay form waits for a read this session.
+ */
+export const spendable = (balance?: EngineBalance): Balance | undefined =>
+  balance?.updating ? undefined : balance
+
 /** How a typed amount reads. Only a payment out of `balance` can be over it. */
 export function checkAmount(text: string, balance?: Balance): AmountCheck {
   if (!text.trim()) return "blank"
