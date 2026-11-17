@@ -23,6 +23,7 @@ import type { ConfirmationListener } from "../core/services/coordination/ReorgMo
 import type { ChainFacts } from "../oxide/chainFacts"
 import type { withdrawalReads } from "../oxide/executorReads"
 import { portalDomainOfToken } from "../oxide/oxideToken"
+import type { Database } from "./database"
 import { WalletError } from "./errors"
 import { reorg } from "./reorg"
 import { task, within, type Task } from "./runtime"
@@ -35,6 +36,9 @@ const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 
 /** What a Session's withdrawals read beside its core. */
 export interface WithdrawalsSliceDeps {
+  /** The Session's scope of the page's Database. */
+  db: Database
+  now: () => number
   wallet: Service<Pick<ObsidionWallet, "node">>
   /** The manifest's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
@@ -46,15 +50,21 @@ export interface WithdrawalsSlice {
   withdrawalTracker: Task
 }
 
-/** Opens a Session's withdrawals with its core, as `openSessionCore`'s slice. */
-export function withdrawalsSlice(deps: WithdrawalsSliceDeps): SessionSlice<WithdrawalsSlice> {
-  return ({ db, now, operations }) => {
-    const withdrawals = createWithdrawals({ db, now })
-    return {
-      withdrawals,
-      withdrawalTracker: withdrawalTracker({ ...deps, store: withdrawals, operations, now }),
-    }
-  }
+/**
+ * Opens a Session's withdrawals Store at once, so its opens queue ahead of the core's, and returns
+ * the slice that puts the tracker over the core's operations.
+ */
+export function withdrawalsSlice({
+  db,
+  now,
+  wallet,
+  rails,
+}: WithdrawalsSliceDeps): SessionSlice<WithdrawalsSlice> {
+  const withdrawals = createWithdrawals({ db, now })
+  return ({ operations }) => ({
+    withdrawals,
+    withdrawalTracker: withdrawalTracker({ wallet, rails, store: withdrawals, operations, now }),
+  })
 }
 
 /** An account's rescan of its withdrawals, once per Session. */

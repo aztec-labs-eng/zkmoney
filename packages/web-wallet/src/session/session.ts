@@ -225,6 +225,12 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
+  const withdrawalSlice = withdrawalsSlice({
+    db,
+    now,
+    wallet,
+    rails: () => deps.page.chain.withdrawalRails().ready(),
+  })
   const bridgeIns = createBridgeIns({ db })
   const {
     sipaDeposits,
@@ -250,7 +256,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       },
       operations: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
     },
-    slice: withdrawalsSlice({ wallet, rails: () => deps.page.chain.withdrawalRails().ready() }),
+    slice: withdrawalSlice,
   })
   const registrations = createRegistrations({
     db,

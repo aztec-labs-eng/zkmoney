@@ -26,7 +26,7 @@ export interface SessionCoreDeps<T extends object = object> {
     sipaDeposits?: SipaDepositsDeps["legacy"]
     operations?: Parameters<typeof createOperations>[0]["legacy"]
   }
-  /** The areas' Stores and Tasks, opened over the core with it. */
+  /** An area's Tasks over the core, from a slice made before it. */
   slice?: SessionSlice<T>
 }
 
@@ -45,12 +45,10 @@ export interface SessionCore {
 }
 
 /**
- * An area's Stores and Tasks, opened over the core with it: each area's front-core factory makes
- * one, and a front that takes several spreads their results into one.
+ * An area's Stores and Tasks. Its front-core factory opens the Stores as it makes the slice, ahead
+ * of the core's; `openSessionCore` then builds its Tasks over the core.
  */
-export type SessionSlice<T extends object> = (
-  core: SessionCore & Pick<SessionCoreDeps, "db" | "now">,
-) => T
+export type SessionSlice<T extends object> = (core: SessionCore) => T
 
 export function openSessionCore<T extends object = object>(
   deps: SessionCoreDeps<T> & { account: true },
@@ -77,5 +75,5 @@ export function openSessionCore<T extends object>(deps: SessionCoreDeps<T>): Ses
     paylinks: createPaylinks({ db, transfers }),
     milestones: createMilestones({ catchUp: deps.catchUp, sinceLoad: deps.sinceLoad }),
   }
-  return Object.assign(core, deps.slice?.({ ...core, db, now }))
+  return Object.assign(core, deps.slice?.(core))
 }
