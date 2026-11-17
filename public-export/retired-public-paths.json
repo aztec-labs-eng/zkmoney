@@ -116,6 +116,7 @@
   "packages/web-wallet/src/ui/bakedProfileNotice.css",
   "packages/web-wallet/src/ui/teeSignerNotice.css",
   "packages/web-wallet/test/admission.test.ts",
+  "packages/web-wallet/test/app/savingsPrices.test.ts",
   "packages/web-wallet/test/bakedProfileNotice.test.tsx",
   "packages/web-wallet/test/bridgeListener.test.ts",
   "packages/web-wallet/test/bridgeProtocol.test.ts",
