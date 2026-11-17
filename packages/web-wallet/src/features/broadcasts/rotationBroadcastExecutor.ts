@@ -45,7 +45,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
+import { registeredBroadcaster } from "@obsidion/front-core"
 import type { ExecutorSession, Session } from "../../session/session"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */

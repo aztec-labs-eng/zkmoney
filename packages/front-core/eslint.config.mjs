@@ -43,6 +43,7 @@ export default migrated({
     "src/oxide/broadcastState.ts",
     "src/oxide/oxideTokenContract.ts",
     "src/oxide/registrationExecutor.ts",
+    "src/oxide/registrationBroadcast.ts",
     "src/oxide/addressesPublishing.ts",
     "src/oxide/depositHandOutFlow.ts",
     "src/oxide/depositTarget.ts",
