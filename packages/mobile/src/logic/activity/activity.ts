@@ -1,5 +1,5 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import type { BadgeTone, IconName } from "../../ds"
+import type { BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { exactDollars } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
@@ -105,7 +105,7 @@ function signed(item: ActivityItem): string {
 }
 
 export interface RowView {
-  title: string
+  counterparty: string
   amount: string
   status?: Badge
   avatar: { name: string } | { icon: IconName }
@@ -115,24 +115,24 @@ export interface RowView {
 export function rowView(item: ListedItem): RowView {
   switch (item.kind) {
     case "transfer": {
-      const title = counterpartyName(item)
+      const counterparty = counterpartyName(item)
       return {
-        title,
+        counterparty,
         amount: signed(item),
         status: badge(stateLabel(item.state)),
-        avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: title },
+        avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
       }
     }
     case "paylink":
       return {
-        title: item.title,
+        counterparty: item.title,
         amount: signed(item),
         status: badge(item.label),
         avatar: { icon: "link" },
       }
     case "deposit":
       return {
-        title: copy.counterparty.deposit,
+        counterparty: copy.counterparty.deposit,
         amount: signed(item),
         status: badge(item.label),
         avatar: { icon: "arrow-down-circle" },

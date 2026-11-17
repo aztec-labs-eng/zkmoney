@@ -32,7 +32,7 @@ import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
-import type { PrimedReads } from "@obsidion/front-core"
+import type { PrimedReads } from "../app/pageChain"
 import {
   activeNamespace,
   closeSession,
