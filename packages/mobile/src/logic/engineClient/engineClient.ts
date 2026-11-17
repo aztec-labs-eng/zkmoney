@@ -3,8 +3,13 @@ import type {
   EngineReply,
   EngineRequests,
   EngineState,
+  ProtocolVersion,
   SignedMethod,
+  SignedParams,
 } from "@obsidion/mobile-engine/protocol"
+
+/** The bridge protocol this app speaks: a page that posts another can't serve it. */
+export const PROTOCOL: ProtocolVersion = 1
 
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
@@ -38,10 +43,7 @@ export interface EngineClient {
    * A payment, made from the tap that confirms it: the page may ask the passkey for one
    * signature. Never rejects.
    */
-  requestSigned<M extends SignedMethod>(
-    method: M,
-    params: EngineRequests[M]["params"],
-  ): Promise<EngineReply<M>>
+  requestSigned<M extends SignedMethod>(method: M, params: SignedParams<M>): Promise<EngineReply<M>>
   /** The bundled page's passkey domain. */
   passkeyDomain: string | undefined
   /** Never rejects. Undefined when the user dismissed the passkey sheet. */
