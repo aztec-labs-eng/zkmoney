@@ -104,7 +104,6 @@ import {
   UpgradeSign,
 } from "../upgradeFlow"
 import { BugReportModal } from "../../../ui/FeedbackModals"
-import { useSubmit } from "../../../ui/hooks"
 import { ErrorSheet } from "../../cutover/sheets"
 import { errorCopy, upgradeDoneCopy, upgradingCopy } from "../../cutover/cutoverCopy"
 import { useNetworkReady } from "../../cutover/networkReady"
@@ -112,7 +111,7 @@ import { notifyIfArmed } from "../../cutover/notify"
 import { queueProgress, upgradeProgress, upgradeSteps } from "../../cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../../upgradeFreeze"
 import { useBackGuard } from "../backGuard"
-import { sendHaltReport } from "../haltReport"
+import { useHaltReport } from "../haltReport"
 import {
   actionUpgradeTitle,
   checkingLead,
@@ -296,9 +295,7 @@ export function MigrationDetectionMount() {
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
   // A hard halt's report: the stopped run cannot go on, so its sheet sends this instead of a retry.
-  const haltReport = useSubmit(() =>
-    metadataRecord ? sendHaltReport(metadataRecord) : Promise.resolve(false),
-  )
+  const haltReport = useHaltReport(metadataRecord)
   const analyticsConsent = useStore(device, (s) => s.analyticsConsent)
   const [celebrate, setCelebrate] = useState(false)
   // Whether the run the user started here moves no funds, fixed at its start: a funded run's
@@ -2034,7 +2031,7 @@ export function MigrationDetectionMount() {
                   reference={(metadataRecord.id ?? "").slice(0, 8).toUpperCase()}
                   report={
                     hardHalt(metadataRecord)
-                      ? { status: haltReport.status, onSend: () => void haltReport.submit() }
+                      ? { status: haltReport.status, onSend: () => void haltReport.send() }
                       : undefined
                   }
                   onRetry={resume}
@@ -2235,7 +2232,7 @@ export function MigrationDetectionMount() {
                 title={errorCopy.report[haltReport.status]}
                 isLoading={haltReport.status === "sending"}
                 isDisabled={haltReport.status === "sent"}
-                onClick={() => void haltReport.submit()}
+                onClick={() => void haltReport.send()}
               />
             ) : offer ? (
               <PrimaryGradientButton

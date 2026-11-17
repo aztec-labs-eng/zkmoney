@@ -1,4 +1,5 @@
 import type { MetadataMigrationRecord } from "@obsidion/front-core"
+import { useState } from "react"
 import { reportEnv } from "../../errors/errorModal"
 import { sendErrorReport } from "../../errors/shareErrorReport"
 
@@ -26,3 +27,24 @@ export const sendHaltReport = (record: MetadataMigrationRecord): Promise<boolean
     context: "migration",
     env: reportEnv(),
   })
+
+type HaltReportStatus = "idle" | "sending" | "sent" | "failed"
+
+/**
+ * The report of the halt a record names. Another run's stop, or a new halt of the same run, reads
+ * as unsent; a send that finishes after another report started leaves that report alone.
+ */
+export function useHaltReport(record: MetadataMigrationRecord | null) {
+  const [report, setReport] = useState<{ key: string; status: Exclude<HaltReportStatus, "idle"> }>()
+  const key = record ? `${record.id}/${haltId(record)}` : undefined
+  const status: HaltReportStatus = report && report.key === key ? report.status : "idle"
+  const send = async () => {
+    if (!record || !key) return
+    setReport({ key, status: "sending" })
+    const sent = await sendHaltReport(record)
+    setReport((current) =>
+      current?.key === key ? { key, status: sent ? "sent" : "failed" } : current,
+    )
+  }
+  return { status, send }
+}
