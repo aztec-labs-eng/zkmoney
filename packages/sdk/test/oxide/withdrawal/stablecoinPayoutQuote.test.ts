@@ -55,6 +55,7 @@ const args = {
 
 describe("quoteStablecoinPayout", () => {
   it.each([
+    ["DAI", 99n * 10n ** 18n],
     ["USDC", 98_000_000n],
     ["USDT", 97_000_000n],
   ] as const)("prices what the recipient gets in %s", async (output, expected) => {
@@ -64,6 +65,9 @@ describe("quoteStablecoinPayout", () => {
       transfer(USDT, RECIPIENT, 97_000_000n),
       transfer(USDC, ELSEWHERE, 1n),
     ]
-    expect(await quoteStablecoinPayout(l1(run), { ...args, output })).toBe(expected)
+    expect(await quoteStablecoinPayout(l1(run), { ...args, output })).toEqual({
+      amountOut: expected,
+      gasOut: 0n,
+    })
   })
 })
