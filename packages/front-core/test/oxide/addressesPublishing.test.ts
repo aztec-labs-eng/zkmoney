@@ -1,11 +1,8 @@
 // @vitest-environment node
 /** The shown, unfunded deposit addresses whose broadcast still has to land. */
 import { describe, expect, it } from "vitest"
-import type { BroadcastJob } from "@obsidion/front-core"
-import {
-  AddressesPublishingError,
-  addressesPublishing,
-} from "../../../src/features/deposit/addressesPublishing"
+import type { BroadcastJob } from "../../src/engine"
+import { AddressesPublishingError, addressesPublishing } from "../../src/oxide/addressesPublishing"
 
 const job = (patch: Partial<BroadcastJob> = {}): BroadcastJob => ({
   address: `0x${"11".repeat(20)}`,

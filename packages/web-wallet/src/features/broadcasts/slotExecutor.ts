@@ -46,9 +46,14 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import type { ExecutorSession } from "../../session/session"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
-import { predictSipaCandidate } from "../deposit/sipaPredict"
-import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
-import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
+import {
+  deriveSipa,
+  predictSipaCandidate,
+  sipaPoolDeployment,
+  type SipaDiscovery,
+  type SipaKeys,
+} from "@obsidion/front-core"
+import { sipaRailPage } from "../deposit/sipaRailPage"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 
 /** What a broadcast publishes for one address. */
@@ -185,7 +190,8 @@ async function broadcastSipa(
 
   const contractService = await opts.session.contractService.ready()
   const derived =
-    slot && (await deriveSipa(opts.session.page, wallet, tuple, keys, slot.day, slot.nonce))
+    slot &&
+    (await deriveSipa(sipaRailPage(opts.session.page), wallet, tuple, keys, slot.day, slot.nonce))
   // The user already holds the address and may have shared it. Broadcasting anything else strands
   // whatever they were sent.
   const inputs: SipaPublishInputs | null =

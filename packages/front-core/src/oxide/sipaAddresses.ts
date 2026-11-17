@@ -20,36 +20,28 @@ import {
   SipaSelfResolver,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  broadcastJob,
-  broadcastJobs,
-  deriveSelfSipaKey,
-  findOwnSlot,
-  loadRecords,
-  RESOLVER_LOOKBACK_DAYS,
-  SELF_SLOTS,
-  selfDeployment,
-  selfSipaResolverKeys,
-  task,
-  WalletError,
-  watchJob,
-  type After,
-  type IdentityView,
-  type ReadonlyStore,
-  type SipaDeposit,
-  type SipaDepositFields,
-  type SipaDeposits,
-  type Task,
-  type Service,
-  RegistrationPendingError,
-} from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
+import { WalletError } from "../engine/errors"
+import type { IdentityView } from "../engine/identity"
+import type { After } from "../engine/milestones"
+import { loadRecords } from "../engine/persistentStore"
+import { task, type Task } from "../engine/runtime"
+import type { Service } from "../engine/service"
+import { broadcastJob, broadcastJobs, watchJob } from "../engine/sipaBroadcasts"
+import type { SipaDeposit, SipaDeposits } from "../engine/sipaDeposits"
+import type { SipaDepositFields } from "../engine/sipaDepositTransition"
+import type { ReadonlyStore } from "../engine/store"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
-import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"
-import type { DepositAddress } from "../sipa/depositTarget"
+import type { DepositAddress } from "./depositTarget"
+import { deriveSelfSipaKey, selfSipaResolverKeys } from "./oxideAccountKeys"
+import { requireTupleField } from "./oxideTupleField"
+import { findOwnSlot, RESOLVER_LOOKBACK_DAYS, SELF_SLOTS, selfDeployment } from "./resolverPayments"
+import {
+  pinnedToken,
+  windowKeys,
+  type SipaDiscovery,
+  type SipaKeys,
+  type SipaRailPage,
+} from "./sipaRail"
 
 /** Progress stages for a wallet-driven deposit. */
 export type DepositStage =
@@ -159,7 +151,7 @@ export function slotFloor(salts: ReadonlySet<string>, selfSipaKey: Fr, day: numb
  * so the broadcast re-derives it rather than threading state through.
  */
 export async function deriveSipa(
-  page: PageFacts,
+  page: SipaRailPage,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
   keys: SipaKeys,
@@ -181,7 +173,7 @@ export async function deriveSipa(
     recoveryAccount: keys.recoveryAccount,
     day,
     nonce,
-    publicClient: l1PublicClient(config),
+    publicClient: page.client(),
     sipaFactory,
     forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
     rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
@@ -221,15 +213,15 @@ export async function deriveSipa(
 }
 
 export interface SipaAddressesDeps {
-  page: PageFacts
+  page: SipaRailPage
   store: SipaDeposits
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
   discovery: () => Service<SipaDiscovery>
   /** Whose pooled addresses a hand-out takes. */
   identity: ReadonlyStore<IdentityView>
-  /** Why the account cannot ride the sponsored rail yet. */
-  railPending: RailQuery
+  /** The error a publish rejects with while its address's broadcast waits for the registration. */
+  registrationPending(): Error
   /** Runs the broadcasts task now: something it owes changed. */
   wakeBroadcasts(): void
   wake(task: Task): Promise<void>
@@ -367,10 +359,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (!job) return new WalletError("deposit.addressUnpublished")
       if (job.state === "landed") return null
       if (job.state !== "queued") return undefined
-      if (job.wait === "registration")
-        return new RegistrationPendingError(
-          railPendingOf(deps.railPending.get()) || { pending: "message" },
-        )
+      if (job.wait === "registration") return deps.registrationPending()
       if (job.failures > failures)
         return new WalletError(job.failure?.code ?? "deposit.broadcastFailed")
       return undefined
@@ -442,10 +431,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       const [wallet, keys] = await Promise.all([deps.wallet.ready(), deps.keys.ready()])
       const tuple = await deps.page.chain.oxideTuple.read()
       const factory = requireTupleField(tuple, "sipaFactory") as Address
-      const implementation = await readDepositSIPAImplementation(
-        l1PublicClient(deps.page.config),
-        factory,
-      )
+      const implementation = await readDepositSIPAImplementation(deps.page.client(), factory)
       const deployment = selfDeployment(tuple, implementation, keys.recoveryAccount, [])
       if (!deployment) return false
       const [records, salts] = await Promise.all([

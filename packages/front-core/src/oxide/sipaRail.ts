@@ -1,11 +1,12 @@
 /**
- * What every part of the browser's SIPA rail reads: the pinned deployment, its table's rows, the
- * account's SIPA keys, the PXE's SIPA discovery setup and the resolver's deployments.
+ * What every part of the SIPA rail reads: the pinned deployment, its table's rows, the account's
+ * SIPA keys, the PXE's SIPA discovery setup and the resolver's deployments.
  */
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { GrumpkinScalar } from "@aztec-labs/foundation/curves/grumpkin"
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
+import type { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   BroadcasterContract,
@@ -16,41 +17,42 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  deriveBootstrapKey,
-  deriveSelfSipaKey,
-  deriveStealthKey,
-  keyedService,
-  readResolverDeployments,
-  service,
-  setupSipaDiscovery,
-  WalletError,
-  sipaRowFundingTokens,
-  sipaRows,
-  type KeyedService,
-  type QueryFactory,
-  type ResolverDeployment,
-  type Service,
-  type SipaRow,
-} from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { tokenMetadata } from "../sipa/loadDepositFacts"
+import { WalletError } from "../engine/errors"
+import type { QueryFactory } from "../engine/query"
+import { keyedService, service, type KeyedService, type Service } from "../engine/service"
+import type { ChainFacts } from "./chainFacts"
+import type { ChainReads } from "./chainReads"
+import { deriveBootstrapKey, deriveSelfSipaKey, deriveStealthKey } from "./oxideAccountKeys"
+import { requireTupleField } from "./oxideTupleField"
+import { readResolverDeployments, type ResolverDeployment } from "./resolverPayments"
+import { setupSipaDiscovery } from "./sipaDiscovery"
+import { sipaRowFundingTokens, sipaRows, type SipaRow } from "./sipaRows"
+
+/** What the rail reads of the page: its chain facts and reads, and the L1 its addresses live on. */
+export interface SipaRailPage {
+  config: { l1ChainId: number; network: Network }
+  chain: Pick<ChainFacts, "oxideTuple" | "deploymentTable" | "tokenMetadata"> &
+    Pick<ChainReads, "broadcasterArtifact" | "scans">
+  /** A public client on that L1. */
+  client(): PublicClient
+}
 
 /** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(
-  page: PageFacts,
+  { chain }: Pick<SipaRailPage, "chain">,
   tuple: OxideEnvTuple,
 ): Promise<{ address: Address; symbol: string; decimals: number }> {
   const address = requireTupleField(tuple, "token") as Address
-  return { address, ...(await tokenMetadata(page, address)) }
+  return { address, ...(await chain.tokenMetadata(address).read()) }
 }
 
 /** The pinned table's rows the pipeline claims through, each token's metadata read off L1. */
-export async function railRows({ config, chain }: PageFacts): Promise<SipaRow[]> {
+export async function railRows({
+  config,
+  chain,
+}: Pick<SipaRailPage, "config" | "chain">): Promise<SipaRow[]> {
   const table = await chain.deploymentTable.read()
-  return sipaRows(table, config.l1ChainId, (token) => tokenMetadata({ chain }, token))
+  return sipaRows(table, config.l1ChainId, (token) => chain.tokenMetadata(token).read())
 }
 
 /** The unlocked account's keys the rail derives, observes and claims with. */
@@ -76,7 +78,7 @@ export const windowKeys = ({ stealthKey, msk, recipient }: SipaKeys) => ({
 
 /** The account's SIPA keys, rebuilt with the account. */
 export function openSipaKeys(
-  page: PageFacts,
+  page: Pick<SipaRailPage, "chain">,
   wallet: Service<ObsidionWallet>,
   account: Service<ObsidionAccount>,
   secretKey: () => Promise<Fr | null | undefined>,
@@ -117,7 +119,7 @@ export interface SipaDiscovery {
  * Built once something asks for it.
  */
 export function openSipaDiscovery(
-  { config, chain }: PageFacts,
+  { config, chain, client }: SipaRailPage,
   wallet: Service<ObsidionWallet>,
   contractService: Service<ContractService>,
 ): KeyedService<[], SipaDiscovery> {
@@ -134,7 +136,7 @@ export function openSipaDiscovery(
         pxe: wallet.pxe as never,
         node: wallet.node as never,
         scans: chain.scans,
-        publicClient: l1PublicClient(config),
+        publicClient: client(),
         tuple,
         network: config.network,
         sponsorFpc,
@@ -155,14 +157,14 @@ export function openSipaDiscovery(
 const RESOLVER_DEPLOYMENTS_TTL_MS = 15 * 60_000
 
 /** The resolver's deployments for the account's keys, read again once stale or after a failure. */
-export function resolverDeployments(query: QueryFactory, page: PageFacts) {
-  const { config, chain } = page
+export function resolverDeployments(query: QueryFactory, page: SipaRailPage) {
+  const { chain } = page
   return query<[SipaKeys], ResolverDeployment[]>("resolverDeployments", {
     load: async (keys) => {
       const tuple = await chain.oxideTuple.read()
       const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
       return readResolverDeployments({
-        publicClient: l1PublicClient(config),
+        publicClient: page.client(),
         sources: [
           {
             tuple,
