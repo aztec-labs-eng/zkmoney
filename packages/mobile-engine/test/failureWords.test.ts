@@ -41,6 +41,9 @@ type Generic =
   | "holding.duplicateExecutor"
   | "move.noVaultSwap"
   | "move.routeTooLong"
+  // Declared in core and raised by no code yet; they take words when a front raises them.
+  | "sponsorship.registrationPending"
+  | "account.rotated"
 
 /** Every code the engine can surface has catalog words or is named in `Generic`. */
 export type Unworded = None<Exclude<ErrorCode, Worded | Generic>>
