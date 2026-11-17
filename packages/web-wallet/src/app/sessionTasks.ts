@@ -26,7 +26,6 @@ import {
   operationsSettle,
   payerApprovals,
   previousAccountFind,
-  fpcRefuels,
   previousAccountHistory,
   previousAccountScan,
   provingBusy,
@@ -101,6 +100,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
+import { fpcRefuels } from "../features/fees/fpcRefuel"
 import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
@@ -623,7 +623,6 @@ export function sessionTasks(session: Core) {
     owed: session.owedRefuels,
     refuel: page.fpcRefuel,
     prover: page.prover,
-    now: page.now,
   })
   const pipeline =
     work && account && token && sipaKeys
