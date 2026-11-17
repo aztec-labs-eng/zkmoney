@@ -164,7 +164,6 @@ export default migrated({
     "src/features/registration/useDepositAdmission.ts",
     "src/features/registration/useRegistrationTerms.ts",
     "src/features/registration/verifyPastUserFlow.ts",
-    "src/features/registration/webRegistrationBroadcast.ts",
     "src/features/sipa/loadDepositFacts.ts",
     "src/features/sipa/l1ExitChannels.ts",
     "src/features/sipa/sipaSweep.ts",

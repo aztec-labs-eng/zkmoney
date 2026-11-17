@@ -1,25 +1,29 @@
 /** The session's registration broadcasts: front-core's executor over this page's keys and reads. */
 import {
+  createRegistrationBroadcaster,
   registrationBroadcastExecutor,
+  registrationBroadcastSeen,
   type AccountRecord,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  type RegistrationBroadcasterDeps,
   type RegistrationPayloadDeps,
   type RegistrationPayloads,
   type Service,
 } from "@obsidion/front-core"
-import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
+import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { reportShortAsk } from "../../config/registrationAsks"
 import type { SponsorParts } from "../../session/session"
+import { claimSponsorContext } from "../registration/claimSponsorship"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
-import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
+import { unlockedSessionKeys } from "../registration/registrationResume"
 import {
   buildWebDetectionDeps,
   knownRegistrations,
   type DetectionStores,
 } from "../registration/webRegistration"
-import { createWebRegistrationBroadcaster } from "../registration/webRegistrationBroadcast"
 
 export type { RegistrationPayloads }
 
@@ -60,6 +64,27 @@ export function registrationPayloadDeps(
   }
 }
 
+/** What sends `account`'s registration broadcast on this page: its NameClaims, L1 and sponsor. */
+export function registrationBroadcasterDeps(
+  wallet: ObsidionWallet,
+  account: ObsidionAccount,
+  contractService: ContractService,
+  handle: string,
+  session: SponsorParts,
+): RegistrationBroadcasterDeps {
+  const { config, chain } = session.page
+  return {
+    wallet,
+    account,
+    contractService,
+    handle,
+    page: { config, chain, client: () => l1PublicClient(config) },
+    nameClaims: session.nameClaims,
+    sponsor: (railName) =>
+      claimSponsorContext({ session, wallet, account, contractService }, railName),
+  }
+}
+
 export function registrationExecutor(
   wallet: ObsidionWallet,
   config: WebWalletConfig,
@@ -73,13 +98,14 @@ export function registrationExecutor(
     broadcastSeen: (record, sinceBlock) =>
       registrationBroadcastSeen(session.sipaDeposits, record, session.page, wallet, sinceBlock),
     broadcaster: async (account, handle) =>
-      createWebRegistrationBroadcaster({
-        wallet,
-        account,
-        contractService: await contractService.ready(),
-        config,
-        handle,
-        session,
-      }),
+      createRegistrationBroadcaster(
+        registrationBroadcasterDeps(
+          wallet,
+          account,
+          await contractService.ready(),
+          handle,
+          session,
+        ),
+      ),
   })
 }
