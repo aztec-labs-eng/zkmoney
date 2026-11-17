@@ -6,6 +6,7 @@ import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { passkeyRequest } from "./src/app/passkeyRequest"
+import { signedRequests } from "./src/protocol/signing"
 
 const require = createRequire(import.meta.url)
 
@@ -65,6 +66,20 @@ function passkeyRequestAsset(rpId: string): Plugin {
   }
 }
 
+// The app's native module reads this file to know which requests may ask for a signature
+// (docs/mobile/README.md#signing-a-payment).
+const signingPolicyAsset: Plugin = {
+  name: "signing-policy-asset",
+  apply: "build",
+  generateBundle() {
+    this.emitFile({
+      type: "asset",
+      fileName: "signing.json",
+      source: JSON.stringify(signedRequests),
+    })
+  },
+}
+
 export default defineConfig(({ command, mode }) => ({
   define: {
     // Aztec reads the log level when its modules load.
@@ -82,6 +97,7 @@ export default defineConfig(({ command, mode }) => ({
     shimResolveFix,
     sqliteRuntimeAssets,
     passkeyRequestAsset(passkeyRpId(mode)),
+    signingPolicyAsset,
   ],
   server: { headers: crossOriginIsolation },
   preview: { headers: crossOriginIsolation },
