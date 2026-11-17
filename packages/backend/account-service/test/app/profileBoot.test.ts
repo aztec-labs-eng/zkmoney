@@ -16,7 +16,7 @@ const bothDocuments = (profile = configProfile(), manifest = oxideManifest()) =>
   routedFetch({ "config.example": profile, "manifest.example": manifest })
 
 const WITHDRAWAL_FEE = 10n ** 17n
-// The executor fee read never dials in tests: each case boots on this answer unless it names its own.
+// The fee read never dials in tests: each case boots on this answer unless it names its own.
 const resolveProfileConfig = (...[bootEnv, deps]: Parameters<typeof resolveWith>) =>
   resolveWith(bootEnv, { readWithdrawalFee: async () => WITHDRAWAL_FEE, ...deps })
 const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
@@ -187,6 +187,11 @@ describe("resolveProfileConfig — refusals", () => {
       { registrationController: `0x${"0".repeat(40)}` },
       /registrationController is the zero address/,
     ],
+    [
+      "a malformed registrationController",
+      { registrationController: "0xnot-an-address" },
+      /registrationController is missing or malformed/,
+    ],
     ["l2Token", { l2Token: undefined }, /l2Token is missing or malformed/],
     ["a malformed l2Token", { l2Token: "0x1234" }, /l2Token is missing or malformed/],
   ])("refuses a manifest missing %s, naming the field", async (_label, entry, pattern) => {
@@ -203,17 +208,6 @@ describe("resolveProfileConfig — refusals", () => {
     await expect(
       resolveProfileConfig(env(), { fetchImpl: bothDocuments(configProfile(), manifest) }),
     ).rejects.toThrow(/disagrees with oxide manifest chainId/)
-  })
-
-  it("refuses a malformed non-zero controller rather than carrying it into typed-data signing", async () => {
-    await expect(
-      resolveProfileConfig(env(), {
-        fetchImpl: bothDocuments(
-          configProfile(),
-          oxideManifest({ entry: { registrationController: "0xnot-an-address" } }),
-        ),
-      }),
-    ).rejects.toThrow(/registrationController/)
   })
 
   it("carries the manifest's accountFactory, the factory the wallet predicts its OxideAccount against", async () => {

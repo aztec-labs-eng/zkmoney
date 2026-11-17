@@ -94,6 +94,7 @@ describe("createPageChain", () => {
   it.each([
     ["no", undefined],
     ["a zero", address("00")],
+    ["a malformed", "0x1234"],
   ])("refuses a pinned entry that names %s registration controller", async (_, controller) => {
     const [entry] = manifest.deployments
     fetchMock.mockImplementation(async () =>
@@ -103,9 +104,8 @@ describe("createPageChain", () => {
       }),
     )
     const reads = createPageChain(config, testChain())
-    const refused = { code: "config.invalid", detail: expect.stringContaining(PORTAL) }
-    await expect(reads.oxideDeployment.read()).rejects.toMatchObject(refused)
-    await expect(reads.oxideTuple.read()).rejects.toMatchObject(refused)
+    await expect(reads.oxideDeployment.read()).rejects.toThrow(/registrationController/)
+    await expect(reads.oxideTuple.read()).rejects.toThrow(/registrationController/)
   })
 
   it("serves the primed reads with no fetch, and keeps the table for its TTL", async () => {

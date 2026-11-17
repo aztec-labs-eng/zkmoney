@@ -19,8 +19,8 @@ the registration fee and minimum deposit for that name.
 - ✅ **signed registration terms** (`src/services/domain/registrationTerms.ts`) — an EIP-712
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
-  contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
-  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
+  contract (`test/registrationTerms.test.ts`), attached beside the NameClaim and signed against the
+  resolved oxide manifest's controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
   mandatory alongside the standard one; `ACCOUNT_REGISTRATION_EARNED_FEE` optional, defaulting to
   the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
   room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket

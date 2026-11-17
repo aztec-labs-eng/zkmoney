@@ -246,7 +246,7 @@ const REGISTRY_CONTROLLER_ABI = parseAbi([
 
 /**
  * Where the schedule immutables live. The registry names its own controller, so it is the source
- * of truth — a manifest pin can be absent or stale, and staging proved both. A pre-split registry
+ * of truth — a manifest pin can be stale, and staging proved it. A pre-split registry
  * does not answer the call and holds the immutables itself.
  */
 export async function scheduleSource({ chain }: PageFacts, client: PublicClient): Promise<Address> {

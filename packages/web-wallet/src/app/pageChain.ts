@@ -6,10 +6,10 @@ import {
   bridgeOfTuple,
   pinnedHoldings,
   feeTokenBridge,
-  isAllZeroHex,
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
+  requireNonZeroL1Address,
   type DeploymentHoldings,
   type OxideDeployment,
   type OxideDeploymentTable,
@@ -185,13 +185,7 @@ export function createPageChain(
         ...(revalidate ? { cache: "no-cache" as const } : {}),
       })
       // The pinned entry must name its controller, or the read fails here and not in a later flow.
-      const { portal, registrationController } = loaded.pinned.tuple
-      if (!registrationController || isAllZeroHex(registrationController)) {
-        throw new WalletError(
-          "config.invalid",
-          `oxide manifest entry ${portal} names no registrationController`,
-        )
-      }
+      requireNonZeroL1Address(loaded.pinned.tuple.registrationController, "registrationController")
       return loaded
     },
   })()
