@@ -65,7 +65,13 @@ const savingsOf = (...lines: ReturnType<typeof held>[]): SavingsLine => ({
 
 /** What each quote charges, in dollars; a test raises it to move the fee between quotes. */
 let fee: bigint
+/** A burn under `below` leaves too little for the tips, which a quote then names. */
+let refusing: { below: bigint; tips: bigint } | undefined
 const quoteOf = (direction: string, amount: bigint): MoveQuote => {
+  if (refusing && amount < refusing.below)
+    throw new WalletError("move.tipsExceedAmount", undefined, {
+      data: { tips: String(refusing.tips) },
+    })
   const value = direction === "in" ? amount : (amount * 105n) / 100n
   return {
     routed: value - fee,
@@ -88,7 +94,8 @@ interface At {
   main?: bigint
   savingsCap?: bigint
   targets?: ReadonlyMap<string, readonly string[]>
-  add?: () => Promise<unknown>
+  add?: (signal?: AbortSignal) => Promise<unknown>
+  seeded?: boolean
 }
 
 /** The flow as a view drives it: each change reads the quote of the ask it shows. */
@@ -107,18 +114,27 @@ function open(start: MoveFlowEntry, at: At) {
     moveQuote: (_id, direction, amount) => entry(() => quoteOf(direction, amount)),
     vaultSwapQuote: (_from, _to, amount) => entry(() => quoteOf("in", amount)),
     moves: async () => ({
-      add: async () => (await (at.add ?? (async () => undefined))()) as never,
+      add: async (_id, _amount, _op, _quote, signal) =>
+        (await (at.add ?? (async () => undefined))(signal)) as never,
       withdraw: async () => undefined as never,
       vaultSwap: async () => undefined as never,
     }),
     operationId: () => "op",
+    seeded: () => at.seeded ?? false,
     isPasskeyCancelled: () => false,
     failureCodeOf: (e) => (e instanceof WalletError ? e.code : "unknown"),
     failed: () => {},
     reportError: () => {},
   }
-  const outcome = { start() {}, finish() {}, cancel() {} }
-  const flow = openMoveFlow(deps, () => ({ view: view(), vaultSwapTargets, outcome, onClose() {} }))
+  /** What the proving attempt last reported, and how often the flow closed its surface. */
+  const seen = { outcome: "", closes: 0 }
+  const outcome = {
+    start: () => (seen.outcome = "start"),
+    finish: () => (seen.outcome = "finish"),
+    cancel: () => (seen.outcome = "cancel"),
+  }
+  const onClose = () => seen.closes++
+  const flow = openMoveFlow(deps, () => ({ view: view(), vaultSwapTargets, outcome, onClose }))
   const view = () => selectMoveQuote(flow.state.get(), inputs)
   let quoting: ReadonlyStore<undefined> | undefined
   let off = () => {}
@@ -131,13 +147,27 @@ function open(start: MoveFlowEntry, at: At) {
   }
   flow.state.subscribe(follow)
   follow()
-  return { flow, view, settle: () => vi.advanceTimersByTimeAsync(400) }
+  return { flow, view, seen, inputs, follow, settle: () => vi.advanceTimersByTimeAsync(400) }
 }
 
 beforeEach(() => {
   vi.useFakeTimers()
   fee = 2n * ONE
+  refusing = undefined
 })
+
+/** A move's burn held open until `land`, rejecting as a cancel once its signal aborts. */
+function heldBurn() {
+  const burn = { signal: undefined as AbortSignal | undefined, sends: 0, land: () => {} }
+  const add = (signal?: AbortSignal) =>
+    new Promise((resolve, reject) => {
+      burn.sends++
+      burn.signal = signal
+      burn.land = () => resolve(undefined)
+      signal?.addEventListener("abort", () => reject(new WalletError("aborted")))
+    })
+  return { burn, add }
+}
 afterEach(() => vi.useRealTimers())
 
 describe("moveFlowTransition", () => {
@@ -222,6 +252,21 @@ describe("openMoveFlow", () => {
     expect(view()).toMatchObject({ text: "2", feeOnTop: c.direction === "in" })
   })
 
+  it("keeps MAX's last figure while the balance it follows is gone", () => {
+    const { flow, view, inputs, follow } = open(
+      { direction: "in" },
+      { savings: savingsOf(held(SKY)), main: 50n * ONE },
+    )
+    flow.max()
+    expect(view().text).toBe("50.00")
+    inputs.wallet = { main: { atomic: 60n * ONE }, readThisSession: true }
+    follow()
+    expect(view().text).toBe("60.00")
+    inputs.wallet = { main: { atomic: 0n }, readThisSession: true }
+    follow()
+    expect(view()).toMatchObject({ text: "60.00", problem: "overspent" })
+  })
+
   it.each([
     {
       name: "a move in past Main's limit",
@@ -272,5 +317,62 @@ describe("openMoveFlow", () => {
     expect(flow.state.get()).toMatchObject({ step: "confirm", requoted: { fee: 3n * ONE } })
     expect(view().quoted).toMatchObject({ amount: 12n * ONE, fee: 3n * ONE })
     expect(sends).toBe(1)
+  })
+  it("burns the tips a quote refused on top of a move in, and names them in dollars on a move out", async () => {
+    refusing = { below: 13n * ONE, tips: 3n * ONE }
+    const moveIn = open({ direction: "in", amount: "10" }, { savings: savingsOf(held(SKY)) })
+    await moveIn.settle()
+    expect(moveIn.view().quoted).toMatchObject({ amount: 13n * ONE, net: 11n * ONE })
+    refusing = { below: 1000n * ONE, tips: 10n * ONE }
+    const moveOut = open(
+      { direction: "out", amount: "21" },
+      { savings: savingsOf(held(SKY, POSITION)) },
+    )
+    await moveOut.settle()
+    expect(moveOut.view()).toMatchObject({
+      quoted: undefined,
+      valid: false,
+      current: { error: { fee: (105n * ONE) / 10n } },
+    })
+  })
+
+  it("sends nothing until the terms are accepted, and one move however often it is confirmed", async () => {
+    const { burn, add } = heldBurn()
+    const { flow, settle } = open(
+      { direction: "in", amount: "10" },
+      { savings: savingsOf(held(SKY)), add },
+    )
+    await settle()
+    flow.go("confirm")
+    await flow.submit()
+    expect(burn.sends).toBe(0)
+    flow.accept(true)
+    const sending = Promise.all([flow.submit(), flow.submit()])
+    await vi.advanceTimersByTimeAsync(0)
+    burn.land()
+    await sending
+    expect(burn.sends).toBe(1)
+  })
+
+  it.each([
+    { name: "cancels a burn that still builds", seeded: false, aborted: true, outcome: "cancel" },
+    { name: "leaves a seeded burn to run on", seeded: true, aborted: false, outcome: "finish" },
+  ])("closing the flow $name", async (c) => {
+    const { burn, add } = heldBurn()
+    const { flow, seen, settle } = open(
+      { direction: "in", amount: "10" },
+      { savings: savingsOf(held(SKY)), add, seeded: c.seeded },
+    )
+    await settle()
+    flow.go("confirm")
+    flow.accept(true)
+    const sending = flow.submit()
+    await vi.advanceTimersByTimeAsync(0)
+    flow.close()
+    expect(burn.signal?.aborted).toBe(c.aborted)
+    burn.land()
+    await sending
+    expect(flow.state.get()).toMatchObject({ closed: true, step: "working" })
+    expect(seen).toEqual({ outcome: c.outcome, closes: 1 })
   })
 })

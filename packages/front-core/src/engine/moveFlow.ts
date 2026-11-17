@@ -43,6 +43,8 @@ export interface MoveFlowDeps {
   moves(): Promise<Pick<Moves, "add" | "withdraw" | "vaultSwap"> | undefined>
   /** A new move's operation id. */
   operationId(): string
+  /** The burn sequence seeded the move's burn record: past it a cancel is too late. */
+  seeded(operationId: string): boolean
   /** The user closed the passkey prompt. */
   isPasskeyCancelled(error: unknown): boolean
   /** The code an error carries, its own or its cause's. */
@@ -78,6 +80,7 @@ export function moveFlowInitial(entry: MoveFlowEntry): MoveFlowState {
     amount: { text: entry.amount ?? "", maxed: false },
     step: "amount",
     quoting: false,
+    closed: false,
   }
 }
 
@@ -102,8 +105,6 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
   const state = memoryStore<MoveFlowState>(deps.initial)
   const s = () => state.get()
   const dispatch = (event: MoveFlowEvent) => state.set(moveFlowTransition(s(), event))
-  /** The flow was left while its move ran: what the move then throws is not shown. */
-  let left = false
   /** The cancel the running move's build honors. */
   let cancelling: AbortController | undefined
   let pricing: { ask: MoveAsk | undefined; store: ReadonlyStore<undefined> } | undefined
@@ -158,6 +159,9 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
   const priced = (ask: MoveAsk | undefined): ReadonlyStore<undefined> =>
     liveStore<undefined>(undefined, {
       whileSubscribed() {
+        // While MAX holds, the field keeps the last figure it followed.
+        const { maxAmount } = latest().view
+        if (s().amount.maxed && maxAmount !== undefined) dispatch({ type: "max", text: maxAmount })
         if (!ask) {
           dispatch({ type: "unpriced" })
           return () => {}
@@ -234,7 +238,8 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
     async submit() {
       const { view, outcome } = latest()
       const { quoted, line, intoFigures, direction, assetDecimals, key } = view
-      if (!view.valid || quoted === undefined || !line) return
+      if (!view.valid || view.termsNeeded || quoted === undefined || !line) return
+      if (s().step === "working") return
       outcome.start("building")
       const operationId = deps.operationId()
       const cancel = (cancelling = new AbortController())
@@ -257,18 +262,18 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
           await move(line.id, quoted.amount, operationId, quoted.quote, cancel.signal)
         }
         outcome.finish()
-        if (!left) latest().onClose()
+        if (!s().closed) latest().onClose()
       } catch (e) {
         // A cancel taken after the burn went out stops nothing: what the burn then throws is shown.
         const cancelled = cancel.signal.aborted && deps.failureCodeOf(e) === "aborted"
         if (cancelled || deps.isPasskeyCancelled(e)) {
           outcome.cancel()
-          dispatch({ type: "returned" })
+          if (!s().closed) dispatch({ type: "returned" })
           return
         }
         outcome.finish()
         if (e instanceof WalletError && e.code === "move.quoteChanged") {
-          if (left) return
+          if (s().closed) return
           const entry = intoFigures
             ? deps.vaultSwapQuote?.(line.id, intoFigures.line.id, quoted.amount)
             : deps.moveQuote?.(line.id, direction, quoted.amount)
@@ -284,22 +289,29 @@ export function openMoveFlow<Words>(deps: MoveFlowDeps, latest: () => MoveFlowIn
           return
         }
         deps.failed("savings:move", e)
-        if (left) return
+        if (s().closed) return
         deps.reportError(e, "savings:move")
         dispatch({ type: "returned" })
       }
     },
 
-    /** Cancels the running move, while its burn still builds. */
+    /**
+     * Stops the running move while its burn still builds, and returns to the review: the web
+     * sheet's own Cancel. A platform without one closes the flow instead.
+     */
     cancel() {
       cancelling?.abort()
     },
 
-    /** Leaves the sheet while the move carries on under the bell. */
-    leave() {
-      left = true
+    /** Closing while the burn builds cancels it; once it is seeded, the bell carries it. */
+    close() {
       const { outcome, onClose } = latest()
-      outcome.finish()
+      const { step, running } = s()
+      if (step === "working" && running) {
+        if (deps.seeded(running.operationId)) outcome.finish()
+        else cancelling?.abort()
+      }
+      dispatch({ type: "closed" })
       onClose()
     },
   }

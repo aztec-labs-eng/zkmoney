@@ -11,6 +11,8 @@ export interface MoveFlowState extends MoveQuoteState {
   requoted?: { fee: bigint }
   /** The move this flow runs: its operation. */
   running?: { operationId: string }
+  /** The flow was closed: what its move then throws is not shown. */
+  closed: boolean
 }
 
 export type MoveFlowEvent =
@@ -37,6 +39,7 @@ export type MoveFlowEvent =
   | { type: "requoted"; key: string; quote: SheetQuote }
   /** A cancel or a failure brought the move back to the review. */
   | { type: "returned" }
+  | { type: "closed" }
 
 function next(s: MoveFlowState, e: MoveFlowEvent): MoveFlowState {
   switch (e.type) {
@@ -73,6 +76,8 @@ function next(s: MoveFlowState, e: MoveFlowEvent): MoveFlowState {
       return { ...s, priced: { key: e.key, quote: e.quote }, requoted: { fee: e.quote.fee } }
     case "returned":
       return { ...s, step: "confirm" }
+    case "closed":
+      return s.closed ? s : { ...s, closed: true }
   }
 }
 

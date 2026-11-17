@@ -268,7 +268,7 @@ export function MoveFundsSheet({
   )
 
   const dismiss =
-    phase === "working" ? undefined : phase === "vault" ? () => flow.go("amount") : onClose
+    phase === "working" ? undefined : phase === "vault" ? () => flow.go("amount") : flow.close
   // Out of a vault that can swap, the move picks where it lands.
   const routed = destinations.length > 0
   // The swap's amount step brings its own head.
@@ -548,7 +548,7 @@ export function MoveFundsSheet({
 
       {phase === "working" && (
         <OperationHandOff
-          onLeave={flow.leave}
+          onLeave={flow.close}
           onCancel={s.running && !seeded ? flow.cancel : undefined}
         />
       )}

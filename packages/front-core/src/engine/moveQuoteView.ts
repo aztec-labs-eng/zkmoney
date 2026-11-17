@@ -86,7 +86,7 @@ export interface MoveQuoteState {
   into?: string
   /** The amount field's text, and whether MAX holds it. */
   amount: { text: string; maxed: boolean }
-  /** The last quote answered, for the ask `key` names. */
+  /** The last quote answered, for the ask `key` names: under the current ask, what a send burns. */
   priced?: { key: string; quote?: SheetQuote; error?: MoveQuoteError }
   /** A quote of the current ask is out. */
   quoting: boolean
@@ -94,7 +94,8 @@ export interface MoveQuoteState {
   acceptedFor?: string
 }
 
-type LimitProblem = "public" | "protocol" | "valuation"
+/** The limit a move breaks: Main's withdrawal limits, or the network's maximum per burn. */
+export type MoveLimitProblem = "public" | "protocol" | "valuation"
 
 /** The rules the platform supplies until they move below it. */
 export interface MoveRules {
@@ -106,14 +107,14 @@ export interface MoveRules {
   withdrawalLimitProblem(
     debitAtomic: bigint,
     txAmountCap: bigint | undefined,
-  ): LimitProblem | undefined
+  ): MoveLimitProblem | undefined
   /** The most a withdrawal of `spendableAtomic` takes within Main's limits. */
   withdrawalMaxAtomic(spendableAtomic: bigint, txAmountCap: bigint | undefined): bigint | undefined
   /** A move out's limit: the network's maximum per burn, on the shares it burns. */
   sharesBurnLimitProblem(
     sharesAtomic: bigint,
     txAmountCap: bigint | undefined,
-  ): LimitProblem | undefined
+  ): MoveLimitProblem | undefined
   /** The most shares one move out burns. */
   sharesBurnMax(shares: bigint, txAmountCap: bigint | undefined): bigint
 }
@@ -184,7 +185,7 @@ export interface MoveQuoteView<Words> {
   /** Main's balance does not cover the quote's amount, the typed figure and the fee on top. */
   feeOverspent: boolean
   /** The limit the move breaks, which Use maximum resolves. */
-  limitNotice?: LimitProblem
+  limitNotice?: MoveLimitProblem
   problem?: MoveProblem
   /** The current ask's last answer: its quote, or why it could not be priced. */
   current?: { quote?: SheetQuote; error?: MoveQuoteError }
