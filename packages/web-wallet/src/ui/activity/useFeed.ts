@@ -17,7 +17,7 @@ import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 import { useSession, type Session } from "../../session/session"
-import { feedSources, mergedRows } from "./feedSources"
+import { feedSources, mergedRows } from "@obsidion/front-core"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
