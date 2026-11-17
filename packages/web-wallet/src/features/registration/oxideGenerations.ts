@@ -10,7 +10,8 @@ import {
   retiredIdentityGenerations,
   type OxideIdentityDeps,
 } from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 
 export async function loadOxideGenerations(

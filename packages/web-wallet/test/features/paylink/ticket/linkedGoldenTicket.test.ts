@@ -23,7 +23,6 @@ vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({}),
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
 
 const { redeemLinkedGoldenTicket } = await import("../../../../src/features/onboarding/oxideOnboarding")
