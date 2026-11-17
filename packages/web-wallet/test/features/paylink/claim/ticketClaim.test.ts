@@ -31,7 +31,7 @@ import {
   ticketClaimView,
 } from "../../../../src/features/paylink/ticketClaim"
 import type { PaymentLink } from "../../../../src/features/paylink/types"
-import { TimeoutError } from "../../../../src/lib/withTimeout"
+import { TimeoutError } from "@obsidion/front-core"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
