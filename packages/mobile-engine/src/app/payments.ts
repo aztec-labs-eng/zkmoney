@@ -3,10 +3,12 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
+import { PAYLINK_GRACE_PERIOD_SECONDS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  checkPublicLimit,
   mintRequestLink,
+  NOMINAL_USD_VALUATION,
   normalizeTag,
   payableRecipient,
   paylinkWindows,
@@ -28,7 +30,7 @@ import {
   type TokenService,
   type TxHashCallback,
 } from "@obsidion/sdk"
-import { parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import type { FoundTag, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
@@ -61,7 +63,7 @@ export interface PaymentsDeps {
   /** Reads the account a name in its registered form is registered to. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contact book, which a payment adds its payee to. */
-  contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry">
+  contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry" | "removeEntry">
   msk: Fr
   /** The account's name, which a payment carries and a request link asks for. */
   tag?: string
@@ -102,11 +104,12 @@ export function openPayments(deps: PaymentsDeps): Payments {
 
   /**
    * A sponsored batch, answered once the node takes it. A failure before then is the answer; one
-   * after is the chain's, which `included` waits out.
+   * after is the chain's, which `included` waits out. `inBlock` runs once the batch is in a block.
    */
   const submit = async (
     sponsor: ClaimSponsorContext,
     run: (onTxHash: TxHashCallback) => Promise<{ txHash: string }>,
+    inBlock?: () => Promise<unknown>,
   ): Promise<Paid<Sent>> => {
     let take: (txHash: string) => void = () => {}
     const taken = new Promise<string>((resolve) => {
@@ -119,7 +122,10 @@ export function openPayments(deps: PaymentsDeps): Payments {
     const included = taken
       .then(() => landed)
       .then(
-        () => deps.sponsorMined(sponsor),
+        async () => {
+          deps.sponsorMined(sponsor)
+          if (inBlock) await bestEffort("unknown", inBlock())
+        },
         (e: unknown) => console.warn("[tx.failed]", e),
       )
     try {
@@ -152,15 +158,32 @@ export function openPayments(deps: PaymentsDeps): Payments {
     return units
   }
 
+  /** The web wallet's limit per send: the published dollar limit, at $1 a token. */
+  const withinSendLimit = async (units: bigint) => {
+    const { decimals } = await token.fetchTokenInformation()
+    if (checkPublicLimit(units, decimals, NOMINAL_USD_VALUATION) !== "over") return units
+    throw new WalletError(
+      "send.overLimit",
+      `${formatUnits(units, decimals)} is over the ${PUBLIC_TX_LIMIT_USD} limit per send`,
+    )
+  }
+
   /**
    * Paying someone makes them a contact, as the web wallet's send does. Someone not yet one is
-   * filed before the send, so its row shows their name, and added once the node takes it.
+   * filed before the send, so its row shows their name, and added once the send is in a block. A
+   * send that never reached the node takes back the row it filed.
    */
   const filePayee = async (tag: string, address: string) => {
     if ((await deps.contacts.all()).some((e) => e.tag === tag && !e.autoAdded)) return undefined
     const contact = { name: tag, tag, address, verified: true }
-    await deps.contacts.addOrMergeContact({ ...contact, autoAdded: true })
-    return () => deps.contacts.addEntry(contact)
+    const unapproved = { ...contact, autoAdded: true }
+    const filed = (await deps.contacts.addOrMergeContact(unapproved)) === unapproved
+    return {
+      approve: () => deps.contacts.addEntry(contact),
+      takeBack: async () => {
+        if (filed) await deps.contacts.removeEntry({ address })
+      },
+    }
   }
 
   return {
@@ -176,30 +199,39 @@ export function openPayments(deps: PaymentsDeps): Payments {
     },
 
     async send({ amount, tag, note }, operationId) {
-      const [found, units, resolveSpendMetadata, paying] = await Promise.all([
-        lookUp(tag),
-        atomic(amount),
+      // A refused payee or amount answers at once, before the fee rail, the TEE signer or the passkey.
+      const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
+        lookUp(tag).then(({ tag, resolution }) => ({
+          tag,
+          address: payableRecipient(tag, resolution).l2Address,
+        })),
+        atomic(amount).then(withinSendLimit),
         account.makeSpendMetadataResolver(),
         sponsor(),
         deps.prepare(),
       ])
-      const payee = payableRecipient(found.tag, found.resolution)
-      const addPayee = await bestEffort("unknown", filePayee(found.tag, payee.l2Address))
-      const recipient = AztecAddress.fromStringUnsafe(payee.l2Address)
-      const sent = await submit(paying, (onTxHash) =>
-        token.sendTokenSponsored(recipient, units.toString(), paying, {
-          useRawAmount: true,
-          resolveSpendMetadata,
-          recipientTag: found.tag,
-          ...(deps.tag && { senderTag: deps.tag }),
-          ...(note && { memo: note }),
-          ...(operationId && { operationId }),
-          onTxHash,
-          silent: true,
-        }),
-      )
-      if (addPayee) void bestEffort("unknown", addPayee())
-      return sent
+      const filed = await bestEffort("unknown", filePayee(payee.tag, payee.address))
+      const recipient = AztecAddress.fromStringUnsafe(payee.address)
+      try {
+        return await submit(
+          paying,
+          (onTxHash) =>
+            token.sendTokenSponsored(recipient, units.toString(), paying, {
+              useRawAmount: true,
+              resolveSpendMetadata,
+              recipientTag: payee.tag,
+              ...(deps.tag && { senderTag: deps.tag }),
+              ...(note && { memo: note }),
+              ...(operationId && { operationId }),
+              onTxHash,
+              silent: true,
+            }),
+          filed?.approve,
+        )
+      } catch (e) {
+        if (filed) await bestEffort("unknown", filed.takeBack())
+        throw e
+      }
     },
 
     voucherAvailable: () => deps.voucherAvailable(),

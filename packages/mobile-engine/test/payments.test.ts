@@ -2,7 +2,7 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
+import { PAYLINK_GRACE_PERIOD_SECONDS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   createContacts,
@@ -216,22 +216,10 @@ describe("sending to a name", () => {
     await sent.included
   })
 
-  it.each([
-    { name: "makes the payee a contact", saved: undefined, book: [{ tag: "bob", name: "bob" }] },
-    {
-      name: "keeps a contact's own name for them",
-      saved: "Bobby",
-      book: [{ tag: "bob", name: "Bobby" }],
-    },
-  ])("$name", async ({ saved, book }) => {
-    const { made, contacts } = payments()
-    if (saved) await contacts.addEntry({ name: saved, tag: "bob", address: BOB })
-    await made.send({ amount: "5", tag: "bob" })
-    await vi.waitFor(async () =>
-      expect(
-        (await contacts.all()).map(({ tag, name, autoAdded }) => ({ tag, name, autoAdded })),
-      ).toEqual(book.map((row) => ({ ...row, autoAdded: undefined }))),
-    )
+  it("sends an amount at the limit per send", async () => {
+    const { made, sendTokenSponsored } = payments()
+    await made.send({ amount: String(PUBLIC_TX_LIMIT_USD), tag: "bob" })
+    expect(sendTokenSponsored.mock.calls[0]![1]).toBe(String(PUBLIC_TX_LIMIT_USD * 1_000_000))
   })
 
   it("sends whole units of a token with no decimals, which the app still writes with cents", async () => {
@@ -286,6 +274,26 @@ describe("sending to a name", () => {
   })
 
   it.each([
+    {
+      name: "an amount a unit over the limit per send",
+      payment: { amount: `${PUBLIC_TX_LIMIT_USD}.000001`, tag: "bob" },
+      over: {},
+      code: "send.overLimit",
+    },
+    {
+      name: "a name still on a retired rollup",
+      payment: { amount: "5", tag: "bob" },
+      over: { resolveTag: stale },
+      code: "contact.notUpgraded",
+    },
+  ])("refuses $name before it asks the fee rail or the TEE signer", async ({ payment, over, code }) => {
+    const never = () => new Promise<never>(() => {})
+    const { made, sendTokenSponsored } = payments({ ...over, sponsor: never, prepare: never })
+    await expect(made.send(payment)).rejects.toMatchObject({ code })
+    expect(sendTokenSponsored).not.toHaveBeenCalled()
+  })
+
+  it.each([
     ["Insufficient fee payer balance (required=2, available=1)", "sponsorship.paused"],
     ["Assertion failed: Gas settings exceed whitelist max_fee", "sponsorship.feesTooHigh"],
     ["Assertion failed: allowance exhausted", "sponsorship.allowanceExhausted"],
@@ -316,6 +324,48 @@ describe("sending to a name", () => {
     // A failure past the node is the chain's: `included` settles, and never rejects.
     await sent.included
     expect(page.noted).toHaveLength(noted)
+  })
+})
+
+describe("the payee's contact row", () => {
+  type Book = ReturnType<typeof payments>["contacts"]
+  const rows = async (contacts: Book) =>
+    (await contacts.all()).map(({ tag, name, autoAdded }) => ({
+      tag,
+      name,
+      ...(autoAdded && { autoAdded }),
+    }))
+  const filed = { tag: "bob", name: "bob", autoAdded: true }
+
+  it.each([
+    { name: "a new payee", saved: undefined, lands: true, book: [{ tag: "bob", name: "bob" }] },
+    {
+      name: "a contact, who keeps their own name",
+      saved: "Bobby",
+      lands: true,
+      book: [{ tag: "bob", name: "Bobby" }],
+    },
+    { name: "a new payee whose send failed after the node took it", lands: false, book: [filed] },
+  ])("holds $name as the send lands or fails", async ({ saved, lands, book }) => {
+    const { made, contacts, batch } = payments()
+    if (saved) await contacts.addEntry({ name: saved, tag: "bob", address: BOB })
+    const sent = await made.send({ amount: "5", tag: "bob" })
+    // The node has the send: a new payee is filed, but is not yet a contact.
+    expect(await rows(contacts)).toEqual(saved ? book : [filed])
+    if (lands) batch.land()
+    else batch.fail(new Error("reverted"))
+    await sent.included
+    expect(await rows(contacts)).toEqual(book)
+  })
+
+  it.each([
+    { name: "takes back the row it filed", before: false, book: [] },
+    { name: "keeps a row the wallet filed earlier, from a transfer", before: true, book: [filed] },
+  ])("$name when the send never reached the node", async ({ before, book }) => {
+    const { made, contacts } = payments({ refused: new Error("Proving failed") })
+    if (before) await contacts.addOrMergeContact({ ...filed, address: BOB, verified: true })
+    await expect(made.send({ amount: "5", tag: "bob" })).rejects.toThrow()
+    expect(await rows(contacts)).toEqual(book)
   })
 })
 

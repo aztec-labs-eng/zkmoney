@@ -49,8 +49,10 @@ export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
   /**
-   * Sends the amount to the account `tag` names, and adds them to the contact book. It asks the
-   * app for one signature.
+   * Sends the amount to the account `tag` names, and adds them to the contact book once it is in a
+   * block. It asks the app for one signature. An amount over the limit per send fails with
+   * `send.overLimit`, and a name still on a retired rollup with `contact.notUpgraded`, before
+   * the signature is asked.
    */
   send: { params: Payment & TagQuery; result: Sent }
   /**
