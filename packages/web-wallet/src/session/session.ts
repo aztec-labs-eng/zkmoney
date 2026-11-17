@@ -36,6 +36,7 @@ import {
   createRegistrations,
   createSavedPreviousAccount,
   createSubscriptionChecks,
+  createWithdrawals,
   derived,
   memoryStore,
   openSessionCore,
@@ -43,7 +44,7 @@ import {
   openTeeSigner,
   openToken,
   useStore,
-  withdrawalsSlice,
+  withdrawalTracker,
   type AccountService,
   type Balances,
   type CatchUp,
@@ -225,23 +226,9 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const db = deps.database.scoped(namespace.prefix, ended.signal)
   // First, so their opens queue before the other stores' migrations: the balance is read first.
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
-  const withdrawalSlice = withdrawalsSlice({
-    db,
-    now,
-    wallet,
-    rails: () => deps.page.chain.withdrawalRails().ready(),
-  })
+  const withdrawals = createWithdrawals({ db, now })
   const bridgeIns = createBridgeIns({ db })
-  const {
-    sipaDeposits,
-    transfers,
-    operations,
-    contacts,
-    paylinks,
-    milestones,
-    withdrawals,
-    withdrawalTracker,
-  } = openSessionCore({
+  const { sipaDeposits, transfers, operations, contacts, paylinks, milestones } = openSessionCore({
     db,
     now,
     sinceLoad: () => performance.now(),
@@ -256,7 +243,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       },
       operations: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
     },
-    slice: withdrawalSlice,
   })
   const registrations = createRegistrations({
     db,
@@ -375,7 +361,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     token,
     page: deps.page,
     subscriptionChecks: createSubscriptionChecks(deps.page.query),
-    withdrawalTracker,
+    withdrawalTracker: withdrawalTracker({
+      wallet,
+      store: withdrawals,
+      operations,
+      rails: () => deps.page.chain.withdrawalRails().ready(),
+      now,
+    }),
     wake,
     auth: deps.auth,
     owedRefuels,
