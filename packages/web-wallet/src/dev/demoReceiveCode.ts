@@ -2,9 +2,14 @@
  * Dev demo: Receive's code without a wallet. The deposit fixture address stands in for a pooled one,
  * and the request is minted but not stored. The token stands in too: the L2 fixture is not a field.
  */
-import { mintRequestLink, randomCodeRequestId, type ReceiveCodes } from "@obsidion/front-core"
-import { receiveCodeId, type CodeDeps } from "../features/receive/receiveCode"
-import type { CodePayment } from "../features/receive/useReceiveCode"
+import {
+  mintRequestLink,
+  randomCodeRequestId,
+  receiveCodeId,
+  type CodeDeps,
+  type CodePayment,
+  type ReceiveCodes,
+} from "@obsidion/front-core"
 import { demoDepositAddress } from "./demoDeposit"
 
 export function demoCodeDeps(tag: string, codes: ReceiveCodes): CodeDeps {
