@@ -15,7 +15,6 @@ import {
   bestEffort,
   depositTokenValuation,
   fixedAmountLimits,
-  formatPublicLimit,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
@@ -69,6 +68,7 @@ import {
   type CapacityTarget,
 } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
+import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
 import { requestAmountDisplay } from "./requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"

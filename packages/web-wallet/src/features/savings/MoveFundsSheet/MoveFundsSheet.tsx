@@ -8,7 +8,6 @@ import {
   savingsPaybackYears,
   savingsVaultSwapGain,
   UNREAD,
-  usdFigureGrouped,
   useStore,
   type MoveQuote,
   type SavingsDirection,
@@ -50,7 +49,7 @@ import { failureCodeOf, useBusyLabel, useUserFlowActive } from "../../operations
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { mainTransferAsset } from "../../withdraw/withdrawAssets"
-import { LimitNotice } from "../../limits/publicLimit"
+import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,

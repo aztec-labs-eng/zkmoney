@@ -3,13 +3,10 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
   admitDeposit,
   depositTokenValuation,
-  groupedCents,
-  usdFigureGrouped,
   useLookup,
   useStore,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
-  type LimitProblem,
 } from "@obsidion/front-core"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { GradientText } from "@obsidion/web-ds"
@@ -19,6 +16,7 @@ import { PickerList } from "../../../ui/PickerList/PickerList"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import { fixedCents, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
+import { groupedCents } from "../../../ui/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
@@ -60,7 +58,7 @@ import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { LimitNotice } from "../../limits/publicLimit"
+import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 

@@ -19,7 +19,6 @@ import {
 import {
   AcrossBridgeIn,
   bridgeFillIn,
-  groupedCents,
   WalletError,
   type AcrossContracts,
   type BridgeInDepositLookup,
@@ -40,6 +39,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { amountError, usdFigure } from "../../ui/format"
 import { coinFigure } from "../../ui/coinDecimals"
+import { groupedCents } from "../../ui/groupedCents"
 import { bridgeFillDetectors } from "../../session/bridgeFillDetectors"
 import { bridgeChainFor, acrossBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"

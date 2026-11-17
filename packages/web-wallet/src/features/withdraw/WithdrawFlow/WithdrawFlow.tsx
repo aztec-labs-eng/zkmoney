@@ -10,7 +10,6 @@ import {
   NO_SERVICE,
   UNREAD,
   serviceStatus,
-  usdFigureGrouped,
   useEnsAddress,
   useLookup,
   useStore,
@@ -73,7 +72,7 @@ import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import amountCopy from "../../../ui/flow/AmountStep/AmountStep.copy"
 import loopRightIcon from "../../../assets/deposit/loop-right-line.svg"
-import { LimitNotice } from "../../limits/publicLimit"
+import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
 import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"

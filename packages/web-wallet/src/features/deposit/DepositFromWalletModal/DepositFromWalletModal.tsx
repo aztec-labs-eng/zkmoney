@@ -8,10 +8,8 @@ import { errorMessage } from "../../../errors/catalog"
 import {
   admitDeposit,
   floorToTypeable,
-  usdFigureGrouped,
   useStore,
   type DepositLanding,
-  type LimitProblem,
   type UsdValuation,
 } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -52,7 +50,7 @@ import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { useFundingCapacity } from "../useFundingCapacity"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
-import { LimitNotice } from "../../limits/publicLimit"
+import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
