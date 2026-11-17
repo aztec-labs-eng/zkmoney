@@ -112,6 +112,7 @@
   "packages/web-wallet/src/features/withdraw/ethRecipientCheck.ts",
   "packages/web-wallet/src/lib/handoffHealth.ts",
   "packages/web-wallet/src/lib/withTimeout.ts",
+  "packages/web-wallet/src/platform/auth/oxideAccountPasskey.ts",
   "packages/web-wallet/src/platform/storage/handoffMaterial.ts",
   "packages/web-wallet/src/ui/BakedProfileNotice.tsx",
   "packages/web-wallet/src/ui/PhoneDepositArt.tsx",
