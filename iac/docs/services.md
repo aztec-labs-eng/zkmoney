@@ -121,7 +121,7 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | --- | --- |
 | `POST /v1/usage/events` | Analytics events |
 | `POST /v1/usage/paylink-events` | Paylink funnel events |
-| `POST /v1/usage/error-reports` | Error reports, Postgres only |
+| `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
 | `POST /v1/usage/feedback` | Feedback email |
 | `GET /health` | 200 when Postgres answers |
 
@@ -136,6 +136,7 @@ Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `
 | `POSTHOG_PAYLINK_PEPPER` | Re-keys paylink ids sent to PostHog |
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
+| `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the service refuses to start on any other |
 
 > [!WARNING]
 > Rotating `ANALYTICS_PEPPER` breaks every in-flight created-to-claimed paylink join for the 30-day claim window. When you must rotate it, bump `ANALYTICS_PEPPER_VERSION` in the same change. Rotating `POSTHOG_PAYLINK_PEPPER` splits PostHog paylink funnels at the rotation.
