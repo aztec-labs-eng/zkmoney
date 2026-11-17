@@ -9,22 +9,22 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const FullyPrivate: Story = {
-  args: { tones: ["clear", "clear", "clear"], label: "Fully private", chevron: true },
+export const High: Story = {
+  args: { tones: ["clear", "clear", "clear"], label: "High", chevron: true },
 }
 
-export const SenderPrivacy: Story = {
-  args: { tones: ["weak", "weak", "clear"], label: "Sender privacy", chevron: true },
+export const Medium: Story = {
+  args: { tones: ["weak", "weak", "clear"], label: "Medium", chevron: true },
 }
 
-export const NoPrivacy: Story = {
-  args: { tones: ["direct", "weak", "clear"], label: "No privacy", chevron: true },
+export const Low: Story = {
+  args: { tones: ["direct", "weak", "clear"], label: "Low", chevron: true },
 }
 
 export const Pill: Story = {
   args: {
     tones: ["clear", "clear", "clear"],
-    label: "Fully private",
+    label: "High",
     variant: "pill",
     onClick: () => {},
   },
@@ -33,7 +33,7 @@ export const Pill: Story = {
 export const PillRingOnly: Story = {
   args: {
     tones: ["weak", "clear", "weak"],
-    label: "Sender privacy",
+    label: "Medium",
     variant: "pill",
     hideLabel: true,
     onClick: () => {},
@@ -53,7 +53,7 @@ export const QuestionGlyphs: Story = {
 
 /** Every level at every size the wallet draws, from a list row's 16px to the explainer's 56px. */
 export const RingSizes: Story = {
-  args: { tones: ["clear", "clear", "clear"], label: "Fully private" },
+  args: { tones: ["clear", "clear", "clear"], label: "High" },
   render: () => (
     <div
       style={{

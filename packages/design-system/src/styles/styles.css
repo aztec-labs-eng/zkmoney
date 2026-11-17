@@ -21,7 +21,7 @@
   /* ---- Surfaces ---- */
   --surface-bubble-out: rgba(168, 204, 244, 0.12); /* a payment the user sent */
   --surface-bubble-in: rgba(168, 229, 193, 0.12); /* a payment or request a contact sent */
-  --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Sender privacy */
+  --privacy-weak-rgb: 245, 197, 66; /* a privacy ring's weak tone: at risk, or Medium */
   --privacy-unknown: #6b6f80; /* a privacy ring segment with no answer */
   --surface-canvas: #181818; /* AppTheme.background */
   --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */

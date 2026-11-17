@@ -55,18 +55,22 @@ describe("PrivacyRating", () => {
   const tones = ["clear", "clear", "clear"] as const
 
   it("keeps the level as the name when only the ring shows", () => {
-    const el = mount(createElement(PrivacyRating, { tones, label: "Fully private", hideLabel: true }))
+    const el = mount(createElement(PrivacyRating, { tones, label: "High", hideLabel: true }))
     expect(el.textContent).toBe("")
-    expect(el.firstElementChild?.getAttribute("aria-label")).toBe("Fully private")
+    expect(el.firstElementChild?.getAttribute("aria-label")).toBe("High")
   })
 
   it("is a button only with onClick", () => {
     const onClick = vi.fn()
-    const el = mount(createElement(PrivacyRating, { tones, label: "Fully private", variant: "pill", onClick }))
+    const el = mount(
+      createElement(PrivacyRating, { tones, label: "High", variant: "pill", onClick }),
+    )
     const button = el.querySelector("button")!
     act(() => button.click())
     expect(onClick).toHaveBeenCalledOnce()
-    expect(mount(createElement(PrivacyRating, { tones, label: "Fully private" })).querySelector("button")).toBeNull()
+    expect(
+      mount(createElement(PrivacyRating, { tones, label: "High" })).querySelector("button"),
+    ).toBeNull()
   })
 })
 

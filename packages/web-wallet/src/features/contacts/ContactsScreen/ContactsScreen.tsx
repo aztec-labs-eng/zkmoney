@@ -19,7 +19,7 @@ import {
 import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
-import levelCopy from "../privacyLevel.copy"
+import badgeCopy from "../../../ui/PrivacyBadge/PrivacyBadge.copy"
 import { useWalletPrivacy, type WalletPrivacy } from "../../../session/useWalletPrivacy"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { useNotUpgradedTags } from "../useNotUpgradedTags"
@@ -84,7 +84,7 @@ function ContactList({
                 rating && (
                   <PrivacyRating
                     tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
-                    label={levelCopy[rating.level]}
+                    label={badgeCopy.level[rating.level]}
                   />
                 )
               )
