@@ -11,6 +11,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  transferScanTask,
   type CatchUp,
   type Database,
   type ReadonlyStore,
@@ -59,8 +60,12 @@ export const activity = (
   scan: () => unknown = () => {},
   sweep = () => {},
 ): AccountActivity => ({
-  scan: async () => (await scan(), true),
-  refreshBalance: async () => void (await scan()),
+  scan: {
+    task: transferScanTask({}, async () => (await scan(), true)),
+    alsoRead: () => {},
+    refreshBalance: async () => void (await scan()),
+    dispose: () => {},
+  },
   links: () => ({ rescan: () => Promise.resolve(true), reconcile: async () => sweep() }),
   list,
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
@@ -108,7 +113,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     node: inBlock,
     activity: activity(memoryStore(NOTHING_YET).readonly, pass),
     services: {} as OpenedAccount["services"],
-    balance: { view, symbol: "DAI", decimals: 18, refresh: pass },
+    balance: { view, store, symbol: "DAI", decimals: 18 },
     contacts: {
       list: memoryStore(NOBODY).readonly,
       addContact: () => Promise.resolve("added"),
