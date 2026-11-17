@@ -22,6 +22,7 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
+  type PrimedReads,
   type QueryEntry,
   type QueryFactory,
   type Screenings,
@@ -112,7 +113,6 @@ import {
   slotGrids,
   type PageLoaders,
   type PageReads,
-  type PrimedReads,
 } from "./pageChain"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"

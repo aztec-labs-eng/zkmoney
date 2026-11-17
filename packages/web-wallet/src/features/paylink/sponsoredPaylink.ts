@@ -102,7 +102,7 @@ import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerm
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
+import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,

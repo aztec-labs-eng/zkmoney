@@ -5,7 +5,6 @@ import {
   assetUsd,
   bestEffort,
   holdingUsd,
-  moveOperationId,
   savingsPaybackYears,
   savingsVaultSwapGain,
   UNREAD,
@@ -58,11 +57,11 @@ import {
   sharesBurnMax,
   withdrawalMaxAtomic,
 } from "../../limits/withdrawalLimit"
-import { apyPercent } from "@obsidion/front-core"
-import { holdingRow, type HoldingRowView } from "@obsidion/front-core"
-import type { HoldingWords } from "../../../config/env"
+import { apyPercent } from "../EarningsCalculator"
+import { moveOperationId } from "../movesSession"
+import { holdingRow, type HoldingRowView } from "../holdingRows"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
-import { moveInLine, moveLine, moveLines, type SavingsPosition } from "@obsidion/front-core"
+import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
 import { moveNowEta, savingsEtaCopy, useSavingsMoveTiming } from "../savingsMoveTiming"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
@@ -136,7 +135,7 @@ const NO_TARGETS: readonly string[] = []
 const MAIN = "main"
 
 /** A vault by the profile's name for it, else its asset's. */
-const vaultName = (vault: HoldingRowView<HoldingWords> | undefined) =>
+const vaultName = (vault: HoldingRowView | undefined) =>
   vault?.words?.rateName ??
   (vault?.symbol === undefined ? copy.savings : fmt(copy.vaultName, { symbol: vault.symbol }))
 
