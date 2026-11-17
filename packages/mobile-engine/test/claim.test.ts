@@ -136,10 +136,10 @@ const CLAIMED = {
   phase: "awaiting_deposit",
   broadcast: false,
 } as PendingRegistrationRecord
-const deadline = BigInt(Math.floor(Date.now() / 1000) + 86_400)
-const PAYLOAD = {
-  domainAuth: { deadline },
-  signedTerms: { deadline },
+/** A payload whose claim lapsed, so a send that picked it first would re-sign. */
+const LAPSED = {
+  domainAuth: { deadline: 0n },
+  signedTerms: { deadline: 0n },
 } as unknown as RegistrationBroadcastPayload
 const noRail = new Error("no rail in this test")
 
@@ -209,17 +209,17 @@ describe("the account's SIPA over the sign-up's ports", () => {
       { registrationPayloads: signUp.ports.registrationPayloads, sipaDeposits: signUp.deposits },
       () => undefined,
       CLAIMED,
-      { payload: PAYLOAD },
+      { payload: LAPSED },
     )
 
-  it("sends a claimed address's broadcast through the account's rail before any re-sign", async () => {
+  it("asks the account's rail before it re-signs a claimed address's lapsed claim", async () => {
     const signUp = claims({ records: [CLAIMED], loaded: true, failed: false })
     const resumeDeps = vi.fn(() => Promise.reject(new Error("no rebuild in this test")))
     const sipa = accountSipa(signUp, { ...signUp.ports, resumeDeps, reportSchedule() {} })
     await claimed(signUp)
     await sipa.run()
     expect(sipa.job()?.failure).toEqual({ code: "deposit.broadcastFailed", detail: noRail.message })
-    expect(signUp.ports.registrationPayloads.get(SIPA)).toBe(PAYLOAD)
+    expect(signUp.ports.registrationPayloads.get(SIPA)).toBe(LAPSED)
     expect(resumeDeps).not.toHaveBeenCalled()
   })
 
@@ -229,6 +229,6 @@ describe("the account's SIPA over the sign-up's ports", () => {
     await claimed(signUp)
     await sipa.run()
     expect(sipa.job()?.failure?.code).toBe("invariant")
-    expect(signUp.ports.registrationPayloads.get(SIPA)).toBe(PAYLOAD)
+    expect(signUp.ports.registrationPayloads.get(SIPA)).toBe(LAPSED)
   })
 })
