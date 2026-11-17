@@ -53,6 +53,27 @@ The module signs a payment under the iOS module's rules ([signing a payment](./R
 
 The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). No payment has been signed on Android yet.
 
+## Proving
+
+The module proves as the iOS module does ([proving](./README.md#proving)), with the native prover's Android library ([what the Android app gets](./native-prover.md#what-the-android-app-gets)). `pnpm prover:sync` copies `libzkm_prover_v6.so` of each ABI into the module's `jniLibs`, and Gradle packs those of the architectures the build names. When the module starts, `ChonkProver.kt` loads the library. If it loads, the page gets a `zkmProverV6` handler beside its bridge and sends each proof to it. If it does not, as in a build without the prover, the page proves with bb.js on one thread ([the web view](#the-web-view)).
+
+Kotlin writes the steps to a file and calls the library's `prove` on a thread with an 8 MB stack, and returns the proof to the page in base64. It departs from iOS in five places.
+
+- **The steps rest in the app's no-backup folder** (`noBackupFilesDir`), and are deleted when the proof ends and at the next launch. Android has no per-file protection class as iOS does, so the file sits in credential-encrypted storage with the rest of the app's data ([where keys rest](#where-keys-rest)).
+- **The CRS sits in the app's cache folder**, which Android may empty when storage runs low.
+- **The app sets `TMPDIR`** to a folder in its cache before its first low memory proof. Android sets it for an app only from Android 13, and low memory mode writes its files there.
+- **A debug build takes the mode from its launch intent**: `--ez ZKMProverLowMemory true` or `false`. Otherwise, as on iOS, a phone that reports under 3 GiB of memory proves in low memory mode.
+- **Nothing keeps the app alive for a proof.** The proof runs on when the app leaves the foreground, but Android may end the app's process, and the proof with it.
+
+The module logs each proof to logcat under the tag `WalletEngine`, in a release build too, so a release build on a phone shows how its proofs went:
+
+1. When it starts: `proof started, <low|normal> memory mode`.
+2. When it ends, one of:
+   - `proof ok in <seconds> s, <mode> memory mode, <bytes> bytes, <bytes> compressed, CRS downloaded <files> files, <bytes> bytes`
+   - `proof failed in <seconds> s, <mode> memory mode, CRS downloaded <files> files, <bytes> bytes`
+
+The CRS figures compare the CRS folder's files, by name and size, before and after the library's one call: a new file, or one whose size changed, counts with its whole size. The library downloads what it lacks inside that call, so a proof that downloads counts the download in its own time. A failed proof's reason is the library's free text, which could quote an input, and logcat has no private marking, so only a debug build adds it to the line. No line names the steps, an amount, an address or the proof's bytes. When the module starts, it also logs whether the library loaded: `native prover v6 loaded`, or the loader's reason when it did not.
+
 ## Where keys rest
 
 The app sets `allowBackup` to false, so Android does not back its data up to the cloud. That data includes the web view's storage, where the PXE's data and the wallet database live. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer unless the app's data extraction rules exclude it, and the app has no such rules yet. The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.
@@ -81,6 +102,8 @@ A probe app checked the web view before the module was written, on the cloud tes
 | A 2 GiB wasm memory | allocated |
 
 A release build of the module, with the page built for staging, then reached the app's sign-in screen on the same phone. The app shows that screen only once the page reports a ready wallet, so the page booted its wallet against staging on one thread.
+
+A release build with the native prover's `x86_64` library also reached the sign-in screen there, and logged `native prover v6 loaded`. No proof has gone through the app's handler, because a proof needs a signed-in account ([signing in](#signing-in)). A probe app on the same phone called the library's `prove` directly, as `ChonkProver.kt` does, on one of the parity test's transactions ([the result](./native-prover.md#what-is-missing)).
 
 ## Run it
 
