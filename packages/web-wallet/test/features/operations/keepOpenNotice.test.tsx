@@ -26,6 +26,7 @@ import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount
 import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
 import { moveSummary } from "../../../src/features/savings/moveSummary"
 import { fmt } from "../../../src/lib/fmt"
+import { requestAmountLabel, tokenFigure, usdBalance } from "../../../src/ui/format"
 import { testCore, testPage } from "../../support/page"
 import { testSession } from "../../support/operations"
 
@@ -84,13 +85,11 @@ const sent = () => act(async () => flow!.op.sent(`0x${"ab".repeat(32)}`))
 const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ["a send", "send", "$24 to @ada"],
   ["a withdrawal", "withdraw", "$25 to Ethereum"],
-  ["an old version's withdrawal", "withdraw", withdrawingCopy.summary("$80.00")],
+  ["an old version's withdrawal", "withdraw", withdrawingCopy.summary(usdBalance("1280"))],
   [
     "a v5 deposit's refund",
     "withdraw",
-    fmt(refundCopy.operationSummary, {
-      amount: fmt(refundCopy.units, { amount: "50", symbol: "DAI" }),
-    }),
+    fmt(refundCopy.operationSummary, { amount: tokenFigure("1250", "USDC") }),
   ],
   ["a backup passkey's funding", "withdraw", fundingSummary(2n * 10n ** 18n)],
   ["a move to Savings", "savings", moveSummary("in", 5n * 10n ** 18n)],
@@ -98,7 +97,7 @@ const TAB_BOUND: ReadonlyArray<[string, OperationFlow, string]> = [
   ["a paylink's claim", "paylink-claim", "$25 paylink"],
   ["a paylink's recovery", "paylink-reclaim", "$25 paylink"],
   ["a paylink's cash-out", "paylink-claim-l1", "Paylink to Ethereum"],
-  ["a request link", "request-link", "$5 request link"],
+  ["a request link", "request-link", `${requestAmountLabel(1500)} request link`],
   ["an upgrade", "migration", migrationSummary("1240")],
   [
     "an upgrade that moves only the account",

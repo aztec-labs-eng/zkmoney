@@ -6,8 +6,12 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { isAddress, type Address, type Hex } from "viem"
-import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { formatUnits, isAddress, type Address, type Hex } from "viem"
+import {
+  DEFAULT_DECIMALS,
+  WALLET_TOKEN_SYMBOL,
+  WITHDRAW_RELAYER_TIP,
+} from "@obsidion/core/constants"
 import { savingsValue, useStore } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -15,7 +19,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { showReportableError } from "../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { tokenAtomicFloor, usdAtomicFloor } from "../../ui/format"
+import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
@@ -236,7 +240,9 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
-          summary: withdrawingCopy.summary(usdAtomicFloor(moving ?? total)),
+          summary: withdrawingCopy.summary(
+            usdBalance(formatUnits(moving ?? total, DEFAULT_DECIMALS)),
+          ),
         },
         () => zk.run(opened.current, to, setZkStage, sourceUsd),
       )
@@ -266,7 +272,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
-          summary: withdrawingCopy.summary(usdAtomicFloor(total)),
+          summary: withdrawingCopy.summary(usdBalance(formatUnits(total, DEFAULT_DECIMALS))),
         },
         async () => {
           const channel = bridgeMode

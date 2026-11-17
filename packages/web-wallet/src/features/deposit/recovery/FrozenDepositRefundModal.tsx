@@ -6,7 +6,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { shortL1Addr } from "../../../ui/format"
+import { shortL1Addr, tokenFigure } from "../../../ui/format"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "../../migration/migrationDialog"
@@ -102,7 +102,9 @@ export function FrozenDepositRefundModal({
           {
             operationId: crypto.randomUUID(),
             flow: "withdraw",
-            summary: fmt(copy.operationSummary, { amount: units(frozen.amount) }),
+            summary: fmt(copy.operationSummary, {
+              amount: tokenFigure(formatUnits(frozen.amount, frozen.decimals), frozen.symbol),
+            }),
           },
           async () => {
             const to = target as Address
