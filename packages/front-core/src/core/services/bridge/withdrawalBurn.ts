@@ -174,7 +174,7 @@ export async function runBurn<R extends BurnResult>(
       rawAmount: figures?.amount ?? record.rawAmount ?? "0",
       relayerTip: figures?.relayerTip ?? record.relayerTip,
     })
-    if (!marked) throw new Error(`no withdrawal record ${localId}`)
+    if (!marked) throw new WalletError("invariant", `no withdrawal record ${localId}`)
     mined = marked
   } catch (err) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.
