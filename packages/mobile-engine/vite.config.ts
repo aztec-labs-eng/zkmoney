@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { getPackageVersion } from "@aztec-labs/stdlib/update-checker"
+import { parseNetwork } from "@obsidion/config-client"
+import { bakedFeaturesPlugin } from "@obsidion/config-client/bake"
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { defaultClientConditions, defineConfig, loadEnv, type Plugin } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
@@ -98,6 +100,8 @@ export default defineConfig(({ command, mode }) => ({
     sqliteRuntimeAssets,
     passkeyRequestAsset(passkeyRpId(mode)),
     signingPolicyAsset,
+    // The features document the page boots on when the store is unreachable.
+    bakedFeaturesPlugin({ parseNetwork }),
   ],
   server: { headers: crossOriginIsolation },
   preview: { headers: crossOriginIsolation },

@@ -84,6 +84,12 @@ A node or an L1 RPC that goes silent holds the boot for about 30 seconds. The no
 
 A node, L1 RPC or profile that disagrees with L1 fails the boot with `config.invalid`. The L1 RPC is the profile's, or `VITE_L1_RPC_URL` when the build sets it.
 
+### The features document
+
+The page reads the features document beside the profile at boot (`src/app/features.ts`), and every flow reads its features from there. It applies the web wallet's rule, `loadWalletFeatures` in `@obsidion/config-client`: the served document, else the build's copy when the store is unreachable, else no features. Unreachable means the request failed, timed out or got a status that is not a 4xx. Any other failure, such as a 404 or another profile's document, turns every feature off. No failure stops the boot.
+
+The build's copy is `virtual:baked-features`. `bakedFeaturesPlugin`, from `@obsidion/config-client/bake`, bakes it at `vite build`: the committed `packages/backend/config-service/features/<VITE_CONFIG_EXPECTED_PROFILE_ID>.json`, byte for byte, after the checks the boot runs on it. A committed document that fails them fails the build. A profile with no committed document, or `vite dev`, bakes none.
+
 The page leaves out what the web wallet does for cases the app does not have: a node or RPC the user set in Settings, a profile baked into the build for when the config service is down, and the zkJWT key comparison.
 
 ## Signing in
@@ -132,7 +138,7 @@ The page makes no withdrawal, but it follows the account's (`src/app/withdrawals
 The withdraw flow opens in the page (`src/app/withdraw.ts`), but it sends no withdrawal yet. `account.withdraw` appears once the page has read what the network offers, and `methods` lists the routes beside a typed Ethereum address that receives DAI, which every network takes:
 
 - `fresh`, when the network runs a swap stack and its Oxide deployment names every contract a fresh-address withdrawal reads. Testnet has no swap stack.
-- `bridge`, the features document's Across chains that the token's bridge has an escrow factory for, each with a coin that Oxide delivers there. A features document the page can't read turns every feature off, so the flow offers no bridge until the next launch. The web wallet falls back to a document baked into its build instead.
+- `bridge`, the features document's Across chains that the token's bridge has an escrow factory for, each with a coin that Oxide delivers there. When the store that serves the features document can't be reached, the chains come from the copy baked into the page's build, as on the web wallet (see [The features document](#the-features-document)). Any other failure to read it turns every feature off, so the flow offers no bridge until the next launch.
 
 The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The page reads no quote and screens no address yet, so no recipient clears and the review can't be confirmed.
 

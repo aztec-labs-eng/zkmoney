@@ -2,12 +2,8 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import {
   assertProfilePolicy,
   createArtifactCatalog,
-  FeaturesDocumentError,
-  featuresUrlOf,
-  fetchFeaturesDocument,
   parseNetwork,
   resolveWalletProfile,
-  type Features,
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -25,12 +21,14 @@ import {
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
+import bakedFeatures from "virtual:baked-features"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { openPxeStore } from "../platform/pxeStore"
 import { openWalletStore } from "../platform/walletStore"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
+import { readFeatures } from "./features"
 import { checkedIdentity } from "./identity"
 
 /**
@@ -41,23 +39,6 @@ const L1_REQUEST_TIMEOUT_MS = 7_500
 const L1_RETRIES = 1
 /** For log scans, which a public RPC answers slowly. */
 const L1_SCAN_TIMEOUT_MS = 15_000
-
-/** The features document beside the profile. One that can't be read turns every feature off. */
-async function readFeatures(
-  profileUrl: string,
-  expected: Parameters<typeof fetchFeaturesDocument>[1]["expected"],
-  log: ReturnType<typeof createLogger>,
-): Promise<Features> {
-  const url = featuresUrlOf(profileUrl)
-  if (!url) return {}
-  try {
-    return (await fetchFeaturesDocument(url, { expected })).features
-  } catch (e) {
-    if (!(e instanceof FeaturesDocumentError)) throw e
-    log.warn(`no features document (${e.code}): every feature is off`)
-    return {}
-  }
-}
 
 /**
  * The wallet's PXE over the node the config profile names. It proves with `prove`, the app's
@@ -81,8 +62,11 @@ export async function bootWallet(
   })
   const oxide = assertProfilePolicy(profile, network)
   const features = readFeatures(
-    profileUrl,
-    { profileId: profile.profile.profileId, network: profile.profile.network },
+    {
+      profileUrl,
+      expected: { profileId: profile.profile.profileId, network: profile.profile.network },
+      baked: bakedFeatures,
+    },
     log,
   )
   const { portal } = oxide
