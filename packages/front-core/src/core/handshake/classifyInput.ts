@@ -28,13 +28,13 @@ export type InputRefusal =
  * What a pasted, scanned or tapped text opens. A paylink's fragment is a bearer secret: whoever
  * holds it can claim the funds, so nothing logs a destination or the text it came from.
  */
-export type InputDestination =
+export type InputDestination<C extends Contact = Contact> =
   | { kind: "paylink"; fragment: string }
   | { kind: "request"; fragment: string }
   /** A payee's pay page, with the request it carries. */
   | { kind: "pay"; tag: string; fragment?: string }
   | { kind: "connect"; packet: string }
-  | { kind: "contact"; contact: Contact }
+  | { kind: "contact"; contact: C }
   /** A tag no saved contact holds, to look up. */
   | { kind: "search"; tag: string }
   | { kind: "error"; reason: InputRefusal }
@@ -44,10 +44,11 @@ export type PreviewConnect = (
   payload: string,
 ) => Promise<{ kind: "confirm" } | { kind: "self-scan" } | { kind: "error" }>
 
-export interface ClassifyInputDeps {
+/** `C` is the caller's own contact type, which a `contact` destination hands back. */
+export interface ClassifyInputDeps<C extends Contact = Contact> {
   ownTag?: string
   ownL2Address?: string
-  contacts: readonly Contact[]
+  contacts: readonly C[]
   /** Without it, a well-formed connect link classifies unchecked, and its screen checks it. */
   previewConnect?: PreviewConnect
 }
@@ -57,12 +58,12 @@ export interface ClassifyInputDeps {
  * `/claim`, `/request`, `/r`, `/pay/<tag>`, `/connect`), a bare fragment, a short link's seed, an
  * @tag or an address. Junk never opens anything.
  */
-export async function classifyInput(
+export async function classifyInput<C extends Contact>(
   text: string,
-  deps: ClassifyInputDeps,
-): Promise<InputDestination> {
+  deps: ClassifyInputDeps<C>,
+): Promise<InputDestination<C>> {
   const payload = text.trim()
-  const error = (reason: InputRefusal): InputDestination => ({ kind: "error", reason })
+  const error = (reason: InputRefusal): InputDestination<C> => ({ kind: "error", reason })
   if (!payload) return error("empty")
 
   const packet = parseConnectLink(payload)
@@ -107,7 +108,9 @@ export async function classifyInput(
  * A paylink or request in a full URL from any host, or a bare fragment; null when the text decodes
  * as neither, so a stray paste never opens a link.
  */
-function linkDestination(text: string): InputDestination | null {
+function linkDestination(
+  text: string,
+): Extract<InputDestination, { kind: "paylink" | "request" }> | null {
   const fragment = text.includes("#") ? text.slice(text.indexOf("#") + 1) : text
   if (!fragment) return null
   const short = decodeLinkFragment(fragment)
