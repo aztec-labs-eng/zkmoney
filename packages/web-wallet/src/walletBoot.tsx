@@ -15,8 +15,8 @@ import { pagePace } from "./platform/pagePace"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the
 // component imports to source too). After the wallet's imports, so they win ties with its CSS.
-import "../../design-system/src/styles/styles.css"
-import "../../design-system/src/styles/cards-modals.css"
+import "../../design/web/src/styles/styles.css"
+import "../../design/web/src/styles/cards-modals.css"
 
 // A demo page boots no PXE, so it skips the proving downloads.
 if (!(import.meta.env.DEV && demoScenario())) void warmBoot(location.pathname)
