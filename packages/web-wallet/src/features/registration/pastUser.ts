@@ -7,6 +7,7 @@ import {
   NO_SERVICE,
   serviceStatus,
   accountServiceFor,
+  readStash,
 } from "@obsidion/front-core"
 import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -23,7 +24,6 @@ import {
   type PastUserProof,
 } from "./pastUserClaim"
 import { NotPastUserError, provePastUser, signPastUserMessage } from "./pastUserProver"
-import { readStash } from "./signupStash"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */
 export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
@@ -89,7 +89,7 @@ export function createPastUser(
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
     open: false,
-    verified: readStash<PastUserVerified>(stash, VERIFIED_KEY, JSON.parse),
+    verified: readStash(stash, VERIFIED_KEY, (raw): PastUserVerified => JSON.parse(raw)),
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
@@ -98,7 +98,7 @@ export function createPastUser(
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
     const saved = owner
-      ? readStash<PastUserState>(stash, checkKey(owner), JSON.parse)
+      ? readStash(stash, checkKey(owner), (raw): PastUserState => JSON.parse(raw))
       : state.get().verified
     return saved && (!owner || (saved as PastUserState).step === "confirmed")
       ? { step: "confirmed", account: saved.account }

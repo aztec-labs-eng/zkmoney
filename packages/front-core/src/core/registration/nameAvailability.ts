@@ -1,19 +1,20 @@
 /** Live name policy and grant status while a tag is typed. `/domain/sign` remains authoritative. */
-import {
-  AccountServiceClient,
-  composeWireNameHash,
-  derived,
-  lookup,
-  normalizeTag,
-  type QueryFactory,
-  type ReadonlyStore,
-} from "@obsidion/front-core"
 import { WalletError } from "@obsidion/core/errors"
-import type { DrawnNameResponse } from "@obsidion/core/types"
-import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "@obsidion/front-core"
-import type { PageFacts } from "../../session/pageChain"
+import type { DrawnNameResponse, OxideEnvTuple } from "@obsidion/core/types"
+import { lookup } from "../../engine/lookup"
+import type { QueryEntry, QueryFactory } from "../../engine/query"
+import { derived, type ReadonlyStore } from "../../engine/store"
+import { AccountServiceClient } from "../../oxide/accountServiceClient"
+import { requireTupleField } from "../../oxide/oxideTupleField"
+import { normalizeTag } from "../../utils/normalizeTag"
+import { composeWireNameHash } from "../services/wireDomain"
 import type { SignupStash } from "./signupStash"
+
+/** What a tag read takes of the page: the claim server, and the pinned bridge's tuple. */
+export interface NamePage {
+  config: { accountServiceUrl: string }
+  chain: { oxideTuple: QueryEntry<OxideEnvTuple> }
+}
 
 export type NameAvailability = "available" | "reserved" | "blocked" | "blocked-reserved" | "unknown"
 
@@ -36,21 +37,23 @@ function isStatus(value: unknown): value is "available" | "reserved" | "blocked"
 }
 
 /** Credential-free: the probe is an open route, and typing a name must not need keys. */
-const accountServiceReader = (config: WebWalletConfig) =>
+const accountServiceReader = (config: NamePage["config"]) =>
   new AccountServiceClient(config.accountServiceUrl, { readOnly: true, timeoutMs: TIMEOUT_MS })
 
 export type NameProbe = { status: NameAvailability; grantValid: boolean; grantBound: boolean }
 
-async function readAvailability(page: PageFacts, handle: string, grantToken?: string) {
+async function readAvailability(page: NamePage, handle: string, grantToken?: string) {
   const bare = normalizeTag(handle)
   if (bare === null) throw new WalletError("name.invalid", handle)
-  const tuple = await page.chain.oxideTuple.read()
-  const nameHash = composeWireNameHash(bare, requireTupleField(tuple, "ensDomain"))
+  const nameHash = composeWireNameHash(
+    bare,
+    requireTupleField(await page.chain.oxideTuple.read(), "ensDomain"),
+  )
   return accountServiceReader(page.config).availableNameDetails(nameHash, grantToken)
 }
 
 /** A tag the claim server draws for a visitor with no passkey yet, with the grant its claim spends. */
-export async function drawTag({ config, chain }: PageFacts): Promise<DrawnNameResponse> {
+export async function drawTag({ config, chain }: NamePage): Promise<DrawnNameResponse> {
   const tuple = await chain.oxideTuple.read()
   return new AccountServiceClient(config.accountServiceUrl, { readOnly: true }).drawName(
     requireTupleField(tuple, "ensDomain"),
@@ -58,7 +61,7 @@ export async function drawTag({ config, chain }: PageFacts): Promise<DrawnNameRe
 }
 
 /** A route grant is usable until revoked, including after it is bound to a passkey. */
-export async function routeGrantIsCurrent(page: PageFacts, handle: string, token: string) {
+export async function routeGrantIsCurrent(page: NamePage, handle: string, token: string) {
   const details = await readAvailability(page, handle, token)
   if (!isStatus(details.status)) throw new WalletError("name.statusUnread", String(details.status))
   return details.grantValid === true || details.grantBound === true
@@ -66,7 +69,7 @@ export async function routeGrantIsCurrent(page: PageFacts, handle: string, token
 
 /** Fold the tag before probing; failures read as unknown with no validated grant. */
 export async function probeNameAvailability(
-  page: PageFacts,
+  page: NamePage,
   handle: string,
   grantToken?: string,
 ): Promise<NameProbe> {
@@ -111,7 +114,7 @@ export interface NameKey {
 const UNKNOWN: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
 
 /** What a tag probe reads: the page's facts and its query constructor. */
-export type ProbePage = PageFacts & { query: QueryFactory }
+export type ProbePage = NamePage & { query: QueryFactory }
 
 /**
  * The probe of the tag being typed; `key` is undefined while there is nothing to check. `check`

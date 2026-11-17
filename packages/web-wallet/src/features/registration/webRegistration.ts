@@ -26,6 +26,7 @@ import {
   type RegistrationScheduleAnswer,
   type RegistrationStore,
   type WalletIdentity,
+  type SignupStash,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 
@@ -37,7 +38,6 @@ import type { PageFacts } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
-import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
 export type Registrations = Pick<RegistrationStore, "view">

@@ -27,6 +27,10 @@ import {
   closeRegistration,
   hasCustody,
   loadedRegistrations,
+  drawTag,
+  routeGrantIsCurrent,
+  tagField,
+  type ChosenTag,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { registrationAsks, reportShortAsk } from "../../../config/registrationAsks"
@@ -105,9 +109,7 @@ import {
   saveTicketSignupAccount,
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
-import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
-import type { ChosenTag } from "../../registration/signupStash"
 import {
   abandonPendingRegistration,
   buildWebDetectionDeps,

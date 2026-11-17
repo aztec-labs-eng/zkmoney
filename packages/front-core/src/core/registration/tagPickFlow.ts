@@ -1,8 +1,11 @@
 /** A sheet that picks a tag: what is typed, whether it is free, and the pick it runs. */
-import { derived, memoryStore, normalizeTag } from "@obsidion/front-core"
-import { fireOnboardingEvent } from "../../lib/analytics"
+import { derived, memoryStore } from "../../engine/store"
+import { normalizeTag } from "../../utils/normalizeTag"
 import { nameCheck, type NameAvailability, type ProbePage } from "./nameAvailability"
 import type { SignupStash } from "./signupStash"
+
+/** The analytics events the sheet sends. */
+export type TagPickEvent = "name_sheet_opened" | "onboarding_handle_checked"
 
 const VERDICTS: Partial<Record<NameAvailability, string>> = {
   "available": "available",
@@ -18,12 +21,12 @@ export interface TagPickDeps {
   current?: string
   /** Keeps what is typed for the tab; a sheet without it keeps its own. */
   signup?: Pick<SignupStash, "state" | "setTagDraft">
-  /** Sends the sheet's onboarding events; tests stand in for it. */
-  fire?: typeof fireOnboardingEvent
+  /** Sends the sheet's onboarding events. */
+  fire: (event: TagPickEvent, props: Readonly<Record<string, string>>) => void
 }
 
 export function openTagPickFlow(deps: TagPickDeps) {
-  const { signup, fire = fireOnboardingEvent } = deps
+  const { signup, fire } = deps
   /** The sheet's own text, seeded from the tab's draft, which keeps a copy for a reload. */
   const typed = memoryStore(signup?.state.get().tagDraft ?? "")
   const names = nameCheck(

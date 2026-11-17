@@ -1,6 +1,6 @@
-import * as actual from "../../../src/features/registration/nameAvailability"
+import * as actual from "@obsidion/front-core"
 import { fixtureState } from "./control"
-export * from "../../../src/features/registration/nameAvailability"
+export * from "@obsidion/front-core"
 
 const STATUSES = ["available", "reserved", "blocked", "blocked-reserved", "unknown"] as const
 

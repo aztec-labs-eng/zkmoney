@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest"
-import { createSignupStash } from "../../../src/features/registration/signupStash"
-import { tabStash } from "../../../src/platform/storage/tabStash"
+// @vitest-environment node
+import { describe, expect, it } from "vitest"
+import { createSignupStash } from "../../src/core/registration/signupStash"
+import { fakeTabStash } from "./tabStash"
+
+const ORIGIN = "https://wallet.test"
+const at = (path: string) => new URL(path, ORIGIN)
 
 const refusing = {
   get: () => null,
@@ -13,35 +17,33 @@ const refusing = {
 }
 
 describe("the signup stash", () => {
-  afterEach(() => {
-    sessionStorage.clear()
-    window.history.replaceState(null, "", "/")
-  })
-
   it("scopes an inbound grant to its claim route and takes it out of the URL", () => {
-    window.history.replaceState(null, "", "/claim/Taga?grant=grant-token")
-    createSignupStash(tabStash).stashInbound()
-    expect(window.location.search).toBe("")
-    const reloaded = createSignupStash(tabStash)
+    const tab = fakeTabStash()
+    const shown = createSignupStash(tab).stashInbound(at("/claim/Taga?grant=grant-token&x=1"))
+    expect(shown?.href).toBe(`${ORIGIN}/claim/Taga?x=1`)
+    const reloaded = createSignupStash(tab)
     expect(reloaded.grantToken("taga")).toBe("grant-token")
     expect(reloaded.grantToken("tagb")).toBeUndefined()
   })
 
+  it("leaves a URL that carries no grant as it is", () => {
+    expect(createSignupStash(fakeTabStash()).stashInbound(at("/claim/taga"))).toBeUndefined()
+  })
+
   it("drops a grant no claim route scoped", () => {
-    sessionStorage.setItem("obsidion.name-grant", "used-token")
-    const stash = createSignupStash(tabStash)
+    const tab = fakeTabStash()
+    tab.set("obsidion.name-grant", "used-token")
+    const stash = createSignupStash(tab)
     expect(stash.grantToken("new-user")).toBeUndefined()
-    expect(sessionStorage.getItem("obsidion.name-grant")).toBeNull()
-    window.history.replaceState(null, "", "/claim?grant=used-token")
-    stash.stashInbound()
+    expect(tab.get("obsidion.name-grant")).toBeNull()
+    stash.stashInbound(at("/claim?grant=used-token"))
     expect(stash.grantToken("new-user")).toBeUndefined()
   })
 
   it("gives a grant only to its own claim page and bound sign-in", () => {
-    window.history.replaceState(null, "", "/claim/Taga?grant=grant-token")
-    const stash = createSignupStash(tabStash)
-    stash.stashInbound()
-    const page = (path: string) => stash.pageGrantToken(new URL(path, window.location.origin))
+    const stash = createSignupStash(fakeTabStash())
+    stash.stashInbound(at("/claim/Taga?grant=grant-token"))
+    const page = (path: string) => stash.pageGrantToken(at(path))
     expect(page("/claim/Taga")).toBe("grant-token")
     expect(page("/enter?handle=taga&bound=1")).toBe("grant-token")
     expect(page("/claim/tagb")).toBeUndefined()
@@ -50,11 +52,12 @@ describe("the signup stash", () => {
   })
 
   it("resumes the drawn tag and the settled one after a reload", () => {
-    const stash = createSignupStash(tabStash)
+    const tab = fakeTabStash()
+    const stash = createSignupStash(tab)
     stash.setDrawnOffer("drawn")
     stash.setChosenTag({ tag: "mine", route: "paid" })
     stash.setTagDraft("min")
-    expect(createSignupStash(tabStash).state.get()).toEqual({
+    expect(createSignupStash(tab).state.get()).toEqual({
       grant: undefined,
       drawnOffer: "drawn",
       chosenTag: { tag: "mine", route: "paid" },

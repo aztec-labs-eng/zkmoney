@@ -1,8 +1,6 @@
 import { bestEffortSync } from "@obsidion/core/errors"
-import { memoryStore, normalizeTag } from "@obsidion/front-core"
-import type { TabKey, tabStash } from "../../platform/storage/tabStash"
-
-type TabStash = typeof tabStash
+import { memoryStore } from "../../engine/store"
+import { normalizeTag } from "../../utils/normalizeTag"
 
 const KEYS = {
   token: "obsidion.name-grant",
@@ -11,6 +9,16 @@ const KEYS = {
   chosenTag: "obsidion.tag-chosen",
   tagDraft: "obsidion.tag-draft",
 } as const
+
+/** The keys the signup keeps in its tab's stash. */
+export type SignupStashKey = (typeof KEYS)[keyof typeof KEYS]
+
+/** What one tab keeps across its own reloads, under the keys it allows. */
+export interface TabStash<K extends string = SignupStashKey> {
+  get: (key: K) => string | null
+  set: (key: K, value: string) => void
+  remove: (key: K) => void
+}
 
 /** The tag settled on before the passkey: a kept draw, a paid pick, or a past user's free one. */
 export interface ChosenTag {
@@ -30,10 +38,10 @@ export interface SignupStashState {
 }
 
 /** A tab key's value, parsed; undefined when absent or unreadable. */
-export function readStash<T = string>(
-  stash: TabStash,
-  key: TabKey,
-  parse = (raw: string) => raw as T,
+export function readStash<K extends string, T = string>(
+  stash: Pick<TabStash<K>, "get">,
+  key: NoInfer<K>,
+  parse: (raw: string) => T = (raw) => raw as T,
 ) {
   try {
     const raw = stash.get(key)
@@ -44,7 +52,7 @@ export function readStash<T = string>(
 }
 
 /** The drawn tag a reload resumes, read before the page opens. */
-export const readDrawnOffer = (stash: TabStash) => readStash(stash, KEYS.drawnOffer)
+export const readDrawnOffer = (stash: Pick<TabStash, "get">) => readStash(stash, KEYS.drawnOffer)
 
 /** The tag a claim route names, if the path is one. */
 function claimRouteHandle(pathname: string): string | undefined {
@@ -66,12 +74,12 @@ export function createSignupStash(stash: TabStash) {
   const state = memoryStore<SignupStashState>({
     grant: token ? { token, handle: readStash(stash, KEYS.handle) } : undefined,
     drawnOffer: readDrawnOffer(stash),
-    chosenTag: readStash<ChosenTag>(stash, KEYS.chosenTag, JSON.parse),
+    chosenTag: readStash(stash, KEYS.chosenTag, (raw): ChosenTag => JSON.parse(raw)),
     tagDraft: readStash(stash, KEYS.tagDraft) ?? "",
   })
-  const put = (key: TabKey, value: string | undefined) =>
+  const put = (key: SignupStashKey, value: string | undefined) =>
     value ? stash.set(key, value) : stash.remove(key)
-  const write = (next: Partial<SignupStashState>, keys: [TabKey, string | undefined][]) => {
+  const write = (next: Partial<SignupStashState>, keys: [SignupStashKey, string | undefined][]) => {
     state.set({ ...state.get(), ...next })
     // Without tab storage the page keeps the values.
     bestEffortSync(() => {
@@ -93,16 +101,19 @@ export function createSignupStash(stash: TabStash) {
   }
   return {
     state: state.readonly,
-    /** Retains an inbound grant for its claim route and takes the bearer token out of the URL. */
-    stashInbound(): void {
-      const url = new URL(window.location.href)
-      if (!url.searchParams.has("grant")) return
-      const token = url.searchParams.get("grant") || undefined
-      const handle = claimRouteHandle(url.pathname)
+    /**
+     * Retains an inbound grant for its claim route. Returns the URL with the bearer token taken
+     * out, for the caller to show in its place, or undefined when the URL carries none.
+     */
+    stashInbound(inbound: URL): URL | undefined {
+      if (!inbound.searchParams.has("grant")) return undefined
+      const token = inbound.searchParams.get("grant") || undefined
+      const handle = claimRouteHandle(inbound.pathname)
       if (token && handle) setGrant({ token, handle })
       else if (!token) setGrant(undefined)
+      const url = new URL(inbound)
       url.searchParams.delete("grant")
-      window.history.replaceState(window.history.state, "", url)
+      return url
     },
     /** The grant behind a tag the claim server drew; the claim spends it like a link's. */
     stashDrawnGrant: (handle: string, token: string) => setGrant({ token, handle }),
