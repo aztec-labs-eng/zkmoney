@@ -53,7 +53,7 @@ import { pageBackupReminder, type BackupReminder } from "../features/backupPassk
 import { sipaProcessingObserver } from "../features/deposit/sipaProcessingObserver"
 import { registrationCustody } from "../features/registration/openRegistration"
 import { createPastUser, type PastUser } from "../features/registration/pastUser"
-import { createClaims, type Claims } from "@obsidion/front-core"
+import { createClaims, type Claims } from "../features/paylink/claims"
 import { verifyTag } from "../features/contacts/registryResolution"
 import { createSignupStash, type SignupStash } from "../features/registration/signupStash"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"

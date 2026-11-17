@@ -23,7 +23,7 @@ import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./clai
 import { tabStash } from "../../platform/storage/tabStash"
 import { linkIdentity } from "./linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "./ticketSignupAccount"
-import type { Claims } from "@obsidion/front-core"
+import type { Claims } from "./claims"
 
 /** What the continuation reads in the session it runs in. */
 type TicketReads = Pick<Session, "registrations" | "sipaDeposits" | "withdrawals">

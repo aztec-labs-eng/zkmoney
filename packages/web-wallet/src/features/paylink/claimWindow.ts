@@ -5,7 +5,13 @@
  */
 
 import { useEffect, useRef, useState } from "react"
-import { claimFailure, memoryStore, secondsToOpeningBlock, useStore } from "@obsidion/front-core"
+import {
+  isPaylinkWindowNotOpenRevert,
+  isPaylinkWindowRevert,
+  memoryStore,
+  secondsToOpeningBlock,
+  useStore,
+} from "@obsidion/front-core"
 import type { LinkStatus, ReadonlyStore, SlotGrid } from "@obsidion/front-core"
 import type { Session } from "../../session/session"
 
@@ -50,10 +56,11 @@ export const PAYLINK_WINDOW_MESSAGE =
 export function claimWindowRevertCopy(
   error: unknown,
 ): { title: string; message: string } | undefined {
-  const failure = claimFailure(error)
-  if (failure === "notClaimableYet")
+  if (isPaylinkWindowNotOpenRevert(error))
     return { title: "Not claimable yet", message: PAYLINK_NOT_CLAIMABLE_YET_MESSAGE }
-  if (failure === "windowClosed") return { title: "Window closed", message: PAYLINK_WINDOW_MESSAGE }
+  // Expired at the window's end: waiting won't reopen it.
+  if (isPaylinkWindowRevert(error))
+    return { title: "Window closed", message: PAYLINK_WINDOW_MESSAGE }
 }
 
 /** Remaining seconds as `m:ss`, or `h:mm:ss` once an hour has elapsed. */
