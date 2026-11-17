@@ -17,8 +17,6 @@ type Generic =
   | "withdrawal.dropped"
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
-  | "sponsorship.feesTooHigh"
-  | "sponsorship.allowanceExhausted"
   // Worded by the app's ContactScreen.
   | "contact.duplicate"
   | "contact.nameTaken"
