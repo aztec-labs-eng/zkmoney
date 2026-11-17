@@ -31,11 +31,12 @@ import {
   PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
+  passkeyWritten,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
-import { recordedCeremony } from "../platform/passkeyCeremony"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
+import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
   AppEvent,
   BusyWork,
@@ -171,6 +172,7 @@ function parse(params: string): unknown {
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
 })
 
 // A scan pass republishes an equal figure, which the app need not hear again.
