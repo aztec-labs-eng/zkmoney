@@ -15,6 +15,9 @@ terraform {
 
 locals {
   apex = var.hosts[0]
+  # The short-link paths function/apex-site.js redirects, as iOS 14+ AASA components: an app the
+  # AASA lists under applinks opens these links instead of Safari.
+  link_components = [for path in ["/p", "/r", "/connect", "/pay/?*"] : { "/" = path }]
 }
 
 resource "aws_cloudfront_function" "apex_links" {
@@ -37,9 +40,12 @@ resource "aws_cloudfront_function" "apex_links" {
             }
           }
         ])
-        "/.well-known/apple-app-site-association" = length(var.ios_apps) == 0 ? null : jsonencode({
-          webcredentials = { apps = var.ios_apps }
-        })
+        "/.well-known/apple-app-site-association" = length(var.ios_apps) + length(var.ios_link_apps) == 0 ? null : jsonencode(merge(
+          length(var.ios_link_apps) == 0 ? {} : {
+            applinks = { details = [{ appIDs = var.ios_link_apps, components = local.link_components }] }
+          },
+          length(var.ios_apps) == 0 ? {} : { webcredentials = { apps = var.ios_apps } },
+        ))
       } : uri => document if document != null
     })
   })
