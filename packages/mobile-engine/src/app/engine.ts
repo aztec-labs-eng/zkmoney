@@ -37,6 +37,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { keepOpen } from "./keepOpen"
 import type { Paid, Payments } from "./payments"
 import type { WithdrawalTasks } from "./withdrawals"
 
@@ -251,10 +252,11 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const operation = keepOpen(derived([opened], (held) => held?.operations))
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, operation],
+    (booted, held, read, complete, list, people, proving): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -282,6 +284,7 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(proving && { operation: proving }),
         },
       }),
     }),

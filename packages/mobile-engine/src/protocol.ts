@@ -7,11 +7,13 @@
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { EngineOperation } from "./protocol/operations"
 import type { PaymentRequests } from "./protocol/payments"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/operations"
 export type * from "./protocol/payments"
 
 /**
@@ -35,6 +37,8 @@ export interface EngineAccount extends SignedInAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** The transaction the page proves, and whether the app may close. Absent while there is none. */
+  operation?: EngineOperation
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
