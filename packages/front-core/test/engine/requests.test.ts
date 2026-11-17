@@ -589,6 +589,19 @@ describe("payerApprovals", () => {
     warn.mockRestore()
   })
 
+  it("approves from the rows and an approve function, as the web wallet passes them", async () => {
+    const { requests, payments } = await open()
+    const rows = memoryStore<readonly Transaction[]>([])
+    const approve = vi.fn(async () => undefined)
+    const stop = running({ requests, rows: rows.readonly, approve })
+    await requests.add(request())
+    rows.set([receive()])
+    payments.set({ rows: [receive()], deposits: [], loaded: true, failed: false })
+    await vi.waitFor(async () => expect((await requests.get(REQ))?.payerApproved).toBe(true))
+    expect(approve).toHaveBeenCalledWith("0xalice")
+    stop()
+  })
+
   it("never approves the payer of a request paid before the migration", async () => {
     const backend = memoryBackend()
     const paid = { ...request(), status: "fulfilled", fulfillmentTxHash: TX }
