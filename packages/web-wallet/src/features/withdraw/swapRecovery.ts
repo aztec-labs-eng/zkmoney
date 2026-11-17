@@ -20,7 +20,8 @@ import {
   signAccountDigestWithPasskey,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"

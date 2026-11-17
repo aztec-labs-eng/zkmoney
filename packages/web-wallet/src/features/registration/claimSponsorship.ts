@@ -36,7 +36,8 @@ import {
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import {
   collectOnboardingKeys,

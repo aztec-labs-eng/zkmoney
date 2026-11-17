@@ -6,7 +6,7 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { QueryEntry } from "../../../engine/query"
-import { requireTupleField } from "../../../oxide/tupleField"
+import { requireTupleField } from "../../../oxide/oxideTupleField"
 
 /** The page's read of the terms of the withdrawal executor at an address. */
 export interface ExecutorReads {
