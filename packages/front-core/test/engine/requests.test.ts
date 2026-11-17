@@ -17,6 +17,7 @@ import {
   type RequestStatus,
   type StoredRequest,
 } from "../../src/engine/requests"
+import type { RecordSet } from "../../src/engine/persistentStore"
 import { startRuntime } from "../../src/engine/runtime"
 import { memoryStore, derived } from "../../src/engine/store"
 import type { TokenTransaction, Transaction } from "../../src/types/transactions"
@@ -523,14 +524,19 @@ describe("payerApprovals", () => {
   /** A contacts book where `approve` makes a wallet-added contact full, as `approveAutoAdded` does. */
   async function watch(backend: MemoryBackend = memoryBackend()) {
     const { requests, payments } = await open(backend)
-    const rows = memoryStore<readonly Transaction[]>([])
+    const paying = memoryStore<RecordSet<Transaction>>({ records: [], loaded: true, failed: false })
     const autoAdded = new Map<string, boolean>()
     const approve = vi.fn(async (address: string) => {
       if (autoAdded.has(address)) autoAdded.set(address, false)
+      return undefined
     })
-    const stop = running({ requests, rows: rows.readonly, approve })
+    const stop = running({
+      requests,
+      paying: paying.readonly,
+      contacts: { approveAutoAdded: approve },
+    })
     const receiveAll = (txs: Transaction[]) => {
-      rows.set(txs)
+      paying.set({ records: txs, loaded: true, failed: false })
       payments.set({ rows: txs, deposits: [], loaded: true, failed: false })
     }
     return { requests, receiveAll, autoAdded, approve, stop }
@@ -583,6 +589,19 @@ describe("payerApprovals", () => {
     warn.mockRestore()
   })
 
+  it("approves from the rows and an approve function, as the XMTP bot passes them", async () => {
+    const { requests, payments } = await open()
+    const rows = memoryStore<readonly Transaction[]>([])
+    const approve = vi.fn(async () => undefined)
+    const stop = running({ requests, rows: rows.readonly, approve })
+    await requests.add(request())
+    rows.set([receive()])
+    payments.set({ rows: [receive()], deposits: [], loaded: true, failed: false })
+    await vi.waitFor(async () => expect((await requests.get(REQ))?.payerApproved).toBe(true))
+    expect(approve).toHaveBeenCalledWith("0xalice")
+    stop()
+  })
+
   it("never approves the payer of a request paid before the migration", async () => {
     const backend = memoryBackend()
     const paid = { ...request(), status: "fulfilled", fulfillmentTxHash: TX }
@@ -601,7 +620,7 @@ describe("payerApprovals", () => {
     const requests = createRequests({ db: openDatabase(memoryBackend()), payments })
     await requests.add(request())
     const approve = vi.fn(async () => undefined)
-    const stop = running({ requests, rows: derived([paying], (rows) => rows.records), approve })
+    const stop = running({ requests, paying, contacts: { approveAutoAdded: approve } })
     const { txHash, from, senderL2Address, requestId, amountAtomic, token, timestamp } = receive()
     const payment = {
       txHash,
