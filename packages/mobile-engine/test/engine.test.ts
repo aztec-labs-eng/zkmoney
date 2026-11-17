@@ -1,6 +1,8 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createOperations,
+  createProver,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -18,11 +20,13 @@ import {
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
   ActivityItem,
+  AppEvent,
   EngineActivity,
   EngineContacts,
   EngineState,
@@ -58,8 +62,14 @@ const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): Account
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
 
+const operations = () => createOperations({ db: openDatabase(memoryBackend()), now: Date.now })
+/** A node whose receipts put every transaction in a block. */
+const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
+
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
+  operations: operations(),
+  node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
     list: memoryStore(NOBODY).readonly,
@@ -117,13 +127,18 @@ function running(
   removeData: () => Promise<void> = () => Promise.resolve(),
 ) {
   const pace = createPace()
-  const visible = memoryStore(true)
+  /** Each time the page told the app its work began, true, and that the last of it ended. */
+  const holds: boolean[] = []
+  const lifecycle = createLifecycle(pace, (held) => holds.push(held))
+  const { visible } = lifecycle
   const now = Date.now
   let reloads = 0
   const engine = createEngine({
     ...facts,
+    gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
+    lifecycle,
     runtime: {
       db: openDatabase(memoryBackend()),
       visible,
@@ -142,7 +157,8 @@ function running(
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
+  const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
+  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -361,17 +377,62 @@ describe("engine payments", () => {
       { ...SENT, included },
       { ...SENT, included: Promise.resolve() },
     ]
-    const page = (open = running(holding(account({ send: () => Promise.resolve(sends.shift()!) }))))
+    const held = account({ send: () => Promise.resolve(sends.shift()!) })
+    const page = (open = running(holding(held)))
     await page.settled()
     await page.request("signIn", SIGN_IN)
     // The node has the first payment, and no block does yet.
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+    expect(held.operations.running.get()).toMatchObject([
+      { flow: "send", state: "sent", txHash: SENT.txHash },
+    ])
     expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
     expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
     include()
     await vi.waitFor(async () =>
       expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
     )
+  })
+
+  it("refuses a second payment while the first one proves", async () => {
+    let take!: () => void
+    const taken = new Promise<void>((resolve) => (take = resolve))
+    const send = async () => {
+      await taken
+      return { ...SENT, included: Promise.resolve() }
+    }
+    const page = (open = running(holding(account({ send }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const first = page.request("send", PAYMENT)
+    expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
+    take()
+    expect(await first).toEqual({ ok: true, value: SENT })
+  })
+
+  it("fails what an earlier launch left unsent, and holds payments until what it sent settles", async () => {
+    vi.useFakeTimers()
+    const earlier = operations()
+    const before = async (operationId: string, event: Parameters<typeof earlier.apply>[1]) => {
+      await earlier.begin({ operationId, flow: "send", summary: "$1 to @bob" }, 1_000)
+      await earlier.apply(operationId, event)
+      earlier.release(operationId)
+    }
+    await before("cut-off", { type: "proving", at: 1_000 })
+    await before("on-chain", { type: "sent", txHash: SENT.txHash })
+    let receipt: { blockNumber: number } | undefined
+    const node = { getTxReceipt: () => Promise.resolve(receipt) } as never
+    const page = (open = running(holding(account({ operations: earlier, node }))))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    const record = (id: string) => earlier.view.get().records.find((r) => r.operationId === id)
+    expect(record("cut-off")).toMatchObject({ state: "failed", cause: "interrupted" })
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    receipt = { blockNumber: BLOCK }
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(record("on-chain")?.state).toBe("settled")
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
   it("takes the next payment after one the page refused", async () => {
@@ -386,6 +447,9 @@ describe("engine payments", () => {
       ok: false,
       failure: { code: "tx.failed" },
     })
+    // The refused payment gave its background time back.
+    expect(page.holds).toEqual([true, false])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
@@ -440,6 +504,85 @@ describe("engine payments", () => {
     include()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account?.activity).toEqual({ items: [sent], complete: true })
+  })
+})
+
+describe("engine lifecycle", () => {
+  it("pauses the balance's poll while the app is in the background, and reads it once on return", async () => {
+    vi.useFakeTimers()
+    let reads = 0n
+    const held = account({
+      balance: () => Promise.resolve({ atomic: ++reads, symbol: "DAI", decimals: 18 }),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    page.hear("background")
+    const hidden = BigInt(page.balance()!.atomic)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()?.atomic).toBe(hidden.toString())
+    page.hear("foreground")
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(page.balance()?.atomic).toBe((hidden + 1n).toString())
+  })
+
+  it.each([
+    { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
+    { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
+  ] as const)(
+    "has the app hold background time while $method proves, until the node has it",
+    async ({ method, params, value }) => {
+      let take!: () => void
+      const taken = new Promise<void>((resolve) => (take = resolve))
+      const page = (open = running(
+        holding(
+          account({
+            [method]: () => taken.then(() => ({ ...value, included: Promise.resolve() })),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      const reply = page.request(method, params)
+      await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: [method] }))
+      expect(page.holds).toEqual([true])
+      take()
+      expect(await reply).toEqual({ ok: true, value })
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+      expect(page.holds).toEqual([true, false])
+    },
+  )
+
+  it("keeps a payment's operation running while the app is away, inside the background time it holds", async () => {
+    const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
+    let take!: () => void
+    const taken = new Promise<void>((resolve) => (take = resolve))
+    // The node has the payment once `take` runs. No block has it before the test ends.
+    const held = account({
+      send: () => taken.then(() => ({ ...SENT, included: new Promise(() => {}) })),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = page.request("send", '{"amount":"5","tag":"bob"}')
+    await vi.waitFor(() =>
+      expect(held.operations.running.get()).toMatchObject([{ flow: "send", state: "local" }]),
+    )
+    // The app holds its background time while the operation runs.
+    expect(page.holds).toEqual([true])
+    page.hear("background")
+    page.hear("expired")
+    expect(page.states.at(-1)?.busy).toEqual({ work: ["send"], interrupted: true })
+    expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
+    page.hear("foreground")
+    take()
+    expect(await reply).toEqual({ ok: true, value: SENT })
+    expect(held.operations.running.get()).toMatchObject([
+      { flow: "send", state: "sent", txHash: SENT.txHash },
+    ])
+    expect(page.holds).toEqual([true, false])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
   })
 })
 
