@@ -51,6 +51,7 @@ const fakeAuth = () => ({
   mismatchVerdict: () => "not-reproduced",
 })
 vi.mock("../../../src/config/oxideTuple", () => ({
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
 const { deriveBootstrapKey } = await import("@obsidion/front-core")
@@ -96,7 +97,6 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   createOxideL1Reader: () => reader,
 }))
 

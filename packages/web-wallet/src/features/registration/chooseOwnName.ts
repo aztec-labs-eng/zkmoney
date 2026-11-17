@@ -2,8 +2,6 @@ import {
   depositOwed,
   type PendingRegistrationRecord,
   type RegistrationRoute,
-  registrationTagConfirmed,
-  hasCustody,
 } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -11,7 +9,12 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { collectOnboardingKeys, saveIdentity, type OnboardingKeys } from "../../session/account"
 import type { Session } from "../../session/session"
-import { openRegistration, type RegistrationReads } from "./openRegistration"
+import {
+  openRegistration,
+  registrationTagConfirmed,
+  type RegistrationReads,
+} from "./openRegistration"
+import { hasCustody } from "./webRegistration"
 
 /** Claims `tag` over `replaced`, at a new address. */
 export type ClaimOver = (

@@ -15,6 +15,7 @@ import {
   createBackupNudges,
   createBackupRotations,
   createBalanceStore,
+  createContacts,
   createMoveStore,
   savingsHoldingRef,
   findBlockAtTime,
@@ -27,19 +28,23 @@ import {
   createBurnDurations,
   createIdentity,
   type AccountRecord,
+  createTransfers,
+  createOperations,
+  createPaylinks,
   createBalances,
   createBridgeIns,
+  createMilestones,
   createNotifications,
   createNameClaims,
   createUnresolvedSends,
   createZkJwtProofs,
   createRegistrations,
   createSavedPreviousAccount,
+  createSipaDeposits,
   createSubscriptionChecks,
   createWithdrawals,
   derived,
   memoryStore,
-  openSessionCore,
   startRuntime,
   openTeeSigner,
   openToken,
@@ -228,20 +233,15 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const balanceStore = signIn ? createBalanceStore({ db, now }) : null
   const withdrawals = createWithdrawals({ db, now })
   const bridgeIns = createBridgeIns({ db })
-  const { sipaDeposits, transfers, operations, contacts, paylinks, milestones } = openSessionCore({
+  const sipaDeposits = createSipaDeposits({
     db,
     now,
-    sinceLoad: () => performance.now(),
-    catchUp: deps.catchUp,
     account: namespace.id !== null,
     funded: detect,
     legacy: {
-      sipaDeposits: {
-        db: deps.database.scoped(WEB_STORAGE_PREFIX),
-        scope: namespace.id,
-        slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
-      },
-      operations: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+      db: deps.database.scoped(WEB_STORAGE_PREFIX),
+      scope: namespace.id,
+      slots: deps.database.scoped(SIPA_SLOTS_PREFIX),
     },
   })
   const registrations = createRegistrations({
@@ -256,6 +256,13 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     },
   })
   const nameClaims = createNameClaims({ db })
+  const transfers = createTransfers({ db, now })
+  const operations = createOperations({
+    db,
+    now,
+    legacy: { db: deps.database.scoped(WEB_STORAGE_PREFIX), scope: namespace.id },
+    transfers,
+  })
   const zkJwtProofs = createZkJwtProofs({ db, now })
   /** The account's address as this browser's passkey map records it, at the session's open. */
   const opened = () => {
@@ -278,6 +285,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const assetsWanted = memoryStore(false)
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
   const accountRecord = signIn ? createAccountRecord({ db, now }) : null
+  const contacts = signIn ? createContacts({ db, now }) : null
   const backupRotations = signIn
     ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
     : null
@@ -327,7 +335,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     contractService,
     transfers,
     operations,
-    paylinks,
+    paylinks: createPaylinks({ db, transfers }),
     withdrawals,
     bridgeIns,
     sipaDeposits,
@@ -340,7 +348,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
-    milestones,
+    milestones: createMilestones({ catchUp: deps.catchUp, sinceLoad: () => performance.now() }),
     teeSigner,
     assetsWanted,
     accountRecord,

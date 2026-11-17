@@ -12,9 +12,9 @@ import {
   serviceStatus,
   startRuntime,
   task,
-  transferScanTask,
   userFlowActive,
   valueOf,
+  type BalanceStore,
   type BalanceView,
   type Backoff,
   type Milestones,
@@ -47,6 +47,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { openDeposit, type DepositReads } from "./deposit"
@@ -58,10 +59,10 @@ import type { AccountSipa } from "./sipa"
 /** Main's figure over its stored reads: each pass of the transfer scan stores one. */
 export interface AccountBalance {
   view: ReadonlyStore<BalanceView>
+  /** The reads the scan stores: Main's, and each token a later Task adds through `alsoRead`. */
+  store: BalanceStore
   symbol: string
   decimals: number
-  /** Reads the balance alone at a fresh anchor, and stores it. */
-  refresh(): Promise<void>
 }
 
 /** A signed-in account, registered in the PXE. */
@@ -77,6 +78,8 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
+  /** Runs the ClaimFPC refuel checks the account's mined batches owe. */
+  refuels: Task
   milestones: Milestones
   /** What the deposit screens read. */
   deposits: DepositReads
@@ -210,9 +213,6 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     poll: FEE_CAP_MS,
   })
-  const transfers = transferScanTask({ account }, (pass, { account: held }) =>
-    held.activity.scan(pass),
-  )
   /** One of the signed-in account's services, which the paylink sweep needs. */
   const accountService = <K extends keyof OpenedAccount["services"]>(key: K) =>
     service(
@@ -283,6 +283,7 @@ export function createEngine(deps: EngineDeps): Engine {
     processing: () => signedIn().processing,
     failureOf,
   })
+  const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
     [
@@ -294,9 +295,10 @@ export function createEngine(deps: EngineDeps): Engine {
       contacts,
       deposit.state,
       deps.lifecycle.busy,
+      actions,
       feeCap(),
     ],
-    (booted, held, view, replayed, list, people, funding, busy, cap): EngineState => ({
+    (booted, held, view, replayed, list, people, funding, busy, verdicts, cap): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -324,6 +326,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(funding && { deposit: funding }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
       ...(busy && { busy }),
@@ -389,7 +392,7 @@ export function createEngine(deps: EngineDeps): Engine {
     void included.finally(() => {
       // The operation, the figure and the activity move only now.
       void runtime?.wake(settle)
-      void runtime?.wake(transfers)
+      void runtime?.wake(held.activity.scan.task)
       void runtime?.wake(links.task)
     })
     return made as unknown as T
@@ -422,10 +425,21 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("movesReplayed")
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
-        runtime = startRuntime([...held.sipa.tasks, transfers, links.task, settle, sweep, marks], {
-          ...deps.runtime,
-          milestones: held.milestones,
-        })
+        runtime = startRuntime(
+          [
+            ...held.sipa.tasks,
+            held.activity.scan.task,
+            links.task,
+            settle,
+            sweep,
+            marks,
+            held.refuels,
+          ],
+          {
+            ...deps.runtime,
+            milestones: held.milestones,
+          },
+        )
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
@@ -483,6 +497,7 @@ export function createEngine(deps: EngineDeps): Engine {
       runtime?.stop()
       opened.get()?.sipa.broadcasts.stop()
       opened.get()?.milestones.stop()
+      opened.get()?.activity.scan.dispose()
       for (const need of Object.values(linkNeeds)) need.close()
       account.close()
       wallet.close()

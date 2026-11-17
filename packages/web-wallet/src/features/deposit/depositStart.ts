@@ -3,7 +3,7 @@ import type { DepositFlowStep, DepositIntent } from "./DepositFlow/DepositFlow"
 import type { SentDeposit } from "./DepositFromWalletModal/DepositFromWalletModal"
 import type { FundNote } from "./DepositFromWalletModal/fundFromWalletTransition"
 import type { CarriedAmount } from "./DepositScreen/depositScreenTransition"
-import type { DepositStage } from "@obsidion/front-core"
+import type { DepositStage } from "./sipaAddresses"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 

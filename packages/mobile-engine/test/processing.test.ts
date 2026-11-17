@@ -133,6 +133,7 @@ function waitingIn(
     transfers: core.transfers,
     links: core.paylinks,
     catchUp,
+    visible: memoryStore(true),
     balance: { store: createBalanceStore({ db, now }), scope: "test" },
     milestones: core.milestones,
     // None of these is read until a scan or a link pass runs.

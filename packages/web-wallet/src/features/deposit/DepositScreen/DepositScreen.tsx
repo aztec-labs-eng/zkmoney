@@ -9,7 +9,6 @@ import {
   maximumSendForCapacity,
   selectSipaDeposit,
   sipaSweepsReceived,
-  targetEligibility,
   unresolvedSendState,
   useStore,
   type AddressRoute,
@@ -78,7 +77,7 @@ import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import { useTargetCapacity } from "../targetCapacity"
+import { targetEligibility, useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "../fundingCapacity"
 import { permittedAccount, pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -115,8 +114,8 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError, openDepositHandOutFlow } from "@obsidion/front-core"
-import { depositHandOutReports } from "../depositHandOutReports"
+import { AddressesPublishingError } from "../addressesPublishing"
+import { openDepositHandOutFlow } from "../depositHandOutFlow"
 import { openDepositScreenFlow, type DepositScreenInputs } from "./depositScreenFlow"
 import { depositScreenStart } from "./depositScreenTransition"
 import {
@@ -319,7 +318,7 @@ function DepositScreenBody({
   const addresses = (walletBuilt && contracts && !claiming && sipaAddresses) || undefined
   const account = identity?.address
   const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (latest) =>
-    openDepositHandOutFlow(latest, session.sipaDeposits.view, depositHandOutReports(friendlyError)),
+    openDepositHandOutFlow(latest, session.sipaDeposits.view, friendlyError),
   )
   const handedOut = useStore(handOut.state)
   const { address: deposit, failed: resolveFailed } = handedOut
