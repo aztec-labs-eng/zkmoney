@@ -45,7 +45,6 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
-  readSipaDeployed,
   sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
@@ -75,8 +74,6 @@ import {
   type L1ExitChannel,
   type L1ExitStage,
 } from "./l1ExitChannels"
-
-export { readSipaDeployed }
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
@@ -492,4 +489,13 @@ function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): A
           forwardingTable: EthAddress.fromString(args.forwardingTable),
         })
   ).toString() as Address
+}
+
+/** Whether the SIPA clone already exists on L1. */
+export async function readSipaDeployed(
+  publicClient: PublicClient,
+  sipa: Address,
+): Promise<boolean> {
+  const code = await publicClient.getCode({ address: sipa })
+  return !!code && code !== "0x"
 }

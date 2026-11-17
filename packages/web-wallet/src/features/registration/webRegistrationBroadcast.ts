@@ -36,7 +36,6 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
-  getSipaSweepRoutes,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
   RAIL_REGISTRATION_BROADCAST,
@@ -46,6 +45,7 @@ import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
+import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageChain } from "../../session/pageChain"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
