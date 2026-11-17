@@ -1,0 +1,16 @@
+/* A short link its lookup gave up on: why, over the way to look again. */
+.card {
+  margin-top: var(--space-24);
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-8);
+  text-align: center;
+}
+.message {
+  margin: 0;
+  color: var(--text-secondary);
+}
