@@ -127,6 +127,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         oxide,
+        sourceRollups: profile.sourceRollups,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
         accountService: {
           accountServiceUrl: profile.version.accountServiceUrl,

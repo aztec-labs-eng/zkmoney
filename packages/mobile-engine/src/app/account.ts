@@ -2,6 +2,7 @@
 // passkey, the account in the PXE, its token, the deposits it replays, what it pays and the tag it
 // claims.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { WalletSourceRollup } from "@obsidion/config-client"
 import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -96,6 +97,8 @@ export interface WalletContext {
   /** The rollup version the boot checks settled on. */
   rollupVersion: string
   oxide: OxideEnvProfile
+  /** The rollups a cutover left, which the profile's earlier generations name. */
+  sourceRollups: readonly WalletSourceRollup[]
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
   /** The claim server a sign-up claims its tag at. */
@@ -145,7 +148,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, l1Scans, network, l1ChainId } = ctx
   const contracts = wallet.contractService
   const chain = createChainFacts(
-    { network, oxideProfile: ctx.oxide },
+    { network, oxideProfile: ctx.oxide, sourceRollups: ctx.sourceRollups },
     { query: page.query, client: () => l1 },
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
