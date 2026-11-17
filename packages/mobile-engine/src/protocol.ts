@@ -53,10 +53,10 @@ export interface EngineAccount extends SignedInAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
-  /** Absent until the page knows the network's withdraw routes. */
-  withdraw?: EngineWithdraw
   /** Whether each action may start now. Absent until the page reads it. */
   actions?: EngineActions
+  /** Absent until the page knows the network's withdraw routes. */
+  withdraw?: EngineWithdraw
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */

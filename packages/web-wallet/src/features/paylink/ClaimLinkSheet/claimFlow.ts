@@ -1,7 +1,6 @@
 /** Home's claim sheet for one stashed link: its state, its commands, and the reads it runs. */
 import {
   bestEffort,
-  committedProverTip,
   memoryStore,
   TxInFlightError,
   valueOf,
@@ -17,7 +16,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
-import type { WithdrawStage } from "@obsidion/front-core"
+import type { WithdrawStage } from "../../withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
 import type { ClaimToL1Choice } from "../ClaimToL1Modal"
 import { subscribeToChainSeconds } from "../chainTime"
@@ -41,6 +40,7 @@ import {
   ticketSignupContinuation,
   ticketSignupSpent,
 } from "../ticketContinuation"
+import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
 import type { LinkFunding } from "../claims"

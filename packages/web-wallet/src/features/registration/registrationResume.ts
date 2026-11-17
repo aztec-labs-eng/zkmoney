@@ -6,7 +6,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { PendingRegistrationRecord, SipaDeposits } from "@obsidion/front-core"
 
 import type { PageFacts } from "../../session/pageChain"
-import { requireTupleField } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { Session } from "../../session/session"
 import type { OnboardingKeys } from "../../session/account"
 

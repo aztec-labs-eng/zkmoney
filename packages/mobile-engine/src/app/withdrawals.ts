@@ -4,6 +4,7 @@ import {
   rescanWithdrawals,
   withdrawalsSlice,
   withdrawalTasks,
+  type AccountRescan,
   type ConfirmationListener,
   type Database,
   type RescanDeps,
@@ -14,14 +15,16 @@ import {
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 
-export interface WithdrawalsDeps extends Pick<RescanDeps, "chain" | "events"> {
+export interface WithdrawalsDeps extends Pick<RescanDeps, "chain" | "events" | "onSighted"> {
   /** The account's scope of the wallet database. */
   db: Database
   now: () => number
   wallet: ObsidionWallet
   account: ObsidionAccount
-  /** Main's token. The page holds no Savings, so the rescan reads no other. */
+  /** Main's token, whose burns the rescan always rebuilds. */
   token: TokenService
+  /** The tokens beside Main whose burns the rescan also rebuilds, such as Savings' share tokens; none when absent. */
+  shares?: AccountRescan["shares"]
   /** The deployment's withdrawal rails; null where it has none. */
   rails(): Promise<TrackerRails | null>
 }
@@ -55,8 +58,9 @@ export function openWithdrawals(deps: WithdrawalsDeps) {
               wake: () => wake(session.withdrawalTracker),
               chain: deps.chain,
               ...(deps.events && { events: deps.events }),
+              ...(deps.onSighted && { onSighted: deps.onSighted }),
             }),
-            shares: async () => [],
+            shares: deps.shares ?? (async () => []),
           },
         }),
       ]

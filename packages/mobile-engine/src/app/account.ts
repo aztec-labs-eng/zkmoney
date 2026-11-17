@@ -311,8 +311,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
     // First, so its open queues before the other Stores': the stored figure shows first.
     const balances = createBalanceStore({ db, now: page.now })
-    // The scan's: a scan that rebuilds history before the first balance opens the boot sync.
-    const catchUp = createCatchUp()
     const withdrawals = openWithdrawals({
       db,
       now: page.now,
@@ -322,6 +320,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       chain: { ...chain, withdrawalExecutorAt },
       rails: () => withdrawalRails().ready(),
     })
+    // The scan's: a scan that rebuilds history before the first balance opens the boot sync.
+    const catchUp = createCatchUp()
     const core = openSessionCore({
       db,
       now: page.now,

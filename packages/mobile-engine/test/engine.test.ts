@@ -11,6 +11,7 @@ import {
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
+import { passkeySigner } from "../src/app/signer"
 import type { ActivityItem, EngineActivity } from "../src/protocol"
 import {
   account,
@@ -36,7 +37,6 @@ import {
   SIGN_IN,
   TOKEN,
 } from "./harness"
-import { passkeySigner } from "../src/app/signer"
 import { read, registration } from "./support/passkeyAnswers"
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -656,7 +656,6 @@ describe("engine requests", () => {
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
   })
 })
-
 describe("engine passkey creation", () => {
   const recording = (userHandle: string) =>
     JSON.stringify({ userHandle, created: registration(), read })

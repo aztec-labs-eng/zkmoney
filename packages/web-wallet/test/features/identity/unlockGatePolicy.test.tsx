@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { committed, seedDeviceKeys } from "../../support/page"
-import { errorWords as catalogCopy } from "@obsidion/front-core"
+import catalogCopy from "../../../src/errors/catalog.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
