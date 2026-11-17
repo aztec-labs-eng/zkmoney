@@ -9,8 +9,6 @@ import {
   NO_SERVICE,
   serviceStatus,
   useStore,
-  runOperation,
-  type OperationHandle,
   RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
@@ -29,6 +27,7 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import {
   claimSponsorContext,
   noteSubscribed,
