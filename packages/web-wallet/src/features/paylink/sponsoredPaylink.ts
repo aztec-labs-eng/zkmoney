@@ -139,8 +139,9 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
+import { registrationBroadcastPayload } from "@obsidion/front-core"
 import {
-  registrationBroadcastPayload,
+  registrationPayloadDeps,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
 import {
@@ -1235,7 +1236,10 @@ async function registrationPublish(
   }
   let built: Awaited<ReturnType<typeof registrationBroadcastPayload>>
   try {
-    built = await registrationBroadcastPayload(deps.wallet, config, record, deps.session)
+    built = await registrationBroadcastPayload(
+      registrationPayloadDeps(deps.wallet, config, deps.session),
+      record,
+    )
   } catch (err) {
     throw new RegistrationFundingError(
       "unpublished",
