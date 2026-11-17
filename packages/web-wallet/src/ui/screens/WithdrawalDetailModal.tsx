@@ -16,6 +16,7 @@ import {
   type FundingRecovery,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
+import { displayTokenSymbol } from "@obsidion/core/constants"
 import { formatUnits } from "viem"
 import {
   GradientText,
@@ -166,13 +167,13 @@ export function WithdrawalDetailModal({
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
   const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
-  const tokenOption =
-    swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol)
+  const burnedSymbol = displayTokenSymbol(record.tokenSymbol)
+  const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.
-  const receivedSymbol = tokenOption?.symbol ?? record.tokenSymbol
-  const burnedIcon = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === record.tokenSymbol)?.icon
+  const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
+  const burnedIcon = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)?.icon
   const burnedHop = {
-    label: record.tokenSymbol,
+    label: burnedSymbol,
     icon: burnedIcon && <img src={burnedIcon} alt="" width={16} height={16} />,
   }
   // A failed exit released nothing, and a recovered one swapped nothing, so neither names a fee or
@@ -241,7 +242,7 @@ export function WithdrawalDetailModal({
         <b>
           <Hops
             hops={
-              receivedSymbol === record.tokenSymbol
+              receivedSymbol === burnedSymbol
                 ? [burnedHop]
                 : [
                     burnedHop,
@@ -394,7 +395,7 @@ export function WithdrawalDetailModal({
             {chainFacts}
             <DepositFact label={copy.sent}>
               <b>
-                {tokenAmount(amounts.grossDisplay)} {record.tokenSymbol}
+                {tokenAmount(amounts.grossDisplay)} {burnedSymbol}
               </b>
             </DepositFact>
             {estimate && (
@@ -436,7 +437,7 @@ export function WithdrawalDetailModal({
                 <hr className="ww-divider" />
                 <DepositFact label={recipientLabel}>
                   <b>
-                    {tokenAmount(amounts.netDisplay)} {record.tokenSymbol}
+                    {tokenAmount(amounts.netDisplay)} {burnedSymbol}
                   </b>
                 </DepositFact>
               </>
