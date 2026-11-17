@@ -1,7 +1,7 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import { Keyboard, StyleSheet } from "react-native"
-import { Announced, Disc, GradientSpinner, ListRow, SearchField, size } from "../../ds"
+import { Announced, Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
 import {
   asksRegistry,
   filterContacts,
