@@ -167,7 +167,6 @@ export default migrated({
     "src/features/registration/webRegistrationBroadcast.ts",
     "src/features/sipa/loadDepositFacts.ts",
     "src/features/sipa/l1ExitChannels.ts",
-    "src/features/sipa/sipaSweepRoutes.ts",
     "src/features/sipa/sipaSweep.ts",
     "src/features/sipa/useDepositWatch.ts",
     "src/lib/bootConsent.ts",
