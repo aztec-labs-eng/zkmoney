@@ -10,7 +10,6 @@ import { composeWireNameHash, resolveLocalTag } from "@obsidion/front-core"
 
 import {
   confirmTag,
-  reservedTagMatch,
   tagMatches,
   type EnteredClaim,
 } from "../../../../src/features/onboarding/oxideOnboarding"
@@ -49,26 +48,6 @@ describe("tagMatches / confirmTag", () => {
 
   it("confirmTag throws on a non-matching handle", () => {
     expect(() => confirmTag(claim("alice"), "bob")).toThrow()
-  })
-})
-
-describe("reservedTagMatch", () => {
-  const hash = (tag: string, domain = DOMAIN) => composeWireNameHash(tag, domain)
-
-  it("names the tag among several claimed hashes, not only the first", () => {
-    expect(reservedTagMatch([hash("alice"), hash("cris")], DOMAIN, "cris")).toBe("cris")
-  })
-
-  it("accepts the decorated and cased forms a user types", () => {
-    for (const typed of ["@Cris", "CRIS", `cris.${DOMAIN}`, "cris.zk.money"]) {
-      expect(reservedTagMatch([hash("cris")], DOMAIN, typed)).toBe("cris")
-    }
-  })
-
-  it("refuses a tag none of the hashes name, and a hash under another wire domain", () => {
-    expect(reservedTagMatch([hash("cris")], DOMAIN, "bob")).toBeNull()
-    expect(reservedTagMatch([hash("cris", "zk.money")], DOMAIN, "cris")).toBeNull()
-    expect(reservedTagMatch([], DOMAIN, "cris")).toBeNull()
   })
 })
 

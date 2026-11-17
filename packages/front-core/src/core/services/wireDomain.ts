@@ -50,6 +50,19 @@ export function matchWireNameHash(
   return lower
 }
 
+/** The bare form of `handle` that hashes to any of `nameHashes`; null when none does. */
+export function reservedTagMatch(
+  nameHashes: readonly Hex[],
+  ensDomain: string,
+  handle: string,
+): string | null {
+  for (const nameHash of nameHashes) {
+    const matched = matchWireNameHash(handle, ensDomain, nameHash)
+    if (matched) return matched
+  }
+  return null
+}
+
 function stripSuffixFold(value: string, suffix: string): string {
   return value.toLowerCase().endsWith(suffix.toLowerCase())
     ? value.slice(0, value.length - suffix.length)
