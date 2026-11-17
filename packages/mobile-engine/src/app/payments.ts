@@ -69,18 +69,17 @@ export interface PaymentsDeps {
   now: () => number
 }
 
-/**
- * What the node took. `included` settles once its transaction is in a block, the node has
- * dropped it, or the wait gave up. It never rejects.
- */
-export type Paid<T> = T & { included: Promise<void> }
-
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   /** `operationId` names the operation the send's stages report under. */
-  send(payment: Payment & TagQuery, operationId?: string): Promise<Paid<Sent>>
-  createPaylink(payment: Payment, operationId?: string): Promise<Paid<Sent & { url: string }>>
+  send(payment: Payment & TagQuery, operationId?: string): Promise<Sent>
+  createPaylink(payment: Payment, operationId?: string): Promise<Sent & { url: string }>
   createRequestLink(request: Payment): Promise<{ url: string }>
+  /**
+   * Settles once the transaction is in a block, the node has dropped it, or the wait gave up. It
+   * never rejects.
+   */
+  included(txHash: string): Promise<void>
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -195,7 +194,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       void bestEffort("tx.failed", sent.txPromise)
       const txHash = await sent.txHash
       if (addPayee) void bestEffort("unknown", addPayee())
-      return { txHash, included: included(txHash) }
+      return { txHash }
     },
 
     async createPaylink({ amount, note }, operationId) {
@@ -230,11 +229,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
           sendOptions: { from, fee: { paymentMethod } },
         },
       )
-      return {
-        txHash: created.txHash,
-        url: paylinkUrl(deps.linkOrigin, created),
-        included: included(created.txHash),
-      }
+      return { txHash: created.txHash, url: paylinkUrl(deps.linkOrigin, created) }
     },
 
     async createRequestLink({ amount, note }) {
@@ -265,5 +260,6 @@ export function openPayments(deps: PaymentsDeps): Payments {
         throw e
       }
     },
+    included,
   }
 }

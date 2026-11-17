@@ -1,5 +1,7 @@
+import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
+import { ProvingStage } from "@obsidion/core/types"
 import {
   createOperations,
   createProver,
@@ -78,9 +80,10 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   replayDeposits: () => Promise.resolve("stored"),
   balance: () => Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 }),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-  createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
+  send: () => Promise.resolve(SENT),
+  createPaylink: () => Promise.resolve(PAYLINK),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  included: () => Promise.resolve(),
   ...over,
 })
 
@@ -128,9 +131,10 @@ function running(
   const visible = memoryStore(true)
   const now = Date.now
   let reloads = 0
+  const gate = createProver({ now })
   const engine = createEngine({
     ...facts,
-    gate: createProver({ now }),
+    gate,
     boot,
     query: queries({ pace, visible, now }),
     runtime: {
@@ -151,7 +155,7 @@ function running(
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
+  return { engine, gate, states, stop, settled, request, balance, reloads: () => reloads }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -366,11 +370,8 @@ describe("engine payments", () => {
   it("refuses a second payment until the first one's transaction is in a block", async () => {
     let include!: () => void
     const included = new Promise<void>((resolve) => (include = resolve))
-    const sends = [
-      { ...SENT, included },
-      { ...SENT, included: Promise.resolve() },
-    ]
-    const held = account({ send: () => Promise.resolve(sends.shift()!) })
+    const waits = [included, Promise.resolve()]
+    const held = account({ included: () => waits.shift()! })
     const page = (open = running(holding(held)))
     await page.settled()
     await page.request("signIn", SIGN_IN)
@@ -392,7 +393,7 @@ describe("engine payments", () => {
     const taken = new Promise<void>((resolve) => (take = resolve))
     const send = async () => {
       await taken
-      return { ...SENT, included: Promise.resolve() }
+      return SENT
     }
     const page = (open = running(holding(account({ send }))))
     await page.settled()
@@ -428,11 +429,61 @@ describe("engine payments", () => {
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
+  it.each([
+    { method: "send", params: PAYMENT, reply: { ok: true, value: SENT } },
+    // Its address came with the reply that was lost.
+    { method: "createPaylink", params: '{"amount":"5"}', reply: { ok: false } },
+  ])(
+    "keeps a $method the node took when its reply is lost, and refuses the next payment",
+    async ({ method, params, reply }) => {
+      const pending = { getTxReceipt: () => Promise.resolve({ status: TxStatus.PENDING }) }
+      // The node takes the transaction, and the reply saying so never comes back.
+      const lost = (operationId?: string) =>
+        page.gate.turn((progress) => {
+          progress.stage(ProvingStage.Mining, operationId!, SENT.txHash)
+          return Promise.reject(new Error("socket closed"))
+        })
+      const held = account({
+        node: pending as never,
+        included: () => new Promise(() => {}),
+        send: (_, operationId) => lost(operationId),
+        createPaylink: (_, operationId) => lost(operationId),
+      })
+      const page = (open = running(holding(held)))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request(method, params)).toMatchObject(reply)
+      expect(held.operations.running.get()).toMatchObject([{ state: "sent", txHash: SENT.txHash }])
+      expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    },
+  )
+
+  it("holds payments through an early dropped receipt, and fails the payment once its wait ends", async () => {
+    vi.useFakeTimers()
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    const dropped = { getTxReceipt: () => Promise.resolve({ status: TxStatus.DROPPED }) }
+    const held = account({ node: dropped as never, included: () => included })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+    // A node can call a transaction dropped in the moment after it took it.
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(held.operations.running.get()).toMatchObject([{ state: "sent" }])
+    expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
+    // The wait ends with the node still calling it dropped.
+    include()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(held.operations.view.get().records).toMatchObject([
+      { state: "failed", cause: "dropped" },
+    ])
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
   it("takes the next payment after one the page refused", async () => {
-    const sends = [
-      () => Promise.reject(new WalletError("tx.failed")),
-      () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
-    ]
+    const sends = [() => Promise.reject(new WalletError("tx.failed")), () => Promise.resolve(SENT)]
     const page = (open = running(holding(account({ send: () => sends.shift()!() }))))
     await page.settled()
     await page.request("signIn", SIGN_IN)
@@ -449,7 +500,7 @@ describe("engine payments", () => {
     const included = new Promise<void>((resolve) => (include = resolve))
     const figures = [ATOMIC, 7n]
     const held = account({
-      send: () => Promise.resolve({ ...SENT, included }),
+      included: () => included,
       balance: () =>
         Promise.resolve({ atomic: figures.shift() ?? 7n, symbol: "DAI", decimals: 18 }),
     })
@@ -481,7 +532,7 @@ describe("engine payments", () => {
     }
     let chain: ActivityItem[] = []
     const held = account({
-      send: () => Promise.resolve({ ...SENT, included }),
+      included: () => included,
       activity: activity(list.readonly, () => list.set({ items: chain, complete: true })),
     })
     const page = (open = running(holding(held)))

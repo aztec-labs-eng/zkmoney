@@ -255,9 +255,8 @@ describe("sending to a name", () => {
     "holds the next payment until its transaction $name",
     async ({ states, waited }) => {
       const page = payments({ receipts: () => (states.length > 1 ? states.shift()! : states[0]!) })
-      await (
-        await page.made.send({ amount: "5", tag: "bob" })
-      ).included
+      const { txHash } = await page.made.send({ amount: "5", tag: "bob" })
+      await page.made.included(txHash)
       expect(page.waited()).toBe(waited)
     },
   )
