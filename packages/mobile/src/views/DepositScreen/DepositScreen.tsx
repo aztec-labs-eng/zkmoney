@@ -58,13 +58,18 @@ export function DepositScreen({ engine, account, onBack }: Props) {
     setUnsent(reply.ok ? undefined : reply.failure)
   }
 
-  // Hands out an address, or gives back the one held, and reads its balance while the page is open.
+  // Hands out an address from the pool, or gives back the one a relaunch kept, and reads its
+  // balance while the page is open. Leaving lets it go, so each visit shows a fresh address, as on
+  // the web. The page still watches every address it handed out.
   useEffect(() => {
     if (!open) return
     const ask = (action: DepositAction) => engine.request("depositAction", action)
     void ask({ action: "address" }).then((reply) => setUnsent(reply.ok ? undefined : reply.failure))
     void ask({ action: "watch", on: true })
-    return () => void ask({ action: "watch", on: false })
+    return () => {
+      void ask({ action: "watch", on: false })
+      void ask({ action: "dropAddress" })
+    }
   }, [engine, open])
 
   useEffect(() => {
