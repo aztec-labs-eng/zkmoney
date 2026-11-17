@@ -1,5 +1,6 @@
 /** Withdrawing to an Ethereum address, or across a bridge to another chain. */
 import type { EngineFailure } from "../protocol"
+import type { ScreenVerdict } from "./recipient"
 
 export type WithdrawStep = "etherfi" | "address" | "amount" | "gas" | "review" | "status"
 
@@ -84,7 +85,15 @@ export interface WithdrawFlowState {
   step: WithdrawStep
   /** The steps `back` goes through, `step` last. */
   history: WithdrawStep[]
-  recipient?: { address: string; name?: string }
+  recipient?: {
+    address: string
+    name?: string
+    /**
+     * Its screening, on the chain the withdrawal lands on. Only `compliant` lets the review be
+     * confirmed, and the burn screens it again.
+     */
+    screening: ScreenVerdict | { status: "screening" }
+  }
   amount: { text: string; side: "from" | "to"; maxed: boolean }
   /** The chain and coin the user picked. */
   route: { chainId: number; coin: WithdrawCoin }

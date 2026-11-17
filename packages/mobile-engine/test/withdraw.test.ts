@@ -19,6 +19,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  type AddressScreener,
   type WithdrawalRecord,
   type WithdrawPlan,
 } from "@obsidion/front-core"
@@ -27,16 +28,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createEngine, type OpenedAccount } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import { passkeySigner } from "../src/app/signer"
-import {
-  NO_WITHDRAW_QUOTE,
-  NO_WITHDRAW_SCREENER,
-  withdrawFacts,
-  type WithdrawQuote,
-} from "../src/app/withdraw"
+import { NO_WITHDRAW_QUOTE, withdrawFacts, type WithdrawQuote } from "../src/app/withdraw"
 import type { EngineState, Sent, WithdrawFlowState } from "../src/protocol"
+import { recipientsOf } from "./support/recipients"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
+const BLOCKED = { code: "sanctioned", message: "This address is on a sanctions list" }
 const ADDRESS = `0x${"1f".repeat(32)}`
 const FACTORY = `0x${"fa".repeat(20)}`
 const BASE = {
@@ -131,9 +129,9 @@ const account = (
   withdrawalTasks: () => [],
   readWithdrawFacts: read,
   withdrawQuote: () => NO_WITHDRAW_QUOTE,
-  withdrawScreener: NO_WITHDRAW_SCREENER,
   prompting: memoryStore(false).readonly,
   burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
+  recipients: recipientsOf(),
   node: {} as never,
   activity: {
     scan: () => Promise.resolve(true),
@@ -366,6 +364,51 @@ describe("the withdraw flow over the bridge", () => {
     expect((await page.request("withdrawClose", second)).ok).toBe(true)
   })
 
+  it.each([
+    ["compliant on Ethereum", undefined, { status: "compliant" }],
+    [
+      "blocked on the bridge chain, with the policy's reason",
+      { type: "route", chainId: 8453, coin: "USDC" },
+      { status: "blocked", reason: BLOCKED },
+    ],
+  ])(
+    "screens the recipient on the chain the withdrawal lands on: %s",
+    async (_case, route, screening) => {
+      const blocksOnBase: AddressScreener = {
+        screen: (_address, chainId) =>
+          Promise.resolve(
+            chainId === 8453 ? { compliant: false, reason: BLOCKED } : { compliant: true },
+          ),
+      }
+      const page = await signedIn(
+        account(() => Promise.resolve(facts(Network.MAINNET, PROD)), {
+          recipients: recipientsOf({ screener: blocksOnBase }),
+        }),
+      )
+      const { flowId } = (
+        await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+      ).value as unknown as { flowId: string }
+      if (route) await page.request("withdrawEvent", { flowId, event: route })
+      await vi.waitFor(() => expect(page.withdraw()?.flow?.recipient?.screening).toEqual(screening))
+    },
+  )
+
+  it("shows a screen that gave no verdict as an error", async () => {
+    const offline: AddressScreener = { screen: () => Promise.reject(new WalletError("timeout")) }
+    const page = await signedIn(
+      account(() => Promise.resolve(facts(Network.SANDBOX, {})), {
+        recipients: recipientsOf({ screener: offline }),
+      }),
+    )
+    await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+    await vi.waitFor(() =>
+      expect(page.withdraw()?.flow?.recipient?.screening).toEqual({
+        status: "error",
+        failure: expect.objectContaining({ code: "timeout" }),
+      }),
+    )
+  })
+
   it("refuses to open before the page knows the network's routes", async () => {
     const page = await signedIn(
       account(() => Promise.reject(new Error("no L1"))),
@@ -403,7 +446,6 @@ const PRICED: WithdrawQuote = {
   },
   gasless: { status: "unavailable" },
 }
-const CLEARED = { cleared: () => true, screen: () => Promise.resolve({ compliant: true }) }
 const BURN = `0x${"0b".repeat(32)}`
 
 /**
@@ -427,7 +469,6 @@ function burning(over: Partial<OpenedAccount> = {}) {
   }, new Uint8Array(64))
   const held = account(() => Promise.resolve(facts(Network.SANDBOX, {})), {
     withdrawQuote: () => PRICED,
-    withdrawScreener: CLEARED,
     prompting: prompting.readonly,
     // A payment's settle reads its receipt.
     node: { getTxReceipt: () => Promise.resolve({ blockNumber: 1 }) } as never,
@@ -497,7 +538,11 @@ describe("confirming a withdrawal", () => {
     { refusal: "a review with no quote", over: { withdrawQuote: () => NO_WITHDRAW_QUOTE } },
     {
       refusal: "a recipient the screening has not cleared",
-      over: { withdrawScreener: NO_WITHDRAW_SCREENER },
+      over: {
+        recipients: recipientsOf({
+          screener: { screen: () => Promise.resolve({ compliant: false }) },
+        }),
+      },
     },
   ])("refuses $refusal, and burns nothing", async ({ over }) => {
     const burn = burning(over)

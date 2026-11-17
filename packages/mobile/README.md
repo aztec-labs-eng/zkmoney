@@ -90,9 +90,12 @@ Staging's passkey domain, `staging.zk.money`, names the app, so a page built for
    VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v6
    VITE_PASSKEY_ENVIRONMENT=staging
    VITE_NODE_API_KEY=…
+   VITE_PREDICATE_VERIFICATION_HASH=…
+   VITE_PREDICATE_CHAIN=…
+   VITE_PREDICATE_BASE_URL=https://wallet.staging.zk.money/svc/predicate
    ```
 
-   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
+   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it. The Predicate hash and chain are the `Preview` environment's `WEB_WALLET_PREVIEW_PREDICATE_VERIFICATION_HASH` and `WEB_WALLET_PREVIEW_PREDICATE_CHAIN` variables, and the page screens a withdrawal's recipient through staging's proxy ([Screening a recipient](../../docs/mobile/README.md#screening-a-recipient)). Without them the page screens no address. Never set `VITE_PREDICATE_API_KEY`: the build refuses it.
 
 2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
 

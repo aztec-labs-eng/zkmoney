@@ -10,6 +10,7 @@ import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { RecipientRequests } from "./protocol/recipient"
 import type { signedRequests } from "./protocol/signing"
 import type { EngineWithdraw, WithdrawRequests } from "./protocol/withdraw"
 
@@ -18,6 +19,7 @@ export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/recipient"
 export type * from "./protocol/withdraw"
 
 /**
@@ -82,6 +84,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     PasskeyCreationRequests,
+    RecipientRequests,
     WithdrawRequests {}
 
 export type EngineMethod = keyof EngineRequests

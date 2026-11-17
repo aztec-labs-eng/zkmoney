@@ -56,12 +56,12 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
+import type { Recipients } from "./recipients"
 import {
   openWithdrawFlows,
   type WithdrawAccount,
   type WithdrawFacts,
   type WithdrawQuote,
-  type WithdrawScreener,
   type WithdrawSent,
 } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
@@ -104,7 +104,6 @@ export interface OpenedAccount extends Payments {
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
   /** The burn's quote for a withdraw flow's state. */
   withdrawQuote(state: WithdrawState): WithdrawQuote
-  withdrawScreener: WithdrawScreener
   /** The app's passkey sheet is up for one of the account's signatures. */
   prompting: ReadonlyStore<boolean>
   /**
@@ -118,6 +117,8 @@ export interface OpenedAccount extends Payments {
     onStage: (stage: WithdrawStage) => void,
     onSent: (sent: WithdrawSent) => void,
   ): Promise<WithdrawalRecord>
+  /** A recipient's ENS name, screening and use of Ethereum, before a withdrawal pays it. */
+  recipients: Recipients
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -198,7 +199,8 @@ function parse(params: string): unknown {
   }
 }
 
-const failureOf = (e: unknown): EngineFailure => ({
+/** A failure as the app shows it. */
+export const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   message: errorCopy(e) ?? errorWords.unknown,
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
@@ -314,6 +316,7 @@ export function createEngine(deps: EngineDeps): Engine {
       (a, b) => a?.atomic === b?.atomic,
     ),
     failure: failureOf,
+    recipients: () => signedIn().recipients,
   })
 
   const state = derived(
@@ -424,7 +427,6 @@ export function createEngine(deps: EngineDeps): Engine {
    */
   const withdrawing = (held: OpenedAccount): WithdrawAccount => ({
     quote: (state) => held.withdrawQuote(state),
-    screener: held.withdrawScreener,
     prompting: held.prompting,
     async burn(plan, screener, onStage, onSent) {
       const { operations } = held
@@ -522,6 +524,9 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    resolveEns: async (params) => signedIn().recipients.resolveEns(params),
+    screenAddress: async (params) => signedIn().recipients.screenAddress(params),
+    checkAddress: async (params) => signedIn().recipients.checkAddress(params),
     withdrawOpen: async ({ entry }) => withdraw.open(entry, withdrawing(signedIn())),
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
     withdraw: async ({ flowId }) => withdraw.withdraw(flowId),
