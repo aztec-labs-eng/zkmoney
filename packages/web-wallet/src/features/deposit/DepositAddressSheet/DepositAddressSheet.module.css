@@ -65,29 +65,6 @@
   width: 58px;
   height: 58px;
 }
-/* The bell's ring and its colors: a thin arc around the coin while something is in flight. */
-.coinRing {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  pointer-events: none;
-  animation: global(ww-bell-ring-spin) 1.2s linear infinite;
-  will-change: transform;
-}
-.coinRing:global(.is-tab-bound) {
-  border-top-color: var(--accent-gold);
-  border-right-color: var(--accent-gold);
-}
-.coinRing:global(.is-safe) {
-  border-top-color: var(--accent-green);
-  border-right-color: var(--accent-green);
-}
-@media (prefers-reduced-motion: reduce) {
-  .coinRing {
-    animation: none;
-  }
-}
 .chipCheck {
   display: inline-flex;
   align-items: center;
