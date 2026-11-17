@@ -27,7 +27,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     errorWords,
   }))(await importOriginal<typeof import("@obsidion/front-core")>()),
   createMetadataMigrationSession: h.session,
-  portalContract: vi.fn(),
   pubkeyToR1KeyArg: (hex: string) => ({ qx: hex, qy: hex }),
   UpgradeActivity: { get: () => ({}) },
   WalletSyncCoordinator: {},
@@ -50,6 +49,7 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
+vi.mock("../../../src/features/token/oxideToken", () => ({ portalContract: vi.fn() }))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: vi.fn(),
   historicTokenContext: vi.fn(),

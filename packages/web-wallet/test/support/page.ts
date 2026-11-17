@@ -15,7 +15,6 @@ import {
   service,
   type AddressScreener,
   type Database,
-  type PrimedReads,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
@@ -29,6 +28,7 @@ import {
   createPageReads,
   depositTokenReads,
   slotGrids,
+  type PrimedReads,
 } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
