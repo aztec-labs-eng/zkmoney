@@ -91,8 +91,8 @@ const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
   ),
   linkSecret: { toString: () => "test-secret" },
 }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+vi.mock("../../../../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/features/withdraw/withdrawGateway")>()),
   planSwapLeg,
 }))
 
