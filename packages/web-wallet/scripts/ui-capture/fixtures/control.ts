@@ -1,11 +1,7 @@
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { ProvingStage } from "@obsidion/core/types"
-import {
-  runOperation,
-  type OperationFlow,
-  type OperationHandle,
-  type Prover,
-} from "@obsidion/front-core"
+import type { Prover } from "@obsidion/front-core"
+import { runOperation, type OperationFlow, type OperationHandle } from "../../../src/features/operations/operations"
 import { activeNamespace, type Session } from "../../../src/session/session"
 import type { Page } from "../../../src/app/sessionDeps"
 import { TX_HASH } from "./data"
