@@ -15,6 +15,7 @@ import {
   resolveAssetConstants,
   WalletError,
   type Contacts,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../operations/operations"
@@ -26,7 +27,6 @@ import {
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
