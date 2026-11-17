@@ -8,8 +8,10 @@ import { WalletError } from "@obsidion/core/errors"
 import { getBlockBaseMaxFees, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
 
 /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */
+export const sponsored = (network: Network) => network !== Network.MAINNET
+
 export function refuseMainnet(network: Network) {
-  if (network === Network.MAINNET)
+  if (!sponsored(network))
     throw new WalletError("sponsorship.paused", "nothing pays this page's fees on mainnet")
 }
 

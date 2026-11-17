@@ -56,6 +56,7 @@ import type {
   WithdrawNotice,
 } from "../protocol"
 import { addressOf, screenVerdict, type Recipients } from "./recipients"
+import { sponsored } from "./withdrawFee"
 
 /** The Oxide deployment fields a fresh-address quote or burn reads. */
 const FRESH_FIELDS = [
@@ -73,6 +74,8 @@ export interface WithdrawFacts {
   fresh: boolean
   /** The Across chains a burn of the token can land on, each with the tokens it delivers. */
   routes: BridgeOutChain[]
+  /** The page pays a burn's fee on this network, as the burn's own refusal reads. */
+  sponsored: boolean
   /** The most one burn may carry through the token's portal. */
   txAmountCap: bigint
 }
@@ -111,6 +114,7 @@ export function withdrawFacts(input: {
     l1ChainId: input.l1ChainId,
     fresh: swapStack && FRESH_FIELDS.every((field) => !!tuple[field]?.trim()),
     routes,
+    sponsored: sponsored(network),
     txAmountCap: input.txAmountCap,
   }
 }
@@ -375,12 +379,17 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     }
   }
 
-  /** A route `withdraw` can't send yet: anything but DAI straight to Ethereum. */
-  const unsendableOf = (view: WithdrawInputs["view"]) =>
-    view.onL1 && !view.direct ? ("swap" as const) : undefined
+  /** What `withdraw` can't send yet: any burn where nothing pays its fee, and any swap. */
+  const unsendableOf = (held: OpenFlow, view: WithdrawInputs["view"]) =>
+    !held.facts.sponsored
+      ? ("fees" as const)
+      : view.onL1 && !view.direct
+      ? ("swap" as const)
+      : undefined
 
   /** The review can be confirmed, and `withdraw` can send its route. */
-  const confirmable = (view: WithdrawInputs["view"]) => view.valid && !unsendableOf(view)
+  const confirmable = (held: OpenFlow, view: WithdrawInputs["view"]) =>
+    view.valid && !unsendableOf(held, view)
 
   /** Why the figures fall short, as the web wallet's amount step says. */
   const noticeOf = (
@@ -400,7 +409,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     const inputs = inputsOf(held, s)
     const { view } = inputs
     const notice = noticeOf(s, inputs)
-    const unsendable = unsendableOf(view)
+    const unsendable = unsendableOf(held, view)
     const feeAtomic = view.feeAtomic ?? view.staleFeeAtomic
     const failure = held.failure.get()
     const burning = held.burning.get()
@@ -453,7 +462,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         ...(notice && { notice }),
         feeChanged: s.review.changed,
         ...(unsendable && { unsendable }),
-        valid: confirmable(view),
+        valid: confirmable(held, view),
       },
     }
     const shown = JSON.stringify(flow)
@@ -626,7 +635,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
       const open = held(flowId)
       const s = open.flow.state.get()
       if (s.stage) throw new WalletError("invariant", "the flow's burn is already running")
-      if (s.history.at(-1) !== "review" || !confirmable(inputsOf(open, s).view))
+      if (s.history.at(-1) !== "review" || !confirmable(open, inputsOf(open, s).view))
         throw new WalletError("invariant", "the flow's review can't be confirmed")
       const { burning, account } = open
       burning.set({ prompted: false })
