@@ -479,7 +479,22 @@ importers:
         specifier: 5.7.3
         version: 5.7.3
 
-  packages/design-system:
+  packages/design/core:
+    devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../../lint-config
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      eslint:
+        specifier: ^9.36.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
+  packages/design/web:
     dependencies:
       '@samasante/liquid-glass':
         specifier: ^0.1.1
@@ -516,26 +531,11 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.3(@types/node@22.19.20)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
 
-  packages/design/core:
-    devDependencies:
-      '@obsidion/lint-config':
-        specifier: workspace:*
-        version: link:../../lint-config
-      '@types/node':
-        specifier: ^22.19.6
-        version: 22.19.20
-      eslint:
-        specifier: ^9.36.0
-        version: 9.39.5(jiti@2.7.0)
-      typescript:
-        specifier: 5.7.3
-        version: 5.7.3
-
   packages/desktop-download-web:
     dependencies:
       '@obsidion/web-ds':
         specifier: workspace:*
-        version: link:../design-system
+        version: link:../design/web
       marked:
         specifier: ^18.0.9
         version: 18.0.9
@@ -1561,7 +1561,7 @@ importers:
         version: link:../sdk
       '@obsidion/web-ds':
         specifier: workspace:*
-        version: link:../design-system
+        version: link:../design/web
       '@rainbow-me/rainbowkit':
         specifier: ^2.2.11
         version: 2.2.11(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.7.3)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(wagmi@2.19.5(@tanstack/query-core@5.101.4)(@tanstack/react-query@5.101.4(react@19.2.0))(@types/react@19.1.17)(@vercel/blob@2.4.0)(@vercel/functions@3.9.3(@aws-sdk/credential-provider-web-identity@3.972.74)(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)))(bufferutil@4.1.0)(react@19.2.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(viem@2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(zod@4.4.3))
