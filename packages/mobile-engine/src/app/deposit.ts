@@ -181,8 +181,8 @@ const coinOf = (t: DepositToken): DepositCoin => ({
   swapped: t.swapped,
 })
 
-/** Where the address's broadcast stands, as the screen says it. An unread one is queued. */
-const broadcastOf = (job: BroadcastJob | undefined): AddressBroadcast => {
+/** Where an address's broadcast stands, as a screen says it. An unread one is queued. */
+export const addressBroadcastOf = (job: BroadcastJob | undefined): AddressBroadcast => {
   if (!job) return { state: "queued" }
   const { state, wait } = job
   return {
@@ -196,7 +196,7 @@ const addressOf = (held: ShownAddress, records: readonly SipaDeposit[]): Deposit
   address: held.address,
   name: held.name,
   source: held.source ?? "derived",
-  broadcast: broadcastOf(broadcastJob(records, held.address)),
+  broadcast: addressBroadcastOf(broadcastJob(records, held.address)),
   phase: "ready",
 })
 

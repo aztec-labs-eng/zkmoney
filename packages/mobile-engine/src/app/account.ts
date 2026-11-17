@@ -259,7 +259,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       AztecAddress.fromStringUnsafe(mainToken),
     )
     const walletService = fixed("wallet", wallet)
-    const discovery = openSipaDiscovery(rail, walletService, fixed("contracts", contracts))
+    const contractService = fixed("contracts", contracts)
+    const discovery = openSipaDiscovery(rail, walletService, contractService)
     await discovery().ready()
     const main = await TokenService.create(wallet, account)
     const { address: mainAddress, symbol, decimals } = await main.fetchTokenInformation()
@@ -436,6 +437,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         refreshBalance: activity.refreshBalance,
         ...(found.tag && { tag: found.tag }),
         wake: runtime.wake,
+        chain,
+        contracts: contractService,
+        operations,
+        prover: page.prover,
+        sponsor: () => registeredSponsor(feeRail),
+        subscriptionChecks: subscriptions,
         now: page.now,
       }),
     }

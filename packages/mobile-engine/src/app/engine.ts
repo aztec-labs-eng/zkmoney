@@ -400,6 +400,7 @@ export function createEngine(deps: EngineDeps): Engine {
         }
         const held = await found.open({ wake: (t) => runtime?.wake(t) ?? Promise.resolve() })
         if (closed) {
+          held.sipa.broadcasts.stop()
           held.milestones.stop()
           throw new WalletError("aborted", "the engine closed")
         }
@@ -466,6 +467,7 @@ export function createEngine(deps: EngineDeps): Engine {
     close() {
       closed = true
       runtime?.stop()
+      opened.get()?.sipa.broadcasts.stop()
       opened.get()?.milestones.stop()
       account.close()
       wallet.close()

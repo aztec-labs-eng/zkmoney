@@ -1,21 +1,28 @@
 // The account's deposits: front-core's SIPA Tasks over the account's keys, whether the balance
-// holds every deposit they stored, and the address a deposit screen holds.
+// holds every deposit they stored, the address a deposit screen holds, and the broadcasts that
+// publish the account's addresses.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  broadcastState,
   createSipaAddresses,
   derived,
   fixed,
   memoryStore,
   openDepositHandOutFlow,
   openSipaKeys,
+  registeredOxideToken,
   RegistrationPendingError,
   resolverDeployments,
   sipaPipeline,
+  slotBroadcastExecutor,
   type CatchUp,
+  type ChainFacts,
   type Database,
   type KeyedService,
   type Milestones,
+  type Operations,
+  type Prover,
   type QueryFactory,
   type ReadonlyStore,
   type RecordSet,
@@ -26,9 +33,17 @@ import {
   type SipaAddresses,
   type SipaDiscovery,
   type SipaPipelinePage,
+  type SubscriptionChecks,
   type Task,
 } from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
+import type {
+  ClaimSponsorContext,
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+  TokenService,
+} from "@obsidion/sdk"
+import { openAccountBroadcasts, type AccountBroadcasts, type RegistrationPorts } from "./broadcasts"
 
 /** How far the account's deposits are stored in the PXE. */
 export interface DepositReplay {
@@ -63,6 +78,8 @@ export interface AccountSipa {
   address: HeldAddress
   /** The account's deposit records, each address's broadcast among them. */
   records: ReadonlyStore<RecordSet<SipaDeposit>>
+  /** What publishes the account's addresses: its Task is among `tasks`. */
+  broadcasts: Omit<AccountBroadcasts, "task">
 }
 
 /** Where the account keeps the address a screen holds, so a relaunch shows it again. */
@@ -230,10 +247,20 @@ export interface AccountSipaDeps {
   tag?: string
   /** Runs a Task of the page's now. */
   wake(task: Task): Promise<void>
+  /** The tables of the SIPA sets the deployment has since retired. */
+  chain: Pick<ChainFacts, "sipaDeploymentTable">
+  contracts: Service<ContractService>
+  operations: Operations
+  /** The page's one prover: a broadcast proves after the user's own transaction. */
+  prover: Prover
+  /** The registered rail's ClaimFPC for the account's batches, as its payments use. */
+  sponsor(): Promise<ClaimSponsorContext>
+  subscriptionChecks: Pick<SubscriptionChecks, "landed">
+  registration?: RegistrationPorts
   now(): number
 }
 
-/** The web wallet's SIPA Tasks over the account, without the parts that register a name or upgrade. */
+/** The web wallet's SIPA Tasks over the account, without the parts that upgrade or rotate a passkey. */
 export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
   const { page, store } = deps
   const account = fixed("account", deps.account)
@@ -252,8 +279,40 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
       value: { address: recipient, claimedAt: 0, ...(deps.tag && { handle: deps.tag }) },
     }),
     registrationPending: () => new RegistrationPendingError({ pending: "message" }),
-    wakeBroadcasts() {},
+    wakeBroadcasts: () => broadcasts.wake(),
     wake: deps.wake,
+  })
+  const broadcasts = openAccountBroadcasts({
+    wallet: deps.wallet,
+    db: deps.db,
+    store,
+    operations: deps.operations,
+    prover: deps.prover,
+    slot: (wallet) =>
+      slotBroadcastExecutor({
+        wallet,
+        page: {
+          ...page,
+          chain: { ...page.chain, sipaDeploymentTable: deps.chain.sipaDeploymentTable },
+        },
+        sipaDeposits: store,
+        sipaKeys: keys,
+        sipaDiscovery: () => deps.discovery(),
+        // The app rotates no backup passkey, so no rotation moves the balance.
+        backupRotations: null,
+        contractService: deps.contracts,
+        sponsor: () => deps.sponsor(),
+        oxideToken: (contractService, l2Token) =>
+          registeredOxideToken(wallet, contractService, l2Token),
+        subscriptionChecks: deps.subscriptionChecks,
+        // The app tops up no ClaimFPC, as its payments do not.
+        oweFpcRefuel() {},
+        now: deps.now,
+      }),
+    ...(deps.registration && { registration: deps.registration }),
+    txState: broadcastState,
+    wake: deps.wake,
+    now: deps.now,
   })
   const replay = depositReplay({
     milestones: deps.milestones,
@@ -280,13 +339,13 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     catchUp: deps.catchUp,
     custody: memoryStore(false),
     refreshBalance: replay.refreshBalance,
-    // The page runs no broadcasts yet: an address a scan owes one waits until a wallet publishes it.
-    wakeBroadcasts() {},
+    wakeBroadcasts: () => broadcasts.wake(),
     upgrades: { directBatches: () => Promise.resolve([]) },
     page,
   })
+  const { task, ...publishing } = broadcasts
   return {
-    tasks: [check, scan, claim, addresses.pool],
+    tasks: [check, scan, claim, addresses.pool, task],
     replay: replay.replay,
     address: openHeldAddress({
       db: deps.db,
@@ -297,5 +356,6 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
       now: deps.now,
     }),
     records: store.view,
+    broadcasts: publishing,
   }
 }

@@ -118,6 +118,7 @@ export const sipa = (over: Partial<AccountSipa> = {}): AccountSipa => ({
     drop: () => Promise.resolve(),
   },
   records: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+  broadcasts: { wake() {}, hold: () => () => {}, stop() {} },
   ...over,
 })
 
