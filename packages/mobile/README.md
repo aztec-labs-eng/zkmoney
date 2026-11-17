@@ -1,6 +1,6 @@
 # zk.money mobile app
 
-An Expo app for iOS. It runs the web wallet's engine as a page in a web view that never shows, and draws its screens in React Native. [The mobile app](../../docs/mobile/README.md) explains the design.
+An Expo app for iOS and Android. It runs the web wallet's engine as a page in a web view that never shows, and draws its screens in React Native. [The mobile app](../../docs/mobile/README.md) explains the design.
 
 This package is not a member of the monorepo's pnpm workspace. It has its own `pnpm-workspace.yaml` and lockfile, so run `pnpm` from this folder.
 
@@ -80,7 +80,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 ## Sign in with a passkey
 
-The app has two builds, and `APP_VARIANT` picks one when `ios/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
 1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`). The node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
 
@@ -126,6 +126,8 @@ A simulator holds none of your passkeys, so signing in to an account of yours ta
 
    A release build carries its own JavaScript, so it needs no Metro. On a checkout without `ios/`, the command generates it from `app.config.ts` first.
 
+After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstraps the checkout and runs steps 2 and 3. Add `--prover` to also build the [native prover](#prove-natively).
+
 ## Build the store version
 
 The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet until the app's keys at rest allow it ([why](../../docs/mobile/README.md#what-the-app-does)).
@@ -154,6 +156,60 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
    `engine:sync` refuses a page whose passkey domain the build does not name, so a staging page cannot enter the store build.
 
 3. Archive `ios/zkmoney.xcworkspace` in Xcode, signed for distribution by the team. No pipeline does this yet.
+
+## Run it on Android
+
+You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
+
+1. Build the page and copy it into the app, as in [Run it on a simulator](#run-it-on-a-simulator). `pnpm engine:sync` copies it into both sides of the native module.
+   To prove natively, build the prover's Android libraries and copy them in too. The build needs Linux on x86_64, and a first build takes about 14 minutes. Without them the page proves with bb.js.
+
+   ```sh
+   pnpm --filter @obsidion/mobile-prover build:android v6
+   cd packages/mobile && pnpm prover:sync
+   ```
+
+2. Generate `android/` from `app.config.ts`:
+
+   ```sh
+   pnpm exec expo prebuild --platform android
+   ```
+
+3. Build and start the app on a connected phone or a running emulator, with Metro started as above:
+
+   ```sh
+   pnpm android
+   ```
+
+   Or build a release APK, which carries its own JavaScript and needs no Metro. `-PreactNativeArchitectures` builds only the ABIs a phone needs: `arm64-v8a` for a phone, `x86_64` for an emulator.
+
+   ```sh
+   cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+   ```
+
+   The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
+
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares. Such a build cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
+
+The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
+
+```sh
+for port in 8080 8083 8545 8081; do adb reverse tcp:$port tcp:$port; done
+```
+
+To inspect the page, open `chrome://inspect` in Chrome on the computer the phone is connected to. Only a debug build allows it. The page's errors are in logcat, under the tag `WalletEngine`, and so is a line for each native proof, in a release build too ([what it says](../../docs/mobile/android.md#proving)).
+
+A debug build takes the proving mode from its launch intent. The app must start anew, because it picks the mode once:
+
+```sh
+adb shell am start -S -n money.zk.mobile.staging/.MainActivity --ez ZKMProverLowMemory true
+```
+
+The native module's JVM unit tests, such as the signing policy's, need no phone. Run them from `android/`:
+
+```sh
+./gradlew :wallet-engine:testDebugUnitTest
+```
 
 ## Send and request
 
@@ -184,7 +240,7 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 
 ## Working on it
 
-- `ios/` is generated by `expo prebuild` and is not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.config.ts`.
+- `ios/` and `android/` are generated by `expo prebuild` and are not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.config.ts`.
 - An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.

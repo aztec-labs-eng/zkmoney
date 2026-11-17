@@ -2,18 +2,24 @@
  * The bridge between the wallet page and the app that hosts it. Types only, with no package
  * imports: the app sits outside the workspace and reads these files through a path in its
  * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
- * them (docs/mobile/README.md, "A flow on the bridge").
+ * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
+ * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { EngineBusy } from "./protocol/lifecycle"
 import type { EngineLinkView, LinkRequests } from "./protocol/links"
+import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { signedRequests } from "./protocol/signing"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/lifecycle"
 export type * from "./protocol/links"
+export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 
 /**
@@ -28,6 +34,8 @@ export interface EngineFailure {
   detail?: string
   /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
+  /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
+  passkeyWritten?: true
 }
 
 export interface EngineAccount extends SignedInAccount {
@@ -62,6 +70,8 @@ export interface EngineState {
   account?: EngineAccount
   /** The paylink the app opened, signed in or not, until it closes it. */
   openLink?: EngineLinkView
+  /** Absent while nothing runs that iOS would pause with the app. */
+  busy?: EngineBusy
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
@@ -69,18 +79,13 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
-    LinkRequests {}
+    LinkRequests,
+    PasskeyCreationRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
-/**
- * The requests that ask the app for a passkey's signature: `true` when every call signs, or, for a
- * flow's action request, the actions that sign.
- */
-export interface SignedRequests {
-  send: true
-  createPaylink: true
-}
+/** The requests that ask the app for a passkey's signature (`signedRequests`). */
+export type SignedRequests = typeof signedRequests
 
 export type SignedMethod = keyof SignedRequests
 
@@ -88,6 +93,9 @@ export type SignedMethod = keyof SignedRequests
 export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends string
   ? Extract<EngineRequests[M]["params"], { action: SignedRequests[M] }>
   : EngineRequests[M]["params"]
+
+/** The requests that ask the app to create a passkey. */
+export type CreatingMethod = "createPasskey"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }
