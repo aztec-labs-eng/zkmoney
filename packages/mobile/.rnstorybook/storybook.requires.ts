@@ -9,6 +9,17 @@ import "@storybook/addon-ondevice-actions/register";
 const normalizedStories = [
   {
     titlePrefix: "",
+    directory: "./.rnstorybook",
+    files: "Overview.stories.tsx",
+    importPathMatcher: /^\.[\\/](?:Overview\.stories\.tsx)$/,
+    req: require.context(
+      './',
+      false,
+      /^\.[\\/](?:Overview\.stories\.tsx)$/
+    ),
+  },
+  {
+    titlePrefix: "",
     directory: "./src/ds",
     files: "**/*.stories.tsx",
     importPathMatcher: /^\.(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.).)*?)\/)(?!\.)(?=.)[^/]*?\.stories\.tsx)$/,
