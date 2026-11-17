@@ -3,9 +3,11 @@ import {
   createBalanceStore,
   createCatchUp,
   errorWords,
+  linkSummary,
   memoryBackend,
   memoryStore,
   openDatabase,
+  sendSummary,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
@@ -382,6 +384,18 @@ describe("engine payments", () => {
     })
     await page.request("signIn", SIGN_IN)
     expect(await page.request(method, params)).toEqual({ ok: true, value })
+  })
+
+  it.each([
+    { method: "send", params: PAYMENT, summary: sendSummary("5", "bob") },
+    { method: "createPaylink", params: '{"amount":"5"}', summary: linkSummary("5") },
+  ])("names a $method operation with front-core's summary", async ({ method, params, summary }) => {
+    const held = account()
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(method, params)).toMatchObject({ ok: true })
+    expect(held.operations.view.get().records).toMatchObject([{ summary }])
   })
 
   it("refuses a second payment until the first one's transaction is in a block", async () => {

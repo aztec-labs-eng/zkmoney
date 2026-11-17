@@ -1,63 +1,28 @@
 // The move flow on the page: front-core's Coordinator for a move between Main and Savings, moved by
 // the app's events. It quotes a move and sends none.
 import type { HoldingWords } from "@obsidion/config-client"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { isPasskeyCancelled, WalletError } from "@obsidion/core/errors"
 import {
-  amountProblem,
-  checkProtocolCeiling,
   failureCodeOf,
-  floorToTypeable,
   memoryStore,
   moveFlowInitial,
   moveOperationId,
-  NOMINAL_USD_VALUATION,
+  moveRules,
   openMoveFlow,
   selectMoveLine,
   selectMoveQuote,
-  withdrawalLimitProblem,
-  withdrawalMax,
   type MoveFlow,
   type MoveFlowInputs,
   type MoveQuoteView,
   type MoveQuotes,
-  type MoveRules,
   type QueryEntry,
   type ReadonlyStore,
   type SavingsLine,
   type VaultSwapQuotes,
   type Withdrawals,
 } from "@obsidion/front-core"
-import { formatUnits, parseUnits } from "viem"
 import type { MoveEntry, MoveFlowEvent, MoveFlowState, MoveView } from "../protocol"
 import { sendsNoMove } from "./moves"
-
-/**
- * The web wallet's rules (`moveRules` in `features/savings/MoveFundsSheet/moveFlowDeps.ts`, over
- * `features/limits/withdrawalLimit.ts` and `ui/format.ts`), from front-core's limits.
- */
-export const MOVE_RULES: MoveRules = {
-  amountAtomic: (text) =>
-    text && !amountProblem(text) && Number(text) > 0
-      ? parseUnits(text, DEFAULT_DECIMALS)
-      : undefined,
-  floorToCents: (atomic, decimals) => formatUnits(floorToTypeable(atomic, decimals), decimals),
-  withdrawalLimitProblem,
-  withdrawalMaxAtomic(spendableAtomic, txAmountCap) {
-    const max = withdrawalMax({
-      spendableAtomic,
-      decimals: DEFAULT_DECIMALS,
-      valuation: NOMINAL_USD_VALUATION,
-      txAmountCap,
-    })
-    if (max.status !== "available") return undefined
-    return max.bound === "balance" ? spendableAtomic : max.atomic
-  },
-  sharesBurnLimitProblem: (sharesAtomic, txAmountCap) =>
-    checkProtocolCeiling(sharesAtomic, txAmountCap) === "over" ? "protocol" : undefined,
-  sharesBurnMax: (shares, txAmountCap) =>
-    txAmountCap !== undefined && shares > txAmountCap ? txAmountCap : shares,
-}
 
 /** What a move flow reads of the account: its Savings lines, their quotes and the portals' caps. */
 export interface MoveReads {
@@ -153,7 +118,7 @@ export function openMoveFlows(deps: MoveFlowsDeps) {
       wallet: { main: main ?? null, readThisSession: !!main },
       txAmountCap: capOf(reads.txAmountCap(reads.portal)),
       savingsCap: picked && capOf(reads.txAmountCap(picked.line.held.portal)),
-      rules: MOVE_RULES,
+      rules: moveRules,
     })
   }
 

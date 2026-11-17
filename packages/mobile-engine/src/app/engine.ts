@@ -2,6 +2,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
   interruptedSweep,
+  linkSummary,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -9,6 +10,7 @@ import {
   provingMarks,
   runOperation,
   selectHomeMain,
+  sendSummary,
   service,
   serviceStatus,
   startRuntime,
@@ -477,11 +479,11 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
+      pay("send", sendSummary(payment.amount, payment.tag), (held, operationId) =>
         held.send(payment, operationId),
       ),
     createPaylink: (payment) =>
-      pay("paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
+      pay("paylink-create", linkSummary(payment.amount), (held, operationId) =>
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
