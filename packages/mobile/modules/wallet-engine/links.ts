@@ -1,4 +1,4 @@
-import { requireNativeModule, type NativeModule } from "expo"
+import { requireOptionalNativeModule, type NativeModule } from "expo"
 
 type Events = {
   /** A universal link opened the app. It carries nothing: the link goes to the page alone. */
@@ -16,4 +16,5 @@ declare class WalletLinksModule extends NativeModule<Events> {
   openInBrowser(): Promise<void>
 }
 
-export default requireNativeModule<WalletLinksModule>("WalletLinks")
+/** Null on Android, which has no app links yet. */
+export default requireOptionalNativeModule<WalletLinksModule>("WalletLinks")

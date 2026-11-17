@@ -33,12 +33,15 @@ import {
   PasskeyPolicyError,
   decodeUserHandle,
   hexToBytes,
+  passkeyWritten,
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
+  AppEvent,
+  BusyWork,
   EngineAccount,
   EngineFailure,
   EngineMethod,
@@ -51,6 +54,7 @@ import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { inputDestination } from "./input"
+import type { Lifecycle } from "./lifecycle"
 import { claimRefusal, type LinkClaims } from "./linkClaim"
 import { openedLinks, type LinkReader } from "./links"
 import { heldPasskey } from "./passkeyCreation"
@@ -127,6 +131,8 @@ export interface EngineDeps {
   gate: Prover
   boot(): Promise<BootedWallet>
   query: QueryFactory
+  /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
+  lifecycle: Lifecycle
   runtime: Omit<RuntimeDeps, "milestones">
   /** Deletes what the page keeps on disk. It rejects while a store is open. */
   removeData(): Promise<void>
@@ -146,6 +152,8 @@ export interface Engine {
    * Never rejects: a failure is a reply.
    */
   request(method: string, params: string): Promise<string>
+  /** Hears what the app says about itself. */
+  lifecycle(event: AppEvent): void
   close(): void
 }
 
@@ -176,6 +184,7 @@ function parse(params: string): unknown {
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
 })
 
 /** A claim's failure: the link's own refusal by its code, else as any request's. */
@@ -332,6 +341,7 @@ export function createEngine(deps: EngineDeps): Engine {
       feeCap(),
       openedLink.view,
       openedLink.pending,
+      deps.lifecycle.busy,
     ],
     (
       booted,
@@ -345,6 +355,7 @@ export function createEngine(deps: EngineDeps): Engine {
       cap,
       link,
       pending,
+      busy,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
@@ -373,6 +384,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }),
       ...(link && { openLink: link }),
       ...(pending && { pendingLink: { id: pending } }),
+      ...(busy && { busy }),
     }),
     sameState,
   )
@@ -411,12 +423,14 @@ export function createEngine(deps: EngineDeps): Engine {
    * it. The reply comes once the node has the transaction, and the next payment is refused until
    * then: the sdk holds a send until the one before it is in a block, and the app allows a signature
    * for two minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that
-   * waited would outlast it.
+   * waited would outlast it. With a `reason`, the app holds background time while the payment proves
+   * and the node takes it: once the node has it, the chain needs nothing more of the page.
    */
   const pay = async <T extends { txHash: string }>(
     flow: "send" | "paylink-create" | "paylink-claim",
     summary: string,
     run: (held: OpenedAccount, op: OperationHandle) => Promise<Paid<T>>,
+    reason?: BusyWork,
   ): Promise<T> => {
     const held = signedIn()
     const { operations } = held
@@ -429,7 +443,10 @@ export function createEngine(deps: EngineDeps): Engine {
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
       { operationId: nextOperationId(flow), flow, summary },
       async (op) => {
-        const { included: inBlock, ...paid } = await run(held, op)
+        const work = () => run(held, op)
+        const { included: inBlock, ...paid } = await (reason
+          ? deps.lifecycle.backgroundWork(reason, work)
+          : work())
         included = inBlock
         op.leaveToChain(paid.txHash)
         return paid
@@ -505,13 +522,19 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `$${payment.amount} to @${payment.tag}`, (held, op) =>
-        held.send(payment, op.operationId),
+      pay(
+        "send",
+        `$${payment.amount} to @${payment.tag}`,
+        (held, op) => held.send(payment, op.operationId),
+        "send",
       ),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `$${payment.amount} paylink`, (held, op) =>
-        held.createPaylink(payment, op.operationId),
+      pay(
+        "paylink-create",
+        `$${payment.amount} paylink`,
+        (held, op) => held.createPaylink(payment, op.operationId),
+        "createPaylink",
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async openLink({ url }) {
@@ -563,6 +586,7 @@ export function createEngine(deps: EngineDeps): Engine {
         return JSON.stringify({ ok: false, failure })
       }
     },
+    lifecycle: deps.lifecycle.hear,
     close() {
       closed = true
       runtime?.stop()
