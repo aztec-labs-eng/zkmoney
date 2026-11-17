@@ -138,7 +138,7 @@ export interface WithdrawBalance {
   txAmountCap?: bigint
 }
 
-/** Dollars of DAI that land as ETH, on top of the funds. At most `MAX_DAI_FOR_GAS`. */
+/** Dollars of DAI that land as ETH, on top of the funds; within the executor's gas share cap. */
 export const GAS_CHIPS: readonly bigint[] = [0n, 1n, 5n, 10n, 15n].map(
   (d) => d * 10n ** BigInt(DEFAULT_DECIMALS),
 )

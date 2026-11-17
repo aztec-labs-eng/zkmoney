@@ -82,8 +82,9 @@ const RESCAN_BACKOFF = { baseMs: 30_000, maxMs: 10 * 60_000 }
 export type WithdrawStage = "building" | "proving" | "submitting"
 
 /** What a swap route commits to at confirm: the tip the escrow pays, and the estimate the record keeps. */
-export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> &
-  Partial<Pick<SwapSimulation, "gasOut">>
+export type SwapCommit = Pick<SwapSimulation, "relayerTip" | "amountOut" | "decimals"> & {
+  gasOut?: bigint
+}
 
 /** The live deployment's withdrawal coordinates and the executor a `payout` burn pays, stamped on its new record. */
 export async function currentDeployment(
