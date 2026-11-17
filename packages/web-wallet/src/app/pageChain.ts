@@ -89,14 +89,14 @@ import {
 } from "../features/withdraw/bridgeOutQuote"
 import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
+import { simulateSwapForTuple } from "../features/withdraw/withdrawQuote"
 import {
-  simulateSwapForTuple,
+  swapQuotes,
   type ExecutorTerms,
+  type FasterWithdrawalQuote,
   type SwapArgs,
   type SwapQuote,
-} from "../features/withdraw/withdrawQuote"
-import { swapQuotes } from "../features/withdraw/swapQuotes"
-import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
+} from "@obsidion/front-core"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BurnDurations, BurnLanding, WithdrawalSpeedupEstimate } from "@obsidion/front-core"
 import { backupAddReleases, fundingBlock } from "../../../src/features/backupPasskey/backupAddTime"
-import { SWAP_QUOTE_REFRESH_MS } from "../../../src/features/withdraw/swapQuotes"
+import { SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
 import { testQuery } from "../../support/query"
 
 const estimate = (standard: number, tipped: number) =>

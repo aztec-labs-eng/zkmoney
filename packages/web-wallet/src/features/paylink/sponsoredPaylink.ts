@@ -96,7 +96,7 @@ import {
   registrationOffer,
   signedSchedule,
 } from "../registration/registrationTerms"
-import { recordBurnDuration } from "../withdraw/burnTiming"
+import { recordBurnDuration } from "@obsidion/front-core"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"

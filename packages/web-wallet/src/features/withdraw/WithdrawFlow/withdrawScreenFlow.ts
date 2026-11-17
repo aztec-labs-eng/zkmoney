@@ -29,7 +29,7 @@ import {
   type BridgeOutAnswer,
   type BridgeOutAsk,
 } from "../bridgeOutQuote"
-import { recordBurnDuration } from "../burnTiming"
+import { recordBurnDuration } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
 import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
 import {
@@ -37,8 +37,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "../withdrawGateway"
-import type { SwapQuote } from "../withdrawQuote"
-import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
+import { ACTIVE_SOURCE, type SwapKey, type SwapQuote } from "@obsidion/front-core"
 import {
   CENT,
   bridgeFee,
@@ -53,7 +52,7 @@ import {
   type WithdrawQuotes,
   type WithdrawStep,
 } from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
