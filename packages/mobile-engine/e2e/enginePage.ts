@@ -157,6 +157,26 @@ export interface PageState {
     tag?: string
     balance?: { atomic: string; complete: boolean }
     activity?: { items: { id: string; kind: string; state?: string; tx?: { hash: string } }[] }
+    withdraw?: { flow?: WithdrawFlow }
+  }
+}
+
+/** The part of the page's withdraw flow a burn is checked by. */
+export interface WithdrawFlow {
+  flowId: string
+  step: string
+  recipient?: { address: string; screening: { status: string } }
+  failure?: { code: string; detail?: string }
+  beat?: string
+  localId?: string
+  view: {
+    canMax: boolean
+    pricing: boolean
+    valid: boolean
+    burnAtomic?: string
+    feeAtomic?: string
+    receivedAtomic?: string
+    unsendable?: string
   }
 }
 
@@ -299,4 +319,52 @@ export async function pay<T>(page: Page, method: string, params: unknown): Promi
     if (reply.ok || reply.failure.code !== "operation.running" || i > 60) return reply
     await page.waitForTimeout(5_000)
   }
+}
+
+const flowOf = async (page: Page) => (await stateOf(page))?.account?.withdraw?.flow
+
+/**
+ * Opens the page's withdraw flow on `recipient`, types `amount` DAI and opens the review, then
+ * waits until the review can be confirmed: the recipient screened compliant and the fee priced.
+ */
+export async function reviewWithdrawal(page: Page, recipient: string, amount: string) {
+  const opened = await ask<{ flowId: string }>(page, "withdrawOpen", {
+    entry: { recipient, atAmount: true },
+  })
+  if (!opened.ok) throw new Error(`withdrawOpen failed: ${JSON.stringify(opened.failure)}`)
+  const { flowId } = opened.value
+  const move = async (event: unknown) => {
+    const moved = await ask(page, "withdrawEvent", { flowId, event })
+    if (!moved.ok) throw new Error(`withdrawEvent failed: ${JSON.stringify(moved.failure)}`)
+  }
+  await expect
+    .poll(async () => (await flowOf(page))?.view.canMax, { timeout: 300_000, intervals: [2_000] })
+    .toBe(true)
+  await move({ type: "typed", text: amount, side: "from" })
+  await move({ type: "review" })
+  await expect
+    .poll(
+      async () => {
+        const flow = await flowOf(page)
+        return flow && !flow.view.pricing && flow.view.valid && flow.recipient?.screening.status
+      },
+      { timeout: 300_000, intervals: [2_000] },
+    )
+    .toBe("compliant")
+  return (await flowOf(page))!
+}
+
+/** Waits for the flow's burn to reach its block, and fails on a burn the flow reports failed. */
+export async function burnLanded(page: Page) {
+  await expect
+    .poll(
+      async () => {
+        const flow = await flowOf(page)
+        if (flow?.failure) throw new Error(`the burn failed: ${JSON.stringify(flow.failure)}`)
+        return flow && !flow.beat && flow.localId
+      },
+      { timeout: 600_000, intervals: [3_000] },
+    )
+    .toMatch(/./)
+  return (await flowOf(page))!
 }

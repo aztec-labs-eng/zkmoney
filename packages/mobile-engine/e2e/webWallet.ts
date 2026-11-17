@@ -157,12 +157,27 @@ export async function continuePastPhoneSteps(page: Page) {
   await proceed.click()
 }
 
-/** Sends `amount` of the sandbox's fee token to a deposit address on L1, for the relayer to sweep. */
-export async function fundSipaAddress(address: string, amount: bigint) {
+/** The sandbox's token on L1: what a deposit address sweeps and a withdrawal releases. */
+async function sandboxToken(): Promise<Address> {
   const deployments = oxideManifestEntries(await (await fetch(MANIFEST)).json()) as unknown as {
     token: string
   }[]
-  const token = deployments.at(-1)!.token as Address
+  return deployments.at(-1)!.token as Address
+}
+
+/** What `address` holds of the sandbox's token on L1. */
+export async function l1TokenBalance(address: string): Promise<bigint> {
+  return createPublicClient({ chain: foundry, transport: http(L1_RPC) }).readContract({
+    address: await sandboxToken(),
+    abi: parseAbi(["function balanceOf(address owner) view returns (uint256)"]),
+    functionName: "balanceOf",
+    args: [address as Address],
+  })
+}
+
+/** Sends `amount` of the sandbox's fee token to a deposit address on L1, for the relayer to sweep. */
+export async function fundSipaAddress(address: string, amount: bigint) {
+  const token = await sandboxToken()
   const wallet = createWalletClient({
     account: privateKeyToAccount(MINT_KEY as Hex),
     chain: foundry,
