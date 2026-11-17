@@ -103,7 +103,7 @@ import { recordBurnDuration } from "../withdraw/burnTiming"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
+import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,

@@ -65,7 +65,7 @@ import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/clai
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { l2TokenService } from "../token/l2TokenService"
-import { portalContract } from "@obsidion/front-core"
+import { portalContract } from "../token/oxideToken"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import {
   noteSponsoredMine,
