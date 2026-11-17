@@ -22,12 +22,13 @@ public final class WalletEngineModule: Module {
 
     AsyncFunction("request") {
       @MainActor (method: String, params: String) async throws -> String in
-      // A release build signs in through `signInWithPasskey` alone, so its JavaScript never
-      // holds a passkey's answer.
+      // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
+      // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
       #if !DEBUG
-      if method == "signIn" {
+      if Self.recorded.contains(method) {
         throw Exception(
-          name: "WalletEngineRefused", description: "Only a passkey sheet's answer signs in.")
+          name: "WalletEngineRefused",
+          description: "Only a passkey sheet's answer reaches \(method).")
       }
       #endif
       return try await Self.started().request(method: method, params: params)
@@ -45,6 +46,31 @@ public final class WalletEngineModule: Module {
       return try await host.signer.approving {
         try await host.request(method: method, params: params)
       }
+    }
+
+    /// A sign-up the user has just confirmed: the page may have iOS create one passkey while the
+    /// request runs, and read it once. The passkey it created signs from then on.
+    AsyncFunction("requestCreating") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.creating.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) creates no passkey.")
+      }
+      let (reply, created) = try await host.creator.approving {
+        try await host.request(method: method, params: params)
+      }
+      // The page creates a passkey only while no account is signed in, and the account that
+      // follows opens with it.
+      if Self.accepted(reply), let created { host.signer.credential = created }
+      return reply
+    }
+
+    /// The words of the notification the app posts if it leaves now, while the page's operation
+    /// would pause with it. Nil words disarm it, once leaving loses nothing.
+    AsyncFunction("setLeaveNotice") { @MainActor (title: String?, body: String?) async in
+      guard let notice = Self.host?.lifecycle.notice else { return }
+      if let title, let body { notice.arm(title: title, body: body) } else { notice.disarm() }
     }
 
     /// The bundled page's passkey domain, nil when it names none.
@@ -77,6 +103,10 @@ public final class WalletEngineModule: Module {
 
   /// The page's requests that send a transaction (`SignedMethod` in its protocol).
   private static let signed: Set<String> = ["send", "createPaylink"]
+  /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
+  private static let creating: Set<String> = ["createPasskey"]
+  /// The page's requests that take a recorded passkey answer, which a release build refuses.
+  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord"]
 
   /// Whether the page's reply, an `EngineReply`, says the request went through.
   private static func accepted(_ reply: String) -> Bool {

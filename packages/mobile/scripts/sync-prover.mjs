@@ -9,11 +9,22 @@ const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const built = resolve(app, "../mobile-prover/dist")
 const framework = resolve(built, `${NAME}.xcframework`)
 const target = resolve(app, `modules/wallet-engine/ios/${NAME}.xcframework`)
+const libraries = resolve(built, "android")
+const jniLibs = resolve(app, "modules/wallet-engine/android/src/main/jniLibs")
+
+// An Android phone that cannot load the library proves with bb.js, so its API level needs no check.
+if (existsSync(libraries)) {
+  rmSync(jniLibs, { recursive: true, force: true })
+  cpSync(libraries, jniLibs, { recursive: true })
+  console.log(`Copied the native prover's Android libraries to ${jniLibs}`)
+}
 
 if (!existsSync(framework)) {
+  if (existsSync(libraries)) process.exit(0)
   console.error(
-    `No built prover at ${framework}.\n` +
-      "From the repository root, run: pnpm --filter @obsidion/mobile-prover build:xcframework v6",
+    `No built prover at ${framework} or ${libraries}.\n` +
+      "From the repository root, run: pnpm --filter @obsidion/mobile-prover build:xcframework v6\n" +
+      "or, for Android: pnpm --filter @obsidion/mobile-prover build:android v6",
   )
   process.exit(1)
 }
