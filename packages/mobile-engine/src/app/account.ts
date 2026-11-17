@@ -95,8 +95,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
 
-  /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
-  const pinnedTuple = async () => (await chain.oxideDeployment.read()).pinned.tuple
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
@@ -317,12 +315,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     /** The deployment's facts, which the page reads once for every account and the sign-up. */
     chain,
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
-      const tuple = await pinnedTuple()
+      // The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain.
+      const tuple = await chain.oxideTuple.read()
       return foundOn(tuple, await signIn(await signInChain(tuple), assertion))
     },
     async create(passkey: PasskeyCreation): Promise<FoundAccount> {
       const found = await signUp(deriveAddress, passkey)
-      return foundOn(await pinnedTuple(), found)
+      return foundOn(await chain.oxideTuple.read(), found)
     },
   }
 }
