@@ -166,7 +166,7 @@ A link opens the Android app instead of the browser only when the app's intent f
 | `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
 | the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `android_link_apps`) | the same |
 
-Each entry carries the fingerprint of the key that signs the installed app: Google Play's app signing key for the store build, and the team's staging key for the staging build. Both are placeholders until they are filled in. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+Each entry carries the fingerprint of the key that signs the installed app: Google Play's app signing key for the store build (never the upload key), and the team's staging key for the staging build. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
 
 Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
 
