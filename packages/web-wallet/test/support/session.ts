@@ -1,5 +1,5 @@
-import { fixed, memoryStore, type Balances } from "@obsidion/front-core"
-import { accountKeys, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
+import { accountKeys, fixed, memoryStore, type Balances } from "@obsidion/front-core"
+import { accountKeyPorts, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
 import { rotationView } from "../../src/features/backupPasskey/backupRotations"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
@@ -116,7 +116,7 @@ export function openTestSession(values: SessionValues = {}): Session {
       value: { ...session.page, networkId: memoryStore(networkId).readonly },
     })
   // The session's own read sees its own services, not the values given here.
-  const keys = accountKeys(session.page.query, session)
+  const keys = accountKeys(session.page.query, accountKeyPorts(session))
   Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
   readKeysOnDone(keys, rotationView(session), session.identity)
   return session
