@@ -102,7 +102,6 @@ vi.mock("../../../src/features/migration/historicTokenContext", () => ({
 vi.mock("../../../src/features/paylink/chainTime", () => ({
   latestChainSeconds: h.latestChainSeconds,
 }))
-vi.mock("../../../src/features/token/oxideToken", () => ({ portalDomain: async () => ({}) }))
 vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
   sourceFrozenEscrows: h.sourceFrozenEscrows,
   sourceLinkRows: h.sourceLinkRows,

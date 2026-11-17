@@ -1,15 +1,12 @@
 /** The token's published address-bound values, checked against its L1 portal. */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import {
-  readOxideTokenImmutables,
-  type OxideTokenImmutables,
-  type PortalDomain,
-} from "@obsidion/sdk"
+import { portalTokenImmutables } from "./tokenImmutables"
+import type { OxideTokenImmutables, PortalDomain } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
-import type { PageChain } from "../../session/pageChain"
+import { WalletError } from "../engine/errors"
+import type { ChainFacts } from "./chainFacts"
 
 /** Waits between the three attempts. */
 const RETRY_DELAYS_MS = [500, 1_000]
@@ -31,14 +28,14 @@ export async function readWithRetry<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-const freshBridges = (reads: Pick<PageChain, "manifestBridges">) => {
+const freshBridges = (reads: Pick<ChainFacts, "manifestBridges">) => {
   reads.manifestBridges.refresh()
   return reads.manifestBridges.read()
 }
 
 /** The immutables of the token `portal` binds, checked against those its manifest bridge publishes. */
 export async function readTokenImmutables(
-  reads: Pick<PageChain, "manifestBridges">,
+  reads: Pick<ChainFacts, "manifestBridges">,
   client: () => PublicClient,
   portal: Address,
 ): Promise<OxideTokenImmutables> {
@@ -46,43 +43,24 @@ export async function readTokenImmutables(
     bridges.find((bridge) => bridge.portal.toLowerCase() === portal.toLowerCase())
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
   const published = bridge?.l2TokenImmutables
-  return readWithRetry(async () => {
-    const contract = portalContract(client(), portal)
-    if (!published) return await readOxideTokenImmutables(contract)
-    const [teeRegistry, maxNoteAmount] = await Promise.all([
-      contract.getTeeRegistry(),
-      contract.getTxAmountCap(),
-    ])
-    if (
-      teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
-      maxNoteAmount !== BigInt(published.maxNoteAmount)
-    ) {
-      throw new Error(`Published L2 token immutables disagree with portal ${portal}`)
-    }
-    return {
-      ...published,
-      portal: EthAddress.fromString(published.portal),
-      teeRegistry,
-      maxNoteAmount,
-    }
-  })
+  return readWithRetry(() => portalTokenImmutables(portalContract(client(), portal), published))
 }
 
 /** The manifest bridge that lists `token`. A token the kept list lacks is looked up in a fresh fetch. */
 export async function bridgeOfToken(
-  reads: Pick<PageChain, "manifestBridges">,
+  reads: Pick<ChainFacts, "manifestBridges">,
   token: string,
 ): Promise<OxideEnvTuple> {
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
-  if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
+  if (!bridge) throw new WalletError("config.invalid", `No oxide bridge lists the token ${token}`)
   return bridge
 }
 
 /** The domain `token`'s withdrawal messages hash under. */
 export async function portalDomainOfToken(
-  reads: Pick<PageChain, "tokenImmutablesOf" | "portalDomain">,
+  reads: Pick<ChainFacts, "tokenImmutablesOf" | "portalDomain">,
   token: AztecAddress | string,
 ): Promise<PortalDomain> {
   const { portal } = await reads.tokenImmutablesOf(token.toString()).read()
