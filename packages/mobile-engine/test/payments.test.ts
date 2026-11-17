@@ -56,6 +56,9 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
   xmtpAddress: `0x${"6f".repeat(20)}`,
 })
 
+/** A name whose record is still on a retired rollup. */
+const stale = () => Promise.resolve({ status: "staleRollup" } as const)
+
 const link = (over: Partial<PaylinkParams> = {}): PaylinkParams => ({
   secret: new Fr(11n),
   paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
@@ -160,8 +163,6 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
 }
 
 describe("finding a name", () => {
-  const stale = () => Promise.resolve({ status: "staleRollup" } as const)
-
   it.each([
     {
       name: "a registered name, as typed",
@@ -176,10 +177,10 @@ describe("finding a name", () => {
       found: { tag: "carol", payable: false },
     },
     {
-      name: "a name on another rollup",
+      name: "a name still on a retired rollup",
       tag: "bob",
       over: { resolveTag: stale },
-      found: { tag: "bob", payable: false },
+      found: { tag: "bob", payable: false, reason: "notUpgraded" },
     },
   ])("says whether $name can be paid, and which account it names", async ({ tag, over, found }) => {
     expect(await payments(over).made.findTag({ tag })).toEqual(found)
@@ -245,6 +246,12 @@ describe("sending to a name", () => {
       payment: { amount: "5", tag: "carol" },
       over: {},
       code: "contact.unregistered",
+    },
+    {
+      name: "a name still on a retired rollup",
+      payment: { amount: "5", tag: "bob" },
+      over: { resolveTag: stale },
+      code: "contact.notUpgraded",
     },
     {
       name: "an amount of zero",

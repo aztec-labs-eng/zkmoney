@@ -8,6 +8,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   mintRequestLink,
   normalizeTag,
+  payableRecipient,
   paylinkWindows,
   randomCodeRequestId,
   RegistrationPendingError,
@@ -130,12 +131,11 @@ export function openPayments(deps: PaymentsDeps): Payments {
   /** The ClaimFPC context the account's next batch rides. */
   const sponsor = () => deps.sponsor().catch((e: unknown) => Promise.reject(sponsorshipFailure(e)))
 
-  /** The name in its registered form, and the account it names on this rollup. */
+  /** The name in its registered form, and how the registry resolves it. */
   const lookUp = async (input: string) => {
     const tag = normalizeTag(input)
     if (!tag) throw new WalletError("name.invalid", `"${input}" is not a name`)
-    const found = await deps.resolveTag(tag)
-    return { tag, ...(found.status === "resolved" && { address: found.l2Address }) }
+    return { tag, resolution: await deps.resolveTag(tag) }
   }
 
   /** The amount in base units. A screen checks the text first, so a bad one is a bug. */
@@ -163,32 +163,33 @@ export function openPayments(deps: PaymentsDeps): Payments {
   }
 
   return {
-    async findTag({ tag }) {
-      const found = await lookUp(tag)
+    async findTag(query) {
+      const { tag, resolution } = await lookUp(query.tag)
+      if (resolution.status === "resolved")
+        return { tag, payable: true, address: resolution.l2Address }
       return {
-        tag: found.tag,
-        payable: found.address !== undefined,
-        ...(found.address && { address: found.address }),
+        tag,
+        payable: false,
+        ...(resolution.status === "staleRollup" && { reason: "notUpgraded" as const }),
       }
     },
 
     async send({ amount, tag, note }, operationId) {
-      const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
+      const [found, units, resolveSpendMetadata, paying] = await Promise.all([
         lookUp(tag),
         atomic(amount),
         account.makeSpendMetadataResolver(),
         sponsor(),
         deps.prepare(),
       ])
-      if (!payee.address)
-        throw new WalletError("contact.unregistered", `${payee.tag} names no account here`)
-      const addPayee = await bestEffort("unknown", filePayee(payee.tag, payee.address))
-      const recipient = AztecAddress.fromStringUnsafe(payee.address)
+      const payee = payableRecipient(found.tag, found.resolution)
+      const addPayee = await bestEffort("unknown", filePayee(found.tag, payee.l2Address))
+      const recipient = AztecAddress.fromStringUnsafe(payee.l2Address)
       const sent = await submit(paying, (onTxHash) =>
         token.sendTokenSponsored(recipient, units.toString(), paying, {
           useRawAmount: true,
           resolveSpendMetadata,
-          recipientTag: payee.tag,
+          recipientTag: found.tag,
           ...(deps.tag && { senderTag: deps.tag }),
           ...(note && { memo: note }),
           ...(operationId && { operationId }),
