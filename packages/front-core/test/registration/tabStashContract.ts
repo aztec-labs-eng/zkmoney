@@ -1,5 +1,5 @@
-// The cases every `TabStash` passes: the fake here, and the tab's own storage and its fake in
-// web-wallet. Only `vitest` and the stash's types are imported, so other packages run it.
+// The cases every `TabStash` passes. Front-core's map fake runs them here. Only `vitest` and the
+// stash's types are imported, so the web's tab storage can run them too once it uses this stash.
 import { describe, expect, it } from "vitest"
 import type { TabStash } from "../../src/core/registration/signupStash"
 
