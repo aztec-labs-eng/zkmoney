@@ -188,6 +188,8 @@ A tapped paylink, request or connect link on a host the build names opens the iO
 
 React Native's `Linking` also receives the URL. Nothing in the app reads it, and nothing should.
 
+The links module is iOS's alone. Android has no app links yet, so the app there loads no links module and opens no link (`modules/wallet-engine/links.ts`).
+
 ## The store build's settings
 
 `packages/mobile/app.config.ts` holds what App Store Connect checks on each upload. `ios/` is generated from it, so `expo prebuild` runs again after any change.
