@@ -40,7 +40,7 @@ describe("a halted upgrade", () => {
   })
 
   it("prepares again when an earlier version halted it for changed deployments", () => {
-    const record = stopped({ halt: "account", bootstrapTx: "0x1" })
+    const record = stopped({ halt: "account" })
     expect(reopenScreen(record)).toBe("left")
     expect(upgradeStopText(record)).toBe(upgradeStopText(stopped({ stale: true })))
     expect(continueLabel(record)).toBe("Continue upgrade")

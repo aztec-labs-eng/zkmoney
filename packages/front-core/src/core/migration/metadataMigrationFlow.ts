@@ -142,6 +142,16 @@ export function newMetadataMigration(id: string, binding: string): MetadataMigra
   return { id, binding, phase: "preparing", allowance: "unknown" }
 }
 
+/**
+ * Whether a run can start over for changed deployments. It must have moved no funds, and sent no
+ * setup unless the account already has recurring sponsorship: a sent bootstrap spends the one
+ * sponsored allowance, so a new run could never send its own.
+ */
+export function restartable(record: MetadataMigrationRecord): boolean {
+  if (record.fundsSent) return false
+  return (!record.bootstrapTx && !record.subscriptionTx) || record.allowance === "registered"
+}
+
 /** Matched by name too: the error may come from another copy of the sdk module. */
 function isStalePlan(error: unknown): boolean {
   return error instanceof StalePlanError || (error as Error | undefined)?.name === "StalePlanError"
@@ -241,13 +251,13 @@ export async function advanceMetadataMigration(
   try {
     const binding = await steps.binding()
     if (binding !== record.binding) {
-      // Funds may be on their way under the old deployments: only a person can reconcile them.
-      if (record.fundsSent)
+      // What it sent under the old deployments: only a person can reconcile it.
+      if (!restartable(record))
         throw new MigrationHaltedError(
           "account",
-          "The account or deployments changed after this upgrade moved funds",
+          "The account or deployments changed after this upgrade sent a transaction",
         )
-      // Nothing moved, so the user's start prepares the upgrade again for what is current now.
+      // Nothing binding was sent, so the user's start prepares it again for what is current.
       if (!start || observeOnly) {
         await save({
           phase: "needsApproval",

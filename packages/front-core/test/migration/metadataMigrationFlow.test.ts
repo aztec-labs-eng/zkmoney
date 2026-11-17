@@ -8,6 +8,7 @@ import {
   type MetadataMigrationRecord,
   type MetadataMigrationSteps,
 } from "../../src/core/migration/metadataMigrationFlow"
+import { hardHalt } from "../../src/core/migration/runMetadataMigration"
 
 function fixture() {
   let stored = newMetadataMigration("migration", "bound-deployments")
@@ -830,9 +831,10 @@ describe("shared metadata migration", () => {
   ])("prepares the upgrade again for changed deployments %s", async (_when, first) => {
     const { drive, steps, observed, stored } = fixture()
     await drive({ start: true, ...first })
+    observed.recurringSponsorship = true
+    if (!("prepareOnly" in first)) await drive()
     steps.binding = vi.fn(async () => "redeployed")
     vi.mocked(steps.prepare).mockResolvedValueOnce("redeployed-plan")
-    observed.recurringSponsorship = true
     await drive({ start: true })
     expect(stored()).toMatchObject({
       binding: "redeployed",
@@ -846,6 +848,26 @@ describe("shared metadata migration", () => {
       expect.any(Function),
       undefined,
     )
+  })
+
+  // Its bootstrap spent the one sponsored allowance, so a new run could never send its own.
+  it("halts when the deployments changed after its bootstrap, before sponsorship", async () => {
+    const { drive, steps, observed, stored } = fixture()
+    await drive({ start: true })
+    observed.bootstrapStatus = "included"
+    observed.bootstrapSpent = true
+    await drive()
+    steps.binding = vi.fn(async () => "redeployed")
+    await drive({ start: true })
+    expect(stored()).toMatchObject({
+      phase: "needsAttention",
+      halt: "account",
+      haltedIn: "awaitingMessages",
+      binding: "bound-deployments",
+      bootstrapTx: "bootstrap-hash",
+    })
+    expect(hardHalt(stored())).toBe(true)
+    expect(steps.prepare).toHaveBeenCalledTimes(1)
   })
 
   it("halts once it moved funds when the deployments changed", async () => {

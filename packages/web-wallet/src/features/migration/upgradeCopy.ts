@@ -36,7 +36,7 @@ export const upgradeRunTitle: Record<SavingsAccount, string> = {
 /** Why a hard halt stopped a run, and that only a report helps now. */
 const haltStopText: Record<NonNullable<MetadataMigrationRecord["halt"]>, string> = {
   account:
-    "Your wallet setup changed after this upgrade started moving funds, so it stopped. Report this issue so the team can look into it.",
+    "Your wallet setup changed after this upgrade started sending transactions, so it stopped. Report this issue so the team can look into it.",
   reverted:
     "A transaction in your upgrade failed, so it stopped. Report this issue so the team can look into it.",
   recipient:

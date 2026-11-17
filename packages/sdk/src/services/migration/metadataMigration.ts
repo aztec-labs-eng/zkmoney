@@ -59,9 +59,9 @@ export class StalePlanError extends Error {
 }
 
 /**
- * Why a retry soon repeats a stop: the account or its deployments changed after the run moved funds,
- * a sent transaction reverted, or a saved transfer's deposit address no longer resolves to the one
- * approved.
+ * Why a retry soon repeats a stop: the account or its deployments changed after the run sent a
+ * transaction, a sent transaction reverted, or a saved transfer's deposit address no longer
+ * resolves to the one approved.
  */
 export type MigrationHalt = "account" | "reverted" | "recipient"
 
