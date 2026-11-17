@@ -4,15 +4,15 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
-import {
-  l1AddressActivities,
-  type BridgeInRecord,
-  type Contact,
-  type SipaDeposit,
-  type WithdrawalRecord,
+import type {
+  BridgeInRecord,
+  Contact,
+  SipaDeposit,
+  WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   addressFacts,
+  l1AddressActivities,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
@@ -196,5 +196,15 @@ describe("addressFacts", () => {
       ]),
     )
     expect(facts.withdrawals).toBe(2)
+  })
+})
+
+describe("l1AddressActivities", () => {
+  it("reads the address again on every read", async () => {
+    const client = cl(0)
+    const activity = l1AddressActivities(testQuery(), () => client)
+    expect(await activity(TARGET).read()).toEqual({ code: false, nonce: 0, balance: 0n })
+    client.getTransactionCount.mockResolvedValue(3)
+    expect((await activity(TARGET).read()).nonce).toBe(3)
   })
 })
