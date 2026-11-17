@@ -1,0 +1,276 @@
+// @vitest-environment node
+// The move sheet's Coordinator: the terms each vault needs, MAX either way, the limits, and a quote
+// that changed at send bringing the review back.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { parseUnits } from "viem"
+import { WalletError } from "../../src/engine/errors"
+import type { HoldingLine } from "../../src/engine/holdings"
+import {
+  moveFlowInitial,
+  openMoveFlow,
+  type MoveFlowDeps,
+  type MoveFlowEntry,
+} from "../../src/engine/moveFlow"
+import { moveFlowTransition } from "../../src/engine/moveFlowTransition"
+import { selectMoveQuote, type MoveInputs, type MoveRules } from "../../src/engine/moveQuoteView"
+import type { MoveQuote } from "../../src/engine/moveTransition"
+import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "../../src/engine/savingsLine"
+import type { ReadonlyStore } from "../../src/engine/store"
+
+const ONE = 10n ** 18n
+/** Main's withdrawal limit, in dollars. */
+const LIMIT = 100n * ONE
+const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
+const SKY = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
+const VAULT = { id: "fea-vault", held: { portal: `0x${"6e".repeat(20)}` } } as HoldingLine
+const WORDS = { [SKY.id]: { rateName: "Sky" }, [VAULT.id]: { rateName: "Vault" } }
+const RULES: MoveRules = {
+  amountAtomic: (text) =>
+    /^\d+(\.\d+)?$/.test(text) && Number(text) > 0 ? parseUnits(text, 18) : undefined,
+  floorToCents: (atomic, decimals) => {
+    const cents = atomic / 10n ** BigInt(decimals - 2)
+    return `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`
+  },
+  withdrawalLimitProblem: (debit) => (debit > LIMIT ? "public" : undefined),
+  withdrawalMaxAtomic: (spendable) => (spendable > LIMIT ? LIMIT : spendable),
+  sharesBurnLimitProblem: (shares, cap) =>
+    cap !== undefined && shares > cap ? "protocol" : undefined,
+  sharesBurnMax: (shares, cap) => (cap !== undefined && shares > cap ? cap : shares),
+}
+/** 100 shares worth $105. */
+const POSITION: SavingsPosition = {
+  shares: 100n * ONE,
+  value: 105n * ONE,
+  sharePrice: (105n * ONE) / 100n,
+  readAt: 1,
+  shareDecimals: 18,
+  assetDecimals: 18,
+}
+/** An 18-decimal asset's price, which a move in quotes in. */
+const PRICE = { assetDecimals: 18 } as SavingsLineFigures["price"]
+const held = (line: HoldingLine, position: SavingsPosition | null = null) => ({
+  line,
+  price: PRICE,
+  ...(position ? { shares: position.shares } : {}),
+  position,
+  ledger: LEDGER,
+})
+const savingsOf = (...lines: ReturnType<typeof held>[]): SavingsLine => ({
+  lines,
+  hydrated: true,
+  linesRead: "ready",
+  sharesReadAt: new Map(),
+  sharesAnchor: new Map(),
+})
+
+/** What each quote charges, in dollars; a test raises it to move the fee between quotes. */
+let fee: bigint
+const quoteOf = (direction: string, amount: bigint): MoveQuote => {
+  const value = direction === "in" ? amount : (amount * 105n) / 100n
+  return {
+    routed: value - fee,
+    relayerTip: 0n,
+    conversionOut: value - fee,
+    conversionMinOut: value - fee,
+    expectedOut: value,
+    minOut: value,
+    withdrawalFee: 0n,
+  }
+}
+const entry = <T>(read: () => T) =>
+  ({ read: async () => read(), refresh: () => {} } as unknown as ReturnType<
+    NonNullable<MoveFlowDeps["moveQuote"]>
+  > &
+    ReadonlyStore<T>)
+
+interface At {
+  savings: SavingsLine
+  main?: bigint
+  savingsCap?: bigint
+  targets?: ReadonlyMap<string, readonly string[]>
+  add?: () => Promise<unknown>
+}
+
+/** The flow as a view drives it: each change reads the quote of the ask it shows. */
+function open(start: MoveFlowEntry, at: At) {
+  const vaultSwapTargets = at.targets ?? new Map()
+  const inputs: MoveInputs<{ rateName: string }> = {
+    savings: at.savings,
+    words: WORDS,
+    vaultSwapTargets,
+    wallet: { main: { atomic: at.main ?? 50n * ONE }, readThisSession: true },
+    savingsCap: at.savingsCap,
+    rules: RULES,
+  }
+  const deps: MoveFlowDeps = {
+    initial: moveFlowInitial(start),
+    moveQuote: (_id, direction, amount) => entry(() => quoteOf(direction, amount)),
+    vaultSwapQuote: (_from, _to, amount) => entry(() => quoteOf("in", amount)),
+    moves: async () => ({
+      add: async () => (await (at.add ?? (async () => undefined))()) as never,
+      withdraw: async () => undefined as never,
+      vaultSwap: async () => undefined as never,
+    }),
+    operationId: () => "op",
+    isPasskeyCancelled: () => false,
+    failureCodeOf: (e) => (e instanceof WalletError ? e.code : "unknown"),
+    failed: () => {},
+    reportError: () => {},
+  }
+  const outcome = { start() {}, finish() {}, cancel() {} }
+  const flow = openMoveFlow(deps, () => ({ view: view(), vaultSwapTargets, outcome, onClose() {} }))
+  const view = () => selectMoveQuote(flow.state.get(), inputs)
+  let quoting: ReadonlyStore<undefined> | undefined
+  let off = () => {}
+  const follow = () => {
+    const store = flow.quote(view().ask)
+    if (store === quoting) return
+    off()
+    quoting = store
+    off = store.subscribe(() => {})
+  }
+  flow.state.subscribe(follow)
+  follow()
+  return { flow, view, settle: () => vi.advanceTimersByTimeAsync(400) }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  fee = 2n * ONE
+})
+afterEach(() => vi.useRealTimers())
+
+describe("moveFlowTransition", () => {
+  it("raises the revision on every change and keeps the state through one that changes nothing", () => {
+    const s = moveFlowInitial({ direction: "in" })
+    const typed = moveFlowTransition(s, { type: "typed", text: "5" })
+    expect(typed.revision).toBe(s.revision + 1)
+    expect(moveFlowTransition(typed, { type: "go", step: "amount" })).toBe(typed)
+  })
+})
+
+describe("openMoveFlow", () => {
+  it("takes the terms of the vault a move in goes into, and never lets one vault's stand for another's", () => {
+    const { flow, view } = open({ direction: "in" }, { savings: savingsOf(held(SKY), held(VAULT)) })
+    expect(view().termsNeeded).toBe(true)
+    flow.accept(true)
+    expect(view().termsNeeded).toBe(false)
+    flow.pickSource(VAULT.id)
+    expect(view()).toMatchObject({ termsNeeded: true, accepted: false })
+    flow.pickSource(SKY.id)
+    expect(view().termsNeeded).toBe(false)
+  })
+
+  it("asks no terms to move out to Main, and the terms of the vault a switch lands in", () => {
+    const { flow, view } = open(
+      { direction: "out" },
+      {
+        savings: savingsOf(held(SKY, POSITION), held(VAULT)),
+        targets: new Map([[SKY.id, [VAULT.id]]]),
+      },
+    )
+    expect(view().termsNeeded).toBe(false)
+    flow.pickDestination(VAULT.id)
+    expect(view()).toMatchObject({ termsNeeded: true, termsRow: { id: VAULT.id } })
+    flow.accept(true)
+    expect(view().termsNeeded).toBe(false)
+    flow.pickDestination(undefined)
+    expect(view()).toMatchObject({ termsNeeded: false, termsRow: undefined })
+  })
+
+  it.each([
+    {
+      name: "in, the whole of Main",
+      direction: "in" as const,
+      at: { savings: savingsOf(held(SKY)), main: (50_256n * ONE) / 1000n },
+      text: "50.25",
+      burn: (50_256n * ONE) / 1000n,
+    },
+    {
+      name: "in, up to Main's limit",
+      direction: "in" as const,
+      at: { savings: savingsOf(held(SKY)), main: 150n * ONE },
+      text: "100.00",
+      burn: LIMIT,
+    },
+    {
+      name: "out, every share",
+      direction: "out" as const,
+      at: { savings: savingsOf(held(SKY, POSITION)) },
+      text: "105.00",
+      burn: POSITION.shares,
+    },
+    {
+      name: "out, up to the network's maximum per burn",
+      direction: "out" as const,
+      at: { savings: savingsOf(held(SKY, POSITION)), savingsCap: 40n * ONE },
+      text: "42.00",
+      burn: 40n * ONE,
+    },
+  ])("MAX moves $name, shows it to the cent and pays no fee on top", async (c) => {
+    const { flow, view, settle } = open({ direction: c.direction, amount: "1" }, c.at)
+    flow.max()
+    await settle()
+    expect(view()).toMatchObject({
+      text: c.text,
+      burnAtomic: c.burn,
+      feeOnTop: false,
+      quoted: { amount: c.burn },
+      valid: true,
+    })
+    flow.typed("2")
+    expect(view()).toMatchObject({ text: "2", feeOnTop: c.direction === "in" })
+  })
+
+  it.each([
+    {
+      name: "a move in past Main's limit",
+      direction: "in" as const,
+      at: { savings: savingsOf(held(SKY)), main: 200n * ONE },
+      typed: "150",
+      limit: "public",
+    },
+    {
+      name: "a move in whose fee on top takes it past Main's limit",
+      direction: "in" as const,
+      at: { savings: savingsOf(held(SKY)), main: 200n * ONE },
+      typed: "99",
+      limit: "public",
+    },
+    {
+      name: "a move out past the network's maximum per burn",
+      direction: "out" as const,
+      at: { savings: savingsOf(held(SKY, POSITION)), savingsCap: 40n * ONE },
+      typed: "60",
+      limit: "protocol",
+    },
+  ])("holds $name, names the limit, and lets MAX resolve it", async (c) => {
+    const { flow, view, settle } = open({ direction: c.direction, amount: c.typed }, c.at)
+    await settle()
+    expect(view()).toMatchObject({ limitNotice: c.limit, problem: undefined, valid: false })
+    flow.max()
+    await settle()
+    expect(view()).toMatchObject({ limitNotice: undefined, valid: true })
+  })
+
+  it("brings the review back with the new fee when the quote changed at send, and sends nothing", async () => {
+    let sends = 0
+    const add = async () => {
+      sends++
+      fee = 3n * ONE
+      throw new WalletError("move.quoteChanged")
+    }
+    const { flow, view, settle } = open(
+      { direction: "in", amount: "10" },
+      { savings: savingsOf(held(SKY)), add },
+    )
+    await settle()
+    flow.go("confirm")
+    flow.accept(true)
+    expect(view()).toMatchObject({ valid: true, quoted: { amount: 12n * ONE, fee: 2n * ONE } })
+    await flow.submit()
+    expect(flow.state.get()).toMatchObject({ step: "confirm", requoted: { fee: 3n * ONE } })
+    expect(view().quoted).toMatchObject({ amount: 12n * ONE, fee: 3n * ONE })
+    expect(sends).toBe(1)
+  })
+})
