@@ -5,6 +5,7 @@ import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  broadcasterArtifactOf,
   capacityRegistry,
   createBalanceStore,
   createCatchUp,
@@ -33,9 +34,7 @@ import {
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
-  getBroadcasterArtifact,
   readClaimFpcIdentityCatalog,
-  resolveInstanceArtifact,
   type createClassArtifactResolver,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -134,13 +133,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       tokenMetadata: chain.tokenMetadata,
       txAmountCap: chain.txAmountCap,
       scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
-      broadcasterArtifact: (on, address, instance) =>
-        resolveInstanceArtifact(
-          instance ? { getContract: () => Promise.resolve(instance) } : on.node,
-          typeof address === "string" ? AztecAddress.fromStringUnsafe(address) : address,
-          getBroadcasterArtifact,
-          ctx.resolveClassArtifact,
-        ),
+      broadcasterArtifact: broadcasterArtifactOf(ctx.resolveClassArtifact),
     },
     client: () => l1Scans,
   }
