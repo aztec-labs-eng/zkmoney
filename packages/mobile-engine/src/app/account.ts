@@ -18,6 +18,7 @@ import {
   createRegistrations,
   createTurn,
   deploymentScanRange,
+  derived,
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
@@ -244,7 +245,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const turn = createTurn()
     const identity = createIdentity({ db, legacy: ctx.saved, opened: () => recipient.toString() })
     /** The account's name: the passkey's, or the one a registration on this page settled. */
-    const tag = () => identity.get().value?.handle ?? found.tag
+    const name = derived([identity], (named) => named.value?.handle ?? found.tag)
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
     const recoveryAccount = predictAccountAddressLocally(
@@ -309,7 +310,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       msk: found.msk,
       // Read at each use: a registration that settles on this page names the account.
       get tag() {
-        return tag()
+        return name.get()
       },
       network,
       networkId: wallet.networkId,
@@ -332,7 +333,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       masterSecret: found.msk,
       // Read at each use: a registration that settles on this page names the account.
       get tag() {
-        return tag()
+        return name.get()
       },
       network,
       nodeUrl: ctx.nodeUrl,
@@ -389,7 +390,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       }),
       node: wallet.node,
       address: recipient.toString(),
-      ...(found.tag && { tag: found.tag }),
+      name,
       async replayDeposits(signal, reread) {
         /** The rows a deposit settles on, each token's symbol and decimals read off L1. */
         const rows = await sipaRows(await chain.deploymentTable.read(signal), l1ChainId, (token) =>

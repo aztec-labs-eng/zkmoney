@@ -57,6 +57,7 @@ function opened(schedule?: RegistrationSchedule) {
     account: true,
     now,
   })
+  const identity = createIdentity({ db, legacy: database, opened: () => ADDRESS })
   let chainReads = 0
   const unreachable = () => {
     chainReads++
@@ -69,7 +70,7 @@ function opened(schedule?: RegistrationSchedule) {
     registrations,
     sipaDeposits,
     nameClaims: createNameClaims({ db }),
-    identity: createIdentity({ db, legacy: database, opened: () => ADDRESS }),
+    identity,
     turn: createTurn(),
     page: {
       config: { accountServiceUrl: "https://account-service.test", accountServiceTestMode: false },
@@ -148,6 +149,7 @@ function opened(schedule?: RegistrationSchedule) {
   return {
     registration,
     registrations,
+    identity,
     start,
     held,
     run,
@@ -215,6 +217,23 @@ describe("openRegistration", () => {
       paused: false,
       ...expected,
     })
+  })
+
+  it("names the account once its deposit buys the tag", async () => {
+    const page = opened()
+    const runtime = page.run()
+    ends.push(page.identity.subscribe(() => undefined))
+    await page.start()
+    await page.held(5_000)
+    await page.registrations.apply(SIPA, { type: "funded" })
+    await Promise.all(page.registration.tasks.map((t) => runtime.wake(t)))
+    await vi.waitFor(() =>
+      expect(page.identity.get().value).toMatchObject({
+        handle: "ada",
+        address: ADDRESS,
+        pending: true,
+      }),
+    )
   })
 
   it("reads the chain for an open registration alone", async () => {

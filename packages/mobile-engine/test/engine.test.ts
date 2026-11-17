@@ -82,6 +82,9 @@ const operations = () => createOperations({ db: openDatabase(memoryBackend()), n
 /** A node whose receipts put every transaction in a block. */
 const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
 
+/** An account's name, as its identity holds it. */
+const named = (tag?: string) => memoryStore<string | undefined>(tag).readonly
+
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   operations: operations(),
@@ -105,6 +108,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     onStage("derive")
     return { ...PENDING, claim: {} as never }
   },
+  name: named(),
   registration: {
     tasks: [],
     state: memoryStore<EngineRegistration | undefined>(undefined).readonly,
@@ -256,7 +260,7 @@ describe("engine account", () => {
       Promise.resolve("short"),
     ]
     const held = account({
-      tag: "ada",
+      name: named("ada"),
       replayDeposits: () => passes.shift() ?? Promise.resolve("stored"),
     })
     const page = (open = running(holding(held)))
@@ -284,8 +288,10 @@ describe("engine account", () => {
     expect(page.balance()).toEqual({ ...DAI, complete: false })
   })
 
-  it("publishes the account's registration, names the account once it settles, and runs its check", async () => {
+  it("publishes the account's registration, names the account once its identity does, and runs its check", async () => {
     const registering = memoryStore<EngineRegistration | undefined>(undefined)
+    const name = memoryStore<string | undefined>(undefined)
+    let scans = 0
     let runs = 0
     const entry = task("registrationEntry", {
       needs: {},
@@ -293,6 +299,8 @@ describe("engine account", () => {
       run: async () => void runs++,
     })
     const held = account({
+      name: name.readonly,
+      replayDeposits: () => (scans++, Promise.resolve("stored")),
       registration: {
         tasks: [entry],
         state: registering.readonly,
@@ -306,13 +314,20 @@ describe("engine account", () => {
     registering.set(pending)
     await vi.waitFor(() => expect(page.states.at(-1)?.registration).toEqual(pending))
     expect(page.states.at(-1)?.account).not.toHaveProperty("tag")
-    registering.set({ ...pending, stage: "registered", settled: true })
+    // A settled registration names the account once its identity, which its payments read, does.
+    registering.set({ ...pending, stage: "received", settled: true })
+    await vi.waitFor(() => expect(page.states.at(-1)?.registration?.settled).toBe(true))
+    expect(page.states.at(-1)?.account).not.toHaveProperty("tag")
+    name.set("ada")
     await vi.waitFor(() => expect(page.states.at(-1)?.account?.tag).toBe("ada"))
     await vi.waitFor(() => expect(runs).toBe(1))
+    await vi.waitFor(() => expect(scans).toBe(1))
     expect(await page.request("registrationAction", '{"action":"checkAgain"}')).toEqual({
       ok: true,
       value: null,
     })
+    // The check scans the account's deposits again before it reads the address.
+    expect(scans).toBe(2)
     expect(runs).toBe(2)
   })
 
@@ -432,7 +447,7 @@ describe("engine account", () => {
   const staleThenFresh = () => {
     const boots = [
       () => Promise.resolve(booted({ find: () => Promise.resolve(found(account(), true)) })),
-      holding(account({ tag: "fresh" })),
+      holding(account({ name: named("fresh") })),
     ]
     return () => boots.shift()!()
   }

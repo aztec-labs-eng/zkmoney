@@ -24,6 +24,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
 } from "@obsidion/front-core"
 import {
   PasskeyPolicyError,
@@ -68,7 +69,8 @@ export interface AccountBalance {
 /** A signed-in account, registered in the PXE. */
 export interface OpenedAccount extends Payments {
   address: string
-  tag?: string
+  /** The account's name, which a registration that settles on the page sets. */
+  name: ReadonlyStore<string | undefined>
   /**
    * Stores in the PXE the deposits the chain holds for the account, which a PXE that never held
    * them lacks. It awaits `reread` once a deposit is stored, before it records the deposit.
@@ -298,11 +300,34 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const name = listOf((held) => held.name)
   const registration = listOf((held) => held.registration.state)
 
-  const posted = derived(
-    [wallet, opened, fromSignIn, balance(), replayed, activity, contacts, signup.state],
-    (booted, held, signedInHere, read, complete, list, people, signingUp): EngineState => ({
+  const state = derived(
+    [
+      wallet,
+      opened,
+      fromSignIn,
+      balance(),
+      replayed,
+      activity,
+      contacts,
+      signup.state,
+      name,
+      registration,
+    ],
+    (
+      booted,
+      held,
+      signedInHere,
+      read,
+      complete,
+      list,
+      people,
+      signingUp,
+      named,
+      registering,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -318,7 +343,7 @@ export function createEngine(deps: EngineDeps): Engine {
       ...(held && {
         account: {
           address: held.address,
-          ...(held.tag && { tag: held.tag }),
+          ...(named && { tag: named }),
           ...(read.status === "ready" && {
             balance: {
               atomic: read.value.atomic.toString(),
@@ -333,17 +358,6 @@ export function createEngine(deps: EngineDeps): Engine {
         },
       }),
       ...(!signedInHere && { signup: signingUp }),
-    }),
-    sameState,
-  )
-  const state = derived(
-    [posted, registration],
-    (page, registering): EngineState => ({
-      ...page,
-      // A registration that settles on this page names the account, as its next sign-in would.
-      ...(page.account &&
-        !page.account.tag &&
-        registering?.settled && { account: { ...page.account, tag: registering.tag } }),
       ...(registering && { registration: registering }),
     }),
     sameState,
@@ -469,7 +483,8 @@ export function createEngine(deps: EngineDeps): Engine {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
     async signIn(assertion) {
       const held = await enter((booted) => booted.find(assertion), true)
-      return { address: held.address, ...(held.tag && { tag: held.tag }) }
+      const tag = held.name.get()
+      return { address: held.address, ...(tag && { tag }) }
     },
     async signOut() {
       runtime?.stop()
@@ -506,8 +521,13 @@ export function createEngine(deps: EngineDeps): Engine {
         throw new WalletError("invariant", "an account has signed in on this page")
       return signup.act(action)
     },
-    registrationAction: async (action) =>
-      signedIn().registration.act(action, (task) => runtime?.wake(task) ?? Promise.resolve()),
+    async registrationAction(action) {
+      const held = signedIn()
+      const wake = (task: Task) => runtime?.wake(task) ?? Promise.resolve()
+      // What reached the address since the last scan, before the check reads it.
+      await wake(deposits)
+      return held.registration.act(action, wake)
+    },
     async depositAction({ action }) {
       signedIn()
       throw new WalletError("invariant", `the page serves no deposit ${action} yet`)
