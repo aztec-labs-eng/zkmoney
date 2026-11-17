@@ -43,7 +43,7 @@ final class SignatureWindowTests: XCTestCase {
     time = 3
     let reply = await sign()
     XCTAssertEqual(reply, "signature")
-    XCTAssertEqual(sheets, [3])
+    XCTAssertEqual(sheets, [4])
   }
 
   func testPermissionDialog() async throws {

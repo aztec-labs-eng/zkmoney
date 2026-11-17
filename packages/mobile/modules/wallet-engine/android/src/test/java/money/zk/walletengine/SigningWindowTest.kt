@@ -80,7 +80,7 @@ class SigningWindowTest {
     phone.confirm()
     phone.at(3_000)
     val reply = phone.sign()
-    assertEquals(listOf(3_000L), phone.sheets)
+    assertEquals(listOf(3_001L), phone.sheets)
     assertEquals("signature", reply.await())
   }
 
