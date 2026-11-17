@@ -3,7 +3,10 @@ package money.zk.walletengine
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -28,7 +31,8 @@ internal class StoreKey(context: Context) {
     const val TAG_BITS = 128
   }
 
-  private val file = File(context.noBackupFilesDir, "store-key")
+  private val folder = context.noBackupFilesDir
+  private val file = File(folder, "store-key")
 
   /**
    * The key as hex, made on the first read. It is made again when the saved one is gone or the
@@ -64,10 +68,20 @@ internal class StoreKey(context: Context) {
     // The Keystore picks the IV, which is saved ahead of the wrapped key.
     val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, wrap) }
     val saved = cipher.iv + cipher.doFinal(key)
-    // Written whole, then moved over the old one, so a crash leaves one key or the other.
-    val next = File(file.parentFile, "${file.name}.new")
-    next.writeBytes(saved)
+    // Written whole and synced, then moved over the old one and the move synced, so a crash or a
+    // power loss leaves one key or the other, and the page saves nothing under a key not on disk.
+    val next = File(folder, "${file.name}.new")
+    FileOutputStream(next).use {
+      it.write(saved)
+      it.fd.sync()
+    }
     if (!next.renameTo(file)) throw IOException("could not save the store key")
+    val moved = Os.open(folder.path, OsConstants.O_RDONLY, 0)
+    try {
+      Os.fsync(moved)
+    } finally {
+      Os.close(moved)
+    }
     return key
   }
 
