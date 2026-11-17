@@ -1,4 +1,5 @@
-import type { localVerdict } from "./addressFacts"
+/** How exposed a withdrawal address is: its ring's three segments, its level, and its rating. */
+import type { AddressFacts, localVerdict } from "./addressFacts"
 
 /** Clear, a weak link, a direct link to the user's deposit, or a read that could not tell. */
 export type RingTone = "clear" | "weak" | "direct" | "unknown"
@@ -50,4 +51,28 @@ export function privacyHeadline(ring: PrivacyRing): {
   if (ring.identity === "weak") return { line: "named", tone: "weak" }
   if (ring.activity === "unknown") return { line: "unknown", tone: "unknown" }
   return { line: "clear", tone: "clear" }
+}
+
+/** One wallet's ring, its level, and the public name behind its identity segment. */
+export interface WalletPrivacy {
+  ring: PrivacyRing
+  level: PrivacyLevel
+  /** ether.fi Cash: the app names it. */
+  etherfi: boolean
+  /** Its ENS name. */
+  ensName?: string
+  /** How many times this wallet withdrew to it. */
+  withdrawals: number
+  /** Its ETH on L1; undefined when the read did not answer. */
+  balance?: bigint
+}
+
+/** Rates one address from its facts; an ether.fi address is named by the app. */
+export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivacy {
+  const { local, nonce, balance, withdrawals } = facts
+  const activity =
+    nonce === undefined || balance === undefined ? undefined : nonce > 0 || balance > 0n
+  const ensName = facts.ensName || undefined
+  const ring = privacyRing({ local, activity, named: etherfi || !!ensName })
+  return { ring, level: privacyLevel(ring), etherfi, ensName, withdrawals, balance }
 }
