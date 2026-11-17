@@ -1,0 +1,37 @@
+import type { Meta, StoryObj } from "@storybook/react-native"
+import { useState } from "react"
+import { TabBar, type TabBarItem } from "./TabBar"
+
+type Tab = "home" | "request" | "send"
+
+const ITEMS: readonly TabBarItem<Tab>[] = [
+  { key: "home", icon: "home", label: "Home" },
+  { key: "request", icon: "payments-arrows", label: "Requests" },
+  { key: "send", icon: "send", label: "Send" },
+]
+
+function Bar({ initial }: { initial: Tab }) {
+  const [tab, setTab] = useState(initial)
+  return (
+    <TabBar
+      items={ITEMS}
+      selected={tab}
+      onSelect={(next: Tab) => setTab(next)}
+      label="Quick navigation"
+    />
+  )
+}
+
+const meta = {
+  title: "Navigation/TabBar",
+  component: Bar,
+  parameters: { layout: "fullscreen" },
+  args: { initial: "home" },
+} satisfies Meta<typeof Bar>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Home: Story = {}
+
+export const Send: Story = { args: { initial: "send" } }

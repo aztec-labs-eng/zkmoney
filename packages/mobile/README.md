@@ -1,0 +1,158 @@
+# zk.money mobile app
+
+An Expo app for iOS. It runs the web wallet's engine as a page in a web view that never shows, and draws its screens in React Native. [The mobile app](../../docs/mobile/README.md) explains the design.
+
+This package is not a member of the monorepo's pnpm workspace. It has its own `pnpm-workspace.yaml` and lockfile, so run `pnpm` from this folder.
+
+## Run it on a simulator
+
+You need Xcode, CocoaPods (`brew install cocoapods`) and a bootstrapped checkout (`pnpm bootstrap` at the repository root).
+
+1. Build the page. Its settings are the web wallet's Vite variables, read from `packages/mobile-engine/.env.local`. For a local sandbox (`pnpm sandbox:up`), which the simulator reaches at `localhost`:
+
+   ```sh
+   cd packages/mobile-engine
+   printf 'VITE_NETWORK=sandbox\nVITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json\nVITE_CONFIG_EXPECTED_PROFILE_ID=sandbox\n' > .env.local
+   cd ../.. && pnpm build:mobile-engine
+   ```
+
+2. Install the app's dependencies and copy the page into its native module:
+
+   ```sh
+   cd packages/mobile
+   pnpm install
+   pnpm engine:sync
+   ```
+
+3. Start Metro, then build and start the app from a second terminal:
+
+   ```sh
+   pnpm start
+   ```
+
+   ```sh
+   pnpm ios
+   ```
+
+   Metro serves this machine only, which a simulator reaches and an iPhone does not.
+
+After a change to the page, repeat `pnpm build:mobile-engine` and `pnpm engine:sync`, then build the app again.
+
+After a change to `app.json` or the app's native dependencies, such as its fonts, run `pnpm exec expo prebuild --platform ios --clean` before you build. Without that, an `ios/` folder from before the change may not load the fonts.
+
+The page checks the node against L1 through the profile's L1 RPC, which is the sandbox's anvil at `localhost:8545`. `VITE_L1_RPC_URL` names another one.
+
+To inspect the page, open Safari's Develop menu and pick the simulator. Only a debug build allows it.
+
+## Browse the design system
+
+The screens are built from the app's own design system in `src/ds`. [Its README](src/ds/README.md) has the rules. To see every component in Storybook, start Metro with `pnpm storybook` in place of `pnpm start`, then open the app.
+
+## Prove natively
+
+The app makes a transaction's proof natively when its build holds the native prover's framework, and the page makes it with bb.js when it does not. [The mobile app](../../docs/mobile/README.md#proving) explains how.
+
+1. Build the framework, from the repository root. It needs an Apple silicon Mac, and a first build takes about four minutes:
+
+   ```sh
+   pnpm --filter @obsidion/mobile-prover build:xcframework v6
+   ```
+
+2. Copy it into the app's native module, and have CocoaPods link it:
+
+   ```sh
+   cd packages/mobile
+   pnpm prover:sync
+   cd ios && pod install
+   ```
+
+3. Build the app again. The page's state then reports `prover: "native"`.
+
+The phone's memory picks the proving mode. A debug build takes a launch argument instead, to try a mode on a simulator. The app must start anew, because it picks the mode once:
+
+```sh
+xcrun simctl launch --terminate-running-process booted money.zk.mobile-proto -ZKMProverLowMemory YES
+```
+
+A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in the mode the phone's memory picks.
+
+The framework sets the app's minimum iOS, which `app.json` (`ios.deploymentTarget`) and the module's podspec name ([why](../../docs/mobile/README.md#proving)).
+
+## Sign in with a passkey
+
+Staging's passkey domain, `staging.zk.money`, names the app, so a page built for it asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+
+1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`), and the node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable:
+
+   ```sh
+   VITE_NETWORK=testnet
+   VITE_CONFIG_PROFILE_URL=https://cdn.staging.zk.money/profiles/v6/current.json
+   VITE_CONFIG_EXPECTED_PROFILE_ID=staging-v6
+   VITE_PASSKEY_ENVIRONMENT=staging
+   VITE_NODE_API_KEY=…
+   ```
+
+   Git ignores the file. `VITE_PASSKEY_ENVIRONMENT` picks the passkey domain, which the build writes to `passkey.json` beside the page, where the app reads it.
+
+2. Build the page in that mode, once its dependencies are built (`pnpm build:mobile-engine`):
+
+   ```sh
+   cd packages/mobile-engine && pnpm build --mode staging
+   ```
+
+3. Copy the page into the app and build the app again, as above.
+
+iOS shows the passkey sheet only when two things name each other:
+
+- **The domain names the app.** `https://<domain>/.well-known/apple-app-site-association` lists the app's ID, `YL5MS3Z639.money.zk.mobile-proto` (the Apple team, then the bundle ID), under `webcredentials`. [The hosting doc](../../iac/docs/web-wallet-hosting.md) says how each domain serves that file.
+- **The app names the domain.** `ios.associatedDomains` in `app.json` lists `webcredentials:<domain>`.
+
+The app creates no passkey: one must already exist for the domain, on the phone or in its password manager.
+
+## Run it on an iPhone
+
+A simulator holds none of your passkeys, so signing in to an account of yours takes a phone.
+
+1. Sign Xcode in to the Apple team that `app.json` names (Settings, then Accounts). Xcode creates the app's ID and its provisioning profile on that team, with the Associated Domains capability the passkey sheet needs.
+2. Build the page for staging and copy it into the app, as [Sign in with a passkey](#sign-in-with-a-passkey) says.
+3. Connect and unlock the phone, then build a release version onto it:
+
+   ```sh
+   pnpm exec expo run:ios --configuration Release --device
+   ```
+
+   A release build carries its own JavaScript, so it needs no Metro. On a checkout without `ios/`, the command generates it from `app.json` first.
+
+## Send and request
+
+Send and Receive on the home page open the Send and Requests pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
+
+A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
+
+```sh
+VITE_LINK_ORIGIN=http://localhost:5173 pnpm build
+```
+
+## Sign in on a sandbox build
+
+iOS cannot ask for a passkey under the sandbox's `localhost`. A development build of a sandbox page signs in with a test passkey's recorded answer instead.
+
+1. Record the answer of the passkey that owns a sandbox account. It is a `PasskeyAssertion` (`packages/mobile-engine/src/protocol.ts`) as JSON: what `navigator.credentials.get` returns on a `localhost` page when asked with the wallet's two PRF salts. Its bytes are hex, and its credential id is base64url. A Playwright run with Chrome's virtual authenticator can sign up in the web wallet and record the answer in the same tab.
+2. Put it in `packages/mobile/.env.development.local`. Git ignores the file, and Expo reads it only for a development bundle:
+
+   ```sh
+   EXPO_PUBLIC_TEST_PASSKEY='{"credentialId":"…","userHandle":"…","authenticatorData":"…","clientDataJSON":"…","signature":"…","prfFirst":"…","prfSecond":"…"}'
+   ```
+
+   Without `userHandle` the app cannot show the account's name.
+
+3. Start Metro again (`pnpm start`) and reload the app. Metro serves this machine only because a development bundle carries the answer.
+
+The answer holds the keys to its account. Record it from a sandbox account you can throw away. The app uses it only when iOS cannot be asked for a passkey, and a release build never reads it.
+
+## Working on it
+
+- `ios/` is generated by `expo prebuild` and is not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.json`.
+- Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
+- Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
+- `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
