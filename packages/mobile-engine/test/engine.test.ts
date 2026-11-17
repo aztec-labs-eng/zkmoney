@@ -407,6 +407,18 @@ describe("engine payments", () => {
     expect(await page.request(method, params)).toEqual({ ok: true, value })
   })
 
+  it.each([
+    { method: "send", params: PAYMENT, summary: "$5 to @bob" },
+    { method: "createPaylink", params: '{"amount":"5"}', summary: "$5 paylink" },
+  ])("names a $method operation with its dollar amount", async ({ method, params, summary }) => {
+    const held = account()
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request(method, params)).toMatchObject({ ok: true })
+    expect(held.operations.view.get().records).toMatchObject([{ summary }])
+  })
+
   it("refuses a second payment until the first one's transaction is in a block", async () => {
     let include!: () => void
     const included = new Promise<void>((resolve) => (include = resolve))
