@@ -8,7 +8,7 @@ import {
   type LayoutChangeEvent,
 } from "react-native"
 import { SafeAreaInsetsContext } from "react-native-safe-area-context"
-import { color, Icon, opacity, radius, space, Text } from "../src/ds"
+import { color, Icon, opacity, radius, space, Text } from "@obsidion/mobile-ds"
 import { components, open, takeFocus, visit, type Entry, type Variant } from "./catalog"
 
 /** A story in an overview draws as if no notch or home indicator overlapped it. */

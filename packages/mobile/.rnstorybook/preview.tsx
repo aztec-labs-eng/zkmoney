@@ -2,7 +2,7 @@ import { withBackgrounds } from "@storybook/addon-ondevice-backgrounds"
 import type { Preview } from "@storybook/react-native"
 import { StyleSheet, View } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import { space } from "../src/ds"
+import { space } from "@obsidion/mobile-ds"
 import { backgrounds, groups } from "./catalog"
 import { StoryBar } from "./StoryBar"
 

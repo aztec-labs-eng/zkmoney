@@ -4,7 +4,7 @@ import { createElement, type ComponentType } from "react"
 import { SET_CURRENT_STORY } from "storybook/internal/core-events"
 import { isExportStory, storyNameFromExport, toId } from "storybook/internal/csf"
 import { addons, composeStory } from "storybook/preview-api"
-import { color } from "../src/ds"
+import { color } from "@obsidion/mobile-ds"
 
 /** The navigator's groups, in the order it lists them. Every story's title starts with one. */
 export const groups = [
@@ -44,8 +44,8 @@ export interface Entry {
   variants: Variant[]
 }
 
-const storyFiles = require.context("../src/ds", true, /\.stories\.tsx$/)
-const docFiles = require.context("../src/ds/docs", false, /\.md$/)
+const storyFiles = require.context("../../design/mobile", false, /\.stories\.tsx$/)
+const docFiles = require.context("../../design/mobile/docs", false, /\.md$/)
 
 /** How Storybook for React Native draws a story: its component, given its args. */
 const annotations: Preview = {

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native"
 import { storyNameFromExport, toId } from "storybook/internal/csf"
-import { color, Icon, opacity, radius, space, Text, type IconName } from "../src/ds"
+import { color, Icon, opacity, radius, space, Text, type IconName } from "@obsidion/mobile-ds"
 import { components, open, visited, type Overview } from "./catalog"
 import * as overview from "./Overview.stories"
 

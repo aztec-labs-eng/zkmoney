@@ -1,4 +1,4 @@
-// Metro's transformer while Storybook is on. A component's doc, `src/ds/docs/<Name>.md`, becomes a
+// Metro's transformer while Storybook is on. A component's doc, `design/mobile/docs/<Name>.md`, becomes a
 // module whose export is its text, which the overview shows beside the component's stories. Every
 // other file goes to Expo's transformer unchanged.
 const expo = require(require.resolve("@expo/metro-config/babel-transformer", {

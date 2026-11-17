@@ -20,13 +20,13 @@ const normalizedStories = [
   },
   {
     titlePrefix: "",
-    directory: "./src/ds",
-    files: "**/*.stories.tsx",
-    importPathMatcher: /^\.(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.).)*?)\/)(?!\.)(?=.)[^/]*?\.stories\.tsx)$/,
+    directory: "../design/mobile",
+    files: "*.stories.tsx",
+    importPathMatcher: /^\.[\\/](?:(?!\.)(?=.)[^/]*?\.stories\.tsx)$/,
     req: require.context(
-      '../src/ds',
-      true,
-      /^\.(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.).)*?)\/)(?!\.)(?=.)[^/]*?\.stories\.tsx)$/
+      '../../design/mobile',
+      false,
+      /^\.[\\/](?:(?!\.)(?=.)[^/]*?\.stories\.tsx)$/
     ),
   }
 ];
