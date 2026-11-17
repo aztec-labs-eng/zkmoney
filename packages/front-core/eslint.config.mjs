@@ -30,6 +30,7 @@ export default migrated({
     "src/oxide/registrationRefunds.ts",
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
+    "src/oxide/chainFacts.ts",
   ],
   react: [
     "src/hooks/useStore.ts",
@@ -58,6 +59,8 @@ export default migrated({
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",
     "test/oxide/oxideRegistrationResume.test.ts",
+    "test/oxide/chainFacts.test.ts",
+    "test/oxide/chainFactsDeps.ts",
     "test/e2e/reorg.e2e.ts",
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],
