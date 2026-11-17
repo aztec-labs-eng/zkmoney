@@ -1,5 +1,11 @@
 /** The one reader of whether the account can ride the sponsored rail. */
-import { bestEffort, within, type QueryEntry, type Service } from "@obsidion/front-core"
+import {
+  bestEffort,
+  within,
+  type QueryEntry,
+  type RegistrationPending,
+  type Service,
+} from "@obsidion/front-core"
 import {
   waitForRegistrationMessage,
   type ContractService,
@@ -8,7 +14,6 @@ import {
 } from "@obsidion/sdk"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { sponsoredRailPending } from "./sponsoredRailReadiness"
-import type { RegistrationPending } from "./registrationRail"
 
 const RAIL_RECHECK_MS = 12_000
 
