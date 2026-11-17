@@ -68,13 +68,16 @@ function load() {
   return { handler, sent }
 }
 
-const call = (handler, rawPath, headers = {}) =>
-  handler({
+// The response is copied out of the handler's realm, so deepEqual compares plain objects.
+async function call(handler, rawPath, headers = {}, method = "POST") {
+  const response = await handler({
     rawPath,
     headers: { "x-origin-verify": ORIGIN_VERIFY, "x-forwarded-for": "192.0.2.1", ...headers },
-    requestContext: { http: { method: "POST" } },
+    requestContext: { http: { method } },
     body: "{}",
   })
+  return { ...response, headers: { ...response.headers } }
+}
 
 async function upstreamHeaders(rawPath, headers) {
   const { handler, sent } = load()
@@ -171,6 +174,106 @@ test("refuses a caller without CloudFront's origin credential before any upstrea
   })
   assert.equal(response.statusCode, 403)
   assert.equal(sent.length, 0)
+})
+
+// The mobile app's wallet page: iOS serves it at zkm-engine://app, Android from WebViewAssetLoader.
+const ENGINE_ORIGINS = ["zkm-engine://app", "https://appassets.androidplatform.net"]
+const SCREENING = "/svc/predicate/v2/attestation"
+const PREFLIGHT = {
+  "access-control-request-method": "POST",
+  "access-control-request-headers": "content-type",
+}
+const corsOf = (headers) =>
+  Object.keys(headers).filter((name) => name.startsWith("access-control-"))
+
+test("answers the screening preflight from each engine origin", async () => {
+  for (const origin of ENGINE_ORIGINS) {
+    const { handler, sent } = load()
+    const response = await call(handler, SCREENING, { origin, ...PREFLIGHT }, "OPTIONS")
+    assert.deepEqual(
+      response,
+      {
+        statusCode: 204,
+        headers: {
+          "access-control-allow-origin": origin,
+          "access-control-allow-methods": "POST",
+          "access-control-allow-headers": "content-type",
+          "vary": "origin",
+        },
+      },
+      origin,
+    )
+    assert.deepEqual(sent, [], origin)
+  }
+})
+
+test("lets each engine origin read the screening answer while the key stays upstream", async () => {
+  for (const origin of ENGINE_ORIGINS) {
+    const { handler, sent } = load()
+    const response = await call(handler, SCREENING, { origin })
+    assert.equal(response.statusCode, 204, origin)
+    assert.deepEqual(
+      response.headers,
+      {
+        "content-type": "application/json",
+        "access-control-allow-origin": origin,
+        "vary": "origin",
+      },
+      origin,
+    )
+    assert.deepEqual(
+      sent[0].headers,
+      {
+        "content-type": "application/json",
+        "x-api-key": "predicate-key",
+        "x-forwarded-for": "192.0.2.1",
+      },
+      origin,
+    )
+  }
+})
+
+test("gives any other origin no CORS headers on the screening path", async () => {
+  for (const origin of [
+    undefined,
+    "null",
+    "https://wallet.staging.zk.money",
+    "zkm-engine://app.evil.test",
+    "http://appassets.androidplatform.net",
+    "https://appassets.androidplatform.net.evil.test",
+    "zkm-engine://app, https://evil.test",
+  ]) {
+    const { handler } = load()
+    const headers = origin === undefined ? {} : { origin }
+    const preflight = await call(handler, SCREENING, { ...headers, ...PREFLIGHT }, "OPTIONS")
+    assert.equal(preflight.statusCode, 405, origin)
+    assert.deepEqual(corsOf(preflight.headers), [], origin)
+    const response = await call(handler, SCREENING, headers)
+    assert.equal(response.statusCode, 204, origin)
+    assert.deepEqual(corsOf(response.headers), [], origin)
+  }
+})
+
+test("keeps CORS off every other route and path, even for an engine origin", async () => {
+  for (const origin of ENGINE_ORIGINS) {
+    const { handler } = load()
+    for (const path of ["/svc/usage/events", "/svc/usage/error-reports"]) {
+      const preflight = await call(handler, path, { origin, ...PREFLIGHT }, "OPTIONS")
+      assert.equal(preflight.statusCode, 405, path)
+      assert.deepEqual(preflight.headers, { "content-type": "application/json" }, path)
+      const response = await call(handler, path, { origin })
+      assert.equal(response.statusCode, 204, path)
+      assert.deepEqual(response.headers, { "content-type": "application/json" }, path)
+    }
+    const unlisted = await call(
+      handler,
+      "/svc/predicate/v2/other",
+      { origin, ...PREFLIGHT },
+      "OPTIONS",
+    )
+    assert.equal(unlisted.statusCode, 404, origin)
+    assert.deepEqual(corsOf(unlisted.headers), [], origin)
+  }
 })
 
 // The API edge strips headers it does not list, and zkmoney-api reads one fixed name. A drift in either

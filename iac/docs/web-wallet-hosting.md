@@ -80,7 +80,20 @@ curl -s  https://$H/link | grep -o 'og:title" content="[^"]*'                   
 curl -s -X POST https://$H/svc/predicate/v2/attestation -d '{}' | head -c 200           # an upstream answer, not 403
 ```
 
-Add `-u user:pass` while the basic-auth gate is on. In a browser: `crossOriginIsolated === true`, onboarding works, one proof completes, the X popup returns, a withdrawal screening returns a verdict, and an analytics event lands in zkmoney-api.
+The mobile app's engine page calls the screening route cross-origin, from `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android. For each origin the preflight answers 204, and both answers echo the origin:
+
+```sh
+P=https://$H/svc/predicate/v2/attestation
+for O in zkm-engine://app https://appassets.androidplatform.net; do
+  curl -si -X OPTIONS $P -H "Origin: $O" -H 'Access-Control-Request-Method: POST' \
+    -H 'Access-Control-Request-Headers: content-type' | grep -iE '^(HTTP|access-control|vary)'  # 204, $O, POST, content-type, origin
+  curl -si -X POST $P -H "Origin: $O" -H 'Content-Type: application/json' -d '{}' \
+    | grep -iE '^(HTTP|access-control|vary)'                                                    # an upstream status, $O, origin
+done
+curl -si -X OPTIONS $P -H 'Origin: https://example.com' -H 'Access-Control-Request-Method: POST' | grep -ci '^access-control'  # 0
+```
+
+Add `-u user:pass` while the basic-auth gate is on. The app's preflight carries no credential, so the app cannot screen through a gated tier. In a browser: `crossOriginIsolated === true`, onboarding works, one proof completes, the X popup returns, a withdrawal screening returns a verdict, and an analytics event lands in zkmoney-api.
 
 ## Roll back a release
 
@@ -111,7 +124,7 @@ If the CDN itself is down, users can run the desktop launcher, which serves the 
 
 ## The svc proxy
 
-A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM.
+A small Lambda behind `wallet.<zone>/svc/*`. It accepts only POST, only from CloudFront (checked with a secret `x-origin-verify` header), and only to routes listed in SSM. The one exception is the `predicate` route, which the mobile app's engine page calls cross-origin: for `zkm-engine://app` and `https://appassets.androidplatform.net` alone, it also answers the preflight and echoes the origin. It allows no credentials.
 
 ```json
 {
