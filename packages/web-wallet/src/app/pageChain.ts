@@ -44,14 +44,14 @@ import {
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
-import { simulateSwapForTuple } from "../features/withdraw/withdrawQuote"
 import {
-  swapQuotes,
+  simulateSwapForTuple,
   type ExecutorTerms,
-  type FasterWithdrawalQuote,
   type SwapArgs,
   type SwapQuote,
-} from "@obsidion/front-core"
+} from "../features/withdraw/withdrawQuote"
+import { swapQuotes } from "../features/withdraw/swapQuotes"
+import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"

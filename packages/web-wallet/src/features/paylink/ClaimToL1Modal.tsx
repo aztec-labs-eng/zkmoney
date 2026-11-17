@@ -22,19 +22,17 @@ import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import {
-  swapFloorAtomic,
-  type FasterWithdrawal,
-  type WithdrawalQuoteState,
-} from "@obsidion/front-core"
+import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
 import {
   FEE_UNAVAILABLE_COPY,
+  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
+  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
 import { requireTupleField } from "@obsidion/front-core"

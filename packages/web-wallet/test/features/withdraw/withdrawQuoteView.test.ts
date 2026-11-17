@@ -10,7 +10,7 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawalQuoteState } from "@obsidion/front-core"
+import type { WithdrawalQuoteState } from "../../../src/features/withdraw/withdrawQuote"
 import {
   bridgeKey,
   feeRoute,
