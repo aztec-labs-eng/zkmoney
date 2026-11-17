@@ -56,6 +56,7 @@ export default migrated({
     "test/utils/transferFixture.ts",
     "test/services/pendingPaylinkMigration.test.ts",
     "test/services/crossChain/acrossFill.test.ts",
+    "test/services/bridge/withdrawalBurn.test.ts",
     "test/oxide/pipeline/*.ts",
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",

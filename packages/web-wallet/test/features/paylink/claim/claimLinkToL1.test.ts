@@ -135,7 +135,9 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -143,7 +145,11 @@ beforeEach(() => {
   assignReads(page.chain, {
     oxideTuple: async () => mockTuple(),
     txAmountCap: async () => TX_AMOUNT_CAP,
-    withdrawalExecutorAt: async (address: string) => ({ address, portal: SWAP_TUPLE.portal, fee: FEE }),
+    withdrawalExecutorAt: async (address: string) => ({
+      address,
+      portal: SWAP_TUPLE.portal,
+      fee: FEE,
+    }),
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })

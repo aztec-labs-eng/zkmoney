@@ -21,7 +21,12 @@ import {
   withdrawKit,
   type WithdrawDeps,
 } from "./withdrawGateway"
-import { burnContext, runSponsoredBurn, type SwapCommit, type WithdrawStage } from "@obsidion/front-core"
+import {
+  burnContext,
+  runSponsoredBurn,
+  type SwapCommit,
+  type WithdrawStage,
+} from "@obsidion/front-core"
 import { accountKitOf } from "../../session/session"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
