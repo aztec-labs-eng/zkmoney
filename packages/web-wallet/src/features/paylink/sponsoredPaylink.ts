@@ -128,9 +128,10 @@ import { runLinkBurn } from "./linkBurn"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import { planSwapLeg, sessionSwapRecoverer } from "../withdraw/withdrawGateway"
+import { sessionSwapRecoverer } from "../withdraw/withdrawGateway"
 import {
   currentDeployment,
+  planSwapLeg,
   runBurn,
   swapRecordFields,
   withdrawalOptions,

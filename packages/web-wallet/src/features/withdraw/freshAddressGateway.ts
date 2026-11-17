@@ -15,14 +15,10 @@ import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import { runOperation } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import {
-  sessionSwapRecoverer,
-  planSwapLeg,
-  withdrawKit,
-  type WithdrawDeps,
-} from "./withdrawGateway"
+import { sessionSwapRecoverer, withdrawKit, type WithdrawDeps } from "./withdrawGateway"
 import {
   burnContext,
+  planSwapLeg,
   runSponsoredBurn,
   type SwapCommit,
   type WithdrawStage,

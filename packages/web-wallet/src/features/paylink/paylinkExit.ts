@@ -44,9 +44,9 @@ import { runLinkBurn } from "./linkBurn"
 import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import { planSwapLeg } from "../withdraw/withdrawGateway"
 import {
   currentDeployment,
+  planSwapLeg,
   runBurn,
   type BurnSession,
   swapRecordFields,
