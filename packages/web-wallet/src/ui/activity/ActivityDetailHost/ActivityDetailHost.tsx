@@ -76,7 +76,7 @@ import { CancelRequestLinkModal } from "../../../features/requests/CancelRequest
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
+import { moveFinalizeDeployment } from "@obsidion/front-core"
 import { ledgerNote } from "../../../features/savings/savingsLine"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"

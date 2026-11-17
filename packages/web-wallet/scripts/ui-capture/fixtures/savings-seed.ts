@@ -36,7 +36,7 @@ import {
   installL1RpcStub,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
-import { moveRails } from "../../../src/features/savings/movesSession"
+import { moveRails } from "@obsidion/front-core"
 import type { Session } from "../../../src/session/session"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"

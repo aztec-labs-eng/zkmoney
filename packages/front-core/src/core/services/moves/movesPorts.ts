@@ -1,7 +1,9 @@
 /**
  * The session's moves ports: the Sky escrow rail and, when the profile lists a vault on it or the
- * account holds one, the executor rail, over the pinned deployment's holdings, and this browser's
- * account. Each burn runs as one user operation through the withdrawal burn sequence.
+ * account holds one, the executor rail, over the pinned deployment's holdings, and the session's
+ * account. Each burn runs as one user operation through the withdrawal burn sequence. The platform
+ * passes in what is its own: the key, the L1, the recovery account, the channel of an L1 call, the
+ * batch sponsor, the limit refusal and the words.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { isL1ToL2MessageReady } from "@aztec-labs/aztec.js/messaging"
@@ -15,40 +17,6 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  balanceScope,
-  bindRail,
-  derived,
-  deriveSkyEscrowSalts,
-  deriveVaultMoveSalts,
-  executorMoveBurns,
-  executorRoutes,
-  heldShares,
-  isMoveSettled,
-  service,
-  skyEscrowExecutors,
-  skyEscrowMoveBurns,
-  skyEscrowRoutes,
-  TxInFlightError,
-  WalletError,
-  bestEffort,
-  savingsHolding,
-  type BalanceEntry,
-  type BurnRequest,
-  type BoundRail,
-  type BurnResult,
-  type L1Call,
-  type MovePorts,
-  type MoveRecord,
-  type MovesAccount,
-  type ReadonlyStore,
-  type RecordSet,
-  type RescanToken,
-  type Service,
-  type WithdrawalRecord,
-  runOperation,
-  RAIL_REGISTERED,
-} from "@obsidion/front-core"
-import {
   buildBurnReleaseArgs,
   createWithdrawEventSource,
   nextOperationId,
@@ -61,26 +29,111 @@ import {
   type TokenService,
   WithdrawFinalizationError,
 } from "@obsidion/sdk"
-import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
-import { l1PublicClient } from "../../config/oxideTuple"
-import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
-import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
-import { l2TokenService } from "../token/l2TokenService"
-import { portalContract } from "@obsidion/front-core"
-import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
-import { noteSponsoredMine } from "../withdraw/withdrawGateway"
-import { runBurn, withdrawalOptions, type BurnSession } from "@obsidion/front-core"
-import type { Session } from "../../session/session"
-import { moveSummary } from "./moveSummary"
+import { formatUnits, isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
+import { balanceScope, type BalanceEntry } from "../../../engine/balances"
+import { bestEffort, WalletError } from "../../../engine/errors"
+import { heldShares, savingsHolding } from "../../../engine/holdings"
+import type { MoveStore } from "../../../engine/moves"
+import { isMoveSettled, type MoveDirection, type MoveRecord } from "../../../engine/moveTransition"
+import { runOperation, type OperationSession } from "../../../engine/operationRun"
+import type { RecordSet } from "../../../engine/persistentStore"
+import type { QueryEntry } from "../../../engine/query"
+import { service, type Service } from "../../../engine/service"
+import { derived, type ReadonlyStore } from "../../../engine/store"
+import type { RescanToken } from "../../../engine/withdrawalsSlice"
+import type { ChainFacts } from "../../../oxide/chainFacts"
+import type { ChainReads } from "../../../oxide/chainReads"
+import { deriveSkyEscrowSalts, deriveVaultMoveSalts } from "../../../oxide/oxideAccountKeys"
+import { portalContract } from "../../../oxide/oxideToken"
+import type { L1ExitChannelPort, L1ExitPaid } from "../../../oxide/swapEscrowRecovery"
+import type { WithdrawalRecord } from "../bridge/types"
+import {
+  runBurn,
+  withdrawalOptions,
+  type BurnSession,
+  type SigningRecoverer,
+  type WithdrawKit,
+} from "../bridge/withdrawalBurn"
+import type { ExecutorReads } from "../bridge/withdrawalExecutor"
+import type { HoldingPrice } from "../holdings/holdingFigures"
+import { TxInFlightError } from "../transactions/trackSubmission"
+import { executorMoveBurns, executorRoutes } from "./executorRoutes"
+import { skyEscrowExecutors, skyEscrowMoveBurns, skyEscrowRoutes } from "./skyEscrowRoutes"
+import {
+  bindRail,
+  type BoundRail,
+  type BurnRequest,
+  type BurnResult,
+  type L1Call,
+  type MovePorts,
+  type MovesAccount,
+} from "./types"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
 
+/** The terms of an executor a burn names, and the portal it serves. */
+type MoveExecutorReads = ExecutorReads & {
+  executorPortalAt(address: Address): QueryEntry<Address>
+}
+
+/** The page's reads a move makes, its profile's settings, and its token services. */
+export interface MovesPage {
+  chain: Pick<ChainReads, "holdings" | "holdingPrice"> &
+    Pick<ChainFacts, "oxideTuple" | "txAmountCap" | "portalTuple"> &
+    MoveExecutorReads & {
+      teeSignerOfToken(token: string): Promise<RegisteredTeeSigner>
+    }
+  config: { holdings: readonly string[] | undefined; network: string; l1ChainId: number }
+  tokenServices: (account: ObsidionAccount, l2Token: string) => Pick<Service<TokenService>, "ready">
+}
+
+/** What the moves read and write of their session. */
 export type MovesSession = BurnSession &
-  ClaimSponsorDeps["session"] &
-  Pick<Session, "auth" | "account" | "token" | "contractService" | "page" | "moves">
+  OperationSession & {
+    contractService: Service<ContractService>
+    moves: Pick<MoveStore, "view">
+    page: MovesPage
+  }
+
+/** The account a move's batch is sponsored for, and the services it goes through. */
+export interface MoveSponsorKit {
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  tokenService: TokenService
+  contractService: ContractService
+}
+
+/** The words a move shows outside its own screens. */
+export interface MovesCopy {
+  /** What the tray and the bell call a move while it sends. */
+  summary(route: MoveDirection | "vaultSwap", amount: bigint, price?: HoldingPrice): string
+  /** The recipient of a burn into Savings or between vaults. */
+  savings: string
+  /** The recipient of a burn out of Savings. */
+  main: string
+  /** What the channel of a recovery's call shows. */
+  recover: { title: string; label: string }
+  /** What the channel of a route's call shows. */
+  run: { title: string; label: string }
+}
+
+/** What the platform owns of a move. */
+export interface MovesPlatform<Watch> {
+  /** The unlocked master secret; undefined while locked. */
+  secretKey(): Promise<Fr | undefined>
+  l1(): PublicClient
+  /** The account a move's recovery opens to, signing as it, over `l1`. */
+  recoverer(l1: PublicClient): Promise<SigningRecoverer>
+  l1Exit: L1ExitChannelPort<Watch>
+  /** The sponsor of `kit`'s next batch on the registered rail, and its bookkeeping once mined. */
+  sponsoring(kit: MoveSponsorKit): Pick<WithdrawKit, "sponsor" | "sponsorMined">
+  /** Throws the refusal for a burn of `amount` over its source portal's `cap`. */
+  assertWithinLimit(direction: MoveDirection, amount: bigint, cap: bigint): void
+  copy: MovesCopy
+}
 
 /** The account's moves ports, once its wallet is up. A locked key fails the build, which retries. */
-export function movesPorts(
+export function movesPorts<Watch>(
   session: MovesSession & {
     account: Service<ObsidionAccount>
     token: Service<TokenService>
@@ -88,9 +141,10 @@ export function movesPorts(
     balances: ReadonlyStore<RecordSet<BalanceEntry>>
     /** Whether the account's withdrawal rescan sighted a burn the moves engine may own. */
     sighted: ReadonlyStore<boolean>
+    platform: MovesPlatform<Watch>
   },
-): Service<MovePorts<MoveSendWatch>> {
-  const { wallet, account, token, contractService, page } = session
+): Service<MovePorts<Watch>> {
+  const { wallet, account, token, contractService, page, platform } = session
   return service(
     "movePorts",
     { from: [wallet, account, token, contractService], retry: RETRY },
@@ -98,13 +152,13 @@ export function movesPorts(
       const [deployment, pinned, secret] = await Promise.all([
         page.chain.holdings.read(signal),
         page.chain.oxideTuple.read(signal),
-        session.auth.getSecretKey(),
+        platform.secretKey(),
       ])
       if (!secret) throw new WalletError("account.locked", "moves need the unlocked key")
       const sky = deployment.holdings.filter(isSky)
       const vaults = deployment.holdings.filter(isVault)
       const { holdings: listed } = holdingCatalog(deployment, page.config.holdings)
-      const l1 = l1PublicClient(page.config)
+      const l1 = platform.l1()
       const routes = {
         sky: () =>
           skyEscrowRoutes({
@@ -119,10 +173,10 @@ export function movesPorts(
         sighted: session.sighted,
         scope: balanceScope(page.config.network, account.getCompleteAddress().toString()),
       })
-      const { account: recoveryAccount } = await walletRecoverer(session, l1)
+      const { account: recoveryAccount } = await platform.recoverer(l1)
       return {
         rails,
-        account: browserAccount(
+        account: movesAccount(
           { session, wallet, account, main, contractService, sky, vaults, recoveryAccount },
           secret,
           pinned.portal,
@@ -215,10 +269,7 @@ export function liveMoveRails(
 }
 
 /** The terms of an executor a Sky portal's burn names, each read by the portal it serves. */
-const skyExecutorReads = (
-  chain: Pick<Session["page"]["chain"], "executorPortalAt" | "withdrawalExecutorAt">,
-  sky: readonly SkyEscrowHolding[],
-) =>
+const skyExecutorReads = (chain: MoveExecutorReads, sky: readonly SkyEscrowHolding[]) =>
   skyEscrowExecutors(
     {
       portalOf: (executor) => chain.executorPortalAt(executor).read(),
@@ -232,7 +283,7 @@ const skyExecutorReads = (
  * burn from it, stamped with the deployment its finalize by hand runs on.
  */
 export async function shareRescanTokens(
-  page: Pick<Session["page"], "chain" | "tokenServices">,
+  page: Pick<MovesPage, "chain" | "tokenServices">,
   account: ObsidionAccount,
 ): Promise<RescanToken[]> {
   const sky = (await page.chain.holdings.read()).holdings.filter(isSky)
@@ -240,15 +291,15 @@ export async function shareRescanTokens(
   const held = new Map(sky.map((h) => [h.held.l2Token.toLowerCase(), h.held]))
   return Promise.all(
     [...held.values()].map(async (bridge) => ({
-      tokenService: await l2TokenService(page, account, bridge.l2Token),
+      tokenService: await page.tokenServices(account, bridge.l2Token).ready(),
       tuple: bridge.tuple,
       readExecutor,
     })),
   )
 }
 
-interface AccountParts {
-  session: MovesSession
+interface AccountParts<Watch> {
+  session: MovesSession & { platform: MovesPlatform<Watch> }
   wallet: ObsidionWallet
   account: ObsidionAccount
   /** The session's Main token, wired with its co-signer. */
@@ -259,18 +310,19 @@ interface AccountParts {
   recoveryAccount: Address
 }
 
-function browserAccount(
-  parts: AccountParts,
+function movesAccount<Watch>(
+  parts: AccountParts<Watch>,
   secret: Parameters<typeof deriveSkyEscrowSalts>[0],
   mainPortal: string,
-): MovesAccount<MoveSendWatch> {
-  const { session, wallet, account, main, sky, vaults } = parts
-  const { page } = session
-  const l1 = l1PublicClient(page.config)
+): MovesAccount<Watch> {
+  const { session, wallet, account, main, contractService, sky, vaults } = parts
+  const { page, platform } = session
+  const { copy } = platform
+  const l1 = platform.l1()
   const onMain = (bridge: OxideBridge) =>
     isAddressEqual(bridge.portal as Address, mainPortal as Address)
   const tokenOf = async (bridge: OxideBridge) =>
-    onMain(bridge) ? main : l2TokenService(page, account, bridge.l2Token)
+    onMain(bridge) ? main : page.tokenServices(account, bridge.l2Token).ready()
   const readExecutor = skyExecutorReads(page.chain, sky)
 
   const burn = async (request: BurnRequest, signal?: AbortSignal): Promise<BurnResult> => {
@@ -281,21 +333,19 @@ function browserAccount(
         ? await bestEffort("unknown", page.chain.holdingPrice(holding).read())
         : undefined
     const vaultSwapping = request.intoHoldingId !== undefined
-    const summary = moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
+    const summary = copy.summary(vaultSwapping ? "vaultSwap" : direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
     return runOperation(session, input, async (op) => {
       const sourceToken = await tokenOf(source)
       // Only a burn out of Savings needs the co-signer.
       if (!onMain(source)) sourceToken.setTeeSigner(await connectSigner(session, source.l2Token))
       const cap = await page.chain.txAmountCap(source.portal as Address).read()
-      if (direction === "in") assertWithinWithdrawalLimit(amount, cap)
-      else if (sharesBurnLimitProblem(amount, cap))
-        throw new WalletError("move.overNetworkLimit", `${amount} over ${cap}`)
+      platform.assertWithinLimit(direction, amount, cap)
       if ((await sourceToken.getBalance()) < amount) throw new WalletError("move.overspent")
-      const kit = { ...parts, tokenService: main }
-      const sponsor = await claimSponsorContext(kit, RAIL_REGISTERED)
+      const kit = platform.sponsoring({ wallet, account, tokenService: main, contractService })
+      const sponsor = await kit.sponsor()
       const tokenInfo = await sourceToken.fetchTokenInformation()
-      const options = withdrawalOptions(l1PublicClient(page.config), source.tuple)
+      const options = withdrawalOptions(platform.l1(), source.tuple)
       const { escrow, multiStep } = request.withdrawal
       const skyArgs = escrow && "sky" in escrow.memo ? escrow.memo.sky : undefined
       if (!skyArgs && !multiStep)
@@ -308,7 +358,7 @@ function browserAccount(
         record: {
           recipient: request.target,
           recipientProvenance: "saved-recipient",
-          recipientAlias: direction === "in" || vaultSwapping ? "Savings" : "Main Account",
+          recipientAlias: direction === "in" || vaultSwapping ? copy.savings : copy.main,
           amount: formatUnits(amount, tokenInfo.decimals),
           rawAmount: amount.toString(),
           relayerTip: request.releaseTip.toString(),
@@ -358,18 +408,13 @@ function browserAccount(
       })
       // Sent, not yet mined: the chain settles it, and the move follows its record.
       if (!result) throw new TxInFlightError(record.l2TxHash ?? "", "burn sent, not yet mined")
-      noteSponsoredMine(kit, sponsor, "move")
+      kit.sponsorMined(sponsor)
       return { txHash: result.txHash, blockNumber: result.blockNumber }
     })
   }
 
-  const sendL1 = async (
-    call: L1Call,
-    title: string,
-    paid: { label: string; address: Address },
-    watch?: MoveSendWatch,
-  ) => {
-    const channel = await l1ExitChannel(session, title, paid, watch)
+  const sendL1 = async (call: L1Call, title: string, paid: L1ExitPaid, watch?: Watch) => {
+    const channel = await platform.l1Exit(title, paid, watch)
     const txHash = await channel.sendTransaction(call.to, call.data)
     if (!(await channel.waitForReceipt(txHash)))
       throw new WalletError("tx.failed", `${title}: ${txHash} reverted`)
@@ -381,14 +426,14 @@ function browserAccount(
     recoveryAccount: parts.recoveryAccount,
     recovery: {
       sign: async (digest) => {
-        const { account: signer, signAccount } = await walletRecoverer(session, l1)
+        const { account: signer, signAccount } = await platform.recoverer(l1)
         return signAccount(signer, digest)
       },
       send: (call, to, watch) =>
-        sendL1(call, "Recover your zk.money move", { label: "Recovered to", address: to }, watch),
+        sendL1(call, copy.recover.title, { label: copy.recover.label, address: to }, watch),
     },
     runRoute: (call, target, watch) =>
-      sendL1(call, "Run your zk.money move", { label: "Escrow", address: target }, watch),
+      sendL1(call, copy.run.title, { label: copy.run.label, address: target }, watch),
     salts: (nonce, rail) =>
       rail === "skyEscrow"
         ? deriveSkyEscrowSalts(secret, nonce)
@@ -450,7 +495,7 @@ function browserAccount(
 }
 
 /** The co-signer of the deployment holding `l2Token`, which a burn out of it needs. */
-async function connectSigner(session: Pick<Session, "page">, l2Token: string) {
+async function connectSigner(session: { page: Pick<MovesPage, "chain"> }, l2Token: string) {
   try {
     return await session.page.chain.teeSignerOfToken(l2Token)
   } catch (cause) {
@@ -463,7 +508,7 @@ async function connectSigner(session: Pick<Session, "page">, l2Token: string) {
  * keeps after Savings moves to a new portal, and its co-signer.
  */
 export async function moveFinalizeDeployment(
-  session: Pick<Session, "page">,
+  session: { page: Pick<MovesPage, "chain" | "config"> },
   burn: Pick<WithdrawalRecord, "deployment">,
 ): Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }> {
   const { chain, config } = session.page

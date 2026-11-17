@@ -1,15 +1,34 @@
 // @vitest-environment node
-import type { OxideBridge } from "@obsidion/core/oxide"
+import type { DeploymentHoldings, OxideBridge, SkyEscrowHolding } from "@obsidion/core/oxide"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import {
   moveFinalizeDeployment,
   shareRescanTokens,
-} from "../../../src/features/savings/movesSession"
-import { holdingsOf } from "../../support/holdings"
+} from "../../../src/core/services/moves/movesPorts"
 
 type Page = Parameters<typeof shareRescanTokens>[0]
+
+/** A Sky holding whose held bridge is `held`, as far as a reader keys on it. */
+const skyHolding = (held: Partial<OxideBridge>, id = "fea-sky"): SkyEscrowHolding =>
+  ({
+    id,
+    kind: "yield",
+    rail: "skyEscrow",
+    l2Token: held.l2Token,
+    held,
+    base: {},
+    terms: "erc4626",
+    conversion: "DaiUsds",
+    escrow: { factory: `0x${"fa".repeat(20)}`, withdrawalExecutor: `0x${"e5".repeat(20)}` },
+  } as SkyEscrowHolding)
+
+/** A deployment's holdings: one Sky holding per held bridge. */
+const holdingsOf = (...held: Partial<OxideBridge>[]): DeploymentHoldings => ({
+  holdings: held.map((bridge, i) => skyHolding(bridge, `fea-sky-${i}`)),
+  rejected: [],
+})
 const ACCOUNT = {} as ObsidionAccount
 const bridge = (byte: string): Partial<OxideBridge> => {
   const portal = `0x${byte.repeat(20)}`

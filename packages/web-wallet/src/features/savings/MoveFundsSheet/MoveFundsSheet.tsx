@@ -58,7 +58,7 @@ import {
   withdrawalMaxAtomic,
 } from "../../limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
-import { moveOperationId } from "../movesSession"
+import { moveOperationId } from "@obsidion/front-core"
 import { holdingRow, type HoldingRowView } from "../holdingRows"
 import { MoveVault, vaultPickerItem, vaultTransferAsset } from "../MoveVault/MoveVault"
 import { moveInLine, moveLine, moveLines, type SavingsPosition } from "../savingsLine"
