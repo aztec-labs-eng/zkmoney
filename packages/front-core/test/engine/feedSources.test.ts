@@ -8,14 +8,28 @@ import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import type { BackupRotationRecord } from "../../src/engine/backupRotations"
-import { feedBase, feedSources, mergedRows, upgradesStore } from "../../src/engine/feedSources"
+import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
+import { openDatabase } from "../../src/engine/database"
+import {
+  activityReads,
+  contactActivity,
+  feedBase,
+  feedSources,
+  mergedRows,
+  openRequests,
+  upgradesStore,
+} from "../../src/engine/feedSources"
+import { memoryBackend } from "../../src/engine/memoryBackend"
 import type { MoveRecord } from "../../src/engine/moveTransition"
 import type { OperationRecord } from "../../src/engine/operationTransition"
 import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import type { RecordSet } from "../../src/engine/persistentStore"
-import type { PaymentRequest } from "../../src/engine/requests"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import { createPaylinks } from "../../src/engine/paylinks"
+import type { PaymentRequest, Requests, StoredRequest } from "../../src/engine/requests"
+import type { SipaDeposit, SipaDeposits } from "../../src/engine/sipaDeposits"
 import { memoryStore } from "../../src/engine/store"
+import { createTransfers, type Transfers } from "../../src/engine/transfers"
+import type { Withdrawals } from "../../src/engine/withdrawals"
 import type { Transaction } from "../../src/types/transactions"
 
 const NOW = 1_800_000_000_000
@@ -169,5 +183,126 @@ describe("upgradesStore", () => {
 
     await vi.waitFor(() => expect(store.get().value.loaded).toBe(true))
     expect(store.get().value.items.map((item) => item.id)).toEqual(["remaining-0"])
+  })
+})
+
+describe("openRequests", () => {
+  const TOKEN = "0x" + "aa".repeat(32)
+  const asked = (over: Partial<StoredRequest>): StoredRequest => ({
+    id: "0x01",
+    contactTag: "alice",
+    amount: 1,
+    asset: "DAI",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: 0,
+    kind: "contact",
+    amountAtomic: "1000000",
+    tokenDecimals: 6,
+    tokenAddress: TOKEN,
+    ...over,
+  })
+
+  it("reads a request paid by the scanned receive or this device's send carrying its id", async () => {
+    const db = openDatabase(memoryBackend())
+    const transfers = createTransfers({ db, now: () => NOW })
+    const send = {
+      operationId: "o1",
+      kind: "send",
+      state: "sent",
+      txHash: "0xsend",
+      startedAt: NOW,
+      payload: { networkId: "net", amountAtomic: "1", to: "0xbob", requestId: "0x02" },
+    } as unknown as OperationRecord
+    const reads = activityReads(transfers, createPaylinks({ db, transfers }), {
+      view: fixed(set([send])),
+    })
+    const requests = openRequests({ db, reads, sipaDeposits: { view: fixed(set([])) } })
+    await requests.add(asked({ id: "0x01" }))
+    await requests.add(asked({ id: "0x02", contactTag: "bob", direction: "incoming" }))
+    await requests.add(asked({ id: "0x03" }))
+    await transfers.record(
+      scannedRow({
+        txHash: "0xpaid",
+        from: "alice",
+        senderL2Address: "0xalice",
+        to: "me",
+        token: {
+          address: TOKEN,
+          name: "DAI",
+          symbol: "DAI",
+          decimals: 6,
+          logo: "",
+          amount: 1,
+          price: 1,
+        },
+        timestamp: NOW,
+        requestId: "0x01",
+        networkId: "net",
+        amountAtomic: 1_000_000n,
+      }),
+    )
+    const status = Object.fromEntries((await requests.all()).map((r) => [r.id, r.status]))
+    expect(status).toEqual({ "0x01": "fulfilled", "0x02": "fulfilled", "0x03": "pending" })
+  })
+})
+
+describe("contactActivity", () => {
+  it("merges the newest transfers with the feed's, and passes the other records through", () => {
+    const where = vi.fn(() => memoryStore(set([row("a"), row("b")])))
+    const requests = [{ id: "r1" }] as PaymentRequest[]
+    const deposits = [{ sipaAddress: "0xd" }] as unknown as SipaDeposit[]
+    const burns = [{ localId: "w1" }] as WithdrawalRecord[]
+    const sources = contactActivity(
+      { where } as unknown as Transfers,
+      { transfers: memoryStore(set([row("b"), row("c")])) },
+      { view: memoryStore(requests), settled: memoryStore(true) } as unknown as Requests,
+      {
+        list: memoryStore({ records: burns, hydrated: true }),
+        settled: memoryStore(true),
+      } as unknown as Withdrawals,
+      { view: memoryStore(set(deposits)) } as unknown as SipaDeposits,
+    ).get()
+    expect(where).toHaveBeenCalledWith("time", { reverse: true, limit: 100 })
+    expect(sources.transactions?.map((t) => t.id)).toEqual(["a", "b", "c"])
+    expect([sources.requests, sources.sipaDeposits, sources.withdrawals]).toEqual([
+      requests,
+      deposits,
+      burns,
+    ])
+  })
+
+  const read = { records: [], loaded: true, failed: false }
+  const unread = { records: [], loaded: false, failed: false }
+  const failed = { records: [], loaded: false, failed: true }
+  const all = { transfers: read, own: read, deposits: read, requests: true, burns: true }
+
+  it.each([
+    ["every source is read", all, true],
+    ["reads failed", { ...all, transfers: failed, deposits: failed }, true],
+    ["transfers load", { ...all, transfers: unread }, false],
+    [
+      "this device's transfers failed and the rest load",
+      { ...all, own: failed, transfers: unread },
+      false,
+    ],
+    ["deposits load", { ...all, deposits: unread }, false],
+    ["requests load", { ...all, requests: false }, false],
+    ["withdrawals load", { ...all, burns: false }, false],
+  ])("hydrated while %s", (_, state, hydrated) => {
+    const sources = contactActivity(
+      { where: () => memoryStore<RecordSet<Transaction>>(state.transfers) } as unknown as Transfers,
+      { transfers: memoryStore<RecordSet<Transaction>>(state.own) },
+      {
+        view: memoryStore([]),
+        settled: memoryStore(state.requests),
+      } as unknown as Requests,
+      {
+        list: memoryStore({ records: [], hydrated: state.burns }),
+        settled: memoryStore(state.burns),
+      } as unknown as Withdrawals,
+      { view: memoryStore<RecordSet<SipaDeposit>>(state.deposits) } as unknown as SipaDeposits,
+    ).get()
+    expect(sources.hydrated).toBe(hydrated)
   })
 })

@@ -12,6 +12,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  activityReads,
   claimSipaDeposits,
   createBalanceStore,
   createCatchUp,
@@ -26,6 +27,7 @@ import {
   fpcRefuels,
   keyedService,
   memoryStore,
+  openRequests,
   openSessionCore,
   openTeeSigner,
   paylinkVoucherAvailable,
@@ -72,6 +74,7 @@ import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
+import { openRequestLists } from "./requests"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { sponsorMined } from "./sponsorMined"
@@ -417,6 +420,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
     })
 
+    // The rows that pay a request, this device's sends among them.
+    const reads = activityReads(core.transfers, core.paylinks, operations)
+    const requests = openRequests({ db, reads, sipaDeposits: store })
     const activity = openActivity({
       db,
       now: page.now,
@@ -433,6 +439,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts,
       deposits: store,
       operations,
+      requests,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
       network,
@@ -451,6 +458,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      requests: openRequestLists({
+        requests,
+        paying: reads.paying,
+        contacts: book,
+        now: page.now,
+        linkOrigin: ctx.linkOrigin,
+        ...(found.tag && { tag: found.tag }),
+      }),
       refuels: fpcRefuels({
         owed: owedRefuels,
         refuel: fpcRefuel,

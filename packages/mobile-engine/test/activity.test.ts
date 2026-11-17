@@ -240,6 +240,7 @@ describe("the activity list", () => {
       contracts: {} as ActivityDeps["contracts"],
       deposits: core.sipaDeposits,
       operations: core.operations,
+      requests: { view: memoryStore([]).readonly, loaded: memoryStore(true).readonly },
       masterSecret: new Fr(1n),
       network: Network.SANDBOX,
       nodeUrl: "http://node.test",

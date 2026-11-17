@@ -43,6 +43,7 @@ import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
+import type { AccountRequests } from "./requests"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -76,6 +77,7 @@ export interface OpenedAccount extends Payments {
   /** What the paylink sweep runs its passes over. */
   services: Parameters<AccountActivity["links"]>[0]
   contacts: AccountContacts
+  requests: AccountRequests
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   /** Runs the ClaimFPC refuel checks the account's mined batches owe. */
@@ -286,11 +288,12 @@ export function createEngine(deps: EngineDeps): Engine {
   const figure = ofAccount((held) => held.balance.view)
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
+  const requests = ofAccount((held) => held.requests.list)
   const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions, feeCap()],
-    (booted, held, view, stored, depositAt, list, people, verdicts, cap): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts, requests, actions, feeCap()],
+    (booted, held, view, stored, depositAt, list, people, asked, verdicts, cap): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -313,6 +316,7 @@ export function createEngine(deps: EngineDeps): Engine {
             balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(asked && { requests: asked }),
           ...(verdicts && { actions: verdicts }),
         },
       }),
@@ -397,7 +401,16 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
         runtime = startRuntime(
-          [deposits, held.activity.scan.task, links.task, settle, sweep, marks, held.refuels],
+          [
+            deposits,
+            held.activity.scan.task,
+            links.task,
+            settle,
+            sweep,
+            marks,
+            held.requests.approvals,
+            held.refuels,
+          ],
           {
             ...deps.runtime,
             milestones: held.milestones,

@@ -36,6 +36,7 @@ import {
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
+  type Requests,
   type SipaDeposits,
   type TokenTransaction,
   type Transaction,
@@ -82,6 +83,8 @@ export interface ActivityDeps {
   deposits: Pick<SipaDeposits, "view">
   /** The account's payments: a link's funding is its operation's, and a send's row its operation. */
   operations: Pick<Operations, "view">
+  /** The account's requests: a paid request link stands in for the receive that paid it. */
+  requests: Pick<Requests, "view" | "loaded">
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
   tag?: string
@@ -145,9 +148,9 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     transactions,
     derived([deps.operations.view] as const, (ops) => operationRows(ops)),
   ])
-  // The page keeps no requests, withdrawals or moves: a slot it has no source for stays empty.
+  // The page keeps no withdrawals or moves: a slot it has no source for stays empty.
   const base = feedBase(
-    { view: fixed([]), loaded: fixed(true) },
+    deps.requests,
     { list: fixed({ records: [], hydrated: true }) },
     deps.deposits,
     { list: fixed({ records: [], hydrated: true }) },

@@ -4,8 +4,9 @@ import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
 import type { SipaDeposit } from "./sipaDeposits"
 import type { TokenTransaction, Transaction } from "../types/transactions"
 import { fulfillmentSatisfiesRequest } from "../xmtp/RequestReceiver"
+import type { Contacts } from "./contacts"
 import type { Database, Reads, Write } from "./database"
-import { loadRecords, persistentStore } from "./persistentStore"
+import { loadRecords, persistentStore, type RecordSet } from "./persistentStore"
 import { task, type Task } from "./runtime"
 import { derived, type ReadonlyStore } from "./store"
 import { migrateRequests } from "../storageMigrations/requests"
@@ -417,6 +418,16 @@ export function payersToApprove(
 
 export interface PayerApprovalDeps {
   requests: Pick<Requests, "view" | "markPayerApproved">
+  /** The rows carrying a request id. */
+  paying: ReadonlyStore<RecordSet<Transaction>>
+  /** Makes a payer it added a full contact; resolves once saved. */
+  contacts: Pick<Contacts, "approveAutoAdded">
+}
+
+/** `PayerApprovalDeps` as the web wallet and the XMTP bot pass them. */
+export interface PayerApprovalRowDeps {
+  requests: Pick<Requests, "view" | "markPayerApproved">
+  /** The rows carrying a request id. */
   rows: ReadonlyStore<readonly Transaction[]>
   /** Makes the payer a full contact when the wallet added it; resolves once saved. */
   approve(l2Address: string): Promise<unknown>
@@ -426,12 +437,15 @@ export interface PayerApprovalDeps {
  * Approves the payer of each request `payersToApprove` names, then records it on the request, on
  * each change of what it reads. A failed approval runs again after 1 s, doubling to a minute.
  */
-export function payerApprovals(deps: PayerApprovalDeps): Task {
+export function payerApprovals(deps: PayerApprovalDeps | PayerApprovalRowDeps): Task {
+  const rows = "rows" in deps ? deps.rows : derived([deps.paying], (paying) => paying.records)
+  const approve =
+    "approve" in deps ? deps.approve : (payer: string) => deps.contacts.approveAutoAdded(payer)
   return task("payerApprovals", {
     needs: {},
     on: {
       due: derived(
-        [deps.requests.view, deps.rows] as const,
+        [deps.requests.view, rows] as const,
         payersToApprove,
         (a, b) =>
           a.length === b.length &&
@@ -442,7 +456,7 @@ export function payerApprovals(deps: PayerApprovalDeps): Task {
     backoff: { baseMs: 1_000, maxMs: 60_000 },
     run: async ({ due }) => {
       for (const { requestId, payer } of due) {
-        await deps.approve(payer)
+        await approve(payer)
         await deps.requests.markPayerApproved(requestId)
       }
     },
