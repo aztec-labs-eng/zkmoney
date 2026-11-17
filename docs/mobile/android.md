@@ -70,7 +70,17 @@ A failed creation leaves the passkey on the phone, where the person deletes it i
 
 The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
 
+`requestSigned` takes only the requests the page's signing policy names, as on iOS ([a flow on the bridge](./README.md#a-flow-on-the-bridge)). `SigningPolicy.kt` reads the same `signing.json` that the page's build writes beside the page, once, from the bundled page in the app's assets. A request whose entry is `true` signs. An action request signs only when its params are a JSON object whose `action` is the entry's string. Kotlin refuses any other request with "`<method>` takes no signature." When the file is missing, isn't a JSON object, or has an entry that is neither `true` nor a string, the app has no policy and no request signs. A debug build logs the reason to logcat under the tag `WalletEngine`. `pnpm engine:sync` refuses a built page that has no `signing.json`, before it copies the page to either side.
+
 The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). No payment has been signed on Android yet.
+
+The policy has JVM unit tests, which need no phone or emulator. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
+
+```sh
+./gradlew :wallet-engine:testDebugUnitTest
+```
+
+One of them reads the synced page's `signing.json`, and JUnit skips it when `pnpm engine:sync` has not run.
 
 ## Proving
 
