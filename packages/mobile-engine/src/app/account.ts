@@ -443,6 +443,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         operations,
         prover: page.prover,
         sponsor: () => registeredSponsor(feeRail),
+        rail: { ...feeRail, tuple: async () => tuple, l1Client: () => l1Scans },
         subscriptionChecks: subscriptions,
         now: page.now,
       }),

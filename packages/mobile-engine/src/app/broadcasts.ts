@@ -2,11 +2,13 @@
 // proven one at a time behind the page's prover.
 import { WalletError } from "@obsidion/core/errors"
 import {
+  accountRailSponsor,
   broadcastGate,
-  createRegistrationBroadcaster,
+  readyRegistrationBroadcaster,
   registrationBroadcastExecutor,
   registrationBroadcastSeen,
   sipaBroadcasts,
+  type AccountRailDeps,
   type BroadcastExecutor,
   type BroadcastJob,
   type BroadcastJobOf,
@@ -20,12 +22,7 @@ import {
   type SipaDeposits,
   type Task,
 } from "@obsidion/front-core"
-import type {
-  ClaimSponsorContext,
-  ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
-} from "@obsidion/sdk"
+import type { ContractService, ObsidionWallet } from "@obsidion/sdk"
 
 /**
  * What only the app's sign-up holds, for a registration's broadcast. Without it the page publishes
@@ -34,9 +31,7 @@ import type {
 export interface RegistrationPorts
   extends Omit<RegistrationExecutorDeps, "now" | "broadcaster" | "broadcastSeen"> {
   /** The NameClaims the sign-up's claim writes: a broadcast caches its fresh claim there. */
-  nameClaims: RegistrationBroadcasterDeps["nameClaims"]
-  /** `railName`'s sponsor for `account`, with the subscribe leg its NameClaim gate takes. */
-  sponsor(account: ObsidionAccount, railName: string): Promise<ClaimSponsorContext>
+  nameClaims: AccountRailDeps["nameClaims"]
 }
 
 /** What a registration's broadcast reads on the page. */
@@ -44,24 +39,27 @@ export interface RegistrationChain {
   store: Pick<SipaDeposits, "get">
   page: RegistrationBroadcasterDeps["page"]
   contracts: Service<ContractService>
+  /** What the account's batches read to ride a rail, as its payments do. */
+  rail: Omit<AccountRailDeps, "nameClaims" | "tag">
 }
 
 /** The sign-up's ports, with front-core's broadcaster and its seen check over the page's chain. */
 export function registrationDeps(ports: RegistrationPorts, chain: RegistrationChain) {
-  const { nameClaims, sponsor, ...rest } = ports
+  const { nameClaims, ...rest } = ports
   return (wallet: ObsidionWallet): Omit<RegistrationExecutorDeps, "now"> => ({
     ...rest,
     broadcastSeen: (record, sinceBlock) =>
       registrationBroadcastSeen(chain.store, record, chain.page, wallet, sinceBlock),
     broadcaster: async (account, handle) =>
-      createRegistrationBroadcaster({
+      readyRegistrationBroadcaster({
         wallet,
         account,
         contractService: await chain.contracts.ready(),
         handle,
         page: chain.page,
         nameClaims,
-        sponsor: (railName) => sponsor(account, railName),
+        sponsor: (railName) =>
+          accountRailSponsor({ ...chain.rail, nameClaims, tag: () => handle }, railName),
       }),
   })
 }
