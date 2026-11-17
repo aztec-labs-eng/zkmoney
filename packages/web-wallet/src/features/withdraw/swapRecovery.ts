@@ -15,11 +15,10 @@ import {
   createOxideL1Reader,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
-  passkeySigningRecoverer,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
-  type L1ExitPaid,
-  type SigningRecoverer,
+  signAccountDigestWithPasskey,
+  type SwapRecoverer,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { requireTupleField } from "@obsidion/front-core"
@@ -64,7 +63,7 @@ const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [st
  */
 async function swapExitChannel(
   record: WithdrawalRecord,
-  paid: L1ExitPaid,
+  paid: { label: string; address: Address },
   title: string,
   opts: SwapExitOptions,
 ): Promise<L1ExitChannel> {
@@ -177,7 +176,7 @@ export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "o
 export async function l1ExitChannel(
   session: Pick<Session, "page">,
   title: string,
-  paid: L1ExitPaid,
+  paid: { label: string; address: Address },
   watch: MoveSendWatch = {},
 ): Promise<L1ExitChannel> {
   const { config, pace, wagmi } = session.page
@@ -195,22 +194,31 @@ export async function l1ExitChannel(
   })
 }
 
-/** The unlocked session's recoverer, signing with the passkey it signed in with. */
+type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
+
 export async function walletRecoverer(
   session: Pick<Session, "auth" | "page">,
   l1: ReturnType<typeof l1PublicClient>,
-): Promise<SigningRecoverer> {
+): Promise<Recoverer> {
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
   const tuple = await chain.oxideTuple.read()
-  const recoverer = await sessionSwapRecoverer(session, tuple, keys.secretKey)
+  const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await oxideAccountPasskey(keys.authProvider)
-  return passkeySigningRecoverer(recoverer, {
-    reader: createOxideL1Reader(l1),
-    chainId: config.l1ChainId,
-    passkey,
-  })
+  const reader = createOxideL1Reader(l1)
+  return {
+    account,
+    secret,
+    signAccount: (signer, hash) =>
+      signAccountDigestWithPasskey({
+        account: signer,
+        hash,
+        chainId: config.l1ChainId,
+        reader,
+        passkey,
+      }),
+  }
 }
 
 /** A visitor has no account: the recipient's own wallet signs. */
@@ -219,7 +227,7 @@ function bearerRecoverer(
   fragment: string,
   l1ChainId: number,
   { wagmi, from }: Pick<SwapExitOptions, "wagmi" | "from">,
-): SigningRecoverer {
+): Recoverer {
   if (isDesktopL1SubmitActive()) {
     throw new Error("Open this link in a browser with the recipient's wallet to recover the funds.")
   }
