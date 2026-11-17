@@ -1,30 +1,26 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
-  bestEffort,
-  checkSpentViaPaylinkService,
-  createTransferEventSource,
-  memoryStore,
-  rebuildPaylinks,
-  sweepLinks,
-  task,
-  within,
-  type Transfers,
-  type Operations,
-  type Paylinks,
-  type After,
-  type Database,
-  type ReadonlyStore,
-  type Task,
-  type Service,
-} from "@obsidion/front-core"
-import {
   PaylinkService,
-  encodePaylinkInline,
+  createTransferEventSource,
   type ContractService,
   type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import {
+  checkSpentViaPaylinkService,
+  sweepLinks,
+} from "../core/services/paylink/PaylinkClaimReconciler"
+import { rebuildPaylinks, type PaylinkRescanDeps } from "../core/services/paylink/paylinkRescan"
+import type { Database } from "./database"
+import { bestEffort } from "./errors"
+import type { After } from "./milestones"
+import type { Operations } from "./operations"
+import type { Paylinks } from "./paylinks"
+import { task, within, type Task } from "./runtime"
+import type { Service } from "./service"
+import { memoryStore, type ReadonlyStore } from "./store"
+import type { Transfers } from "./transfers"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
@@ -112,6 +108,8 @@ export interface ChainPassDeps {
   secretKey(): Promise<Fr | undefined>
   /** The custom node endpoint the rebuilt rows are scoped to, if any. */
   endpointScope(): string | undefined
+  /** The shareable URL of a rebuilt link. */
+  linkFor: PaylinkRescanDeps["linkFor"]
 }
 
 /** The pass over the account's own funding transfers and the paylink contracts. */
@@ -138,7 +136,7 @@ export const chainPass =
           endpointScope: deps.endpointScope(),
           signal,
           paylinkService,
-          linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+          linkFor: deps.linkFor,
           store: deps.transfers,
           links: deps.paylinks,
           db: deps.db,

@@ -4,6 +4,7 @@
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
+  NO_SWEEP,
   BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
@@ -15,6 +16,7 @@ import {
   createRequests,
   createTagForwardResolver,
   claimReversalReports,
+  chainPass,
   derived,
   ensContactNames,
   interruptedSweep,
@@ -24,6 +26,7 @@ import {
   oldVersionWithdrawalTask,
   operationsSettle,
   payerApprovals,
+  paylinkSweep,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
@@ -109,7 +112,6 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
-import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -466,6 +468,7 @@ export function sessionTasks(session: Core) {
         db,
         secretKey: () => deps.auth.getSecretKey(),
         endpointScope: () => deps.page.config.nodeEndpointDigest,
+        linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
       }),
       wake,
     )
