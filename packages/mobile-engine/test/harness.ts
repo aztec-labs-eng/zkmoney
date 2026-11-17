@@ -93,6 +93,7 @@ const deposits = (): DepositReads => ({
     DepositTokens
   >("depositTokens", { load: () => Promise.resolve(COINS) })(),
   limits: () => Promise.reject(new Error("no limits are read here")),
+  problem: () => Promise.reject(new Error("no problem is read here")),
 })
 
 export const operations = () =>
@@ -120,6 +121,10 @@ export const sipa = (over: Partial<AccountSipa> = {}): AccountSipa => ({
   },
   records: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   broadcasts: { wake() {}, hold: () => () => {}, stop() {} },
+  watch: {
+    observedAt: memoryStore<number | undefined>(undefined).readonly,
+    check: () => Promise.resolve(),
+  },
   ...over,
 })
 

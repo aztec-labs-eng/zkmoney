@@ -159,6 +159,8 @@ describe("engine account", () => {
       records: [
         {
           sipaAddress: shown.address,
+          phase: "broadcast",
+          amount: "0",
           broadcast: {
             kind: "deposit",
             source: { type: "slot" },

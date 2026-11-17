@@ -276,6 +276,7 @@ export function createEngine(deps: EngineDeps): Engine {
     address: () => signedIn().sipa.address,
     held: ofAccount((held) => held.sipa.address.state),
     records: ofAccount((held) => held.sipa.records),
+    watching: () => signedIn().sipa.watch,
     failureOf,
   })
 

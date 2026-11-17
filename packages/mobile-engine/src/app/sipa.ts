@@ -77,6 +77,14 @@ export interface HeldAddress {
   drop(): Promise<void>
 }
 
+/** The account's reads of its addresses on Ethereum, for a screen that watches one. */
+export interface AddressWatch {
+  /** When a pass last read the chain, ms epoch. While subscribed, the addresses are read every few seconds. */
+  observedAt: ReadonlyStore<number | undefined>
+  /** Reads the addresses now. Settles once the read lands or fails, and never rejects. */
+  check(): Promise<void>
+}
+
 export interface AccountSipa {
   /** The check, scan, claim and pool Tasks, which the page runs from sign-in. */
   tasks: readonly Task[]
@@ -86,6 +94,7 @@ export interface AccountSipa {
   records: ReadonlyStore<RecordSet<SipaDeposit>>
   /** What publishes the account's addresses: its Task is among `tasks`. */
   broadcasts: Omit<AccountBroadcasts, "task">
+  watch: AddressWatch
 }
 
 /** Where the account keeps the address a screen holds, so a relaunch shows it again. */
@@ -340,7 +349,7 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     records: store.view,
     now: deps.now,
   })
-  const { check, scan, claim } = sipaPipeline({
+  const pipeline = sipaPipeline({
     store,
     // The app registers no name, so none of its addresses is priced as a registration.
     registrationScheduleFor: () => undefined,
@@ -363,6 +372,7 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     upgrades: { directBatches: () => Promise.resolve([]) },
     page,
   })
+  const { check, scan, claim, observedAt } = pipeline
   const { task, ...publishing } = broadcasts
   return {
     tasks: [check, scan, claim, addresses.pool, task],
@@ -377,5 +387,6 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     }),
     records: store.view,
     broadcasts: publishing,
+    watch: { observedAt, check: () => deps.wake(check) },
   }
 }

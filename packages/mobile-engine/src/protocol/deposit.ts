@@ -57,18 +57,26 @@ export interface DepositAddress {
   broadcast?: AddressBroadcast
   /** `spotted`: funds reached the address. `arrived`: the balance holds them. DEP.9. */
   phase: "ready" | "spotted" | "arrived"
-  /** What reached the address, once spotted. DEP.9. */
+  /**
+   * What reached the address, once spotted: in the token its deposit settles in when the address
+   * swaps, as Activity counts it. Absent while no read names the token. DEP.9.
+   */
   spotted?: EngineAmount & { token: string }
-  /** Why the spotted funds aren't credited as they are. DEP.9. */
+  /**
+   * Why spotted funds still at the address aren't credited as they are: over what one deposit may
+   * carry, or over what the network's capacity takes now. Read while a screen watches, and on a
+   * check. DEP.9.
+   */
   problem?: "limit" | "capacity"
 }
 
 /** The shown address's balance on Ethereum, read every few seconds while a screen watches. DEP.9. */
 export interface DepositWatch {
+  /** In the token the address's deposit settles in, as `spotted` counts it. */
   held: EngineAmount & { token: string }
-  /** When the last read landed, in ms since 1970. */
+  /** When the last read landed, in ms since 1970. Absent until the address's first read. */
   readAt?: number
-  /** The last read failed. */
+  /** The last check's read didn't land. A later read clears it. */
   failed?: true
 }
 
@@ -83,7 +91,7 @@ export interface EngineDeposit {
   /** A new address waits until one of the last ones shown is published. DEP.5. */
   capped?: true
   address?: DepositAddress
-  /** Present while a screen watches the address. DEP.9. */
+  /** Present while a screen watches the address, once the coins are read. DEP.9. */
   watch?: DepositWatch
   /** Why the last action failed. The next action clears it. */
   failure?: EngineFailure
@@ -99,9 +107,9 @@ export type DepositAction =
   | { action: "address" }
   /** Lets the held address go: the next hand-out gives a new one. DEP.5. */
   | { action: "dropAddress" }
-  /** Starts or stops reading the held address's balance. DEP.9. */
+  /** Starts or stops reading the held address's balance every few seconds. DEP.9. */
   | { action: "watch"; on: boolean }
-  /** Reads the held address's balance now. DEP.9. */
+  /** Reads the held address's balance now, and why its funds wait. DEP.9. */
   | { action: "check" }
   /** Reads again why a funded deposit is still waiting. DEP.10. */
   | { action: "recheck"; sipaAddress: string }

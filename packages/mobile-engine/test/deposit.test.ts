@@ -2,6 +2,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   evaluateCapacityEligibility,
+  liveStore,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -17,8 +18,13 @@ import {
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { depositLimits, openDeposit, type DepositReads } from "../src/app/deposit"
-import { openHeldAddress, type HeldAddress, type HeldAddressState } from "../src/app/sipa"
+import { depositLimits, openDeposit, spottedProblem, type DepositReads } from "../src/app/deposit"
+import {
+  openHeldAddress,
+  type AddressWatch,
+  type HeldAddress,
+  type HeldAddressState,
+} from "../src/app/sipa"
 import type { DepositLimits } from "../src/protocol"
 
 const DAI = 10n ** 18n
@@ -145,11 +151,47 @@ describe("a coin's limits", () => {
   })
 })
 
+describe("why spotted funds wait", () => {
+  const problemOf = (heldRow: bigint, over: Partial<Parameters<typeof spottedProblem>[0]> = {}) =>
+    spottedProblem({
+      coin: dai,
+      tokens,
+      quote: quote(),
+      eligibility: bucket(20_000n * DAI),
+      heldRow,
+      ...over,
+    })
+
+  it("says nothing of funds one deposit carries and the capacity takes", () => {
+    expect(problemOf(5_000n * DAI)).toBeUndefined()
+  })
+
+  it("says limit over what one deposit carries, whatever the capacity", () => {
+    expect(problemOf(5_001n * DAI)).toBe("limit")
+    expect(problemOf(5_001n * DAI, { eligibility: bucket(0n) })).toBe("limit")
+  })
+
+  it("says capacity over what the capacity takes now, or while it is empty", () => {
+    expect(problemOf(400n * DAI, { eligibility: bucket(300n * DAI) })).toBe("capacity")
+    expect(problemOf(1n * DAI, { eligibility: bucket(0n) })).toBe("capacity")
+  })
+
+  it("says nothing of capacity it can't read", () => {
+    expect(problemOf(4_000n * DAI, { eligibility: unread })).toBeUndefined()
+  })
+
+  it("counts a swapped coin's funds, held in its row's units, in the coin's own", () => {
+    expect(problemOf(5_000n * DAI, { coin: usdc })).toBeUndefined()
+    expect(problemOf(5_001n * DAI, { coin: usdc })).toBe("limit")
+  })
+})
+
 /** Reads whose coins are a real query entry over `load`, and whose limits answer `limits`. */
 function reads(
   load: () => Promise<DepositTokens>,
   limits: (token: string) => Promise<DepositLimits> = (token) =>
     Promise.resolve(limitsOf({ coin: tokens.offered.find((t) => t.address === token)! })),
+  problem: DepositReads["problem"] = () => Promise.resolve(undefined),
 ): DepositReads {
   const query = queries({ pace: createPace(), visible: memoryStore(true), now: Date.now })
   return {
@@ -158,6 +200,7 @@ function reads(
       retry: { baseMs: 5_000, maxMs: 300_000 },
     })(),
     limits,
+    problem,
   }
 }
 
@@ -174,17 +217,55 @@ function holder(state = memoryStore<HeldAddressState>(IDLE)) {
   return { state, address, calls }
 }
 
+/**
+ * An account's reads of its addresses: `observedAt` counts who watches it, and a check lands a read
+ * unless `landing` is off.
+ */
+function watcher() {
+  const at = memoryStore<number | undefined>(undefined)
+  const counts = { watchers: 0, checks: 0, watchedChecks: 0 }
+  let landing = true
+  const observedAt = liveStore<number | undefined>(undefined, {
+    whileSubscribed(set) {
+      counts.watchers++
+      const off = at.subscribe(() => set(at.get()))
+      set(at.get())
+      return () => {
+        off()
+        counts.watchers--
+      }
+    },
+  })
+  const watch: AddressWatch = {
+    observedAt,
+    async check() {
+      counts.checks++
+      if (counts.watchers > 0) counts.watchedChecks++
+      if (landing) at.set((at.get() ?? 0) + 1)
+    },
+  }
+  return {
+    watch,
+    counts,
+    /** A pass read the chain at `ms`. */
+    read: (ms: number) => at.set(ms),
+    lands: (on: boolean) => void (landing = on),
+  }
+}
+
 /** The slice as the app hears it. */
 function following(
   held: DepositReads | (() => never),
   account = holder(),
   records = memoryStore<RecordSet<SipaDeposit>>({ records: [], loaded: true, failed: false }),
+  watch = watcher().watch,
 ) {
   const slice = openDeposit({
     reads: typeof held === "function" ? held : () => held,
     address: () => account.address,
     held: account.state,
     records,
+    watching: () => watch,
     failureOf: toFailure,
   })
   // The app's bridge follows the state for the page's life.
@@ -263,11 +344,7 @@ describe("the deposit slice", () => {
     expect(last()?.limits?.capacity).toBe("ok")
   })
 
-  it.each([
-    { action: "watch", on: true },
-    { action: "check" },
-    { action: "recheck", sipaAddress: "0x01" },
-  ] as const)(
+  it.each([{ action: "recheck", sipaAddress: "0x01" }] as const)(
     "refuses $action, which no issue serves yet, and leaves the slice as it was",
     async (action) => {
       const { slice, last } = following(reads(() => Promise.resolve(tokens)))
@@ -292,6 +369,8 @@ describe("the deposit slice's address", () => {
       records: [
         {
           sipaAddress: SIPA,
+          phase: "broadcast",
+          amount: "0",
           broadcast: {
             kind: "deposit",
             source: { type: "slot" },
@@ -380,6 +459,7 @@ describe("the deposit slice's address", () => {
       address: () => relaunched,
       held: relaunched.state,
       records,
+      watching: () => watcher().watch,
       failureOf: toFailure,
     })
     const said: unknown[] = []
@@ -416,5 +496,146 @@ describe("the deposit slice's address", () => {
     expect(account.calls.drop).toBe(1)
     account.state.set(IDLE)
     expect(last()?.address).toBeUndefined()
+  })
+})
+
+describe("the deposit slice's watch", () => {
+  const SIPA = "0x00000000000000000000000000000000000000aa"
+  const SHOWN = { address: SIPA, name: "ada.zk.money", source: "pool" } as const
+  /** The held address's record: handed out, then funded, swept and claimed as `over` says. */
+  const recordOf = (over: Partial<SipaDeposit> = {}) =>
+    ({
+      records: [
+        {
+          sipaAddress: SIPA,
+          phase: "resolved",
+          amount: "0",
+          tokenSymbol: "DAI",
+          ...over,
+        } as unknown as SipaDeposit,
+      ],
+      loaded: true,
+      failed: false,
+    } satisfies RecordSet<SipaDeposit>)
+  const funded = (whole: bigint) => ({
+    heldBalance: (whole * DAI).toString(),
+    tokenAddress: dai.address,
+    tokenDecimals: 18,
+    observedFrom: "10",
+  })
+  const claimed = {
+    ...funded(0n),
+    phase: "claimed",
+    amount: "24.75",
+    netAmount: ((24_750n * DAI) / 1_000n).toString(),
+    fee: (DAI / 4n).toString(),
+    claimedInboxIndexes: ["7"],
+    pendingSweeps: [],
+  } as const
+
+  /** The slice over an account holding `SHOWN`, its records and its reads of the chain. */
+  const watching = (
+    records = memoryStore(recordOf()),
+    problem: DepositReads["problem"] = () => Promise.resolve(undefined),
+  ) => {
+    const chain = watcher()
+    const account = holder(memoryStore<HeldAddressState>({ ...IDLE, address: SHOWN }))
+    const following_ = following(
+      reads(() => Promise.resolve(tokens), undefined, problem),
+      account,
+      records,
+      chain.watch,
+    )
+    return { ...following_, chain, records }
+  }
+
+  it("reads the held address every few seconds only while a screen watches, and says what it holds", async () => {
+    const { slice, last, chain } = watching(
+      memoryStore(recordOf({ heldBalance: "0", observedFrom: "10" })),
+    )
+    expect(chain.counts.watchers).toBe(0)
+    expect(await slice.act({ action: "watch", on: true })).toBeNull()
+    expect(chain.counts.watchers).toBe(1)
+    await vi.waitFor(() => expect(last()?.watch).toBeDefined())
+    // Before funds name a token, the address counts in the deployment's.
+    expect(last()?.watch).toEqual({ held: { ...dais(0n), token: dai.address } })
+    chain.read(1_000)
+    expect(last()?.watch).toEqual({ held: { ...dais(0n), token: dai.address }, readAt: 1_000 })
+    await slice.act({ action: "watch", on: false })
+    expect(chain.counts.watchers).toBe(0)
+    expect(last()?.watch).toBeUndefined()
+  })
+
+  it("shows no read time for an address the rail has not read yet", async () => {
+    const { slice, last, chain } = watching()
+    await slice.act({ action: "watch", on: true })
+    chain.read(1_000)
+    await vi.waitFor(() => expect(last()?.watch).toBeDefined())
+    expect(last()?.watch).not.toHaveProperty("readAt")
+  })
+
+  it("says the funds were spotted, then that they arrived, as the records hold them", () => {
+    const { last, records } = watching()
+    expect(last()?.address).toMatchObject({ phase: "ready" })
+    expect(last()?.address).not.toHaveProperty("spotted")
+    records.set(recordOf(funded(25n)))
+    expect(last()?.address).toMatchObject({
+      phase: "spotted",
+      spotted: { ...dais(25n), token: dai.address },
+    })
+    // Swept off the address, the deposit still waits for its claim.
+    records.set(
+      recordOf({
+        ...funded(0n),
+        phase: "pendingClaim",
+        amount: "25",
+        pendingSweeps: [{ inboxIndex: "7" }],
+      } as never),
+    )
+    expect(last()?.address).toMatchObject({
+      phase: "spotted",
+      spotted: { ...dais(25n), token: dai.address },
+    })
+    records.set(recordOf(claimed as never))
+    expect(last()?.address).toMatchObject({
+      phase: "arrived",
+      spotted: { ...dais(25n), token: dai.address },
+    })
+  })
+
+  it("says why spotted funds wait, read once for each balance the address holds and again on a check", async () => {
+    const problem = vi.fn<DepositReads["problem"]>(() => Promise.resolve("capacity"))
+    const { slice, last, chain, records } = watching(memoryStore(recordOf()), problem)
+    await slice.act({ action: "watch", on: true })
+    expect(problem).not.toHaveBeenCalled()
+    records.set(recordOf(funded(400n)))
+    chain.read(1_000)
+    await vi.waitFor(() => expect(last()?.address?.problem).toBe("capacity"))
+    expect(problem).toHaveBeenCalledWith(dai.address, 400n * DAI)
+    chain.read(2_000)
+    await Promise.resolve()
+    expect(problem).toHaveBeenCalledTimes(1)
+    await slice.act({ action: "check" })
+    expect(problem).toHaveBeenCalledTimes(2)
+    // A different balance is a different question: the old answer isn't shown for it.
+    records.set(recordOf(funded(500n)))
+    expect(last()?.address?.problem).toBeUndefined()
+    records.set(recordOf(claimed as never))
+    expect(last()?.address).not.toHaveProperty("problem")
+  })
+
+  it("says a check's read didn't land, until a read does, and holds the reads only for the check", async () => {
+    const { slice, last, chain } = watching(
+      memoryStore(recordOf({ heldBalance: "0", observedFrom: "10" })),
+    )
+    await slice.act({ action: "check" })
+    expect(chain.counts).toMatchObject({ checks: 1, watchedChecks: 1, watchers: 0 })
+    await slice.act({ action: "watch", on: true })
+    chain.lands(false)
+    await slice.act({ action: "check" })
+    await vi.waitFor(() => expect(last()?.watch?.failed).toBe(true))
+    chain.read(5_000)
+    expect(last()?.watch).not.toHaveProperty("failed")
+    expect(last()?.watch?.readAt).toBe(5_000)
   })
 })
