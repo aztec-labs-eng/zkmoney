@@ -266,6 +266,35 @@ describe("an account's withdrawals in the engine", () => {
     expect(scans).toHaveLength(1)
   })
 
+  it("rebuilds the burns of the tokens beside Main it is given, Main's too", async () => {
+    vi.useFakeTimers()
+    const getTokenContract = vi.fn(async () => ({}))
+    const share = {
+      tokenService: { ...TOKEN, getTokenContract } as unknown as TokenService,
+      tuple: { ...TUPLE, l2Token: `0x${"5a".repeat(32)}` } as OxideEnvTuple,
+    }
+    const { reads, scans } = chainReads()
+    const { held } = opened(memoryBackend(), { ...reads, shares: async () => [share] })
+
+    await signIn(held)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(scans).toHaveLength(2)
+    expect(getTokenContract).toHaveBeenCalled()
+  })
+
+  it("hands the rescan's sighting of a burn to the onSighted it is given", async () => {
+    vi.useFakeTimers()
+    const onSighted = vi.fn()
+    const { reads, scans } = chainReads()
+    const { held } = opened(memoryBackend(), { ...reads, onSighted })
+
+    await signIn(held)
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(scans).toEqual([expect.objectContaining({ onSighted })])
+  })
+
   it("resumes to done a burn a killed page left finalizing with its own finalize sent", async () => {
     vi.useFakeTimers()
     const backend = memoryBackend()
