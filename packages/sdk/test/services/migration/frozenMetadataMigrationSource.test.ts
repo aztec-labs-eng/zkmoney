@@ -10,6 +10,7 @@ import {
   type FrozenMigrationRuntime as Runtime,
   type FrozenRefundCandidate as Candidate,
 } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
+import { StalePlanError } from "../../../src/services/migration/metadataMigration.js"
 
 const addr = (byte: string) => `0x${byte.repeat(20)}` as `0x${string}`
 const ROUTE = {
@@ -242,19 +243,28 @@ describe("a frozen source on the migration route", () => {
 })
 
 describe("a frozen source whose destination was republished", () => {
+  const plan = (f: ReturnType<typeof fixture>, factory: string) =>
+    new FrozenMetadataMigrationSource({
+      ...f.options,
+      destination: { ...f.options.destination, factory },
+      selfResolver: { resolve: async () => ({ messageSecret: new Fr(7n) }) },
+      approvalsOnly: () => true,
+    } as never).prepareRemaining()
+
   it("plans again the unsent batches of the earlier deployment", async () => {
     const f = fixture([note("medium")])
-    const plan = (factory: string) =>
-      new FrozenMetadataMigrationSource({
-        ...f.options,
-        destination: { ...f.options.destination, factory },
-        selfResolver: { resolve: async () => ({ messageSecret: new Fr(7n) }) },
-        approvalsOnly: () => true,
-      } as never).prepareRemaining()
-    await plan(addr("fa"))
-    await plan(addr("fb"))
+    await plan(f, addr("fa"))
+    await plan(f, addr("fb"))
     expect(f.saved.get("remaining-0")?.abandoned).toBe(true)
     expect(f.saved.get("remaining-1")).toMatchObject({ sourceSelection: ["medium"] })
+  })
+
+  it("keeps a sent batch of the earlier deployment and stops as stale", async () => {
+    const f = fixture([note("medium")])
+    await plan(f, addr("fa"))
+    f.saved.set("remaining-0", { ...f.saved.get("remaining-0")!, broadcastTx: "0x01" })
+    await expect(plan(f, addr("fb"))).rejects.toBeInstanceOf(StalePlanError)
+    expect(f.saved.get("remaining-0")?.abandoned).toBeUndefined()
   })
 })
 

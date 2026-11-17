@@ -783,23 +783,21 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     })
   }
 
-  /**
-   * Every saved `remaining-N` still in play, in order; an abandoned one is skipped. `abandonForeign`
-   * abandons each unsent one that another source or destination deployment planned.
-   */
-  private async remaining(
-    abandonForeign = false,
-  ): Promise<{ id: string; batch: FrozenMigrationFundingBatch }[]> {
-    const out: { id: string; batch: FrozenMigrationFundingBatch }[] = []
+  private async stored(): Promise<{ id: string; batch: MigrationFundingBatch }[]> {
+    const out: { id: string; batch: MigrationFundingBatch }[] = []
     for (let index = 0; ; index++) {
       const id = `remaining-${index}`
       const batch = await this.o.batches.get(id)
       if (!batch) return out
-      if (batch.abandoned) continue
-      if (abandonForeign && batch.binding !== this.identity && !batch.broadcastTx)
-        await this.o.batches.set(id, { ...batch, abandoned: true })
-      else out.push({ id, batch: await this.read(id) })
+      if (!batch.abandoned) out.push({ id, batch })
     }
+  }
+
+  /** Every saved `remaining-N` still in play, in order; an abandoned one is skipped. */
+  private async remaining(): Promise<{ id: string; batch: FrozenMigrationFundingBatch }[]> {
+    const out: { id: string; batch: FrozenMigrationFundingBatch }[] = []
+    for (const { id } of await this.stored()) out.push({ id, batch: await this.read(id) })
+    return out
   }
 
   private async nextIndex() {
@@ -834,12 +832,17 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     const minimumAmount = await this.batchMinimum()
     // An unsent batch that another source or destination deployment planned, whose selection lost
     // an id, that is not on the current route, or that is below the subsidy's floor now, is planned
-    // again. A sent batch stays: its refund is valid on chain.
+    // again. A sent batch of this deployment stays: its refund is valid on chain.
     // TODO: A sent batch whose feature the manifest has since replaced keeps its ids covered here,
     // and it is never sent again (see `resendDue`). There is no plan to replace a feature now.
     // Handle this case if a migration feature is ever updated.
     const saved: { id: string; batch: FrozenMigrationFundingBatch }[] = []
-    for (const entry of await this.remaining(true)) {
+    for (const { id, batch } of await this.stored()) {
+      if (batch.binding !== this.identity && !batch.broadcastTx) {
+        await o.batches.set(id, { ...batch, abandoned: true })
+        continue
+      }
+      const entry = { id, batch: await this.read(id) }
       const ids = entry.batch.sourceSelection!
       const holds =
         ids.every((id) => available.has(id)) &&
