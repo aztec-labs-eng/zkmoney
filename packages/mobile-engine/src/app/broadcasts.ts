@@ -3,7 +3,9 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
   broadcastGate,
+  createRegistrationBroadcaster,
   registrationBroadcastExecutor,
+  registrationBroadcastSeen,
   sipaBroadcasts,
   type BroadcastExecutor,
   type BroadcastJob,
@@ -12,18 +14,57 @@ import {
   type Database,
   type Operations,
   type Prover,
+  type RegistrationBroadcasterDeps,
   type RegistrationExecutorDeps,
   type Service,
   type SipaDeposits,
   type Task,
 } from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type {
+  ClaimSponsorContext,
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+} from "@obsidion/sdk"
 
 /**
  * What only the app's sign-up holds, for a registration's broadcast. Without it the page publishes
  * no registration's address: the sign-up fills it once the app registers names.
  */
-export type RegistrationPorts = Omit<RegistrationExecutorDeps, "now">
+export interface RegistrationPorts
+  extends Omit<RegistrationExecutorDeps, "now" | "broadcaster" | "broadcastSeen"> {
+  /** The NameClaims the sign-up's claim writes: a broadcast caches its fresh claim there. */
+  nameClaims: RegistrationBroadcasterDeps["nameClaims"]
+  /** `railName`'s sponsor for `account`, with the subscribe leg its NameClaim gate takes. */
+  sponsor(account: ObsidionAccount, railName: string): Promise<ClaimSponsorContext>
+}
+
+/** What a registration's broadcast reads on the page. */
+export interface RegistrationChain {
+  store: Pick<SipaDeposits, "get">
+  page: RegistrationBroadcasterDeps["page"]
+  contracts: Service<ContractService>
+}
+
+/** The sign-up's ports, with front-core's broadcaster and its seen check over the page's chain. */
+export function registrationDeps(ports: RegistrationPorts, chain: RegistrationChain) {
+  const { nameClaims, sponsor, ...rest } = ports
+  return (wallet: ObsidionWallet): Omit<RegistrationExecutorDeps, "now"> => ({
+    ...rest,
+    broadcastSeen: (record, sinceBlock) =>
+      registrationBroadcastSeen(chain.store, record, chain.page, wallet, sinceBlock),
+    broadcaster: async (account, handle) =>
+      createRegistrationBroadcaster({
+        wallet,
+        account,
+        contractService: await chain.contracts.ready(),
+        handle,
+        page: chain.page,
+        nameClaims,
+        sponsor: (railName) => sponsor(account, railName),
+      }),
+  })
+}
 
 export interface AccountBroadcastsDeps {
   wallet: Service<ObsidionWallet>
@@ -33,7 +74,8 @@ export interface AccountBroadcastsDeps {
   prover: Prover
   /** What publishes the account's own deposit addresses. */
   slot(wallet: ObsidionWallet): BroadcastExecutor<BroadcastJobOf<"slot">>
-  registration?: RegistrationPorts
+  /** What sends and checks a registration's broadcast, once the sign-up passes its ports. */
+  registration?(wallet: ObsidionWallet): Omit<RegistrationExecutorDeps, "now">
   /** Where a sent broadcast stands. An unreachable node reads as `pending`. */
   txState(wallet: ObsidionWallet, txHash: string): Promise<BroadcastTxState>
   /** Runs a Task of the page's now. */
@@ -65,7 +107,7 @@ export function openAccountBroadcasts(deps: AccountBroadcastsDeps): AccountBroad
     executors: (wallet) => ({
       slot: deps.slot(wallet),
       registration: registration
-        ? registrationBroadcastExecutor({ ...registration, now: deps.now })
+        ? registrationBroadcastExecutor({ ...registration(wallet), now: deps.now })
         : unowed("the page's sign-up publishes no registration yet"),
       rotation: unowed("the app rotates no backup passkey"),
     }),

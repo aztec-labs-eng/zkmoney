@@ -43,7 +43,12 @@ import type {
   ObsidionWallet,
   TokenService,
 } from "@obsidion/sdk"
-import { openAccountBroadcasts, type AccountBroadcasts, type RegistrationPorts } from "./broadcasts"
+import {
+  openAccountBroadcasts,
+  registrationDeps,
+  type AccountBroadcasts,
+  type RegistrationPorts,
+} from "./broadcasts"
 
 /** How far the account's deposits are stored in the PXE. */
 export interface DepositReplay {
@@ -247,8 +252,8 @@ export interface AccountSipaDeps {
   tag?: string
   /** Runs a Task of the page's now. */
   wake(task: Task): Promise<void>
-  /** The tables of the SIPA sets the deployment has since retired. */
-  chain: Pick<ChainFacts, "sipaDeploymentTable">
+  /** The tables of the SIPA sets the deployment has since retired, and the fee token's bridge. */
+  chain: Pick<ChainFacts, "sipaDeploymentTable" | "feeTokenBridgeTuple">
   contracts: Service<ContractService>
   operations: Operations
   /** The page's one prover: a broadcast proves after the user's own transaction. */
@@ -266,6 +271,14 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
   const account = fixed("account", deps.account)
   const keys = openSipaKeys(page, deps.wallet, account, () => Promise.resolve(deps.msk))
   const recipient = deps.account.getAddress().toString()
+  const broadcastPage = {
+    ...page,
+    chain: {
+      ...page.chain,
+      sipaDeploymentTable: deps.chain.sipaDeploymentTable,
+      feeTokenBridgeTuple: deps.chain.feeTokenBridgeTuple,
+    },
+  }
   const broadcasts = openAccountBroadcasts({
     wallet: deps.wallet,
     db: deps.db,
@@ -275,10 +288,7 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     slot: (wallet) =>
       slotBroadcastExecutor({
         wallet,
-        page: {
-          ...page,
-          chain: { ...page.chain, sipaDeploymentTable: deps.chain.sipaDeploymentTable },
-        },
+        page: broadcastPage,
         sipaDeposits: store,
         sipaKeys: keys,
         sipaDiscovery: () => deps.discovery(),
@@ -293,7 +303,13 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
         oweFpcRefuel() {},
         now: deps.now,
       }),
-    ...(deps.registration && { registration: deps.registration }),
+    ...(deps.registration && {
+      registration: registrationDeps(deps.registration, {
+        store,
+        page: broadcastPage,
+        contracts: deps.contracts,
+      }),
+    }),
     txState: broadcastState,
     wake: deps.wake,
     now: deps.now,
