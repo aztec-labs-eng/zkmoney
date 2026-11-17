@@ -104,16 +104,19 @@ const {
   fetchSipaEvents: vi.fn(),
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  assertSubsidySweepsSipa,
-  buildSipaSweepBroadcasts,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
-  claimFpcSponsoredFee: () => ({}),
-  encodeRegistrationProofs: () => "0x",
-  fetchSipaEvents,
-}))
+async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sdk")>) {
+  return {
+    ...(await importOriginal()),
+    assertSubsidySweepsSipa,
+    buildSipaSweepBroadcasts,
+    buildClaimSponsorPayload,
+    buildClaimSubscribePayload,
+    claimFpcSponsoredFee: () => ({}),
+    encodeRegistrationProofs: () => "0x",
+    fetchSipaEvents,
+  }
+}
+vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: the sweep and claim payload builders take no seam; moved with them from web-wallet's webRegistrationBroadcastTokens tests
 
 const PAYLOAD = {
   sipaAddress: SIPA,
@@ -250,9 +253,10 @@ describe("createRegistrationBroadcaster", () => {
   })
 
   it("does not publish when the subsidy would deploy another SIPA", async () => {
-    assertSubsidySweepsSipa.mockRejectedValue(new Error("would deploy"))
+    const refused = new Error("would deploy")
+    assertSubsidySweepsSipa.mockRejectedValue(refused)
     const { broadcast, sent } = harness()
-    await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")
+    await expect(broadcast(PAYLOAD as never)).rejects.toBe(refused)
     expect(buildSipaSweepBroadcasts).not.toHaveBeenCalled()
     expect(sent).toEqual([])
   })
