@@ -73,6 +73,8 @@ function page(opts: {
       pubkeyHex: ROOT,
       credentialId: "cred",
       passkeys: opts.passkeys,
+      role: "sign-up",
+      backupEligible: true,
     },
     credentialId: "cred",
     acting,

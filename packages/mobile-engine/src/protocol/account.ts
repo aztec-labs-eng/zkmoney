@@ -36,6 +36,9 @@ export interface EngineBalance {
   arriving?: EngineAmount
 }
 
+/** Which of an account's passkeys signed in: the one it was made with, or a backup added since. */
+export type PasskeyRole = "sign-up" | "backup"
+
 /** The account a sign-in opened. */
 export interface SignedInAccount {
   address: string

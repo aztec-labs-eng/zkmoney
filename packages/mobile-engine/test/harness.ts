@@ -158,6 +158,8 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
   }
   return {
     address: ADDRESS,
+    role: "sign-up",
+    backupEligible: true,
     operations: operations(),
     milestones,
     deposits: deposits(),

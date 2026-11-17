@@ -4,7 +4,12 @@
  * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
  * them (docs/mobile/README.md, "A flow on the bridge").
  */
-import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
+import type {
+  AccountRequests,
+  EngineBalance,
+  PasskeyRole,
+  SignedInAccount,
+} from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
@@ -41,6 +46,10 @@ export interface EngineFailure {
 }
 
 export interface EngineAccount extends SignedInAccount {
+  /** The passkey that signed in, which signs the account's payments. */
+  role: PasskeyRole
+  /** That passkey's provider may copy it to the person's other devices, as its flags say. */
+  backupEligible: boolean
   /** Absent until a figure may show: the first read, or the one an earlier launch stored. */
   balance?: EngineBalance
   /** Absent until the page lists it. */

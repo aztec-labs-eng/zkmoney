@@ -1,10 +1,17 @@
 // Sign-in over a software passkey and an Ethereum that exists only in this file.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core"
+import {
+  credentialIdHash,
+  credentialIdToMetadata,
+  deriveBootstrapKey,
+  sealMasterKey,
+  type OxideL1Reader,
+  type RegistryTagResolution,
+} from "@obsidion/front-core"
 import type { PasskeyAssertResult, PasskeyCreation } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
-import { getContractAddress, namehash, type Address, type Hex } from "viem"
+import { bytesToHex, concat, getContractAddress, namehash, type Address, type Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keptAnswers, nameAccount, signIn, signUp, type SignInChain } from "../src/app/signIn"
 import type { PasskeyAssertion } from "../src/protocol"
@@ -20,9 +27,13 @@ const ROLLUP = "7"
 const ENS_DOMAIN = "zk.test"
 const VERIFIED_AND_BACKED_UP = 0x1d
 const NOT_VERIFIED = 0x19
+/** A security key's flags: verified, and held on that key alone. */
+const VERIFIED_ON_DEVICE = 0x05
 
 /** A P-256 key with a PRF, answering as iOS does: both slots and a challenge of its own. */
-function passkey(opts: { flags?: number; prf?: boolean } = {}) {
+function passkey(
+  opts: { flags?: number; prf?: boolean; attachment?: "platform" | "cross-platform" } = {},
+) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
   const { x, y } = publicKey.export({ format: "jwk" })
   const prfFirst = randomBytes(32)
@@ -30,6 +41,7 @@ function passkey(opts: { flags?: number; prf?: boolean } = {}) {
   const credentialId = randomBytes(16).toString("base64url")
   return {
     pubkey: hex(Buffer.from(x!, "base64url")) + hex(Buffer.from(y!, "base64url")),
+    prfFirst,
     prfSecond,
     credentialId,
     assert(): PasskeyAssertion {
@@ -48,7 +60,7 @@ function passkey(opts: { flags?: number; prf?: boolean } = {}) {
         clientDataJSON: hex(clientDataJSON),
         signature: hex(sign("sha256", signed, privateKey)),
         ...(opts.prf !== false && { prfFirst: hex(prfFirst), prfSecond: hex(prfSecond) }),
-        attachment: "platform",
+        attachment: opts.attachment ?? "platform",
       }
     },
   }
@@ -63,6 +75,10 @@ interface Account {
   msk: Fr
   owner: Address
   keys: string[]
+  /** Each key's metadata on L1, by key; any other key's names no credential the tests answer with. */
+  metadata?: Record<string, Hex>
+  /** How many keys L1 says the account holds, when more than it lists. */
+  authKeyCount?: number
   l2Address: string
   /** The name it registered. The passkey in this file carries "ada". */
   name: string
@@ -82,7 +98,7 @@ function chain(account?: Account): SignInChain {
   const entries = (a: Address) =>
     (at(a)?.keys ?? []).map((key) => ({
       key: { qx: `0x${key.slice(0, 64)}` as Hex, qy: `0x${key.slice(64)}` as Hex },
-      metadata: "0xab" as Hex,
+      metadata: at(a)?.metadata?.[key] ?? ("0xab" as Hex),
     }))
   const reader = {
     readNameOf: async (_registry: Address, a: Address) => {
@@ -92,7 +108,7 @@ function chain(account?: Account): SignInChain {
     getCode: async (a: Address) => (at(a) ? "0x60" : undefined),
     readAuthKeysCounted: async (a: Address, max: number) => ({
       entries: entries(a).slice(0, max),
-      authKeyCount: entries(a).length,
+      authKeyCount: at(a)?.authKeyCount ?? entries(a).length,
     }),
     readAccountMetadataRegistry: async () => address("metadata registry"),
     readUserRecord: async (_registry: Address, a: Address) => {
@@ -118,11 +134,57 @@ function chain(account?: Account): SignInChain {
         },
       ],
     },
+    resolveTag: async (tag): Promise<RegistryTagResolution> =>
+      account && tag === account.name
+        ? {
+            status: "resolved",
+            account: account.owner,
+            l2Address: account.l2Address,
+            rollupId: ROLLUP,
+            sipaStealthPublicKey: { x: 1n, y: 2n },
+            xmtpAddress: account.owner,
+          }
+        : { status: "notFound" },
     ensDomain: ENS_DOMAIN,
     accountService: {
       accountServiceUrl: "https://account-service.test",
       accountServiceTestMode: false,
     },
+  }
+}
+
+/** A backup's metadata as oxide's `add_passkey` writes it: its prefix, the envelope, then its id. */
+const backupMetadata = (envelope: Uint8Array, credentialId: string): Hex =>
+  concat([
+    "0x01",
+    credentialIdHash(credentialId),
+    bytesToHex(envelope),
+    credentialIdToMetadata(credentialId),
+  ])
+
+/**
+ * `key`'s account once `spare` is added as its backup: the master key sealed under the backup's
+ * first PRF output, for that account and that passkey unless `sealed` says otherwise.
+ */
+async function withBackup(
+  key: Passkey,
+  spare: Passkey,
+  sealed: { prf?: Uint8Array; account?: Address; listedAs?: string } = {},
+): Promise<Account> {
+  const account = await accountOf(key)
+  const envelope = await sealMasterKey({
+    masterKey: account.msk.toBuffer(),
+    prfOutput: sealed.prf ?? spare.prfFirst,
+    slot: "first",
+    account: sealed.account ?? account.owner,
+    credentialId: spare.credentialId,
+  })
+  const keys = [key.pubkey, spare.pubkey]
+  return {
+    ...account,
+    keys,
+    metadata: { [sealed.listedAs ?? spare.pubkey]: backupMetadata(envelope, spare.credentialId) },
+    l2Address: await deriveAddress(account.msk, keys),
   }
 }
 
@@ -153,8 +215,16 @@ describe("signIn", () => {
       pubkeyHex: key.pubkey,
       credentialId: answer.credentialId,
       passkeys: [key.pubkey],
+      role: "sign-up",
+      backupEligible: true,
       tag: "ada",
     })
+  })
+
+  it("says when the passkey is one no other device holds", async () => {
+    const key = passkey({ flags: VERIFIED_ON_DEVICE, attachment: "cross-platform" })
+    const found = await signIn(chain(await accountOf(key)), key.assert())
+    expect(found).toMatchObject({ role: "sign-up", backupEligible: false })
   })
 
   it("leaves an account that registered another name than the passkey's for the person to name", async () => {
@@ -221,6 +291,92 @@ describe("signIn", () => {
   })
 })
 
+describe("signIn with a backup passkey", () => {
+  it("opens the account its handle names as the backup, with the account's whole key set", async () => {
+    const key = passkey()
+    const spare = passkey()
+    const account = await withBackup(key, spare)
+    const found = await signIn(chain(account), spare.assert())
+    expect({ ...found, msk: found.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: spare.pubkey,
+      credentialId: spare.credentialId,
+      passkeys: [key.pubkey, spare.pubkey],
+      role: "backup",
+      backupEligible: true,
+      tag: "ada",
+    })
+  })
+
+  it("opens the account its sign-up passkey made as before, without reading the tag", async () => {
+    const key = passkey()
+    const spare = passkey()
+    const account = await withBackup(key, spare)
+    const unread = {
+      ...chain(account),
+      resolveTag: () => Promise.reject(new Error("the sign-up passkey read the tag")),
+    }
+    expect(await signIn(unread, key.assert())).toMatchObject({
+      address: account.l2Address,
+      pubkeyHex: key.pubkey,
+      passkeys: [key.pubkey, spare.pubkey],
+      role: "sign-up",
+      tag: "ada",
+    })
+  })
+
+  it.each([
+    {
+      name: "an envelope sealed for another account",
+      sealed: () => ({ account: address("another account") }),
+    },
+    { name: "an envelope another passkey's PRF sealed", sealed: () => ({ prf: randomBytes(32) }) },
+    {
+      // The credential names the entry, but its signature carries another key than the entry's.
+      name: "a backup listed under another key than its own",
+      sealed: (key: Passkey) => ({ listedAs: key.pubkey }),
+    },
+  ])("refuses $name", async ({ sealed }) => {
+    const key = passkey()
+    const spare = passkey()
+    const read = chain(await withBackup(key, spare, sealed(key)))
+    await expect(signIn(read, spare.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+
+  it("refuses an account that lists more keys than were read", async () => {
+    const key = passkey()
+    const spare = passkey()
+    const read = chain({ ...(await withBackup(key, spare)), authKeyCount: 9 })
+    await expect(signIn(read, spare.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+
+  it("finds no wallet when its handle names no account", async () => {
+    const key = passkey()
+    const spare = passkey()
+    // The account registered "bob", and the backup's handle carries "ada".
+    const read = chain({ ...(await withBackup(key, spare)), name: "bob" })
+    const first = spare.assert()
+    await expect(signIn(read, first)).rejects.toMatchObject({ code: "account.unlockWithPasskey" })
+    await expect(signIn(read, spare.assert(), first)).rejects.toMatchObject({
+      name: "NoWalletForPasskeyError",
+    })
+  })
+
+  it("refuses a backup's answer without user verification", async () => {
+    const key = passkey()
+    const spare = passkey({ flags: NOT_VERIFIED })
+    const read = chain(await withBackup(key, spare))
+    await expect(signIn(read, spare.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
+  })
+})
+
 describe("signIn through the claim ledger", () => {
   it("finds a sign-up that never paid on the passkey's second answer, under its reserved tag", async () => {
     const key = passkey()
@@ -237,6 +393,8 @@ describe("signIn through the claim ledger", () => {
       pubkeyHex: key.pubkey,
       credentialId: key.credentialId,
       passkeys: [key.pubkey],
+      role: "sign-up",
+      backupEligible: true,
       reserved: "ada",
     })
   })
@@ -310,7 +468,12 @@ describe("signIn through the claim ledger", () => {
 
 describe("signUp", () => {
   /** What creating `key` on this phone gives the page: its PRF in the second slot. */
-  const creation = (key: Passkey, verified = true, read?: boolean): PasskeyCreation => ({
+  const creation = (
+    key: Passkey,
+    verified = true,
+    read?: boolean,
+    backupEligible = true,
+  ): PasskeyCreation => ({
     created: {
       credentialId: "q83v",
       pubkey: Buffer.from(key.pubkey, "hex"),
@@ -321,8 +484,8 @@ describe("signUp", () => {
     ...(read !== undefined && { chained: { userVerified: read } as PasskeyAssertResult }),
     slot: "second",
     prfOutput: key.prfSecond,
-    securityKey: false,
-    backupEligible: true,
+    securityKey: !backupEligible,
+    backupEligible,
   })
 
   it("opens the account a sign-in with the passkey finds once the tag is claimed", async () => {
@@ -335,6 +498,8 @@ describe("signUp", () => {
       pubkeyHex: key.pubkey,
       credentialId: "q83v",
       passkeys: [key.pubkey],
+      role: "sign-up",
+      backupEligible: true,
     })
     expect(await signIn(chain(account), key.assert())).toMatchObject({ address: opened.address })
   })
@@ -346,6 +511,11 @@ describe("signUp", () => {
     await expect(signUp(deriveAddress, creation(passkey(), verified, read))).rejects.toMatchObject({
       code: "account.unlockFailed",
     })
+  })
+
+  it("says when the new passkey is one no other device holds", async () => {
+    const opened = await signUp(deriveAddress, creation(passkey(), true, undefined, false))
+    expect(opened).toMatchObject({ role: "sign-up", backupEligible: false })
   })
 
   it("takes the verification of the read that stood in for the creation", async () => {

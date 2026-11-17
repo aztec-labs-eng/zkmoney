@@ -71,7 +71,7 @@ export interface AccountBalance {
 }
 
 /** A signed-in account, registered in the PXE. */
-export interface OpenedAccount extends Payments {
+export interface OpenedAccount extends Payments, Pick<EngineAccount, "role" | "backupEligible"> {
   address: string
   /** The account's name, which a registration that settles on the page sets. */
   name: ReadonlyStore<string | undefined>
@@ -381,6 +381,8 @@ export function createEngine(deps: EngineDeps): Engine {
       ...(held && {
         account: {
           address: held.address,
+          role: held.role,
+          backupEligible: held.backupEligible,
           ...(named && { tag: named }),
           // A figure read before the last deposit was stored may lack it.
           ...(view &&

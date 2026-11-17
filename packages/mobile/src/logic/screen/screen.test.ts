@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineState } from "@obsidion/mobile-engine/protocol"
+import type { EngineAccount, EngineState } from "@obsidion/mobile-engine/protocol"
 import { screenFor, type AppScreen } from "./screen.ts"
 
 const page = { protocol: 1, build: "b", network: "sandbox", threads: true, prover: "wasm" } as const
 const LOADING: EngineState = { ...page, wallet: "loading" }
 const READY: EngineState = { ...page, wallet: "ready" }
 const FAILED: EngineState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }
-const account = { address: "0x1f" }
+const account: EngineAccount = { address: "0x1f", role: "sign-up", backupEligible: true }
 const HOME: AppScreen = { name: "home", account }
 const SIGN_IN: AppScreen = { name: "signIn" }
 const ENGINE: AppScreen = { name: "engine" }

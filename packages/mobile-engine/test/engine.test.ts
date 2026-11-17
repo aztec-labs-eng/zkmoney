@@ -154,6 +154,8 @@ describe("engine account", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)?.account).toEqual({
       address: ADDRESS,
+      role: "sign-up",
+      backupEligible: true,
       tag: "ada",
       balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
@@ -170,6 +172,12 @@ describe("engine account", () => {
     await held.balance.refresh()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
+  })
+
+  it("says which of the account's passkeys signed in", async () => {
+    const page = (open = running(holding(account({ role: "backup", backupEligible: false }))))
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account).toMatchObject({ role: "backup", backupEligible: false })
   })
 
   it("shows the address the account holds from its sign-in, and its broadcast as the records hold it", async () => {

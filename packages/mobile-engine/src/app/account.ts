@@ -210,6 +210,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       })(),
     },
   }
+  /** Where a tag resolves: the Registry the deployment's manifest names. */
+  const registry = {
+    publicClient: l1,
+    manifestUrl: ctx.oxide.manifestUrl,
+    portal: ctx.oxide.portal,
+    network,
+    ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
+  }
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
@@ -233,6 +241,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => ({
     deriveAddress,
     identity: await identity(tuple),
+    resolveTag: (tag) => resolveTagViaRegistry(tag, { ...registry, tuple }),
     ensDomain: required(tuple, "ensDomain"),
     accountService: ctx.accountService,
   })
@@ -409,13 +418,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       async () =>
         new PaylinkService(wallet, account, main, contracts, undefined, await connected()),
     )
-    const registry = {
-      publicClient: l1,
-      manifestUrl: ctx.oxide.manifestUrl,
-      portal: ctx.oxide.portal,
-      network,
-      ...(ctx.oxide.expectedGitSha && { expectedGitSha: ctx.oxide.expectedGitSha }),
-    }
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = core.contacts
     const { operations } = core
@@ -567,6 +569,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       registration: accountRegistration,
       node: wallet.node,
       address: recipient.toString(),
+      role: found.role,
+      backupEligible: found.backupEligible,
       name,
       ...(found.reserved && { reserved: found.reserved }),
       sipa,
