@@ -23,8 +23,6 @@ import {
   type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
-  oxideAccountPasskey,
-  runOperation,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -59,11 +57,11 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { withTimeout } from "@obsidion/front-core"
+import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
@@ -72,6 +70,7 @@ import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
+import { runOperation } from "../operations/operations"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,

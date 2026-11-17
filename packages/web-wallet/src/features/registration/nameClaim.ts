@@ -8,20 +8,19 @@
 import type { Hex } from "viem"
 import {
   claimRefusalReason,
-  rememberReissuedClaim,
   withClaimRetry,
   type NameClaimRecord,
   type NameClaims,
   type PendingRegistrationRecord,
   type RegistrationStore,
-  type SignupStash,
-  accountServiceFor,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { reportShortAsk } from "../../config/registrationAsks"
 import type { OnboardingKeys } from "../../session/account"
 import type { PageFacts } from "../../session/pageChain"
+import { accountServiceFor } from "./registrationDeps"
+import { rememberReissuedClaim } from "./registrationTerms"
+import type { SignupStash } from "./signupStash"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */
 export const CLAIM_WAIT_NOTICE = "Waiting for this name's reservation to clear…"
@@ -108,6 +107,6 @@ export async function requireNameClaim(
     ...(fresh.terms ? { terms: { ...fresh.terms } } : {}),
   }
   await store.put(claim)
-  rememberReissuedClaim(own.registrations, record, fresh, reportShortAsk)
+  rememberReissuedClaim(own.registrations, record, fresh)
   return claim
 }

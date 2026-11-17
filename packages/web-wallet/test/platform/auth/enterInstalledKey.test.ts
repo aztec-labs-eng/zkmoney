@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("../../../src/config/oxideTuple", () => ({
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
 const FACTORY = `0x${"11".repeat(20)}` as const
@@ -60,7 +61,6 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   createOxideL1Reader: () => ({
     readNameOf: h.readNameOf,
     getCode: h.getCode,

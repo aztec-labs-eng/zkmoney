@@ -1,4 +1,4 @@
-import { runOperation, type OperationHandle } from "@obsidion/front-core"
+import { runOperation, type OperationHandle } from "../operations/operations"
 import type { Session } from "../../session/session"
 import { linkIdentity } from "./linkIdentity"
 

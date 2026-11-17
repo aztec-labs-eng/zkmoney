@@ -41,21 +41,22 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const core = await importOriginal<typeof import("@obsidion/front-core")>()
+  return { ...core, openContractService: () => core.fixed("contractService", {}) }
+})
+vi.mock("../../../src/features/onboarding/oxideOnboarding", async () => {
+  const { matchWireNameHash } = await import("@obsidion/front-core")
   return {
-    ...core,
-    openContractService: () => core.fixed("contractService", {}),
-    reservedNameHashes: h.reservedNameHashes,
-    boundNameGrantOwner: h.boundNameGrantOwner,
+    enterWithPasskey: h.enterWithPasskey,
+    confirmTag: h.confirmTag,
+    // The real matching, without the module that drags the Aztec stack in.
+    reservedTagMatch: (hashes: `0x${string}`[], ensDomain: string, handle: string) =>
+      hashes.map((hash) => matchWireNameHash(handle, ensDomain, hash)).find(Boolean) ?? null,
+    // The class the screen matches by instanceof; the real one drags the Aztec stack in.
+    PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
+      name = "PasskeySetUnreadError"
+    },
   }
 })
-vi.mock("../../../src/features/onboarding/oxideOnboarding", () => ({
-  enterWithPasskey: h.enterWithPasskey,
-  confirmTag: h.confirmTag,
-  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-  PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
-    name = "PasskeySetUnreadError"
-  },
-}))
 vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/onboarding/findPasskeyByTag")>()),
   lookupPasskeyByTag: h.lookup,
@@ -63,6 +64,10 @@ vi.mock("../../../src/features/onboarding/findPasskeyByTag", async (importOrigin
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveSignInTag: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
+}))
+vi.mock("../../../src/features/onboarding/recoveryProbes", () => ({
+  reservedNameHashes: h.reservedNameHashes,
+  boundNameGrantOwner: h.boundNameGrantOwner,
 }))
 vi.mock("../../../src/session/account", async (importOriginal) => ({
   // The session's own identity view.
