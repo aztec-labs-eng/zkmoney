@@ -3,11 +3,20 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries, type RegistrationPending } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
-import { sponsoredRail } from "../../../src/features/registration/registrationTasks"
-import { sponsoredRailPending } from "../../../src/features/registration/sponsoredRailReadiness"
+import {
+  railWaits,
+  sponsoredRail,
+  sponsoredRailPending,
+  type RailServices,
+} from "../../src/core/sponsorship"
+import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/query"
+import { fixed } from "../../src/engine/service"
+import {
+  RegistrationPendingError,
+  type RegistrationPending,
+} from "../../src/oxide/registrationGate"
 
 const MESSAGE: RegistrationPending = { pending: "message" }
 const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }
@@ -15,18 +24,21 @@ const IMPORT: RegistrationPending = { pending: "import", messageHash: Fr.ONE }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** A rail whose reads answer `answers` in turn, then the last one again. */
-function rail(answers: (RegistrationPending | false)[], read?: typeof sponsoredRailPending) {
+function rail(
+  answers: (RegistrationPending | false)[],
+  read?: (ready: RailServices) => Promise<RegistrationPending | false>,
+) {
   const pace = createPace({ signalled: true })
   const query = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })
   let imported = () => {}
   let reads = 0
   const entry = sponsoredRail(
+    query,
     {
       wallet: fixed("wallet", { node: {} } as ObsidionWallet),
       contractService: fixed("contractService", {} as ContractService),
       account: fixed("account", {} as ObsidionAccount),
     },
-    { page: { query } } as unknown as ClaimSponsorDeps["session"],
     {
       read:
         read ?? (async () => answers[Math.min(reads++, answers.length - 1)] as RegistrationPending),
@@ -73,7 +85,9 @@ describe("sponsoredRail", () => {
   })
 
   it("keeps a read that cannot answer as read-error", async () => {
-    const r = rail([], sponsoredRailPending)
+    const r = rail([], () =>
+      sponsoredRailPending(() => Promise.reject(new Error("node unreachable"))),
+    )
     expect(await r.entry.read()).toEqual({ pending: "read-error" })
   })
 
@@ -85,5 +99,31 @@ describe("sponsoredRail", () => {
     r.imported()
     expect(await read).toEqual(MESSAGE)
     expect(r.reads()).toBe(2)
+  })
+})
+
+describe("sponsoredRailPending", () => {
+  it("reads the account as ready once the registered rail sponsors it", async () => {
+    expect(await sponsoredRailPending(() => Promise.resolve({}))).toBe(false)
+  })
+
+  it("answers why the rail cannot sponsor the account yet", async () => {
+    const sponsor = () => Promise.reject(new RegistrationPendingError(MESSAGE))
+    expect(await sponsoredRailPending(sponsor)).toEqual(MESSAGE)
+  })
+
+  it("answers read-error for any other failure", async () => {
+    const sponsor = () => Promise.reject(new Error("node unreachable"))
+    expect(await sponsoredRailPending(sponsor)).toEqual({ pending: "read-error" })
+  })
+})
+
+describe("railWaits", () => {
+  it.each([
+    { name: "unread", state: { status: "pending" } as const, waits: undefined },
+    { name: "pending", state: { status: "ready", value: MESSAGE } as const, waits: true },
+    { name: "ready to ride", state: { status: "ready", value: false } as const, waits: false },
+  ])("reads $name as $waits", ({ state, waits }) => {
+    expect(railWaits(state as Parameters<typeof railWaits>[0])).toBe(waits)
   })
 })

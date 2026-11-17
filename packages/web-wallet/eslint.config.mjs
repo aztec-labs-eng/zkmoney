@@ -44,7 +44,6 @@ export default migrated({
     "src/session/sessionReload.ts",
     "src/features/registration/webRegistration.ts",
     "src/features/registration/registrationRecovery.ts",
-    "src/features/registration/registrationTasks.ts",
     "src/features/registration/useRegistrationPricing.ts",
     "src/features/registration/sponsoredRailReadiness.ts",
     "src/features/registration/signupStash.ts",
