@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { createKeyedTurn } from "@obsidion/front-core"
 import { describe, expect, it, vi } from "vitest"
 import {
   ObsidionAccount,
@@ -8,11 +7,12 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 
-import {
-  singleKeyAccount,
-  sponsorAccounts,
-} from "../../../src/features/registration/sponsorAccounts"
-import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
+import { singleKeyAccount, sponsorAccounts } from "../../../src/core/rotation/sponsorAccounts"
+import { createKeyedTurn } from "../../../src/engine/turns"
+
+/** What the front refuses a registration with once its session changed. */
+class SessionChangedError extends Error {}
+
 type Deps = Parameters<typeof sponsorAccounts>[0]
 type Session = Deps["session"]
 
@@ -117,7 +117,13 @@ function harness(opts: {
   } as never
   const acting = account(TWO_KEY)
   return {
-    deps: { wallet, session, holdsSubscription, registering: createKeyedTurn() },
+    deps: {
+      wallet,
+      session,
+      holdsSubscription,
+      registering: createKeyedTurn(),
+      sessionChanged: () => new SessionChangedError(),
+    },
     acting,
     created,
     providerFor,

@@ -124,6 +124,7 @@
   "packages/web-wallet/test/ethRecipientCheck.test.tsx",
   "packages/web-wallet/test/features/onboarding/claimSponsorship.retired.test.ts",
   "packages/web-wallet/test/features/onboarding/registration/registrationRail.test.ts",
+  "packages/web-wallet/test/features/onboarding/sponsorAccounts.test.ts",
   "packages/web-wallet/test/features/paylink/visitor/paylinkVoucherAvailable.test.ts",
   "packages/web-wallet/test/features/token/manifestBridges.test.ts",
   "packages/web-wallet/test/features/token/txAmountCap.test.ts",
