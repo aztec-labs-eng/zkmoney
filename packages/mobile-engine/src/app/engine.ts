@@ -387,7 +387,7 @@ export function createEngine(deps: EngineDeps): Engine {
         const wake = (task: Task) => void runtime?.wake(task)
         // A burn a reorg reopens or fails moves the balance.
         const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
-        const savings = held.savingsTasks(wake)
+        const savingsTasks = held.savingsTasks(wake)
         runtime = startRuntime(
           [
             deposits,
@@ -397,7 +397,7 @@ export function createEngine(deps: EngineDeps): Engine {
             sweep,
             marks,
             ...withdrawals,
-            ...savings,
+            ...savingsTasks,
           ],
           { ...deps.runtime, milestones: held.milestones },
         )

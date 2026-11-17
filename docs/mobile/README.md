@@ -131,9 +131,9 @@ The account's activity lists each withdrawal, from its record in the Store (`src
 
 ## Savings
 
-The page makes no Savings move, but it settles the account's (`src/app/moves.ts`). At sign-in it opens the moves' **Store** (`createMoveStore`) and builds front-core's `movesPorts` over the account's fixed Services, the balance **Store** and the page's platform (`pagePlatform`). Its **Tasks** come from `savingsTasks`:
+The page makes no Savings move, but it settles the account's (`src/app/moves.ts`). At sign-in it opens the moves' **Store** (`createMoveStore`) and builds front-core's `movesPorts` over the account's fixed Services, the balance **Store** and the page's platform (`pagePlatform`). Its **Tasks** come from `openSavingsTasks`:
 
-- `savingsLookup`, which finds the share token of each holding the profile lists, after the first balance, and has each pass of the transfer scan read it beside Main's with `alsoRead`;
+- `savingsLookup`, which finds the share token of each holding the profile lists, after the first balance, and has each pass of the transfer scan read it beside Main's with `alsoRead`. A token two holdings share is read once;
 - `settleMoves`, which carries each open move on every 10 seconds once the first balance is in, claims its deposit and reads the balance again;
 - `replayMoves`, which rebuilds the moves another device made from the recovery events of the account's burns, once per sign-in, after `firstBalance` and `depositsReplayed`. It settles them and then marks `movesReplayed`, so the boot sync ends with their deposits in.
 
@@ -141,7 +141,7 @@ None of them sends a move. Only a move's send reads its sponsor, its limit and a
 
 The activity lists no move yet, since `activityItems` drops the `move` kind. Front-core's feed still joins each move to its burn, so the burn does not list as a withdrawal.
 
-The state's `account.savings` is front-core's Savings line (`savingsLine`) over the holdings, their prices, the balance **Store**, the moves and the withdrawals (`src/app/savings.ts`). It is absent until the deployment's holdings and each holding's shares are read, and stays absent while the first read of the holdings fails. It then says whether the app offers Savings, as the web wallet's nav does: the profile lists a holding, or the account holds shares of one. It also says whether every line is read, gives each line's shares, value in dollars, rate and price time, and the total once every line with shares is priced. The prices are read every minute while the app listens. No screen shows them yet.
+The state's `account.savings` is front-core's Savings line (`savingsLine`) over the holdings, their prices, the balance **Store**, the moves and the withdrawals (`openSavings` in `src/app/savings.ts`). It is absent until the deployment's holdings and each holding's shares are read, and stays absent while the first read of the holdings fails. It then says whether the app offers Savings, as the web wallet's nav does: the profile lists a holding, or the account holds shares of one. It also says whether every line is read, gives each line's shares, value in dollars, rate and price time, and the total once every line with shares is priced. The prices are read every minute while the app listens. No screen shows them yet.
 
 ## The actions
 

@@ -1,24 +1,33 @@
 /**
  * The account's Savings in the engine's state: front-core's Savings line, with its dollar figures
- * as text, from the moment the deployment's holdings and the account's shares are read.
+ * as text, from the moment the deployment's holdings and the account's shares are read, following
+ * the shares the balance stores.
  */
 import type { SkyEscrowHolding, OxideBridge } from "@obsidion/core/oxide"
 import {
   balanceScope,
+  createBalanceStore,
+  fixed,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   RATE_SCALE,
   selectSavingsLine,
   type BalanceEntry,
+  type ChainReads,
   type RecordSet,
   type SavingsPrice,
 } from "@obsidion/front-core"
-import { afterEach, describe, expect, it } from "vitest"
-import { accountSavings } from "../src/app/savings"
+import type { ObsidionAccount } from "@obsidion/sdk"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { accountSavings, openSavings } from "../src/app/savings"
 import type { EngineSavings } from "../src/protocol"
 import { account, holding, running, SIGN_IN } from "./harness"
 
 const WAD = 10n ** 18n
-const SCOPE = balanceScope("sandbox", `0x${"2b".repeat(32)}`)
+const COMPLETE_ADDRESS = `0x${"2b".repeat(32)}`
+const SCOPE = balanceScope("sandbox", COMPLETE_ADDRESS)
+const NONE = { records: [], loaded: true, failed: false }
 const bridge = (byte: string) => ({ portal: `0x${byte.repeat(20)}` } as OxideBridge)
 const sky = (id: string, byte: string): SkyEscrowHolding => ({
   id,
@@ -79,6 +88,11 @@ const savings = (
     ),
   )
 
+const stops: (() => void)[] = []
+afterEach(() => {
+  for (const stop of stops.splice(0)) stop()
+})
+
 describe("the account's Savings", () => {
   it("is absent until the deployment's holdings are read", () => {
     expect(savings([LISTED.id], held(), [], { status: "pending" })).toBeUndefined()
@@ -87,6 +101,37 @@ describe("the account's Savings", () => {
   it("is absent while the first read of the deployment's holdings has failed", () => {
     const failed = { status: "failed", error: new Error("L1 is down") } as const
     expect(savings([LISTED.id], held(), [], failed)).toBeUndefined()
+  })
+
+  it("follows the shares the balance stores", async () => {
+    const balances = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => 1 })
+    const chain = {
+      holdings: memoryStore(DEPLOYMENT).readonly,
+      savingsPrices: memoryStore({
+        status: "ready",
+        value: [price(LISTED, 2n * WAD)],
+        refreshing: false,
+      }).readonly,
+    } as unknown as Pick<ChainReads, "holdings" | "savingsPrices">
+    const owner = { getCompleteAddress: () => ({ toString: () => COMPLETE_ADDRESS }) }
+    const state = openSavings(
+      {
+        page: { config: { holdings: [LISTED.id], network: "sandbox" }, chain },
+        moves: { view: memoryStore(NONE).readonly },
+        withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
+      },
+      fixed("account", owner as unknown as ObsidionAccount),
+      balances,
+    )
+    stops.push(state.subscribe(() => {}))
+    const valued = () => state.get()?.lines.map(({ shares, valueAtomic }) => [shares, valueAtomic])
+    expect(state.get()).toBeUndefined()
+
+    await balances.write(SCOPE, UNLISTED.l2Token, 0n, 1)
+    await balances.write(SCOPE, LISTED.l2Token, 5n * WAD, 1)
+    await vi.waitFor(() => expect(valued()).toEqual([[`${5n * WAD}`, `${10n * WAD}`]]))
+    await balances.write(SCOPE, LISTED.l2Token, 7n * WAD, 2)
+    await vi.waitFor(() => expect(valued()).toEqual([[`${7n * WAD}`, `${14n * WAD}`]]))
   })
 
   it("values each line's shares in dollars at its own price, and totals them", () => {
@@ -125,11 +170,6 @@ describe("the account's Savings", () => {
 })
 
 describe("the engine's state", () => {
-  const stops: (() => void)[] = []
-  afterEach(() => {
-    for (const stop of stops.splice(0)) stop()
-  })
-
   it("carries the signed-in account's Savings", async () => {
     const lines: EngineSavings = { available: true, hydrated: false, decimals: 18, lines: [] }
     const page = running(holding(account({ savings: memoryStore(lines).readonly })))

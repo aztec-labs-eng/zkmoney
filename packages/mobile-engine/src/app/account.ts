@@ -14,7 +14,6 @@ import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
   deploymentScanRange,
-  derived,
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
@@ -25,9 +24,6 @@ import {
   openSessionCore,
   openTeeSigner,
   resolveTagViaRegistry,
-  savingsLine,
-  savingsLookup,
-  selectSavingsListed,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
@@ -57,9 +53,9 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
-import { moveTasks, pagePlatform, sendsNoMove } from "./moves"
+import { openSavingsTasks, pagePlatform, sendsNoMove } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
-import { accountSavings } from "./savings"
+import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { openWithdrawals } from "./withdrawals"
@@ -345,6 +341,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts: book,
       linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
     })
+    const services = { wallet: fixed("wallet", wallet), account: fixed("account", account) }
     const contacts = openContacts({
       book,
       transactions: activity.transactions,
@@ -361,78 +358,57 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       withdrawalTasks: withdrawals.tasks(core),
-      savings: derived(
-        [
-          reads.holdings,
-          savingsLine(
-            {
-              page: { config: { holdings: ctx.savings.holdings, network }, chain: reads },
-              moves,
-              withdrawals: core.withdrawals,
-            },
-            fixed("account", account),
-            balances,
-          ),
-        ],
-        (holdings, line) =>
-          accountSavings(selectSavingsListed(holdings, ctx.savings.holdings), line),
-      ),
-      savingsTasks(wake) {
-        const services = { wallet: fixed("wallet", wallet), account: fixed("account", account) }
-        const ports = movesPorts({
-          ...services,
-          token: fixed("token", main),
-          contractService: fixed("contractService", contracts),
-          withdrawals: core.withdrawals,
-          withdrawalTracker: core.withdrawalTracker,
-          operations,
+      savings: openSavings(
+        {
+          page: { config: { holdings: ctx.savings.holdings, network }, chain: reads },
           moves,
-          db,
-          wake,
-          page: {
-            now: page.now,
-            prover: page.prover,
-            chain: {
-              holdings: reads.holdings,
-              holdingPrice: reads.holdingPrice,
-              oxideTuple: chain.oxideTuple,
-              txAmountCap: chain.txAmountCap,
-              portalTuple: chain.portalTuple,
-              withdrawalExecutorAt,
-              executorPortalAt,
-              teeSignerOfToken: sendsNoMove("a Savings token's co-signer"),
+          withdrawals: core.withdrawals,
+        },
+        services.account,
+        balances,
+      ),
+      savingsTasks: openSavingsTasks({
+        ...services,
+        db,
+        moves,
+        withdrawals: core.withdrawals,
+        now: page.now,
+        holdings: reads.holdings,
+        shareToken: (l2Token) => others(l2Token).ready(),
+        scan: activity.scan,
+        milestones: core.milestones,
+        ports: (wake) =>
+          movesPorts({
+            ...services,
+            token: fixed("token", main),
+            contractService: fixed("contractService", contracts),
+            withdrawals: core.withdrawals,
+            withdrawalTracker: core.withdrawalTracker,
+            operations,
+            moves,
+            db,
+            wake,
+            page: {
+              now: page.now,
+              prover: page.prover,
+              chain: {
+                holdings: reads.holdings,
+                holdingPrice: reads.holdingPrice,
+                oxideTuple: chain.oxideTuple,
+                txAmountCap: chain.txAmountCap,
+                portalTuple: chain.portalTuple,
+                withdrawalExecutorAt,
+                executorPortalAt,
+                teeSignerOfToken: sendsNoMove("a Savings token's co-signer"),
+              },
+              config: { holdings: ctx.savings.holdings, network, l1ChainId },
+              tokenServices: (_account, l2Token) => others(l2Token),
             },
-            config: { holdings: ctx.savings.holdings, network, l1ChainId },
-            tokenServices: (_account, l2Token) => others(l2Token),
-          },
-          balances: balances.view,
-          sighted: memoryStore(false).readonly,
-          platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
-        })
-        const { scan } = activity
-        // Each holding's share token is read beside Main's from the first balance on.
-        const lookup = savingsLookup({
-          ...services,
-          scan,
-          lookup: async () => {
-            const { holdings } = await reads.holdings.read()
-            const held = new Set(holdings.map((h) => h.held.l2Token.toLowerCase()))
-            return [...held].map((l2Token) => async () => ({
-              tokenService: await others(l2Token).ready(),
-            }))
-          },
-        })
-        const deps = { db, moves, withdrawals: core.withdrawals, now: page.now }
-        return [
-          lookup,
-          ...moveTasks({
-            ...deps,
-            ports,
-            milestones: core.milestones,
-            refreshBalance: () => scan.refreshBalance(),
+            balances: balances.view,
+            sighted: memoryStore(false).readonly,
+            platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
           }),
-        ]
-      },
+      }),
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

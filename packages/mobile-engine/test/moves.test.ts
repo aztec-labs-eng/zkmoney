@@ -1,6 +1,7 @@
 /**
- * An account's Savings moves in the engine: after sign-in a move another device made is rebuilt and
- * settled, and a pending one settles, with neither reaching a send or an L1 step. The page refuses a
+ * An account's Savings moves in the engine: after sign-in the transfer scan reads each holding's
+ * share token, a move another device made is rebuilt and settled, and a pending one settles, with
+ * neither reaching a send or an L1 step. The page refuses a
  * move's own L1 step and its send, and the activity lists a move's burn as no withdrawal of its own.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
@@ -21,16 +22,18 @@ import {
   openSessionCore,
   service,
   type BurnRequest,
+  type ChainReads,
   type MovePorts,
   type MoveStore,
   type MovesAccount,
   type Service,
+  type TransferScan,
 } from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex, PublicClient } from "viem"
 import { openActivity } from "../src/app/activity"
-import { moveTasks, pagePlatform } from "../src/app/moves"
+import { openSavingsTasks, pagePlatform } from "../src/app/moves"
 import { SKY_HOLDING } from "../../front-core/test/services/moves/fixtures"
 import { moveWorld, runRoute, type MoveWorld } from "../../front-core/test/services/moves/moveWorld"
 import { account, holding, running, SIGN_IN } from "./harness"
@@ -69,13 +72,37 @@ function tasksOnly(world: MoveWorld, reached: string[]): MovePorts {
   return { rails: world.ports.rails, account }
 }
 
-/** The engine, signed in to an account whose moves are `world`'s, while the app listens. */
-async function signIn(world: MoveWorld, ports: Service<MovePorts>, catchUp = createCatchUp()) {
+/**
+ * The engine, signed in to an account whose moves are `world`'s, while the app listens. `holdings`:
+ * the share tokens of the deployment's holdings, which `scan` reads.
+ */
+async function signIn(
+  world: MoveWorld,
+  ports: Service<MovePorts>,
+  {
+    catchUp = createCatchUp(),
+    holdings = [] as string[],
+    scan = { alsoRead: () => {}, refreshBalance: async () => {} } as Pick<
+      TransferScan,
+      "alsoRead" | "refreshBalance"
+    >,
+  } = {},
+) {
   const milestones = createMilestones({ catchUp, sinceLoad: () => 0 })
+  const deployment = { holdings: holdings.map((l2Token) => ({ held: { l2Token } })), rejected: [] }
   const held = account({
     milestones,
-    savingsTasks: () =>
-      moveTasks({ ...world.deps, ports, milestones, refreshBalance: async () => {} }),
+    savingsTasks: openSavingsTasks({
+      ...world.deps,
+      wallet: fixed("wallet", {} as ObsidionWallet),
+      account: fixed("account", {} as ObsidionAccount),
+      holdings: { read: async () => deployment } as unknown as Pick<ChainReads["holdings"], "read">,
+      shareToken: async (l2Token) =>
+        ({ tokenAddress: { toString: () => l2Token } } as unknown as TokenService),
+      scan,
+      milestones,
+      ports: () => ports,
+    }),
   })
   const page = running(holding(held))
   ends.push(page.stop, () => page.engine.close())
@@ -115,13 +142,33 @@ describe("the engine's moves", () => {
     // A scan that rebuilds the history before the first balance opens the boot sync.
     const rebuilt = catchUp.begin()
 
-    const milestones = await signIn(world, ports, catchUp)
+    const milestones = await signIn(world, ports, { catchUp })
     rebuilt()
     await vi.waitFor(() => expect(milestones.reached("depositsReplayed")).toBe(true))
 
     expect(milestones.reached("movesReplayed")).toBe(false)
     open()
     await vi.waitFor(() => expect(milestones.reached("movesReplayed")).toBe(true))
+  })
+})
+
+describe("the engine's Savings lookup", () => {
+  it("has the transfer scan read each share token once, however many holdings name it", async () => {
+    const world = await moveWorld()
+    const share = (byte: string) => `0x${byte.repeat(32)}`
+    const read: string[] = []
+    const scan = {
+      alsoRead: (token: string) => void read.push(token),
+      refreshBalance: async () => {},
+    }
+
+    await signIn(world, fixed("ports", tasksOnly(world, [])), {
+      holdings: [share("b1"), share("b2"), share("B1")],
+      scan,
+    })
+
+    await vi.waitFor(() => expect(new Set(read)).toEqual(new Set([share("b1"), share("b2")])))
+    expect(read).toHaveLength(2)
   })
 })
 

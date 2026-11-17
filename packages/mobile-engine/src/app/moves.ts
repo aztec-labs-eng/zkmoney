@@ -5,14 +5,18 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   moveWords,
   replayMoves,
+  savingsLookup,
   settleMoves,
+  type ChainReads,
   type Milestones,
   type MovePorts,
   type MovesDeps,
   type MovesPlatform,
   type Service,
   type Task,
+  type TransferScan,
 } from "@obsidion/front-core"
+import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 
 /** The Tasks the engine runs for an account's Savings, given how it wakes one. */
@@ -54,16 +58,37 @@ export function pagePlatform(page: {
 }
 
 /**
- * Settles the account's open moves, and once per sign-in rebuilds the moves another device made,
- * after the first balance and the deposits' replay.
+ * The account's Savings Tasks. After the first balance, the lookup has each pass of the transfer scan
+ * read the share token of every holding the deployment has. The moves' Tasks settle the account's
+ * open moves, and once per sign-in rebuild the moves another device made, after the first balance
+ * and the deposits' replay.
  */
-export function moveTasks(
+export function openSavingsTasks(
   deps: MovesDeps & {
-    ports: Service<MovePorts>
+    wallet: Service<ObsidionWallet>
+    account: Service<ObsidionAccount>
+    holdings: Pick<ChainReads["holdings"], "read">
+    shareToken(l2Token: string): Promise<TokenService>
+    scan: Pick<TransferScan, "alsoRead" | "refreshBalance">
     milestones: Pick<Milestones, "mark">
-    refreshBalance: () => Promise<void>
+    ports(wake: (task: Task) => void): Service<MovePorts>
   },
-): Task[] {
-  const settle = settleMoves(deps)
-  return [settle, replayMoves({ ...deps, settle })]
+): SavingsTasks {
+  return (wake) => {
+    const lookup = savingsLookup({
+      wallet: deps.wallet,
+      account: deps.account,
+      scan: deps.scan,
+      lookup: async () => {
+        const { holdings } = await deps.holdings.read()
+        const tokens = new Set(holdings.map((h) => h.held.l2Token.toLowerCase()))
+        return [...tokens].map((l2Token) => async () => ({
+          tokenService: await deps.shareToken(l2Token),
+        }))
+      },
+    })
+    const ports = deps.ports(wake)
+    const settle = settleMoves({ ...deps, ports, refreshBalance: () => deps.scan.refreshBalance() })
+    return [lookup, settle, replayMoves({ ...deps, ports, settle })]
+  }
 }
