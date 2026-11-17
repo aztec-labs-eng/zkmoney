@@ -35,6 +35,7 @@ import { serve, type PageEntry } from "../src/app/serve"
 import type {
   EngineActivity,
   EngineContacts,
+  EngineReceiveCode,
   EngineRegistration,
   EngineRequestLists,
   EngineState,
@@ -175,6 +176,14 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       tasks: [],
       state: memoryStore<EngineRegistration | undefined>(undefined).readonly,
       act: () => Promise.resolve(null),
+    },
+    receiveCode: {
+      state: memoryStore<EngineReceiveCode | undefined>(undefined).readonly,
+      task: task("receiveCode", { needs: {}, every: "once", run: async () => {} }),
+      set: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+      showNext: () => {},
+      dispose: () => {},
     },
     ...over,
   }

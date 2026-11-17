@@ -14,6 +14,8 @@ import {
   RequestLinkMintError,
   sponsorshipRefusal,
   type Contacts,
+  type MintedRequestLink,
+  type MintRequestLinkArgs,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
@@ -87,6 +89,47 @@ export interface Payments {
     operationId?: string,
   ): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
+}
+
+/** What a code's request asks for, and for how long. */
+export type CodeRequestForm = Pick<
+  MintRequestLinkArgs,
+  "amountInput" | "noteInput" | "durationMs" | "now"
+>
+
+/**
+ * A request for `tag` at `requester`, as the web wallet's compact Receive code. A screen checks
+ * the amount first, so a bad one is a bug.
+ */
+export async function mintCodeRequest(
+  deps: {
+    token: Pick<TokenService, "fetchTokenInformation">
+    networkId: string
+    linkOrigin: string
+  },
+  tag: string,
+  requester: string,
+  form: CodeRequestForm,
+): Promise<MintedRequestLink> {
+  const { address, decimals, symbol } = await deps.token.fetchTokenInformation()
+  try {
+    return mintRequestLink({
+      requestId: randomCodeRequestId(),
+      compact: true,
+      requesterTag: tag,
+      requesterAddress: requester,
+      tokenAddress: address,
+      tokenDecimals: decimals,
+      tokenSymbol: symbol,
+      networkId: deps.networkId,
+      baseUrl: deps.linkOrigin,
+      ...form,
+    })
+  } catch (e) {
+    if (e instanceof RequestLinkMintError)
+      throw new WalletError("invariant", e.message, { cause: e })
+    throw e
+  }
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -249,29 +292,13 @@ export function openPayments(deps: PaymentsDeps): Payments {
       // A payer sends to the name the link carries, so an account without one cannot ask.
       if (!deps.tag)
         throw new WalletError("contact.unavailable", "the passkey carries no name to ask for")
-      const { address, decimals, symbol } = await token.fetchTokenInformation()
-      try {
-        const { url } = mintRequestLink({
-          requestId: randomCodeRequestId(),
-          compact: true,
-          requesterTag: deps.tag,
-          requesterAddress: from.toString(),
-          tokenAddress: address,
-          tokenDecimals: decimals,
-          tokenSymbol: symbol,
-          networkId: deps.networkId,
-          baseUrl: deps.linkOrigin,
-          amountInput: amount,
-          noteInput: note ?? "",
-          durationMs: REQUEST_LASTS_MS,
-          now: deps.now(),
-        })
-        return { url }
-      } catch (e) {
-        if (e instanceof RequestLinkMintError)
-          throw new WalletError("invariant", e.message, { cause: e })
-        throw e
-      }
+      const { url } = await mintCodeRequest(deps, deps.tag, from.toString(), {
+        amountInput: amount,
+        noteInput: note ?? "",
+        durationMs: REQUEST_LASTS_MS,
+        now: deps.now(),
+      })
+      return { url }
     },
   }
 }

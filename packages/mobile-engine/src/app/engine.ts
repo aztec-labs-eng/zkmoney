@@ -53,6 +53,7 @@ import type { ClaimTag } from "./claim"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
+import type { AccountReceiveCode } from "./receiveCode"
 import type { AccountRequests } from "./requests"
 import type { AccountRegistration } from "./registration"
 import { openSignup, type RegistrationAsks } from "./signup"
@@ -102,6 +103,8 @@ export interface OpenedAccount extends Payments {
   claim: ClaimTag
   /** The account's registration, which carries a claimed tag until it is the account's. */
   registration: AccountRegistration
+  /** Receive's code, which anyone can pay. */
+  receiveCode: AccountReceiveCode
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -341,6 +344,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const actions = ofAccount((held) => accountActions(held.address))
   const name = ofAccount((held) => held.name)
   const registration = ofAccount((held) => held.registration.state)
+  const receiveCode = ofAccount((held) => held.receiveCode.state)
 
   const state = derived(
     [
@@ -358,6 +362,7 @@ export function createEngine(deps: EngineDeps): Engine {
       signup.state,
       name,
       registration,
+      receiveCode,
     ],
     (
       booted,
@@ -374,6 +379,7 @@ export function createEngine(deps: EngineDeps): Engine {
       signingUp,
       named,
       registering,
+      code,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
@@ -399,6 +405,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
           ...(asked && { requests: asked }),
           ...(verdicts && { actions: verdicts }),
+          ...(code && { receiveCode: code }),
         },
       }),
       ...(!signedInHere && { signup: signingUp }),
@@ -465,6 +472,7 @@ export function createEngine(deps: EngineDeps): Engine {
           held.requests.approvals,
           held.refuels,
           ...held.registration.tasks,
+          held.receiveCode.task,
         ],
         {
           ...deps.runtime,
@@ -572,6 +580,18 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async setReceiveCode(form) {
+      await signedIn().receiveCode.set(form)
+      return null
+    },
+    async clearReceiveCode() {
+      await signedIn().receiveCode.clear()
+      return null
+    },
+    async showNextCode() {
+      signedIn().receiveCode.showNext()
+      return null
+    },
     async signupAction(action) {
       // The sign-up's own account claims its tag once open, and only the sign-up's claim runs then.
       if (entered && action.action !== "claim")
@@ -608,6 +628,7 @@ export function createEngine(deps: EngineDeps): Engine {
       runtime?.stop()
       opened.get()?.milestones.stop()
       opened.get()?.activity.scan.dispose()
+      opened.get()?.receiveCode.dispose()
       for (const need of Object.values(linkNeeds)) need.close()
       account.close()
       signup.close()

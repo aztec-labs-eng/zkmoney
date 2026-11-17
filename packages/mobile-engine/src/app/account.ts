@@ -17,6 +17,7 @@ import {
   createNameClaims,
   createOxideL1Reader,
   createOxideTeeSignerSource,
+  createReceiveCodes,
   createRegistrations,
   createSubscriptionChecks,
   createTurn,
@@ -78,7 +79,8 @@ import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openClaims, reportShortAsk } from "./claim"
 import { openContacts } from "./contacts"
-import { openPayments, paylinkUrl } from "./payments"
+import { mintCodeRequest, openPayments, paylinkUrl } from "./payments"
+import { activeName, openReceiveCode } from "./receiveCode"
 import { openRegistration } from "./registration"
 import { openRequestLists } from "./requests"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
@@ -475,6 +477,28 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => resolveTagViaRegistry(tag, registry),
     })
 
+    const accountRegistration = openRegistration({
+      database: ctx.saved,
+      prefix,
+      address: recipient.toString(),
+      registrations,
+      sipaDeposits: store,
+      nameClaims,
+      identity: named,
+      turn,
+      page: registration,
+      pace: page.pace,
+      prices: chainPricing(
+        () => registration,
+        () => l1,
+      ),
+      l1: () => l1,
+      query: page.query,
+      asks: page.asks,
+      now: page.now,
+      decimalsOf: async (token) => (await chain.tokenMetadata(token).read()).decimals,
+      reportShortAsk: (schedule) => reportShortAsk(page.asks, schedule),
+    })
     return {
       ...payments,
       activity,
@@ -512,27 +536,24 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         pubkeyHex: found.pubkeyHex,
         credentialId: found.credentialId,
       }),
-      registration: openRegistration({
-        database: ctx.saved,
-        prefix,
-        address: recipient.toString(),
-        registrations,
+      registration: accountRegistration,
+      receiveCode: openReceiveCode({
+        codes: createReceiveCodes({ db, legacy: ctx.saved }),
+        requests,
+        transfers: core.transfers,
         sipaDeposits: store,
-        nameClaims,
-        identity: named,
-        turn,
-        page: registration,
-        pace: page.pace,
-        prices: chainPricing(
-          () => registration,
-          () => l1,
-        ),
-        l1: () => l1,
-        query: page.query,
-        asks: page.asks,
+        contacts: book,
+        networkId: wallet.networkId,
+        address: recipient.toString(),
+        name: activeName(name, registrations.view, accountRegistration.state),
+        mint: (tag, form) =>
+          mintCodeRequest(
+            { token: main, networkId: wallet.networkId, linkOrigin: ctx.linkOrigin },
+            tag,
+            recipient.toString(),
+            form,
+          ),
         now: page.now,
-        decimalsOf: async (token) => (await chain.tokenMetadata(token).read()).decimals,
-        reportShortAsk: (schedule) => reportShortAsk(page.asks, schedule),
       }),
       node: wallet.node,
       address: recipient.toString(),

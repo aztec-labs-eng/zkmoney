@@ -11,6 +11,7 @@ import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EngineReceiveCode, ReceiveCodeRequests } from "./protocol/receiveCode"
 import type { EngineRegistration, RegistrationRequests } from "./protocol/registration"
 import type { EngineRequestLists } from "./protocol/requests"
 import type { EngineSignup, SignupRequests } from "./protocol/signup"
@@ -22,6 +23,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/deposit"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/receiveCode"
 export type * from "./protocol/registration"
 export type * from "./protocol/requests"
 export type * from "./protocol/signup"
@@ -53,6 +55,8 @@ export interface EngineAccount extends SignedInAccount {
   requests?: EngineRequestLists
   /** Whether each action may start now. Absent until the page reads it. */
   actions?: EngineActions
+  /** Absent until the account's name is active and the page has minted its code. */
+  receiveCode?: EngineReceiveCode
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
@@ -95,7 +99,8 @@ export interface EngineRequests
     PasskeyCreationRequests,
     SignupRequests,
     DepositRequests,
-    RegistrationRequests {}
+    RegistrationRequests,
+    ReceiveCodeRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
