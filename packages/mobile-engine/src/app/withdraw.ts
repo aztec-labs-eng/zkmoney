@@ -193,8 +193,8 @@ const balanceView = (main: { atomic: bigint } | undefined): BalanceView => ({
 })
 
 /**
- * What the flow prices against. The page reads no address facts, and takes only the speed quote's
- * standard ETA: it offers no Faster tip.
+ * What the flow prices against. The page reads no address facts. The speed quote's offer opens the
+ * flow on Faster, as the web wallet's does.
  */
 const contextOf = (
   facts: WithdrawFacts,
@@ -210,6 +210,7 @@ const contextOf = (
   hasEth: false,
   fresh: false,
   cleared,
+  ...(speed.offer && { offer: speed.offer }),
   ...(speed.eta && { eta: speed.eta }),
   speedLoading: speed.loading,
 })
@@ -458,6 +459,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     const s = held.flow.state.get()
     const inputs = inputsOf(held, s)
     const { view } = inputs
+    const { offer, eta } = inputs.quotes
     const notice = noticeOf(s, inputs)
     const unsendable = unsendableOf(held, view)
     const feeAtomic = view.feeAtomic ?? view.staleFeeAtomic
@@ -510,6 +512,20 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
           receivedAtomic: view.receivedAtomic.toString(),
         }),
         ...(view.etaMinutes !== undefined && { etaMinutes: view.etaMinutes }),
+        ...(quotesSpeed(s) && {
+          speed: {
+            loading: inputs.quotes.speedLoading,
+            ...(eta && { standardEtaSeconds: eta.standardSeconds }),
+            ...(offer && {
+              offer: {
+                tipAtomic: offer.proverTip.toString(),
+                tippedEtaSeconds: offer.tippedEtaSeconds,
+              },
+            }),
+            settled: view.settled,
+            chosen: view.fast ? ("faster" as const) : ("standard" as const),
+          },
+        }),
         ...(notice && { notice }),
         feeChanged: s.review.changed,
         ...(unsendable && { unsendable }),

@@ -39,6 +39,7 @@ export type WithdrawFlowEvent =
   | { type: "route"; chainId: number; coin: WithdrawCoin }
   /** DAI that lands as ETH for gas. */
   | { type: "gas"; atomic: string }
+  /** Faster burns with the speed quote's tip, which the fee carries. */
   | { type: "speed"; speed: "standard" | "faster" }
   | { type: "review" }
   /** From a failed status, back to the amount. */
@@ -50,6 +51,32 @@ export type WithdrawFlowEvent =
  * the amount step the fee grew over a typed From.
  */
 export type WithdrawNotice = "no-swaps" | "quote-failed" | "fee-moved"
+
+/** Faster or Standard, past the address. */
+export interface WithdrawSpeedView {
+  /** The first speed quote is out: both speeds show as checking. */
+  loading: boolean
+  /**
+   * Until Ethereum releases the withdrawal at Standard speed. Absent while loading, and when a quote
+   * fails or ages out.
+   */
+  standardEtaSeconds?: number
+  /**
+   * Faster: the prover tip, in DAI base units as decimal text, and the seconds until release with
+   * it. Absent when the quote offers no tip, so only Standard can be picked.
+   */
+  offer?: { tipAtomic: string; tippedEtaSeconds: number }
+  /**
+   * The tip saves under a minute wherever the burn lands: Faster shows as picked at no tip, and
+   * neither speed can be picked.
+   */
+  settled: boolean
+  /**
+   * The speed that shows as picked and that the burn runs at: Faster whenever an offer stands, until
+   * the user picks Standard.
+   */
+  chosen: "standard" | "faster"
+}
 
 /** What the flow's figures come to. Amounts are DAI base units as decimal text. */
 export interface WithdrawView {
@@ -85,11 +112,13 @@ export interface WithdrawView {
   /** What lands, in To's decimals: From less the fee for DAI, a swap's estimate for another coin. */
   receivedAtomic?: string
   /**
-   * About how many minutes until Ethereum releases the withdrawal, at Standard speed: front-core's
-   * estimate of where the burn lands, from how long this phone's recent burns took. Absent on the
-   * address step, until the first quote answers, and when a quote fails.
+   * About how many minutes until Ethereum releases the withdrawal, at the speed the burn runs at:
+   * front-core's estimate of where the burn lands, from how long this phone's recent burns took.
+   * Absent on the address step, until the first quote answers, and when a quote fails.
    */
   etaMinutes?: number
+  /** Absent on the address step. */
+  speed?: WithdrawSpeedView
   notice?: WithdrawNotice
   /** The fee moved since the review opened: the review shows the new figures. */
   feeChanged: boolean

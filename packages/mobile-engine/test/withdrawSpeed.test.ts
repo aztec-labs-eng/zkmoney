@@ -1,8 +1,8 @@
 /**
- * How long a withdrawal takes on this phone. The account's speed quote is timed by its own burns,
- * kept on its database. A flow reads the quote once past the address, shows its standard ETA,
- * holds the review until it answers, offers no Faster tip, and keeps each mined burn's time from
- * confirm to its block.
+ * How long a withdrawal takes on this phone, and how fast it goes. The account's speed quote is
+ * timed by its own burns, kept on its database. A flow reads the quote once past the address, holds
+ * the review until it answers, opens on Faster when the quote offers a tip, and keeps each mined
+ * burn's time from confirm to its block.
  */
 import { createPace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
@@ -27,6 +27,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { failureOf } from "../src/app/failure"
 import { openWithdrawFlows, type WithdrawAccount } from "../src/app/withdraw"
 import { openWithdrawSpeed, type WithdrawSpeed } from "../src/app/withdrawSpeed"
+import type { WithdrawSpeedView } from "../src/protocol"
 import { recipientsOf } from "./support/recipients"
 import { quotesOf, speedOf } from "./support/withdrawQuotes"
 
@@ -146,7 +147,7 @@ async function reviewed({ withdraws, account, flow }: ReturnType<typeof flowsOve
   return flowId
 }
 
-describe("a withdraw flow's ETA", () => {
+describe("a withdraw flow's ETA and speed", () => {
   it("reads the speed quote once past the address, and holds the review until it answers", async () => {
     const answer = later<FasterWithdrawalQuote>()
     let asked = 0
@@ -160,39 +161,120 @@ describe("a withdraw flow's ETA", () => {
     )
     const { flowId } = await page.withdraws.open({}, page.account)
     await vi.waitFor(() => expect(page.flow()?.view.canMax).toBe(true))
-    expect({ asked, eta: page.flow()?.view.etaMinutes }).toEqual({ asked: 0, eta: undefined })
+    expect({ asked, eta: page.flow()?.view.etaMinutes, speed: page.flow()?.view.speed }).toEqual({
+      asked: 0,
+      eta: undefined,
+      speed: undefined,
+    })
     page.withdraws.event(flowId, { type: "choose", recipient: RECIPIENT, then: "amount" })
     page.withdraws.event(flowId, { type: "typed", text: "12.5", side: "from" })
     page.withdraws.event(flowId, { type: "review" })
     await vi.waitFor(() => expect(page.flow()?.recipient?.screening.status).toBe("compliant"))
-    expect({ asked, valid: page.flow()?.view.valid, eta: page.flow()?.view.etaMinutes }).toEqual({
+    const { valid, etaMinutes, speed } = page.flow()?.view ?? {}
+    expect({ asked, valid, etaMinutes, speed }).toEqual({
       asked: 1,
       valid: false,
-      eta: undefined,
+      etaMinutes: undefined,
+      speed: { loading: true, settled: false, chosen: "standard" },
     })
     answer.settle(quoted(600))
     await vi.waitFor(() => expect(page.flow()?.view).toMatchObject({ etaMinutes: 10, valid: true }))
+    expect(page.flow()?.view.speed).toEqual({
+      loading: false,
+      standardEtaSeconds: 600,
+      settled: false,
+      chosen: "standard",
+    })
   })
 
-  it.each<{ quote: string; load: LoadFasterWithdrawal; etaMinutes?: number }>([
+  const tenMinutesSaved = () => Promise.resolve(quoted(1_200, DAI / 10n))
+  const offer = (tippedEtaSeconds: number) => ({ tipAtomic: `${DAI / 10n}`, tippedEtaSeconds })
+  it.each<{
+    quote: string
+    load: LoadFasterWithdrawal
+    pick?: "standard" | "faster"
+    speed: WithdrawSpeedView
+    plan: Pick<WithdrawPlan, "speed" | "proverTip" | "etaMinutes">
+  }>([
     {
-      quote: "a quote with a Faster tip",
-      load: () => Promise.resolve(quoted(1_200, DAI / 10n)),
-      etaMinutes: 20,
+      quote: "a tip that saves ten minutes",
+      load: tenMinutesSaved,
+      speed: {
+        loading: false,
+        standardEtaSeconds: 1_200,
+        offer: offer(600),
+        settled: false,
+        chosen: "faster",
+      },
+      plan: { speed: "faster", proverTip: DAI / 10n, etaMinutes: 10 },
     },
-    { quote: "a failed quote", load: () => Promise.reject(new WalletError("timeout")) },
-  ])("burns a Standard plan at the standard ETA on $quote", async ({ load, etaMinutes }) => {
+    {
+      quote: "a tip that saves ten minutes, with Standard picked",
+      load: tenMinutesSaved,
+      pick: "standard",
+      speed: {
+        loading: false,
+        standardEtaSeconds: 1_200,
+        offer: offer(600),
+        settled: false,
+        chosen: "standard",
+      },
+      plan: { speed: "standard", proverTip: 0n, etaMinutes: 20 },
+    },
+    {
+      quote: "a tip that saves under a minute",
+      load: () => Promise.resolve(quoted(100, DAI / 10n)),
+      speed: {
+        loading: false,
+        standardEtaSeconds: 100,
+        offer: offer(50),
+        settled: true,
+        chosen: "faster",
+      },
+      plan: { speed: "faster", proverTip: 0n, etaMinutes: 1 },
+    },
+    {
+      quote: "a failed quote",
+      load: () => Promise.reject(new WalletError("timeout")),
+      speed: { loading: false, settled: false, chosen: "standard" },
+      plan: { speed: "standard", proverTip: 0n, etaMinutes: undefined },
+    },
+    {
+      quote: "a failed quote, with Faster picked",
+      load: () => Promise.reject(new WalletError("timeout")),
+      pick: "faster",
+      speed: { loading: false, settled: false, chosen: "standard" },
+      plan: { speed: "standard", proverTip: 0n, etaMinutes: undefined },
+    },
+  ])("burns the speed the review shows on $quote", async ({ load, pick, speed, plan }) => {
     const page = flowsOver(speedOf({ load }))
     const flowId = await reviewed(page)
-    await vi.waitFor(() => expect(page.flow()?.view.valid).toBe(true))
+    if (pick) page.withdraws.event(flowId, { type: "speed", speed: pick })
+    await vi.waitFor(() =>
+      expect(page.flow()?.view).toMatchObject({ valid: true, speed: { chosen: speed.chosen } }),
+    )
+    const shown = page.flow()?.view
     await page.withdraws.withdraw(flowId)
-    const [plan] = page.burned
+    const [burned] = page.burned
     expect({
-      shown: page.flow()?.view.etaMinutes,
-      speed: plan?.speed,
-      proverTip: plan?.proverTip,
-      etaMinutes: plan?.etaMinutes,
-    }).toEqual({ shown: etaMinutes, speed: "standard", proverTip: 0n, etaMinutes })
+      speed: shown?.speed,
+      etaMinutes: shown?.etaMinutes,
+      plan: { speed: burned?.speed, proverTip: burned?.proverTip, etaMinutes: burned?.etaMinutes },
+    }).toEqual({ speed, etaMinutes: plan.etaMinutes, plan })
+  })
+
+  it("prices the Faster tip into the fee", async () => {
+    const page = flowsOver(speedOf({ load: tenMinutesSaved }))
+    const flowId = await reviewed(page)
+    const feeOn = async (chosen: "faster" | "standard") => {
+      await vi.waitFor(() =>
+        expect(page.flow()?.view).toMatchObject({ valid: true, speed: { chosen } }),
+      )
+      return BigInt(page.flow()?.view.feeAtomic ?? "")
+    }
+    const faster = await feeOn("faster")
+    page.withdraws.event(flowId, { type: "speed", speed: "standard" })
+    expect(faster - (await feeOn("standard"))).toBe(DAI / 10n)
   })
 
   it("drops an ETA two refreshes old and holds the review again, with nothing else moving", async () => {

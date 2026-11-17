@@ -57,6 +57,7 @@ interface Exit {
   amount: string
   operationId?: string
   rawAmount?: boolean
+  proverTip?: bigint
 }
 
 /** A burn whose node takes it at once, and whose block comes when the test says. */
@@ -76,13 +77,19 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}) {
       async exitToL1Private(
         l1Recipient: { toString(): string },
         amount: string,
-        options: { operationId?: string; useRawAmount?: boolean; sendOptions: object },
+        options: {
+          operationId?: string
+          useRawAmount?: boolean
+          proverTip?: bigint
+          sendOptions: object
+        },
       ) {
         exits.push({
           recipient: l1Recipient.toString(),
           amount,
           operationId: options.operationId,
           rawAmount: options.useRawAmount,
+          ...(options.proverTip ? { proverTip: options.proverTip } : {}),
         })
         const { onTxHash } = options.sendOptions as {
           onTxHash(hash: string, tx: object): Promise<void>
@@ -186,6 +193,18 @@ describe("a withdrawal's burn", () => {
         blockNumber: 7,
         mined: true,
       },
+    })
+  })
+
+  it("burns a Faster plan with its prover tip, and keeps the tip on the record", async () => {
+    const page = burnOver()
+    const burning = page.burn(plan({ speed: "faster", proverTip: DAI / 10n }))
+    await expect.poll(() => page.sent.length).toBe(1)
+    page.mine()
+    const record = await burning
+    expect({ burned: page.exits[0]?.proverTip, kept: record.proverTip }).toEqual({
+      burned: DAI / 10n,
+      kept: `${DAI / 10n}`,
     })
   })
 
