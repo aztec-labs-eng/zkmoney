@@ -37,6 +37,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
@@ -272,10 +273,11 @@ export function createEngine(deps: EngineDeps): Engine {
   const figure = ofAccount((held) => held.balance.view)
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
+  const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts],
-    (booted, held, view, stored, depositAt, list, people): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions],
+    (booted, held, view, stored, depositAt, list, people, verdicts): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -297,6 +299,7 @@ export function createEngine(deps: EngineDeps): Engine {
             balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
     }),
