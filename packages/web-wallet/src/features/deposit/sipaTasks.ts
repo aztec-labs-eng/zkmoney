@@ -60,7 +60,7 @@ import {
   type ResolverDeployments,
   type SipaDiscovery,
   type SipaKeys,
-} from "@obsidion/front-core"
+} from "./sipaRail"
 
 /** While a screen watches an address, L1 is read this often. */
 const WATCH_MS = 4_000
