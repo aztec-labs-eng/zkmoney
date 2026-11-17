@@ -132,7 +132,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
   /**
    * A sponsored batch on `sponsor`, answered once the node takes it. A failure before then is the
    * answer; one after is the chain's, which `included` waits out. A flow that notes its own
-   * subscribe passes no `sponsor`.
+   * landed batch passes no `sponsor`.
    */
   const submit = async (
     sponsor: ClaimSponsorContext | undefined,
@@ -149,7 +149,9 @@ export function openPayments(deps: PaymentsDeps): Payments {
     const included = taken
       .then(() => landed)
       .then(
-        () => deps.sponsorMined(sponsor),
+        () => {
+          if (sponsor) deps.sponsorMined(sponsor)
+        },
         (e: unknown) => console.warn("[tx.failed]", e),
       )
     try {
