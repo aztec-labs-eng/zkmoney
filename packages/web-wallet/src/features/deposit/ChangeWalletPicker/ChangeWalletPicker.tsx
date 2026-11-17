@@ -1,5 +1,5 @@
 import { ContactRow, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { shortL1Addr } from "../../../ui/format"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { useL1Wallet } from "../../../session/useL1Wallet"

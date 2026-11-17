@@ -6,7 +6,7 @@ import type { DepositTokens } from "../../sipa/loadDepositFacts"
 import { usdBalance } from "../../../ui/format"
 import { LimitLine } from "../../limits/publicLimit"
 import { formatDepositDue } from "../../registration/depositAmounts"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./DepositTermsRows.copy"
 
 /** Amount in the token's display units, trimmed. */

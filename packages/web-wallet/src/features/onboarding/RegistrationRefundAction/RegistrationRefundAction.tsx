@@ -22,7 +22,7 @@ import { formatDepositDue } from "../../registration/depositAmounts"
 import { useSession, signedInAccount } from "../../../session/session"
 import { registrationAsks } from "../../../config/registrationAsks"
 import copy from "./RegistrationRefundAction.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 
 /**
  * The way off an address the earned quote cannot use. A funded one is recovered first, then

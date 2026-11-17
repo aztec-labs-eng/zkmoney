@@ -1,4 +1,4 @@
-import { toCents, usdFromCents } from "@obsidion/front-core"
+import { toCents, usdFromCents } from "../../ui/format"
 
 /** A required amount, as money: rounded up to the cent, so sending what it says always covers it. */
 export function formatDepositDue(amount: bigint, decimals: number): string {

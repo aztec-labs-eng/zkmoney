@@ -1,7 +1,7 @@
 import { useStore } from "@obsidion/front-core"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { useState, type CSSProperties } from "react"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { openedSession, useSession } from "../../../session/session"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"

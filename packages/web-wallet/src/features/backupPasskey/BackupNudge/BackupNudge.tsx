@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { AlertBadge, NudgeCard, StatusBadge } from "@obsidion/web-ds"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { PasskeysSheet } from "../../../ui/PasskeysSheet/PasskeysSheet"
 import { Opened } from "../../../ui/useScreenFlow"
 import { AccountHistorySheet } from "../AccountHistorySheet/AccountHistorySheet"

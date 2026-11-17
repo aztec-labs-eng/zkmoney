@@ -18,7 +18,7 @@ import { cancelRequestById } from "../requestActions"
 import { REMIND_TITLE, type RemindState } from "../useRemind"
 import styles from "./RequestDetailModal.module.css"
 import copy from "./RequestDetailModal.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 
 const STATUS_VIEW: Record<
   PaymentRequest["status"],

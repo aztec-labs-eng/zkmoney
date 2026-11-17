@@ -22,7 +22,7 @@ import {
   tokenOption,
   twoRowTokens,
 } from "../../support/depositTokens"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../src/lib/fmt"
 import { tokenFigure } from "../../../src/ui/format"
 import sendCopy from "../../../src/features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"

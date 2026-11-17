@@ -7,7 +7,7 @@ import type { SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../../ui/detailRows"
 import { processingCopy } from "../processingCopy"
 import { useSession } from "../../../session/session"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./DepositProcessingNotice.copy"
 import styles from "./DepositProcessingNotice.module.css"
 

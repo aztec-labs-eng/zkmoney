@@ -1,6 +1,6 @@
 import { ChecklistRow, SheetCard, SheetShell } from "@obsidion/web-ds"
 import { backupPasskeySettingsEnabled } from "../../../../config/features"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../../lib/fmt"
 import { BackupStandIn } from "../../BackupPasskeyPanel"
 import { reportBlockAction } from "../../backupFunnel"
 import { keyName, type BackupScreenProps } from "../../backupScreen"

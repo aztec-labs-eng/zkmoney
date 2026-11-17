@@ -12,7 +12,7 @@ import type {
   SavingsLineFigures,
   SavingsPosition,
 } from "../../../src/features/savings/savingsLine"
-import { usdAtomicFloor } from "@obsidion/front-core"
+import { usdAtomicFloor } from "../../../src/ui/format"
 
 const WAD = 10n ** 18n
 const NO_READS: ReadonlyMap<string, number> = new Map()

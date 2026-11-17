@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
 import { GradientText, Icon } from "@obsidion/web-ds"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
   useActivityHost,

@@ -4,7 +4,7 @@
  * Harry's #2198 (`EARN_ESTIMATE_TICK_MS`, `splitTicking`).
  */
 import { assetUsd, memoryStore, projectValueAtomic, useStore } from "@obsidion/front-core"
-import { usdAtomicFloor } from "@obsidion/front-core"
+import { usdAtomicFloor } from "../../ui/format"
 import { useSession } from "../../session/session"
 import {
   savingsTotal,

@@ -23,7 +23,7 @@ import {
   usdFigure,
 } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "../sendFromWallet.copy"
 import sheetCopy from "./DepositFromWalletModal.copy"
 import brandCopy from "../../../ui/brand/brand.copy"

@@ -53,7 +53,7 @@ import {
 import { formatDepositDue } from "../../../registration/depositAmounts"
 import connectIcon from "../../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../../assets/deposit/ethereum.webp"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../../lib/fmt"
 import copy from "./DepositAddress.copy"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
 
