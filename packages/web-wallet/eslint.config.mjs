@@ -338,7 +338,7 @@ export default migrated({
     "src/platform/storage/rollupStorage.ts",
     "src/features/scan/cameraSession.ts",
     "src/platform/xmtp/xmtpLifecycle.ts",
-    "src/config/profilePolicy.ts",
+    "src/config/hostProfileUrl.ts",
     "src/dev/demoFixtures.ts",
     "src/dev/demoFlag.ts",
     "src/shims/node-eth-kzg.ts",

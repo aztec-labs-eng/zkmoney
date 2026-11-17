@@ -1,24 +1,16 @@
-/**
- * The web wallet's own rules for a resolved profile, kept pure and Node-safe: the boot path applies
- * them, and the build plugin applies the same ones before baking a snapshot, so a document the
- * wallet would refuse at boot cannot be baked. Nothing here may import browser or sdk code.
- */
+// A wallet front's own rules for a resolved profile. Each front applies them at boot, and the web
+// wallet's build applies the same ones before it bakes a snapshot, so a document a wallet would
+// refuse at boot cannot be baked.
 
-import { assertProfileUrlShape, type ResolvedWalletProfile } from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile } from "@obsidion/core/types"
-
-const NETWORKS: Record<string, Network> = {
-  sandbox: Network.SANDBOX,
-  testnet: Network.TESTNET,
-  mainnet: Network.MAINNET,
-}
+import type { ResolvedWalletProfile } from "./walletProfile.js"
 
 /** Fail fast on unknown values — a typo'd network must never fall through to a default. */
 export function parseNetwork(raw: string | undefined): Network {
   const key = raw ?? "sandbox"
-  const network = NETWORKS[key]
+  const network = Object.values(Network).find((known) => known === key)
   if (network === undefined) {
     throw new WalletError(
       "config.invalid",
@@ -26,22 +18,6 @@ export function parseNetwork(raw: string | undefined): Network {
     )
   }
   return network
-}
-
-/**
- * A profile URL set outside the build (the desktop launcher's setting) must have the shape artifact
- * addresses derive from. Sandbox profiles are flat files and skip the rule.
- */
-export function assertHostProfileUrl(url: string, network: Network): void {
-  if (network === Network.SANDBOX) return
-  try {
-    assertProfileUrlShape(url)
-  } catch (error) {
-    throw new WalletError(
-      "config.invalid",
-      `The configuration URL set in zk.money Desktop is refused: ${(error as Error).message}`,
-    )
-  }
 }
 
 type PolicyInput = Pick<ResolvedWalletProfile, "profile" | "versionId" | "snapshot">
