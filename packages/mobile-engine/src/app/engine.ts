@@ -1,6 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  interruptedSweep,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -26,6 +27,7 @@ import {
   type Runtime,
   type RuntimeDeps,
   type Task,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
@@ -43,6 +45,7 @@ import type { AccountContacts } from "./contacts"
 import { failureOf } from "./failure"
 import type { SavingsTasks } from "./moves"
 import type { Paid, Payments } from "./payments"
+import { openWithdrawFlows, type WithdrawFacts } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
 
 /** How a pass over an account's deposits ended. */
@@ -80,12 +83,16 @@ export interface OpenedAccount extends Payments {
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   milestones: Milestones
+  /** The account's withdrawals: a relaunch fails one whose burn an earlier launch never sent. */
+  withdrawals: Withdrawals
   /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
   withdrawalTasks: WithdrawalTasks
   /** Its Savings: the share tokens' lookup, and its moves' settle pass and replay. */
   savingsTasks: SavingsTasks
   /** Its Savings lines; undefined until they are read. */
   savings: ReadonlyStore<EngineSavings | undefined>
+  /** What the network offers a withdrawal of the account's token. */
+  readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -143,6 +150,7 @@ const DEPOSITS_MS = 60_000
 /** While a swept deposit is on its way to L2, which takes a few blocks. */
 const SETTLING_MS = 15_000
 const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
+const WITHDRAW_FACTS_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -238,11 +246,6 @@ export function createEngine(deps: EngineDeps): Engine {
   })
   /** The page's payments all begin after this, so an earlier one left unsent was cut off. */
   const loadedAt = deps.runtime.now()
-  const sweep = task("operationsSweep", {
-    needs: { account },
-    every: "once",
-    run: ({ account: held }) => held.operations.sweep(loadedAt, deps.runtime.now()),
-  })
   const marks = provingMarks(deps.gate.progress, {
     apply: async (operationId, event) => opened.get()?.operations.apply(operationId, event),
   })
@@ -276,10 +279,47 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = ofAccount((held) => held.contacts.list)
   const actions = ofAccount((held) => accountActions(held.address))
   const savings = ofAccount((held) => held.savings)
+  const withdrawFacts = service(
+    "withdrawFacts",
+    { from: [account], retry: WITHDRAW_FACTS_RETRY },
+    ([held], signal) => held.readWithdrawFacts(signal),
+  )
+  const withdraw = openWithdrawFlows({
+    facts: withdrawFacts,
+    // Only a read from this launch counts, as the balance query's did.
+    balance: derived(
+      [figure],
+      (view) => (view?.readThisSession && view.main ? { atomic: view.main.atomic } : undefined),
+      (a, b) => a?.atomic === b?.atomic,
+    ),
+    failure: failureOf,
+  })
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions, savings],
-    (booted, held, view, stored, depositAt, list, people, verdicts, lines): EngineState => ({
+    [
+      wallet,
+      opened,
+      figure,
+      replayed,
+      storedAt,
+      activity,
+      contacts,
+      actions,
+      savings,
+      withdraw.state,
+    ],
+    (
+      booted,
+      held,
+      view,
+      stored,
+      depositAt,
+      list,
+      people,
+      verdicts,
+      lines,
+      withdrawing,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -303,6 +343,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
           ...(verdicts && { actions: verdicts }),
           ...(lines && { savings: lines }),
+          ...(withdrawing && { withdraw: withdrawing }),
         },
       }),
     }),
@@ -388,6 +429,13 @@ export function createEngine(deps: EngineDeps): Engine {
         // A burn a reorg reopens or fails moves the balance.
         const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
         const savingsTasks = held.savingsTasks(wake)
+        const sweep = interruptedSweep({
+          wallet: account,
+          operations: held.operations,
+          withdrawals: held.withdrawals,
+          activeSince: () => loadedAt,
+          now: deps.runtime.now,
+        })
         runtime = startRuntime(
           [
             deposits,
@@ -430,6 +478,12 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    withdrawOpen: async ({ entry }) => {
+      signedIn()
+      return withdraw.open(entry)
+    },
+    withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
+    withdrawClose: async ({ flowId }) => withdraw.close(flowId),
   }
   return {
     state,
@@ -450,6 +504,7 @@ export function createEngine(deps: EngineDeps): Engine {
       opened.get()?.milestones.stop()
       opened.get()?.activity.scan.dispose()
       for (const need of Object.values(linkNeeds)) need.close()
+      withdrawFacts.close()
       account.close()
       wallet.close()
     },

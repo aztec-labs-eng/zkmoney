@@ -1,6 +1,7 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Features } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
@@ -59,6 +60,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { withdrawFacts } from "./withdraw"
 import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
@@ -75,6 +77,8 @@ export interface WalletContext {
   /** The rollup version the boot checks settled on. */
   rollupVersion: string
   oxide: OxideEnvProfile
+  /** The features document's, or none when it could not be read. */
+  features: Features
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
   /** The profile's Savings portals and the holdings it lists. */
@@ -375,6 +379,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       balance: { view: figure.view, store: balances, symbol, decimals },
       operations,
       milestones: core.milestones,
+      withdrawals: core.withdrawals,
       withdrawalTasks: withdrawals.tasks(core),
       savings: openSavings(
         {
@@ -412,6 +417,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
           }),
       }),
+      async readWithdrawFacts(signal) {
+        const [{ deployment }, txAmountCap] = await Promise.all([
+          chain.oxideDeployment.read(signal),
+          chain.txAmountCap(tuple.portal as Address).read(signal),
+        ])
+        const { features } = ctx
+        return withdrawFacts({ network, l1ChainId, features, deployment, tuple, txAmountCap })
+      },
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

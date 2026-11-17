@@ -7,6 +7,7 @@ import {
   createMilestones,
   createOperations,
   createProver,
+  createWithdrawals,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -113,7 +114,9 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     address: ADDRESS,
     operations: operations(),
     milestones,
+    withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
     withdrawalTasks: () => [],
+    readWithdrawFacts: () => new Promise(() => {}),
     // As an account with no moves: its replay finds none once the balance and the deposits are in.
     savings: memoryStore(undefined).readonly,
     savingsTasks: () => [

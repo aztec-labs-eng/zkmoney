@@ -159,6 +159,7 @@ function opened(
     {
       operations: session.operations,
       milestones: session.milestones,
+      withdrawals: session.withdrawals,
       withdrawalTasks: withdrawals.tasks(session),
       node: WALLET.node as OpenedAccount["node"],
       replayDeposits,
@@ -336,4 +337,62 @@ describe("an account's withdrawals in the engine", () => {
       reorgEpoch: 1,
     })
   })
+})
+
+describe("a relaunch", () => {
+  it.each([
+    {
+      killed: "before the burn's hash was saved",
+      hash: undefined,
+      operation: { state: "failed", cause: "interrupted" },
+      withdrawal: { phase: "failed", failure: { code: "withdrawal.interrupted" } },
+    },
+    {
+      killed: "after the burn's hash was saved",
+      hash: BURN,
+      operation: { state: "settled" },
+      // Left for the tracker, which reads the burn's effect to mine it.
+      withdrawal: { phase: "submitting", l2TxHash: BURN },
+    },
+  ])(
+    "ends a withdrawal the page was killed on $killed",
+    async ({ hash, operation, withdrawal }) => {
+      vi.useFakeTimers()
+      const backend = memoryBackend()
+      const killed = opened(backend).session
+      await Promise.all([killed.operations.ready, killed.withdrawals.ready])
+      const startTime = Date.now() - HOUR
+      await killed.operations.begin(
+        { operationId: "burn", flow: "withdraw", summary: "" },
+        startTime,
+      )
+      await killed.operations.apply("burn", { type: "proving", at: startTime })
+      await killed.withdrawals.create({
+        localId: "w1",
+        operationId: "burn",
+        networkId: "0xnet",
+        recipient: `0x${"b0".repeat(20)}`,
+        recipientProvenance: "saved-recipient",
+        amount: "1",
+        tokenSymbol: "DAI",
+        tokenDecimals: 18,
+        phase: "submitting",
+        startTime,
+      })
+      if (hash) {
+        await killed.operations.apply("burn", { type: "sent", txHash: hash })
+        await killed.withdrawals.apply("w1", {
+          type: "patch",
+          fields: { phase: "submitting", l2TxHash: hash },
+        })
+      }
+      const { held, session } = opened(backend)
+
+      await signIn(held)
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(await session.operations.get("burn")).toMatchObject(operation)
+      expect(await session.withdrawals.get("w1")).toMatchObject(withdrawal)
+    },
+  )
 })

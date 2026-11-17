@@ -102,3 +102,31 @@ test("a failed passkey sign-in blames the passkey while the page runs, and the p
   const gone = await client.signInWithPasskey()
   assert.equal(gone && !gone.ok && gone.failure.code, "wallet.notReady")
 })
+
+test("the withdraw flow keeps its newest revision, whether a reply or a post brings it", async () => {
+  const flow = (flowId: string, revision: number) => ({ flowId, revision, step: "amount" })
+  const withFlow = (f: object) => ({
+    ...READY,
+    account: { address: "0x1", withdraw: { methods: { fresh: false, bridge: [] }, flow: f } },
+  })
+  let reply = flow("a", 3)
+  const { native, post } = fakeNative(null, null)
+  native.request = () => Promise.resolve(JSON.stringify({ ok: true, value: reply }))
+  const client = createEngineClient(native)
+  const shown = () => client.getState()?.account?.withdraw?.flow
+  const event = () => client.request("withdrawEvent", { flowId: "a", event: { type: "max" } })
+
+  post(withFlow(flow("a", 4)))
+  await event()
+  assert.deepEqual(shown(), flow("a", 4), "an older reply leaves the newer post")
+  reply = flow("a", 6)
+  await event()
+  assert.deepEqual(shown(), flow("a", 6), "a newer reply replaces the post")
+  post(withFlow(flow("a", 5)))
+  assert.deepEqual(shown(), flow("a", 6), "an older post keeps the newer reply")
+  post(withFlow(flow("b", 1)))
+  assert.deepEqual(shown(), flow("b", 1), "another flow's post replaces it")
+  reply = flow("a", 9)
+  await event()
+  assert.deepEqual(shown(), flow("b", 1), "a reply for a replaced flow is dropped")
+})
