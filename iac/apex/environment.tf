@@ -58,4 +58,13 @@ module "apex_tier" {
   # The mobile app build that opens the tier's short links: the store build on prod, the staging
   # build on staging.
   ios_link_apps = [var.environment == "prod" ? "YL5MS3Z639.money.zk.mobile" : "YL5MS3Z639.money.zk.mobile.staging"]
+  # The same build on Android, with the key that signs it: Google Play's app signing key for the
+  # store build, the team's staging key for the staging build.
+  android_link_apps = [var.environment == "prod" ? {
+    package_name             = "money.zk.mobile"
+    sha256_cert_fingerprints = ["PLAY_APP_SIGNING_SHA256_PLACEHOLDER"]
+    } : {
+    package_name             = "money.zk.mobile.staging"
+    sha256_cert_fingerprints = ["STAGING_KEY_SHA256_PLACEHOLDER"]
+  }]
 }

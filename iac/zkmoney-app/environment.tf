@@ -125,6 +125,13 @@ module "app_tier" {
   web_wallet_geo_enforce             = var.environment == "prod"
   # The mobile app build that opens the tier's wallet links as universal links.
   web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : var.environment == "staging" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
+  # The same build on Android, with the key that signs it: Google Play's app signing key for the
+  # store build, the team's staging key for the staging build.
+  web_wallet_android_link_apps = var.environment == "prod" ? [
+    { package_name = "money.zk.mobile", sha256_cert_fingerprints = ["PLAY_APP_SIGNING_SHA256_PLACEHOLDER"] },
+    ] : var.environment == "staging" ? [
+    { package_name = "money.zk.mobile.staging", sha256_cert_fingerprints = ["STAGING_KEY_SHA256_PLACEHOLDER"] },
+  ] : []
 
   # Each tier feeds account-service from its profile document: the image boots from
   # CONFIG_PROFILE_URL and has no other address source.

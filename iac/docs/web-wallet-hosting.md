@@ -157,6 +157,19 @@ A link opens the iOS app instead of Safari only when its host's `/.well-known/ap
 
 The paths are the wallet's link pages and the apex's short-link redirects. Every other wallet page, `/claim` included, stays in the browser. A link's fragment never reaches either host.
 
+## Android app links
+
+A link opens the Android app instead of the browser only when the app's intent filter names the host and path, and the host's `/.well-known/assetlinks.json` lists the app's package and signing-key fingerprint under `delegate_permission/common.handle_all_urls`. Android (12 and later) fetches each host's file without credentials or redirects when the app is installed, and verifies every host on its own. The paths live in the app's intent filters (`packages/mobile/app.config.ts`), the same as the AASA's.
+
+| Host | Answered by | App |
+| --- | --- | --- |
+| `wallet.<zone>` | the wallet's viewer-request function, before the basic-auth gate (`web_wallet_android_link_apps`) | prod: `money.zk.mobile`; staging: `money.zk.mobile.staging`; dev: none |
+| the zone apex | the apex's function ([`iac/apex`](../apex/README.md), `android_link_apps`) | the same |
+
+Each entry carries the fingerprint of the key that signs the installed app: Google Play's app signing key for the store build, and the team's staging key for the staging build. Both are placeholders until they are filled in. On staging the apex's file also holds the passkey statements (`get_login_creds`), one statement per app and relation.
+
+Check a host with Google's verifier: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`. On a phone, `adb shell pm get-app-links <package>` shows each host as `verified`.
+
 ## PR previews
 
 A labeled pull request publishes its bundle to a per-PR prefix in a staging-account bucket. The build runs PR code with no AWS credentials; a trusted job from `main` publishes it ([Delivery](../../docs/architecture/delivery.md#pr-previews)).
