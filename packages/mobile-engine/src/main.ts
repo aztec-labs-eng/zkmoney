@@ -38,7 +38,7 @@ function openPage() {
     boot: () =>
       bootWallet(
         config,
-        { query, now, sinceLoad, prover, sign: nativeSign(window), visible },
+        { query, now, visible, sinceLoad, prover, sign: nativeSign(window) },
         prove,
       ),
     gate: prover,

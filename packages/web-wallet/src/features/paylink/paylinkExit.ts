@@ -31,10 +31,11 @@ import {
   type AddressScreener,
   type WithdrawalRecord,
   RAIL_VOUCHER,
-  type OperationHandle,
-  withTimeout,} from "@obsidion/front-core"
+} from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import { claimSponsorRail } from "@obsidion/front-core"
+import type { OperationHandle } from "../operations/operations"
+import { withTimeout } from "../../lib/withTimeout"
+import { claimSponsorRail } from "../registration/claimSponsorship"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "./linkIdentity"

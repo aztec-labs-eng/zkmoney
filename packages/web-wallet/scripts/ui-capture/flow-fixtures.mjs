@@ -11,6 +11,7 @@ export function flowFixturePlugin(walletDir) {
     ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],
     ["features/withdraw/withdrawGateway.ts", "withdraw.ts"],
     ["features/deposit/fundDeposit.ts", "deposits.ts"],
+    ["features/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
     ["features/broadcasts/slotExecutor.ts", "slot-executor.ts"],
     ["session/useL1Wallet.ts", "l1-wallet.ts"],
     ["features/deposit/l1DepositTokenBalance.ts", "deposit-balance.ts"],
@@ -67,9 +68,9 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session prices a move through the savings fixture and hands out the deposit fixture's addresses.
+      // The session prices a move through the savings fixture.
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/app/sessionTasks.ts")) {
-        return path.join(fixtures, "session-front-core.ts")
+        return path.join(fixtures, "savings-quotes.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
       if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {

@@ -7,8 +7,8 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { registeredOxideToken } from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
+import { getWebOxideToken } from "../../config/classArtifacts"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { PageChain } from "../../session/pageChain"
 
 /**
@@ -47,7 +47,7 @@ export async function readMoveBalances(
   return Promise.all(
     (await backupMoveTokens(reads)).map(async (token) => {
       const [shape, cap] = await Promise.all([
-        registeredOxideToken(wallet, contractService, token).then((oxide) =>
+        getWebOxideToken(wallet, contractService, token).then((oxide) =>
           readSpendShape(wallet, oxide, owner),
         ),
         moveCap(reads, token),

@@ -135,6 +135,7 @@ describe("engine account", () => {
       balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
+      actions: expect.objectContaining({ send: "open", withdraw: "open" }),
     })
     replay.set({ stored: true })
     await vi.advanceTimersByTimeAsync(0)
@@ -144,7 +145,7 @@ describe("engine account", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: false })
     await vi.advanceTimersByTimeAsync(1)
-    await held.balance.refresh()
+    await held.activity.scan.refreshBalance()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
   })
