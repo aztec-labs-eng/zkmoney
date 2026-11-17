@@ -24,7 +24,7 @@ test(
       logLevel: "error",
       cacheDir: path.join(outDir, ".vite"),
       resolve: {
-        alias: { "@obsidion/web-ds": path.resolve(walletDir, "../design-system/src/index.ts") },
+        alias: { "@obsidion/web-ds": path.resolve(walletDir, "../design/web/src/index.ts") },
       },
       esbuild: { jsx: "automatic" },
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
