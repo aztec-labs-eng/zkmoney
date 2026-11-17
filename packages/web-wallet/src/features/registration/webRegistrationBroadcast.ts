@@ -43,7 +43,8 @@ import {
 } from "@obsidion/front-core"
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageChain } from "../../session/pageChain"

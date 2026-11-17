@@ -8,7 +8,7 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import type { PageChain } from "../../session/pageChain"
 
 /**

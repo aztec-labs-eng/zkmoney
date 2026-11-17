@@ -6,7 +6,7 @@ import {
   type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import type { PageChain } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 
