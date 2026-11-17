@@ -32,6 +32,7 @@ import {
   within,
   type ChainReadsConfig,
   type Database,
+  type MovesPage,
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
@@ -53,7 +54,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
-import { openSavingsTasks, pagePlatform, sendsNoMove } from "./moves"
+import { movesRescan, openSavingsTasks, pagePlatform, sendsNoMove } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
 import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
@@ -212,6 +213,21 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
     // First, so its open queues before the other Stores': the stored figure shows first.
     const balances = createBalanceStore({ db, now: page.now })
+    const movesPage: MovesPage = {
+      chain: {
+        holdings: reads.holdings,
+        holdingPrice: reads.holdingPrice,
+        oxideTuple: chain.oxideTuple,
+        txAmountCap: chain.txAmountCap,
+        portalTuple: chain.portalTuple,
+        withdrawalExecutorAt,
+        executorPortalAt,
+        teeSignerOfToken: sendsNoMove("a Savings token's co-signer"),
+      },
+      config: { holdings: ctx.savings.holdings, network, l1ChainId },
+      tokenServices: (_account, l2Token) => others(l2Token),
+    }
+    const rescan = movesRescan(movesPage)
     const withdrawals = openWithdrawals({
       db,
       now: page.now,
@@ -220,6 +236,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       chain: { ...chain, withdrawalExecutorAt },
       rails: () => withdrawalRails().ready(),
+      shares: rescan.shares,
+      onSighted: rescan.onSighted,
     })
     // The scan's: a scan that rebuilds history before the first balance opens the boot sync.
     const catchUp = createCatchUp()
@@ -388,24 +406,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             moves,
             db,
             wake,
-            page: {
-              now: page.now,
-              prover: page.prover,
-              chain: {
-                holdings: reads.holdings,
-                holdingPrice: reads.holdingPrice,
-                oxideTuple: chain.oxideTuple,
-                txAmountCap: chain.txAmountCap,
-                portalTuple: chain.portalTuple,
-                withdrawalExecutorAt,
-                executorPortalAt,
-                teeSignerOfToken: sendsNoMove("a Savings token's co-signer"),
-              },
-              config: { holdings: ctx.savings.holdings, network, l1ChainId },
-              tokenServices: (_account, l2Token) => others(l2Token),
-            },
+            page: { ...movesPage, now: page.now, prover: page.prover },
             balances: balances.view,
-            sighted: memoryStore(false).readonly,
+            sighted: rescan.sighted,
             platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
           }),
       }),

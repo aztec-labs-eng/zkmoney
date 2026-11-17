@@ -1,11 +1,13 @@
 /**
  * An account's Savings moves in the engine: after sign-in the transfer scan reads each holding's
  * share token, a move another device made is rebuilt and settled, and a pending one settles, with
- * neither reaching a send or an L1 step. The page refuses a
+ * neither reaching a send or an L1 step. The withdrawal rescan reads the Sky share tokens, and its
+ * sighting of a vault move's burn rebuilds that move on a fresh device. The page refuses a
  * move's own L1 step and its send, and the activity lists a move's burn as no withdrawal of its own.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Network } from "@obsidion/core/constants"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createBalanceStore,
   createCatchUp,
@@ -14,7 +16,9 @@ import {
   createOperations,
   createProver,
   createWithdrawals,
+  executorRoutes,
   fixed,
+  liveMoveRails,
   memoryBackend,
   memoryStore,
   movesPorts,
@@ -31,10 +35,18 @@ import {
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Address, Hex, PublicClient } from "viem"
+import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { openActivity } from "../src/app/activity"
-import { openSavingsTasks, pagePlatform } from "../src/app/moves"
-import { SKY_HOLDING } from "../../front-core/test/services/moves/fixtures"
+import type { OpenedAccount } from "../src/app/engine"
+import { movesRescan, openSavingsTasks, pagePlatform } from "../src/app/moves"
+import { openWithdrawals, type WithdrawalsDeps } from "../src/app/withdrawals"
+import {
+  DAI_PORTAL,
+  FEED,
+  SKY_HOLDING,
+  VAULT_HOLDING,
+  fakeEscrowRoutes,
+} from "../../front-core/test/services/moves/fixtures"
 import { moveWorld, runRoute, type MoveWorld } from "../../front-core/test/services/moves/moveWorld"
 import { account, holding, running, SIGN_IN } from "./harness"
 
@@ -45,6 +57,13 @@ const TARGET = `0x${"7e".repeat(20)}` as Address
 const RECOVERY = `0x${"aa".repeat(20)}` as Address
 const CALL = { to: `0x${"c0".repeat(20)}` as Address, data: "0x01" as Hex }
 const NONE = { records: [], loaded: true, failed: false }
+/** Main's deployment, as the withdrawal rescan reads it. */
+const TUPLE = {
+  portal: DAI_PORTAL,
+  token: `0x${"da".repeat(20)}`,
+  l2Token: TOKEN,
+  plainWithdrawalExecutor: getAddress(`0x${"e8".repeat(20)}`),
+} as OxideEnvTuple
 
 const ends: (() => void)[] = []
 afterEach(() => {
@@ -86,12 +105,14 @@ async function signIn(
       TransferScan,
       "alsoRead" | "refreshBalance"
     >,
+    withdrawalTasks = (() => []) as OpenedAccount["withdrawalTasks"],
   } = {},
 ) {
   const milestones = createMilestones({ catchUp, sinceLoad: () => 0 })
   const deployment = { holdings: holdings.map((l2Token) => ({ held: { l2Token } })), rejected: [] }
   const held = account({
     milestones,
+    withdrawalTasks,
     savingsTasks: openSavingsTasks({
       ...world.deps,
       wallet: fixed("wallet", {} as ObsidionWallet),
@@ -127,6 +148,48 @@ describe("the engine's moves", () => {
     // A rebuilt move is a new record of the same nonce.
     const move = () => world.moves.view.get().records.find((m) => m.nonce === made.nonce)
     await vi.waitFor(() => expect(move()).toMatchObject({ phase: "claimed" }), { timeout: 5_000 })
+    expect(reached).toEqual([])
+  })
+
+  it("rebuild a vault move another device made once the rescan sights its burn, with the vault unlisted, no shares held and no record here", async () => {
+    const amount = 1_000n * 10n ** 18n
+    const first = await moveWorld({ rail: "executor", balances: { [DAI_PORTAL]: amount } })
+    const made = await first.service.add(VAULT_HOLDING.id, amount, "op-1")
+    const burn = (await first.withdrawals.get(made.withdrawalLocalId ?? ""))?.l2TxHash ?? ""
+    const world = await moveWorld({
+      rail: "executor",
+      unbound: true,
+      l1: first.l1,
+      account: first.account,
+    })
+    const rescan = movesRescan({
+      chain: { holdings: { read: async () => ({ holdings: [VAULT_HOLDING], rejected: [] }) } },
+    } as unknown as Parameters<typeof movesRescan>[0])
+    const rails = liveMoveRails(
+      [VAULT_HOLDING],
+      [],
+      {
+        sky: () => fakeEscrowRoutes(world.l1) as never,
+        executor: () => ({
+          ...executorRoutes({ l1: world.l1.client, eth: { feed: FEED } }),
+          commitment: async (secret, recipient) => world.l1.commitment(secret, recipient),
+        }),
+      },
+      {
+        moves: world.moves.view,
+        balances: memoryStore(NONE).readonly,
+        sighted: rescan.sighted,
+        scope: "scope",
+      },
+    )
+    const reached: string[] = []
+
+    await signIn(world, fixed("ports", { ...tasksOnly(world, reached), rails }), {
+      withdrawalTasks: sightingRescan(burn, rescan),
+    })
+
+    const move = () => world.moves.view.get().records.find((m) => m.nonce === made.nonce)
+    await vi.waitFor(() => expect(move()).toMatchObject({ rail: "executor" }), { timeout: 5_000 })
     expect(reached).toEqual([])
   })
 
@@ -171,6 +234,55 @@ describe("the engine's Savings lookup", () => {
     expect(read).toHaveLength(2)
   })
 })
+
+/**
+ * The account's withdrawal Tasks as `account.ts` opens them, with `rescan`'s share tokens and
+ * sighting. Its only burn is a vault move's `burn`, which the node's source leaves out and
+ * sights, as it does every burn whose memo names a vault move.
+ */
+function sightingRescan(burn: string, rescan: ReturnType<typeof movesRescan>) {
+  const db = openDatabase(memoryBackend())
+  const now = () => Date.now()
+  const read = (value: unknown) => () => ({ read: async () => value })
+  const withdrawals = openWithdrawals({
+    db,
+    now,
+    wallet: { networkId: "0xnet", pxe: { sync: async () => {} } } as unknown as ObsidionWallet,
+    account: { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ObsidionAccount,
+    token: {
+      fetchTokenInformation: async () => ({ symbol: "oxDAI", decimals: 18 }),
+      getTokenContract: async () => ({}),
+    } as unknown as TokenService,
+    rails: async () => null,
+    chain: {
+      oxideTuple: read(TUPLE)(),
+      tokenMetadata: read({ symbol: "DAI", decimals: 18 }),
+      tokenImmutablesOf: read({ portal: TUPLE.portal }),
+      portalDomain: read({}),
+      withdrawalExecutorAt: read({}),
+    } as unknown as WithdrawalsDeps["chain"],
+    events: (source) => {
+      const listWithdrawals = async () => (source.onSighted?.(burn), [])
+      return {
+        headBlock: async () => 100,
+        listWithdrawals,
+        scanWithdrawals: async () => ({ withdrawals: await listWithdrawals(), unread: [] }),
+        blockTimestampMs: async () => undefined,
+      }
+    },
+    shares: rescan.shares,
+    onSighted: rescan.onSighted,
+  })
+  const session = openSessionCore({
+    db,
+    now,
+    sinceLoad: () => 0,
+    catchUp: createCatchUp(),
+    account: true,
+    slice: withdrawals.slice,
+  })
+  return withdrawals.tasks(session)
+}
 
 /** The account's moves ports over the page's platform, with no holding bound. */
 async function pageMoves() {

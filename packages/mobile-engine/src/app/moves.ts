@@ -3,14 +3,17 @@
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  memoryStore,
   moveWords,
   replayMoves,
   savingsLookup,
   settleMoves,
+  shareRescanTokens,
   type ChainReads,
   type Milestones,
   type MovePorts,
   type MovesDeps,
+  type MovesPage,
   type MovesPlatform,
   type Service,
   type Task,
@@ -30,6 +33,20 @@ export const sendsNoMove = (what: string) => (): never => {
 /** A move's L1 step: the person's own Ethereum transaction, which the web wallet sends. */
 const noL1Wallet = async (what: string): Promise<never> => {
   throw new WalletError("move.l1WalletNeeded", what)
+}
+
+/**
+ * What the withdrawal rescan reads and tells the moves, as the web wallet's Session wires it: each
+ * Sky holding's share token, whose burns rebuild a move out's withdrawal on a fresh device, and
+ * whether it sighted a vault move's burn, which binds the vault's rail so the replay rebuilds the move.
+ */
+export function movesRescan(page: Pick<MovesPage, "chain" | "tokenServices">) {
+  const sighted = memoryStore(false)
+  return {
+    shares: (account: ObsidionAccount) => shareRescanTokens(page, account),
+    onSighted: () => sighted.set(true),
+    sighted: sighted.readonly,
+  }
 }
 
 /**
