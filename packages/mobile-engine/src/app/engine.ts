@@ -487,6 +487,10 @@ export function createEngine(deps: EngineDeps): Engine {
         throw new WalletError("invariant", "an account has signed in on this page")
       return signup.act(action)
     },
+    async depositAction({ action }) {
+      signedIn()
+      throw new WalletError("invariant", `the page serves no deposit ${action} yet`)
+    },
   }
   return {
     state,
