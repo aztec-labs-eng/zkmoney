@@ -31,4 +31,5 @@ export {
 } from "./ceremony/nativeLock.js"
 export * from "./ceremony/userHandle.js"
 export * from "./ceremony/pubkeyRecovery.js"
+export * from "./ceremony/assertionSignature.js"
 export * from "./rules/relyingParty.js"

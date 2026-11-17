@@ -1,0 +1,51 @@
+import { useEffect, useRef, type ReactNode } from "react"
+import { Animated, StyleSheet, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { color, layer, layout, size, space } from "./tokens"
+
+/**
+ * The phone shell's top bar, floating over the page: the search and the menu button. It fills in
+ * once the page scrolls under it.
+ */
+export function TopBar({ scrolled, children }: { scrolled: boolean; children: ReactNode }) {
+  const insets = useSafeAreaInsets()
+  const fill = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    Animated.timing(fill, {
+      toValue: scrolled ? 1 : 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start()
+  }, [fill, scrolled])
+  const top = insets.top + layout.topBarInset
+  return (
+    <>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.fill, { height: top + size.topBar + 6, opacity: fill }]}
+      />
+      <View style={[styles.bar, { paddingTop: top }]}>{children}</View>
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  fill: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: layer.topBar,
+    backgroundColor: color.topBarFill,
+  },
+  bar: {
+    position: "absolute",
+    top: 0,
+    left: space[24],
+    right: space[24],
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[20],
+    zIndex: layer.topBar,
+  },
+})

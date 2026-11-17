@@ -1,0 +1,29 @@
+import { requireNativeModule, type NativeModule } from "expo"
+
+type Events = {
+  /** The wallet page's state, as JSON; null when iOS ended the page's process. */
+  onState(event: { state: string | null }): void
+}
+
+/** The hidden web view that runs the wallet page. Text crosses it as JSON. */
+declare class WalletEngineModule extends NativeModule<Events> {
+  /** Starts the page if it is not running, and resolves with the last state it posted. */
+  start(): Promise<string | null>
+  /** The page's reply to `method`. Rejects when the page cannot answer. */
+  request(method: string, params: string): Promise<string>
+  /**
+   * The page's reply to a payment the user has just confirmed. The page may ask the passkey that
+   * signed in for one signature while the request runs. Rejects for a method that sends nothing.
+   */
+  requestSigned(method: string, params: string): Promise<string>
+  /** The bundled page's passkey domain, null when it names none. */
+  passkeyDomain(): string | null
+  /**
+   * Asks iOS for a passkey and hands its answer to the page's `signIn`. Resolves with the page's
+   * reply, or null when the user dismissed the sheet. Rejects when iOS could not ask, or the
+   * page could not take the answer.
+   */
+  signInWithPasskey(): Promise<string | null>
+}
+
+export default requireNativeModule<WalletEngineModule>("WalletEngine")
