@@ -6,6 +6,7 @@ import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   admissionFloor,
+  broadcastJob,
   buildDetectionDeps,
   createRegistrationRecovery,
   currentRegistration,
@@ -18,6 +19,7 @@ import {
   liveStore,
   loadRecords,
   memoryStore,
+  oweRegistrationBroadcast,
   quotedRegistrationKind,
   readRegistrationStage,
   refundedEntry,
@@ -44,6 +46,7 @@ import {
   type ReadonlyStore,
   type RegistrationAsks,
   type RegistrationPage,
+  type RegistrationPayloads,
   type RegistrationStore,
   type SipaDeposits,
   type Task,
@@ -51,6 +54,7 @@ import {
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
 import type { EngineRegistration, RegistrationAction } from "../protocol"
+import { addressBroadcastOf } from "./deposit"
 import { ASK_DECIMALS } from "./signup"
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -111,6 +115,10 @@ export interface RegistrationDeps {
   decimalsOf(token: Address): Promise<number>
   /** Hears each schedule the deployment's read returns. */
   reportShortAsk(schedule: RegistrationSchedule): void
+  /** The payloads the sign-up's claim signed, which a forced detection tick adds to. */
+  payloads: RegistrationPayloads
+  /** Runs the account's broadcasts Task, for an address that just came to owe its broadcast. */
+  wakeBroadcasts(): void
 }
 
 export interface AccountRegistration {
@@ -121,7 +129,12 @@ export interface AccountRegistration {
   act(action: RegistrationAction, wake: (task: Task) => Promise<void>): Promise<null>
 }
 
-export function openRegistration(deps: RegistrationDeps): AccountRegistration {
+export interface OpenedRegistration extends AccountRegistration {
+  /** What a registration's broadcast rebuild reads: the detection's own deps, with its close. */
+  resumeDeps(): Promise<DetectionDeps>
+}
+
+export function openRegistration(deps: RegistrationDeps): OpenedRegistration {
   const { registrations, sipaDeposits, identity, asks, address } = deps
   const reads = keyedService<[], DetectionDeps>("registrationReads", { retry: "manual" }, () =>
     buildDetectionDeps({
@@ -134,6 +147,13 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
       page: { chain: deps.page.chain, pace: deps.pace, registrationTurn: deps.turn },
       // The sign-up holds its grant in memory, and its claim spent it.
       signup: { grantToken: () => undefined, clearGrant: () => undefined },
+      oweRegistrationBroadcast: (record, owed) =>
+        oweRegistrationBroadcast(
+          { registrationPayloads: deps.payloads, sipaDeposits },
+          deps.wakeBroadcasts,
+          record,
+          owed,
+        ),
     }),
   )
   const pricing = registrationPricing(deps.query, deps.prices, deps.reportShortAsk)
@@ -165,8 +185,10 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
     signedIn: () => true,
     save: (named) => deps.database.write(async (w) => stageIdentity(w, deps.prefix, named)),
     linkFunds: () => false,
-    // Nothing in the page sends the broadcast the confirmation owes yet (DEP.5).
-    confirmTag: async (record) => void (await registrations.confirmTag(record.sipaAddress)),
+    confirmTag: async (record) => {
+      await registrations.confirmTag(record.sipaAddress)
+      deps.wakeBroadcasts()
+    },
     // The sign-up's own records hold its claim inputs, so the page seeds none.
     seeding: null,
   })
@@ -206,6 +228,7 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
         asks,
       )
       const received = depositShown(deposit)
+      const job = broadcastJob(deposits.records, record.sipaAddress)
       return {
         tag: record.tag,
         ...(stage && { stage }),
@@ -220,7 +243,10 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
         ...(!isTerminalRegistrationPhase(record.phase) && {
           address: {
             address: record.sipaAddress,
-            broadcast: { state: registrationAddressPublished(record) ? "landed" : "queued" },
+            // A record published before its deposit record owed broadcasts has no job.
+            broadcast: job
+              ? addressBroadcastOf(job)
+              : { state: registrationAddressPublished(record) ? "landed" : "queued" },
           },
         }),
         // A stamped record carries deadline 0: no deadline is known.
@@ -238,6 +264,7 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
   return {
     tasks: [tasks.detection, tasks.identity, tasks.refunds, tasks.entry],
     state,
+    resumeDeps: () => reads().ready(),
     async act({ action }, wake) {
       if (action !== "checkAgain")
         throw new WalletError("invariant", `no registration action named ${String(action)}`)

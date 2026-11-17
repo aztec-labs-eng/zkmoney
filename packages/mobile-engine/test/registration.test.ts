@@ -4,6 +4,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import {
+  broadcastJob,
   createIdentity,
   createNameClaims,
   createRegistrations,
@@ -16,7 +17,9 @@ import {
   startRuntime,
   createMilestones,
   createCatchUp,
+  type RegistrationBroadcastPayload,
   type RegistrationEnvRead,
+  type RegistrationPayloads,
   type RegistrationTerms,
 } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -32,6 +35,20 @@ const DEADLINE = 2_000_000_000
 /** A paid tag's claim, signed with its schedule. */
 const SIGNED: RegistrationTerms = { deadline: DEADLINE, fee: "2", minDeposit: "3" }
 const amount = (atomic: number) => ({ atomic: String(atomic), decimals: 18 })
+const l1Address = (byte: string) => `0x${byte.repeat(20)}`
+/** A deployment whose registration env reads, on an L1 that answers no call. */
+const ENV: RegistrationEnvRead = {
+  tuple: {
+    registry: l1Address("11"),
+    forwardingTable: l1Address("12"),
+    token: l1Address("13"),
+    feeToken: l1Address("14"),
+  } as OxideEnvTuple,
+  env: {} as RegistrationEnvRead["env"],
+  publicClient: {
+    readContract: () => Promise.reject(new WalletError("config.invalid", "no chain in this test")),
+  } as unknown as RegistrationEnvRead["publicClient"],
+}
 
 const ends: (() => void)[] = []
 afterEach(() => {
@@ -39,10 +56,11 @@ afterEach(() => {
 })
 
 /**
- * The account's registration over memory stores, and how many times it read the chain. With a
- * `schedule`, the deployment's pricing reads answer it; without one, they fail as the chain does.
+ * The account's registration over memory stores, and how many times it read the chain and woke the
+ * broadcasts. With a `schedule`, the deployment's pricing reads answer it, and with an `env` its
+ * registration env does; without them, they fail as the chain does.
  */
-function opened(schedule?: RegistrationSchedule) {
+function opened(schedule?: RegistrationSchedule, env?: RegistrationEnvRead) {
   const database = openDatabase(memoryBackend())
   const db = database.scoped(PREFIX)
   const now = Date.now
@@ -63,6 +81,8 @@ function opened(schedule?: RegistrationSchedule) {
     chainReads++
     return Promise.reject(new WalletError("config.invalid", "no chain in this test"))
   }
+  const payloads: RegistrationPayloads = new Map()
+  let woken = 0
   const registration = openRegistration({
     database,
     prefix: PREFIX,
@@ -75,8 +95,12 @@ function opened(schedule?: RegistrationSchedule) {
     page: {
       config: { accountServiceUrl: "https://account-service.test", accountServiceTestMode: false },
       chain: {
-        oxideTuple: query<[], OxideEnvTuple>("oxideTuple", { load: unreachable })(),
-        oxideEnv: query<[], RegistrationEnvRead>("oxideEnv", { load: unreachable })(),
+        oxideTuple: query<[], OxideEnvTuple>("oxideTuple", {
+          load: env ? () => Promise.resolve(env.tuple) : unreachable,
+        })(),
+        oxideEnv: query<[], RegistrationEnvRead>("oxideEnv", {
+          load: env ? () => Promise.resolve(env) : unreachable,
+        })(),
       },
     },
     pace,
@@ -93,6 +117,8 @@ function opened(schedule?: RegistrationSchedule) {
     now,
     decimalsOf: () => Promise.resolve(18),
     reportShortAsk: () => undefined,
+    payloads,
+    wakeBroadcasts: () => void woken++,
   })
   ends.push(registration.state.subscribe(() => undefined))
   const start = (terms: RegistrationTerms = SIGNED) =>
@@ -149,12 +175,15 @@ function opened(schedule?: RegistrationSchedule) {
   return {
     registration,
     registrations,
+    sipaDeposits,
+    payloads,
     identity,
     start,
     held,
     run,
     settle,
     chainReads: () => chainReads,
+    woken: () => woken,
   }
 }
 
@@ -234,6 +263,59 @@ describe("openRegistration", () => {
         pending: true,
       }),
     )
+  })
+
+  it("runs the broadcasts once the entry confirms the tag, and shows where the address's stands", async () => {
+    const page = opened()
+    const runtime = page.run()
+    await page.start()
+    await page.held(5_000)
+    await page.registrations.apply(SIPA, { type: "funded" })
+    await Promise.all(page.registration.tasks.map((t) => runtime.wake(t)))
+    await vi.waitFor(() => expect(page.woken()).toBe(1))
+    const broadcast = () => page.registration.state.get()?.address?.broadcast
+    expect(broadcast()).toEqual({ state: "queued" })
+    const steps = [
+      [{ type: "broadcastProving" }, { state: "proving" }],
+      [
+        { type: "broadcastFailed", failure: { code: "unknown" }, at: 0 },
+        { state: "queued", failed: true },
+      ],
+      [{ type: "broadcastProving" }, { state: "proving" }],
+      [{ type: "broadcastHash", txHash: "0x01" }, { state: "proving" }],
+      [{ type: "broadcastSent", txHash: "0x01" }, { state: "sent" }],
+      [{ type: "broadcastLanded" }, { state: "landed" }],
+    ] as const
+    for (const [event, shown] of steps) {
+      await page.sipaDeposits.apply(SIPA, event)
+      expect(broadcast()).toEqual(shown)
+    }
+  })
+
+  it("shows an address published before its deposit record owed broadcasts as landed", async () => {
+    const page = opened()
+    await page.start()
+    await page.held(0)
+    expect(page.registration.state.get()?.address?.broadcast).toEqual({ state: "queued" })
+    await page.registrations.broadcastSent(SIPA)
+    expect(page.registration.state.get()?.address?.broadcast).toEqual({ state: "landed" })
+  })
+
+  it("owes the broadcast a forced tick signed, with its payload, and runs the broadcasts", async () => {
+    const page = opened(undefined, ENV)
+    await page.start()
+    await page.held(0)
+    const [record] = page.registrations.view.get().records
+    const payload = { sipaAddress: SIPA } as unknown as RegistrationBroadcastPayload
+    const resume = await page.registration.resumeDeps()
+    await resume.oweBroadcast?.(record!, { payload, now: true })
+    expect(page.payloads.get(SIPA)).toBe(payload)
+    expect(broadcastJob(page.sipaDeposits.view.get().records, SIPA)).toMatchObject({
+      kind: "registration",
+      state: "queued",
+      source: { type: "registration", account: record!.account },
+    })
+    expect(page.woken()).toBe(1)
   })
 
   it("reads the chain for an open registration alone", async () => {

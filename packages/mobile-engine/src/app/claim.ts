@@ -6,8 +6,10 @@ import { registrationFloor } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
+  buildRetrySignDeps,
   claimWith,
   latestRegistration,
+  loadedRegistrations,
   registrationSessionDeps,
   type ChosenTag,
   type ClaimDeps,
@@ -22,6 +24,7 @@ import {
   type Turn,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type ObsidionAccount } from "@obsidion/sdk"
+import type { RegistrationPorts } from "./broadcasts"
 
 /** A claim of `tag`, by the route the person came to it: a paid tag, their own, costs more. */
 export interface TagClaim {
@@ -55,6 +58,20 @@ export interface ClaimsDeps {
   pubkeyHex: string
   /** The passkey's credential id, base64url, which that install names. */
   credentialId: string
+  /** Runs the account's broadcasts Task, for an address that just came to owe its broadcast. */
+  wakeBroadcasts(): void
+}
+
+/**
+ * The sign-up's ports for a registration's broadcast, without the registration's resume reads and
+ * the rail's sponsor, which the page does not build yet. A rebuild re-signs with no grant, since the
+ * claim spent it.
+ */
+export type ClaimPorts = Omit<RegistrationPorts, "resumeDeps" | "reportSchedule" | "sponsor">
+
+export interface AccountClaims {
+  claim: ClaimTag
+  ports: ClaimPorts
 }
 
 /** A sign-up in the app starts no registration over an earlier one: it refunds or replaces none. */
@@ -77,8 +94,11 @@ export function reportShortAsk(asks: RegistrationAsks, schedule: RegistrationSch
     )
 }
 
-/** The claim that files a registration in the account's records. */
-export function openClaims(deps: ClaimsDeps): ClaimTag {
+/**
+ * The claim that files a registration in the account's records, and the ports its broadcast is
+ * sent through: the claim's payloads, the records, and the account's keys.
+ */
+export function openClaims(deps: ClaimsDeps): AccountClaims {
   const { registrations, nameClaims, turn, deposits, account } = deps
   /** Each address's payload, until its first broadcast. */
   const payloads = new Map<string, RegistrationBroadcastPayload>()
@@ -93,7 +113,7 @@ export function openClaims(deps: ClaimsDeps): ClaimTag {
       },
     }),
   }
-  return async ({ tag, route, grantToken, asks }, onStage) => {
+  const claim: ClaimTag = async ({ tag, route, grantToken, asks }, onStage) => {
     const outcome = await claimWith(
       {
         registrations,
@@ -136,8 +156,29 @@ export function openClaims(deps: ClaimsDeps): ClaimTag {
     if (outcome.kind === "pending" && route !== "paid") {
       await registrations.ready
       const record = latestRegistration(registrations.view.get().records, outcome.oxideAccount)
-      if (record) await registrations.confirmTag(record.sipaAddress)
+      if (record) {
+        await registrations.confirmTag(record.sipaAddress)
+        deps.wakeBroadcasts()
+      }
     }
     return outcome
+  }
+  return {
+    claim,
+    ports: {
+      registrationPayloads: payloads,
+      registrations,
+      records: () => {
+        if (registrations.view.get().failed)
+          throw new WalletError("wallet.notReady", "registrations could not be read")
+        return loadedRegistrations(registrations)
+      },
+      unlocked: async () => ({
+        account,
+        signDeps: () =>
+          buildRetrySignDeps(undefined, keys, deps.page, deps.networkId, deposits, accountRecord),
+      }),
+      nameClaims,
+    },
   }
 }
