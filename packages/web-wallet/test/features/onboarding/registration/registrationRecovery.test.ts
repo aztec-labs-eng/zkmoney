@@ -21,13 +21,13 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   createRegistrationSipaDeriver: h.makeDeriver,
   deriveStealthKey: () => ({ scalar: 1n, publicKey: { x: 1n, y: 2n } }),
   runSipaRecovery: h.run,
 }))
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: h.readContract }),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
 }))
 vi.mock("../../../../src/features/registration/webRegistration", () => ({
   registrationRecordForSipa: () => h.pending,
