@@ -112,7 +112,7 @@ export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint 
 }
 
 /**
- * Burn the link's escrow to `recipient`, swap route included (a non-DAI output burns to the planned
+ * Burn the link's escrow to `recipient`, swap route included (an ETH output burns to the planned
  * escrow with the deploy broadcast riding the burn). Returns the persisted record, already mined on
  * L2 and armed with the chain watcher; the L1 release is oxide's relayer, as for every withdrawal.
  * The link has one burn operation, so a cash-out while one runs or after one was sent is refused.
