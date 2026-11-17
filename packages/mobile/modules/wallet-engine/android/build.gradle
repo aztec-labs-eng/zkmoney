@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'money.zk'
+version = '0.0.1'
+
+android {
+  namespace "money.zk.walletengine"
+  defaultConfig {
+    versionCode 1
+    versionName '0.0.1'
+  }
+}
+
+dependencies {
+  // The web view's message listener and document-start script.
+  implementation "androidx.webkit:webkit:1.18.0"
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+}

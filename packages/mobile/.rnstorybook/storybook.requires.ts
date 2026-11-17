@@ -9,13 +9,24 @@ import "@storybook/addon-ondevice-actions/register";
 const normalizedStories = [
   {
     titlePrefix: "",
-    directory: "./src/ds",
-    files: "**/*.stories.tsx",
-    importPathMatcher: /^\.(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.).)*?)\/)(?!\.)(?=.)[^/]*?\.stories\.tsx)$/,
+    directory: "./.rnstorybook",
+    files: "Overview.stories.tsx",
+    importPathMatcher: /^\.[\\/](?:Overview\.stories\.tsx)$/,
     req: require.context(
-      '../src/ds',
-      true,
-      /^\.(?:(?:^|\/|(?:(?:(?!(?:^|\/)\.).)*?)\/)(?!\.)(?=.)[^/]*?\.stories\.tsx)$/
+      './',
+      false,
+      /^\.[\\/](?:Overview\.stories\.tsx)$/
+    ),
+  },
+  {
+    titlePrefix: "",
+    directory: "../design/mobile",
+    files: "*.stories.tsx",
+    importPathMatcher: /^\.[\\/](?:(?!\.)(?=.)[^/]*?\.stories\.tsx)$/,
+    req: require.context(
+      '../../design/mobile',
+      false,
+      /^\.[\\/](?:(?!\.)(?=.)[^/]*?\.stories\.tsx)$/
     ),
   }
 ];
