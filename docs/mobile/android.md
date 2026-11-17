@@ -35,6 +35,24 @@ androidx.webkit 1.18 adds `Profile.setCrossOriginIsolatedAllowlist`. With a `Doc
 
 Turning it on is one profile call and one header, once a phone with WebView 153 or later shows bb.js proving on several threads. The allowlist lets the page use those APIs in a renderer it may share with other content, which Android otherwise refuses. The page is the app's own, and loads no third party's frames.
 
+## Signing in
+
+The module signs in as the iOS module does ([signing in](./README.md#signing-in)). Kotlin picks a random challenge, asks for a passkey of the build's domain with the wallet's two PRF salts from `passkey.json`, and hands the answer to the page's `signIn` itself, so the PRF outputs never enter the app's JavaScript (`PasskeyPrompt.kt`). It asks through Android's Credential Manager (androidx.credentials 1.6). From Android 14 the passkey provider the phone's owner chose answers. Before Android 14, Google Play services does.
+
+- **Android shows a domain's passkeys only to an app the domain names.** The domain's Digital Asset Links file, `https://<domain>/.well-known/assetlinks.json`, must list the app's package and the SHA-256 fingerprint of the key that signed it, under the relation `delegate_permission/common.get_login_creds`. Like the iOS file, it gives that app full passkey authority over every account on the domain.
+- **Staging's file** is generated from `iac/apex/environment.tf` on `main` (`android_apps`). For this app it names the staging build's id, `money.zk.mobile.staging`, with the fingerprint of the team's staging signing key. `app.json` still builds `money.zk.mobile`, so a build signs in on staging only once the app has an id per build. A build signed with the debug key that `expo prebuild` writes never can: every React Native project shares that key, so no domain should name it.
+- **Production's file**, `auth.zk.money`'s, names no Android app. Its entry needs the fingerprint of the key Google Play signs the store build with.
+- **The PRF outputs depend on the provider.** Credential Manager hands the `prf` extension to the provider, and Google Password Manager answers it. An answer with no PRF output is one the page's passkey-web gates refuse.
+- **The client data names the app, not a web origin.** Android writes `android:apk-key-hash:` and the signing key's hash as the client data's origin. As far as the page's code and the account contract show, neither reads the origin. The contract reads the challenge at byte 36 of the client data and takes at most 319 bytes of it. The challenge sits at byte 36 when the client data starts with its type and then its challenge, as browsers write it. No Android answer has been checked for that yet.
+
+No passkey has signed in on Android yet. The cloud test phone has no Google account, so it holds no passkey.
+
+## Signing a payment
+
+The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+
+The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). No payment has been signed on Android yet.
+
 ## Where keys rest
 
 The app sets `allowBackup` to false, so Android does not back its data up to the cloud. That data includes the web view's storage, where the PXE's data and the wallet database live. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer unless the app's data extraction rules exclude it, and the app has no such rules yet. The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.

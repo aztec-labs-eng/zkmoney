@@ -153,7 +153,7 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
 
-Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares.
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares. Such a build cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 
 The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
 
