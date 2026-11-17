@@ -27,9 +27,7 @@
     "viem": "2.57.1"
   },
   "devDependencies": {
-    "@obsidion/e2e-harness": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
-    "@obsidion/web-wallet": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.19.6",
     "buffer": "^6.0.3",

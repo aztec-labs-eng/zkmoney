@@ -5,15 +5,8 @@
  * account's previous one-key account, ask for one passkey prompt and charge the account no fee.
  */
 import { readFileSync } from "node:fs"
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import {
-  addVirtualAuthenticator,
-  FLOW_TIMEOUT,
-  forwardBrowserProblems,
-} from "@obsidion/web-wallet/e2e/support/browser"
-import { onboard } from "@obsidion/web-wallet/e2e/support/onboarding"
-import { expect, test } from "@obsidion/web-wallet/e2e/support/test"
 import type { ObsidionAccount } from "@obsidion/sdk"
+import { expect, test } from "@playwright/test"
 import { parseUnits } from "viem"
 import {
   ask,
@@ -31,6 +24,7 @@ import {
   type Batch,
 } from "./enginePage"
 import { openSandboxWallet, passkeyPubkey } from "./sandboxWallet"
+import { addVirtualAuthenticator, freshHandle, logProblems, onboard } from "./webWallet"
 
 /** A virtual credential as `WebAuthn.getCredentials` lists it, which `WebAuthn.addCredential` takes back. */
 interface VirtualCredential {
@@ -78,15 +72,19 @@ test("a rotated account's page pays through its previous account", async ({
     const addressOf = (account: ObsidionAccount) => account.getAddress().toString().toLowerCase()
     expect(addressOf(oneKey)).toBe(file.oneKeyAddress.toLowerCase())
     expect(addressOf(twoKey)).toBe(file.twoKeyAddress.toLowerCase())
-    run.note("accounts", { handle: file.handle, oneKey: addressOf(oneKey), twoKey: addressOf(twoKey) })
+    run.note("accounts", {
+      handle: file.handle,
+      oneKey: addressOf(oneKey),
+      twoKey: addressOf(twoKey),
+    })
 
     run.phase = "onboard-recipient"
     const rxContext = await browser.newContext({ baseURL: WALLET })
     const rx = await rxContext.newPage()
     await addVirtualAuthenticator(rxContext, rx)
-    forwardBrowserProblems(rx, "recipient")
-    const rxTag = suiteHandle("mrr")
-    const rxAddress = await onboard(rx, rxTag, FLOW_TIMEOUT)
+    logProblems(rx, "recipient")
+    const rxTag = freshHandle("mrr")
+    const rxAddress = await onboard(rx, rxTag)
     await rxContext.close()
     run.note("recipient", { tag: rxTag, address: rxAddress })
 
@@ -94,7 +92,7 @@ test("a rotated account's page pays through its previous account", async ({
     const { cdp, authenticatorId } = await addVirtualAuthenticator(context, page)
     for (const credential of [file.credentials.signUp, file.credentials.backup])
       await cdp.send("WebAuthn.addCredential", { authenticatorId, credential })
-    forwardBrowserProblems(page, "rotated")
+    logProblems(page, "rotated")
     run.watch(context, page)
     trackBatches(page, "rotated", run, sandbox.selectors, batches)
     run.note("boot", await boot(page))
@@ -115,9 +113,16 @@ test("a rotated account's page pays through its previous account", async ({
      * One payment, and who paid its batch: the batch's own nullifiers must spend exactly one of the
      * one-key account's ClaimFPC notes, while the two-key account holds none.
      */
-    const payment = async <T extends { txHash: string }>(phase: string, method: string, params: unknown) => {
+    const payment = async <T extends { txHash: string }>(
+      phase: string,
+      method: string,
+      params: unknown,
+    ) => {
       run.phase = phase
-      const before = { oneKey: await sandbox.subscription(oneKey), twoKey: await sandbox.subscription(twoKey) }
+      const before = {
+        oneKey: await sandbox.subscription(oneKey),
+        twoKey: await sandbox.subscription(twoKey),
+      }
       const signs = await signsOf(page)
       const reply = await pay<T>(page, method, params)
       run.note(`${phase}.reply`, reply)

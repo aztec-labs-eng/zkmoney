@@ -4,23 +4,7 @@
  * with no account claims that link (README.md).
  */
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
-import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
-import {
-  addVirtualAuthenticator,
-  continuePastPhoneSteps,
-  FLOW_TIMEOUT,
-  forwardBrowserProblems,
-  readAccountRecords,
-} from "@obsidion/web-wallet/e2e/support/browser"
-import { CHAIN_POLL, mineBlocks, warpChainBy } from "@obsidion/web-wallet/e2e/support/chain"
-import { fundSipaAddress } from "@obsidion/web-wallet/e2e/support/l1"
-import {
-  isIdentitySettled,
-  onboard,
-  pendingRegistrationRecord,
-} from "@obsidion/web-wallet/e2e/support/onboarding"
-import { expect, test } from "@obsidion/web-wallet/e2e/support/test"
-import { walletBalance } from "@obsidion/web-wallet/e2e/support/wallet"
+import { expect, test } from "@playwright/test"
 import { parseUnits } from "viem"
 import {
   ask,
@@ -38,6 +22,20 @@ import {
   type Batch,
 } from "./enginePage"
 import { claimFpcSelectors } from "./sandboxWallet"
+import {
+  accountRecords,
+  addVirtualAuthenticator,
+  CHAIN_POLL,
+  continuePastPhoneSteps,
+  freshHandle,
+  identitySettled,
+  logProblems,
+  mineBlocks,
+  newestRegistration,
+  onboard,
+  walletBalance,
+  warpChainBy,
+} from "./webWallet"
 
 /** What the sender holds above the registration's own deposit: enough for a ticket-sized link. */
 const SENDER_EXTRA = 15n * 10n ** 18n
@@ -58,23 +56,21 @@ test("a fresh account's page pays through the ClaimFPC registered rail", async (
   const rxContext = await browser.newContext({ baseURL: WALLET })
   const rx = await rxContext.newPage()
   await addVirtualAuthenticator(rxContext, rx)
-  forwardBrowserProblems(rx, "recipient")
-  const rxTag = suiteHandle("mrx")
-  const rxAddress = await onboard(rx, rxTag, FLOW_TIMEOUT)
+  logProblems(rx, "recipient")
+  const rxTag = freshHandle("mrx")
+  const rxAddress = await onboard(rx, rxTag)
   await rxContext.close()
   run.note("recipient", { tag: rxTag, address: rxAddress })
 
   run.phase = "onboard-sender"
   await addVirtualAuthenticator(context, page)
-  forwardBrowserProblems(page, "sender")
+  logProblems(page, "sender")
   run.watch(context, page)
   trackBatches(page, "sender", run, selectors, batches)
-  const tag = suiteHandle("mpg")
+  const tag = freshHandle("mpg")
   // The registration's deposit with more on top: the sweep credits what the fee leaves, so the
   // account starts with enough for a ticket-sized link and never makes a batch of its own first.
-  const address = await onboard(page, tag, FLOW_TIMEOUT, {
-    fund: (sipa) => fundSipaAddress(sipa, REGISTRATION_ASK_DEPOSIT_TOTAL.standard + SENDER_EXTRA),
-  })
+  const address = await onboard(page, tag, REGISTRATION_ASK_DEPOSIT_TOTAL.standard + SENDER_EXTRA)
   run.note("sender", { tag, address })
 
   run.phase = "page-boot"
@@ -136,11 +132,11 @@ test("a fresh account's page pays through the ClaimFPC registered rail", async (
   run.phase = "visitor-claim"
   await mineBlocks(2)
   await warpChainBy(605)
-  const handle = suiteHandle("mvt")
+  const handle = freshHandle("mvt")
   const visitorContext = await browser.newContext({ baseURL: WALLET })
   const visitor = await visitorContext.newPage()
   await addVirtualAuthenticator(visitorContext, visitor)
-  forwardBrowserProblems(visitor, "visitor")
+  logProblems(visitor, "visitor")
   trackBatches(visitor, "visitor", run, selectors, batches)
   await visitor.goto(made.value.url)
   await expect(visitor.getByText("harness link")).toBeVisible({ timeout: 180_000 })
@@ -159,11 +155,11 @@ test("a fresh account's page pays through the ClaimFPC registered rail", async (
   await visitor.getByRole("button", { name: new RegExp(`^Claim @${handle} and `) }).click()
   await continuePastPhoneSteps(visitor)
   await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 300_000 })
-  const record = await pendingRegistrationRecord(visitor)
+  const record = await newestRegistration(visitor)
   const sipa = record!.sipaAddress.toLowerCase()
   const burn = async () =>
     (
-      await readAccountRecords<{ recipient: string; phase: string; l2TxHash?: string; error?: string }>(
+      await accountRecords<{ recipient: string; phase: string; l2TxHash?: string; error?: string }>(
         visitor,
         "withdrawals",
       )
@@ -185,7 +181,7 @@ test("a fresh account's page pays through the ClaimFPC registered rail", async (
     .poll(
       async () => {
         await mineBlocks(1)
-        return (await pendingRegistrationRecord(visitor))?.phase
+        return (await newestRegistration(visitor))?.phase
       },
       { timeout: 600_000, intervals: [10_000] },
     )
@@ -193,7 +189,7 @@ test("a fresh account's page pays through the ClaimFPC registered rail", async (
   await expect
     .poll(async () => {
       await mineBlocks(1)
-      return isIdentitySettled(visitor)
+      return identitySettled(visitor)
     }, CHAIN_POLL)
     .toBe(true)
   await expect

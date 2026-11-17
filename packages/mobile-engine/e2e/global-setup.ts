@@ -1,4 +1,4 @@
-import { warpChainTo } from "@obsidion/web-wallet/e2e/support/chain"
+import { warpChainTo } from "./webWallet"
 
 /**
  * An idle sandbox chain is behind wall clock, and the web wallet's registration compares the

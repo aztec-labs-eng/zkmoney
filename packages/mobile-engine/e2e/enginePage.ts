@@ -3,8 +3,7 @@
  * virtual passkey, the page's requests, and what each run records (README.md).
  */
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
-import type { BrowserContext, Page } from "@playwright/test"
-import { expect } from "@obsidion/web-wallet/e2e/support/test"
+import { expect, type BrowserContext, type Page } from "@playwright/test"
 
 export const PAGE = process.env.ENGINE_PAGE_URL ?? "http://localhost:5498"
 export const WALLET = process.env.WALLET_URL ?? "http://localhost:5499"
@@ -77,9 +76,8 @@ export function trackBatches(
   let simulated: { entry: string; target: string } | undefined
   page.on("console", (msg) => {
     const text = msg.text()
-    const sim = /Simulating transaction execution request to (0x[0-9a-f]{8}) at (0x[0-9a-f]{64})/.exec(
-      text,
-    )
+    const sim =
+      /Simulating transaction execution request to (0x[0-9a-f]{8}) at (0x[0-9a-f]{64})/.exec(text)
     if (sim) simulated = { entry: selectors[sim[1]!] ?? sim[1]!, target: sim[2]! }
     const sent = /Sent transaction (0x[0-9a-f]{64})/.exec(text)
     if (!sent) return
@@ -108,7 +106,9 @@ async function hostThePage(page: Page) {
             }
             if (message.kind === "sign") {
               scope.__signs = ((scope.__signs as number | undefined) ?? 0) + 1
-              const challenge = new Uint8Array(message.body.match(/../g)!.map((h) => parseInt(h, 16)))
+              const challenge = new Uint8Array(
+                message.body.match(/../g)!.map((h) => parseInt(h, 16)),
+              )
               const signedIn = scope.__credential as ArrayBuffer | undefined
               const cred = (await navigator.credentials.get({
                 publicKey: {
@@ -133,13 +133,16 @@ async function hostThePage(page: Page) {
   })
 }
 
-export type Reply<T> = { ok: true; value: T } | { ok: false; failure: { code: string; detail?: string } }
+export type Reply<T> =
+  | { ok: true; value: T }
+  | { ok: false; failure: { code: string; detail?: string } }
 
 export async function ask<T>(page: Page, method: string, params: unknown): Promise<Reply<T>> {
   const text = await page.evaluate(
     ([m, p]) =>
-      (window as unknown as { zkmEngine: { request(m: string, p: string): Promise<string> } })
-        .zkmEngine.request(m, p),
+      (
+        window as unknown as { zkmEngine: { request(m: string, p: string): Promise<string> } }
+      ).zkmEngine.request(m, p),
     [method, JSON.stringify(params)] as const,
   )
   return JSON.parse(text) as Reply<T>
@@ -194,7 +197,9 @@ export async function signIn(
       prfFirstSalt: number[]
       prfSecondSalt: number[]
     }
-    const id = credentialId ? Uint8Array.from(atob(credentialId), (c) => c.charCodeAt(0)) : undefined
+    const id = credentialId
+      ? Uint8Array.from(atob(credentialId), (c) => c.charCodeAt(0))
+      : undefined
     const cred = (await navigator.credentials.get({
       publicKey: {
         challenge: crypto.getRandomValues(new Uint8Array(32)),
@@ -203,7 +208,10 @@ export async function signIn(
         ...(id && { allowCredentials: [{ type: "public-key", id }] }),
         extensions: {
           prf: {
-            eval: { first: new Uint8Array(req.prfFirstSalt), second: new Uint8Array(req.prfSecondSalt) },
+            eval: {
+              first: new Uint8Array(req.prfFirstSalt),
+              second: new Uint8Array(req.prfSecondSalt),
+            },
           },
         } as AuthenticationExtensionsClientInputs,
       },
@@ -225,8 +233,9 @@ export async function signIn(
       prfSecond: masterKey ? undefined : hex(prf?.second),
       attachment: cred.authenticatorAttachment ?? undefined,
     }
-    const engine = (window as unknown as { zkmEngine: { request(m: string, p: string): Promise<string> } })
-      .zkmEngine
+    const engine = (
+      window as unknown as { zkmEngine: { request(m: string, p: string): Promise<string> } }
+    ).zkmEngine
     return JSON.parse(await engine.request("signIn", JSON.stringify(assertion))) as Reply<{
       address: string
       tag?: string

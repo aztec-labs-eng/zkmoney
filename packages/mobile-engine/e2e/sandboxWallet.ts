@@ -3,7 +3,7 @@
  * ClaimFPC's selectors, and for a rotated account both of its accounts with their ClaimFPC
  * subscription notes on the `registered` rail.
  */
-import { createPublicKey } from "node:crypto"
+import { createPrivateKey, createPublicKey } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,7 +11,11 @@ import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { FunctionSelector, type ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { createAztecNodeClient } from "@aztec-labs/stdlib/interfaces/client"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { fetchConfigProfile, resolveVersion, toContractServiceConfig } from "@obsidion/config-client"
+import {
+  fetchConfigProfile,
+  resolveVersion,
+  toContractServiceConfig,
+} from "@obsidion/config-client"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
 import {
   ContractService,
@@ -38,11 +42,13 @@ class ProductionAccountWallet extends ObsidionWalletTest {
 
 /** A passkey's public key, 64 bytes x‖y hex, from the PKCS#8 key the virtual authenticator holds. */
 export function passkeyPubkey(privateKeyBase64: string): string {
-  const jwk = createPublicKey({
-    key: Buffer.from(privateKeyBase64, "base64"),
-    format: "der",
-    type: "pkcs8",
-  }).export({ format: "jwk" })
+  const jwk = createPublicKey(
+    createPrivateKey({
+      key: Buffer.from(privateKeyBase64, "base64"),
+      format: "der",
+      type: "pkcs8",
+    }),
+  ).export({ format: "jwk" })
   return Buffer.concat([
     Buffer.from(jwk.x!, "base64url"),
     Buffer.from(jwk.y!, "base64url"),
@@ -75,11 +81,17 @@ export async function openSandboxWallet() {
   const dataDirectory = mkdtempSync(join(tmpdir(), "pxe-engine-page-"))
   const node = createAztecNodeClient(version.nodeUrl)
   const contractService: ContractServiceFactory = (node, pxe) =>
-    new ContractService(new NodeContractServiceStorage(Network.SANDBOX), node, pxe, Network.SANDBOX, {
-      source: "profile",
-      config: toContractServiceConfig(profile),
-      oxideEnvProfile: version.oxide,
-    })
+    new ContractService(
+      new NodeContractServiceStorage(Network.SANDBOX),
+      node,
+      pxe,
+      Network.SANDBOX,
+      {
+        source: "profile",
+        config: toContractServiceConfig(profile),
+        oxideEnvProfile: version.oxide,
+      },
+    )
   // `create` builds its own class, so only its PXE is taken.
   const { pxe, networkId } = await ObsidionWalletTest.create(node, { dataDirectory })
   const wallet = new ProductionAccountWallet(pxe, node, networkId, { contractService })
@@ -103,7 +115,11 @@ export async function openSandboxWallet() {
   const subscription = async (account: ObsidionAccount) => {
     const user = account.getAddress()
     const uses = await claimFpcSubscriptionUses(wallet, fpcAddress, fpcArtifact, user, rail.railId)
-    const notes = await pxe.debug.getNotes({ contractAddress: fpcAddress, owner: user, scopes: [user] })
+    const notes = await pxe.debug.getNotes({
+      contractAddress: fpcAddress,
+      owner: user,
+      scopes: [user],
+    })
     return {
       uses,
       notes: notes.map((n) => ({
