@@ -1,0 +1,36 @@
+{
+  "aztecVersion": "6.0.0",
+  "minimumIos": "18.4",
+  "barretenberg": {
+    "repo": "https://github.com/AztecProtocol/aztec-packages.git",
+    "commit": "485c05775b718a14ee62761db1d3ead5b483065a"
+  },
+  "tools": {
+    "zig": {
+      "url": "https://ziglang.org/download/0.15.1/zig-aarch64-macos-0.15.1.tar.xz",
+      "sha256": "c4bd624d901c1268f2deb9d8eb2d86a2f8b97bafa3f118025344242da2c54d7b"
+    },
+    "cmake": {
+      "url": "https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31.12-macos-universal.tar.gz",
+      "sha256": "799af7fd545db9bf1b9cfe72f8095880e727a2d4e0df0e3dffc3bc7b95c2d3b0"
+    },
+    "ninja": {
+      "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip",
+      "sha256": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b"
+    }
+  },
+  "parity": {
+    "verifier": {
+      "url": "https://github.com/AztecProtocol/aztec-packages/releases/download/v6.0.0/barretenberg-arm64-darwin.tar.gz",
+      "sha256": "48bd18a7d53781a2820e7538dfd89584ca5b4d76c7908e8be4910ce994e7c35e"
+    },
+    "inputs": {
+      "url": "https://aztec-ci-artifacts.s3.us-east-2.amazonaws.com/protocol/bb-chonk-inputs-afe8389cb7f21295.tar.gz",
+      "sha256": "afe8389cb7f21295ad03d7bbeb4e348d152033f925648279576d86a10be42d30"
+    },
+    "hidingKernelVks": {
+      "hiding_kernel_to_rollup": "5cc2dbbcf74b8079e4a0358105583d3204cd09e8c4ac9ac3d9fb55708d2692a8",
+      "hiding_kernel_to_public": "b1e1cc221154c4767dff51b8a184cc0096fc980a46a0851a939fe4f40f52579d"
+    }
+  }
+}
