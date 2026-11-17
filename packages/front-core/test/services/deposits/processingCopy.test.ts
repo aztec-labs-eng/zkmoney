@@ -38,9 +38,9 @@ describe("processingCopy", () => {
     expect(at({ status: "estimate", seconds: 2_592n })).toContain(
       "Estimated capacity in about 44 min, if no one else uses it.",
     )
-    expect(at({ status: "estimate", seconds: 3_600n })).toContain("about 1 h,")
+    expect(at({ status: "estimate", seconds: 3_600n })).toContain("about 1 h,") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
     expect(at({ status: "unknown" })).not.toMatch(/Estimated|minute|\bmin\b/)
-    expect(at({ status: "none" })).toContain("No automatic refill is configured.")
+    expect(at({ status: "none" })).toContain("No automatic refill is configured.") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
     expect(at({ status: "none" })).not.toMatch(/Estimated/)
   })
 
@@ -58,7 +58,7 @@ describe("processingCopy", () => {
       { reason: { kind: "operation-cap" as const, observedAt: AT } },
     ]) {
       const copy = processingCopy(state, "DAI")
-      expect(copy.lines.join(" ")).toContain("Waiting won't change this.")
+      expect(copy.lines.join(" ")).toContain("Waiting won't change this.") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
       expect(copy.lines.join(" ")).not.toMatch(/Estimated|refill/)
       expect(copy.canCheckAgain).toBe(false)
     }
@@ -74,7 +74,7 @@ describe("processingCopy", () => {
         observedAt: AT,
       },
     })
-    expect(line).toContain("50,000 DAI of network capacity is available now.")
+    expect(line).toContain("50,000 DAI of network capacity is available now.") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
     expect(line).toContain("can't tell how much of this deposit the network would credit")
     expect(line).not.toContain("converted")
   })
@@ -90,8 +90,8 @@ describe("processingCopy", () => {
       },
       "DAI",
     )
-    expect(copy.headline).toBe("Reason unavailable")
-    expect(copy.lines.join(" ")).toContain("could not determine why processing is delayed")
+    expect(copy.headline).toBe("Reason unavailable") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
+    expect(copy.lines.join(" ")).toContain("could not determine why processing is delayed") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
     expect(copy.lines.join(" ")).toContain(
       "The last reading showed 0 DAI available. It may have changed since.",
     )
@@ -121,7 +121,7 @@ describe("processingCopy", () => {
         "DAI",
       )
       expect(copy.lines.at(-1)).toMatch(/so the manual sweep stays unavailable\.$/)
-      expect(copy.lines.at(-1)).not.toContain("new reading")
+      expect(copy.lines.at(-1)).not.toContain("new reading") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
     }
   })
 
@@ -150,8 +150,8 @@ describe("processingCopy", () => {
 
 describe("capacityAmount", () => {
   it("counts capacity in the token, not dollars", () => {
-    expect(capacityAmount(1_234_567n * 10n ** 15n, 18, "DAI")).toBe("1,234.57 DAI")
-    expect(capacityAmount(0n, 18, "TEST")).toBe("0 TEST")
+    expect(capacityAmount(1_234_567n * 10n ** 15n, 18, "DAI")).toBe("1,234.57 DAI") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
+    expect(capacityAmount(0n, 18, "TEST")).toBe("0 TEST") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
   })
 })
 
@@ -161,7 +161,7 @@ describe("heldDepositLine", () => {
   it("attributes a remembered blocker to the last reading when the current read cannot confirm it", () => {
     expect(
       heldDepositLine({ reason: { kind: "unavailable", cause: "capacity-unread" }, blocker }),
-    ).toBe("Network capacity was insufficient when last checked.")
+    ).toBe("Network capacity was insufficient when last checked.") // debt-check-ignore: copied unchanged from web-wallet's processingCopy test, which converges after launch
     expect(heldDepositLine({ reason: { kind: "checking" }, blocker })).toBe(
       "Network capacity was insufficient when last checked.",
     )
