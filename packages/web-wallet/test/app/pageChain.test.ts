@@ -33,6 +33,7 @@ const manifest = {
       chainId: "11155111",
       forwardingTable: address("fb"),
       feeToken: FEE_TOKEN,
+      registrationController: address("c7"),
       bridges: [{ token: FEE_TOKEN, portal: PORTAL, l2Token: `0x${"a1".repeat(32)}` }],
     },
   ],
@@ -88,6 +89,23 @@ describe("createPageChain", () => {
     expect(tuple).toBe(pinned.tuple)
     expect(fee).toBe(tuple)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["no", undefined],
+    ["a zero", address("00")],
+  ])("refuses a pinned entry that names %s registration controller", async (_, controller) => {
+    const [entry] = manifest.deployments
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        ...manifest,
+        deployments: [{ ...entry, registrationController: controller }],
+      }),
+    )
+    const reads = createPageChain(config, testChain())
+    const refused = { code: "config.invalid", detail: expect.stringContaining(PORTAL) }
+    await expect(reads.oxideDeployment.read()).rejects.toMatchObject(refused)
+    await expect(reads.oxideTuple.read()).rejects.toMatchObject(refused)
   })
 
   it("serves the primed reads with no fetch, and keeps the table for its TTL", async () => {

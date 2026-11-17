@@ -1,6 +1,5 @@
-import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
+import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAllZeroHex } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import {
   deploymentScanRange,
@@ -83,40 +82,6 @@ export function fleetUrl(
   tuple: Pick<OxideEnvTuple, "enclaveUrl">,
 ): string {
   return config.enclaveUrl ? `${config.enclaveUrl}/rpc` : tuple.enclaveUrl
-}
-
-// TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
-// the NameRegistry points at that the manifest schema does not publish, so the registration
-// schedule has nowhere else to look. The manifest value wins when present; a zero or failed read
-// leaves the tuple as loaded.
-const REGISTRY_CONTROLLER_ABI = parseAbi([
-  "function registrationController() view returns (address)",
-])
-
-export async function withRegistryController(
-  config: WebWalletConfig,
-  tuple: OxideEnvTuple,
-): Promise<OxideEnvTuple> {
-  if (
-    (tuple.registrationController && !isAllZeroHex(tuple.registrationController)) ||
-    !tuple.registry
-  ) {
-    return tuple
-  }
-  try {
-    const controller = await l1PublicClient(config).readContract({
-      address: tuple.registry as Address,
-      abi: REGISTRY_CONTROLLER_ABI,
-      functionName: "registrationController",
-    })
-    return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
-  } catch (err) {
-    console.warn(
-      "registrationController read from the name registry failed; manifest tuple used as is",
-      err,
-    )
-    return tuple
-  }
 }
 
 /**

@@ -71,6 +71,7 @@ vi.stubGlobal("fetch", async (url: string) => {
           enclaveUrl: "http://localhost:9999",
           nameRegistry: REGISTRY,
           accountMetadataRegistry: METADATA_REGISTRY,
+          registrationController: `0x${"c7".repeat(20)}`,
           ensDomain: "oxidestaging.eth",
         },
         ...(state.retiredRollupVersion

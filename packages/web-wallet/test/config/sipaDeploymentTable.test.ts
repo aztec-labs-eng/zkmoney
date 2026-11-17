@@ -38,6 +38,7 @@ const deployment = (
   chainId: "11155111",
   forwardingTable,
   feeToken: DAI,
+  registrationController: address("c7"),
   bridges,
 })
 const manifest = {

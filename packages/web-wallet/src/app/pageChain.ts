@@ -6,6 +6,7 @@ import {
   bridgeOfTuple,
   pinnedHoldings,
   feeTokenBridge,
+  isAllZeroHex,
   isRetiredRollupSource,
   loadOxideDeployment,
   loadRetiredRollupSources,
@@ -64,7 +65,6 @@ import {
   oxideEnvOf,
   type OxideEnv,
   requireTupleField,
-  withRegistryController,
 } from "../config/oxideTuple"
 import {
   bridgeOfToken,
@@ -177,14 +177,23 @@ export function createPageChain(
   // a feature.
   let revalidate = false
   const deployment = query<[], PinnedOxideDeployment>("oxideDeployment", {
-    load: async () =>
-      !revalidate && primed?.deployment
-        ? primed.deployment
-        : loadOxideDeployment({
-            ...config.oxideProfile,
-            network,
-            ...(revalidate ? { cache: "no-cache" as const } : {}),
-          }),
+    load: async () => {
+      if (!revalidate && primed?.deployment) return primed.deployment
+      const loaded = await loadOxideDeployment({
+        ...config.oxideProfile,
+        network,
+        ...(revalidate ? { cache: "no-cache" as const } : {}),
+      })
+      // The pinned entry must name its controller, or the read fails here and not in a later flow.
+      const { portal, registrationController } = loaded.pinned.tuple
+      if (!registrationController || isAllZeroHex(registrationController)) {
+        throw new WalletError(
+          "config.invalid",
+          `oxide manifest entry ${portal} names no registrationController`,
+        )
+      }
+      return loaded
+    },
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
@@ -208,10 +217,7 @@ export function createPageChain(
     stale: HOLDING_PRICE_EVERY_MS,
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
-    load: async (signal) =>
-      primed
-        ? primed.tuple
-        : withRegistryController(config, (await deployment.read(signal)).pinned.tuple),
+    load: async (signal) => (primed ? primed.tuple : (await deployment.read(signal)).pinned.tuple),
   })()
   const table = query<[], OxideDeploymentTable>("deploymentTable", {
     load: async (signal) =>

@@ -48,13 +48,14 @@ tables.
 
 The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names — the
 only source, on every tier: the chain id from the document's `shared` block, then the `Registry` and
-(when present) `RegistrationController` from the oxide manifest the resolved version points at, and,
+`RegistrationController` from the oxide manifest the resolved version points at, and,
 for golden tickets, the token (that manifest entry's `l2Token`), the Aztec node (the resolved
 version's `nodeUrl`), the current paylink class ids (its `paylinkDirect` and `paylinkEmail`
 entries) and the older paylink classes its reviewed artifact manifest lists, fetched on the first
 ticket that names one.
 `src/profileBoot.ts` refuses a document whose `network` or `profileId` disagrees with `NETWORK` /
-`CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees with the profile's. The L1 RPC
+`CONFIG_EXPECTED_PROFILE_ID`, a manifest whose chain id disagrees with the profile's, and a pinned
+manifest entry that names no `Registry` or no `RegistrationController`. The L1 RPC
 is the one value the env wins on: a non-blank `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's
 public node, because a keyed endpoint is a credential the public document cannot carry. The golden
 ticket's node credential is `AZTEC_NODE_API_KEY`, sent as a request header; the profile never

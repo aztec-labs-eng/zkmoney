@@ -20,7 +20,7 @@ import type {
 import type { Network } from "@obsidion/core/constants"
 import { isAllZeroHex, requireNonZeroL1Address } from "@obsidion/core/oxide"
 import { PlainWithdrawalExecutorAbi } from "@oxide/l1-contracts"
-import { type Address, parseAbi } from "viem"
+import type { Address } from "viem"
 
 import { createL1PublicClient } from "./clients.js"
 import { loadOxideManifest } from "./oxideManifest.js"
@@ -32,22 +32,9 @@ export interface ProfileBootEnv {
   NETWORK?: string
   /** Optional: pin a version instead of following `current`. */
   CONFIG_VERSION?: string
-  /** TEMPORARY (registry fallback below): the keyed endpoint that wins over the profile's node. */
+  /** The keyed endpoint that wins over the profile's node, as in loadConfig. */
   OXIDE_ACCOUNT_L1_RPC_URL?: string
 }
-
-// TEMPORARY — remove once oxide's manifest carries registrationController. A manifest published
-// before oxide added the field omits a controller the registry already has blessed, so the boot
-// reads it from the registry instead of issuing no terms.
-export type RegistrationControllerReader = (
-  registry: Address,
-  rpcUrl: string,
-  chainId: bigint,
-) => Promise<Address | undefined>
-
-const REGISTRY_CONTROLLER_ABI = parseAbi([
-  "function registrationController() view returns (address)",
-])
 
 export type WithdrawalFeeReader = (
   executor: Address,
@@ -62,19 +49,6 @@ const readWithdrawalFeeFromExecutor: WithdrawalFeeReader = (executor, rpcUrl, ch
     functionName: "FEE",
   }) as Promise<bigint>
 
-const readRegistrationControllerFromRegistry: RegistrationControllerReader = async (
-  registry,
-  rpcUrl,
-  chainId,
-) => {
-  const controller = await createL1PublicClient(rpcUrl, chainId).readContract({
-    address: registry,
-    abi: REGISTRY_CONTROLLER_ABI,
-    functionName: "registrationController",
-  })
-  return isAllZeroHex(controller) ? undefined : controller
-}
-
 /** Where each value came from. `manifestGitSha` cannot be recovered once the resolver returns, and
  *  the boot event is the only record of which deployment a process is enforcing. */
 export interface ProfileProvenance {
@@ -84,16 +58,13 @@ export interface ProfileProvenance {
   profileUrl: string
   manifestUrl: string
   manifestGitSha: string
-  /** TEMPORARY (registry fallback): where the controller came from. */
-  registrationControllerSource: "manifest" | "registry" | "none"
 }
 
 export interface ResolvedProfileConfig {
   chainId: bigint
   l1RpcUrl: string
   registry: Address
-  /** Absent (or zero — oxide's placeholder convention) on a manifest deployed pre-controller. */
-  registrationController?: Address
+  registrationController: Address
   /** Absent (or zero — oxide's placeholder) where oxide's ERC-4337 stack is not deployed. */
   accountFactory?: Address
   /** The wire domain names register under (`namehash(<tag>.<ensDomain>)`); absent on a sandbox manifest. */
@@ -145,7 +116,6 @@ export async function resolveProfileConfig(
   env: ProfileBootEnv,
   deps: {
     fetchImpl?: typeof fetch
-    readRegistrationController?: RegistrationControllerReader
     readWithdrawalFee?: WithdrawalFeeReader
   } = {},
 ): Promise<ResolvedProfileConfig> {
@@ -181,45 +151,22 @@ export async function resolveProfileConfig(
     )
   }
 
-  // Optional on the tuple — a missing one would otherwise surface deep in a signing path.
+  // Optional on the tuple. A missing registry would otherwise surface deep in a signing path, and a
+  // missing controller would boot a service that signs no terms.
   const registry = requireNonZeroL1Address(tuple.registry, "registry") as Address
+  const registrationController = requireNonZeroL1Address(
+    tuple.registrationController,
+    "registrationController",
+  ) as Address
   const accountFactory =
     tuple.accountFactory && !isAllZeroHex(tuple.accountFactory)
       ? (requireNonZeroL1Address(tuple.accountFactory, "accountFactory") as Address)
       : undefined
-  // Absent or zero (oxide's placeholder) means no controller; anything else must be a real address
-  // or it would only fail later, inside SignedTerms typed-data construction.
-  let registrationController =
-    tuple.registrationController && !isAllZeroHex(tuple.registrationController)
-      ? (requireNonZeroL1Address(tuple.registrationController, "registrationController") as Address)
-      : undefined
-
-  // TEMPORARY — remove once oxide's manifest carries registrationController. Same RPC rule as
-  // loadConfig: a non-blank env endpoint wins over the profile's public node. A failed read is
-  // today's outcome (no terms), logged rather than refused so an RPC blip cannot crash-loop the task.
-  // Only the error's name is logged: a viem error quotes the endpoint, and the env one is keyed.
-  let registrationControllerSource: ProfileProvenance["registrationControllerSource"] = "manifest"
-  if (!registrationController) {
-    registrationControllerSource = "none"
-    const rpcUrl = env.OXIDE_ACCOUNT_L1_RPC_URL?.trim() || version.l1RpcUrl
-    try {
-      const read = await (
-        deps.readRegistrationController ?? readRegistrationControllerFromRegistry
-      )(registry, rpcUrl, profileChainId)
-      if (read) {
-        registrationController = requireNonZeroL1Address(read, "registrationController") as Address
-        registrationControllerSource = "registry"
-      }
-    } catch (err) {
-      console.warn(
-        "account-service: registrationController read from the registry failed; booting without terms",
-        { error: err instanceof Error ? err.name : typeof err },
-      )
-    }
-  }
 
   // Only a golden ticket prices off it, and loadConfig refuses one without it; a failed read is logged
-  // rather than refused, as above.
+  // rather than refused, so an RPC blip cannot crash-loop the task. The RPC rule is loadConfig's: a
+  // non-blank env endpoint wins over the profile's public node. Only the error's name is logged: a
+  // viem error quotes the endpoint, and the env one is keyed.
   let withdrawalFee: bigint | undefined
   if (tuple.plainWithdrawalExecutor && !isAllZeroHex(tuple.plainWithdrawalExecutor)) {
     try {
@@ -260,7 +207,6 @@ export async function resolveProfileConfig(
       profileUrl,
       manifestUrl: version.oxide.manifestUrl,
       manifestGitSha: tuple.gitSha,
-      registrationControllerSource,
     }),
   })
 }

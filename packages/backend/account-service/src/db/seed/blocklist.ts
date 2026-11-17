@@ -55,9 +55,5 @@ export async function resolveBlocklistDomain(env: NodeJS.ProcessEnv): Promise<st
   const explicit = env.ENS_DOMAIN?.trim()
   if (explicit) return explicit
   if (!env.CONFIG_PROFILE_URL) return undefined
-  // Only the manifest tuple is needed; skip the registry RPC read the service does for its controller.
-  const resolved = await resolveProfileConfig(env, {
-    readRegistrationController: async () => undefined,
-  })
-  return resolved.ensDomain
+  return (await resolveProfileConfig(env)).ensDomain
 }

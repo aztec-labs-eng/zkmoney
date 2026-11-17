@@ -44,6 +44,7 @@ const manifest = {
       chainId: "31337",
       rollupVersion: "1821665230",
       enclaveUrl: "http://localhost:5071/rpc",
+      registrationController: `0x${"c7".repeat(20)}`,
       features: {
         "fea-sky-sandbox": sky("brg-susds-sandbox"),
         "fea-sky-old": sky("brg-susdsold-sandbox"),
