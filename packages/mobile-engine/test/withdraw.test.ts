@@ -8,11 +8,7 @@ import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  createCatchUp,
-  createMilestones,
-  createOperations,
   createProver,
-  createWithdrawals,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -23,10 +19,10 @@ import { createEngine, type OpenedAccount } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import { withdrawFacts } from "../src/app/withdraw"
 import type { EngineState, WithdrawFlowState } from "../src/protocol"
+import { account as heldAccount } from "./harness"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
-const ADDRESS = `0x${"1f".repeat(32)}`
 const FACTORY = `0x${"fa".repeat(20)}`
 const BASE = {
   chainId: 8453,
@@ -109,33 +105,9 @@ const facts = (network: Network, features: Features, tuple = TUPLE) =>
     txAmountCap: 1_000_000n * DAI,
   })
 
-const account = (read: OpenedAccount["readWithdrawFacts"]): OpenedAccount => ({
-  address: ADDRESS,
-  operations: createOperations({ db: openDatabase(memoryBackend()), now: Date.now }),
-  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
-  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
-  withdrawalTasks: () => [],
-  readWithdrawFacts: read,
-  node: {} as never,
-  activity: {
-    scan: () => Promise.resolve(true),
-    links: () => Promise.resolve(true),
-    list: memoryStore({ items: [], complete: true }).readonly,
-    transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
-  },
-  contacts: {
-    list: memoryStore({ all: [], recent: [], complete: true }).readonly,
-    addContact: () => Promise.resolve("added"),
-    renameContact: () => Promise.resolve(null),
-    removeContact: () => Promise.resolve(null),
-  },
-  replayDeposits: () => Promise.resolve("stored"),
-  balance: () => Promise.resolve({ atomic: 10_000n * DAI, symbol: "DAI", decimals: 18 }),
-  findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-  send: () => Promise.reject(new Error("no payment")),
-  createPaylink: () => Promise.reject(new Error("no payment")),
-  createRequestLink: () => Promise.reject(new Error("no payment")),
-})
+/** The harness account, over the withdraw facts `read` gives and a Main balance of 10,000 DAI. */
+const account = (read: OpenedAccount["readWithdrawFacts"]): OpenedAccount =>
+  heldAccount({ readWithdrawFacts: read }, { read: () => Promise.resolve(10_000n * DAI) })
 
 let close: (() => void) | undefined
 afterEach(() => {
