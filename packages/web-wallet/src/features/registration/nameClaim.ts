@@ -14,13 +14,13 @@ import {
   type NameClaims,
   type PendingRegistrationRecord,
   type RegistrationStore,
-  accountServiceFor,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { reportShortAsk } from "../../config/registrationAsks"
 import type { OnboardingKeys } from "../../session/account"
 import type { PageFacts } from "../../session/pageChain"
+import { accountServiceFor } from "./registrationDeps"
 import type { SignupStash } from "./signupStash"
 
 /** Shown while a self-clearing refusal is waited out: nothing has failed yet. */

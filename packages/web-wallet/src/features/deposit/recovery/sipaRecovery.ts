@@ -1,3 +1,4 @@
+import { oxideAccountPasskey } from "../../../platform/auth/oxideAccountPasskey"
 /**
  * The `recoverERC20` / `recoverETH` exit in the browser: pulls a SIPA deposit the sweep path can
  * never move back out to an L1 address the user controls. front-core's `runSipaRecovery` owns the key derivation,
@@ -38,7 +39,6 @@ import {
   isNativeEth,
   NATIVE_ETH,
   type SipaFundingToken,
-  oxideAccountPasskey,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,

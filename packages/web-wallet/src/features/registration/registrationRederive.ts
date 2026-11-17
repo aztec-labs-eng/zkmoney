@@ -12,11 +12,11 @@ import {
   deriveRegistrationAddress,
   legacyRegistrationSalt,
   type SipaDeposits,
-  registrationAddressDeps,
 } from "@obsidion/front-core"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PageFacts } from "../../session/pageChain"
 import { l1MulticallClient } from "../../config/oxideTuple"
+import { registrationAddressDeps } from "./registrationDeps"
 
 /** What every registration address of one wallet and name derives from. */
 export interface RegistrationCandidates {

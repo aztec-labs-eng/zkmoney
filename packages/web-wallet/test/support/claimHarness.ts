@@ -9,7 +9,7 @@ import {
   type ClaimDeps,
 } from "@obsidion/front-core"
 import { registrationAsks, reportShortAsk } from "../../src/config/registrationAsks"
-import { makeRegistrationDepositSeeder } from "@obsidion/front-core"
+import { makeRegistrationDepositSeeder } from "../../src/features/registration/registrationDepositSeed"
 import type { Session } from "../../src/session/session"
 
 export const OWNER = `0x${"11".repeat(20)}` as Address

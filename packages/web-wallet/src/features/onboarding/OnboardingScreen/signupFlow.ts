@@ -23,7 +23,6 @@ import {
   within,
   type PendingRegistrationRecord,
   type RegistrationRoute,
-  buildRetrySignDeps,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { registrationAsks, reportShortAsk } from "../../../config/registrationAsks"
@@ -104,6 +103,7 @@ import {
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
+import { buildRetrySignDeps } from "../../registration/registrationDeps"
 import type { ChosenTag } from "../../registration/signupStash"
 import {
   abandonPendingRegistration,

@@ -16,11 +16,11 @@ import {
   type PendingRegistrationRecord,
   type RegistrationBroadcastPayload,
   type Service,
-  buildRetrySignDeps,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { SponsorParts } from "../../session/session"
+import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { registrationBroadcastSeen, unlockedSessionKeys } from "../registration/registrationResume"
 import { reportShortAsk } from "../../config/registrationAsks"
 import {
