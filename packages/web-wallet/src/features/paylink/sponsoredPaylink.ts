@@ -88,17 +88,15 @@ import {
   currentRegistration,
   goldenTicketCoverage,
   allowanceCovers,
-  deriveAllowanceState,
-  type OperationKind,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
-import {
   committedProverTip,
-  PAYLINK_TICKET_REFUSED_MESSAGE,
+  deriveAllowanceState,
   quoteExpired,
   registrationOffer,
   signedSchedule,
-} from "../registration/registrationTerms"
+  type OperationKind,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms.copy"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"

@@ -1,19 +1,10 @@
 /** The sweep fee and the deployment's schedule: one read per session, made once something asks. */
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
-import {
-  deploymentSipaRoute,
-  memoryStore,
-  useStore,
-  type QueryEntry,
-  type QueryFactory,
-  type QueryState,
-} from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import { useSession } from "../../session/session"
-import { readRegistrationSchedule } from "./registrationTerms"
-import { reportShortAsk } from "./registrationAsk"
+import type { PublicClient } from "viem"
+import type { QueryEntry, QueryFactory } from "../../engine/query"
+import { deploymentSipaRoute } from "../../oxide/sipaRoute"
+import { readRegistrationSchedule, type SchedulePage } from "./registrationTerms"
 
 const BACKOFF = { baseMs: 2_000, maxMs: 30_000 }
 
@@ -23,13 +14,16 @@ export interface PricingReads {
   schedule(): Promise<RegistrationSchedule>
 }
 
-export const chainPricing = (page: () => PageFacts): PricingReads => ({
+export const chainPricing = (
+  page: () => SchedulePage,
+  client: () => PublicClient,
+): PricingReads => ({
   sweepFee: async () =>
     readDepositFee(
-      l1PublicClient(page().config),
+      client(),
       deploymentSipaRoute(await page().chain.oxideTuple.read(), OxideSipaIntent.Registration),
     ),
-  schedule: () => readRegistrationSchedule(page()),
+  schedule: () => readRegistrationSchedule(page(), client()),
 })
 
 export interface RegistrationPricing {
@@ -39,12 +33,17 @@ export interface RegistrationPricing {
   registrationSchedule: QueryEntry<RegistrationSchedule | null>
 }
 
-export function registrationPricing(query: QueryFactory, reads: PricingReads): RegistrationPricing {
+/** The reads as queries; each schedule they read goes to `report`. */
+export function registrationPricing(
+  query: QueryFactory,
+  reads: PricingReads,
+  report: (schedule: RegistrationSchedule) => void,
+): RegistrationPricing {
   const sweepFee = query<[], bigint>("sweepFee", { load: () => reads.sweepFee(), retry: BACKOFF })()
   const registrationSchedule = query<[], RegistrationSchedule | null>("registrationSchedule", {
     load: async (signal) => {
       const [read, fee] = await Promise.all([reads.schedule(), sweepFee.read(signal)])
-      reportShortAsk(read)
+      report(read)
       return (read.min === 0n && read.fee === 0n) || read.fee < fee ? null : read
     },
     retry: BACKOFF,
@@ -56,24 +55,4 @@ export function registrationPricing(query: QueryFactory, reads: PricingReads): R
 export function retryPricing(pricing: RegistrationPricing): void {
   for (const r of [pricing.sweepFee, pricing.registrationSchedule])
     if (r.get().status === "failed") r.refresh()
-}
-
-const UNREAD = memoryStore<QueryState<never>>({ status: "pending" }).readonly
-const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
-
-/**
- * The sweep fee while `enabled`, and the schedule too while `schedule`: undefined while unread.
- * `failed` says the fee's last read failed.
- */
-export function useRegistrationPricing(enabled: boolean, schedule = false) {
-  const pricing = useSession()
-  const { sweepFee, registrationSchedule } = pricing
-  const fee = useStore(enabled ? sweepFee : UNREAD)
-  const amounts = useStore(enabled && schedule ? registrationSchedule : UNREAD)
-  return {
-    sweepFee: valueIn(fee),
-    schedule: valueIn(amounts),
-    failed: fee.status === "failed",
-    retry: () => retryPricing(pricing),
-  }
 }

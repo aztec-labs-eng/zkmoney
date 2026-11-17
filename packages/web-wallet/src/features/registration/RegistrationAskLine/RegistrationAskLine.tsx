@@ -1,20 +1,21 @@
 import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import { isTicketSignup } from "@obsidion/front-core"
-import { useOpenRegistration } from "../openRegistration"
 import {
+  isTicketSignup,
   quoteExpired,
   quotedRegistrationKind,
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,
   termsUnpriced,
-  useRegistrationTerms,
-} from "../registrationTerms"
-import { useRegistrationPricing } from "../registrationPricing"
+} from "@obsidion/front-core"
+import { registrationAsks } from "../../../config/registrationAsks"
+import { useOpenRegistration } from "../openRegistration"
+import { useRegistrationTerms } from "../useRegistrationTerms"
+import { useRegistrationPricing } from "../useRegistrationPricing"
 import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
-import { useDepositShown } from "../admission"
+import { useDepositShown } from "../useDepositAdmission"
 import { useRegistrationPublishStalled } from "../webRegistration"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -56,8 +57,8 @@ export function useRegistrationAsk(): RegistrationAsk | null {
     unsignedFallback ? chainAmounts ?? undefined : undefined,
     record.fee !== undefined ? BigInt(record.fee) : undefined,
   )
-  const kind = quotedRegistrationKind(feeWaived, schedule)
-  const quote = kind && registrationQuote(schedule, kind)
+  const kind = quotedRegistrationKind(feeWaived, schedule, registrationAsks)
+  const quote = kind && registrationQuote(schedule, kind, registrationAsks)
   const total = quote?.total
   const floor = quote?.floor
   const seen = watch.balance > recorded ? watch.balance : recorded

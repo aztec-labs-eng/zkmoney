@@ -1,20 +1,16 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 import {
+  fundingEligibility,
   useStore,
   type CapacityEligibility,
   type PortalCapacityState,
   type PortalCapacityStore,
   type RequiredCredit,
+  type UnknownCapacityPolicy,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { depositCapacityStore } from "./capacityStore"
-import {
-  fundingCapacityView,
-  fundingEligibility,
-  type FundingCapacityView,
-  type FundingMode,
-  type UnknownCapacityPolicy,
-} from "./fundingCapacity"
+import { fundingCapacityView, type FundingCapacityView, type FundingMode } from "./fundingCapacity"
 
 const noSubscribe = () => () => {}
 const noState = () => undefined

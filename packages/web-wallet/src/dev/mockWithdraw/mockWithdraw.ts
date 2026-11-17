@@ -26,7 +26,7 @@ import {
   type BridgeOutChain,
   type BridgeOutPriced,
 } from "../../features/withdraw/bridgeOutQuote"
-import type { L1AddressActivity } from "../../features/withdraw/addressFacts"
+import type { L1AddressActivity } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
 import { ETHERFI_PROVIDER } from "../../session/savedL1Wallets"
 import type { EtherfiAddressVerdict } from "../../features/withdraw/etherfiCheck"

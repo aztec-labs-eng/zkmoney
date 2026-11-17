@@ -117,6 +117,15 @@ export function isTerminalRegistrationPhase(phase: PendingRegistrationPhase): bo
   return TERMINAL_PHASES.has(phase)
 }
 
+/**
+ * Whether a surface may show the record's address. Until its broadcast lands nothing sweeps a
+ * deposit there. A record whose predecessor spent the rail is never broadcast; only a manual sweep
+ * registers it.
+ */
+export function registrationAddressPublished(record: PendingRegistrationRecord): boolean {
+  return record.broadcast || record.replaced?.broadcastSpent === true
+}
+
 /** Whether the registration is past either escalation bound. */
 export function isRegistrationEscalated(
   record: Pick<PendingRegistrationRecord, "retries" | "startTime">,

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest"
 import {
   depositArrivalMinutes,
   depositArrivalSeconds,
+  slotGrids,
 } from "../../../src/core/services/deposits/depositArrival"
+import { chainDeps } from "../../oxide/chainFactsDeps"
 
 const grid = { l1GenesisTime: 0, slotDuration: 36 }
 
@@ -41,5 +43,24 @@ describe("depositArrivalMinutes", () => {
     expect(depositArrivalMinutes(60)).toBe(1)
     expect(depositArrivalMinutes(61)).toBe(2)
     expect(depositArrivalMinutes(332)).toBe(6)
+  })
+})
+
+describe("slotGrids", () => {
+  it("reads the slot grid off the page's node, with no wallet up", async () => {
+    const node = { getL1Constants: async () => ({ l1GenesisTime: 1_700n, slotDuration: 36 }) }
+    await expect(slotGrids(chainDeps().query, () => node as never).read()).resolves.toEqual({
+      l1GenesisTime: 1_700,
+      slotDuration: 36,
+    })
+  })
+
+  it("rejects, without throwing, for a node that throws on call", async () => {
+    const node = {
+      getL1Constants: () => {
+        throw new Error("down")
+      },
+    }
+    await expect(slotGrids(chainDeps().query, () => node as never).read()).rejects.toThrow("down")
   })
 })

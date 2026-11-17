@@ -3,6 +3,8 @@
  * next slot's block takes in the portal's message, and the wallet's sync tick proves and sends the
  * claim, which mines in the next checkpoint.
  */
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { QueryFactory } from "../../../engine/query"
 
 /** The relayer's pickup plus one L1 block, from a balance seen to the sweep landed. */
 export const SWEEP_PICKUP_SECONDS = 120
@@ -38,3 +40,20 @@ export function depositArrivalSeconds(input: {
 export function depositArrivalMinutes(seconds: number): number {
   return Math.max(1, Math.ceil(seconds / 60))
 }
+
+export interface ArrivalGrid {
+  l1GenesisTime: number
+  slotDuration: number
+}
+
+/** The rollup's slot grid. The read starts inside the chain, so a node that throws on call rejects. */
+export async function loadArrivalGrid(
+  node: Pick<AztecNode, "getL1Constants">,
+): Promise<ArrivalGrid> {
+  const constants = await Promise.resolve().then(() => node.getL1Constants())
+  return { l1GenesisTime: Number(constants.l1GenesisTime), slotDuration: constants.slotDuration }
+}
+
+/** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
+export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
+  query<[], ArrivalGrid>("slotGrid", { load: () => loadArrivalGrid(node()) })()
