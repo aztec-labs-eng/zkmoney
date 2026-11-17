@@ -71,6 +71,7 @@ function page(opts: {
       msk: MSK,
       address: acting.getAddress().toString(),
       pubkeyHex: ROOT,
+      credentialId: "cred",
       passkeys: opts.passkeys,
     },
     credentialId: "cred",

@@ -1,5 +1,5 @@
-// The wallet's sign-in for a device that has never held the account, over a passkey's answer. It
-// reads Ethereum and sends nothing.
+// The wallet's sign-in for a device that has never held the account, over a passkey's answer, and
+// the account a sign-up's new passkey opens. Neither sends anything.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -16,15 +16,16 @@ import {
 import {
   AmbiguousPasskeyError,
   NoWalletForPasskeyError,
+  bytesToHex,
   candidatePubkeys,
   candidatesFrom,
   decodeUserHandle,
-  hexToBytes,
-  parseAuthenticatorDataFlags,
   preferredSlot,
   type PasskeyAssertResult,
+  type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import { deriveMskFromPrfOutput } from "@obsidion/sdk"
+import { assertionResult } from "../platform/passkeyCeremony"
 import type { PasskeyAssertion } from "../protocol"
 
 /** What the sign-in reads the chain through. */
@@ -43,33 +44,22 @@ export interface SignedIn {
   address: string
   /** The key of the passkey that signed in, 64 bytes x‖y hex. */
   pubkeyHex: string
+  /** That passkey's credential id, base64url. */
+  credentialId: string
   /** Every key the account lists. */
   passkeys: readonly string[]
   tag?: string
 }
 
-function decode(a: PasskeyAssertion): PasskeyAssertResult {
-  const authenticatorData = hexToBytes(a.authenticatorData)
-  const { backupEligible, userVerified } = parseAuthenticatorDataFlags(authenticatorData)
-  return {
-    credentialId: a.credentialId,
-    ...(a.prfFirst && { prfFirst: hexToBytes(a.prfFirst) }),
-    ...(a.prfSecond && { prfSecond: hexToBytes(a.prfSecond) }),
-    ...(a.attachment && { authenticatorAttachment: a.attachment }),
-    backupEligible,
-    userVerified,
-    signatureDer: hexToBytes(a.signature),
-    authenticatorData,
-    clientDataJSON: hexToBytes(a.clientDataJSON),
-    ...(a.userHandle && { userHandle: hexToBytes(a.userHandle) }),
-  }
+/** A PRF read without user verification is another secret, so it is never the account's. */
+function requireVerified(answer: { userVerified?: boolean }) {
+  if (answer.userVerified !== true)
+    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
 }
 
 /** The master key each PRF slot derives, behind the wallet's own gates on the answer. */
 function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr } {
-  // A PRF read without user verification is another secret, so it is never the account's.
-  if (!assertion.userVerified)
-    throw new WalletError("account.unlockFailed", "the passkey answered without user verification")
+  requireVerified(assertion)
   // The page runs in the iOS app alone, so a refusal is worded for an iPhone.
   const prf = candidatesFrom(assertion, "ios")
   return {
@@ -80,7 +70,7 @@ function masterKeys(assertion: PasskeyAssertResult): { first?: Fr; second?: Fr }
 
 /** The account a passkey opens: steps 1 to 3 of the mobile doc's "Signing in". */
 export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Promise<SignedIn> {
-  const assertion = decode(answer)
+  const assertion = assertionResult(answer)
   const candidates = masterKeys(assertion)
   const keys = [candidates.first, candidates.second].filter((msk) => msk !== undefined)
 
@@ -133,5 +123,29 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   // The passkey carries the name it was created with; only its hash is on chain.
   const name = decodeUserHandle(assertion.userHandle)
   const tag = matchWireNameHash(name, chain.ensDomain, verified.nameHash)
-  return { msk, address, pubkeyHex, passkeys, ...(tag && { tag }) }
+  return {
+    msk,
+    address,
+    pubkeyHex,
+    credentialId: answer.credentialId,
+    passkeys,
+    ...(tag && { tag }),
+  }
+}
+
+/**
+ * The new account of a sign-up's passkey: the master key its PRF derives, with its key alone, as
+ * the web wallet's account creation lists it. Nothing on Ethereum names the account yet.
+ */
+export async function signUp(
+  deriveAddress: SignInChain["deriveAddress"],
+  passkey: PasskeyCreation,
+): Promise<SignedIn> {
+  // The read stood in for a creation that gave no PRF.
+  requireVerified(passkey.chained ?? passkey.created)
+  const msk = deriveMskFromPrfOutput(passkey.prfOutput)
+  const pubkeyHex = bytesToHex(passkey.created.pubkey)
+  const passkeys = [pubkeyHex]
+  const { credentialId } = passkey.created
+  return { msk, address: await deriveAddress(msk, passkeys), pubkeyHex, credentialId, passkeys }
 }

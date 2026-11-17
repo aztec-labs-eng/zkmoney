@@ -8,15 +8,23 @@ import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol
 import type { EngineActions } from "./protocol/actions"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
+import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EngineRegistration, RegistrationRequests } from "./protocol/registration"
 import type { EngineRequestLists } from "./protocol/requests"
+import type { EngineSignup, SignupRequests } from "./protocol/signup"
 
 export type * from "./protocol/account"
 export type * from "./protocol/actions"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/deposit"
+export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/registration"
 export type * from "./protocol/requests"
+export type * from "./protocol/signup"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -39,6 +47,8 @@ export interface EngineAccount extends SignedInAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** Absent until a deposit screen asks for it. */
+  deposit?: EngineDeposit
   /** Absent until the page lists them. */
   requests?: EngineRequestLists
   /** Whether each action may start now. Absent until the page reads it. */
@@ -71,10 +81,21 @@ export interface EngineState {
   feesAboveCap?: boolean
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
+  /** The sign-up, until an account signs in on the page. */
+  signup?: EngineSignup
+  /** The signed-in account's newest registration, while the page holds one. */
+  registration?: EngineRegistration
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
-export interface EngineRequests extends AccountRequests, PaymentRequests, ContactRequests {}
+export interface EngineRequests
+  extends AccountRequests,
+    PaymentRequests,
+    ContactRequests,
+    PasskeyCreationRequests,
+    SignupRequests,
+    DepositRequests,
+    RegistrationRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
@@ -93,6 +114,9 @@ export type SignedMethod = keyof SignedRequests
 export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends string
   ? Extract<EngineRequests[M]["params"], { action: SignedRequests[M] }>
   : EngineRequests[M]["params"]
+
+/** The requests that ask the app to create a passkey. */
+export type CreatingMethod = "createPasskey"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }

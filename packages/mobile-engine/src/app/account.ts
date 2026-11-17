@@ -1,28 +1,31 @@
-// Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
-// its token, the deposits it replays and what it pays.
+// Accounts over the booted wallet: what sign-in reads the chain through, the account of a new
+// passkey, the account in the PXE, its token, the deposits it replays, what it pays and the tag it
+// claims.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Pace } from "@obsidion/core/cadence"
 import { CLAIM_FPC_FUNDING, type Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import {
-  loadOxideDeployment,
-  oxideManifestDeployments,
-  pinnedEntryPolicy,
-  type OxideDeployment,
-  type PinnedOxideDeployment,
-} from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   activityReads,
+  chainPricing,
   claimSipaDeposits,
   createBalanceStore,
   createCatchUp,
-  createSubscriptionChecks,
+  createChainFacts,
+  createIdentity,
+  createNameClaims,
   createOxideL1Reader,
   createOxideTeeSignerSource,
+  createRegistrations,
+  createSubscriptionChecks,
+  createTurn,
   deploymentScanRange,
+  derived,
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fetchSignupResolverRecord,
   fixed,
   fpcRefuels,
   keyedService,
@@ -30,25 +33,29 @@ import {
   openRequests,
   openSessionCore,
   openTeeSigner,
+  oxideEnvFromTuple,
   paylinkVoucherAvailable,
-  portalTokenImmutables,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
   registeredRailSponsor,
+  resolveOxideAccountFactory,
   resolveTagViaRegistry,
   rollupScanFloor,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
   within,
+  type AccountServiceConfig,
   type Database,
   type OxideIdentityDeps,
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
   type RegisteredRailDeps,
-  type SipaRow,
+  type RegistrationAsks,
+  type RegistrationEnvRead,
 } from "@obsidion/front-core"
+import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   claimSponsorRail,
   DEFAULT_CONTRACTS,
@@ -58,25 +65,24 @@ import {
   WebAuthnAlphaAuthProvider,
   predictAccountAddressLocally,
   readClaimFpcIdentityCatalog,
-  readDeploymentTable,
   sipaNullifierHidingKey,
   type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
-  type OxideTokenImmutables,
 } from "@obsidion/sdk"
-import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { defineChain, erc20Abi, type Address, type Hex, type PublicClient } from "viem"
+import { defineChain, type Address, type Hex, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
+import { openClaims, reportShortAsk } from "./claim"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
+import { openRegistration } from "./registration"
 import { openRequestLists } from "./requests"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
-import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { signIn, signUp, type SignInChain, type SignedIn } from "./signIn"
 import { sponsorMined } from "./sponsorMined"
 import { passkeySigner } from "./signer"
 
@@ -96,6 +102,8 @@ export interface WalletContext {
   oxide: OxideEnvProfile
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The claim server a sign-up claims its tag at. */
+  accountService: AccountServiceConfig
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
 }
@@ -111,14 +119,18 @@ export interface PageDeps {
   /** The page's one prover: every send of the wallet takes its turn on it. */
   prover: Prover
   sign?: NativeSign
+  /** What a registration of each kind is asked to deposit. */
+  asks: RegistrationAsks
+  /** What the page's polls wait on. */
+  pace: Pick<Pace, "gateMs">
 }
-
-type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
 /** As long as the web wallet's sheet waits on the voucher check: a stalled read must not pin it. */
 const VOUCHER_CHECK_MS = 8_000
+/** A claim reuses the deployment's resolver operator that long, as the web wallet's does. */
+const RESOLVER_REUSE_MS = 5 * 60_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -132,48 +144,11 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const { wallet, l1, l1Scans, network, l1ChainId } = ctx
   const contracts = wallet.contractService
-  const portalAt = (portal: string) =>
-    new OxidePortalContract(l1 as unknown as PortalClient, portal as Address)
-
-  const deployment = page.query<[], PinnedOxideDeployment>("deployment", {
-    load: () => loadOxideDeployment({ ...ctx.oxide, network }),
-  })
-  /** The rows a deposit settles on, each token's symbol and decimals read off L1. */
-  const rows = page.query<[], SipaRow[]>("depositRows", {
-    load: async (signal) => {
-      const table = await readDeploymentTable(l1, (await deployment().read(signal)).deployment)
-      return sipaRows(table, l1ChainId, async (address) => {
-        const [symbol, decimals] = await Promise.all([
-          l1.readContract({ address, abi: erc20Abi, functionName: "symbol" }),
-          l1.readContract({ address, abi: erc20Abi, functionName: "decimals" }),
-        ])
-        return { symbol, decimals }
-      })
-    },
-  })
-  const txAmountCap = page.query<[string], bigint>("txAmountCap", {
-    load: (portal) => portalAt(portal).getTxAmountCap(),
-  })
-  const tokenImmutables = page.query<[string], OxideTokenImmutables>("tokenImmutables", {
-    load: async (token, signal) => {
-      const { bridges } = (await deployment().read(signal)).deployment
-      const bridge = bridges.find((b) => same(b.l2Token, token))
-      if (!bridge) throw new WalletError("config.invalid", `no bridge lists the token ${token}`)
-      return portalTokenImmutables(portalAt(bridge.portal), bridge.tuple.l2TokenImmutables)
-    },
-  })
-  TokenService.setImmutablesSource((token) => tokenImmutables(token.toString()).read())
-  /** Every deployment the manifest lists, which bound the scans about the rollup. */
-  // FND.2's chain facts (#4063) replace this read.
-  const manifestDeployments = page.query<[], OxideDeployment[]>("manifestDeployments", {
-    load: async () => {
-      const { manifestUrl } = ctx.oxide
-      const response = await fetch(manifestUrl)
-      if (!response.ok)
-        throw new WalletError("unknown", `oxide manifest HTTP ${response.status} (${manifestUrl})`)
-      return oxideManifestDeployments(await response.json(), pinnedEntryPolicy({ network }))
-    },
-  })
+  const chain = createChainFacts(
+    { network, oxideProfile: ctx.oxide },
+    { query: page.query, client: () => l1 },
+  )
+  TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
   const subscriptions = createSubscriptionChecks(page.query)
   /** The page's ClaimFPC refuel check, at the network's threshold, as the web wallet's is. */
   const fpcRefuel = fixed(
@@ -184,7 +159,39 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   )
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
-  const pinnedTuple = async () => (await deployment().read()).pinned.tuple
+  const pinnedTuple = async () => (await chain.oxideDeployment.read()).pinned.tuple
+  const scans = deploymentScans(page.query, () => l1Scans, ctx.saved)
+  /** The claim server and the deployment's registration env, which a claim derives its address in. */
+  const registration = {
+    config: ctx.accountService,
+    chain: {
+      oxideTuple: chain.oxideTuple,
+      oxideEnv: page.query<[], RegistrationEnvRead>("oxideEnv", {
+        load: async () => {
+          const tuple = await pinnedTuple()
+          // The address the deposit goes to commits the ClaimFPC the name message is reported to,
+          // and the sponsored rail admits the account only once that message lands.
+          const claimFpc = await contracts.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
+          if (!claimFpc)
+            throw new WalletError(
+              "config.invalid",
+              "the profile names no ClaimFPC to report a name to",
+            )
+          const resolver = await fetchSignupResolverRecord(scans, tuple, network)
+          const env = oxideEnvFromTuple(tuple, {
+            resolverOperator: resolver.owner as Address,
+            l1ChainId,
+            accountFactory: resolveOxideAccountFactory({ tuple }),
+            namePortalRecipient: claimFpc.toString() as Hex,
+          })
+          return { tuple, env, publicClient: l1 }
+        },
+        stale: RESOLVER_REUSE_MS,
+      })(),
+    },
+  }
+  const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
+    (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
   /** What names an account on Ethereum, for this rollup alone: every ClaimFPC generation it publishes. */
   const identity = async (tuple: OxideEnvTuple) => {
@@ -204,8 +211,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   }
 
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => ({
-    deriveAddress: async (msk, passkeys) =>
-      (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
+    deriveAddress,
     identity: await identity(tuple),
     ensDomain: required(tuple, "ensDomain"),
   })
@@ -239,8 +245,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         publicClient: l1Scans,
         portal: ctx.oxide.portal as Hex,
         l1ChainId,
-        scanFloor: (rollupVersion) =>
-          rollupScanFloor({ manifestDeployments: manifestDeployments() }, l1Scans, rollupVersion),
+        scanFloor: (rollupVersion) => rollupScanFloor(chain, l1Scans, rollupVersion),
       }),
     }
   }
@@ -276,11 +281,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    * The account in the PXE, with its token. A fresh PXE holds neither the senders the account's
    * notes are tagged by nor the token's immutables, and reads a balance of zero without them.
    */
-  const open = async (
-    tuple: OxideEnvTuple,
-    found: SignedIn,
-    credentialId: string,
-  ): Promise<OpenedAccount> => {
+  const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
     const provider = signerOver(found.pubkeyHex, found.passkeys)
     const account = await wallet.createObsidionAccount(found.msk, provider)
     const recipient = account.getAddress()
@@ -295,7 +296,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     await setupSipaDiscovery({
       pxe: wallet.pxe as never,
       node: wallet.node as never,
-      scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
+      scans,
       publicClient: l1Scans,
       tuple,
       network,
@@ -313,7 +314,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       same(l2Token, mainToken) ? Promise.resolve(main) : others(l2Token).ready()
 
     // One scope per account, as a web wallet Session's namespace is.
-    const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
+    const prefix = `obsidion.${recipient.toString()}.`
+    const db = ctx.saved.scoped(prefix)
     // First, so its open queues before the other Stores': the stored figure shows first.
     const balances = createBalanceStore({ db, now: page.now })
     // The scan's: a scan that rebuilds history before the first balance opens the boot sync.
@@ -332,6 +334,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       page.now,
     )
     const store = core.sipaDeposits
+    const registrations = createRegistrations({
+      db,
+      legacy: ctx.saved,
+      deposits: store,
+      account: true,
+      now: page.now,
+    })
+    const nameClaims = createNameClaims({ db })
+    const turn = createTurn()
+    const named = createIdentity({ db, legacy: ctx.saved, opened: () => recipient.toString() })
+    /** The account's name: the passkey's, or the one a registration on this page settled. */
+    const name = derived([named], (held) => held.value?.handle ?? found.tag)
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
     const recoveryAccount = predictAccountAddressLocally(
@@ -369,7 +383,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         wallet,
         subscriptionChecks: subscriptions,
         found,
-        credentialId,
+        credentialId: found.credentialId,
         acting: account,
         signer: provider,
         signerFor: signerOver,
@@ -414,7 +428,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveTag,
       contacts: book,
       msk: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      // Read at each use: a registration that settles on this page names the account.
+      get tag() {
+        return name.get()
+      },
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       now: page.now,
@@ -441,7 +458,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       requests,
       masterSecret: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      // Read at each use: a registration that settles on this page names the account.
+      get tag() {
+        return name.get()
+      },
       network,
       nodeUrl: ctx.nodeUrl,
       resolveTag,
@@ -464,7 +484,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         contacts: book,
         now: page.now,
         linkOrigin: ctx.linkOrigin,
-        ...(found.tag && { tag: found.tag }),
+        // Read at each use: a registration that settles on this page names the account.
+        get tag() {
+          return name.get()
+        },
       }),
       refuels: fpcRefuels({
         owed: owedRefuels,
@@ -477,11 +500,49 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       balance: { view: figure.view, store: balances, symbol, decimals },
       operations,
       milestones: core.milestones,
+      claim: openClaims({
+        registrations,
+        nameClaims,
+        turn,
+        deposits: store,
+        page: registration,
+        networkId: wallet.networkId,
+        account,
+        secretKey: found.msk,
+        pubkeyHex: found.pubkeyHex,
+        credentialId: found.credentialId,
+      }),
+      registration: openRegistration({
+        database: ctx.saved,
+        prefix,
+        address: recipient.toString(),
+        registrations,
+        sipaDeposits: store,
+        nameClaims,
+        identity: named,
+        turn,
+        page: registration,
+        pace: page.pace,
+        prices: chainPricing(
+          () => registration,
+          () => l1,
+        ),
+        l1: () => l1,
+        query: page.query,
+        asks: page.asks,
+        now: page.now,
+        decimalsOf: async (token) => (await chain.tokenMetadata(token).read()).decimals,
+        reportShortAsk: (schedule) => reportShortAsk(page.asks, schedule),
+      }),
       node: wallet.node,
       address: recipient.toString(),
-      ...(found.tag && { tag: found.tag }),
+      name,
       async replayDeposits(signal, reread) {
-        const rail = { store, tuple, rows: await rows().read(signal), recipient, signal }
+        /** The rows a deposit settles on, each token's symbol and decimals read off L1. */
+        const rows = await sipaRows(await chain.deploymentTable.read(signal), l1ChainId, (token) =>
+          chain.tokenMetadata(token).read(signal),
+        )
+        const rail = { store, tuple, rows, recipient, signal }
         const scanned = await scanSipaDeposits({
           ...rail,
           publicClient: l1Scans,
@@ -494,7 +555,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           db,
           stealthPublicKey,
           recoveryAccount,
-          txAmountCap: (row) => txAmountCap(row.portal).read(signal),
+          txAmountCap: (row) => chain.txAmountCap(row.portal).read(signal),
           l1ChainId,
           networkId: wallet.networkId,
           // No deposit to the account predates the deployment.
@@ -516,19 +577,26 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     }
   }
 
+  /** `found`, which the PXE must not hold beside another account. */
+  const foundOn = async (tuple: OxideEnvTuple, found: SignedIn): Promise<FoundAccount> => {
+    const own = await ownAddresses(found, deriveAddress)
+    const held = await wallet.pxe.getRegisteredAccounts()
+    return {
+      stale: held.some((other) => !own.some((address) => same(other.address.toString(), address))),
+      open: () => open(tuple, found),
+    }
+  }
+
   return {
+    /** The deployment's facts, which the page reads once for every account and the sign-up. */
+    chain,
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await pinnedTuple()
-      const chain = await signInChain(tuple)
-      const found = await signIn(chain, assertion)
-      const own = await ownAddresses(found, chain.deriveAddress)
-      const held = await wallet.pxe.getRegisteredAccounts()
-      return {
-        stale: held.some(
-          (other) => !own.some((address) => same(other.address.toString(), address)),
-        ),
-        open: () => open(tuple, found, assertion.credentialId),
-      }
+      return foundOn(tuple, await signIn(await signInChain(tuple), assertion))
+    },
+    async create(passkey: PasskeyCreation): Promise<FoundAccount> {
+      const found = await signUp(deriveAddress, passkey)
+      return foundOn(await pinnedTuple(), found)
     },
   }
 }

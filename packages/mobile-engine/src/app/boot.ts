@@ -5,7 +5,7 @@ import {
   parseNetwork,
   resolveWalletProfile,
 } from "@obsidion/config-client"
-import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   contractServiceFactory,
@@ -126,6 +126,11 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         oxide,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
+        accountService: {
+          accountServiceUrl: profile.version.accountServiceUrl,
+          // The sandbox's claim server skips its gate for the subject the bootstrap key names.
+          accountServiceTestMode: network === Network.SANDBOX,
+        },
         saved: openDatabase(saved.backend),
       },
       page,
@@ -139,6 +144,11 @@ export async function bootWallet(
       blockNumber: () => node.getBlockNumber(),
       feesAboveCap: () => wallet.sponsoredFeesAboveCap(),
       find: accounts.find,
+      create: accounts.create,
+      names: {
+        config: { accountServiceUrl: profile.version.accountServiceUrl },
+        chain: accounts.chain,
+      },
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

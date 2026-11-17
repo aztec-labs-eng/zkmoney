@@ -1,5 +1,6 @@
 // The engine over fakes of the wallet it boots and the account it opens, as the app hears it.
 import { createPace } from "@obsidion/core/cadence"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   balanceScope,
   createBalanceStore,
@@ -25,13 +26,16 @@ import { mainFigure } from "../src/app/balance"
 import {
   createEngine,
   type BootedWallet,
+  type EngineDeps,
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type {
   EngineActivity,
   EngineContacts,
+  EngineRegistration,
   EngineRequestLists,
   EngineState,
   PasskeyAssertion,
@@ -60,6 +64,12 @@ export const SIGN_IN = JSON.stringify(ASSERTION)
 export const SENT = { txHash: "0x01" }
 export const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 export const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+export const ASKS = { standard: 5n, earned_tag: 1n }
+/** The claim server reserved the tag, and the account owes the deposit that registers it. */
+const PENDING = {
+  kind: "pending",
+  oxideAccount: "0x00000000000000000000000000000000000000a1",
+} as const
 
 export const NOTHING_YET: EngineActivity = { items: [], complete: true }
 export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
@@ -91,6 +101,9 @@ export const operations = () =>
   createOperations({ db: openDatabase(memoryBackend()), now: Date.now })
 /** A node whose receipts put every transaction in a block. */
 const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
+
+/** An account's name, as its identity holds it. */
+export const named = (tag?: string) => memoryStore<string | undefined>(tag).readonly
 
 interface Chain {
   /** What each read of Main's balance gives. */
@@ -152,6 +165,17 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     voucherAvailable: () => Promise.resolve(true),
     createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
     createRequestLink: () => Promise.resolve(REQUEST_LINK),
+    claim: async (_claim, onStage) => {
+      onStage("claim")
+      onStage("derive")
+      return { ...PENDING, claim: {} as never }
+    },
+    name: named(),
+    registration: {
+      tasks: [],
+      state: memoryStore<EngineRegistration | undefined>(undefined).readonly,
+      act: () => Promise.resolve(null),
+    },
     ...over,
   }
 }
@@ -161,6 +185,17 @@ export const found = (held = account(), stale = false): FoundAccount => ({
   open: () => Promise.resolve(held),
 })
 
+/** The claim server, at a URL `fetch` answers for in the sign-up's tests. */
+const NAMES: BootedWallet["names"] = {
+  config: { accountServiceUrl: "https://account-service.test" },
+  chain: {
+    oxideTuple: queries({ pace: createPace(), visible: memoryStore(true), now: Date.now })<
+      [],
+      OxideEnvTuple
+    >("oxideTuple", { load: async () => ({ ensDomain: "obsidion.eth" } as OxideEnvTuple) })(),
+  },
+}
+
 export const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   store: "opfs",
   rollupAddress: ROLLUP,
@@ -168,7 +203,9 @@ export const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   blockNumber: () => Promise.resolve(BLOCK),
   feesAboveCap: () => Promise.resolve(false),
   find: () => Promise.resolve(found()),
+  create: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
+  names: NAMES,
   ...over,
 })
 
@@ -182,14 +219,31 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
-/** The facts as the page posts them. */
-export const posted = { protocol: 1, ...facts } as const
+/** The facts as the page posts them, before any sign-up. */
+export const posted = {
+  protocol: 1,
+  ...facts,
+  signup: {
+    step: "landing",
+    drawing: false,
+    tagCheck: { typed: "", breaks: "empty", availability: "unknown", checking: false },
+    price: { drawn: { atomic: "1", decimals: 18 }, own: { atomic: "5", decimals: 18 } },
+  },
+} as const
+
+/** A page with no app to ask for a passkey, as in a plain browser. */
+export const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
+  ceremony: undefined,
+  createPasskey: (ceremony, name) =>
+    createPasskey(ceremony, { rpId: "localhost", name, userAgent: "test" }),
+}
 
 /** The engine with its states as the app hears them. */
 export function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
   runtimeVisible?: ReadonlyStore<boolean>,
+  over: Partial<EngineDeps> = {},
 ) {
   const pace = createPace()
   const visible = memoryStore(true)
@@ -197,6 +251,7 @@ export function running(
   let reloads = 0
   const engine = createEngine({
     ...facts,
+    asks: ASKS,
     gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
@@ -209,6 +264,8 @@ export function running(
     },
     removeData,
     reload: () => void reloads++,
+    ...BROWSER,
+    ...over,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}

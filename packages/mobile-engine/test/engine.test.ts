@@ -5,22 +5,44 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  task,
   type ReadonlyStore,
 } from "@obsidion/front-core"
-import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
+import {
+  NoWalletForPasskeyError,
+  bytesToHex,
+  encodeUserHandle,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
-import type { ActivityItem, EngineActivity } from "../src/protocol"
+import type { TagClaim } from "../src/app/claim"
+import type {
+  BootedWallet,
+  DepositPass,
+  Engine,
+  EngineDeps,
+  FoundAccount,
+  OpenedAccount,
+} from "../src/app/engine"
+import type {
+  ActivityItem,
+  EngineActivity,
+  EngineRegistration,
+  SignupAction,
+} from "../src/protocol"
 import {
   account,
   activity,
   ADDRESS,
+  ASKS,
   ATOMIC,
   BLOCK,
   booted,
+  BROWSER,
   DAI,
   found,
   holding,
+  named,
   NO_REQUESTS,
   NOBODY,
   NOTHING_YET,
@@ -36,6 +58,7 @@ import {
   SIGN_IN,
   TOKEN,
 } from "./harness"
+import { X, Y, read, registration } from "./support/passkeyAnswers"
 
 let open: { engine: Engine; stop: () => void } | undefined
 afterEach(() => {
@@ -98,7 +121,7 @@ describe("engine account", () => {
       Promise.resolve("short"),
     ]
     const held = account({
-      tag: "ada",
+      name: named("ada"),
       replayDeposits: () => passes.shift() ?? Promise.resolve("stored"),
     })
     const page = (open = running(holding(held)))
@@ -126,6 +149,49 @@ describe("engine account", () => {
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
     expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: false })
+  })
+
+  it("publishes the account's registration, names the account once its identity does, and runs its check", async () => {
+    const registering = memoryStore<EngineRegistration | undefined>(undefined)
+    const name = memoryStore<string | undefined>(undefined)
+    let scans = 0
+    let runs = 0
+    const entry = task("registrationEntry", {
+      needs: {},
+      every: 60_000,
+      run: async () => void runs++,
+    })
+    const held = account({
+      name: name.readonly,
+      replayDeposits: () => (scans++, Promise.resolve("stored")),
+      registration: {
+        tasks: [entry],
+        state: registering.readonly,
+        act: async (_action, wake) => (await wake(entry), null),
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const pending = { tag: "ada", stage: "reserved", paused: false, settled: false } as const
+    registering.set(pending)
+    await vi.waitFor(() => expect(page.states.at(-1)?.registration).toEqual(pending))
+    expect(page.states.at(-1)?.account).not.toHaveProperty("tag")
+    // A settled registration names the account once its identity, which its payments read, does.
+    registering.set({ ...pending, stage: "received", settled: true })
+    await vi.waitFor(() => expect(page.states.at(-1)?.registration?.settled).toBe(true))
+    expect(page.states.at(-1)?.account).not.toHaveProperty("tag")
+    name.set("ada")
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.tag).toBe("ada"))
+    await vi.waitFor(() => expect(runs).toBe(1))
+    await vi.waitFor(() => expect(scans).toBe(1))
+    expect(await page.request("registrationAction", '{"action":"checkAgain"}')).toEqual({
+      ok: true,
+      value: null,
+    })
+    // The check scans the account's deposits again before it reads the address.
+    expect(scans).toBe(2)
+    expect(runs).toBe(2)
   })
 
   it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
@@ -266,7 +332,7 @@ describe("engine account", () => {
   const staleThenFresh = () => {
     const boots = [
       () => Promise.resolve(booted({ find: () => Promise.resolve(found(account(), true)) })),
-      holding(account({ tag: "fresh" })),
+      holding(account({ name: named("fresh") })),
     ]
     return () => boots.shift()!()
   }
@@ -616,10 +682,415 @@ describe("engine requests", () => {
       reply: { ok: false, failure: { code: "wallet.notReady" } },
     },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
+    { method: "depositAction", params: '{"action":"address"}', boot: ready, reply: unknown },
+    {
+      method: "registrationAction",
+      params: '{"action":"checkAgain"}',
+      boot: ready,
+      reply: unknown,
+    },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },
   ])("$method($params) replies $reply.ok over the page's entry", async (request) => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+})
+
+describe("engine sign-up", () => {
+  /** The claim server: it holds each draw until the test answers it, and says `status` of every tag. */
+  function claimServer() {
+    const draws: ((answer: Response) => void)[] = []
+    const server = { status: "available", pending: () => draws.length }
+    vi.stubGlobal("fetch", (url: string) => {
+      const { pathname } = new URL(url)
+      if (pathname === "/domain/draw") return new Promise<Response>((answer) => draws.push(answer))
+      if (pathname === "/domain/available")
+        return Promise.resolve(Response.json({ status: server.status }))
+      return Promise.reject(new Error(`no route ${pathname}`))
+    })
+    return Object.assign(server, {
+      /** Answers the next draw with `tag`, or fails it when there is none. */
+      async draw(tag?: string) {
+        await vi.waitFor(() => expect(draws.length).toBeGreaterThan(0))
+        draws.shift()!(
+          tag
+            ? Response.json({ tag, nameHash: "0x01", grantToken: `grant-${tag}`, expiresAt: 1 })
+            : Response.json({ error: "down" }, { status: 503 }),
+        )
+      },
+    })
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  const signingUp = (boot = () => Promise.resolve(booted()), over: Partial<EngineDeps> = {}) => {
+    const page = (open = running(boot, undefined, undefined, over))
+    const act = (action: SignupAction | object) =>
+      page.request("signupAction", JSON.stringify(action))
+    return { ...page, act, signup: () => page.states.at(-1)?.signup }
+  }
+  /** Create Account, answered with `tag`. */
+  const drawn = async (
+    page: ReturnType<typeof signingUp>,
+    server = claimServer(),
+    tag = "brisk-otter",
+  ) => {
+    const started = page.act({ action: "start" })
+    await server.draw(tag)
+    expect(await started).toEqual({ ok: true, value: null })
+    return server
+  }
+
+  it("draws a tag on Create Account once the wallet has started", async () => {
+    const server = claimServer()
+    let boot!: (wallet: BootedWallet) => void
+    const page = signingUp(() => new Promise((resolve) => (boot = resolve)))
+    const started = page.act({ action: "start" })
+    await vi.waitFor(() => expect(page.signup()).toMatchObject({ step: "landing", drawing: true }))
+    boot(booted())
+    await server.draw("brisk-otter")
+    expect(await started).toEqual({ ok: true, value: null })
+    expect(page.signup()).toMatchObject({ step: "drawn", drawing: false, drawnTag: "brisk-otter" })
+  })
+
+  it("keeps the drawn tag, shuffles it for another, and starts over", async () => {
+    const page = signingUp()
+    const server = await drawn(page)
+    await page.act({ action: "keep" })
+    expect(page.signup()?.chosenTag).toEqual({ tag: "brisk-otter", paid: false })
+    const shuffled = page.act({ action: "shuffle" })
+    await server.draw("calm-heron")
+    await shuffled
+    expect(page.signup()).toMatchObject({ step: "drawn", drawnTag: "calm-heron" })
+    expect(page.signup()?.chosenTag).toBeUndefined()
+    await page.act({ action: "startOver" })
+    expect(page.signup()).toMatchObject({ step: "landing", drawing: false })
+    expect(page.signup()?.drawnTag).toBeUndefined()
+  })
+
+  it("keeps the drawn tag when a shuffle fails, and says why until the next action", async () => {
+    const page = signingUp()
+    const server = await drawn(page)
+    const shuffled = page.act({ action: "shuffle" })
+    await server.draw()
+    expect(await shuffled).toEqual({ ok: true, value: null })
+    expect(page.signup()).toMatchObject({
+      step: "drawn",
+      drawing: false,
+      drawnTag: "brisk-otter",
+      failure: { code: "unknown" },
+    })
+    await page.act({ action: "keep" })
+    expect(page.signup()?.failure).toBeUndefined()
+  })
+
+  it("drops what a draw returns once the person has started over", async () => {
+    const server = claimServer()
+    const page = signingUp()
+    const started = page.act({ action: "start" })
+    await vi.waitFor(() => expect(server.pending()).toBe(1))
+    await page.act({ action: "startOver" })
+    expect(await started).toEqual({ ok: true, value: null })
+    await server.draw("brisk-otter")
+    // Time for the late answer to land, which must change nothing.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(page.signup()).toMatchObject({ step: "landing", drawing: false })
+    expect(page.signup()?.drawnTag).toBeUndefined()
+  })
+
+  it("checks the own tag as it is typed, and chooses it once it reads available", async () => {
+    const page = signingUp()
+    await drawn(page)
+    await page.act({ action: "checkTag", tag: "ad-" })
+    expect(page.signup()?.tagCheck).toEqual({
+      typed: "ad-",
+      breaks: "edgeHyphen",
+      availability: "unknown",
+      checking: false,
+    })
+    await page.act({ action: "checkTag", tag: "@Ada" })
+    expect(page.signup()?.tagCheck).toEqual({
+      typed: "ada",
+      tag: "ada",
+      availability: "unknown",
+      checking: true,
+    })
+    await vi.waitFor(() =>
+      expect(page.signup()?.tagCheck).toMatchObject({ availability: "available", checking: false }),
+    )
+    await page.act({ action: "chooseTag", tag: "ada" })
+    expect(page.signup()?.chosenTag).toEqual({ tag: "ada", paid: true })
+  })
+
+  it("checks a tag typed before the wallet has started, once it has", async () => {
+    claimServer()
+    let boot!: (wallet: BootedWallet) => void
+    const page = signingUp(() => new Promise((resolve) => (boot = resolve)))
+    const checked = page.act({ action: "checkTag", tag: "ada" })
+    // Past the check's debounce, which a probe before the boot would answer "unknown".
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    boot(booted())
+    expect(await checked).toEqual({ ok: true, value: null })
+    await vi.waitFor(() =>
+      expect(page.signup()?.tagCheck).toMatchObject({ availability: "available", checking: false }),
+    )
+  })
+
+  it("refuses to choose a tag the claim server holds, or one other than the tag checked", async () => {
+    const page = signingUp()
+    const server = await drawn(page)
+    server.status = "reserved"
+    await page.act({ action: "checkTag", tag: "ada" })
+    await vi.waitFor(() => expect(page.signup()?.tagCheck.availability).toBe("reserved"))
+    const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+    expect(await page.act({ action: "chooseTag", tag: "ada" })).toEqual(refused)
+    server.status = "available"
+    await page.act({ action: "checkTag", tag: "bob" })
+    await vi.waitFor(() => expect(page.signup()?.tagCheck.availability).toBe("available"))
+    expect(await page.act({ action: "chooseTag", tag: "ada" })).toEqual(refused)
+    expect(page.signup()?.chosenTag).toBeUndefined()
+  })
+
+  it.each([{ action: "fly" }, { action: "checkTag", tag: 7 }, { action: "chooseTag" }])(
+    "refuses %j, an action the bridge garbled",
+    async (action) => {
+      const page = signingUp()
+      await page.settled()
+      expect(await page.act(action)).toMatchObject({ ok: false, failure: { code: "invariant" } })
+    },
+  )
+
+  describe("the passkey's account", () => {
+    const made = (name: string) =>
+      JSON.stringify({
+        userHandle: bytesToHex(encodeUserHandle(name)),
+        created: registration(),
+        read,
+      })
+    const ok = { ok: true, value: null }
+    const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+    /** Picks `tag` as the own tag, which the claim server says is free. */
+    const choose = async (page: ReturnType<typeof signingUp>, tag = "ada") => {
+      await page.act({ action: "checkTag", tag })
+      await vi.waitFor(() => expect(page.signup()?.tagCheck.availability).toBe("available"))
+      expect(await page.act({ action: "chooseTag", tag })).toEqual(ok)
+    }
+
+    it("opens under the chosen tag and claims it, with each stage on the way", async () => {
+      claimServer()
+      const asked: PasskeyCreation[] = []
+      const claims: TagClaim[] = []
+      const held = account()
+      const claimed = account({
+        claim: (claim, onStage) => (claims.push(claim), held.claim(claim, onStage)),
+      })
+      const page = signingUp(() =>
+        Promise.resolve(
+          booted({ create: (passkey) => (asked.push(passkey), Promise.resolve(found(claimed))) }),
+        ),
+      )
+      await choose(page)
+      expect(await page.request("createPasskeyFromRecord", made("ada"))).toEqual(ok)
+      expect(await page.act({ action: "create" })).toEqual(ok)
+      expect(page.signup()).toMatchObject({
+        step: "claimed",
+        chosenTag: { tag: "ada", paid: true },
+      })
+      expect(claims).toEqual([{ tag: "ada", route: "paid", asks: ASKS }])
+      expect(page.signup()?.stage).toBeUndefined()
+      expect(page.states.at(-1)?.account?.address).toBe(ADDRESS)
+      expect(asked.map((passkey) => passkey.created.pubkey)).toEqual([new Uint8Array([...X, ...Y])])
+      // The recording's creation gave no PRF, so iOS's second sheet read it.
+      const stages = page.states.map((state) => state.signup?.stage)
+      expect(stages.filter((stage, i) => stage && stage !== stages[i - 1])).toEqual([
+        "passkey",
+        "confirming",
+        "account",
+        "reserving",
+        "settingUp",
+      ])
+    })
+
+    it("keeps the passkey when its account fails to open, and opens it on another try", async () => {
+      claimServer()
+      const opens = [
+        () => Promise.reject(new WalletError("wallet.notReady")),
+        () => Promise.resolve(found()),
+      ]
+      const page = signingUp(() => Promise.resolve(booted({ create: () => opens.shift()!() })))
+      await choose(page)
+      await page.request("createPasskeyFromRecord", made("ada"))
+      expect(await page.act({ action: "create" })).toMatchObject({
+        ok: false,
+        failure: { code: "wallet.notReady" },
+      })
+      expect(page.signup()?.step).not.toBe("created")
+      expect(page.signup()?.stage).toBeUndefined()
+      expect(page.states.at(-1)?.account).toBeUndefined()
+      expect(await page.act({ action: "create" })).toEqual(ok)
+      expect(page.signup()?.step).toBe("claimed")
+    })
+
+    it("claims the tag again on Activate account once its claim failed", async () => {
+      claimServer()
+      const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+      const held = account()
+      const claiming = account({
+        claim: (claim, onStage) => claims.shift()?.() ?? held.claim(claim, onStage),
+      })
+      const page = signingUp(() =>
+        Promise.resolve(booted({ create: () => Promise.resolve(found(claiming)) })),
+      )
+      await choose(page)
+      await page.request("createPasskeyFromRecord", made("ada"))
+      expect(await page.act({ action: "create" })).toMatchObject({
+        ok: false,
+        failure: { code: "registration.claimConflict" },
+      })
+      expect(page.signup()).toMatchObject({ step: "created", refusal: "claimFailed" })
+      expect(await page.act({ action: "claim" })).toEqual(ok)
+      expect(page.signup()?.step).toBe("claimed")
+    })
+
+    /** A page whose passkeys iOS makes only when the test lets each one finish. */
+    const slowly = (boot?: () => Promise<BootedWallet>) => {
+      const waiting: (() => void)[] = []
+      const page = signingUp(boot, {
+        createPasskey: (ceremony, name) =>
+          new Promise((resolve, reject) =>
+            waiting.push(() => void BROWSER.createPasskey(ceremony, name).then(resolve, reject)),
+          ),
+      })
+      /** Lets the passkey that has waited longest finish. */
+      const finish = async () => {
+        await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(0))
+        waiting.shift()!()
+      }
+      return { ...page, finish }
+    }
+    const remade = (credentialId: string) =>
+      JSON.stringify({
+        userHandle: bytesToHex(encodeUserHandle("ada")),
+        created: registration({ credentialId }),
+        read: { ...read, credentialId },
+      })
+
+    it("refuses to open an account, or make another passkey, while iOS makes one", async () => {
+      claimServer()
+      const asked: string[] = []
+      const page = slowly(() =>
+        Promise.resolve(
+          booted({
+            create: (passkey) => (
+              asked.push(passkey.created.credentialId), Promise.resolve(found())
+            ),
+          }),
+        ),
+      )
+      await choose(page)
+      const first = page.request("createPasskeyFromRecord", remade("first"))
+      await page.finish()
+      expect(await first).toEqual(ok)
+      const second = page.request("createPasskeyFromRecord", remade("second"))
+      const busy = { ok: false, failure: { code: "operation.running", detail: expect.any(String) } }
+      // The held passkey must not open while the app may yet switch its signer to the next one.
+      expect(await page.act({ action: "create" })).toEqual(busy)
+      expect(await page.request("createPasskeyFromRecord", remade("third"))).toEqual(busy)
+      await page.finish()
+      expect(await second).toEqual(ok)
+      expect(await page.act({ action: "create" })).toEqual(ok)
+      expect(asked).toEqual(["second"])
+    })
+
+    it("fails a passkey iOS finished after a sign-in, so the app keeps that account's signer", async () => {
+      claimServer()
+      const page = slowly()
+      await page.settled()
+      const making = page.request("createPasskeyFromRecord", made("ada"))
+      expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+      await page.finish()
+      expect(await making).toEqual(refused)
+    })
+
+    it("refuses with no tag chosen, no passkey made, or a passkey made for another name", async () => {
+      claimServer()
+      const page = signingUp()
+      await page.settled()
+      expect(await page.act({ action: "create" })).toEqual(refused)
+      await choose(page)
+      expect(await page.act({ action: "create" })).toEqual(refused)
+      await page.request("createPasskeyFromRecord", made("bob"))
+      expect(await page.act({ action: "create" })).toMatchObject({
+        ok: false,
+        failure: { code: "onboarding.tagMismatch" },
+      })
+      expect(page.signup()?.refusal).toBe("passkeyMismatch")
+      expect(page.states.at(-1)?.account).toBeUndefined()
+    })
+
+    it("refuses every other action, another passkey and a sign-in once it is open", async () => {
+      claimServer()
+      const page = signingUp()
+      await choose(page)
+      await page.request("createPasskeyFromRecord", made("ada"))
+      await page.act({ action: "create" })
+      expect(await page.act({ action: "start" })).toEqual(refused)
+      expect(await page.act({ action: "create" })).toEqual(refused)
+      expect(await page.act({ action: "claim" })).toEqual(refused)
+      expect(await page.request("createPasskeyFromRecord", made("ada"))).toEqual(refused)
+      expect(await page.request("signIn", SIGN_IN)).toEqual(refused)
+      expect(page.signup()?.step).toBe("claimed")
+    })
+  })
+
+  it("refuses every action once an account has signed in, and stops publishing the sign-up", async () => {
+    const page = signingUp(holding(account()))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(page.signup()).toBeUndefined()
+    for (const action of ["start", "claim"])
+      expect(await page.act({ action })).toMatchObject({
+        ok: false,
+        failure: { code: "invariant" },
+      })
+  })
+})
+
+describe("engine passkey creation", () => {
+  const recording = (userHandle: string) =>
+    JSON.stringify({ userHandle, created: registration(), read })
+  const ADA = bytesToHex(encodeUserHandle("ada"))
+  const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+
+  it.each([
+    {
+      name: "holds a recorded creation for the account that follows",
+      method: "createPasskeyFromRecord",
+      params: recording(ADA),
+      reply: { ok: true, value: null },
+    },
+    {
+      name: "refuses a recording whose passkey carries no name",
+      method: "createPasskeyFromRecord",
+      params: recording("00"),
+      reply: refused,
+    },
+    {
+      name: "refuses a creation with no app to ask",
+      method: "createPasskey",
+      params: JSON.stringify({ name: "ada" }),
+      reply: refused,
+    },
+  ])("$name", async ({ method, params, reply }) => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request(method, params)).toEqual(reply)
+  })
+
+  it("refuses a passkey once an account has signed in, since the app signs with the new one", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("createPasskeyFromRecord", recording(ADA))).toEqual(refused)
   })
 })

@@ -33,8 +33,9 @@ The app takes two things from the page: its built `dist`, which `pnpm engine:syn
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name, its balance and whether each action may start. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), and the three that keep its contact book, `addContact`, `renameContact` and `removeContact`. A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `createPasskey` ([Creating a passkey](#creating-a-passkey)), the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, `signupAction`, the sign-up up to the tag's claim ([Signing up](#signing-up)), `registrationAction`, for the deposit that registers the tag ([The registration](#the-registration)), and `depositAction`, for the deposit screens, which refuses each action until the page serves it. A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
+- **New passkeys, from the page.** During a sign-up the user confirmed, the page asks the app to create a passkey, and to read its PRF once when the creation gave none ([Creating a passkey](#creating-a-passkey)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
 
 A screen turns a failure's code into its own words. A passkey refusal is the exception: passkey-web words its refusals itself, so the failure carries the refusal's name and those words, and a screen shows them as they are. A failure's `detail` is debug text, and only a development build shows it.
@@ -43,7 +44,7 @@ In the page, `createEngine` builds the wallet as a front-core **Service** and de
 
 ### A flow on the bridge
 
-The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts`, `actions.ts` and `requests.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
+The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts`, `actions.ts`, `requests.ts` and `passkeyCreation.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
 
 A flow crosses the bridge in two pieces:
 
@@ -105,6 +106,32 @@ The page then registers the account in the PXE. Its signer asks the app ([Signin
 
 The master key stays in the page's memory, and nothing saves it between launches. A reload therefore signs the account out, though the PXE and the wallet database keep their data until the same account signs in again or another replaces it. `signOut` stops the PXE, deletes everything the page keeps on disk, every rollup's store included, and reloads the page. It needs no booted wallet. It reloads even when the delete fails, and its reply says which happened.
 
+## Signing up
+
+Until an account signs in, the page publishes the sign-up in `EngineState.signup` and takes one request, `signupAction` (`src/app/signup.ts`). It covers what the web wallet does up to the deposit: Create Account draws a tag, and the person keeps it, shuffles it for another, or types and picks their own. Then the passkey's account opens under that tag and claims it.
+
+- **The draw.** `start` asks the claim server for a tag with front-core's `drawTag`, once the wallet has booted: the claim server's address and the bridge's domain come from the config profile. A tap before the boot waits for it. `drawing` is true until the tag lands. `startOver` drops the drawn and the chosen tag, and any draw in flight. A failed draw leaves the step as it was and sets `failure`, which the next action clears.
+- **The drawn tag is free.** `keep` chooses it. `shuffle` draws another and drops the chosen one, as the web wallet's does.
+- **The person's own tag.** `checkTag` sets the text of the own-tag field, and front-core's tag-pick flow checks it: it waits for the person to stop typing, then asks the claim server. `tagCheck` holds the answer, or the first rule the text breaks. `chooseTag` takes the tag only once its check reads it available. An own tag is paid: the page has no past-user check, which needs an Ethereum signature, so a past user signs up on the web.
+- **The price.** `price` holds what the account is asked to deposit to activate, with a drawn tag and with one's own. The page's build reads the web wallet's variables for them, `VITE_REGISTRATION_ASK_DEPOSIT_TOTAL` and `VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL`, so a page built with the web deploy's values quotes the same deposit. A figure the build leaves out is core's `REGISTRATION_ASK_DEPOSIT_TOTAL`.
+- **The passkey's account.** Once a tag is chosen, the app has iOS create a passkey named for it with `createPasskey` ([Creating a passkey](#creating-a-passkey)), and `create` opens the account it derives. The master key comes from the passkey's PRF, and the account lists the passkey's key alone, as the web wallet's account creation does, so a sign-in with the passkey finds the same account once the tag is claimed. `create` refuses a passkey named for another tag and a PRF read without user verification. A failure keeps the passkey, so another `create` tries it again. While iOS makes a passkey, `create` and a second `createPasskey` give `operation.running`, and a passkey iOS finishes after a sign-in fails, so the app never signs an account's payments with another account's passkey. The step is then `created`, `EngineState.account` holds the account, and the claim follows.
+- **The claim.** Once the account opens, `create` claims the tag with front-core's `claimWith`, as the web wallet's sign-up does (`src/app/claim.ts`). The claim server reserves the tag for the account, and the page files the registration in the account's records, with the address its deposit goes to and the terms the claim server signed. A drawn tag is priced at the earned ask and spends the grant it was drawn with. On the sandbox the claim server takes the claim in its test mode, as it does the web wallet's. The step is then `claimed`, and the account owes the deposit that registers the tag, or `registered` when the tag is the account's on Ethereum already.
+- **When it fails.** `refusal` says what a failure of `create` leaves the person to do. `tagTaken`: someone else holds the tag, so the person signs out, which empties the page, and starts over with another tag and a new passkey. `alreadyClaimed`: the passkey's account owns a tag already, so the person signs out and signs in with the passkey. `passkeyMismatch`: the passkey is named for another tag, so the person creates one for the chosen tag. `claimFailed`: any other failure of the claim. `claim`, behind Activate account, then claims again for the same account.
+- **The stages.** `stage` says what a spinner waits on: `passkey` while iOS creates the passkey, `confirming` while it reads the PRF the creation gave none of, `account` while the page builds the account, `reserving` while the claim server reserves the tag, and `settingUp` while the page derives the address the deposit goes to.
+- **In memory alone.** A reload starts the sign-up over at the landing. Ethereum names the account only once its deposit registers the tag, so until then a sign-in with its passkey finds nothing, though the account's records keep its registration.
+
+Every action but `claim` refuses once an account is open on the page. A sign-in ends the sign-up, so the state then has no `signup`.
+
+## The registration
+
+Once the claim files the registration, the page carries it to its close with front-core's registration Tasks, as the web wallet's Session does (`src/app/registration.ts`), and publishes the account's newest registration in `EngineState.registration`. The records rest in the account's scope of the page's wallet database, beside its deposits.
+
+- **The Tasks.** Detection reads the address's deposit and the registry until the tag is the account's or lost. The entry confirms the tag once the deposit buys it, the refunds Task records a refund the chain settled off the address, and the identity Task names the account once the registration settles. Each pauses while the page is hidden: the runtime's `visible` store, which the app's lifecycle events set once NAT.4 lands. With no open registration, none of them reads the chain.
+- **The slice.** `tag` and `stage` say where the registration stands, from `reserved` (the deposit is owed) to `registered` or `failed`. While the deposit is owed, `ask` holds the deposit to send in all, what the address shows so far and what is still to send, priced as the web wallet's deposit sheet prices them. `address` holds the address and its broadcast, until the registration closes. `reservedUntil` is when the claim server stops holding the tag. `paused` says the deployment takes no registration by deposit now, and the slice then asks for nothing. `settled` says the deposit buys the tag or the tag is the account's. The identity Task then stores the tag as the account's name, and from then on `EngineState.account.tag`, the account's payments and its request links carry it, with no second sign-in.
+- **The check.** `checkAgain` scans the account's deposits, reads a failed price again and runs one detection pass now, past the back-off a failed one set, then runs the other Tasks. A failed check sets `failure`, which the next action clears.
+- **The broadcast.** Nothing in the page sends the address's broadcast yet, so a registration whose address is unpublished waits there, with its broadcast `queued`. The web wallet sends it from its broadcasts Task, which the page takes on with the deposit rail (DEP.5).
+- **What it leaves out.** The page sends no refund, re-signs no lapsed claim and seeds no claim inputs: a sign-up on the page has its own records, and a sign-in to an account the page has no record of reaches its registration only once Ethereum names it.
+
 ## The balance
 
 A PXE that never held the account reads a balance of zero until it has three things. The page sets them up after a sign-in (`src/app/account.ts`):
@@ -142,6 +169,20 @@ A signed-in account can send to a name, make a paylink and make a request link (
 - **`<wallet>` is the network's web wallet** (front-core's `walletBaseUrl`). `VITE_LINK_ORIGIN` names another, such as a local one for the sandbox.
 
 On the sandbox, a scripted run in a browser has the page send to another account's name, make a paylink that the web wallet claims and make a request link that the web wallet opens, with a virtual passkey standing in for iOS. No phone has paid.
+
+## Creating a passkey
+
+`createPasskey` creates a passkey for a name and holds what it derives from in the page, for the account that follows. It registers nothing, and the page refuses it once an account has signed in. The rules are the web wallet's: the page runs passkey-web's `runPasskeyCreation` on a phone, which checks the route, the provider and the backup flag, and reads the PRF again when the creation gave none. Only the ceremony underneath is the app's (`src/platform/passkeyCeremony.ts`), so no rule has a second copy.
+
+- **The app asks, during a sign-up the user confirmed.** A screen sends `createPasskey` through `requestCreating`. While that request runs, `PasskeyCreator.swift` lets the page ask for one passkey within two minutes, and then lets it read that passkey's PRF once. It refuses any other time, while the app is not in front, and a read of any other passkey.
+- **The page writes the passkey's name and handle, and nothing else.** The handle carries the name, as the web wallet's does, so a sign-in on any device reads it back. Swift picks the challenge, and the domain and the salts come from `passkey.json`, as for a sign-in. iOS asks for user verification, because a PRF read without it is another secret.
+- **The PRF outputs go from Swift to the page**, as the reply to the page's own message, and never through the app's JavaScript. iOS hands back the attestation object, and the page reads the new key, its flags and its provider's id from it with passkey-web's parsers.
+- **The new passkey signs from then on.** When `createPasskey` succeeds, Swift keeps the new passkey's id as the one that signs, as a sign-in does. The page creates one only while no account is signed in, so the id of a signed-in account's passkey never changes.
+- **A closed sheet creates nothing.** The request ends as `aborted`. A sheet closed at the read ends it the same way, after iOS saved the passkey. The refusal says a passkey was saved, as passkey-web's do.
+- **iOS creates a passkey on this phone alone**, through `ASAuthorizationPlatformPublicKeyCredentialProvider`. The app offers no security key, and passkey-web's phone route refuses a passkey another device made. If iOS gives no PRF output at creation, the read asks for Face ID a second time.
+- **A sandbox build replays a recording.** iOS cannot ask under `localhost`, so `createPasskeyFromRecord` takes a `RecordedCreation`: the handle, iOS's answer and the read. Like a recorded sign-in, it must come from a passkey to throw away. A release build refuses it.
+
+Nobody has created a passkey through the app on a phone yet. A failed creation leaves the passkey on the phone, where the person deletes it in the Passwords app: the page's call that asks a browser to forget one does not reach iOS.
 
 ## Signing a payment
 
@@ -193,7 +234,7 @@ A sandbox build cannot ask for a passkey, so a development build of one signs in
 
 These are not built:
 
-- **Creating an account.** The app signs in with a passkey the web wallet created. It creates none.
+- **Creating an account.** The page opens the account of a new passkey and claims its tag ([Signing up](#signing-up)), but no screen asks for one, and nothing carries the registration further: no task watches its deposit or publishes the address the deposit goes to, and a sign-in finds no account whose tag is claimed but unpaid.
 - **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts and deposits) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them, apart from the paylink sweep, which it runs from front-core as the web wallet does. The web wallet's other Tasks and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
 - **A request sent to a name.** The web wallet delivers one to the other wallet over XMTP. The page has no XMTP client: the web wallet's sits in `web-wallet/src`, and each page that started one would add an installation to the account's XMTP inbox, which holds ten. A request from the app is a link.
 - **The links an account made.** The app lists none and takes none back. The account's master key finds its paylinks again (`PaylinkService.recoverPaylinks`), which no screen uses.
@@ -212,9 +253,12 @@ The page may not import `web-wallet`, so it repeats three small pieces of it:
 
 A package below both fronts should own them, beside `passkey-web`.
 
-It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+It also orders shared rules its own way in six places, where the web wallet's ordering lives in `web-wallet/src`:
 
 - `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/signup.ts` is the draw, keep, shuffle and own-tag pick of `features/onboarding/OnboardingScreen/signupFlow.ts`, without its past-user and paylink routes;
+- `signUp` in `src/app/signIn.ts` derives a new passkey's account as `platform/auth/WebAlphaAuthService.ts`'s `createPasskey` does, and the page opens it as it opens a sign-in's. It skips front-core's `createAccount`, which also writes the passkey to the browser's passkey map and caches the master key for the next reload: the page does neither, since a sign-in finds the account on Ethereum and the key stays in memory;
+- `src/app/registration.ts` composes the registration Tasks as `app/sessionTasks.ts` does, without the link sign-up, the broadcasts and the seeding, and prices the deposit it asks for as `features/onboarding/useRegistrationDepositEntry.ts` does;
 - `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches;
 - `src/app/account.ts` loads the `registered` rail and hands it to front-core's `registeredRailSponsor` as the registration branch of the web wallet's `claimSponsorContext` (`features/registration/claimSponsorship.ts`) does, with the account as its own payer.
 

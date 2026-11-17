@@ -1,4 +1,5 @@
-import { Network } from "@obsidion/core/constants"
+import { Network, REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
+import type { RegistrationAsks } from "./signup"
 
 /** The build's settings, under the web wallet's variable names. */
 export interface EngineConfig {
@@ -34,5 +35,32 @@ export function readEngineConfig(env: Env): EngineConfig {
     l1RpcUrl: env.VITE_L1_RPC_URL || undefined,
     nodeApiKey: env.VITE_NODE_API_KEY || undefined,
     linkOrigin: env.VITE_LINK_ORIGIN || undefined,
+  }
+}
+
+type AskEnv = Partial<
+  Record<
+    "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL" | "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL",
+    string
+  >
+>
+
+/**
+ * What a registration of each kind is asked to deposit, in 18-dp base units, from the variables the
+ * web wallet's deploys set. A figure the build leaves out, or that is not a whole number, is core's,
+ * as in the web wallet, so both fronts quote the same deposit.
+ */
+export function readAsks(env: AskEnv): RegistrationAsks {
+  const figure = (raw: string | undefined, fallback: bigint) =>
+    raw && /^\d+$/.test(raw) ? BigInt(raw) : fallback
+  return {
+    standard: figure(
+      env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL,
+      REGISTRATION_ASK_DEPOSIT_TOTAL.standard,
+    ),
+    earned_tag: figure(
+      env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL,
+      REGISTRATION_ASK_DEPOSIT_TOTAL.earned_tag,
+    ),
   }
 }
