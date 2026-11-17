@@ -24,6 +24,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
@@ -69,12 +70,18 @@ export interface OpenedAccount extends Payments {
   node: ObsidionWallet["node"]
 }
 
+/** The page's Runtime, which starts once the account opened. */
+export interface AccountRuntime {
+  /** Runs `task` now. Does nothing before the Runtime starts. */
+  wake(task: Task): Promise<void>
+}
+
 /** The account a passkey's answer opens, before it joins the PXE. */
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
   /** Registers the account in the PXE. */
-  open(): Promise<OpenedAccount>
+  open(runtime: AccountRuntime): Promise<OpenedAccount>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -224,7 +231,13 @@ export function createEngine(deps: EngineDeps): Engine {
   const replay = ofAccount((held) => held.sipa.replay)
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
-  const deposit = openDeposit({ reads: () => signedIn().deposits, failureOf })
+  const deposit = openDeposit({
+    reads: () => signedIn().deposits,
+    address: () => signedIn().sipa.address,
+    held: ofAccount((held) => held.sipa.address.state),
+    records: ofAccount((held) => held.sipa.records),
+    failureOf,
+  })
 
   const state = derived(
     [wallet, opened, figure, replay, activity, contacts, deposit.state],
@@ -328,7 +341,7 @@ export function createEngine(deps: EngineDeps): Engine {
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
-        const held = await found.open()
+        const held = await found.open({ wake: (t) => runtime?.wake(t) ?? Promise.resolve() })
         if (closed) {
           held.milestones.stop()
           throw new WalletError("aborted", "the engine closed")

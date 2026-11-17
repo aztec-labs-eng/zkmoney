@@ -1,11 +1,15 @@
-// The account's deposits: front-core's SIPA check, scan and claim Tasks over the account's keys,
-// and whether the balance holds every deposit they stored.
+// The account's deposits: front-core's SIPA Tasks over the account's keys, whether the balance
+// holds every deposit they stored, and the address a deposit screen holds.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createSipaAddresses,
   derived,
   fixed,
   memoryStore,
+  openDepositHandOutFlow,
   openSipaKeys,
+  RegistrationPendingError,
   resolverDeployments,
   sipaPipeline,
   type CatchUp,
@@ -18,6 +22,8 @@ import {
   type Service,
   type SipaDeposit,
   type SipaDeposits,
+  type ShownAddress,
+  type SipaAddresses,
   type SipaDiscovery,
   type SipaPipelinePage,
   type Task,
@@ -32,10 +38,127 @@ export interface DepositReplay {
   storedAt?: number
 }
 
+/** The address a deposit screen was given, as the account holds it. */
+export interface HeldAddressState {
+  address?: ShownAddress
+  handingOut: boolean
+  /** Refused while too many shown addresses still publish. */
+  capped: boolean
+  /** Why the last hand-out failed. */
+  failure?: unknown
+}
+
+export interface HeldAddress {
+  state: ReadonlyStore<HeldAddressState>
+  /** Hands out an address, or keeps the one held. */
+  handOut(): Promise<void>
+  /** Lets the held address go: the next hand-out gives a new one. */
+  drop(): Promise<void>
+}
+
 export interface AccountSipa {
-  /** The check, scan and claim Tasks, which the page runs from sign-in. */
+  /** The check, scan, claim and pool Tasks, which the page runs from sign-in. */
   tasks: readonly Task[]
   replay: ReadonlyStore<DepositReplay>
+  address: HeldAddress
+  /** The account's deposit records, each address's broadcast among them. */
+  records: ReadonlyStore<RecordSet<SipaDeposit>>
+}
+
+/** Where the account keeps the address a screen holds, so a relaunch shows it again. */
+const HELD_KEY = "deposit/heldAddress"
+
+/** Each call returns the ms since the call before it, the first since `lap` ran. */
+const lapper = (now: () => number) => () => {
+  let last = now()
+  return () => {
+    const at = now()
+    const ms = at - last
+    last = at
+    return ms
+  }
+}
+
+/**
+ * Front-core's hand-out flow over the account's addresses, with the held address kept in `db`. A
+ * capped hand-out runs again once an address lands, while no screen dropped it.
+ */
+export function openHeldAddress(deps: {
+  db: Pick<Database, "get" | "write">
+  records: ReadonlyStore<RecordSet<SipaDeposit>>
+  addresses: Pick<SipaAddresses, "depositAddress">
+  /** The name an address pays. Without one the account hands out nothing. */
+  tag?: string
+  account: string
+  now(): number
+}): HeldAddress {
+  const asked = memoryStore(false)
+  const failure = memoryStore<unknown>(undefined)
+  const flow = openDepositHandOutFlow(
+    () => ({
+      handle: deps.tag,
+      account: deps.account,
+      addresses: deps.addresses,
+      sheetOpen: asked.get(),
+    }),
+    deps.records,
+    {
+      lap: lapper(deps.now),
+      resolveStarted() {},
+      resolveSucceeded() {},
+      resolveFailed: (e) => failure.set(e),
+      stage() {},
+      published() {},
+      publishFailed() {},
+    },
+  )
+  // The flow lives as long as the account: a page opens one.
+  flow.start(new AbortController().signal)
+  let kept: string | undefined
+  const keep = () => {
+    const held = flow.state.get().address
+    const next =
+      held && JSON.stringify({ address: held.address, name: held.name, source: held.source })
+    if (next === kept) return
+    kept = next
+    void bestEffort(
+      "unknown",
+      deps.db.write(async (w) => (next ? w.put(HELD_KEY, next) : w.remove(HELD_KEY))),
+    )
+  }
+  const loaded = deps.db.get(HELD_KEY).then(
+    (saved) => {
+      kept = saved
+      if (saved) flow.show(JSON.parse(saved) as ShownAddress)
+      flow.state.subscribe(keep)
+    },
+    (e: unknown) => {
+      flow.state.subscribe(keep)
+      throw e
+    },
+  )
+  return {
+    state: derived(
+      [flow.state, failure],
+      (held, why): HeldAddressState => ({
+        ...(held.address && { address: held.address }),
+        handingOut: !!held.running,
+        capped: held.capped,
+        ...(held.failed && { failure: why }),
+      }),
+    ),
+    async handOut() {
+      if (!deps.tag) throw new WalletError("invariant", "the account has no name to pay")
+      await loaded
+      asked.set(true)
+      await flow.handOut()
+    },
+    async drop() {
+      await loaded
+      asked.set(false)
+      flow.drop()
+    },
+  }
 }
 
 /** A sweep the PXE does not hold yet: its message is not on L2, or its claim failed. */
@@ -103,6 +226,10 @@ export interface AccountSipaDeps {
   visible: ReadonlyStore<boolean>
   /** Reads Main's balance alone at a fresh anchor, and stores it. */
   refreshBalance(): Promise<void>
+  /** The name the account's addresses pay. */
+  tag?: string
+  /** Runs a Task of the page's now. */
+  wake(task: Task): Promise<void>
   now(): number
 }
 
@@ -110,6 +237,24 @@ export interface AccountSipaDeps {
 export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
   const { page, store } = deps
   const account = fixed("account", deps.account)
+  const keys = openSipaKeys(page, deps.wallet, account, () => Promise.resolve(deps.msk))
+  const recipient = deps.account.getAddress().toString()
+  const addresses = createSipaAddresses({
+    page,
+    store,
+    wallet: deps.wallet,
+    keys,
+    discovery: () => deps.discovery(),
+    // The pool's addresses are this account's.
+    identity: memoryStore({
+      loaded: true,
+      failed: false,
+      value: { address: recipient, claimedAt: 0, ...(deps.tag && { handle: deps.tag }) },
+    }),
+    registrationPending: () => new RegistrationPendingError({ pending: "message" }),
+    wakeBroadcasts() {},
+    wake: deps.wake,
+  })
   const replay = depositReplay({
     milestones: deps.milestones,
     refreshBalance: deps.refreshBalance,
@@ -125,7 +270,7 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     reports: { syncFailed: replay.syncFailed, swept() {} },
     db: deps.db,
     wallet: deps.wallet,
-    keys: openSipaKeys(page, deps.wallet, account, () => Promise.resolve(deps.msk)),
+    keys,
     discovery: () => deps.discovery(),
     deployments: resolverDeployments(deps.query, page),
     account,
@@ -140,5 +285,17 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     upgrades: { directBatches: () => Promise.resolve([]) },
     page,
   })
-  return { tasks: [check, scan, claim], replay: replay.replay }
+  return {
+    tasks: [check, scan, claim, addresses.pool],
+    replay: replay.replay,
+    address: openHeldAddress({
+      db: deps.db,
+      records: store.view,
+      addresses,
+      ...(deps.tag && { tag: deps.tag }),
+      account: recipient,
+      now: deps.now,
+    }),
+    records: store.view,
+  }
 }

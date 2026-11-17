@@ -42,7 +42,7 @@ import {
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
-import type { FoundAccount, OpenedAccount } from "./engine"
+import type { AccountRuntime, FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
@@ -171,7 +171,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    * The account in the PXE, with its token. A fresh PXE holds neither the senders the account's
    * notes are tagged by nor the token's immutables, and reads a balance of zero without them.
    */
-  const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
+  const open = async (
+    tuple: OxideEnvTuple,
+    found: SignedIn,
+    runtime: AccountRuntime,
+  ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
@@ -345,6 +349,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         catchUp,
         visible: page.visible,
         refreshBalance: activity.refreshBalance,
+        ...(found.tag && { tag: found.tag }),
+        wake: runtime.wake,
         now: page.now,
       }),
     }
@@ -358,7 +364,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: held.some((other) => !same(other.address.toString(), found.address)),
-        open: () => open(tuple, found),
+        open: (runtime) => open(tuple, found, runtime),
       }
     },
   }

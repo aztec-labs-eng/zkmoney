@@ -1,8 +1,10 @@
-// The deposit screens' reads: the coins the deployment takes at a deposit address, and one coin's
-// limits, over front-core's deposit facts, capacity and slot grid. Nothing here signs.
+// The deposit screens' reads: the coins the deployment takes at a deposit address, one coin's
+// limits, over front-core's deposit facts, capacity and slot grid, and the address the account
+// holds. Nothing here signs.
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   activeCapacityKey,
+  broadcastJob,
   depositArrivalMinutes,
   depositArrivalSeconds,
   depositTokenValuation,
@@ -18,6 +20,7 @@ import {
   targetEligibility,
   type AddressRoute,
   type ArrivalGrid,
+  type BroadcastJob,
   type CapacityEligibility,
   type ChainFacts,
   type DepositDisplayFacts,
@@ -29,10 +32,16 @@ import {
   type QueryFactory,
   type QueryState,
   type ReadonlyStore,
+  type RecordSet,
+  type ShownAddress,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
+import type { HeldAddress, HeldAddressState } from "./sipa"
 import type {
+  AddressBroadcast,
   DepositAction,
+  DepositAddress,
   DepositCoin,
   DepositLimits,
   EngineAmount,
@@ -172,6 +181,25 @@ const coinOf = (t: DepositToken): DepositCoin => ({
   swapped: t.swapped,
 })
 
+/** Where the address's broadcast stands, as the screen says it. An unread one is queued. */
+const broadcastOf = (job: BroadcastJob | undefined): AddressBroadcast => {
+  if (!job) return { state: "queued" }
+  const { state, wait } = job
+  return {
+    state,
+    ...(state === "queued" && job.failure && { failed: true }),
+    ...((wait === "registration" || wait === "balanceMove") && { wait }),
+  }
+}
+
+const addressOf = (held: ShownAddress, records: readonly SipaDeposit[]): DepositAddress => ({
+  address: held.address,
+  name: held.name,
+  source: held.source ?? "derived",
+  broadcast: broadcastOf(broadcastJob(records, held.address)),
+  phase: "ready",
+})
+
 export interface DepositSlice {
   /** Absent until a deposit screen asks for something. */
   state: ReadonlyStore<EngineDeposit | undefined>
@@ -184,10 +212,19 @@ export interface DepositSlice {
  */
 export function openDeposit({
   reads,
+  address,
+  held: holding,
+  records,
   failureOf,
 }: {
   /** The signed-in account's reads. Throws while none is signed in. */
   reads: () => DepositReads
+  /** The signed-in account's address. Throws while none is signed in. */
+  address: () => HeldAddress
+  /** The account's held address, from its sign-in on. */
+  held: ReadonlyStore<HeldAddressState | undefined>
+  /** The account's deposit records, from its sign-in on. */
+  records: ReadonlyStore<RecordSet<SipaDeposit> | undefined>
   /** How the page words a failure on the bridge. */
   failureOf(e: unknown): EngineFailure
 }): DepositSlice {
@@ -215,14 +252,18 @@ export function openDeposit({
   let asked = 0
 
   const state = derived(
-    [held, coins, limits, failure],
-    (reading, read, shown, failed): EngineDeposit | undefined => {
-      if (!reading) return undefined
+    [held, coins, limits, failure, holding, records],
+    (reading, read, shown, failed, handOut, saved): EngineDeposit | undefined => {
+      // A held address shows from sign-in: a relaunch gives the screen it back.
+      if (!reading && !handOut?.address) return undefined
       // A failed read of the coins is the failure until a read lands.
-      const why = failed ?? (read?.status === "failed" ? read.error : undefined)
+      const why = failed ?? handOut?.failure ?? (read?.status === "failed" ? read.error : undefined)
       return {
         ...(read?.status === "ready" && { coins: read.value.offered.map(coinOf) }),
         ...(shown && { limits: shown }),
+        ...(handOut?.handingOut && { handingOut: true }),
+        ...(handOut?.capped && { capped: true }),
+        ...(handOut?.address && { address: addressOf(handOut.address, saved?.records ?? []) }),
         ...(why !== undefined && { failure: failureOf(why) }),
       }
     },
@@ -266,6 +307,10 @@ export function openDeposit({
             }
           })
         }
+        case "address":
+          return run(deposits, () => address().handOut())
+        case "dropAddress":
+          return run(deposits, () => address().drop())
         default:
           throw new WalletError("invariant", `the page serves no deposit ${action.action} yet`)
       }

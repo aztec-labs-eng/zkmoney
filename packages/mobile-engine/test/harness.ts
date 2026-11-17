@@ -20,6 +20,7 @@ import { expect, vi } from "vitest"
 import type { AccountActivity } from "../src/app/activity"
 import { mainFigure } from "../src/app/balance"
 import type { DepositReads } from "../src/app/deposit"
+import type { AccountSipa, HeldAddressState } from "../src/app/sipa"
 import {
   createEngine,
   type BootedWallet,
@@ -98,6 +99,19 @@ interface Chain {
   catchUp?: CatchUp
 }
 
+/** The account's deposit Tasks and what they keep: none run, and every deposit is stored. */
+export const sipa = (over: Partial<AccountSipa> = {}): AccountSipa => ({
+  tasks: [],
+  replay: memoryStore({ stored: true }).readonly,
+  address: {
+    state: memoryStore<HeldAddressState>({ handingOut: false, capped: false }).readonly,
+    handOut: () => Promise.resolve(),
+    drop: () => Promise.resolve(),
+  },
+  records: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+  ...over,
+})
+
 /**
  * An account whose Main figure is the page's, over a balance Store in `db`. Each scan pass stores a
  * read and marks the first balance, as its coordinator does.
@@ -133,7 +147,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       renameContact: () => Promise.resolve(null),
       removeContact: () => Promise.resolve(null),
     },
-    sipa: { tasks: [], replay: memoryStore({ stored: true }).readonly },
+    sipa: sipa(),
     findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
     send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
     createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),

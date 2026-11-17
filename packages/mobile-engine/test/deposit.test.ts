@@ -9,10 +9,13 @@ import {
   type DepositToken,
   type DepositTokens,
   type PortalCapacityState,
+  type RecordSet,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { depositLimits, openDeposit, type DepositReads } from "../src/app/deposit"
+import type { HeldAddress, HeldAddressState } from "../src/app/sipa"
 import type { DepositLimits } from "../src/protocol"
 
 const DAI = 10n ** 18n
@@ -155,10 +158,30 @@ function reads(
   }
 }
 
+const IDLE: HeldAddressState = { handingOut: false, capped: false }
+
+/** An account's held address over `state`, whose hand-out and drop count their calls. */
+function holder(state = memoryStore<HeldAddressState>(IDLE)) {
+  const calls = { handOut: 0, drop: 0 }
+  const address: HeldAddress = {
+    state: state.readonly,
+    handOut: async () => void calls.handOut++,
+    drop: async () => void calls.drop++,
+  }
+  return { state, address, calls }
+}
+
 /** The slice as the app hears it. */
-function following(held: DepositReads | (() => never)) {
+function following(
+  held: DepositReads | (() => never),
+  account = holder(),
+  records = memoryStore<RecordSet<SipaDeposit>>({ records: [], loaded: true, failed: false }),
+) {
   const slice = openDeposit({
     reads: typeof held === "function" ? held : () => held,
+    address: () => account.address,
+    held: account.state,
+    records,
     failureOf: toFailure,
   })
   // The app's bridge follows the state for the page's life.
@@ -238,8 +261,6 @@ describe("the deposit slice", () => {
   })
 
   it.each([
-    { action: "address" },
-    { action: "dropAddress" },
     { action: "watch", on: true },
     { action: "check" },
     { action: "recheck", sipaAddress: "0x01" },
@@ -257,5 +278,105 @@ describe("the deposit slice", () => {
       throw new WalletError("invariant", "no account is signed in")
     })
     await expect(slice.act({ action: "coins" })).rejects.toMatchObject({ code: "invariant" })
+  })
+})
+
+describe("the deposit slice's address", () => {
+  const SIPA = "0x00000000000000000000000000000000000000aa"
+  const SHOWN = { address: SIPA, name: "ada.zk.money", source: "derived" } as const
+  const withBroadcast = (broadcast: Partial<NonNullable<SipaDeposit["broadcast"]>>) =>
+    ({
+      records: [
+        {
+          sipaAddress: SIPA,
+          broadcast: {
+            kind: "deposit",
+            source: { type: "slot" },
+            createdAt: 1,
+            failures: 0,
+            ...broadcast,
+          },
+        } as unknown as SipaDeposit,
+      ],
+      loaded: true,
+      failed: false,
+    } satisfies RecordSet<SipaDeposit>)
+
+  it("hands out an address, and says where its broadcast stands as the records hold it", async () => {
+    const account = holder()
+    const records = memoryStore(withBroadcast({ state: "queued" }))
+    const { slice, last } = following(
+      reads(() => Promise.resolve(tokens)),
+      account,
+      records,
+    )
+    expect(await slice.act({ action: "address" })).toBeNull()
+    expect(account.calls.handOut).toBe(1)
+    account.state.set({ handingOut: true, capped: false })
+    expect(last()?.handingOut).toBe(true)
+    expect(last()?.address).toBeUndefined()
+    account.state.set({ ...IDLE, address: SHOWN })
+    expect(last()?.handingOut).toBeUndefined()
+    expect(last()?.address).toEqual({
+      ...SHOWN,
+      broadcast: { state: "queued" },
+      phase: "ready",
+    })
+    records.set(withBroadcast({ state: "proving" }))
+    expect(last()?.address?.broadcast).toEqual({ state: "proving" })
+    // A failed attempt is tried again, after what it waits for.
+    records.set(
+      withBroadcast({
+        state: "queued",
+        failures: 1,
+        failure: { code: "unknown" },
+        wait: "balanceMove",
+      }),
+    )
+    expect(last()?.address?.broadcast).toEqual({
+      state: "queued",
+      failed: true,
+      wait: "balanceMove",
+    })
+    records.set(withBroadcast({ state: "landed" }))
+    expect(last()?.address?.broadcast).toEqual({ state: "landed" })
+  })
+
+  it("shows the address the account holds from its sign-in, before any screen asks", () => {
+    const account = holder(memoryStore<HeldAddressState>({ ...IDLE, address: SHOWN }))
+    const { last } = following(
+      reads(() => Promise.resolve(tokens)),
+      account,
+    )
+    expect(last()).toEqual({
+      address: { ...SHOWN, broadcast: { state: "queued" }, phase: "ready" },
+    })
+  })
+
+  it("says a hand-out waits for the last addresses to publish, and why one failed", async () => {
+    const account = holder()
+    const { slice, last } = following(
+      reads(() => Promise.resolve(tokens)),
+      account,
+    )
+    await slice.act({ action: "address" })
+    account.state.set({ ...IDLE, capped: true })
+    expect(last()).toMatchObject({ capped: true })
+    expect(last()?.failure).toBeUndefined()
+    account.state.set({ ...IDLE, failure: new WalletError("deposit.broadcastFailed") })
+    expect(last()?.capped).toBeUndefined()
+    expect(last()?.failure).toEqual({ code: "deposit.broadcastFailed" })
+  })
+
+  it("lets the held address go", async () => {
+    const account = holder(memoryStore<HeldAddressState>({ ...IDLE, address: SHOWN }))
+    const { slice, last } = following(
+      reads(() => Promise.resolve(tokens)),
+      account,
+    )
+    expect(await slice.act({ action: "dropAddress" })).toBeNull()
+    expect(account.calls.drop).toBe(1)
+    account.state.set(IDLE)
+    expect(last()?.address).toBeUndefined()
   })
 })

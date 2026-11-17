@@ -7,11 +7,12 @@ import {
   openDatabase,
   task,
   type ReadonlyStore,
+  type SipaDeposit,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
-import type { DepositReplay } from "../src/app/sipa"
+import type { DepositReplay, HeldAddressState } from "../src/app/sipa"
 import type { ActivityItem, EngineActivity } from "../src/protocol"
 import {
   account,
@@ -36,6 +37,7 @@ import {
   SENT,
   SETTLED,
   SIGN_IN,
+  sipa,
   TOKEN,
 } from "./harness"
 
@@ -104,7 +106,7 @@ describe("engine account", () => {
   it("shows the account and its balance, complete while its deposits are stored and the figure was read after the last", async () => {
     vi.useFakeTimers()
     const replay = memoryStore<DepositReplay>({ stored: false })
-    const held = account({ tag: "ada", sipa: { tasks: [], replay } })
+    const held = account({ tag: "ada", sipa: sipa({ replay }) })
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
     expect(await page.request("signIn", SIGN_IN)).toEqual({
@@ -130,6 +132,44 @@ describe("engine account", () => {
     await held.balance.refresh()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()).toEqual({ ...DAI, ...SETTLED, complete: true })
+  })
+
+  it("shows the address the account holds from its sign-in, and its broadcast as the records hold it", async () => {
+    const shown = {
+      address: "0x00000000000000000000000000000000000000aa",
+      name: "ada.zk.money",
+      source: "pool",
+    } as const
+    const records = memoryStore({
+      records: [
+        {
+          sipaAddress: shown.address,
+          broadcast: {
+            kind: "deposit",
+            source: { type: "slot" },
+            state: "landed",
+            createdAt: 1,
+            failures: 0,
+          },
+        } as unknown as SipaDeposit,
+      ],
+      loaded: true,
+      failed: false,
+    })
+    const address = {
+      state: memoryStore<HeldAddressState>({ handingOut: false, capped: false, address: shown }),
+      handOut: () => Promise.resolve(),
+      drop: () => Promise.resolve(),
+    }
+    const page = (open = running(holding(account({ sipa: sipa({ address, records }) }))))
+    await page.settled()
+    expect(page.states.at(-1)?.account).toBeUndefined()
+    await page.request("signIn", SIGN_IN)
+    await vi.waitFor(() =>
+      expect(page.states.at(-1)?.account?.deposit).toEqual({
+        address: { ...shown, broadcast: { state: "landed" }, phase: "ready" },
+      }),
+    )
   })
 
   it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
@@ -180,8 +220,7 @@ describe("engine account", () => {
       every: 12_000,
       run: async () => void runs++,
     })
-    const replay = memoryStore({ stored: true })
-    const page = running(holding(account({ sipa: { tasks: [scan], replay } })))
+    const page = running(holding(account({ sipa: sipa({ tasks: [scan] }) })))
     await vi.advanceTimersByTimeAsync(20_000)
     expect(runs).toBe(0)
     await page.request("signIn", SIGN_IN)
@@ -310,10 +349,7 @@ describe("engine balance", () => {
         held.milestones.mark("depositsReplayed")
       },
     })
-    const held = account(
-      { sipa: { tasks: [claim], replay: memoryStore({ stored: true }) } },
-      { catchUp },
-    )
+    const held = account({ sipa: sipa({ tasks: [claim] }) }, { catchUp })
     const page = (open = running(holding(held)))
     await vi.advanceTimersByTimeAsync(0)
     // A scan that rebuilds the history before the first balance opens the boot sync.
