@@ -37,7 +37,7 @@ import {
   withdrawalFeeDisplay,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { closedLinkMessage } from "./claimWindow"
