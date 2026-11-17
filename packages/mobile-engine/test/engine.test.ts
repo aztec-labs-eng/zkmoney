@@ -1356,7 +1356,11 @@ describe("engine sign-up", () => {
       const making = page.request("createPasskeyFromRecord", made("ada"))
       expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
       await page.finish()
-      expect(await making).toEqual(refused)
+      // iOS saved that passkey, so the app tells the person it exists.
+      expect(await making).toEqual({
+        ok: false,
+        failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+      })
     })
 
     it("refuses with no tag chosen, no passkey made, or a passkey made for another name", async () => {
