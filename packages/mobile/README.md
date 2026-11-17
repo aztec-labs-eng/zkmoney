@@ -156,7 +156,7 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
 
 Send and Receive on the home page open the Send and Requests pages ([what they do](../../docs/mobile/README.md#what-the-app-does), [what the page does](../../docs/mobile/README.md#paying-and-requesting)). A send or a paylink needs a build that signs in with a passkey, such as a staging build on a phone ([why](../../docs/mobile/README.md#signing-a-payment)). A sandbox build can look a name up and make a request link.
 
-A link opens in the network's web wallet. For a sandbox build, name a local one when building the page:
+A link opens in the network's web wallet. For a sandbox build, name a local one when building the page. Only a sandbox page may name one: a staging or production page that does fails its boot, because its links would open in the browser instead of the app.
 
 ```sh
 VITE_LINK_ORIGIN=http://localhost:5173 pnpm build

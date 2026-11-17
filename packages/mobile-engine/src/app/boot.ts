@@ -7,12 +7,7 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import {
-  contractServiceFactory,
-  openDatabase,
-  readNodeIdentity,
-  walletBaseUrl,
-} from "@obsidion/front-core"
+import { contractServiceFactory, openDatabase, readNodeIdentity } from "@obsidion/front-core"
 import {
   createClassArtifactResolver,
   createNode,
@@ -25,7 +20,7 @@ import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { openPxeStore } from "../platform/pxeStore"
 import { openWalletStore } from "../platform/walletStore"
 import { openAccounts, type PageDeps } from "./account"
-import type { EngineConfig } from "./config"
+import { mintOrigin, type EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
 
@@ -124,7 +119,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         oxide,
-        linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
+        linkOrigin: mintOrigin(config, network),
         saved: openDatabase(saved.backend),
       },
       page,

@@ -15,12 +15,14 @@ import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
   decodePaylinkInline,
+  encodeLinkFragment,
   LinkKind,
   randomLinkKey,
   type PaylinkParams,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
-import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { mintOrigin, readEngineConfig } from "../src/app/config"
+import { openPayments, paylinkUrl, type PaymentsDeps } from "../src/app/payments"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
@@ -328,5 +330,21 @@ describe("a request link", () => {
     await expect(made.createRequestLink({ amount: "1" })).rejects.toMatchObject({
       code: "contact.unavailable",
     })
+  })
+})
+
+describe("the address of a link the app makes", () => {
+  it.each([
+    { build: "staging", network: Network.TESTNET, host: "https://wallet.staging.zk.money" },
+    { build: "production", network: Network.MAINNET, host: "https://wallet.zk.money" },
+  ])("is on the $build wallet's link pages", async ({ network, host }) => {
+    const linkOrigin = mintOrigin(readEngineConfig({ VITE_NETWORK: network }), network)
+    const { seed } = randomLinkKey()
+    expect(paylinkUrl(linkOrigin, link({ seed }))).toBe(
+      `${host}/link#${encodeLinkFragment(LinkKind.Paylink, seed)}`,
+    )
+    expect(paylinkUrl(linkOrigin, link()).startsWith(`${host}/link#`)).toBe(true)
+    const { url } = await payments({ network, linkOrigin }).made.createRequestLink({ amount: "1" })
+    expect(url.startsWith(`${host}/pay/ada#`)).toBe(true)
   })
 })
