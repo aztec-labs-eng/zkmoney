@@ -6,9 +6,6 @@ import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
-}))
 const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
 vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
