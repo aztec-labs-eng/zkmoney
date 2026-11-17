@@ -40,6 +40,17 @@ export interface PaylinkPayment extends Payment {
   voucher?: boolean
 }
 
+/** The request a send pays, as the request it was opened from names it. */
+export interface PaidRequest {
+  /** Rides the transfer's metadata, so the requester's wallet sees the request paid. */
+  requestId?: string
+  /**
+   * The requester's address, whole from a link or its first characters from a Receive code. The
+   * send refuses when the name no longer resolves to it.
+   */
+  requesterPin?: string
+}
+
 /** A transaction the node has taken. It is not in a block yet. */
 export interface Sent {
   txHash: string
@@ -51,10 +62,11 @@ export interface PaymentRequests {
   /**
    * Sends the amount to the account `tag` names, and adds them to the contact book once it is in a
    * block. It asks the app for one signature. An amount over the limit per send fails with
-   * `send.overLimit`, and a name still on a retired rollup with `contact.notUpgraded`, before
+   * `send.overLimit`, a name still on a retired rollup with `contact.notUpgraded`, and a name
+   * that no longer resolves to the request's `requesterPin` with `contact.requestMismatch`, before
    * the signature is asked.
    */
-  send: { params: Payment & TagQuery; result: Sent }
+  send: { params: Payment & TagQuery & PaidRequest; result: Sent }
   /**
    * Whether a paylink made now can carry a voucher. Never fails: false when it cannot be read in
    * time. It sends nothing.

@@ -33,7 +33,7 @@ import {
   type TxHashCallback,
 } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
-import type { FoundTag, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
+import type { FoundTag, PaidRequest, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
@@ -89,7 +89,7 @@ export interface Payments {
    * before the proof, and names the operation the send's stages report under.
    */
   send(
-    payment: Payment & TagQuery,
+    payment: Payment & TagQuery & PaidRequest,
     op?: Pick<OperationHandle, "operationId" | "transfer">,
   ): Promise<Paid<Sent>>
   voucherAvailable(): Promise<boolean>
@@ -206,14 +206,18 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    async send({ amount, tag, note }, op) {
+    async send({ amount, tag, note, requestId, requesterPin }, op) {
       // A refused payee or amount answers at once, without waiting for the fee rail or the TEE signer,
       // and before the passkey is asked.
       const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
-        lookUp(tag).then(({ tag, resolution }) => ({
-          tag,
-          address: payableRecipient(tag, resolution).l2Address,
-        })),
+        lookUp(tag).then(({ tag, resolution }) => {
+          const address = payableRecipient(tag, resolution).l2Address
+          // The name must still name the account that asked, or the funds go to its new one.
+          if (requesterPin && !address.toLowerCase().startsWith(requesterPin.toLowerCase())) {
+            throw new WalletError("contact.requestMismatch", `@${tag}`, { data: { tag } })
+          }
+          return { tag, address }
+        }),
         atomic(amount).then(withinSendLimit),
         account.makeSpendMetadataResolver(),
         sponsor(),
@@ -237,6 +241,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
             to: payee.address,
             toTag: payee.tag,
             ...(note && { memo: note }),
+            ...(requestId && { requestId }),
           },
         })
         return await submit(
@@ -248,6 +253,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
               recipientTag: payee.tag,
               ...(deps.tag && { senderTag: deps.tag }),
               ...(note && { memo: note }),
+              ...(requestId && { requestId }),
               ...(op && { operationId: op.operationId }),
               onTxHash,
               silent: true,

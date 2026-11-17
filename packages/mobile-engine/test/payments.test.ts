@@ -16,9 +16,11 @@ import {
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
+  buildTransferMetaForSend,
   DEFAULT_CONTRACTS,
   decodeLinkFragment,
   decodePaylinkInline,
+  decodeTransferMeta,
   LinkKind,
   randomLinkKey,
   type ClaimSponsorContext,
@@ -33,6 +35,7 @@ const TOKEN = AztecAddress.fromStringUnsafe(`0x${"0c".repeat(32)}`)
 const FPC = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const ORIGIN = "https://wallet.test"
+const OTHER = `0x${"3c".repeat(32)}`
 const SENT = `0x${"0e".repeat(32)}`
 const LINKED = `0x${"0f".repeat(32)}`
 const NOW = 1_800_000_000_000
@@ -316,6 +319,12 @@ describe("sending to a name", () => {
       over: { resolveTag: stale },
       code: "contact.notUpgraded",
     },
+    {
+      name: "a name that no longer resolves to the request's pin",
+      payment: { amount: "5", tag: "bob", requesterPin: OTHER },
+      over: {},
+      code: "contact.requestMismatch",
+    },
   ])(
     "refuses $name without waiting for the fee rail or the TEE signer",
     async ({ payment, over, code }) => {
@@ -360,6 +369,53 @@ describe("sending to a name", () => {
   })
 })
 
+describe("paying a request", () => {
+  const REQUEST = `0x${"00".repeat(31)}2a`
+
+  it("carries the request's id in its row and in the transfer's metadata", async () => {
+    const { made, sendTokenSponsored } = payments()
+    const { record } = await sendAsOperation(made, {
+      amount: "5",
+      tag: "bob",
+      note: "rent",
+      requestId: REQUEST,
+      requesterPin: BOB,
+    })
+    expect(record).toMatchObject({ kind: "send", payload: { requestId: REQUEST, toTag: "bob" } })
+    // Both fee rails build the transfer's metadata with this function from these options.
+    const options = sendTokenSponsored.mock.calls[0]![3]!
+    expect(decodeTransferMeta(buildTransferMetaForSend(options))).toEqual({
+      requestId: REQUEST,
+      senderTag: "ada",
+      recipientTag: "bob",
+      memo: "rent",
+    })
+  })
+
+  it.each([
+    { name: "its whole address", pin: BOB },
+    {
+      name: "the first characters a Receive code carries, in any case",
+      pin: BOB.slice(0, 12).toUpperCase(),
+    },
+  ])("pays a name that still resolves to the requester's pin: $name", async ({ pin }) => {
+    const { made, sendTokenSponsored } = payments()
+    await made.send({ amount: "5", tag: "bob", requestId: REQUEST, requesterPin: pin })
+    expect(sendTokenSponsored.mock.calls[0]![0].toString()).toBe(BOB)
+  })
+
+  it("refuses a name that now resolves to another account, and files no contact", async () => {
+    const { made, sendTokenSponsored, contacts } = payments()
+    const paid = made.send({ amount: "5", tag: "bob", requestId: REQUEST, requesterPin: OTHER })
+    await expect(paid).rejects.toMatchObject({
+      code: "contact.requestMismatch",
+      data: { tag: "bob" },
+    })
+    expect(sendTokenSponsored).not.toHaveBeenCalled()
+    expect(await contacts.all()).toEqual([])
+  })
+})
+
 describe("the payee's contact row", () => {
   type Book = ReturnType<typeof payments>["contacts"]
   const rows = async (contacts: Book) =>
@@ -379,9 +435,16 @@ describe("the payee's contact row", () => {
       book: [{ tag: "bob", name: "Bobby" }],
     },
     { name: "a new payee whose send failed after the node took it", lands: false, book: [filed] },
-  ])("holds $name as the send lands or fails", async ({ saved, lands, book }) => {
+    {
+      name: "a payee the wallet filed earlier, such as a requester",
+      before: true,
+      lands: true,
+      book: [{ tag: "bob", name: "bob" }],
+    },
+  ])("holds $name as the send lands or fails", async ({ saved, before, lands, book }) => {
     const { made, contacts, batch } = payments()
     if (saved) await contacts.addEntry({ name: saved, tag: "bob", address: BOB })
+    if (before) await contacts.addOrMergeContact({ ...filed, address: BOB, verified: true })
     const sent = await made.send({ amount: "5", tag: "bob" })
     // The node has the send: a new payee is filed, but is not yet a contact.
     expect(await rows(contacts)).toEqual(saved ? book : [filed])
