@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@obsidion/front-core"
+import type { ErrorCode } from "@obsidion/core/errors"
 
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
