@@ -19,7 +19,7 @@ import {
   type WithdrawalSpeedupEstimator,
 } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { withTimeout } from "../../lib/withTimeout"
+import { withTimeout } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
 import { burnLanding } from "../withdraw/burnTiming"
 import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "../withdraw/swapQuotes"

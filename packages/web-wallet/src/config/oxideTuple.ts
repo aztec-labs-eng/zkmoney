@@ -1,48 +1,12 @@
-import { createPublicClient, parseAbi, type Address, type Hex, type PublicClient } from "viem"
+import { createPublicClient, type Address, type Hex, type PublicClient } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { isAllZeroHex } from "@obsidion/core/oxide"
 import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import {
   fetchSignupResolverRecord,
   oxideEnvFromTuple,
   resolveOxideAccountFactory,
 } from "@obsidion/front-core"
-import {
-  oxideManifestDeployments,
-  oxideManifestEntries,
-  parseDeployment,
-  pinnedEntryPolicy,
-  type OxideDeployment,
-} from "@obsidion/core/oxide"
 import { l1Transport, type WebWalletConfig } from "./env"
-
-/** How long one manifest tuple fetch may take before a later read fetches again. */
-export const ASSET_TUPLE_TIMEOUT_MS = 20_000
-
-async function fetchManifest(manifestUrl: string): Promise<unknown> {
-  const response = await fetch(manifestUrl)
-  if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
-  return response.json()
-}
-
-/** Every bridge `manifestUrl` lists. A malformed entry is skipped. */
-export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
-  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
-    try {
-      return [parseDeployment(entry).tuple]
-    } catch {
-      return []
-    }
-  })
-}
-
-/** Every deployment the profile's manifest lists. On mainnet one that fails the mainnet gate is left out. */
-export async function loadManifestDeployments(config: WebWalletConfig): Promise<OxideDeployment[]> {
-  return oxideManifestDeployments(
-    await fetchManifest(config.oxideProfile.manifestUrl),
-    pinnedEntryPolicy({ network: config.network }),
-  )
-}
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */
 export function fleetUrl(
@@ -50,40 +14,6 @@ export function fleetUrl(
   tuple: Pick<OxideEnvTuple, "enclaveUrl">,
 ): string {
   return config.enclaveUrl ? `${config.enclaveUrl}/rpc` : tuple.enclaveUrl
-}
-
-// TEMPORARY — remove once oxide's manifest carries registrationController. It is the one contract
-// the NameRegistry points at that the manifest schema does not publish, so the registration
-// schedule has nowhere else to look. The manifest value wins when present; a zero or failed read
-// leaves the tuple as loaded.
-const REGISTRY_CONTROLLER_ABI = parseAbi([
-  "function registrationController() view returns (address)",
-])
-
-export async function withRegistryController(
-  config: WebWalletConfig,
-  tuple: OxideEnvTuple,
-): Promise<OxideEnvTuple> {
-  if (
-    (tuple.registrationController && !isAllZeroHex(tuple.registrationController)) ||
-    !tuple.registry
-  ) {
-    return tuple
-  }
-  try {
-    const controller = await l1PublicClient(config).readContract({
-      address: tuple.registry as Address,
-      abi: REGISTRY_CONTROLLER_ABI,
-      functionName: "registrationController",
-    })
-    return isAllZeroHex(controller) ? tuple : { ...tuple, registrationController: controller }
-  } catch (err) {
-    console.warn(
-      "registrationController read from the name registry failed; manifest tuple used as is",
-      err,
-    )
-    return tuple
-  }
 }
 
 /** One L1 public client over the configured chain + RPC. */
