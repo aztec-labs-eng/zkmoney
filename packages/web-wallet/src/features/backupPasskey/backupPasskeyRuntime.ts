@@ -23,7 +23,6 @@ import {
   type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
-  RAIL_REGISTERED,
   runOperation,
 } from "@obsidion/front-core"
 import {
@@ -70,6 +69,7 @@ import { saveIdentity, type OnboardingKeys } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
