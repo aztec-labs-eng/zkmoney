@@ -42,7 +42,7 @@ vi.mock("../../../src/features/sipa/loadDepositFacts", async (importOriginal) =>
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 // A test's own target stands in for the registration's.
 const targeted = vi.hoisted(() => ({
-  target: undefined as import("../../../src/features/sipa/depositTarget").DepositTarget | undefined,
+  target: undefined as import("@obsidion/front-core").DepositTarget | undefined,
 }))
 vi.mock("../../../src/features/registration/registrationDepositTarget", async (importOriginal) => {
   const real = await importOriginal<

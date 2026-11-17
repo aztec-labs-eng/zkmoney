@@ -102,9 +102,15 @@ import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import { createSipaAddresses } from "../features/deposit/sipaAddresses"
-import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
-import { sipaPipeline } from "../features/deposit/sipaTasks"
+import {
+  createSipaAddresses,
+  openSipaDiscovery,
+  openSipaKeys,
+  resolverDeployments,
+  sipaPipeline,
+} from "@obsidion/front-core"
+import { sipaPipelineReports } from "../features/deposit/sipaPipelineReports"
+import { sipaRailPage } from "../features/deposit/sipaRailPage"
 import { historicImports } from "../features/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
 import { upgradeLockReads } from "../features/migration/upgradeLock"
@@ -130,8 +136,14 @@ import {
   registrationRefunds,
   sponsoredRail,
 } from "../features/registration/registrationTasks"
-import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import {
+  registrationPendingError,
+  type RailQuery,
+} from "../features/registration/sponsoredRailReadiness"
+import {
+  buildWebDetectionDeps,
+  registrationScheduleForSipa,
+} from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
@@ -610,7 +622,7 @@ export function sessionTasks(session: Core) {
   const sipaKeys = account
     ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
+  const sipaDiscovery = openSipaDiscovery(sipaRailPage(deps.page), wallet, session.contractService)
   // The account's sponsored allowance, read over its services once they are up.
   const sponsorOn =
     account &&
@@ -623,7 +635,7 @@ export function sessionTasks(session: Core) {
       async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
       async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
     )
-  const deployments = resolverDeployments(page.query, deps.page)
+  const deployments = resolverDeployments(page.query, sipaRailPage(deps.page))
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
     owed: session.owedRefuels,
@@ -634,7 +646,10 @@ export function sessionTasks(session: Core) {
     work && account && token && sipaKeys
       ? sipaPipeline({
           store: sipaDeposits,
-          registrations: session.registrations,
+          registrationScheduleFor: (sipa) =>
+            registrationScheduleForSipa(session.registrations, sipa),
+          tokenServiceFor: (holder, l2Token) => l2TokenService(deps.page, holder, l2Token),
+          reports: sipaPipelineReports,
           db,
           wallet,
           keys: sipaKeys,
@@ -649,7 +664,7 @@ export function sessionTasks(session: Core) {
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
-          page: deps.page,
+          page: sipaRailPage(deps.page),
         })
       : null
   const previous = signIn?.previousAccount
@@ -673,13 +688,13 @@ export function sessionTasks(session: Core) {
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
-      page: deps.page,
+      page: sipaRailPage(deps.page),
       store: sipaDeposits,
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: session.identity,
-      railPending,
+      registrationPending: registrationPendingError(railPending),
       wakeBroadcasts,
       wake,
     })

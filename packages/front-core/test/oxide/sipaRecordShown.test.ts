@@ -1,29 +1,24 @@
 // @vitest-environment node
 /** Settings recovery's search for a pasted address of this account, over a fake L1 and L2. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
+import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { SIPAFactoryAbi } from "@oxide/l1-contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  createResolverWindow,
   createSipaDeposits,
   fixed,
   loadRecords,
   memoryBackend,
   memoryStore,
   openDatabase,
-  SELF_SLOTS,
-  selfDeployment,
   type IdentityView,
-} from "@obsidion/front-core"
+} from "../../src/engine"
 import { selfSipaNonce } from "@obsidion/sdk"
-import { createPageChain } from "../../../../src/app/pageChain"
-import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
-import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
-import { defaultConfig } from "../../../support/page"
-import { testChain } from "../../../support/query"
+import { createResolverWindow, SELF_SLOTS, selfDeployment } from "../../src/oxide/resolverPayments"
+import { createSipaAddresses } from "../../src/oxide/sipaAddresses"
+import { windowKeys, type SipaKeys } from "../../src/oxide/sipaRail"
+import { fakeL1, railPage, registrationPending } from "./sipaRailFakes"
 
 const DAY_MS = 86_400_000
 const FACTORY = "0x00000000000000000000000000000000000000f1" as Address
@@ -51,34 +46,6 @@ const KEYS = {
   recoveryAccount: RECOVERY,
 } as unknown as SipaKeys
 
-/** An L1 whose factory predicts `predicted` for every SIPA. */
-function fakeL1(predicted: Address) {
-  const answer = ({ to, data }: { to: Address; data: Hex }): Hex => {
-    if (to.toLowerCase() === FACTORY) {
-      const { functionName } = decodeFunctionData({ abi: SIPAFactoryAbi, data })
-      const result = functionName === "implementationFor" ? IMPLEMENTATION : predicted
-      return encodeFunctionResult({ abi: SIPAFactoryAbi, functionName, result } as never)
-    }
-    const { functionName } = decodeFunctionData({ abi: erc20Abi, data })
-    const result = functionName === "symbol" ? "DAI" : 18
-    return encodeFunctionResult({ abi: erc20Abi, functionName, result } as never)
-  }
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init: { body: string }) => {
-      const body = JSON.parse(init.body) as
-        | { id: number; params: [{ to: Address; data: Hex }] }
-        | { id: number; params: [{ to: Address; data: Hex }] }[]
-      const reply = (r: { id: number; params: [{ to: Address; data: Hex }] }) => ({
-        jsonrpc: "2.0",
-        id: r.id,
-        result: answer(r.params[0]),
-      })
-      return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)))
-    }),
-  )
-}
-
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -90,7 +57,7 @@ describe("recordShown", () => {
     const shown = (
       await createResolverWindow(SELF_SLOTS)(windowKeys(KEYS), [deployment], [], CHAIN_DAY * DAY_MS)
     ).find((c) => c.day === CHAIN_DAY && c.nonce === selfSipaNonce(0))!
-    fakeL1(shown.sipaAddress)
+    fakeL1(FACTORY, IMPLEMENTATION, shown.sipaAddress)
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(CHAIN_DAY * DAY_MS - 60_000)
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)
@@ -100,10 +67,7 @@ describe("recordShown", () => {
       now: () => Date.now(),
     })
     const addresses = createSipaAddresses({
-      page: {
-        config: defaultConfig,
-        chain: createPageChain(defaultConfig, testChain(), undefined, { tuple: TUPLE }),
-      },
+      page: railPage(TUPLE),
       store,
       wallet: fixed("wallet", {
         node: { getBlock: async () => ({ header: { globalVariables: { timestamp } } }) },
@@ -113,7 +77,7 @@ describe("recordShown", () => {
       keys: fixed("keys", KEYS),
       discovery: () => fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      registrationPending,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

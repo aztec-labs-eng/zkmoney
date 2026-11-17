@@ -25,8 +25,7 @@ import {
 import { isWalletRejection, type getL1Clients } from "../../session/l1Wallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "./l1DepositTokenBalance"
 import type { DepositDisplayFacts, DepositTokenOption } from "../sipa/loadDepositFacts"
-import type { DepositStage } from "./sipaAddresses"
-import type { DepositAddress } from "../sipa/depositTarget"
+import type { DepositAddress, DepositStage } from "@obsidion/front-core"
 import { L1_RECEIPT_POLL_MS } from "../sipa/l1ExitChannels"
 
 /** The sandbox token's open mint (faucet convenience; a real sender already holds funds). */

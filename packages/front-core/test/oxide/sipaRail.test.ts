@@ -3,7 +3,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { describe, expect, it } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { fixed } from "@obsidion/front-core"
+import { fixed } from "../../src/engine"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -14,9 +14,8 @@ import {
   sipaNullifierHidingKey,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { openSipaKeys } from "../../../../src/features/deposit/sipaRail"
-import { defaultConfig } from "../../../support/page"
-import { answered } from "../../../support/query"
+import { openSipaKeys } from "../../src/oxide/sipaRail"
+import { answered, RAIL_CONFIG } from "./sipaRailFakes"
 
 const TUPLE = {
   rollupVersion: "1",
@@ -30,7 +29,7 @@ describe("openSipaKeys", () => {
       undefined,
       undefined,
       undefined,
-      defaultConfig.network,
+      RAIL_CONFIG.network,
       { source: "local-ledger" },
     )
     const msk = Fr.random()
@@ -48,7 +47,7 @@ describe("openSipaKeys", () => {
     })
 
     const keys = await openSipaKeys(
-      { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      { chain: { oxideTuple: answered(TUPLE) } } as never,
       fixed("wallet", undefined as unknown as ObsidionWallet),
       fixed("account", account),
       async () => msk,

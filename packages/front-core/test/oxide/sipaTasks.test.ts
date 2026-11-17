@@ -14,8 +14,8 @@ import {
   memoryStore,
   openDatabase,
   startRuntime,
-} from "@obsidion/front-core"
-import { sipaPipeline } from "../../../../src/features/deposit/sipaTasks"
+} from "../../src/engine"
+import { sipaPipeline } from "../../src/oxide/sipaTasks"
 
 const BACKOFF_MS = 12_000
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -41,7 +41,9 @@ function start() {
   const custody = memoryStore(false)
   const pipeline = sipaPipeline({
     store,
-    registrations: { view: memoryStore({ records: [], loaded: true, failed: false }).readonly },
+    registrationScheduleFor: () => undefined,
+    tokenServiceFor: async () => ({} as never),
+    reports: { syncFailed: () => {}, swept: () => {} },
     db,
     wallet: fixed("wallet", { networkId: "0xnet" } as never),
     keys: fixed("keys", {} as never),
