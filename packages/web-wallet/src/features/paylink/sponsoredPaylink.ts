@@ -1,5 +1,4 @@
 import { WalletError } from "@obsidion/core/errors"
-import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -45,7 +44,6 @@ import {
   encodePaylinkInline,
   decodePaylinkInline,
   nextOperationId,
-  PAYLINK_TERMS_REFUSAL,
   paylinkVoucherUses,
   readClaimFpcAllowance,
   UnknownRailError,
@@ -101,7 +99,7 @@ import { isFlowCancelled, runOperation, type OperationHandle } from "../operatio
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
+import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,
@@ -119,6 +117,15 @@ import {
   noteSubscribed,
 } from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
+import {
+  decodeLink as decodeLinkView,
+  EmailPaylinkUnsupportedError,
+  linkClaimBlock,
+  NOTE_READ_TIMEOUT_MS,
+  viewLink as readLinkView,
+  type LinkFlavor,
+  type LinkPageFacts,
+} from "@obsidion/front-core"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
@@ -138,7 +145,7 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
+import type { CreateStage, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
@@ -155,9 +162,6 @@ import { loadedRegistrations } from "../registration/webRegistration"
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
 /** E2e-only: opens a `from_claimable` grace window (seconds after chain now). Unset = {@link PAYLINK_GRACE_PERIOD_SECONDS}. */
 const GRACE_PERIOD_OVERRIDE = import.meta.env.VITE_E2E_PAYLINK_GRACE_SECONDS as string | undefined
-/** Cap on `viewLink`'s escrow-note read; see the call site. */
-const NOTE_READ_TIMEOUT_MS = 20_000
-const SENDER_TAG_CHECK_TIMEOUT_MS = 5_000
 /** Cap on the voucher and allowance reads a sheet waits on; a stalled read must not pin it. */
 const VOUCHER_CHECK_TIMEOUT_MS = 8_000
 /** Cap on a registration claim's voucher read: nothing waits on it but the claim, queued behind Home's reads. */
@@ -690,14 +694,6 @@ export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boo
     )
   } catch {
     return false
-  }
-}
-
-/** An email-locked link, or an email lock at creation, while `emailLockedLinksEnabled` is off. */
-export class EmailPaylinkUnsupportedError extends Error {
-  constructor() {
-    super("Email-locked payment links aren't supported in this wallet.")
-    this.name = "EmailPaylinkUnsupportedError"
   }
 }
 
@@ -1696,7 +1692,7 @@ export async function linkRefundable(
   row: Pick<PaylinkRecord, "untilClaimable" | "refundableUntil"> | null,
   fragment: string,
 ): Promise<"now" | "later" | "spending" | "spent"> {
-  const spentAt = await statusService(deps).paylinkClaimBlock(decodePaylinkInline(fragment))
+  const spentAt = await linkClaimBlock(deps, fragment)
   if (spentAt !== undefined)
     return spentAt <= (await deps.wallet.node.getBlockNumber("checkpointed")) ? "spent" : "spending"
   const now = await latestChainSeconds(deps.wallet.node)
@@ -1825,39 +1821,6 @@ function linkShape(
 }
 
 /**
- * Decode a link fragment into its display shape — no wallet needed. The fragment names the flavor
- * and nothing else to show: amount, email, memo and funding tx wait for `viewLink` to read the
- * escrow. Status starts unclaimed until `viewLink` reads the nullifier, or retired for a link made
- * on another rollup of this L1 chain.
- *
- * Every inbound link decodes here (`/link`, Home's stash, `viewLink`), so an email link is refused
- * while email-locked links are off, before any signup, Google sign-in or transaction.
- */
-export function decodeLink(config: WebWalletConfig, fragment: string): PaymentLink {
-  const params = decodePaylinkInline(fragment)
-  const flavor: LinkFlavor =
-    params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
-  if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
-  const link = linkShape(config.network, fragment, undefined, flavor)
-  return isRetiredLink(params, config) ? { ...link, status: "retired" } : link
-}
-
-/**
- * A link funded on another rollup of this L1 chain, an earlier generation's: its escrow is not on
- * this rollup, so nothing can claim it here. A link for another L1 chain is not retired; the SDK
- * refuses it.
- */
-function isRetiredLink(
-  params: { chainId: number; rollupVersion: number },
-  config: { l1ChainId: number; profileRollupVersion: string },
-): boolean {
-  return (
-    params.chainId === config.l1ChainId &&
-    String(params.rollupVersion) !== config.profileRollupVersion
-  )
-}
-
-/**
  * Funnel top for the claim side, fired once per shown link — the /link page, or Home's claim
  * prompt for a handed-off signed-in visitor. The fragment gives the join key and the flavor, so
  * this needs no PXE and no account — only the active network's rollup address. The amount lives
@@ -1883,87 +1846,34 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
   }
 }
 
-/**
- * `PaylinkService` requires an Account/TokenService in its constructor, but the status and note
- * reads use neither: the memo comes off the token the escrow note names. Placeholders keep the
- * status path runnable before passkey unlock.
- */
-function statusService(deps: ViewLinkDeps): PaylinkService {
-  const sender =
-    deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
-  return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
-}
-
-/**
- * The funding transfer's sender tag, kept only when the name registry resolves it to that
- * transfer's sender: the creator writes the tag, so any creator could write any tag. A read that
- * fails drops it.
- */
-async function verifiedSenderTag(
-  page: PageFacts,
-  tag?: string,
-  from?: string,
-): Promise<string | undefined> {
-  if (!tag || !from) return undefined
-  try {
-    const resolution = await withTimeout(
-      resolveTagViaRegistry(page, tag),
-      SENDER_TAG_CHECK_TIMEOUT_MS,
-    )
-    return resolution.status === "resolved" &&
-      resolution.l2Address.toLowerCase() === from.toLowerCase()
-      ? tag
-      : undefined
-  } catch {
-    return undefined
+/** What decoding a link reads of the page's config. */
+function linkPageFacts(config: WebWalletConfig): LinkPageFacts {
+  return {
+    network: config.network,
+    l1ChainId: config.l1ChainId,
+    profileRollupVersion: config.profileRollupVersion,
+    emailLockedLinks: emailLockedLinksEnabled,
   }
 }
 
-/**
- * Decode a link + read its on-chain status via the paylink nullifier tree
- * (`PaylinkService.isPaylinkClaimed`). Needs only wallet + contractService — no
- * passkey. `resolveLink` also unpacks `from_claimable` so `/link` can withhold Claim
- * during grace; the placeholder sender is enough to reconstruct the escrow.
- */
-/** Whether the link's note is spent on chain, read now: the nullifier read the sweep makes. */
-export function linkClaimed(deps: ViewLinkDeps, fragment: string): Promise<boolean> {
-  return statusService(deps).isPaylinkClaimed(decodePaylinkInline(fragment))
+/** The link its fragment states, with the URL this wallet shares it at; see front-core's `decodeLink`. */
+export function decodeLink(config: WebWalletConfig, fragment: string): PaymentLink {
+  return {
+    ...decodeLinkView(linkPageFacts(config), fragment),
+    url: paylinkShareUrl(fragment, config.network),
+  }
 }
 
+/** The link read from chain now, its sender tag checked on the page's registry; see front-core's `viewLink`. */
 export async function viewLink(deps: ViewLinkDeps, fragment: string): Promise<PaymentLink> {
-  const params = decodePaylinkInline(fragment)
-  const link = decodeLink(deps.session.page.config, fragment)
-  if (link.status === "retired") return link
-  const svc = statusService(deps)
-  const claimed = await svc.isPaylinkClaimed(params)
-  if (claimed) return { ...link, status: "claimed" }
-  try {
-    // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
-    // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
-    // read cannot pin the screen's status check; without it the link shows as claimable now and
-    // the contract still gates the claim.
-    const resolved = await withTimeout(svc.resolveLink(params, deps.account), NOTE_READ_TIMEOUT_MS)
-    const { page } = deps.session
-    const decimals = tokenDecimalsForNetwork(page.config.network)
-    const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
-    return {
-      ...link,
-      status: "unclaimed",
-      amount: formatUnits(resolved.note.amount, decimals),
-      tokenAddress: resolved.note.tokenAddress.toString(),
-      claimableFrom: resolved.note.claimableFrom,
-      claimableUntil: resolved.note.claimableUntil,
-      memo: resolved.memo,
-      senderTag,
-      email: resolved.email,
-      commitment: resolved.commitment.toString(),
-      txHash: resolved.txHash,
-    }
-  } catch (e) {
-    // A note other than the one the link was made for is refused outright.
-    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)
-      throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: e })
-    // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
-  }
-  return { ...link, status: "unclaimed" }
+  const { page } = deps.session
+  const link = await readLinkView(
+    {
+      ...deps,
+      facts: linkPageFacts(page.config),
+      resolveTag: (tag) => resolveTagViaRegistry(page, tag),
+    },
+    fragment,
+  )
+  return { ...link, url: paylinkShareUrl(fragment, page.config.network) }
 }

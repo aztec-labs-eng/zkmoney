@@ -22,6 +22,7 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
+  type PrimedReads,
   type QueryEntry,
   type QueryFactory,
   type Screenings,
@@ -92,7 +93,7 @@ import { createPageWallet, type PageWallet } from "../platform/wallet"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { pageTokenServices, type TokenServices } from "../features/token/tokenServices"
-import { chainClock, type ChainClock } from "../features/paylink/chainClock"
+import { chainClock, type ChainClock } from "@obsidion/front-core"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
 import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
@@ -111,7 +112,6 @@ import {
   slotGrids,
   type PageLoaders,
   type PageReads,
-  type PrimedReads,
 } from "./pageChain"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"

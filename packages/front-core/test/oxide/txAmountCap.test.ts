@@ -2,12 +2,23 @@
 /** The portal's per-operation cap: read with retries, kept per portal, read again after a failure. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toHex, type Address } from "viem"
-import { createPageChain } from "../../../src/app/pageChain"
-import { defaultConfig } from "../../support/page"
-import { testChain } from "../../support/query"
+import { Network } from "@obsidion/core/constants"
+import {
+  createChainFacts,
+  type ChainFacts,
+  type ChainFactsConfig,
+} from "../../src/oxide/chainFacts"
+import { chainDeps } from "./chainFactsDeps"
 
-const txAmountCap = (reads: ReturnType<typeof createPageChain>, portal: Address) =>
-  reads.txAmountCap(portal).read()
+const config: ChainFactsConfig = {
+  oxideProfile: {
+    manifestUrl: "https://oxide.example/manifest.json",
+    portal: `0x${"a1".repeat(20)}`,
+  },
+  network: Network.TESTNET,
+}
+
+const txAmountCap = (reads: ChainFacts, portal: Address) => reads.txAmountCap(portal).read()
 
 let next = 1
 const portal = (): Address => `0x${(next++).toString(16).padStart(40, "a")}`
@@ -42,7 +53,7 @@ afterEach(() => {
 describe("txAmountCap", () => {
   it("retries a failed read twice before it answers", async () => {
     const { calls } = node(new Error("rpc"), new Error("rpc"), 5n)
-    const cap = txAmountCap(createPageChain(defaultConfig, testChain()), portal())
+    const cap = txAmountCap(createChainFacts(config, chainDeps()), portal())
     await vi.runAllTimersAsync()
     await expect(cap).resolves.toBe(5n)
     expect(calls).toHaveBeenCalledTimes(3)
@@ -50,7 +61,7 @@ describe("txAmountCap", () => {
 
   it("reads a portal once, whatever its case", async () => {
     const { calls } = node(7n)
-    const reads = createPageChain(defaultConfig, testChain())
+    const reads = createChainFacts(config, chainDeps())
     const at = portal()
     const read = txAmountCap(reads, at)
     await vi.runAllTimersAsync()
@@ -62,7 +73,7 @@ describe("txAmountCap", () => {
   it("rejects after the third failure and reads again on the next read", async () => {
     const failure = new Error("rpc")
     const { calls } = node(failure, failure, failure, 9n)
-    const reads = createPageChain(defaultConfig, testChain())
+    const reads = createChainFacts(config, chainDeps())
     const at = portal()
     const cap = txAmountCap(reads, at)
     const settled = expect(cap).rejects.toThrow("rpc")
