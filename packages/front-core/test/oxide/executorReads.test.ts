@@ -2,11 +2,11 @@
 /** The page's executor reads: immutables, read once per address. */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { withdrawalReads } from "../../../src/features/withdraw/executorReads"
-import { testQuery } from "../../support/query"
+import { withdrawalReads } from "../../src/oxide/executorReads"
+import { chainDeps } from "./chainFactsDeps"
 
 const readsOver = (readContract: ReturnType<typeof vi.fn>) =>
-  withdrawalReads(() => ({ readContract } as unknown as PublicClient), testQuery())
+  withdrawalReads(() => ({ readContract } as unknown as PublicClient), chainDeps().query)
 
 describe("withdrawalReads", () => {
   it("reads an executor's subsidy once, and again after a failed read", async () => {

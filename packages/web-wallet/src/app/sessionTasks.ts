@@ -49,10 +49,12 @@ import {
   holdingUsd,
   settleMoves,
   sponsoredAllowance,
-  reorg,
+  rescanWithdrawals,
   savingsLookup,
   sipaBroadcasts,
   transferScan,
+  withdrawalTasks,
+  type AccountRescan,
   type BalanceStore,
   type Contacts,
   type Loaded,
@@ -66,6 +68,7 @@ import {
   type Prover,
   type ReadonlyStore,
   type RegistrationPricing,
+  type RescanDeps,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
@@ -135,11 +138,6 @@ import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
 import { refundedMoves } from "../features/deposit/recovery/refundedMoves"
-import {
-  rescanWithdrawals,
-  withdrawalRescan,
-  type RescanDeps,
-} from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
@@ -462,10 +460,7 @@ export function sessionTasks(session: Core) {
     )
     const rescanDeps: RescanDeps = {
       store: withdrawals,
-      deployment: () => session.page.chain.oxideTuple.read(),
-      l1Symbol: (token) => tokenMetadata(session.page, token).then((m) => m.symbol),
       wake: () => void wake(session.withdrawalTracker),
-      readExecutor: session.page.chain.withdrawalExecutorAt,
       chain: session.page.chain,
       chainName: (chainId) =>
         acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name,
@@ -482,9 +477,6 @@ export function sessionTasks(session: Core) {
     const replay = replayMoves({ ...movesDeps, milestones, settle })
     const tasks = [
       scan.task,
-      withdrawalRescan({ wallet, account, token }, rescan, (account) =>
-        shareRescanTokens(page, account),
-      ),
       savingsLookup({
         wallet,
         account,
@@ -593,7 +585,13 @@ export function sessionTasks(session: Core) {
         }),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks }
+    const withdrawalRescan: AccountRescan = {
+      account,
+      token,
+      run: rescan,
+      shares: (account) => shareRescanTokens(page, account),
+    }
+    return { scan, ports, rails, moves, settle, holding, paylinks, claim, tasks, withdrawalRescan }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -797,14 +795,11 @@ export function sessionTasks(session: Core) {
     ...registration.seeding,
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
-    reorg({
+    ...withdrawalTasks(session, {
       wallet,
-      transfers,
-      withdrawals,
-      operations,
-      tracker: session.withdrawalTracker,
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
+      rescan: work?.withdrawalRescan,
     }),
     operationsSettle({ wallet, operations }),
     interruptedSweep({

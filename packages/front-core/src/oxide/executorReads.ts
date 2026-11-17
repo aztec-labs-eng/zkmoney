@@ -9,15 +9,13 @@ import {
   type WithdrawalExecutor,
   type WithdrawalExecutorKind,
 } from "@obsidion/sdk"
-import {
-  keyedService,
-  findBlockAtTime,
-  resolveWithdrawalWiring,
-  type QueryFactory,
-  type TrackerRails,
-} from "@obsidion/front-core"
 import type { Address, Hex, PublicClient } from "viem"
-import { requireTupleField } from "@obsidion/front-core"
+import { resolveWithdrawalWiring } from "../core/services/bridge/withdrawalWiring"
+import type { QueryFactory } from "../engine/query"
+import { keyedService } from "../engine/service"
+import type { TrackerRails } from "../engine/withdrawalTracker"
+import { findBlockAtTime } from "./deploymentScanRange"
+import { requireTupleField } from "./oxideTupleField"
 
 /**
  * The tracker's L1 readers over `tuple`, and the page's bridge-out providers; null when the tuple
