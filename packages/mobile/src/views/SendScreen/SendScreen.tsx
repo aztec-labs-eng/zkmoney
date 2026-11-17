@@ -1,6 +1,6 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "../../ds"
+import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "@obsidion/mobile-ds"
 import { recentOf } from "../../logic/contacts/contacts"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { copy } from "./SendScreen.copy"
@@ -48,7 +48,7 @@ export function SendScreen({
           {copy.recent}
         </Text>
         {recent.length > 0 ? (
-          <Card tone="surface" style={styles.group}>
+          <Card tone="surface" padding={space[12]} style={styles.group}>
             {recent.map((contact) => (
               <ContactItem
                 key={contact.tag}
@@ -86,7 +86,7 @@ const styles = StyleSheet.create({
   },
   paylink: { gap: space[12] },
   recent: { gap: space[8] },
-  group: { gap: space[16], padding: space[12] },
+  group: { gap: space[16] },
   empty: { minHeight: size.emptyList, justifyContent: "center" },
   all: { alignItems: "center", paddingTop: space[8] },
 })
