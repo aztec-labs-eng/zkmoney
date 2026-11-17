@@ -35,6 +35,7 @@ import {
   type OperationHandle,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
+  type BridgeOutChoice,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "@obsidion/front-core"
 import {
@@ -126,9 +127,10 @@ import { runLinkBurn } from "./linkBurn"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import { planSwapLeg, sessionSwapRecoverer } from "../withdraw/withdrawGateway"
+import { sessionSwapRecoverer } from "../withdraw/withdrawGateway"
 import {
   currentDeployment,
+  planSwapLeg,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
@@ -136,7 +138,7 @@ import {
   type SwapOnWithdrawLeg,
   type WithdrawStage,
 } from "@obsidion/front-core"
-import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+import { planBridgeLeg } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {

@@ -5,10 +5,12 @@
 import { describe, expect, it, vi } from "vitest"
 import { ProvingStage, type OxideEnvTuple } from "@obsidion/core/types"
 import type { ClaimSponsorContext } from "@obsidion/sdk"
-import type { Address, PublicClient } from "viem"
+import { isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
+import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   burnContext,
+  planSwapLeg,
   runBurn,
   runSponsoredBurn,
   type WithdrawKit,
@@ -23,6 +25,7 @@ import type { QueryEntry } from "../../../src/engine/query"
 import type { Task } from "../../../src/engine/runtime"
 import { fixed } from "../../../src/engine/service"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
+import { deriveSwapEscrowRecoverySalt } from "../../../src/oxide/oxideAccountKeys"
 
 const HASH = `0x${"2a".repeat(32)}`
 const EARLIER = `0x${"3b".repeat(32)}` as const
@@ -40,6 +43,17 @@ const FEE = 10n ** 17n
 const AMOUNT = 25n * 10n ** 18n
 const SPONSOR = { railId: 2 } as unknown as ClaimSponsorContext
 const OP = { operationId: "op-burn", flow: "withdraw", summary: "$25 to Ethereum" } as const
+const SWAP_FACTORY = `0x${"fa".repeat(20)}` as Address
+const SWAP_TUPLE = {
+  ...TUPLE,
+  swapEscrowFactoryV2: SWAP_FACTORY,
+  l2Broadcaster: `0x${"1b".repeat(32)}`,
+} as unknown as OxideEnvTuple
+const SWAP_COMMIT = { relayerTip: 3n * 10n ** 18n, amountOut: 21_000_000n, decimals: 6 }
+const RECOVERER = {
+  account: `0x${"ac".repeat(20)}` as Address,
+  secret: { toString: () => `0x${"22".repeat(32)}` },
+}
 
 const seed = (): Omit<WithdrawalRecord, "localId" | "operationId"> => ({
   recipient: RECIPIENT,
@@ -207,7 +221,11 @@ describe("runBurn", () => {
 /** A sponsored burn's kit over `session`, its executor serving `portal`. */
 function kitOf(
   session: Session,
-  { verdict = { compliant: true }, portal = PORTAL }: { verdict?: object; portal?: Address } = {},
+  {
+    verdict = { compliant: true },
+    portal = PORTAL,
+    tuple = TUPLE,
+  }: { verdict?: object; portal?: Address; tuple?: OxideEnvTuple } = {},
 ) {
   const entry = <T>(value: T) => ({ read: async () => value } as unknown as QueryEntry<T>)
   const screen = vi.fn(async () => verdict as never)
@@ -231,7 +249,7 @@ function kitOf(
     tokenService: { fetchTokenInformation, exitToL1PrivateSponsored: exit } as never,
     session,
     chain: {
-      oxideTuple: entry(TUPLE),
+      oxideTuple: entry(tuple),
       tokenMetadata: () => entry({ symbol: "DAI", decimals: 18 }),
       withdrawalExecutorAt: (address) =>
         entry({ address, kind: "plain", portal, fee: FEE, beneficiary: PORTAL } as never),
@@ -299,5 +317,64 @@ describe("runSponsoredBurn", () => {
     ).rejects.toThrow()
     expect(await session.withdrawals.all()).toEqual([])
     expect(exit).not.toHaveBeenCalled()
+  })
+})
+
+describe("planSwapLeg", () => {
+  it.each([
+    ["USDC", 0n],
+    ["USDT", 0n],
+    ["ETH", 0n],
+    ["DAI", 10n ** 18n],
+  ] as const)(
+    "burns a %s leg (gas %s) to the escrow the tracker derives back from the record",
+    async (output, daiForGas) => {
+      const { session } = open()
+      const { kit, exit } = kitOf(session, { tuple: SWAP_TUPLE })
+      const ctx = await burnContext(kit, RECIPIENT)
+      const swap = await planSwapLeg(
+        kit.chain,
+        async () => RECOVERER,
+        output,
+        RECIPIENT,
+        AMOUNT,
+        SWAP_COMMIT,
+        ctx.tuple,
+        0n,
+        daiForGas,
+      )
+      const burn = { recipient: RECIPIENT, amount: AMOUNT, swap, swapCommit: SWAP_COMMIT }
+      const { record } = await runOperation(session, OP, (op) =>
+        runSponsoredBurn(op, kit, ctx, burn, () => {}),
+      )
+
+      const stored = await session.withdrawals.get(record.localId)
+      expect(stored).toMatchObject({
+        swapOutput: output,
+        swapEstimatedOut: SWAP_COMMIT.amountOut.toString(),
+        swapOutputDecimals: SWAP_COMMIT.decimals,
+      })
+      const leg = escrowLeg(stored!)
+      expect(leg).toMatchObject({
+        kind: "swap",
+        factory: SWAP_FACTORY,
+        relayerTip: SWAP_COMMIT.relayerTip,
+        args: { layout: "v2", args: { recipient: RECIPIENT, daiForGas } },
+      })
+      expect(isAddressEqual(exit.mock.calls[0]![0].toString() as Address, leg!.escrow)).toBe(true)
+      expect(swap!.plan.recovery).toEqual({
+        account: RECOVERER.account,
+        salt: deriveSwapEscrowRecoverySalt(RECOVERER.secret, stored!.swapNonce as Hex),
+      })
+    },
+  )
+
+  it("plans no leg for DAI without a gas swap, and refuses a swap without its simulated tip", async () => {
+    const { kit } = kitOf(open().session, { tuple: SWAP_TUPLE })
+    const plan = (output: "DAI" | "USDC", commit?: typeof SWAP_COMMIT) =>
+      planSwapLeg(kit.chain, async () => RECOVERER, output, RECIPIENT, AMOUNT, commit)
+
+    await expect(plan("DAI", SWAP_COMMIT)).resolves.toBeUndefined()
+    await expect(plan("USDC")).rejects.toThrow()
   })
 })

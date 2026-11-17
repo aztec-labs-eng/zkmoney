@@ -1,14 +1,15 @@
 import type { ErrorCode } from "@obsidion/core/errors"
-import type { BridgeOutAnswer } from "../bridgeOutQuote"
-import type { WithdrawalSpeed, WithdrawStage } from "@obsidion/front-core"
-import type { WithdrawalReceiveAsset } from "../withdrawAssets"
+import type { SwapEscrowOutput } from "@obsidion/sdk"
+import type { BridgeOutAnswer } from "../core/services/bridge/bridgeOutQuote"
+import type { WithdrawStage } from "../core/services/bridge/withdrawalBurn"
+import type { WithdrawalSpeed } from "./speedChoice"
 import type {
   Chosen,
   WithdrawPlan,
   WithdrawQuoteState,
   WithdrawSolve,
   WithdrawStep,
-} from "../withdrawQuoteView"
+} from "./withdrawQuoteView"
 
 /** The withdrawal sent from the review, and its record's id once the gateway answers. */
 export interface WithdrawSent {
@@ -49,7 +50,7 @@ export type WithdrawEvent =
   | { type: "choose"; chosen: Chosen; then?: WithdrawStep }
   | { type: "typed"; text: string; side: "from" | "to" }
   | { type: "max" }
-  | { type: "route"; chainId: number; coin: WithdrawalReceiveAsset }
+  | { type: "route"; chainId: number; coin: SwapEscrowOutput }
   | { type: "gas"; gasAtomic: bigint }
   | { type: "speed"; speed: WithdrawalSpeed }
   /** A quote answered: a bridge's, a typed To's solve, and the fee the review checks. */

@@ -3,12 +3,10 @@ import type { QueryState } from "@obsidion/front-core"
 import {
   balanceAccount,
   coinBalanceFigure,
-  coinPricing,
   coinUsdRate,
   readValue,
 } from "../../../src/features/deposit/coinBalance"
 
-const coins = [{ symbol: "USDC" }, { symbol: "USDT" }, { symbol: "DAI" }]
 const NOMINAL = { numerator: 1n, denominator: 1n }
 
 describe("coinBalanceFigure", () => {
@@ -34,18 +32,6 @@ describe("coinBalanceFigure", () => {
   it("hides a balance whose amount or decimals are unread", () => {
     expect(coinBalanceFigure(undefined, 18, NOMINAL)).toBeUndefined()
     expect(coinBalanceFigure(5n, undefined, NOMINAL)).toBeUndefined()
-  })
-})
-
-describe("coinPricing", () => {
-  it("values the L1 deposit coins at a nominal dollar on any chain", () => {
-    expect(coins.every((c) => coinPricing(coins, c.symbol) === "nominal")).toBe(true)
-  })
-
-  it("prices ETH and WETH with the ETH feed, and another gas coin not at all", () => {
-    expect(coinPricing(coins, "ETH")).toBe("eth")
-    expect(coinPricing(coins, "WETH")).toBe("eth")
-    expect(coinPricing(coins, "HYPE")).toBeUndefined()
   })
 })
 

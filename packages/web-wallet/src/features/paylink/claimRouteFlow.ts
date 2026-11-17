@@ -5,14 +5,12 @@ import {
   type QueryEntry,
   type QueryState,
   type ReadonlyStore,
-} from "@obsidion/front-core"
-import type { ScreenFlow } from "../../ui/useScreenFlow"
-import {
   bridgeOutSendable,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutPriced,
-} from "../withdraw/bridgeOutQuote"
+} from "@obsidion/front-core"
+import type { ScreenFlow } from "../../ui/useScreenFlow"
 import {
   CLAIM_ROUTE_START,
   claimBridgeKey,
