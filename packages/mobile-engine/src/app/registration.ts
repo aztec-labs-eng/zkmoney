@@ -115,7 +115,7 @@ export interface RegistrationDeps {
 
 /** What the account's actions wait on while its tag is claimed. */
 export interface RegistrationGates {
-  /** The tag is not the account's on Ethereum yet, or the records cannot be read. */
+  /** The tag is not the account's on Ethereum yet, or the records are not read yet or cannot be. */
   claimPending: boolean
   /** The registration's deposit is owed. */
   depositOwed: boolean
@@ -255,7 +255,8 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
   const gates = derived(
     [registrations.view, state],
     (view, slice): RegistrationGates => ({
-      claimPending: view.failed || (slice !== undefined && !CLAIMED.has(slice.stage)),
+      claimPending:
+        !view.loaded || view.failed || (slice !== undefined && !CLAIMED.has(slice.stage)),
       depositOwed: slice?.stage !== undefined && depositOwed(slice.stage),
     }),
     (a, b) => a.claimPending === b.claimPending && a.depositOwed === b.depositOwed,

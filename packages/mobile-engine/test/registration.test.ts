@@ -264,8 +264,12 @@ describe("openRegistration", () => {
     expect(page.registration.gates.get()).toEqual({ claimPending, depositOwed })
   })
 
-  it("gates nothing for an account with no registration", () => {
-    expect(opened().registration.gates.get()).toEqual({ claimPending: false, depositOwed: false })
+  it("holds the claim until the records are read, then gates nothing with no registration", async () => {
+    const page = opened()
+    expect(page.registration.gates.get()).toEqual({ claimPending: true, depositOwed: false })
+    ends.push(page.registration.gates.subscribe(() => undefined))
+    await vi.waitFor(() => expect(page.registrations.view.get().loaded).toBe(true))
+    expect(page.registration.gates.get()).toEqual({ claimPending: false, depositOwed: false })
   })
 
   it("keeps the claim pending while the records cannot be read", async () => {
