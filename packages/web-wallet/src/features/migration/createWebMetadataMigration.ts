@@ -34,7 +34,7 @@ import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
 import { SourceBusyError } from "./migrationErrors"
-import { sharePriceAt } from "@obsidion/front-core"
+import { sharePriceAt } from "../savings/savingsLine"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 export const webMetadataMigrationKey = (

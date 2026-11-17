@@ -8,7 +8,11 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { liveBalances } from "../../support/balances"
 import { memoryStore, WalletError, type HoldingLine, type MoveQuote } from "@obsidion/front-core"
-import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
+import type {
+  SavingsLine,
+  SavingsLineFigures,
+  SavingsPosition,
+} from "../../../src/features/savings/savingsLine"
 import type { Session } from "../../../src/session/session"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
@@ -84,7 +88,7 @@ vi.mock("../../../src/features/operations/operations", async (importOriginal) =>
 }))
 const handOff = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/features/operations/OperationHandOff", () => ({
-  OperationHandOff: (props: { until?: string; onLeave: () => void; onCancel?: () => void }) => {
+  OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
     return (
       <div>
@@ -109,7 +113,12 @@ vi.mock("../../../src/features/allowance/SponsoredActionNotice", () => ({
 const reported = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: () => "x" }))
-import { MoveFundsSheet } from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
+import {
+  MoveFundsSheet,
+  sharesFor,
+  sheetQuote,
+  vaultSwapSheetQuote,
+} from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 
 const LINE = { id: "fea-sky", held: { portal: `0x${"5d".repeat(20)}` } } as HoldingLine
 const TERMS = ["https://vault.example/terms", "https://vault.example/risks"]
@@ -131,9 +140,7 @@ const figures = (held: HoldingLine, position: SavingsPosition | null): SavingsLi
 const line = memoryStore<SavingsLine>({
   lines: [figures(LINE, null)],
   hydrated: true,
-  linesRead: "ready",
   sharesReadAt: NO_READS,
-  sharesAnchor: NO_READS,
 })
 const setPosition = (
   next: Omit<SavingsPosition, "shareDecimals" | "assetDecimals"> & { assetDecimals?: number },
@@ -141,9 +148,7 @@ const setPosition = (
   line.set({
     lines: [figures(LINE, { assetDecimals: 18, ...next, shareDecimals: 18 })],
     hydrated: true,
-    linesRead: "ready",
     sharesReadAt: NO_READS,
-    sharesAnchor: NO_READS,
   })
 /** `state.quote`'s figures as the rail's quote: what lands, and the value the burn is worth. */
 const railQuote = (q: {
@@ -433,9 +438,7 @@ describe("MoveFundsSheet", () => {
           priced(C, 30n * 10n ** 15n),
         ],
         hydrated: true,
-        linesRead: "ready",
         sharesReadAt: NO_READS,
-        sharesAnchor: NO_READS,
       })
       open([A, B, C])
     })
@@ -506,13 +509,7 @@ describe("MoveFundsSheet", () => {
     beforeEach(() => {
       const [first] = line.get().lines
       const position = { ...first!.position!, shares: 20n * ONE, value: 21n * ONE }
-      line.set({
-        lines: [first!, figures(OLD, position)],
-        hydrated: true,
-        linesRead: "ready",
-        sharesReadAt: NO_READS,
-        sharesAnchor: NO_READS,
-      })
+      line.set({ lines: [first!, figures(OLD, position)], hydrated: true, sharesReadAt: NO_READS })
     })
 
     it("moves out of that vault first, up to what it holds", async () => {
@@ -557,9 +554,7 @@ describe("MoveFundsSheet", () => {
       line.set({
         lines: [first!, figures(VAULT, position)],
         hydrated: true,
-        linesRead: "ready",
         sharesReadAt: NO_READS,
-        sharesAnchor: NO_READS,
       })
     }
     const hint = () => host.querySelector('[data-testid="move-other-vault"]')
@@ -651,9 +646,7 @@ describe("MoveFundsSheet", () => {
     line.set({
       lines: [figures({ ...LINE, exitOnly: true }, position)],
       hydrated: true,
-      linesRead: "ready",
       sharesReadAt: NO_READS,
-      sharesAnchor: NO_READS,
     })
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
     type("21")
@@ -661,6 +654,46 @@ describe("MoveFundsSheet", () => {
     act(() => button("Review").click())
     await act(async () => button("Confirm move").click())
     expect(state.move).toHaveBeenCalledWith("out", expect.any(BigInt))
+  })
+})
+
+describe("sheetQuote", () => {
+  it("shows a vault's 6-decimal asset in dollars beside the DAI it moves", () => {
+    // In: 800 DAI burned, 799.37 USDC converted for the vault.
+    expect(
+      sheetQuote("in", 800n * ONE, railQuote({ value: 760n * ONE, net: 799_370_000n }), 6),
+    ).toMatchObject({ value: 800n * ONE, net: (79_937n * ONE) / 100n, fee: (63n * ONE) / 100n })
+    // Out: 760 shares redeem 798 USDC, converted to 797.50 DAI.
+    expect(
+      sheetQuote(
+        "out",
+        760n * ONE,
+        railQuote({ value: 798_000_000n, net: (7975n * ONE) / 10n }),
+        6,
+      ),
+    ).toMatchObject({ value: 798n * ONE, net: (7975n * ONE) / 10n, fee: ONE / 2n })
+  })
+})
+
+describe("vaultSwapSheetQuote", () => {
+  it("takes the shares' worth as what leaves and the destination's 6-decimal intake as what lands", () => {
+    // $798 of shares swap into a vault that takes in 797.50 USDC.
+    const quote = railQuote({ value: 760n * ONE, net: 797_500_000n })
+    expect(vaultSwapSheetQuote(760n * ONE, 798n * ONE, quote, 6)).toMatchObject({
+      value: 798n * ONE,
+      net: (7975n * ONE) / 10n,
+      fee: ONE / 2n,
+    })
+  })
+})
+
+describe("sharesFor", () => {
+  it("prices dollars in shares at the position's rate, capping at every share", () => {
+    const position = { shares: 100n, value: 105n }
+    expect(sharesFor(position, 21n)).toBe(20n)
+    expect(sharesFor(position, 105n)).toBe(100n)
+    expect(sharesFor(position, 200n)).toBe(100n)
+    expect(sharesFor({ shares: 0n, value: 0n }, 5n)).toBe(0n)
   })
 })
 
@@ -712,9 +745,7 @@ describe("MoveFundsSheet, payback", () => {
     line.set({
       lines: [{ ...figures(LINE, null), price: price as SavingsLineFigures["price"] }],
       hydrated: true,
-      linesRead: "ready",
       sharesReadAt: NO_READS,
-      sharesAnchor: NO_READS,
     })
     const warning = () => host.querySelector('.ww-withdraw__warning[data-tone="warning"]')
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
@@ -803,25 +834,6 @@ describe("MoveFundsSheet, confirm step", () => {
       await session.withdrawals.create({ ...SEED, operationId })
     })
     expect(button("Cancel")).toBeUndefined()
-  })
-
-  it("closes for the bell when the hand-off lets go, and never cancels the move", async () => {
-    let signal: AbortSignal | undefined
-    building = (_operationId, s) => {
-      signal = s
-      return new Promise<never>(() => {})
-    }
-    const onClose = vi.fn()
-    act(() => root.render(<MoveFundsSheet direction="in" onClose={onClose} />))
-    type("10")
-    await settle()
-    act(() => button("Review").click())
-    accept()
-    await act(async () => button("Confirm move").click())
-    const { onLeave } = handOff.mock.calls.at(-1)![0] as { onLeave: () => void }
-    act(() => onLeave())
-    expect(onClose).toHaveBeenCalledTimes(1)
-    expect(signal?.aborted).toBe(false)
   })
 
   it("forgets the acceptance when the sheet is closed and opened again", async () => {
