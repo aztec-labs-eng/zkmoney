@@ -6,6 +6,9 @@ import { openTestSession } from "../../../support/session"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
+vi.mock("../../../../src/config/oxideTuple", () => ({
+  requireTupleField: (tuple: Record<string, string>, field: string) => tuple[field],
+}))
 const { EXECUTOR } = vi.hoisted(() => ({ EXECUTOR: `0x${"e8".repeat(20)}` }))
 vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
   paylinkTuple: async () => ({ plainWithdrawalExecutor: EXECUTOR }),
@@ -37,6 +40,7 @@ vi.mock("../../../../src/features/withdraw/withdrawQuote", () => ({
   SWAP_QUOTE_REFRESH_MS: 30_000,
   withdrawalFeeDisplay: (state: { fee?: { floorAtomic?: bigint } }) =>
     state.fee ? String(state.fee.floorAtomic ?? 1n) : undefined,
+  swapFloorAtomic: (state: { fee?: { floorAtomic?: bigint } }) => state.fee?.floorAtomic ?? 1n,
   useSwapSimulation: simulation,
   WithdrawalEstimate: ({ state }: { state: { estimate?: { amountOut: bigint } } }) => (
     <span>Swap estimate {String(state.estimate?.amountOut ?? "")}</span>

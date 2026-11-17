@@ -6,15 +6,10 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import {
-  useStore,
-  type QueryState,
-  type ReadonlyStore,
-  RegistrationPendingError,
-  type RegistrationPending,
-  RAIL_REGISTERED,
-} from "@obsidion/front-core"
+import { useStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
 import { claimSponsorContext } from "./claimSponsorship"
+import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
+import { RAIL_REGISTERED } from "./rails"
 import { useSession } from "../../session/session"
 
 /**
@@ -48,14 +43,11 @@ export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailP
  * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.
  * A `false` means the account can ride the rail, not that any given batch is paid for.
  */
-export const railWaits = (s: QueryState<RegistrationPending | false>): boolean | undefined => {
-  const waiting = railPendingOf(s)
-  return waiting === undefined ? undefined : waiting !== false
-}
-
-/** {@link railWaits}, kept current. */
 export function useSponsoredRailPending(): boolean | undefined {
-  return useStore(useSession().railPending, railWaits)
+  return useStore(useSession().railPending, (s) => {
+    const waiting = railPendingOf(s)
+    return waiting === undefined ? undefined : waiting !== false
+  })
 }
 
 /** The last read failed: pending above means unknown, not a registration on its way. */

@@ -7,7 +7,6 @@ import {
   currentRegistration,
   depositOwed,
   derived,
-  registrationAddressPublished,
   registrationStage,
   routeConfirmsTag,
   useStore,
@@ -20,7 +19,11 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
-import { isTagPresentationPending, loadedRegistrations } from "./webRegistration"
+import {
+  isTagPresentationPending,
+  loadedRegistrations,
+  registrationAddressPublished,
+} from "./webRegistration"
 
 /** What a stage reads: the session's deposits and withdrawals. */
 type StageReads = Pick<Session, "sipaDeposits" | "withdrawals">
@@ -102,34 +105,22 @@ function useStageReads(): RegistrationReads {
   return session
 }
 
-/** `openRegistration`, kept current over the stores a stage reads. */
-export const openRegistrationView = (
-  own: RegistrationReads,
-): ReadonlyStore<OpenRegistration | null> =>
-  derived([own.registrations.view, own.sipaDeposits.view, own.withdrawals.list, own.identity], () =>
-    openRegistration(own),
-  )
-
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
  *  deposit screen instead. */
-export const depositOwedOf = (open: OpenRegistration | null): boolean =>
-  open?.stage !== undefined && depositOwed(open.stage)
-
-/** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
-export const claimPendingOf = (open: OpenRegistration | null): boolean =>
-  open !== null &&
-  open.stage !== "crediting" &&
-  open.stage !== "registered" &&
-  open.stage !== "failed"
-
-/** {@link depositOwedOf}, kept current. */
 export function useRegistrationDepositOwed(): boolean {
-  return depositOwedOf(openRegistration(useStageReads()))
+  const open = openRegistration(useStageReads())
+  return open?.stage !== undefined && depositOwed(open.stage)
 }
 
-/** {@link claimPendingOf}, kept current. */
+/** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
 export function useNameClaimPending(): boolean {
-  return claimPendingOf(openRegistration(useStageReads()))
+  const open = openRegistration(useStageReads())
+  return (
+    open !== null &&
+    open.stage !== "crediting" &&
+    open.stage !== "registered" &&
+    open.stage !== "failed"
+  )
 }
 
 /**

@@ -8,11 +8,14 @@ const h = vi.hoisted(() => ({
   loadRetiredRollupSources: vi.fn(),
   loadOxideManifestTuple: vi.fn(),
 }))
-vi.mock("@obsidion/core/oxide", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/core/oxide")>()),
-  loadRetiredRollupSources: h.loadRetiredRollupSources,
-  loadOxideManifestTuple: h.loadOxideManifestTuple,
-}))
+async function coreOxideMock(importOriginal: () => Promise<typeof import("@obsidion/core/oxide")>) {
+  return {
+    ...(await importOriginal()),
+    loadRetiredRollupSources: h.loadRetiredRollupSources,
+    loadOxideManifestTuple: h.loadOxideManifestTuple,
+  }
+}
+vi.mock("@obsidion/core/oxide", coreOxideMock) // debt-check-ignore: copied from web-wallet's test/config/oxideTupleRetired.test.ts until convergence; createChainFacts takes no manifest-loader seam
 
 import { Network } from "@obsidion/core/constants"
 import {
