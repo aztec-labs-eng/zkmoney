@@ -1,6 +1,9 @@
-import { INTERRUPTED_ERRORS, type OperationFailureCause } from "@obsidion/front-core"
+import {
+  INTERRUPTED_ERRORS,
+  type OperationFailureCause,
+  type OperationFlow,
+} from "@obsidion/front-core"
 import { claimWindowRevertCopy } from "../paylink/claimWindow"
-import type { OperationFlow } from "./operations"
 
 interface FlowCopy {
   /**

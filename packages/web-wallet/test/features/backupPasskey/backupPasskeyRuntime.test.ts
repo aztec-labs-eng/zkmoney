@@ -39,7 +39,7 @@ import {
   testRotations,
   word,
 } from "../../support/backupAdd"
-import catalogCopy from "../../../src/errors/catalog.copy"
+import { errorWords as catalogCopy } from "@obsidion/front-core"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = vi.hoisted(() => ({

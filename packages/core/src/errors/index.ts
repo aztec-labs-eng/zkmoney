@@ -1,4 +1,4 @@
-/** Why something failed, as data. Copy for each code lives with the views. */
+/** Why something failed, as data. The words for each code live in front-core's error catalog. */
 export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
@@ -188,6 +188,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** The move's L1 step is the person's own Ethereum transaction, and this front has no L1 wallet. */
+  | "move.l1WalletNeeded"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
@@ -219,6 +221,12 @@ export function toFailure(e: unknown, fallback: ErrorCode = "unknown"): Failure 
   if (e instanceof WalletError)
     return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
   return { code: fallback, detail: e instanceof Error ? e.message : String(e) }
+}
+
+/** The browser's passkey prompt was closed, or timed out, before it answered. Nothing was signed. */
+export function isPasskeyCancelled(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name
+  return name === "NotAllowedError" || name === "AbortError"
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

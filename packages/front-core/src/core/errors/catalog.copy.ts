@@ -1,7 +1,6 @@
-import type { ErrorCode } from "@obsidion/front-core"
+import type { ErrorCode } from "@obsidion/core/errors"
 
 export default {
-  "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
   "account.creationCancelled": "Security-key wallet creation was cancelled",
   "account.replaceUnconfirmed":
     "This device already has a wallet. Recovering a different security key here would replace it — " +
@@ -34,7 +33,6 @@ export default {
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
   "messaging.starting": "Messaging is still starting up — try again in a moment",
-  "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
@@ -175,8 +173,24 @@ export default {
   "move.exitOnly": "This vault no longer takes new funds. You can still move funds out.",
   "move.routeUnread": "Couldn't get a quote for this move. Try again.",
   "holding.noRoute": "The wallet can't move funds for this vault.",
-  // Proposed copy for the two operation refusals, pending review.
-  "operation.running": "This transaction is already in progress.",
+  // Proposed copy for the operation.sent refusal, pending review.
   "operation.sent": "This transaction was already sent.",
+  // Proposed copy for the codes the mobile app's page raises, pending review.
+  "aborted": "Cancelled.",
+  "account.unlockFailed": "Authentication failed. Try again to unlock your account.",
+  "config.invalid": "The app's settings are wrong.",
+  "invariant": "Something went wrong. Try again.",
+  "move.l1WalletNeeded":
+    "This step needs your Ethereum wallet. Finish it in the zk.money web wallet.",
+  "name.invalid": "That isn't a valid @tag.",
+  "operation.running": "A transaction is already in progress.",
+  "passkey.unasked": "The passkey that answered is not the one this device asked for",
+  "scan.incomplete": "Something went wrong. Try again.",
+  "sponsorship.allowanceExhausted":
+    "You have no sponsored transactions left right now. Nothing was sent. Try again later.",
+  "sponsorship.feesTooHigh":
+    "Network fees are too high right now. Nothing was sent, and your funds are safe.",
+  "sponsorship.paused": "Transactions aren't available on this network yet.",
+  "tx.failed": "The transaction didn't go through.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>

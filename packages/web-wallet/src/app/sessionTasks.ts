@@ -4,6 +4,7 @@
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
+  NO_SWEEP,
   BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
@@ -16,18 +17,23 @@ import {
   createRequests,
   createTagForwardResolver,
   claimReversalReports,
+  chainPass,
   derived,
   ensContactNames,
+  interruptedSweep,
   liveStore,
   memoryStore,
   notificationStamps,
   oldVersionWithdrawalTask,
+  operationsSettle,
   payerApprovals,
+  paylinkSweep,
   previousAccountFind,
   fpcRefuels,
   previousAccountHistory,
   previousAccountScan,
   provingBusy,
+  provingMarks,
   rebuildPaylinks,
   registrationPricing,
   isMoveBurn,
@@ -111,12 +117,6 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
-import {
-  interruptedSweep,
-  operationsSettle,
-  provingMarks,
-} from "../features/operations/operationsTasks"
-import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -148,13 +148,8 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
-import {
-  activityReads,
-  contactActivity,
-  feedBase,
-  feedSources,
-  mergedRows,
-} from "../ui/activity/feedSources"
+import { activityReads, contactActivity } from "../ui/activity/feedSources"
+import { feedBase, feedSources, mergedRows, upgradesStore } from "@obsidion/front-core"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
@@ -238,13 +233,14 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     session.moves,
     movesReplayed(milestones),
     {
-      upgrades: session.rollup.upgrades,
+      upgrades: upgradesStore(session.rollup.upgrades),
       // A visitor's read would load the page-wide store under no account.
       oldVersionWithdrawals: session.deps.signIn
         ? session.rollup.oldVersionWithdrawals()
         : NO_OLD_VERSION_WITHDRAWALS,
     },
     rotationView(session),
+    session.deps.catchUp.status,
     session.page.wallClock,
   )
   const rows = bellRows(transfers, paylinks, notifications, reads.open)
@@ -460,6 +456,7 @@ export function sessionTasks(session: Core) {
         db,
         secretKey: () => deps.auth.getSecretKey(),
         endpointScope: () => deps.page.config.nodeEndpointDigest,
+        linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
       }),
       wake,
     )
@@ -815,6 +812,7 @@ export function sessionTasks(session: Core) {
       withdrawals,
       operations,
       activeSince: () => deps.page.activeSince.get(),
+      now: deps.page.now,
     }),
     ...(work?.tasks ?? []),
   ]
