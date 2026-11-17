@@ -27,11 +27,14 @@
 /packages/contracts/contracts/test_token/ @Thunkar
 
 /packages/core/ @porco-rosso-j @Cheetah0x
-/packages/design-system/ @michaelelliot
+/packages/design/web/ @michaelelliot
+/packages/design/mobile/ @madztheo
 /packages/desktop-download-web/ @just-mitch
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @porco-rosso-j @Cheetah0x
 /packages/metrics-policy/ @madztheo @randyquaye
+/packages/mobile/ @madztheo
+/packages/mobile-engine/ @madztheo
 /packages/passkey-web/ @porco-rosso-j @madztheo
 /packages/sdk/ @porco-rosso-j
 /packages/tooling/ @porco-rosso-j
