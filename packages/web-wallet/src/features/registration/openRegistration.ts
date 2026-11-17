@@ -5,12 +5,14 @@
 import {
   currentRegistration,
   depositOwed,
+  derived,
   loadedRegistrations,
   readRegistrationStage,
   registrationTagConfirmed,
   useStore,
   type FundingBurn,
   type PendingRegistrationRecord,
+  type ReadonlyStore,
   type RegistrationStage,
 } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
