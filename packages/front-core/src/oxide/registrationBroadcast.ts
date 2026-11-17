@@ -244,6 +244,18 @@ export function createRegistrationBroadcaster(
 }
 
 /**
+ * `createRegistrationBroadcaster` once the registration rail can sponsor the account. Its caller asks
+ * before it picks a payload, so a rail that cannot pay costs no re-signed claim. The sponsor is the
+ * check, and the leg it builds is dropped: the send's leg reads the fresh claim the send caches.
+ */
+export async function readyRegistrationBroadcaster(
+  deps: RegistrationBroadcasterDeps,
+): Promise<RegistrationBroadcaster> {
+  await deps.sponsor(RAIL_REGISTRATION_BROADCAST)
+  return createRegistrationBroadcaster(deps)
+}
+
+/**
  * Whether the record's broadcast mined, from `sinceBlock` on when given (a republish): the `SIPA`
  * event it sends this wallet is in the PXE, matched by the salt the deposit rail seeded. Throws when
  * it cannot tell (an unseeded record, a failed event read) so the tick spends nothing.

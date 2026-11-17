@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import {
   BROADCAST_WAIT_MS,
@@ -11,7 +12,10 @@ import {
   startOxideRegistrationSession,
   type RegistrationBroadcastPayload,
 } from "../../src/oxide/oxideRegistration"
-import { registrationBroadcastExecutor } from "../../src/oxide/registrationExecutor"
+import {
+  registrationBroadcastExecutor,
+  type RegistrationExecutorDeps,
+} from "../../src/oxide/registrationExecutor"
 import { CLAIM, L2, OWNER, SIPA, resumeDeps, sessionDeps, signDeps } from "./oxideRegistrationFakes"
 
 const NOW = 1_700_000_000_000
@@ -26,13 +30,15 @@ const accountAt = (l2: string) =>
   ({ getAddress: () => ({ toString: () => l2 }) } as never as ObsidionAccount)
 
 /** The record a session at SIPA started and the payload it signed, behind the executor. */
-async function registration() {
+async function registration(overrides: Partial<RegistrationExecutorDeps> = {}) {
   const session = sessionDeps()
   const started = await startOxideRegistrationSession(session.deps)
   if (started.status !== "awaiting_deposit") throw new Error("unreachable")
   const resume = resumeDeps((await session.at(SIPA))!)
-  const sign = signDeps(vi.fn(async () => ({ ...CLAIM, hold: { deadline: String(HOLD) } })))
+  const signDomain = vi.fn(async () => ({ ...CLAIM, hold: { deadline: String(HOLD) } }))
+  const sign = signDeps(signDomain)
   const owner = { account: accountAt(L2), signDeps: vi.fn(async () => sign) }
+  const rebuildDeps = vi.fn(async () => resume.deps)
   const unlocked = vi.fn(async (): Promise<typeof owner | undefined> => owner)
   const send = vi.fn(async (..._args: unknown[]) => "0xtx")
   const broadcaster = vi.fn(async (..._args: unknown[]) => send)
@@ -42,15 +48,18 @@ async function registration() {
     registrationPayloads,
     registrations: resume.registrations,
     unlocked,
-    resumeDeps: async () => resume.deps,
+    resumeDeps: rebuildDeps,
     reportSchedule: () => {},
     now: () => NOW,
     records: () => [resume.record],
     broadcastSeen,
     broadcaster,
+    ...overrides,
   })
   return {
     ...resume,
+    signDomain,
+    rebuildDeps,
     payload: started.payload,
     registrationPayloads,
     owner,
@@ -127,6 +136,49 @@ describe("registrationBroadcastExecutor", () => {
 
     await r.executor.send(JOB, {})
     expect(r.send).toHaveBeenCalledWith(r.payload, {})
+  })
+
+  it("waits without re-signing the claim while this host has no sponsor", async () => {
+    const r = await registration({ broadcaster: undefined })
+    const lapsed = { ...r.payload, domainAuth: { ...r.payload.domainAuth, deadline: lapse } }
+    r.registrationPayloads.set(SIPA, lapsed)
+    const waiting = await deferral(r.executor.send(JOB, {}))
+    expect(waiting).toMatchObject({ until: NOW + BROADCAST_WAIT_MS, wait: undefined })
+    expect(r.owner.signDeps).not.toHaveBeenCalled()
+    expect(r.rebuildDeps).not.toHaveBeenCalled()
+    expect(r.signDomain).not.toHaveBeenCalled()
+    expect(r.registrationPayloads.get(SIPA)).toBe(lapsed)
+    expect((await r.at(SIPA))?.retries).toBe(0)
+  })
+
+  it("fails the attempt without re-signing the claim when the sponsor refuses", async () => {
+    const r = await registration()
+    const lapsed = { ...r.payload, domainAuth: { ...r.payload.domainAuth, deadline: lapse } }
+    r.registrationPayloads.set(SIPA, lapsed)
+    const refused = new WalletError("sponsorship.unconfirmed")
+    r.broadcaster.mockRejectedValueOnce(refused)
+    await expect(r.executor.send(JOB, {})).rejects.toBe(refused)
+    expect(r.owner.signDeps).not.toHaveBeenCalled()
+    expect(r.rebuildDeps).not.toHaveBeenCalled()
+    expect(r.signDomain).not.toHaveBeenCalled()
+    expect(r.send).not.toHaveBeenCalled()
+    expect(r.registrationPayloads.get(SIPA)).toBe(lapsed)
+    expect((await r.at(SIPA))?.retries).toBe(0)
+  })
+
+  it("re-signs a lapsed claim and sends once the sponsor passes its check", async () => {
+    const r = await registration()
+    r.registrationPayloads.set(SIPA, {
+      ...r.payload,
+      domainAuth: { ...r.payload.domainAuth, deadline: lapse },
+    })
+    expect(await r.executor.send(JOB, {})).toBe("0xtx")
+    expect(r.broadcaster.mock.invocationCallOrder[0]).toBeLessThan(
+      r.owner.signDeps.mock.invocationCallOrder[0]!,
+    )
+    expect(r.signDomain).toHaveBeenCalledTimes(1)
+    expect(r.send).toHaveBeenCalledWith(r.payload, {})
+    expect((await r.at(SIPA))?.retries).toBe(1)
   })
 
   it("stamps a broadcast found on chain and drops the session's payload", async () => {

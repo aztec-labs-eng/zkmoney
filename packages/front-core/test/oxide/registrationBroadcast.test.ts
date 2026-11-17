@@ -27,6 +27,7 @@ import type { NameClaimRecord } from "../../src/engine/nameClaims"
 import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
 import {
   createRegistrationBroadcaster,
+  readyRegistrationBroadcaster,
   registrationBroadcastSeen,
   type RegistrationBroadcasterDeps,
 } from "../../src/oxide/registrationBroadcast"
@@ -202,7 +203,7 @@ function harness(
       return { ...SPONSOR, ...opts.sponsor } as never
     },
   }
-  return { broadcast: createRegistrationBroadcaster(deps), client, sent, claimsAtSponsor }
+  return { deps, broadcast: createRegistrationBroadcaster(deps), client, sent, claimsAtSponsor }
 }
 
 async function broadcastCall(opts: Parameters<typeof harness>[0] = {}) {
@@ -332,6 +333,40 @@ describe("createRegistrationBroadcaster", () => {
         subsidy,
       ]),
     )
+  })
+})
+
+describe("readyRegistrationBroadcaster", () => {
+  beforeEach(() => {
+    assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
+    buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
+  })
+
+  it("refuses before any payload exists when the rail's sponsor refuses", async () => {
+    const h = harness()
+    const refused = new WalletError("sponsorship.unconfirmed")
+    const sponsor = async (): Promise<never> => {
+      throw refused
+    }
+    await expect(readyRegistrationBroadcaster({ ...h.deps, sponsor })).rejects.toBe(refused)
+    expect(h.sent).toEqual([])
+  })
+
+  it("checks the rail before the claim is cached, and builds the send's leg from the fresh claim", async () => {
+    const h = harness()
+    const legs = [{ gate: "stale" }, { gate: "fresh" }]
+    const broadcast = await readyRegistrationBroadcaster({
+      ...h.deps,
+      sponsor: async (railName) => ({
+        ...(await h.deps.sponsor(railName)),
+        subscribe: legs.shift(),
+      }),
+    })
+    expect(h.claimsAtSponsor).toEqual([[]])
+
+    await broadcast(PAYLOAD as never)
+    expect(h.claimsAtSponsor[1]).toHaveLength(1)
+    expect(h.sent[0]!.payload).toEqual({ leg: "subscribe", gate: "fresh" })
   })
 })
 
