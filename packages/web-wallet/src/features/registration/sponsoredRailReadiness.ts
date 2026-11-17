@@ -44,10 +44,6 @@ export type RailQuery = ReadonlyStore<QueryState<RegistrationPending | false>>
 export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailPending =>
   s.status === "ready" ? s.value : undefined
 
-/** The error a deposit address's publish rejects with while its broadcast waits for the registration. */
-export const registrationPendingError = (rail: RailQuery) => () =>
-  new RegistrationPendingError(railPendingOf(rail.get()) || { pending: "message" })
-
 /**
  * Whether the account still waits to ride the sponsored rail, from the `sponsoredRail` task.
  * A `false` means the account can ride the rail, not that any given batch is paid for.

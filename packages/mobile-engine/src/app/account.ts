@@ -1,7 +1,7 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { Network } from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING, type Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -15,6 +15,7 @@ import {
   createOxideTeeSignerSource,
   deploymentScans,
   fixed,
+  fpcRefuels,
   keyedService,
   memoryStore,
   openSessionCore,
@@ -27,7 +28,6 @@ import {
   resolveTagViaRegistry,
   rollupScanFloor,
   slotGrids,
-  subscriptionKey,
   within,
   type Database,
   type DepositFactsConfig,
@@ -40,12 +40,13 @@ import {
 } from "@obsidion/front-core"
 import {
   claimSponsorRail,
+  FpcRefuelService,
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
   readClaimFpcIdentityCatalog,
-  type ClaimSponsorContext,
   type createClassArtifactResolver,
+  type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -61,6 +62,7 @@ import { openPayments, paylinkUrl } from "./payments"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { openAccountSipa } from "./sipa"
+import { sponsorMined } from "./sponsorMined"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -91,13 +93,13 @@ export interface WalletContext {
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  /** Whether the page shows: the transfer scan's refreshes read only then. */
+  visible: ReadonlyStore<boolean>
   /** Ms since the page loaded: when each of an account's Milestones is reached. */
   sinceLoad: () => number
   /** The page's one prover: every send of the wallet takes its turn on it. */
   prover: Prover
   sign?: NativeSign
-  /** The app is in front. */
-  visible: ReadonlyStore<boolean>
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -152,6 +154,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     client: () => l1Scans,
   }
   const subscriptions = createSubscriptionChecks(page.query)
+  /** The page's ClaimFPC refuel check, at the network's threshold, as the web wallet's is. */
+  const fpcRefuel = fixed(
+    "fpcRefuel",
+    new FpcRefuelService(wallet, wallet.node, l1Scans, {
+      threshold: CLAIM_FPC_FUNDING[network].refuelBelow,
+    }),
+  )
 
   /** What names an account on Ethereum, for this rollup alone: every ClaimFPC generation it publishes. */
   const identity = async (tuple: OxideEnvTuple) => {
@@ -329,6 +338,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         db: ctx.saved.scoped(`feePayer/${recipient.toString()}/`),
       }),
     )
+    const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
       { retry: "manual" },
@@ -351,8 +361,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => registeredSponsor(feeRail),
-      subscribed: (paid: ClaimSponsorContext) =>
-        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
+      sponsorMined: sponsorMined({ subscriptions, account, owed: owedRefuels }),
       paylinks: () => paylinks().ready(),
       voucherAvailable: async () =>
         (await bestEffort(
@@ -379,6 +388,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       transfers: core.transfers,
       links: core.paylinks,
       catchUp,
+      visible: page.visible,
       balance: { store: balances, scope: figure.scope },
       milestones: core.milestones,
       wallet,
@@ -406,14 +416,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      refuels: fpcRefuels({
+        owed: owedRefuels,
+        refuel: fpcRefuel,
+        prover: page.prover,
+        now: page.now,
+      }),
       services: { wallet, account, token: main, contractService: contracts },
       contacts,
-      balance: {
-        view: figure.view,
-        symbol,
-        decimals,
-        refresh: activity.refreshBalance,
-      },
+      balance: { view: figure.view, store: balances, symbol, decimals },
       operations,
       milestones: core.milestones,
       deposits,
@@ -434,7 +445,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         milestones: core.milestones,
         catchUp,
         visible: page.visible,
-        refreshBalance: activity.refreshBalance,
+        refreshBalance: activity.scan.refreshBalance,
         ...(found.tag && { tag: found.tag }),
         wake: runtime.wake,
         now: page.now,

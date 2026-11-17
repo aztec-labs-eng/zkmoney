@@ -1,7 +1,7 @@
 /** The send-from-wallet sheet's state: the form, the review, the chain switch and the transfer. */
 import type { Hex } from "viem"
 import type { ErrorCode } from "@obsidion/core/errors"
-import type { DepositStage } from "@obsidion/front-core"
+import type { DepositStage } from "../sipaAddresses"
 import type { L1TokenBalance } from "../l1DepositTokenBalance"
 import type { FundStart } from "../depositStart"
 
