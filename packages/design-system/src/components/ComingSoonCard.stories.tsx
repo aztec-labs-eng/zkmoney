@@ -14,7 +14,7 @@ export const Invest: Story = {
   args: {
     icon: "coins-line",
     title: "Invest is coming soon",
-    body: "Buy ether, bitcoin and gold privately, straight from your Wallet.",
+    body: "Buy ether, bitcoin and gold, straight from your wallet.",
   },
 }
 
