@@ -352,7 +352,7 @@ export function createEngine(deps: EngineDeps): Engine {
     createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async openLink({ url }) {
-      await openedLink.open(url, { signedOut: opened.get() === undefined })
+      await openedLink.open(url, { signedOut: () => opened.get() === undefined })
       return null
     },
     async closeLink() {
@@ -364,10 +364,12 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     async openRequestLink({ url }) {
-      const held = opened.get()
-      const opening = await openedLink.openRequest(url, { signedOut: held === undefined })
+      const opening = await openedLink.openRequest(url, {
+        signedOut: () => opened.get() === undefined,
+      })
       if (!opening) throw new WalletError("aborted", "another link opened in its place")
       if (!opening.target) return { problem: "unreadable" }
+      const held = opened.get()
       if (!held) return { pending: true }
       return requestToPay(opening.target, {
         links: held.requestLinks,

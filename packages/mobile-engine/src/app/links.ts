@@ -279,14 +279,14 @@ export function openedLinks(deps: {
   return {
     view,
     pending: pending.readonly,
-    async open(url: string, { signedOut }: { signedOut: boolean }): Promise<void> {
+    async open(url: string, { signedOut }: { signedOut: () => boolean }): Promise<void> {
       const signal = next()
       const target = await linkTarget(url)
       if (signal.aborted) return
       const id = crypto.randomUUID()
       batch(() => {
         current.set(linkView(id, target, deps.reader, deps))
-        pending.set(signedOut ? id : undefined)
+        pending.set(signedOut() ? id : undefined)
       })
     },
     /**
@@ -296,14 +296,14 @@ export function openedLinks(deps: {
      */
     async openRequest(
       url: string,
-      { signedOut }: { signedOut: boolean },
+      { signedOut }: { signedOut: () => boolean },
     ): Promise<{ target?: RequestTarget; signal: AbortSignal } | undefined> {
       const signal = next()
       const target = await requestTarget(url)
       if (signal.aborted) return undefined
       batch(() => {
         current.set(undefined)
-        pending.set(signedOut && target ? crypto.randomUUID() : undefined)
+        pending.set(signedOut() && target ? crypto.randomUUID() : undefined)
       })
       return { ...(target && { target }), signal }
     },
