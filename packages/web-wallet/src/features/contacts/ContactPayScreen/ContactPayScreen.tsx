@@ -28,7 +28,7 @@ import { fireRequestOpened } from "../../requests/requestOpened"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import { OperationHandOff } from "../../operations/OperationHandOff"
-import { RecipientNotUpgradedError, runContactPay, type PayStage } from "../contactPay"
+import { runContactPay, type PayStage } from "../contactPay"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useUserFlowActive } from "../../operations/operations"
@@ -296,7 +296,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
       }
       outcome.finish()
       // Nothing was sent and nothing failed: the sheet shows the hint.
-      if (e instanceof RecipientNotUpgradedError) {
+      if (e instanceof WalletError && e.code === "contact.notUpgraded") {
         setRefused(true)
         setPhase("confirm")
         return
