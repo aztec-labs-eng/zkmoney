@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 // Before any import evaluates the feature flags.
 vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
 
-import { fmt } from "../../../src/lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { entryBlocks } from "../../../src/features/backupPasskey/backupPasskeyEntry"
 import type { BackupActions, BackupKey } from "../../../src/features/backupPasskey/backupScreen"
 import { BlockedScreen } from "../../../src/features/backupPasskey/screens/BlockedScreen/BlockedScreen"

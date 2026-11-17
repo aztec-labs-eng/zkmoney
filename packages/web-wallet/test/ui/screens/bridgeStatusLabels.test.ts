@@ -24,7 +24,7 @@ import {
 import { tokenAmount, usdFigure } from "../../../src/ui/format"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal/DepositDetailModal"
 import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/screens/backupFee"
-import { fmt } from "../../../src/lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
 import modalCopy from "../../../src/ui/screens/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"

@@ -14,7 +14,8 @@ import type {
   SavingsPosition,
 } from "../../../src/features/savings/savingsLine"
 import type { Session } from "../../../src/session/session"
-import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
+import { usdAtomic } from "../../../src/ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { defaultConfig } from "../../support/page"
 import { openTestSession } from "../../support/session"
 

@@ -14,7 +14,7 @@ import {
 } from "../../support/depositTokens"
 import { settlementToken } from "../../../src/features/sipa/loadDepositFacts"
 import { tokenFigure } from "../../../src/ui/format"
-import { fmt } from "../../../src/lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import {
   formatDepositAmount,
   fundingAssetsLabel,

@@ -4,7 +4,8 @@ import type { Hex } from "viem"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import doneBadge from "../../assets/cutover/done-badge.png"
 import { useL1Links } from "../../ui/detailRows"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { shortL1Addr } from "../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { useCutoverAccount } from "../cutover/account"
 import {
   upgradingCopy,

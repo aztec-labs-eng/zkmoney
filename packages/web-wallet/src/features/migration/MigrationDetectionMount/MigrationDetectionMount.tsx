@@ -160,7 +160,7 @@ import {
 import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** The probe of old versions waits for the v6 balance. */

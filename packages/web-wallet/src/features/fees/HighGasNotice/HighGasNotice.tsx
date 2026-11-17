@@ -1,6 +1,6 @@
 import { serviceStatus, useStore, type QueryState } from "@obsidion/front-core"
 import { formatGwei, parseGwei } from "viem"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { Warning } from "../../../ui/Warning"
 import { useSession } from "../../../session/session"
 import { UNREAD } from "../highFees"

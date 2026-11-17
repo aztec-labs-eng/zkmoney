@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react"
 import type { SavingsAccount } from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useDomEffect } from "../../../ui/useDomEffect"
 import copy from "./AccountSwitcher.copy"
 import styles from "./AccountSwitcher.module.css"

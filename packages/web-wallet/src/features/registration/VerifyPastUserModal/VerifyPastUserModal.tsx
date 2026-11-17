@@ -18,7 +18,7 @@ import { PastUserAddressInput } from "../PastUserAddressInput/PastUserAddressInp
 import { usePastUserCheck } from "../pastUser"
 import { openVerifyPastUserFlow } from "../verifyPastUserFlow"
 import { useSession } from "../../../session/session"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./VerifyPastUserModal.copy"
 import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"

@@ -13,7 +13,7 @@ import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import { usdAtomicFloor } from "../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import {
   desktopBridgeChannel,
   injectedWalletChannel,

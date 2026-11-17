@@ -1,6 +1,6 @@
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { fmt } from "../../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { usdFigure } from "../../../../ui/format"
 import type { SpeedChoice, SpeedOutcome } from "../../speedChoice"
 import { etaLabel } from "../../WithdrawalSpeedPicker"

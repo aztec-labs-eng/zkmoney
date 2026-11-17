@@ -73,7 +73,7 @@ import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useDomEffect } from "../../../ui/useDomEffect"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record

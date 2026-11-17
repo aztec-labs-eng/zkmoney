@@ -56,7 +56,7 @@ import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./SecureNameNoticeCard.copy"
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */

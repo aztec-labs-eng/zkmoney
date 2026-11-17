@@ -82,7 +82,7 @@ import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import type { RegistrationFunding } from "../../registration/registrationFunding"
 import { useSession, signedInAccount } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(

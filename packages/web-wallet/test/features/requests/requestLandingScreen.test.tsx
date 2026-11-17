@@ -15,7 +15,7 @@ import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
 import { mockLoadDepositFacts, singleToken } from "../../support/depositTokens"
-import { fmt } from "../../../src/lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "../../../src/features/requests/RequestLandingScreen.copy"
 import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
 

@@ -1,7 +1,7 @@
 import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "../tagError"
 import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./TagAvailabilityNotes.copy"
 
 export type InviteNotice = { kind: "taken"; handle: string } | { kind: "error"; message: string }

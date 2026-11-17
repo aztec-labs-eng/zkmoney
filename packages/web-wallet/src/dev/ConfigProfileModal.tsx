@@ -16,7 +16,7 @@ import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
 import { useDomEffect } from "../ui/useDomEffect"
 import { WalletError } from "@obsidion/core/errors"
-import { fmt } from "../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./ConfigProfileModal.copy"
 
 const PROFILE_URL = import.meta.env.VITE_CONFIG_PROFILE_URL as string | undefined

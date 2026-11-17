@@ -1,5 +1,5 @@
 import { Icon } from "@obsidion/web-ds"
-import { usdAtomicFloor } from "../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import type { OldVersionLeftovers } from "./oldVersionLeftovers"
 import { useWithdrawableSources } from "./oldVersionWithdraw"
 

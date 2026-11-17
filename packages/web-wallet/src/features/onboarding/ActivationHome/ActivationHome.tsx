@@ -39,7 +39,7 @@ import { SecureNameNoticeCard } from "../SecureNameNoticeCard/SecureNameNoticeCa
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./ActivationHome.copy"
 
 // A drawn tag is free, so its deposit is the earned-tag total.

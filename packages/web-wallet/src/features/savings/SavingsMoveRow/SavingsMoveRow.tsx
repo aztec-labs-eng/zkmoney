@@ -12,8 +12,9 @@ import {
   type SavingsMoveEta,
   type SavingsMoveStatus,
 } from "@obsidion/front-core"
-import { fmt } from "../../../lib/fmt"
-import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
+import { fmt } from "@obsidion/front-core"
+import { rowTimestamp, shortL1Addr } from "../../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import shared from "../savingsMove.copy"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import copy from "./SavingsMoveRow.copy"

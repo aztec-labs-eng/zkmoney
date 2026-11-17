@@ -6,7 +6,8 @@ import type { RememberedAccount } from "../../../../platform/auth/WebPasskeyIden
 import { KeyCards } from "../../../identity/KeyCards"
 import { OnboardingCard } from "../../OnboardingCard"
 import { tagError } from "../../../registration/tagError"
-import { fmt, fmtNodes } from "../../../../lib/fmt"
+import { fmtNodes } from "../../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./ConfirmTagModal.copy"
 import styles from "./ConfirmTagModal.module.css"
 
