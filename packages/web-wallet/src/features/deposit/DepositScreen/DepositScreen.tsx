@@ -9,7 +9,6 @@ import {
   maximumSendForCapacity,
   selectSipaDeposit,
   sipaSweepsReceived,
-  targetEligibility,
   unresolvedSendState,
   useStore,
   type AddressRoute,
@@ -78,7 +77,7 @@ import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import { useTargetCapacity } from "../targetCapacity"
+import { targetEligibility, useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "../fundingCapacity"
 import { permittedAccount, pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
