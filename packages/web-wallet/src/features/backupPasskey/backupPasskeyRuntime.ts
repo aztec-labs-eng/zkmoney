@@ -24,6 +24,7 @@ import {
   type RotationFlowDeps,
   type SignInput,
   RAIL_REGISTERED,
+  runOperation,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -70,7 +71,6 @@ import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { runOperation } from "../operations/operations"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
