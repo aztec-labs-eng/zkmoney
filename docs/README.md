@@ -72,7 +72,8 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | The mobile app's native Chonk prover: the per-version framework and its C entry point, the barretenberg pin and the tests behind it, the build, the parity test and its measurements, and the steps to move to a new Aztec version. |
+| `current` | [`mobile/android.md`](mobile/android.md) | The Android app: how the Kotlin module hosts the page in a WebView under the iOS module's rules, signs in, signs payments and proves, where Android differs, and what the test phone measured. |
+| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | The mobile app's native Chonk prover: the per-version framework and Android libraries and their entry points, the barretenberg pin and the tests behind it, the builds, the parity tests and their measurements, and the steps to move to a new Aztec version. |
 
 ## Operations and verification
 
@@ -82,7 +83,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `ops` | [`named-deployments.md`](named-deployments.md) | Independent playground environment with multiple v6 wallet deployments, active and archive node defaults, and same-origin migration from v5. |
 | `ops` | [`mainnet-migration-checklist.md`](mainnet-migration-checklist.md) | Mainnet activation checklist: owner/value matrix, runtime configuration, cutover blockers, and what only the staged-mainnet smoke can validate. |
 | `ops` | [`reorg-verification.md`](reorg-verification.md) | Automated and manual procedures for forcing reorgs and verifying wallet demotion, recovery, and epoch-prune behavior. |
-| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
+| `ops` | [`sandbox-e2e-runbook.md`](sandbox-e2e-runbook.md) | Exercising a wallet feature against the real local sandbox rather than demo fixtures: bring-up, serving the wallet at a public URL behind a tunnel or proxy, health assertion, onboarding, DAI funding, worked examples (swap-on-withdraw, frozen-portal and two-rollup migration, email paylinks), teardown, and the failure modes that surface as silence. |
 | `ops` | [`triage-runbook.md`](triage-runbook.md) | What `/sf:triage` needs to reproduce a bug report: the trust assumptions that rule reports out of scope, the full-stack profile, logs and databases, and what the local stack cannot reproduce. |
 | `ops` | [`ci-shared-e2e.md`](ci-shared-e2e.md) | Single-job shared E2E stack, native parallel lanes, suite isolation and reporting. |
 | `ops` | [`ci-metrics.md`](ci-metrics.md) | CI run and job records sent to the shared Loki: what is sent, how to query it, the ingestion key, and re-sending. |
@@ -102,6 +103,7 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `front-core` and `passkey-web`. |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
+| `contributor` | [`conventions/design-core.md`](conventions/design-core.md) | `@obsidion/design-core`, the design as data for every front: what it holds, how to change it, and how it relates to web-ds's own copy until the convergence after launch. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
 | `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet assumes to be trusted rather than defends against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
 | `contributor` | [`conventions/aztec-deploy-plan-patch.md`](conventions/aztec-deploy-plan-patch.md) | Why `@aztec-labs/aztec` is patched with `planDeployment`, what it relies on, its drift guard and removal condition. |
