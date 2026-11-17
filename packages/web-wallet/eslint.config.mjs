@@ -150,6 +150,7 @@ export default migrated({
     "src/features/registration/pastUserProver.ts",
     "src/features/registration/rails.ts",
     "src/features/registration/registrationDepositTarget.ts",
+    "src/features/registration/registrationDeps.ts",
     "src/features/registration/registrationFunding.ts",
     "src/features/registration/registrationFunnel.ts",
     "src/features/registration/registrationRail.ts",

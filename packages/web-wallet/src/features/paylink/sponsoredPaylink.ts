@@ -91,7 +91,6 @@ import {
   quoteExpired,
   registrationOffer,
   signedSchedule,
-  claimSponsorRail,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -113,7 +112,11 @@ import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import {
+  claimSponsorContext,
+  claimSponsorRail,
+  noteSubscribed,
+} from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
