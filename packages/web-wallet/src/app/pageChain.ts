@@ -4,6 +4,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { type BridgeOutProviderId, type WithdrawalExecutor, readEthUsd } from "@obsidion/sdk"
 import {
+  broadcasterArtifactOf,
   createChainFacts,
   createChainReads,
   DEFAULT_PORTAL_CAPACITY_POLICY,
@@ -25,7 +26,7 @@ import {
   type QueryFactory,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
-import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
+import type { WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import { fleetUrl, l1PublicClient, oxideEnvOf, type OxideEnv } from "../config/oxideTuple"
 import type { PageChain, PageFacts } from "../session/pageChain"
@@ -128,7 +129,7 @@ export function createPageChain(
         if (!chain.contracts?.ensUniversalResolver) return null
         return createPublicClient({ chain, transport: l1Transport(config) })
       },
-      broadcasterArtifact: webBroadcasterArtifact(resolve),
+      broadcasterArtifact: broadcasterArtifactOf(resolve),
       recordedRowToken: async (pinned, intent, token) =>
         (await depositFacts()).recordedRowToken(config, pinned, intent, token),
     },
