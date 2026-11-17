@@ -4,8 +4,9 @@ import { expect, it } from "vitest"
 import { createPublicClient, custom } from "viem"
 import { createPace } from "@obsidion/core/cadence"
 import { holdingCatalog, pinnedHoldings } from "@obsidion/core/oxide"
-import { RATE_SCALE, holdingPrices, memoryStore, queries, sheetQuote } from "@obsidion/front-core"
+import { RATE_SCALE, holdingPrices, memoryStore, queries } from "@obsidion/front-core"
 import { createL1RpcHandler } from "../../src/dev/fakeL1Rpc"
+import { sheetQuote } from "../../src/features/savings/MoveFundsSheet/MoveFundsSheet"
 import {
   savingsDeployment,
   savingsListed,
