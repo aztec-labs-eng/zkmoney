@@ -48,10 +48,12 @@ import {
   type OxideIdentityDeps,
   type Prover,
   type QueryFactory,
+  type RailServices,
   type ReadonlyStore,
   type RegisteredRailDeps,
   type RegistrationAsks,
   type RegistrationEnvRead,
+  type Service,
   type SipaPipelinePage,
 } from "@obsidion/front-core"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
@@ -140,6 +142,16 @@ const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K)
   if (!value) throw new WalletError("config.invalid", `the Oxide deployment names no ${field}`)
   return value
 }
+
+/**
+ * Whether the registered rail admits the account yet, which the action verdict holds its payments
+ * on. It asks `sponsor`, the one the account's payments and sweeps pay through.
+ */
+export const railPendingFor = (
+  query: QueryFactory,
+  services: { [K in keyof RailServices]: Service<RailServices[K]> },
+  sponsor: () => Promise<ClaimSponsorContext>,
+) => sponsoredRail(query, services, { read: () => sponsoredRailPending(sponsor) })
 
 /** Signs accounts in on `ctx`'s wallet, and tells the sdk where a token's immutables are read. */
 export function openAccounts(ctx: WalletContext, page: PageDeps) {
@@ -405,10 +417,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         db: ctx.saved.scoped(`feePayer/${recipient.toString()}/`),
       }),
     )
-    const railPending = sponsoredRail(
+    /** What the account's payments and sweeps pay through. */
+    const sponsor = () => registeredSponsor(feeRail)
+    const railPending = railPendingFor(
       page.query,
       { wallet: walletService, account: fixed("account", account), contractService },
-      { read: () => sponsoredRailPending(() => registeredSponsor(feeRail)) },
+      sponsor,
     )
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
@@ -431,7 +445,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
-      sponsor: () => registeredSponsor(feeRail),
+      sponsor,
       subscribed: (paid: ClaimSponsorContext) =>
         subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
       paylinks: () => paylinks().ready(),
@@ -552,7 +566,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts: contractService,
       operations,
       prover: page.prover,
-      sponsor: () => registeredSponsor(feeRail),
+      sponsor,
       rail: { ...feeRail, tuple: async () => tuple, l1Client: () => l1Scans },
       registration: {
         ...claims.ports,
