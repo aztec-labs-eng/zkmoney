@@ -55,6 +55,8 @@ import {
   readClaimFpcIdentityCatalog,
   readDeploymentTable,
   sipaNullifierHidingKey,
+  paylinkVoucherUses,
+  UnknownRailError,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -70,6 +72,7 @@ import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
+import { openLinkClaims } from "./linkClaim"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
@@ -376,14 +379,17 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const book = core.contacts
     const { operations } = core
+    const subscribed = (paid: ClaimSponsorContext) =>
+      subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId))
+    const voucherRail = async () =>
+      (await claimSponsorRail(wallet, contracts, RAIL_VOUCHER)).sponsor
     const payments = openPayments({
       node: wallet.node,
       account,
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => registeredSponsor(rail),
-      subscribed: (paid: ClaimSponsorContext) =>
-        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
+      subscribed,
       paylinks: () => paylinks().ready(),
       voucherAvailable: async () =>
         (await bestEffort(
@@ -394,13 +400,43 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
             { ms: VOUCHER_CHECK_MS },
           ),
         )) === true,
-      voucherRail: async () => (await claimSponsorRail(wallet, contracts, RAIL_VOUCHER)).sponsor,
+      voucherRail,
       resolveTag,
       contacts: book,
       msk: found.msk,
       ...(found.tag && { tag: found.tag }),
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
+      now: page.now,
+    })
+    const claims = openLinkClaims({
+      wallet,
+      account,
+      tokenService: main,
+      contractService: contracts,
+      paylinks: () => paylinks().ready(),
+      sponsor: () => registeredSponsor(rail),
+      subscribed,
+      // As the web wallet's `linkVoucher`.
+      voucher: async (params) => {
+        try {
+          const sponsor = await voucherRail()
+          const uses = await within(
+            paylinkVoucherUses({ wallet, contractService: contracts, sponsor }, params),
+            "voucher check",
+            { ms: VOUCHER_CHECK_MS },
+          )
+          return uses > 0 ? sponsor : undefined
+        } catch (e) {
+          if (e instanceof UnknownRailError) return undefined
+          throw new WalletError("paylink.voucherUnread", "the link's voucher was not read", {
+            cause: e,
+          })
+        }
+      },
+      links: { paylinks: core.paylinks, operations, db },
+      progress: page.prover.progress,
+      network,
       now: page.now,
     })
 
@@ -436,6 +472,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     return {
       ...payments,
+      ...claims,
       activity,
       services: { wallet, account, token: main, contractService: contracts },
       contacts,

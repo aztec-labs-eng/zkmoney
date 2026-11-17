@@ -1,4 +1,6 @@
 /** What a pasted, scanned or tapped text opens. */
+import type { EngineFailure } from "../protocol"
+import type { Sent } from "./payments"
 
 /** Why a text opens nothing. */
 export type InputRefusal =
@@ -53,6 +55,26 @@ export type EngineLinkStatus =
   | "notFound"
 
 /**
+ * Why the link refused its claim, as the claim's failure code: `paylink.claimed` when another claim
+ * or the creator's refund spent it first, `paylink.windowClosed` once its window has closed, and
+ * `paylink.notClaimableYet` while it has not opened.
+ */
+export type LinkClaimRefusal =
+  | "paylink.claimed"
+  | "paylink.windowClosed"
+  | "paylink.notClaimableYet"
+
+/**
+ * How the claim of the open link stands. `running`: it reads, signs and proves. `sent`: the node
+ * has its transaction; once that lands the link reads as `claimed`. `failed`: a `LinkClaimRefusal`,
+ * or a `WalletError` code.
+ */
+export interface EngineLinkClaim {
+  phase: "running" | "sent" | "failed"
+  failure?: EngineFailure
+}
+
+/**
  * The paylink the app opened, as its escrow note shows it. It holds none of the link: the fragment
  * is a bearer secret, so the page keeps it and the app names the link by `id`.
  */
@@ -77,6 +99,8 @@ export interface EngineLinkView {
   noteRead: boolean
   /** Whether the link holds a voucher, which claims it to Ethereum. Not read yet: that claim is not built. */
   voucher?: boolean
+  /** The claim of this opening, once `claimPaylink` started one. */
+  claim?: EngineLinkClaim
 }
 
 export interface LinkRequests {
@@ -94,4 +118,10 @@ export interface LinkRequests {
   closeLink: { params: null; result: null }
   /** Forgets the pending link, and leaves it open. */
   forgetPendingLink: { params: null; result: null }
+  /**
+   * Claims the open link `id` names into the signed-in account, the creator's own link included.
+   * It asks the app for one signature, and replies once the node has the claim. The link's `claim`
+   * shows how it stands, and a pending link is forgotten once the claim lands.
+   */
+  claimPaylink: { params: { id: string }; result: Sent }
 }

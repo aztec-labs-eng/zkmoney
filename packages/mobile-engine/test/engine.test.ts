@@ -2,6 +2,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   createBalanceStore,
   createCatchUp,
+  createOperations,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -28,6 +29,7 @@ import {
   BLOCK,
   booted,
   CHAIN_NOW,
+  CLAIMED,
   DAI,
   found,
   FRAGMENT,
@@ -855,6 +857,147 @@ describe("pendingLink", () => {
     expect(latest(page)?.pendingLink).toBeUndefined()
     expect(latest(page)?.openLink).toBeUndefined()
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("claimPaylink", () => {
+  const url = JSON.stringify({ url: `https://wallet.zk.money/link#${FRAGMENT}` })
+  const latest = (page: { states: EngineState[] }) => page.states.at(-1)
+  /** A page with a link opened signed out, then `held` signed in. */
+  async function opened(held: OpenedAccount, links = linkReader()) {
+    const boot = booted({ links: links.reader, find: () => Promise.resolve(found(held)) })
+    const page = (open = running(() => Promise.resolve(boot)))
+    await page.settled()
+    await page.request("openLink", url)
+    await vi.waitFor(() => expect(latest(page)?.openLink?.status).toBe("unclaimed"))
+    await page.request("signIn", SIGN_IN)
+    const id = latest(page)!.openLink!.id
+    return { page, id, claim: () => page.request("claimPaylink", JSON.stringify({ id })) }
+  }
+  const reverted = (message: string) => () => Promise.reject(new Error(message))
+
+  it("claims the open link as an operation, and forgets it as pending once the claim lands", async () => {
+    let land!: () => void
+    const landed = new Promise<void>((resolve) => (land = resolve))
+    const claimLink = vi.fn<OpenedAccount["claimLink"]>(async (_, __, gate) => {
+      await gate()
+      return { ...CLAIMED, landed }
+    })
+    const held = account({ claimLink })
+    const links = linkReader()
+    const { page, id, claim } = await opened(held, links)
+
+    expect(await claim()).toEqual({ ok: true, value: CLAIMED })
+    expect(claimLink).toHaveBeenCalledWith(
+      FRAGMENT,
+      expect.objectContaining({ operationId: expect.any(String) }),
+      expect.any(Function),
+    )
+    expect(held.operations.running.get()).toMatchObject([
+      { flow: "paylink-claim", state: "sent", txHash: CLAIMED.txHash },
+    ])
+    await vi.waitFor(() => expect(latest(page)?.openLink?.claim).toEqual({ phase: "sent" }))
+    expect(latest(page)?.pendingLink).toEqual({ id })
+    const reads = links.viewed.length
+    land()
+    await vi.waitFor(() => expect(latest(page)?.pendingLink).toBeUndefined())
+    expect(latest(page)?.openLink).toMatchObject({ id, claim: { phase: "sent" } })
+    expect(links.viewed.length).toBeGreaterThan(reads)
+    expect(JSON.stringify(page.states)).not.toContain(FRAGMENT)
+  })
+
+  it.each([
+    [
+      "another claim or the refund spent it",
+      "Transaction reverted: Existing nullifier",
+      "paylink.claimed",
+    ],
+    ["its window has closed", "Invalid expiration timestamp", "paylink.windowClosed"],
+    ["its window has not opened", "Assertion failed: window not open", "paylink.notClaimableYet"],
+  ])(
+    "fails by the link's refusal when %s, and keeps the link pending",
+    async (_, message, code) => {
+      const { page, id, claim } = await opened(account({ claimLink: reverted(message) }))
+
+      expect(await claim()).toEqual({ ok: false, failure: { code, detail: message } })
+      await vi.waitFor(() =>
+        expect(latest(page)?.openLink?.claim).toEqual({
+          phase: "failed",
+          failure: { code, detail: message },
+        }),
+      )
+      expect(latest(page)?.pendingLink).toEqual({ id })
+    },
+  )
+
+  it("fails the claim the link refused once the node had it", async () => {
+    const landed = reverted("Transaction reverted: Existing nullifier")
+    const { page, id, claim } = await opened(
+      account({ claimLink: () => Promise.resolve({ ...CLAIMED, landed: landed() }) }),
+    )
+
+    expect(await claim()).toEqual({ ok: true, value: CLAIMED })
+    await vi.waitFor(() =>
+      expect(latest(page)?.openLink?.claim).toMatchObject({
+        phase: "failed",
+        failure: { code: "paylink.claimed" },
+      }),
+    )
+    expect(latest(page)?.pendingLink).toEqual({ id })
+  })
+
+  it("refuses a claim while a payment is on its way, and leaves the link as it was", async () => {
+    let include!: () => void
+    const included = new Promise<void>((resolve) => (include = resolve))
+    const held = account({ send: () => Promise.resolve({ ...SENT, included }) })
+    const { page, claim } = await opened(held)
+    await page.request("send", JSON.stringify({ amount: "5", tag: "bob" }))
+
+    expect(await claim()).toEqual({ ok: false, failure: { code: "operation.running" } })
+    expect(latest(page)?.openLink).not.toHaveProperty("claim")
+    include()
+  })
+
+  it("refuses a claim of a link that is not open", async () => {
+    const { page } = await opened(account())
+
+    expect(await page.request("claimPaylink", JSON.stringify({ id: "other" }))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("leaves a claim the app died in to fail, and the next launch claims the link", async () => {
+    const entries = new Map<string, string>()
+    const launch = () =>
+      createOperations({ db: openDatabase(memoryBackend(entries)), now: Date.now })
+    const earlier = launch()
+    let proved!: (operationId: string) => void
+    const proving = new Promise<string>((resolve) => (proved = resolve))
+    const dying = account({
+      operations: earlier,
+      claimLink: async (_, op) => {
+        await earlier.apply(op.operationId, { type: "proving", at: Date.now() })
+        proved(op.operationId)
+        return new Promise<never>(() => {})
+      },
+    })
+    const first = await opened(dying)
+    void first.claim()
+    const cut = await proving
+    await vi.waitFor(() =>
+      expect(latest(first.page)?.openLink?.claim).toEqual({ phase: "running" }),
+    )
+    first.page.stop()
+    first.page.engine.close()
+
+    const later = launch()
+    const next = await opened(account({ operations: later }))
+    await vi.waitFor(async () =>
+      expect(await later.get(cut)).toMatchObject({ state: "failed", cause: "interrupted" }),
+    )
+    expect(await next.claim()).toEqual({ ok: true, value: CLAIMED })
+    await vi.waitFor(() => expect(latest(next.page)?.openLink?.claim).toEqual({ phase: "sent" }))
   })
 })
 

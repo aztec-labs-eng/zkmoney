@@ -4,6 +4,7 @@ import { WalletError } from "@obsidion/core/errors"
 import {
   batch,
   classifyInput,
+  derived,
   latestChainSeconds,
   liveStore,
   memoryStore,
@@ -27,7 +28,7 @@ import {
   resolveShortPaylink,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import type { EngineLinkStatus, EngineLinkView } from "../protocol"
+import type { EngineLinkClaim, EngineLinkStatus, EngineLinkView } from "../protocol"
 
 /** The pages a paylink opens on: the wallet host's, the apex's short one, and paylink-web's legacy one. */
 const PAYLINK_PAGES = ["/link", "/p", "/claim"]
@@ -144,6 +145,15 @@ function shown(id: string, state: QueryState<PaylinkView>): EngineLinkView {
   }
 }
 
+/** One opened link: its view, and what a claim of it reads. */
+interface LinkOpening {
+  view: ReadonlyStore<EngineLinkView>
+  /** The link's full fragment, once the page has it: a short link's comes with its lookup. */
+  fragment(): string | undefined
+  /** Reads the link from chain again. */
+  reread(): void
+}
+
 /**
  * One opened link's view, read while subscribed over the reader of the wallet that has booted. A
  * short link is looked up first, every 5 s until its transaction lands, for ten minutes at most.
@@ -153,12 +163,15 @@ function linkView(
   target: LinkTarget,
   reader: ReadonlyStore<LinkReader | undefined>,
   clock: { pace: Pick<Pace, "after" | "mark">; now: () => number },
-): ReadonlyStore<EngineLinkView> {
+): LinkOpening {
   const resolving: EngineLinkView = { id, flavor: "direct", status: "resolving", noteRead: false }
-  if ("status" in target) return memoryStore({ ...resolving, status: target.status }).readonly
+  if ("status" in target) {
+    const view = memoryStore({ ...resolving, status: target.status }).readonly
+    return { view, fragment: () => undefined, reread: () => {} }
+  }
   let fragment = "fragment" in target ? target.fragment : undefined
   let lookup: { reader: LinkReader; store: ReturnType<typeof shortLinkLookup> } | undefined
-  return liveStore(resolving, {
+  const view = liveStore(resolving, {
     whileSubscribed(set) {
       let following = () => {}
       const follow = <T>(store: ReadonlyStore<T>, show: (value: T) => void) => {
@@ -206,6 +219,19 @@ function linkView(
       }
     },
   })
+  return {
+    view,
+    fragment: () => fragment,
+    reread() {
+      if (fragment !== undefined) reader.get()?.view(fragment).refresh()
+    },
+  }
+}
+
+/** An opened link the app has open, with how its claim stands. */
+interface Opening extends LinkOpening {
+  id: string
+  showClaim(claim: EngineLinkClaim): void
 }
 
 /**
@@ -218,7 +244,7 @@ export function openedLinks(deps: {
   pace: Pick<Pace, "after" | "mark">
   now: () => number
 }) {
-  const current = memoryStore<ReadonlyStore<EngineLinkView> | undefined>(undefined)
+  const current = memoryStore<Opening | undefined>(undefined)
   /** The open link's id while it is pending. */
   const pending = memoryStore<string | undefined>(undefined)
   /** Counts each open and close, so a classification that lands after a later one is dropped. */
@@ -228,7 +254,7 @@ export function openedLinks(deps: {
       let following = () => {}
       const follow = () => {
         following()
-        const held = current.get()
+        const held = current.get()?.view
         following = held?.subscribe(() => set(held.get())) ?? (() => {})
         set(held?.get())
       }
@@ -240,6 +266,7 @@ export function openedLinks(deps: {
       }
     },
   })
+  const forgetPending = () => pending.set(undefined)
   return {
     view,
     pending: pending.readonly,
@@ -248,8 +275,13 @@ export function openedLinks(deps: {
       const target = await linkTarget(url)
       if (opening !== turn) return
       const id = crypto.randomUUID()
+      const link = linkView(id, target, deps.reader, deps)
+      const claim = memoryStore<EngineLinkClaim | undefined>(undefined)
+      const view = derived([link.view, claim], (seen, claimed) =>
+        claimed ? { ...seen, claim: claimed } : seen,
+      )
       batch(() => {
-        current.set(linkView(id, target, deps.reader, deps))
+        current.set({ ...link, id, view, showClaim: claim.set })
         pending.set(signedOut ? id : undefined)
       })
     },
@@ -261,8 +293,26 @@ export function openedLinks(deps: {
       })
     },
     /** Leaves the link open, no longer pending. A claim of the link calls it once the claim lands. */
-    forgetPending(): void {
-      pending.set(undefined)
+    forgetPending,
+    /**
+     * The open link `id`, to claim: its fragment, and what shows how the claim stands. Throws while
+     * no open link by `id` has its full fragment.
+     */
+    claiming(id: string) {
+      const held = current.get()
+      const fragment = held?.id === id ? held.fragment() : undefined
+      if (!held || fragment === undefined)
+        throw new WalletError("invariant", "no open link by that id can be claimed")
+      return {
+        fragment,
+        show: held.showClaim,
+        /** The claim landed: the link, while still open, is no longer pending and reads again. */
+        landed() {
+          if (current.get() !== held) return
+          forgetPending()
+          held.reread()
+        },
+      }
     },
   }
 }

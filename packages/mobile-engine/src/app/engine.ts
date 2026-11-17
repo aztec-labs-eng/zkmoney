@@ -1,6 +1,7 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  linkSummary,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -19,6 +20,7 @@ import {
   type BalanceView,
   type Backoff,
   type Milestones,
+  type OperationHandle,
   type Operations,
   type Prover,
   type QueryFactory,
@@ -48,6 +50,7 @@ import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { inputDestination } from "./input"
+import { claimRefusal, type LinkClaims } from "./linkClaim"
 import { openedLinks, type LinkReader } from "./links"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
@@ -71,7 +74,7 @@ export interface AccountBalance {
 }
 
 /** A signed-in account, registered in the PXE. */
-export interface OpenedAccount extends Payments {
+export interface OpenedAccount extends Payments, LinkClaims {
   address: string
   tag?: string
   /**
@@ -171,6 +174,12 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
 })
+
+/** A claim's failure: the link's own refusal by its code, else as any request's. */
+const claimFailureOf = (e: unknown): EngineFailure => {
+  const refusal = claimRefusal(e)
+  return { ...failureOf(e), ...(refusal && { code: refusal }) }
+}
 
 // A scan pass republishes an equal figure, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
@@ -390,16 +399,24 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * A payment is an operation of the account's, from its request until the chain settles it. The
-   * reply comes once the node has the transaction, and the next payment is refused until then: the
-   * sdk holds a send until the one before it is in a block, and the app allows a signature for two
-   * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
-   * would outlast it.
+   * The claim's gate: front-core's action verdict, read when the claim runs. The app offers a claim
+   * only while it is open.
+   */
+  const mayClaim = (held: OpenedAccount) => async () => {
+    const verdict = accountActions(held.address).get().claim
+    if (verdict !== "open") throw new WalletError("invariant", `a claim waits: ${verdict}`)
+  }
+  /**
+   * A payment or a claim is an operation of the account's, from its request until the chain settles
+   * it. The reply comes once the node has the transaction, and the next payment is refused until
+   * then: the sdk holds a send until the one before it is in a block, and the app allows a signature
+   * for two minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that
+   * waited would outlast it.
    */
   const pay = async <T extends { txHash: string }>(
-    flow: "send" | "paylink-create",
+    flow: "send" | "paylink-create" | "paylink-claim",
     summary: string,
-    run: (held: OpenedAccount, operationId: string) => Promise<Paid<T>>,
+    run: (held: OpenedAccount, op: OperationHandle) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
     const { operations } = held
@@ -412,7 +429,7 @@ export function createEngine(deps: EngineDeps): Engine {
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
       { operationId: nextOperationId(flow), flow, summary },
       async (op) => {
-        const { included: inBlock, ...paid } = await run(held, op.operationId)
+        const { included: inBlock, ...paid } = await run(held, op)
         included = inBlock
         op.leaveToChain(paid.txHash)
         return paid
@@ -485,13 +502,13 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `${payment.amount} to @${payment.tag}`, (held, operationId) =>
-        held.send(payment, operationId),
+      pay("send", `${payment.amount} to @${payment.tag}`, (held, op) =>
+        held.send(payment, op.operationId),
       ),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `${payment.amount} paylink`, (held, operationId) =>
-        held.createPaylink(payment, operationId),
+      pay("paylink-create", `${payment.amount} paylink`, (held, op) =>
+        held.createPaylink(payment, op.operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async openLink({ url }) {
@@ -506,6 +523,27 @@ export function createEngine(deps: EngineDeps): Engine {
       openedLink.forgetPending()
       return null
     },
+    async claimPaylink({ id }) {
+      const link = openedLink.claiming(id)
+      let started = false
+      try {
+        return await pay("paylink-claim", linkSummary(null), async (held, op) => {
+          started = true
+          link.show({ phase: "running" })
+          const { landed, ...sent } = await held.claimLink(link.fragment, op, mayClaim(held))
+          link.show({ phase: "sent" })
+          return {
+            ...sent,
+            included: landed.then(link.landed, (e: unknown) =>
+              link.show({ phase: "failed", failure: claimFailureOf(e) }),
+            ),
+          }
+        })
+      } catch (e) {
+        if (started) link.show({ phase: "failed", failure: claimFailureOf(e) })
+        throw e
+      }
+    },
     classifyInput: async ({ text }) => inputDestination(text, opened.get()),
   }
   return {
@@ -518,7 +556,8 @@ export function createEngine(deps: EngineDeps): Engine {
         const value = await handlers[method as EngineMethod](parse(params) as never)
         return JSON.stringify({ ok: true, value })
       } catch (e) {
-        return JSON.stringify({ ok: false, failure: failureOf(e) })
+        const failure = method === "claimPaylink" ? claimFailureOf(e) : failureOf(e)
+        return JSON.stringify({ ok: false, failure })
       }
     },
     close() {
