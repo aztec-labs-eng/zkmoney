@@ -1,9 +1,6 @@
 package money.zk.walletengine
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -24,7 +21,6 @@ import androidx.core.content.ContextCompat
  */
 class WorkService : Service() {
   companion object {
-    private const val CHANNEL = "work"
     private const val NOTIFICATION = 1
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
@@ -35,6 +31,8 @@ class WorkService : Service() {
     private var running: WorkService? = null
     /** Hears that the service's time ran out, or that it could not come to the foreground. */
     var timedOut: () -> Unit = {}
+    /** The armed leave notice, which the service shows in place of its own notification. */
+    var notice: () -> Notification? = { null }
 
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
@@ -57,6 +55,8 @@ class WorkService : Service() {
 
   private val limit = Handler(Looper.getMainLooper())
   private var over = false
+  /** Whether the service's notification is the leave notice, which outlives a timeout. */
+  private var showsNotice = false
 
   override fun onCreate() {
     super.onCreate()
@@ -71,13 +71,20 @@ class WorkService : Service() {
     } else {
       0
     }
+    // The app posted an armed notice as it left, so the service takes over the one showing.
+    val armed = notice()
     try {
-      ServiceCompat.startForeground(this, NOTIFICATION, notification(), type)
+      if (armed != null) {
+        ServiceCompat.startForeground(this, LeaveNotice.ID, armed, type)
+      } else {
+        ServiceCompat.startForeground(this, NOTIFICATION, notification(), type)
+      }
     } catch (e: Exception) {
       if (WalletEngineModule.debuggable(this)) Log.w(TAG, "the work service could not come to the foreground: ${e.message}")
       timeOut()
       return START_NOT_STICKY
     }
+    showsNotice = armed != null
     if (wanted) running = this else stopSelf()
     return START_NOT_STICKY
   }
@@ -94,31 +101,24 @@ class WorkService : Service() {
 
   override fun onBind(intent: Intent?): IBinder? = null
 
-  /** Android 15 calls both timeouts. */
+  /** Android 15 calls both timeouts. The leave notice stays up, as iOS's does once its time runs out. */
   private fun timeOut() {
     if (over) return
     over = true
+    if (showsNotice) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
     stopSelf()
     timedOut()
   }
 
   /**
    * The notification Android requires, with no words yet. From Android 12, Android shows it only
-   * once the service has run for 10 seconds. From Android 13, an app that may not post
-   * notifications has it only in Android's list of running apps.
+   * once the service has run for 10 seconds.
    */
-  private fun notification(): Notification {
-    getSystemService(NotificationManager::class.java).createNotificationChannel(
-      NotificationChannel(CHANNEL, applicationInfo.loadLabel(packageManager), NotificationManager.IMPORTANCE_LOW),
-    )
-    val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-      PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
-    }
-    return NotificationCompat.Builder(this, CHANNEL)
+  private fun notification(): Notification =
+    NotificationCompat.Builder(this, LeaveNotice.channel(this))
       .setSmallIcon(applicationInfo.icon)
       .setOngoing(true)
       .setSilent(true)
-      .setContentIntent(open)
+      .setContentIntent(LeaveNotice.opening(this))
       .build()
-  }
 }

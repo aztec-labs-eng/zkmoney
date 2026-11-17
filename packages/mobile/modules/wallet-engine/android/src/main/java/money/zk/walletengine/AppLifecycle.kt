@@ -11,7 +11,16 @@ internal class AppLifecycle(
   /** Stops the foreground service. */
   private val release: () -> Unit,
   private val inForeground: () -> Boolean,
+  /** Posted when the app leaves while the page's operation would pause with it. */
+  private val notice: Notice,
 ) {
+  /** The notification the app posts on leaving (`LeaveNotice.kt`). */
+  interface Notice {
+    fun appLeft()
+    fun withdraw()
+    fun disarm()
+  }
+
   /** Hears what to tell the page: "foreground", "background" or "expired". */
   var tell: (String) -> Unit = {}
   /** The holds open now. */
@@ -24,6 +33,7 @@ internal class AppLifecycle(
   private var kept = false
 
   fun left() {
+    notice.appLeft()
     tell("background")
     if (holds > 0) keep()
   }
@@ -31,6 +41,7 @@ internal class AppLifecycle(
   /** Holds stay open, so work that outlived the service gets it again the next time the app leaves. */
   fun returned() {
     letGo()
+    notice.withdraw()
     tell("foreground")
   }
 
@@ -48,14 +59,17 @@ internal class AppLifecycle(
     if (pageWork == null) pageWork = hold()
   }
 
+  /** The page needs no more time, so leaving loses nothing: a notice that went out is withdrawn. */
   fun pageWorkEnded() {
     pageWork?.end()
     pageWork = null
+    notice.withdraw()
   }
 
   /** The page loaded again, or its process ended: its work went with it. */
   fun pageReplaced() {
     pageWorkEnded()
+    notice.disarm()
     told = false
   }
 

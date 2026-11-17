@@ -6,22 +6,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppLifecycleTest {
-  /** Android's side: the service, whether Android allows it, and where the app is. */
+  /** Android's side: the service, whether Android allows it, where the app is, and the notice. */
   private class Phone(var foreground: Boolean = true) {
     var allows = true
     var starts = 0
     var running = false
     val told = mutableListOf<String>()
+    /** What the page heard and what the service and the notice did, in order. */
+    val calls = mutableListOf<String>()
     val lifecycle = AppLifecycle(
       keepAlive = {
         check(!running) { "started the service while it ran" }
         starts++
+        calls += "start service"
         running = allows
         allows
       },
-      release = { running = false },
+      release = {
+        calls += "stop service"
+        running = false
+      },
       inForeground = { foreground },
-    ).also { it.tell = { event -> told += event } }
+      notice = object : AppLifecycle.Notice {
+        override fun appLeft() {
+          calls += "post notice"
+        }
+
+        override fun withdraw() {
+          calls += "withdraw notice"
+        }
+
+        override fun disarm() {
+          calls += "disarm notice"
+        }
+      },
+    ).also {
+      it.tell = { event ->
+        told += event
+        calls += "tell $event"
+      }
+    }
 
     fun leave() {
       foreground = false
@@ -115,6 +139,43 @@ class AppLifecycleTest {
     phone.foreground = true
     phone.lifecycle.pagePosted()
     assertEquals(listOf("background", "foreground"), phone.told)
+  }
+
+  @Test
+  fun `leaving posts the notice before it tells the page and starts the service`() {
+    val phone = Phone()
+    phone.lifecycle.pageWorkStarted()
+    phone.leave()
+    assertEquals(listOf("post notice", "tell background", "start service"), phone.calls)
+  }
+
+  @Test
+  fun `returning withdraws the notice`() {
+    val phone = Phone()
+    phone.lifecycle.pageWorkStarted()
+    phone.leave()
+    phone.calls.clear()
+    phone.returnToApp()
+    assertEquals(listOf("stop service", "withdraw notice", "tell foreground"), phone.calls)
+  }
+
+  @Test
+  fun `the page's work ending withdraws the notice`() {
+    val phone = Phone()
+    phone.lifecycle.pageWorkStarted()
+    phone.leave()
+    phone.calls.clear()
+    phone.lifecycle.pageWorkEnded()
+    assertEquals(listOf("stop service", "withdraw notice"), phone.calls)
+  }
+
+  @Test
+  fun `a page that loads again disarms the notice`() {
+    val phone = Phone()
+    phone.lifecycle.pageWorkStarted()
+    phone.calls.clear()
+    phone.lifecycle.pageReplaced()
+    assertEquals("disarm notice", phone.calls.last())
   }
 
   @Test

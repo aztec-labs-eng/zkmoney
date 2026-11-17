@@ -115,6 +115,8 @@ internal class EngineHost(activity: Activity) {
   val signer = PaymentSigner()
   /** Creates the passkey a sign-up asks for. */
   val creator = PasskeyCreator()
+  /** Posted when the app leaves while the page's operation would pause with it. */
+  val notice = LeaveNotice(activity.applicationContext)
   /** Tells the page about the app's lifecycle, and keeps its work running while the app is away. */
   private val lifecycle: AppLifecycle
 
@@ -142,9 +144,11 @@ internal class EngineHost(activity: Activity) {
       keepAlive = { WorkService.start(app) },
       release = WorkService::stop,
       inForeground = { process.currentState.isAtLeast(Lifecycle.State.STARTED) },
+      notice = notice,
     )
     lifecycle.tell = { event -> web.evaluateJavascript("window.$BRIDGE?.lifecycle(${JSONObject.quote(event)})", null) }
     WorkService.timedOut = lifecycle::expired
+    WorkService.notice = notice::notification
     process.addObserver(LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_START -> lifecycle.returned()

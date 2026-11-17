@@ -104,6 +104,17 @@ class WalletEngineModule : Module() {
       }
     }
 
+    /**
+     * The words of the notification the app posts if it leaves now, while the page's operation
+     * would pause with it. Null words disarm it, once leaving loses nothing.
+     */
+    AsyncFunction("setLeaveNotice") Coroutine { title: String?, body: String? ->
+      withContext(Dispatchers.Main) {
+        val notice = host?.notice ?: return@withContext
+        if (title != null && body != null) notice.arm(title, body, appContext.currentActivity) else notice.disarm()
+      }
+    }
+
     /** The bundled page's passkey domain, null when it names none. */
     Function("passkeyDomain") {
       PasskeyRequest.bundled(context)?.rpId

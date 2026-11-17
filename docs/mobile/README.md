@@ -203,7 +203,7 @@ iOS suspends an app soon after it leaves the foreground, and the web view with i
 - **The page listens to the app, not to `visibilitychange`.** By WebKit's source, a web view in a window is visible only while its app is out of the background, so the page's own `visibilitychange` should follow the app. Nobody has watched it on a phone, and the event can come after iOS has suspended the page, so the app tells the page instead.
 - **The web view's process is WebKit's to run.** A native proof runs in the app's process, which the background task keeps running. Proving with bb.js, and sending, run in the web view's process. By WebKit's source, WebKit keeps that process running while a request from the app is in flight, which a payment is, and asks iOS for the app's background time itself. Nobody has watched either on a phone.
 
-Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves ([the Android app](./android.md#leaving-the-app)).
+Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves. `LeaveNotice.kt` posts the leave notice, and the service shows it as its own notification ([the Android app](./android.md#leaving-the-app)).
 
 ## What the app does
 
