@@ -23,8 +23,6 @@ import {
   type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
-  runOperation,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -59,11 +57,10 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { bytesToHex, formatUnits, TransactionReceiptNotFoundError } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { withTimeout } from "@obsidion/front-core"
+import { withTimeout } from "../../lib/withTimeout"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
@@ -71,7 +68,9 @@ import { saveIdentity, type OnboardingKeys } from "../../session/account"
 import { markCreatedHere } from "../migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
+import { runOperation } from "../operations/operations"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
@@ -80,9 +79,13 @@ import {
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
-import { noteSponsoredMine } from "../withdraw/withdrawGateway"
-import { currentDeployment, runBurn, withdrawalOptions } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "@obsidion/front-core"
+import {
+  currentDeployment,
+  noteSponsoredMine,
+  runBurn,
+  withdrawalOptions,
+} from "../withdraw/withdrawGateway"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
@@ -750,13 +753,13 @@ export async function buildBackupFlowDeps(input: {
                 {
                   userAccount: keys.account,
                   useRawAmount: true,
-                  withdrawal: withdrawalOptions(l1PublicClient(config), envTuple),
+                  withdrawal: withdrawalOptions(config, envTuple),
                   proverTip,
                   operationId: op.operationId,
                   onTxHash,
                 },
               ),
-            ownAllowance: false,
+            reportContext: "backup:fund",
           }),
       )
       if (!result) return

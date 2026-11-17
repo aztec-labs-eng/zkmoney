@@ -27,14 +27,13 @@ import { serve, type PageEntry } from "../src/app/serve"
 import { passkeySigner } from "../src/app/signer"
 import { withdrawFacts } from "../src/app/withdraw"
 import type { EngineState, Sent, WithdrawFlowState } from "../src/protocol"
+import { account as heldAccount } from "./harness"
 import { recipientsOf } from "./support/recipients"
 import { quotesOf } from "./support/withdrawQuotes"
-import { account as heldAccount } from "./harness"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
 const BLOCKED = { code: "sanctioned", message: "This address is on a sanctions list" }
-const ADDRESS = `0x${"1f".repeat(32)}`
 const FACTORY = `0x${"fa".repeat(20)}`
 const BASE = {
   chainId: 8453,
@@ -117,21 +116,12 @@ const facts = (network: Network, features: Features, tuple = TUPLE) =>
     txAmountCap: 1_000_000n * DAI,
   })
 
+/** The harness account, over the withdraw facts `read` gives and a Main balance of 10,000 DAI. */
 const account = (
   read: OpenedAccount["readWithdrawFacts"],
   over: Partial<OpenedAccount> = {},
 ): OpenedAccount =>
-  heldAccount(
-    {
-      address: ADDRESS,
-      readWithdrawFacts: read,
-      send: () => Promise.reject(new Error("no payment")),
-      createPaylink: () => Promise.reject(new Error("no payment")),
-      createRequestLink: () => Promise.reject(new Error("no payment")),
-      ...over,
-    },
-    { read: () => Promise.resolve(10_000n * DAI) },
-  )
+  heldAccount({ readWithdrawFacts: read, ...over }, { read: () => Promise.resolve(10_000n * DAI) })
 
 let close: (() => void) | undefined
 afterEach(() => {
