@@ -145,7 +145,7 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
       prepared = true
     },
     sponsor: () => Promise.resolve(rail()),
-    subscribed: (sponsor) => void noted.push(sponsor),
+    sponsorMined: (sponsor) => void noted.push(sponsor),
     paylinks: () => Promise.resolve({ createSponsoredPaylink }),
     voucherAvailable: () => Promise.resolve(true),
     voucherRail: () => Promise.resolve(VOUCHER),
@@ -305,9 +305,9 @@ describe("sending to a name", () => {
 
   it.each([
     { name: "a send that carried a subscribe lands", subscribes: true, lands: true, noted: 1 },
-    { name: "a send that rode a held note lands", subscribes: false, lands: true, noted: 0 },
+    { name: "a send that rode a held note lands", subscribes: false, lands: true, noted: 1 },
     { name: "a send that carried a subscribe fails", subscribes: true, lands: false, noted: 0 },
-  ])("notes the subscription only once $name", async ({ subscribes, lands, noted }) => {
+  ])("notes its sponsor only once $name", async ({ subscribes, lands, noted }) => {
     const page = payments({ sponsor: () => Promise.resolve(rail(subscribes)) })
     const sent = await page.made.send({ amount: "5", tag: "bob" })
     expect(page.noted).toEqual([])

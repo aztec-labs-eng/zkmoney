@@ -48,8 +48,11 @@ export interface PaymentsDeps {
    * carries while the account holds no note.
    */
   sponsor(): Promise<ClaimSponsorContext>
-  /** A batch that carried `sponsor`'s subscribe landed, so the next one rides without asking again. */
-  subscribed(sponsor: ClaimSponsorContext): void
+  /**
+   * A batch on `sponsor` landed: notes the subscribe it carried, so the next batch rides without
+   * asking again, and owes its FPC a refuel check. It never throws.
+   */
+  sponsorMined(sponsor: ClaimSponsorContext): void
   paylinks(): Promise<Pick<PaylinkService, "createSponsoredPaylink">>
   /** Whether a paylink made now can carry a voucher. Never rejects. */
   voucherAvailable(): Promise<boolean>
@@ -116,9 +119,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
     const included = taken
       .then(() => landed)
       .then(
-        () => {
-          if (sponsor.subscribe) deps.subscribed(sponsor)
-        },
+        () => deps.sponsorMined(sponsor),
         (e: unknown) => console.warn("[tx.failed]", e),
       )
     try {
