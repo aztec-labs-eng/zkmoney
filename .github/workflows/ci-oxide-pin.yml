@@ -59,6 +59,7 @@ jobs:
           # narrower, read-only credential. The step says so explicitly when the
           # read fails.
           GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.OXIDE_SUBMODULE_PAT || secrets.GITHUB_TOKEN }}
-          # That merge's base commit. A push and a manual run have none.
+          # On a pull request, the merge's first parent. A push and a manual run
+          # have none.
           PIN_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: .github/scripts/assert-oxide-pin-on-main.sh

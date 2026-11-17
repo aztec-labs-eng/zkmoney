@@ -137,7 +137,6 @@ for (const [name, branches] of [
     assert.doesNotMatch(result.stdout, /::error::/)
   })
 
-// Each failure names the pin, the commits it leaves out, the base's pin and how the two relate.
 for (const [name, branches, overrides, said] of [
   [
     "a pin behind the base's",
@@ -190,7 +189,8 @@ for (const [name, branches, overrides, said] of [
     "an oxide the token cannot read",
     { fork: "a3", base: "a3", head: "a3" },
     { OXIDE_REPO: "aztec-labs-eng/unreadable" },
-    /^::error::.*aztec-labs-eng\/unreadable\b/m,
+    // Names no pin, which tells it from the line for a pin main lacks.
+    /^::error::(?!.*\ba3\b).*aztec-labs-eng\/unreadable\b/m,
   ],
 ])
   test(`a push fails with ${name}, as before`, () => {
