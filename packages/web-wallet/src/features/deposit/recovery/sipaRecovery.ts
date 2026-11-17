@@ -49,7 +49,8 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
-import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../../config/oxideTuple"
 import {
   healRegistrationDeposits,
   type RegistrationSeedStores,

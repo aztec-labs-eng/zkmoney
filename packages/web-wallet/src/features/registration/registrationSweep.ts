@@ -46,7 +46,8 @@ import {
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import {
   assertSweepCapacity,
   readSipaDeployed,

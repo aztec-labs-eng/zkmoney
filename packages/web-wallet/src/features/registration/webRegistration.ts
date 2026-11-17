@@ -36,7 +36,8 @@ import {
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
 
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageFacts, PageChain } from "../../session/pageChain"
