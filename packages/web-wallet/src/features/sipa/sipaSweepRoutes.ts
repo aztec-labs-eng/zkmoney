@@ -3,7 +3,7 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaSweepRoute } from "@obsidion/sdk"
 import { sipaSweepRoutes } from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 
 /**
