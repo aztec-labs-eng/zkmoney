@@ -4,12 +4,14 @@ import { formatUnits, type Address } from "viem"
 import {
   bestEffort,
   depositsOffered,
+  formatPublicLimit,
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
   selectSipaDeposit,
   sipaSweepsReceived,
   unresolvedSendState,
+  usdFigureGrouped,
   useStore,
   type AddressRoute,
   type SIPADepositPhase,
@@ -75,7 +77,6 @@ import { AddressLimitsDetail } from "../AddressLimits"
 import { ADDRESS_RECHECK_NOTE, swapCapacityNote } from "../../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
-import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
 import { sourceFromTarget } from "../../limits/capacitySources"
 import { targetEligibility, useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "../fundingCapacity"
