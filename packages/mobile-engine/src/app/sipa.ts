@@ -266,22 +266,6 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
   const account = fixed("account", deps.account)
   const keys = openSipaKeys(page, deps.wallet, account, () => Promise.resolve(deps.msk))
   const recipient = deps.account.getAddress().toString()
-  const addresses = createSipaAddresses({
-    page,
-    store,
-    wallet: deps.wallet,
-    keys,
-    discovery: () => deps.discovery(),
-    // The pool's addresses are this account's.
-    identity: memoryStore({
-      loaded: true,
-      failed: false,
-      value: { address: recipient, claimedAt: 0, ...(deps.tag && { handle: deps.tag }) },
-    }),
-    registrationPending: () => new RegistrationPendingError({ pending: "message" }),
-    wakeBroadcasts: () => broadcasts.wake(),
-    wake: deps.wake,
-  })
   const broadcasts = openAccountBroadcasts({
     wallet: deps.wallet,
     db: deps.db,
@@ -313,6 +297,22 @@ export function openAccountSipa(deps: AccountSipaDeps): AccountSipa {
     txState: broadcastState,
     wake: deps.wake,
     now: deps.now,
+  })
+  const addresses = createSipaAddresses({
+    page,
+    store,
+    wallet: deps.wallet,
+    keys,
+    discovery: () => deps.discovery(),
+    // The pool's addresses are this account's.
+    identity: memoryStore({
+      loaded: true,
+      failed: false,
+      value: { address: recipient, claimedAt: 0, ...(deps.tag && { handle: deps.tag }) },
+    }),
+    registrationPending: () => new RegistrationPendingError({ pending: "message" }),
+    wakeBroadcasts: () => broadcasts.wake(),
+    wake: deps.wake,
   })
   const replay = depositReplay({
     milestones: deps.milestones,
