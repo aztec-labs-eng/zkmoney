@@ -12,7 +12,7 @@ import {
   size,
   space,
   Text,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { debugText } from "../../logic/failure/failure"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
@@ -64,7 +64,7 @@ export function SignInScreen({ route, busy, failure, dataStayed, sessionEnded, o
           </Text>
         </View>
         <View style={styles.actions}>
-          <Button label={copy.logIn} disabled={!route} onPress={onSignIn} />
+          <Button title={copy.logIn} isDisabled={!route} onPress={onSignIn} />
           {failure ? (
             <FailureMessage failure={failure} style={styles.message} />
           ) : (
