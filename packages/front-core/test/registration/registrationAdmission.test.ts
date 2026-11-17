@@ -1,14 +1,17 @@
-import type { SipaDeposit } from "@obsidion/front-core"
+// @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { REGISTRATION_ASK_DEPOSIT_TOTAL as ASKS } from "@obsidion/core/constants"
 import {
   admissionFloor,
   depositAdmitted,
   refundedEntry,
-} from "../../../src/features/registration/admission"
-import { pendingRecord, SIPA } from "../../support/registrationFixtures"
+} from "../../src/core/registration/admission"
+import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import { pendingRegistration, REG } from "../__test-helpers__/registrationFixtures"
 
+const SIPA = REG.sipaAddress
 // A drawn tag: the registration is at the earned price.
-const record = pendingRecord({ route: "random" })
+const record = pendingRegistration({ route: "random" })
 const deposit = (over: Partial<SipaDeposit>) => ({ sipaAddress: SIPA, ...over } as SipaDeposit)
 /** A claimed sweep of `usdc` six-decimal units onto the 18-decimal row the floor is priced on. */
 const usdcSweep = (usdc: bigint) =>
@@ -36,7 +39,7 @@ describe("a registration's deposit admits", () => {
       true,
     ],
   ])("%s: %s", (_, held, admitted) => {
-    expect(depositAdmitted(record, held(admissionFloor(record)))).toBe(admitted)
+    expect(depositAdmitted(record, held(admissionFloor(record, ASKS)), ASKS)).toBe(admitted)
   })
 
   it.each([
@@ -49,15 +52,23 @@ describe("a registration's deposit admits", () => {
     ],
   ])("on %s, by the record's own expectation", (_, over, admitted) => {
     const priced = { ...record, ...over }
-    const held = deposit({ heldBalance: String(admissionFloor(priced)) })
-    expect(depositAdmitted(priced, held)).toBe(admitted)
+    const held = deposit({ heldBalance: String(admissionFloor(priced, ASKS)) })
+    expect(depositAdmitted(priced, held, ASKS)).toBe(admitted)
+  })
+
+  it.each([
+    ["no signed schedule", undefined, 20n, 20n],
+    ["a signed floor over the earned ask", { deadline: 1, fee: "4", minDeposit: "26" }, 20n, 20n],
+    ["a signed floor under the earned ask", { deadline: 1, fee: "4", minDeposit: "6" }, 20n, 10n],
+  ])("floors at the lower of the earned ask it is given and %s", (_, terms, earned, floor) => {
+    expect(admissionFloor({ terms }, { ...ASKS, earned_tag: earned })).toBe(floor)
   })
 
   it("carries a refund's entry onto the record only when the refund met the floor", () => {
-    const floor = admissionFloor(record)
+    const floor = admissionFloor(record, ASKS)
     const txHash = `0x${"ab".repeat(32)}` as const
-    expect(refundedEntry(record, { amount: floor - 1n, txHash })).toBeUndefined()
-    expect(refundedEntry(record, { amount: floor, txHash })).toEqual({
+    expect(refundedEntry(record, { amount: floor - 1n, txHash }, ASKS)).toBeUndefined()
+    expect(refundedEntry(record, { amount: floor, txHash }, ASKS)).toEqual({
       sipaAddress: SIPA,
       recoveryTxHash: txHash,
       amount: floor.toString(),
