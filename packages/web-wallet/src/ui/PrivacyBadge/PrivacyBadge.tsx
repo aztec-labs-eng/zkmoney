@@ -1,4 +1,10 @@
-import { Icon, PrimaryGradientButton, PrivacyRing, RowChevron } from "@obsidion/web-ds"
+import {
+  Icon,
+  PrimaryGradientButton,
+  PrivacyRing,
+  RowChevron,
+  SheetActions,
+} from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import { CornerButton } from "../flow/CornerButton/CornerButton"
 import { Modal } from "../Modal"
@@ -168,11 +174,13 @@ export function PrivacyRatedModal({ note, onClose }: { note?: string; onClose: (
         ))}
         <p className={styles.note}>{copy.levelsNote}</p>
       </div>
-      <PrimaryGradientButton
-        title={copy.gotIt}
-        onClick={onClose}
-        className="ww-deposit-sheet__cta"
-      />
+      <SheetActions className={styles.actions}>
+        <PrimaryGradientButton
+          title={copy.gotIt}
+          onClick={onClose}
+          className="ww-deposit-sheet__cta"
+        />
+      </SheetActions>
     </Modal>
   )
 }

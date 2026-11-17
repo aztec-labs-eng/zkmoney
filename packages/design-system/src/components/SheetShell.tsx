@@ -73,7 +73,7 @@ export function SheetShell({
       </div>
       {children && <div className="zkm-sheet-shell__body">{children}</div>}
       {(primary || secondary) && (
-        <div className="zkm-sheet-shell__actions">
+        <SheetActions>
           {note && <p className="zkm-sheet-shell__note">{note}</p>}
           {primary && (
             <PrimaryGradientButton
@@ -96,8 +96,27 @@ export function SheetShell({
               {secondary.label}
             </button>
           )}
-        </div>
+        </SheetActions>
       )}
+    </div>
+  )
+}
+
+export interface SheetActionsProps {
+  children: ReactNode
+  className?: string
+}
+
+/**
+ * A sheet's actions, pinned to the bottom of its scrolling card while the content scrolls under
+ * them. The host sets `--sheet-actions-inset` to its bottom padding.
+ */
+export function SheetActions({ children, className }: SheetActionsProps) {
+  return (
+    <div
+      className={className ? `zkm-sheet-shell__actions ${className}` : "zkm-sheet-shell__actions"}
+    >
+      {children}
     </div>
   )
 }
