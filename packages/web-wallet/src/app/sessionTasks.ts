@@ -4,14 +4,13 @@
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
+  BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
   balanceScope,
   bestEffort,
   bridgeInRebuild,
-  broadcastGate,
   bridgeInTracker,
-  chainPricing,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
@@ -28,9 +27,9 @@ import {
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
+  provingBusy,
   provingMarks,
   rebuildPaylinks,
-  registrationPricing,
   isMoveBurn,
   keyedService,
   moveQuotes,
@@ -59,8 +58,9 @@ import {
   type OldVersionWithdrawal,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
+  type Prover,
   type ReadonlyStore,
-  type RegistrationPricing,
+  type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
   type SponsoredAllowance,
@@ -83,7 +83,6 @@ import { metadataRecordStates, oldVersionsByRecord } from "../features/migration
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
-import { reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -99,15 +98,9 @@ import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
-import {
-  createSipaAddresses,
-  openSipaDiscovery,
-  openSipaKeys,
-  resolverDeployments,
-  sipaPipeline,
-} from "@obsidion/front-core"
-import { sipaPipelineReports } from "../features/deposit/sipaPipelineReports"
-import { sipaRailPage } from "../features/deposit/sipaRailPage"
+import { createSipaAddresses } from "../features/deposit/sipaAddresses"
+import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
+import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
 import { upgradeLockReads } from "../features/migration/upgradeLock"
@@ -123,6 +116,11 @@ import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import {
+  chainPricing,
+  registrationPricing,
+  type RegistrationPricing,
+} from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -133,14 +131,8 @@ import {
   registrationRefunds,
   sponsoredRail,
 } from "../features/registration/registrationTasks"
-import {
-  registrationPendingError,
-  type RailQuery,
-} from "../features/registration/sponsoredRailReadiness"
-import {
-  buildWebDetectionDeps,
-  registrationScheduleForSipa,
-} from "../features/registration/webRegistration"
+import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
+import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
@@ -289,6 +281,34 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     },
   }
 }
+
+/**
+ * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
+ * local proving is single-flight, so an attempt never starts under another proof.
+ */
+const broadcastGate = (
+  proving: Prover,
+): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
+  // Checked in the same synchronous block that registers the proof, so a user flow raised during
+  // the attempt's reads makes it wait instead of colliding with it.
+  runExclusive: async (attempt) => {
+    if (provingBusy(proving.state.get())) throw new BroadcastDeferred(Date.now())
+    let result!: Awaited<ReturnType<typeof attempt>>
+    await proving.runBackground(async () => {
+      result = await attempt()
+    })
+    return result
+  },
+  busy: () => provingBusy(proving.state.get()),
+  describe: (job) =>
+    job.kind === "pool"
+      ? undefined
+      : {
+          flow: "deposit",
+          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
+          background: true,
+        },
+})
 
 /** Builds the session's feature tasks, services and views over its core, `session`. */
 export function sessionTasks(session: Core) {
@@ -591,7 +611,7 @@ export function sessionTasks(session: Core) {
   const sipaKeys = account
     ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
     : null
-  const sipaDiscovery = openSipaDiscovery(sipaRailPage(deps.page), wallet, session.contractService)
+  const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   // The account's sponsored allowance, read over its services once they are up.
   const sponsorOn =
     account &&
@@ -604,7 +624,7 @@ export function sessionTasks(session: Core) {
       async (signal) => readSponsoredAllowance(await sponsorOn(signal)),
       async (read, signal) => readAllowanceUsage(await sponsorOn(signal), read),
     )
-  const deployments = resolverDeployments(page.query, sipaRailPage(deps.page))
+  const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
     owed: session.owedRefuels,
@@ -615,10 +635,7 @@ export function sessionTasks(session: Core) {
     work && account && token && sipaKeys
       ? sipaPipeline({
           store: sipaDeposits,
-          registrationScheduleFor: (sipa) =>
-            registrationScheduleForSipa(session.registrations, sipa),
-          tokenServiceFor: (holder, l2Token) => l2TokenService(deps.page, holder, l2Token),
-          reports: sipaPipelineReports,
+          registrations: session.registrations,
           db,
           wallet,
           keys: sipaKeys,
@@ -633,7 +650,7 @@ export function sessionTasks(session: Core) {
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
-          page: sipaRailPage(deps.page),
+          page: deps.page,
         })
       : null
   const previous = signIn?.previousAccount
@@ -657,13 +674,13 @@ export function sessionTasks(session: Core) {
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
-      page: sipaRailPage(deps.page),
+      page: deps.page,
       store: sipaDeposits,
       wallet,
       keys: sipaKeys,
       discovery: sipaDiscovery,
       identity: session.identity,
-      registrationPending: registrationPendingError(railPending),
+      railPending,
       wakeBroadcasts,
       wake,
     })
@@ -706,11 +723,7 @@ export function sessionTasks(session: Core) {
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
-    chainPricing(
-      () => session.page,
-      () => l1PublicClient(session.page.config),
-    ),
-    reportShortAsk,
+    chainPricing(() => session.page),
   )
   const funding = fundingTransfers(
     page.query,
@@ -731,7 +744,7 @@ export function sessionTasks(session: Core) {
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
   })
-  const gate = broadcastGate(page.prover, page.now)
+  const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
     ...gate,
     executors: (wallet) => ({
