@@ -15,6 +15,12 @@
       "types": "./dist/features/url.d.ts",
       "import": "./dist/features/url.js",
       "require": "./dist/features/url.js"
+    },
+    "./bake": {
+      "source": "./src/features/bake.ts",
+      "types": "./dist/features/bake.d.ts",
+      "import": "./dist/features/bake.js",
+      "require": "./dist/features/bake.js"
     }
   },
   "scripts": {
