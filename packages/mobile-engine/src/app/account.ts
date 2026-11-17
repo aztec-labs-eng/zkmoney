@@ -38,6 +38,7 @@ import {
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
+  subscriptionKey,
   within,
   type Database,
   type OxideIdentityDeps,
