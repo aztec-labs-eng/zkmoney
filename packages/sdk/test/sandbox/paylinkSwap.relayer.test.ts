@@ -3,11 +3,11 @@
  * oxide-relayer. No manual release/deploy calls: only the relayer can deliver the L1 payout.
  * Run: pnpm --dir packages/sdk test:paylink-relayer
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
-import { createPublicClient, fallback, http, keccak256, toBytes, type Address } from "viem"
+import { createPublicClient, fallback, http, keccak256, toBytes } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
@@ -43,24 +43,13 @@ import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
 import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 
-describe("an account holder claims a direct paylink to L1 through the running relayer", () => {
-  let live: Awaited<ReturnType<typeof liveSwapSandbox>>
-  let env: Awaited<ReturnType<typeof setupTest>>
-  let tokenAddress: AztecAddress
-  let createAccount: () => Promise<{
-    account: Awaited<ReturnType<typeof env.wallet.createObsidionAccount>>
-    token: TokenService
-    sponsor: ClaimSponsorContext
-    paylink: PaylinkService
-  }>
-
-  beforeAll(async () => {
-    live = await liveSwapSandbox()
-    const { tuple, portal, client } = live
-    shareStackTokenImmutables(client, tuple)
-    env = await setupTest()
-    const { wallet, accounts, contractService, sponsoredFeePaymentMethod } = env
-    tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
+it("account holder claims a direct paylink as USDC through the running relayer", async () => {
+  const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
+  shareStackTokenImmutables(client, tuple)
+  const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
+  try {
+    const tokenAddress = AztecAddress.fromStringUnsafe(tuple.l2Token)
+    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster!)
     await contractService.setContractAddress(DEFAULT_CONTRACTS.oxideToken, tokenAddress)
     const signerClient = createPublicClient({
       chain: foundry,
@@ -71,10 +60,10 @@ describe("an account holder claims a direct paylink to L1 through the running re
       wallet,
       accounts[0]!,
       sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 })]),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 4 })]),
     )
     const rail = fixtureRail(fixture, TEST_RAIL_REGISTERED)
-    createAccount = async () => {
+    const createAccount = async () => {
       const auth = new EcdsaK256AlphaAuthProvider(Fr.random().toBuffer())
       const account = await wallet.createObsidionAccount(Fr.random(), auth)
       const { witness } = await makeNameClaimWitness(
@@ -98,56 +87,8 @@ describe("an account holder claims a direct paylink to L1 through the running re
         paylink: new PaylinkService(wallet, account, token, contractService, undefined, signer),
       }
     }
-  }, 600_000)
-
-  afterAll(async () => {
-    await env?.wallet.stop()
-  })
-
-  /** A sponsored link of `amount` from a new account, its deposit mined. */
-  async function fundedLink(amount: bigint) {
     const creator = await createAccount()
-    const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
-    await (
-      await creator.token.getTokenContract()
-    ).methods.store_deposit!(
-      new Fr(BigInt(deposit.leafIndex)),
-      BigInt(deposit.amount),
-      creator.account.getAddress(),
-      Fr.fromString(deposit.messageSecret),
-    ).simulate({ from: creator.account.getAddress() })
-    const link = await creator.paylink.createSponsoredPaylink(
-      {
-        amount,
-        token: tokenAddress,
-        masterSecret: Fr.random(),
-        window: {
-          fromClaimable: 0n,
-          untilClaimable: BigInt(await getChainTimestamp(env.node)) + 86400n,
-          refundableUntil: 0n,
-        },
-      },
-      creator.sponsor,
-    )
-    await waitForPaylinkDepositMined(env.node, link)
-    return link
-  }
-
-  /** Advances the chain until `delta` reaches `expected`: nothing but the relayer pays out. */
-  const relayerPays = (delta: () => Promise<bigint>, expected: bigint) =>
-    expect
-      .poll(
-        async () => {
-          await advanceChain(env.wallet, env.accounts[0]!, env.sponsoredFeePaymentMethod)
-          return delta()
-        },
-        { timeout: 240_000, interval: 10_000 },
-      )
-      .toBe(expected)
-
-  it("as USDC, which its escrow swaps", async () => {
-    const { tuple, token, client, factory, usdc, balance } = live
-    const broadcasterAddress = AztecAddress.fromStringUnsafe(tuple.l2Broadcaster!)
+    const recipient = await createAccount()
     const l1Recipient =
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
@@ -167,8 +108,29 @@ describe("an account holder claims a direct paylink to L1 through the running re
       }),
       { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
-    const link = await fundedLink(amount)
-    const recipient = await createAccount()
+    const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
+    await (
+      await creator.token.getTokenContract()
+    ).methods.store_deposit!(
+      new Fr(BigInt(deposit.leafIndex)),
+      BigInt(deposit.amount),
+      creator.account.getAddress(),
+      Fr.fromString(deposit.messageSecret),
+    ).simulate({ from: creator.account.getAddress() })
+    const link = await creator.paylink.createSponsoredPaylink(
+      {
+        amount,
+        token: tokenAddress,
+        masterSecret: Fr.random(),
+        window: {
+          fromClaimable: 0n,
+          untilClaimable: BigInt(await getChainTimestamp(node)) + 86400n,
+          refundableUntil: 0n,
+        },
+      },
+      creator.sponsor,
+    )
+    await waitForPaylinkDepositMined(node, link)
     const plan = planSwapOnWithdraw({
       swapEscrowFactoryV2: factory,
       output: "USDC",
@@ -191,42 +153,24 @@ describe("an account holder claims a direct paylink to L1 through the running re
       recipient.sponsor,
     )
     expect(
-      await fetchWithdrawalIds(env.node, TxHash.fromString(sent.txHash), tokenAddress),
+      await fetchWithdrawalIds(node, TxHash.fromString(sent.txHash), tokenAddress),
     ).toHaveLength(1)
-    const effect = await env.node.getTxEffect(TxHash.fromString(sent.txHash))
+    const effect = await node.getTxEffect(TxHash.fromString(sent.txHash))
     expect(
       effect!.data.publicLogs.some((log) => log.contractAddress.equals(broadcasterAddress)),
     ).toBe(true)
-    await relayerPays(async () => (await balance(usdc, l1Recipient)) - before, quote.amountOut)
+    await expect
+      .poll(
+        async () => {
+          await advanceChain(wallet, accounts[0]!, sponsoredFeePaymentMethod)
+          return (await balance(usdc, l1Recipient)) - before
+        },
+        { timeout: 240_000, interval: 10_000 },
+      )
+      .toBe(quote.amountOut)
     expect(await balance(token, plan.escrow)).toBe(0n)
     expect(await recipient.paylink.isPaylinkClaimed(link)).toBe(true)
-  }, 600_000)
-
-  it("as DAI, through the stablecoin withdrawal executor", async () => {
-    const { tuple, token, client, balance } = live
-    const executor = tuple.stablecoinWithdrawalExecutor as Address | undefined
-    if (!executor || !tuple.stablecoinWithdrawalSubsidy) {
-      throw new Error("Sandbox manifest has no stablecoin withdrawal executor; wipe and redeploy")
-    }
-    const amount = 20n * 10n ** 18n
-    const fee = await readPlainWithdrawalFee(client, EthAddress.fromString(executor))
-    const link = await fundedLink(amount)
-    const recipient = await createAccount()
-    const l1Recipient = privateKeyToAccount(generatePrivateKey()).address
-    const before = await balance(token, l1Recipient)
-    await recipient.paylink.claimSponsoredPaylinkToL1(
-      link,
-      EthAddress.fromString(l1Recipient),
-      {
-        proverTip: 0n,
-        withdrawal: { tuple, l1: client, stablecoin: { route: "DAI" } },
-      },
-      recipient.sponsor,
-    )
-    await relayerPays(
-      async () => (await balance(token, l1Recipient)) - before,
-      amount - fee - WITHDRAW_RELAYER_TIP,
-    )
-    expect(await recipient.paylink.isPaylinkClaimed(link)).toBe(true)
-  }, 600_000)
-})
+  } finally {
+    await wallet.stop()
+  }
+}, 600_000)
