@@ -49,7 +49,7 @@ export function PrivacyRing({ tones, size = 18 }: PrivacyRingProps) {
 
 export interface PrivacyRatingProps {
   tones: PrivacyRingProps["tones"]
-  /** The level, as "Fully private". */
+  /** The level, as "High". */
   label: string
   /** "inline" sits in a row's trailing slot; "pill" is an outlined capsule, as in a page header. */
   variant?: "inline" | "pill"

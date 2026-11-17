@@ -69,7 +69,7 @@ import { contactKindOf, contactRating } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactsScreen/ContactsScreen"
 import { Modal } from "../../../ui/Modal"
 import { PrivacyRatedModal } from "../../../ui/PrivacyBadge/PrivacyBadge"
-import levelCopy from "../privacyLevel.copy"
+import badgeCopy from "../../../ui/PrivacyBadge/PrivacyBadge.copy"
 import { useWalletPrivacy } from "../../../session/useWalletPrivacy"
 import {
   contactDetail,
@@ -542,9 +542,12 @@ function ContactDetail() {
             <PrivacyRating
               variant="pill"
               tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
-              label={levelCopy[rating.level]}
+              label={badgeCopy.level[rating.level]}
               hideLabel={phone}
-              ariaLabel={fmt(copy.privacy, { level: levelCopy[rating.level] })}
+              ariaLabel={fmt(copy.privacy, {
+                level: badgeCopy.level[rating.level],
+                rated: badgeCopy.rated,
+              })}
               onClick={() => setExplainerOpen(true)}
             />
           )}
