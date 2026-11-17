@@ -614,7 +614,7 @@ describe("engine sign-in's tag", () => {
 
   it("keeps the account through a failed open, and lets another try open it", async () => {
     const opens = [
-      () => Promise.reject(new WalletError("network.unreachable")),
+      () => Promise.reject(new WalletError("wallet.notReady")),
       () => Promise.resolve(account({ name: named("bob") })),
     ]
     const page = (open = running(() =>
@@ -628,7 +628,7 @@ describe("engine sign-in's tag", () => {
     expect(page.states.at(-1)?.signIn).toMatchObject({
       step: "needsTag",
       confirming: false,
-      failure: { code: "network.unreachable" },
+      failure: { code: "wallet.notReady" },
     })
     expect(page.states.at(-1)?.account).toBeUndefined()
     await page.request("signInAction", confirm("bob"))
@@ -658,6 +658,55 @@ describe("engine sign-in's tag", () => {
     land(account({ name: named("bob") }))
     expect(await first).toEqual({ ok: true, value: null })
     expect(page.states.at(-1)?.account).toMatchObject({ tag: "bob" })
+  })
+
+  it("drops the account once the app makes a passkey, which it then signs with", async () => {
+    const page = (open = running(() => Promise.resolve(booted({ find: async () => unnamed() }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const recording = JSON.stringify({
+      userHandle: bytesToHex(encodeUserHandle("ada")),
+      created: registration(),
+      read,
+    })
+    expect(await page.request("createPasskeyFromRecord", recording)).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.signIn).toBeUndefined()
+    expect(await page.request("signInAction", confirm("bob"))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("keeps no account waiting once the engine closed", async () => {
+    let lookUp!: (found: FoundAccount) => void
+    const late = running(() =>
+      Promise.resolve(booted({ find: () => new Promise((done) => (lookUp = done)) })),
+    )
+    const looking = late.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(lookUp).toBeDefined())
+    late.engine.close()
+    lookUp(unnamed())
+    expect(await looking).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(late.engine.state.get().signIn).toBeUndefined()
+    late.stop()
+
+    let land!: (held: OpenedAccount) => void
+    const opening: FoundAccount = { stale: false, open: () => new Promise((done) => (land = done)) }
+    const page = running(() =>
+      Promise.resolve(booted({ find: async () => unnamed(() => opening) })),
+    )
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const confirming = page.request("signInAction", confirm("bob"))
+    await vi.waitFor(() => expect(land).toBeDefined())
+    page.engine.close()
+    land(account({ name: named("bob") }))
+    expect(await confirming).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(page.engine.state.get().signIn).toBeUndefined()
+    page.stop()
   })
 
   it("drops the account on cancel, and on another sign-in, even one that fails", async () => {

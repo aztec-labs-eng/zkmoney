@@ -463,6 +463,7 @@ export function createEngine(deps: EngineDeps): Engine {
           throw new WalletError("invariant", "the emptied PXE still holds another account")
       }
       if (found.withTag) {
+        if (closed) throw new WalletError("aborted", "the engine closed")
         entered = false
         awaiting.set({ withTag: found.withTag })
         return undefined
@@ -480,6 +481,8 @@ export function createEngine(deps: EngineDeps): Engine {
     // The app signs with the passkey it creates, so it must not replace a signed-in account's.
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
+    // The app then signs with the new passkey, so a sign-in's account must not open after it.
+    awaiting.set(undefined)
     const passkey = await signup.creatingPasskey((stage) =>
       deps.createPasskey(
         {
@@ -598,6 +601,7 @@ export function createEngine(deps: EngineDeps): Engine {
         await opening(found, true)
       } catch (e) {
         entered = false
+        if (closed) throw e
         awaiting.set({ withTag, failure: failureOf(e) })
         return null
       }
@@ -637,6 +641,7 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     close() {
       closed = true
+      awaiting.set(undefined)
       runtime?.stop()
       opened.get()?.milestones.stop()
       account.close()

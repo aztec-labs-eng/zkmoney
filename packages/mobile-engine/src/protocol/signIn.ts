@@ -24,7 +24,7 @@ export interface EngineSignIn {
 export type SignInAction =
   /** Opens the account under the typed tag, once it hashes to the account's. */
   | { action: "confirmTag"; tag: string }
-  /** Drops the account, for another sign-in or a sign-up. */
+  /** Drops the account, for another sign-in or a sign-up. Refused while a tag opens it. */
   | { action: "cancel" }
 
 export interface SignInRequests {
