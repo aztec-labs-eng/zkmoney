@@ -67,7 +67,7 @@ export interface ClaimsDeps {
  * the rail's sponsor, which the page does not build yet. A rebuild re-signs with no grant, since the
  * claim spent it.
  */
-export type ClaimPorts = Omit<RegistrationPorts, "resumeDeps" | "reportSchedule" | "sponsor">
+export type ClaimPorts = Omit<RegistrationPorts, "resumeDeps" | "reportSchedule">
 
 export interface AccountClaims {
   claim: ClaimTag

@@ -27,6 +27,7 @@ import type { NameClaimRecord } from "../../src/engine/nameClaims"
 import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
 import {
   createRegistrationBroadcaster,
+  readyRegistrationBroadcaster,
   registrationBroadcastSeen,
   type RegistrationBroadcasterDeps,
 } from "../../src/oxide/registrationBroadcast"
@@ -103,16 +104,19 @@ const {
   fetchSipaEvents: vi.fn(),
 }))
 
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  assertSubsidySweepsSipa,
-  buildSipaSweepBroadcasts,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
-  claimFpcSponsoredFee: () => ({}),
-  encodeRegistrationProofs: () => "0x",
-  fetchSipaEvents,
-}))
+async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sdk")>) {
+  return {
+    ...(await importOriginal()),
+    assertSubsidySweepsSipa,
+    buildSipaSweepBroadcasts,
+    buildClaimSponsorPayload,
+    buildClaimSubscribePayload,
+    claimFpcSponsoredFee: () => ({}),
+    encodeRegistrationProofs: () => "0x",
+    fetchSipaEvents,
+  }
+}
+vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: the sweep and claim payload builders take no seam; moved with them from web-wallet's webRegistrationBroadcastTokens tests
 
 const PAYLOAD = {
   sipaAddress: SIPA,
@@ -202,7 +206,7 @@ function harness(
       return { ...SPONSOR, ...opts.sponsor } as never
     },
   }
-  return { broadcast: createRegistrationBroadcaster(deps), client, sent, claimsAtSponsor }
+  return { deps, broadcast: createRegistrationBroadcaster(deps), client, sent, claimsAtSponsor }
 }
 
 async function broadcastCall(opts: Parameters<typeof harness>[0] = {}) {
@@ -249,9 +253,10 @@ describe("createRegistrationBroadcaster", () => {
   })
 
   it("does not publish when the subsidy would deploy another SIPA", async () => {
-    assertSubsidySweepsSipa.mockRejectedValue(new Error("would deploy"))
+    const refused = new Error("would deploy")
+    assertSubsidySweepsSipa.mockRejectedValue(refused)
     const { broadcast, sent } = harness()
-    await expect(broadcast(PAYLOAD as never)).rejects.toThrow("would deploy")
+    await expect(broadcast(PAYLOAD as never)).rejects.toBe(refused)
     expect(buildSipaSweepBroadcasts).not.toHaveBeenCalled()
     expect(sent).toEqual([])
   })
@@ -332,6 +337,40 @@ describe("createRegistrationBroadcaster", () => {
         subsidy,
       ]),
     )
+  })
+})
+
+describe("readyRegistrationBroadcaster", () => {
+  beforeEach(() => {
+    assertSubsidySweepsSipa.mockReset().mockResolvedValue(undefined)
+    buildSipaSweepBroadcasts.mockReset().mockReturnValue([])
+  })
+
+  it("refuses before any payload exists when the rail's sponsor refuses", async () => {
+    const h = harness()
+    const refused = new WalletError("sponsorship.unconfirmed")
+    const sponsor = async (): Promise<never> => {
+      throw refused
+    }
+    await expect(readyRegistrationBroadcaster({ ...h.deps, sponsor })).rejects.toBe(refused)
+    expect(h.sent).toEqual([])
+  })
+
+  it("checks the rail before the claim is cached, and builds the send's leg from the fresh claim", async () => {
+    const h = harness()
+    const legs = [{ gate: "stale" }, { gate: "fresh" }]
+    const broadcast = await readyRegistrationBroadcaster({
+      ...h.deps,
+      sponsor: async (railName) => ({
+        ...(await h.deps.sponsor(railName)),
+        subscribe: legs.shift(),
+      }),
+    })
+    expect(h.claimsAtSponsor).toEqual([[]])
+
+    await broadcast(PAYLOAD as never)
+    expect(h.claimsAtSponsor[1]).toHaveLength(1)
+    expect(h.sent[0]!.payload).toEqual({ leg: "subscribe", gate: "fresh" })
   })
 })
 

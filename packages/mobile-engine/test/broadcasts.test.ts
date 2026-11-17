@@ -18,12 +18,7 @@ import {
   type Runtime,
   type Task,
 } from "@obsidion/front-core"
-import type {
-  ClaimSponsorContext,
-  ContractService,
-  ObsidionAccount,
-  ObsidionWallet,
-} from "@obsidion/sdk"
+import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   openAccountBroadcasts,
@@ -111,18 +106,17 @@ const registrationRecord = (n: number) =>
     broadcast: false,
   } as unknown as PendingRegistrationRecord)
 
-/** The sign-up's ports, with one record and the payload its claim just signed. */
-function signUp(n: number) {
-  const far = BigInt(Math.floor(Date.now() / 1000) + 86_400)
+/** The sign-up's ports, with one record and the payload its claim signed, lapsed when `stale`. */
+function signUp(n: number, { stale = false } = {}) {
+  const deadline = stale ? 0n : BigInt(Math.floor(Date.now() / 1000) + 86_400)
   const payload = {
-    domainAuth: { deadline: far },
-    signedTerms: { deadline: far },
+    domainAuth: { deadline },
+    signedTerms: { deadline },
   } as unknown as RegistrationBroadcastPayload
   const broadcastSent = vi.fn(() => Promise.resolve())
-  const nameClaims = { put: vi.fn(() => Promise.resolve()) }
-  const sponsor = vi.fn((_account: ObsidionAccount, _rail: string) =>
-    Promise.resolve({} as ClaimSponsorContext),
-  )
+  const nameClaims = { get: () => Promise.resolve(undefined), put: vi.fn(() => Promise.resolve()) }
+  const signDeps = vi.fn(() => Promise.reject(new Error("no re-sign in this test")))
+  const resumeDeps = vi.fn(() => Promise.reject(new Error("no rebuild in this test")))
   const ports: RegistrationPorts = {
     registrationPayloads: new Map([[address(n), payload]]),
     registrations: { broadcastSent } as unknown as RegistrationPorts["registrations"],
@@ -130,14 +124,13 @@ function signUp(n: number) {
     unlocked: () =>
       Promise.resolve({
         account: { getAddress: () => ({ toString: () => L2 }) } as unknown as ObsidionAccount,
-        signDeps: () => Promise.reject(new Error("no re-sign while the payload holds")),
+        signDeps,
       }),
-    resumeDeps: () => Promise.reject(new Error("no rebuild while the payload holds")),
+    resumeDeps,
     reportSchedule() {},
     nameClaims,
-    sponsor,
   }
-  return { ports, payload, broadcastSent, nameClaims, sponsor }
+  return { ports, payload, broadcastSent, nameClaims, signDeps, resumeDeps }
 }
 
 describe("openAccountBroadcasts", () => {
@@ -209,20 +202,20 @@ describe("openAccountBroadcasts", () => {
 })
 
 describe("registrationDeps", () => {
-  const noBridge = new Error("no bridge in this test")
+  const noRail = new Error("no rail in this test")
   const signer = { getAddress: () => ({ toString: () => L2 }) } as unknown as ObsidionAccount
-  /** A page whose fee token's bridge cannot be read, so a send stops before it builds a batch. */
+  /** A page whose ClaimFPC cannot be read, so no rail can sponsor a send. */
   const chain = (store: RegistrationChain["store"]): RegistrationChain => ({
     store,
     page: {
       config: { l1ChainId: 1 },
-      chain: {
-        oxideTuple: { read: () => Promise.resolve({ ensDomain: "zk.money" }) },
-        feeTokenBridgeTuple: { read: () => Promise.reject(noBridge) },
-      },
+      chain: { oxideTuple: { read: () => Promise.resolve({ ensDomain: "zk.money" }) } },
       client: () => ({}),
     } as unknown as RegistrationChain["page"],
     contracts: fixed("contracts", {} as ContractService),
+    rail: {
+      contractService: { getContractRecord: () => Promise.reject(noRail) },
+    } as unknown as RegistrationChain["rail"],
   })
 
   it("checks a registration's broadcast against the account's deposits", async () => {
@@ -233,17 +226,32 @@ describe("registrationDeps", () => {
     expect(store.get).toHaveBeenCalledWith(address(2))
   })
 
-  it("sends a registration's broadcast with the sign-up's NameClaims and sponsor", async () => {
-    const { ports, payload, nameClaims, sponsor } = signUp(2)
+  it("asks the rail's sponsor before a registration's broadcast caches or sends anything", async () => {
+    const { ports, nameClaims } = signUp(2)
     const sendTx = vi.fn()
     const store = { get: () => Promise.resolve(undefined) }
     const deps = registrationDeps(ports, chain(store))({ sendTx } as unknown as ObsidionWallet)
-    const send = await deps.broadcaster(signer, "alice")
-    await expect(send(payload)).rejects.toBe(noBridge)
-    expect(nameClaims.put).toHaveBeenCalledWith(
-      expect.objectContaining({ address: L2, handle: "alice" }),
-    )
-    expect(sponsor).toHaveBeenCalledWith(signer, "registration-broadcast")
+    await expect(deps.broadcaster?.(signer, "alice")).rejects.toBe(noRail)
+    expect(nameClaims.put).not.toHaveBeenCalled()
     expect(sendTx).not.toHaveBeenCalled()
+  })
+
+  it("re-signs no lapsed claim while no rail can sponsor its broadcast", async () => {
+    const { ports, signDeps, resumeDeps } = signUp(2, { stale: true })
+    const store = { get: () => Promise.resolve(undefined) }
+    const a = account({
+      registration: (wallet) => ({
+        ...registrationDeps(ports, chain(store))(wallet),
+        broadcastSeen: () => Promise.resolve(false),
+      }),
+    })
+    await a.store.oweBroadcast(address(2), {
+      kind: "registration",
+      source: { type: "registration", account: "0xacc" },
+    })
+    await a.drain()
+    expect(a.job(2)?.state).not.toBe("landed")
+    expect(resumeDeps).not.toHaveBeenCalled()
+    expect(signDeps).not.toHaveBeenCalled()
   })
 })

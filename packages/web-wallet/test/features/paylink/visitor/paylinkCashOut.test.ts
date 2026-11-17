@@ -51,7 +51,10 @@ vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
 const { claimSponsorRail } = vi.hoisted(() => ({
   claimSponsorRail: vi.fn(async () => ({ sponsor: { railId: 2 }, rail: { railId: 2 } })),
 }))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({ claimSponsorRail }))
+async function frontCoreMock(importOriginal: () => Promise<typeof import("@obsidion/front-core")>) {
+  return { ...(await importOriginal()), claimSponsorRail }
+}
+vi.mock("@obsidion/front-core", frontCoreMock) // debt-check-ignore: claimSponsorRail moved to front-core from the claimSponsorship module this test mocked
 
 vi.mock("../../../../src/features/migration/historicTokenContext", () => ({
   findHistoricTuple: vi.fn(async () => null),
