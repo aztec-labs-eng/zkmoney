@@ -71,7 +71,6 @@ vi.mock("../../../src/features/registration/oxideGenerations", () => ({
   generationFactories: () => [FACTORY],
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
@@ -86,6 +85,7 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
   createOxideL1Reader: () => ({
     readNameOf: h.readNameOf,
     readAuthKeys: h.readAuthKeys,

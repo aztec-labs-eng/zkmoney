@@ -138,6 +138,39 @@ export async function loadClaimFpcPolicyAt(
 }
 
 /**
+ * One declared rail of a ClaimFPC instance as a batch rides it, with the instance registered in this
+ * PXE: the current instance, or the published one at `at` (see {@link loadClaimFpcPolicyAt}).
+ * Registration leads every read of the FPC. `has_subscription` is a utility call on it, and a PXE
+ * that holds neither the instance nor the class throws instead of answering, which fails the batch.
+ * Registration is guarded: a PXE that already holds both pays two store reads, not the class hashing.
+ */
+export async function claimSponsorRail(
+  wallet: ObsidionWallet,
+  contractService: ContractService,
+  railName: string,
+  at?: string,
+): Promise<{ sponsor: ClaimSponsorContext; rail: ClaimFpcRailPolicy }> {
+  // Sequential, not parallel: the artifact fetch is anchored to the resolved address, so it cannot
+  // start until the rail read has produced one.
+  const { rail, fpcAddress } = at
+    ? await loadClaimFpcPolicyAt(contractService, railName, at)
+    : await loadClaimFpcPolicy(contractService, railName)
+  // Every shipped network carries a ClaimFPC: its deploys fail closed without one.
+  if (!fpcAddress) throw new Error("this profile names no ClaimFPC")
+  const sponsor = {
+    fpcAddress,
+    fpcArtifact: await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.claimFpc,
+      fpcAddress,
+    ),
+    railId: rail.railId,
+    gate: rail.gate,
+    policy: rail.policy,
+  }
+  return { sponsor: { ...sponsor, fpcArtifact: await registerSponsorFpc(wallet, sponsor) }, rail }
+}
+
+/**
  * The account's authorization of a sponsored batch: its account call, the operation's own intents
  * that call authorizes, and the one signature over them. One intent list feeds the signature, the
  * account call and the payload's capsule, since the account's intents note commits to exactly

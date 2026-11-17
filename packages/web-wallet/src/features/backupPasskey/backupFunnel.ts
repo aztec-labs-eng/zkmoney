@@ -25,7 +25,7 @@ import {
 } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
 import { lap } from "../registration/registrationFunnel"
-import type { WithdrawalSpeed } from "../withdraw/WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "@obsidion/front-core"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "./backupPasskeyEntry"

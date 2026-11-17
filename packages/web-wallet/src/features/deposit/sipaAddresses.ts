@@ -41,10 +41,11 @@ import {
   type SipaDeposits,
   type Task,
   type Service,
+  RegistrationPendingError,
 } from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
-import { RegistrationPendingError } from "../registration/registrationRail"
 import { railPendingOf, type RailQuery } from "../registration/sponsoredRailReadiness"
 import { AddressesPublishingError, addressesPublishing } from "./addressesPublishing"
 import { pinnedToken, windowKeys, type SipaDiscovery, type SipaKeys } from "./sipaRail"

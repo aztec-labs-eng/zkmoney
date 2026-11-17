@@ -1,10 +1,8 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore, type BridgeOutChain, withdrawCoinRead } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { useSession } from "../../../session/session"
 import { CoinBalance } from "../../deposit/CoinBalance/CoinBalance"
 import { readValue } from "../../deposit/coinBalance"
-import type { BridgeOutChain } from "../bridgeOutQuote"
-import { withdrawCoinRead } from "../withdrawCoinBalance"
 
 /** The recipient's balance of what a withdraw picker row lands. */
 export function RecipientCoinBalance({

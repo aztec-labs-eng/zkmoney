@@ -1,19 +1,8 @@
-/** The bridge-out quote and routes Queries, and the floor an answer names. */
+/** The bridge-out quote and routes Queries. */
 import { describe, expect, it, vi } from "vitest"
-import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/front-core"
-import {
-  ACROSS_INPUT_TO_DAI,
-  acrossBridgeOut,
-  answerFloor,
-  bridgeOutQueries,
-  type BridgeOutAsk,
-  type BridgeOutPriced,
-} from "../../../src/features/withdraw/bridgeOutQuote"
-import {
-  SWAP_QUOTE_MAX_AGE_MS,
-  SWAP_QUOTE_REFRESH_MS,
-} from "../../../src/features/withdraw/swapQuotes"
+import { WalletError, type BridgeOutAsk, type BridgeOutPriced } from "@obsidion/front-core"
+import { acrossBridgeOut, bridgeOutQueries } from "../../../src/features/withdraw/bridgeOutQuote"
+import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "@obsidion/front-core"
 import {
   DEMO_ACROSS_EXIT,
   DEMO_OXIDE_DEPLOYMENT,
@@ -86,15 +75,6 @@ describe("bridgeOutQuote", () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-})
-
-describe("answerFloor", () => {
-  it("names a refusal's floor, else the quote's fees, tips and bridge cost", () => {
-    expect(answerFloor({ below: true, floor: 900n })).toBe(900n)
-    expect(answerFloor({ quote: priced as never })).toBe(
-      100n + WITHDRAW_RELAYER_TIP + 3n + 50n + 2n * ACROSS_INPUT_TO_DAI,
-    )
   })
 })
 

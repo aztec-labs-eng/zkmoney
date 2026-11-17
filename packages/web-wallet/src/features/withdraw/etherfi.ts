@@ -3,6 +3,7 @@ import {
   updateSavedL1WalletContact,
   upsertSavedL1WalletContact,
   useStore,
+  type BridgeOutChain,
 } from "@obsidion/front-core"
 import type { Contact, Contacts, RecordSet } from "@obsidion/front-core"
 import type { Address } from "viem"
@@ -11,7 +12,6 @@ import { ETHERFI_PROVIDER, isEtherfiContact } from "../../session/savedL1Wallets
 import { useSession } from "../../session/session"
 import { networkHasSwapStack, SWAP_ROUTE_SHOWCASE } from "./freshAddressAvailability"
 import { useOxideTuple } from "./useOxideTuple"
-import type { BridgeOutChain } from "./bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 
 /** Where ether.fi Cash shows the user the address its balance is funded at. */

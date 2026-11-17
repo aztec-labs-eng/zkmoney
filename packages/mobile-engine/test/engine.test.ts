@@ -1,8 +1,11 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createCatchUp,
+  createMilestones,
   createOperations,
   createProver,
+  createWithdrawals,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -20,6 +23,7 @@ import {
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { SAFE_SHOWN_MS } from "../src/app/keepOpen"
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
@@ -69,6 +73,9 @@ const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } 
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   operations: operations(),
+  milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
+  withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
+  withdrawalTasks: () => [],
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
@@ -125,6 +132,7 @@ const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
 function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
+  runtimeVisible?: ReadonlyStore<boolean>,
 ) {
   const pace = createPace()
   /** Each time the page told the app its work began, true, and that the last of it ended. */
@@ -141,7 +149,7 @@ function running(
     lifecycle,
     runtime: {
       db: openDatabase(memoryBackend()),
-      visible,
+      visible: runtimeVisible ?? visible,
       pace,
       now,
       sinceLoad: () => performance.now(),
@@ -234,6 +242,51 @@ describe("engine account", () => {
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
     expect(page.balance()).toEqual({ ...DAI, complete: false })
+  })
+
+  it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
+    const visible = memoryStore(true)
+    let watchers = 0
+    const watched: ReadonlyStore<boolean> = {
+      ...visible.readonly,
+      subscribe(listener) {
+        watchers++
+        const off = visible.subscribe(listener)
+        return () => {
+          watchers--
+          off()
+        }
+      },
+    }
+    let land!: (held: OpenedAccount) => void
+    const opening: FoundAccount = { stale: false, open: () => new Promise((done) => (land = done)) }
+    const page = running(
+      () => Promise.resolve(booted({ find: () => Promise.resolve(opening) })),
+      undefined,
+      watched,
+    )
+    const reply = page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(land).toBeDefined())
+    page.stop()
+    page.engine.close()
+    land(account())
+    expect(await reply).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(watchers).toBe(0)
+  })
+
+  it("marks the first balance once it is read, and the deposits replayed once a pass does not fall short", async () => {
+    vi.useFakeTimers()
+    const passes: DepositPass[] = ["short", "settling"]
+    const held = account({ replayDeposits: () => Promise.resolve(passes.shift() ?? "stored") })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(held.milestones.reached("firstBalance")).toBe(true)
+    expect(held.milestones.reached("depositsReplayed")).toBe(false)
+    // A pass that waits on L2 has stored every deposit the chain holds so far.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(held.milestones.reached("depositsReplayed")).toBe(true)
   })
 
   it.each([
@@ -583,6 +636,108 @@ describe("engine lifecycle", () => {
     ])
     expect(page.holds).toEqual([true, false])
     expect(page.states.at(-1)?.busy).toBeUndefined()
+  })
+})
+
+describe("engine keep-open notice", () => {
+  const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
+  const notice = (page: ReturnType<typeof running>) => page.states.at(-1)?.account?.operation
+  /** Signs in, and lets the sign-in's sweep pass the page's load time. */
+  const signIn = async (page: ReturnType<typeof running>) => {
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(1_000)
+  }
+  /** A send that proves until `take`, then fails with `failure` or is sent. */
+  const proving = (failure?: WalletError) => {
+    let take!: () => void
+    const taken = new Promise<void>((resolve) => (take = resolve))
+    const send = async () => {
+      await taken
+      if (failure) throw failure
+      // The block never comes: the notice ends with the hash, not the block.
+      return { ...SENT, included: new Promise<void>(() => {}) }
+    }
+    return { send, take }
+  }
+
+  it("says keep while a payment proves, then safe for 4 s once its hash is saved", async () => {
+    vi.useFakeTimers()
+    const { send, take } = proving()
+    const held = account({ send })
+    const page = (open = running(holding(held)))
+    await signIn(page)
+    expect(notice(page)).toBeUndefined()
+
+    const sending = page.request("send", PAYMENT)
+    await vi.advanceTimersByTimeAsync(0)
+    const [paying] = held.operations.running.get()
+    const keep = notice(page)
+    expect(keep).toEqual({
+      id: paying?.operationId,
+      flow: "send",
+      summary: paying?.summary,
+      line: "keep",
+    })
+    take()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await sending).toEqual({ ok: true, value: SENT })
+    expect(notice(page)).toEqual({ ...keep, line: "safe" })
+    await vi.advanceTimersByTimeAsync(SAFE_SHOWN_MS - 1)
+    expect(notice(page)?.line).toBe("safe")
+    await vi.advanceTimersByTimeAsync(1)
+    expect(notice(page)).toBeUndefined()
+  })
+
+  it("names a withdrawal the page proves the same way", async () => {
+    vi.useFakeTimers()
+    const held = account()
+    const page = (open = running(holding(held)))
+    await signIn(page)
+    const burn = { operationId: "burn", flow: "withdraw", summary: "$5 to 0xb0b…" } as const
+    await held.operations.begin(burn)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notice(page)).toEqual({
+      id: burn.operationId,
+      flow: burn.flow,
+      summary: burn.summary,
+      line: "keep",
+    })
+    await held.operations.apply("burn", { type: "sent", txHash: SENT.txHash })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notice(page)?.line).toBe("safe")
+    await vi.advanceTimersByTimeAsync(SAFE_SHOWN_MS)
+    expect(notice(page)).toBeUndefined()
+  })
+
+  it("drops the notice with no safe line when a payment fails", async () => {
+    vi.useFakeTimers()
+    const { send, take } = proving(new WalletError("tx.failed"))
+    const page = (open = running(holding(account({ send }))))
+    await signIn(page)
+
+    const sending = page.request("send", PAYMENT)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(notice(page)?.line).toBe("keep")
+    take()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await sending).toMatchObject({ ok: false, failure: { code: "tx.failed" } })
+    expect(notice(page)).toBeUndefined()
+    expect(page.states.map((s) => s.account?.operation?.line)).not.toContain("safe")
+  })
+
+  it("names nothing after a relaunch that finds a payment an earlier launch left proving", async () => {
+    vi.useFakeTimers()
+    const backend = memoryBackend()
+    const killed = createOperations({ db: openDatabase(backend), now: Date.now })
+    await killed.begin({ operationId: "cut-off", flow: "send", summary: "$1 to @bob" }, 1_000)
+    await killed.apply("cut-off", { type: "proving", at: 1_000 })
+    const relaunched = createOperations({ db: openDatabase(backend), now: Date.now })
+    const page = (open = running(holding(account({ operations: relaunched }))))
+    await signIn(page)
+
+    expect(await relaunched.get("cut-off")).toMatchObject({ state: "failed", cause: "interrupted" })
+    expect(page.states.some((s) => s.account?.operation)).toBe(false)
   })
 })
 

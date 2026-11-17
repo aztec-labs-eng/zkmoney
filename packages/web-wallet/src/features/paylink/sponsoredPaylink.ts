@@ -33,8 +33,11 @@ import {
   isFlowCancelled,
   runOperation,
   type OperationHandle,
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
+  type BridgeOutChoice,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
+import { withdrawalExecutorFee } from "@obsidion/front-core"
 import {
   trackSubmission,
   trackWithdrawalSubmission,
@@ -50,7 +53,6 @@ import {
   nextOperationId,
   PAYLINK_TERMS_REFUSAL,
   paylinkVoucherUses,
-  readClaimFpcAllowance,
   UnknownRailError,
   ClaimBatchFullError,
   type ClaimSponsorContext,
@@ -87,23 +89,20 @@ import {
   withdrawalRecipients,
   currentRegistration,
   goldenTicketCoverage,
-  allowanceCovers,
-  deriveAllowanceState,
-  type OperationKind,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
-import {
+  paylinkVoucherAvailable,
   committedProverTip,
-  PAYLINK_TICKET_REFUSED_MESSAGE,
   quoteExpired,
   registrationOffer,
   signedSchedule,
-} from "../registration/registrationTerms"
-import { recordBurnDuration } from "../withdraw/burnTiming"
+  recordBurnDuration,
+  type OperationKind,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms.copy"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
-import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
+import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
   firePaylinkEvent,
   paylinkAmountBucket,
@@ -112,6 +111,7 @@ import {
 } from "../../lib/analytics"
 import { holdSigningFlow } from "../../lib/passkeyTelemetry"
 import type { WebWalletConfig } from "../../config/env"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
@@ -124,22 +124,21 @@ import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { runLinkBurn } from "./linkBurn"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import { sessionSwapRecoverer } from "../withdraw/withdrawGateway"
 import {
   currentDeployment,
   planSwapLeg,
-  sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type SwapLeg,
+  type SwapOnWithdrawLeg,
   type WithdrawStage,
-} from "../withdraw/withdrawGateway"
-import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+} from "@obsidion/front-core"
+import { planBridgeLeg } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {
@@ -665,29 +664,14 @@ async function linkVoucher(
 }
 
 /**
- * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
- * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
- * the open rail subscribes in the create batch and holds the whole allowance. A stored zero counts as
- * none, since the read cannot say whether the create renews it. Never throws — a link without a
- * voucher is still a link.
+ * Whether a link created now can carry a voucher, by front-core's `paylinkVoucherAvailable`, once
+ * the session's services are ready. Never throws: a check that fails or outlasts its cap is no
+ * voucher, and a link without one is still a link.
  */
 export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boolean> {
   try {
     return await withTimeout(
-      (async () => {
-        const deps = await readyPaylinkDeps(input)
-        // The deployment has to offer the rail at all — an older one has no voucher slot.
-        await claimSponsorRail(deps, RAIL_VOUCHER)
-        const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
-        const allowance = await readClaimFpcAllowance(
-          deps.wallet,
-          sponsor.fpcAddress,
-          sponsor.fpcArtifact,
-          deps.account.getAddress(),
-          sponsor.railId,
-        )
-        return allowanceCovers(deriveAllowanceState(allowance), 2)
-      })(),
+      readyPaylinkDeps(input).then(paylinkVoucherAvailable),
       VOUCHER_CHECK_TIMEOUT_MS,
     )
   } catch {
@@ -1201,7 +1185,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
+    withdrawal = withdrawalOptions(l1PublicClient(deps.session.page.config), tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1446,7 +1430,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapLeg,
+  swap?: SwapOnWithdrawLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
@@ -1481,7 +1465,7 @@ export async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<SwapLeg | undefined> {
+): Promise<SwapOnWithdrawLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
@@ -1508,7 +1492,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapLeg,
+  planned?: SwapOnWithdrawLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1572,8 +1556,8 @@ async function claimLinkToL1Flow(
       ))
   assertPaylinkSwapSource(swap, tuple)
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(config, tuple, swap)
+    ? { ...withdrawalOptions(l1PublicClient(config), tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(l1PublicClient(config), tuple, swap)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)

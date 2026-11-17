@@ -11,7 +11,11 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractService } from "@obsidion/contracts"
-import { loadClaimFpcPolicyAt } from "../../../src/services/claimFpc/claimSponsor.js"
+import type { ObsidionWallet } from "../../../src/obsidion/ObsidionWallet.js"
+import {
+  claimSponsorRail,
+  loadClaimFpcPolicyAt,
+} from "../../../src/services/claimFpc/claimSponsor.js"
 
 const V7_FPC = "0x13cf2c5af6b3eeacbea9b6db3b751280944a53681ebf4c5670a8d579e518d919"
 const V6_FPC = "0x0e5d295ee75c8891732e882935fb11c616e21d74e6e0505f7de956cee0ca236a"
@@ -39,10 +43,13 @@ const manifest = () => ({
   ],
 })
 
-function stubService(current: string, retired: string[]): ContractService {
+function stubService(current: string | undefined, retired: string[]): ContractService {
   return {
+    getArtifactForContract: async (_name: string, address: AztecAddress) => ({
+      name: `ClaimFPC@${address.toString()}`,
+    }),
     getContractRecord: async () => ({
-      address: AztecAddress.fromStringUnsafe(current),
+      address: current && AztecAddress.fromStringUnsafe(current),
       meta: {
         policyManifest: manifest(),
         retired: retired.map((address) => ({ address, policyManifest: manifest() })),
@@ -69,5 +76,50 @@ describe("loadClaimFpcPolicyAt", () => {
     await expect(loadClaimFpcPolicyAt(withoutV6, "registered", V6_FPC)).rejects.toThrow(
       /publishes no ClaimFPC at/,
     )
+  })
+})
+
+/** A PXE that holds what it registered, and the senders it was told about. */
+function stubWallet() {
+  const instances = new Map<string, { originalContractClassId: string }>()
+  const classes = new Map<string, unknown>()
+  const senders: string[] = []
+  const wallet = {
+    pxe: {
+      getContractInstance: async (address: AztecAddress) => instances.get(address.toString()),
+      getContractArtifact: async (classId: string) => classes.get(classId),
+      registerContractClass: async (artifact: unknown) => void classes.set("class", artifact),
+      registerContract: async ({ address }: { address: AztecAddress }) =>
+        void instances.set(address.toString(), { originalContractClassId: "class" }),
+    },
+    node: {
+      getContract: async (address: AztecAddress) => ({
+        address,
+        originalContractClassId: "class",
+        currentContractClassId: "class",
+      }),
+    },
+    registerSender: async (address: AztecAddress) => void senders.push(address.toString()),
+  }
+  return { wallet: wallet as unknown as ObsidionWallet, instances, senders }
+}
+
+describe("claimSponsorRail", () => {
+  it("registers the instance it names, and the FPC as a sender, before a batch reads it", async () => {
+    const { wallet, instances, senders } = stubWallet()
+
+    const { sponsor, rail } = await claimSponsorRail(wallet, staging(), "registered", V6_FPC)
+
+    expect(sponsor.fpcAddress.toString()).toBe(V6_FPC)
+    expect(sponsor.fpcArtifact).toEqual({ name: `ClaimFPC@${V6_FPC}` })
+    expect([sponsor.railId, sponsor.gate, rail.gate]).toEqual([1, "registration", "registration"])
+    expect([...instances.keys()]).toEqual([V6_FPC])
+    expect(senders).toEqual([V6_FPC])
+  })
+
+  it("refuses a profile that names no ClaimFPC", async () => {
+    await expect(
+      claimSponsorRail(stubWallet().wallet, stubService(undefined, []), "registered"),
+    ).rejects.toThrow(/names no ClaimFPC/)
   })
 })
