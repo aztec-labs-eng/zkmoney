@@ -1,5 +1,7 @@
 /** The request landing page's own words, where they differ from the catalog's. */
 export default {
+  /** The page's title over a short link that was not found. */
+  title: "Payment request",
   /** Why a link can't be paid, keyed by the page's problem. */
   problems: {
     unknownPayee: "There's no zk.money account with this name.",
