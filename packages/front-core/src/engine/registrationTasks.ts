@@ -291,3 +291,41 @@ export function registrationIdentity(own: {
     },
   })
 }
+
+/** What a session's registration Tasks read and write. */
+export interface RegistrationTasksDeps extends EntryReads {
+  registrations: Pick<RegistrationStore, "view">
+  identity: ReadonlyStore<IdentityView>
+  asks: RegistrationAsks
+  /** The detection deps, started only while a record is open. */
+  reads: () => Service<DetectionDeps>
+  /** The front's detection tick, when it runs its own around front-core's. */
+  tick?: typeof runDetectionTick
+  registrationRecovery: Pick<RegistrationRecovery, "refunded" | "reconcile">
+  now: () => number
+  /** Whether the session holds the account's key, so a settled registration may enter it. */
+  signedIn(): boolean
+  save(identity: WalletIdentity): Promise<void>
+  linkFunds(record: PendingRegistrationRecord): boolean
+  /** The user keeps the tag: the write that confirms it owes the address's broadcast. */
+  confirmTag(record: PendingRegistrationRecord): Promise<void>
+  /** The account's seeding; a session with no account seeds nothing. */
+  seeding: { wallet: Service<ObsidionWallet>; own: SeedingDeps } | null
+}
+
+/** A session's registration Tasks, the seeding ones only for a session with an account. */
+export function registrationTasks(deps: RegistrationTasksDeps) {
+  const { seeding } = deps
+  return {
+    detection: registrationDetection(deps.registrations, deps.reads, deps.now, deps.tick),
+    identity: registrationIdentity(deps),
+    refunds: registrationRefunds({ ...deps, recovery: deps.registrationRecovery }),
+    entry: registrationEntry(deps),
+    seeding: seeding
+      ? [
+          registrationRederive({ wallet: seeding.wallet }, seeding.own),
+          registrationHeal({ wallet: seeding.wallet }, seeding.own),
+        ]
+      : [],
+  }
+}

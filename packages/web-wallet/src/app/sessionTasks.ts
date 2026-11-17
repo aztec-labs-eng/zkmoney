@@ -65,12 +65,7 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
-  registrationDetection,
-  registrationEntry,
-  registrationHeal,
-  registrationIdentity,
-  registrationRederive,
-  registrationRefunds,
+  registrationTasks,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -706,26 +701,7 @@ export function sessionTasks(session: Core) {
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
-  const detection = registrationDetection(
-    session.registrations,
-    registrationReads,
-    session.page.now,
-    (deps) => runDetectionTick(deps),
-  )
-  const entering = registrationIdentity({
-    registrations: session.registrations,
-    sipaDeposits,
-    identity: session.identity,
-    signedIn: () => {
-      const { storageId, msk } = deps.device.get()
-      return storageId === namespace.id && msk !== null
-    },
-    save: (identity) => saveIdentity(deps.page, identity),
-    asks: registrationAsks,
-    now: session.page.now,
-  })
   const recovery = registrationRecovery(registrationBroadcasts)
-  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
@@ -745,16 +721,25 @@ export function sessionTasks(session: Core) {
     await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
-  const entry = registrationEntry({
+  const registration = registrationTasks({
     ...pricing,
     registrations: session.registrations,
     sipaDeposits,
     withdrawals,
+    identity: session.identity,
+    asks: registrationAsks,
+    reads: registrationReads,
+    tick: (deps) => runDetectionTick(deps),
     registrationRecovery: recovery,
+    now: session.page.now,
+    signedIn: () => {
+      const { storageId, msk } = deps.device.get()
+      return storageId === namespace.id && msk !== null
+    },
+    save: (identity) => saveIdentity(deps.page, identity),
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
-    asks: registrationAsks,
-    now: session.page.now,
+    seeding: account ? { wallet, own: registrationSeeding } : null,
   })
   const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
@@ -807,16 +792,11 @@ export function sessionTasks(session: Core) {
     // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
     refuels,
-    detection,
-    entering,
-    refunds,
-    entry,
-    ...(account
-      ? [
-          registrationRederive({ wallet }, registrationSeeding),
-          registrationHeal({ wallet }, registrationSeeding),
-        ]
-      : []),
+    registration.detection,
+    registration.identity,
+    registration.refunds,
+    registration.entry,
+    ...registration.seeding,
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
     ...(sipaAddresses ? [sipaAddresses.pool] : []),
     reorg({
@@ -862,9 +842,9 @@ export function sessionTasks(session: Core) {
       sipaCheck: pipeline?.check ?? null,
       sipaScan: pipeline?.scan ?? null,
       sipaClaim: pipeline?.claim ?? null,
-      registrationDetection: detection,
-      registrationIdentity: entering,
-      registrationRefunds: refunds,
+      registrationDetection: registration.detection,
+      registrationIdentity: registration.identity,
+      registrationRefunds: registration.refunds,
       settleMoves: work?.settle ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
