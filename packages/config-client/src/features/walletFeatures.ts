@@ -1,13 +1,13 @@
+import { fetchFeaturesDocument } from "./client.js"
 import {
   FeaturesDocumentError,
-  featuresUrlOf,
-  fetchFeaturesDocument,
   parseServedFeatures,
-  type Features,
   type FeaturesDocumentErrorCode,
-  type ProfileNetwork,
   type RejectedFeature,
-} from "@obsidion/config-client"
+} from "./document.js"
+import type { Features } from "./registry.js"
+import { featuresUrlOf } from "./url.js"
+import type { ProfileNetwork } from "../schema.js"
 
 /** The features the wallet boots with. A failure turns features off; it never stops the boot. */
 export interface WalletFeaturesBoot {
