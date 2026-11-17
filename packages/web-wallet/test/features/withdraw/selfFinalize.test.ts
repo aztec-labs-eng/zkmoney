@@ -297,17 +297,6 @@ describe("selfFinalize", () => {
       expect(args.owner).toBeUndefined()
     })
 
-    it("still needs the unlocked account for a burn with no request", async () => {
-      await expect(
-        selfFinalize(record({ withdrawalId: undefined }), { node: {}, signer: {} } as never, {
-          session,
-          wagmi: WAGMI,
-          from: WALLET,
-        }),
-      ).rejects.toMatchObject({ code: "account.unlockWithPasskey" })
-      expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
-    })
-
     it("is the record's own, after its bridge lists another", async () => {
       const burned = `0x${"e1".repeat(20)}` as Hex
       expect(

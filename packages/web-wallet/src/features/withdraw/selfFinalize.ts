@@ -35,7 +35,6 @@ import {
   type WithdrawalRecord,
   type Withdrawals,
   type WithdrawalWiring,
-  WalletError,
 } from "@obsidion/front-core"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -129,9 +128,6 @@ export function walletFinalizationBuilder(
 ): FinalizationBuilder {
   const { finalizationRequest } = ctx
   const { owner } = wallet
-  if (!finalizationRequest && !(owner && wallet.wallet)) {
-    throw new WalletError("account.unlockWithPasskey")
-  }
   const deps = {
     node: wallet.node,
     wallet: wallet.wallet,
