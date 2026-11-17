@@ -2,15 +2,21 @@
 // passkey, the account in the PXE, its token, the deposits it replays, what it pays and the tag it
 // claims.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Pace } from "@obsidion/core/cadence"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  chainPricing,
   claimSipaDeposits,
   createCatchUp,
   createChainFacts,
+  createIdentity,
+  createNameClaims,
   createOxideL1Reader,
   createOxideTeeSignerSource,
+  createRegistrations,
+  createTurn,
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
@@ -31,6 +37,7 @@ import {
   type Database,
   type Prover,
   type QueryFactory,
+  type RegistrationAsks,
   type RegistrationEnvRead,
 } from "@obsidion/front-core"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
@@ -49,9 +56,10 @@ import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
-import { openClaims } from "./claim"
+import { openClaims, reportShortAsk } from "./claim"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
+import { openRegistration } from "./registration"
 import { signIn, signUp, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
@@ -86,6 +94,10 @@ export interface PageDeps {
   /** The page's one prover: every send of the wallet takes its turn on it. */
   prover: Prover
   sign?: NativeSign
+  /** What a registration of each kind is asked to deposit. */
+  asks: RegistrationAsks
+  /** What the page's polls wait on. */
+  pace: Pick<Pace, "gateMs">
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -210,7 +222,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       same(l2Token, mainToken) ? Promise.resolve(main) : others(l2Token).ready()
 
     // One scope per account, as a web wallet Session's namespace is.
-    const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
+    const prefix = `obsidion.${recipient.toString()}.`
+    const db = ctx.saved.scoped(prefix)
     const core = openSessionCore({
       db,
       now: page.now,
@@ -220,6 +233,18 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       account: true,
     })
     const store = core.sipaDeposits
+    const registrations = createRegistrations({
+      db,
+      legacy: ctx.saved,
+      deposits: store,
+      account: true,
+      now: page.now,
+    })
+    const nameClaims = createNameClaims({ db })
+    const turn = createTurn()
+    const identity = createIdentity({ db, legacy: ctx.saved, opened: () => recipient.toString() })
+    /** The account's name: the passkey's, or the one a registration on this page settled. */
+    const tag = () => identity.get().value?.handle ?? found.tag
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
     const recoveryAccount = predictAccountAddressLocally(
@@ -282,7 +307,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveTag,
       contacts: book,
       msk: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      // Read at each use: a registration that settles on this page names the account.
+      get tag() {
+        return tag()
+      },
       network,
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
@@ -302,7 +330,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: store,
       operations,
       masterSecret: found.msk,
-      ...(found.tag && { tag: found.tag }),
+      // Read at each use: a registration that settles on this page names the account.
+      get tag() {
+        return tag()
+      },
       network,
       nodeUrl: ctx.nodeUrl,
       resolveTag,
@@ -323,16 +354,38 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       claim: openClaims({
-        db,
-        legacy: ctx.saved,
+        registrations,
+        nameClaims,
+        turn,
         deposits: store,
-        now: page.now,
         page: registration,
         networkId: wallet.networkId,
         account,
         secretKey: found.msk,
         pubkeyHex: found.pubkeyHex,
         credentialId: found.credentialId,
+      }),
+      registration: openRegistration({
+        database: ctx.saved,
+        prefix,
+        address: recipient.toString(),
+        registrations,
+        sipaDeposits: store,
+        nameClaims,
+        identity,
+        turn,
+        page: registration,
+        pace: page.pace,
+        prices: chainPricing(
+          () => registration,
+          () => l1,
+        ),
+        l1: () => l1,
+        query: page.query,
+        asks: page.asks,
+        now: page.now,
+        decimalsOf: async (token) => (await chain.tokenMetadata(token).read()).decimals,
+        reportShortAsk: (schedule) => reportShortAsk(page.asks, schedule),
       }),
       node: wallet.node,
       address: recipient.toString(),

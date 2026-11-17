@@ -10,6 +10,7 @@ import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EngineRegistration, RegistrationRequests } from "./protocol/registration"
 import type { EngineSignup, SignupRequests } from "./protocol/signup"
 
 export type * from "./protocol/account"
@@ -18,6 +19,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/deposit"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/registration"
 export type * from "./protocol/signup"
 
 /**
@@ -68,6 +70,8 @@ export interface EngineState {
   account?: EngineAccount
   /** The sign-up, until an account signs in on the page. */
   signup?: EngineSignup
+  /** The signed-in account's newest registration, while the page holds one. */
+  registration?: EngineRegistration
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
@@ -77,7 +81,8 @@ export interface EngineRequests
     ContactRequests,
     PasskeyCreationRequests,
     SignupRequests,
-    DepositRequests {}
+    DepositRequests,
+    RegistrationRequests {}
 
 export type EngineMethod = keyof EngineRequests
 

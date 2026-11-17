@@ -10,6 +10,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  task,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import {
@@ -36,6 +37,7 @@ import type {
   ActivityItem,
   EngineActivity,
   EngineContacts,
+  EngineRegistration,
   EngineState,
   PasskeyAssertion,
   SignupAction,
@@ -102,6 +104,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     onStage("claim")
     onStage("derive")
     return { ...PENDING, claim: {} as never }
+  },
+  registration: {
+    tasks: [],
+    state: memoryStore<EngineRegistration | undefined>(undefined).readonly,
+    act: () => Promise.resolve(null),
   },
   ...over,
 })
@@ -275,6 +282,38 @@ describe("engine account", () => {
     // The pass a minute later falls short, so a deposit may be missing again.
     await vi.advanceTimersByTimeAsync(50_000)
     expect(page.balance()).toEqual({ ...DAI, complete: false })
+  })
+
+  it("publishes the account's registration, names the account once it settles, and runs its check", async () => {
+    const registering = memoryStore<EngineRegistration | undefined>(undefined)
+    let runs = 0
+    const entry = task("registrationEntry", {
+      needs: {},
+      every: 60_000,
+      run: async () => void runs++,
+    })
+    const held = account({
+      registration: {
+        tasks: [entry],
+        state: registering.readonly,
+        act: async (_action, wake) => (await wake(entry), null),
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const pending = { tag: "ada", stage: "reserved", paused: false, settled: false } as const
+    registering.set(pending)
+    await vi.waitFor(() => expect(page.states.at(-1)?.registration).toEqual(pending))
+    expect(page.states.at(-1)?.account).not.toHaveProperty("tag")
+    registering.set({ ...pending, stage: "registered", settled: true })
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.tag).toBe("ada"))
+    await vi.waitFor(() => expect(runs).toBe(1))
+    expect(await page.request("registrationAction", '{"action":"checkAgain"}')).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(runs).toBe(2)
   })
 
   it("starts no Runtime for a sign-in that lands after the engine closed", async () => {
@@ -604,6 +643,12 @@ describe("engine requests", () => {
     },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
     { method: "depositAction", params: '{"action":"address"}', boot: ready, reply: unknown },
+    {
+      method: "registrationAction",
+      params: '{"action":"checkAgain"}',
+      boot: ready,
+      reply: unknown,
+    },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },
   ])("$method($params) replies $reply.ok over the page's entry", async (request) => {
     const page = (open = running(request.boot))

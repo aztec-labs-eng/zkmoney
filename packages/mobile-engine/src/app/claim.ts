@@ -4,22 +4,22 @@
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { registrationFloor } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   claimWith,
-  createNameClaims,
-  createRegistrations,
-  createTurn,
   latestRegistration,
   registrationSessionDeps,
   type ChosenTag,
   type ClaimDeps,
   type ClaimTagOutcome,
-  type Database,
+  type NameClaims,
   type RegistrationAsks,
   type RegistrationBroadcastPayload,
   type RegistrationPage,
+  type RegistrationStore,
   type SignupStage,
   type SipaDeposits,
+  type Turn,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, type ObsidionAccount } from "@obsidion/sdk"
 
@@ -39,12 +39,12 @@ export type ClaimTag = (
 ) => Promise<ClaimTagOutcome>
 
 export interface ClaimsDeps {
-  /** The account's records. */
-  db: Database
-  /** The page's records, where an older build kept what the registrations migrate. */
-  legacy: Database
+  /** The account's registrations, which the claim files its record in. */
+  registrations: RegistrationStore
+  nameClaims: NameClaims
+  /** The one turn the claim and every detection tick take. */
+  turn: Turn
   deposits: SipaDeposits
-  now: () => number
   /** The claim server and the deployment's registration env. */
   page: RegistrationPage
   networkId: string
@@ -66,20 +66,21 @@ const NO_RECOVERY: ClaimDeps["recovery"] = {
   reopen: reopensNone,
 }
 
-/** The account's registration records, and the claim that files one. */
+/** Reports a schedule whose floor the standard deposit this build asks for does not cover. */
+export function reportShortAsk(asks: RegistrationAsks, schedule: RegistrationSchedule): void {
+  const floor = registrationFloor(schedule)
+  if (floor > asks.standard)
+    console.error(
+      `the standard registration deposit this build asks for (${asks.standard}) does not ` +
+        `cover this deployment's floor (${floor}); raise VITE_REGISTRATION_ASK_DEPOSIT_TOTAL`,
+    )
+}
+
+/** The claim that files a registration in the account's records. */
 export function openClaims(deps: ClaimsDeps): ClaimTag {
-  const { db, deposits, now, account } = deps
-  const registrations = createRegistrations({
-    db,
-    legacy: deps.legacy,
-    deposits,
-    account: true,
-    now,
-  })
-  const nameClaims = createNameClaims({ db })
+  const { registrations, nameClaims, turn, deposits, account } = deps
   /** Each address's payload, until its first broadcast. */
   const payloads = new Map<string, RegistrationBroadcastPayload>()
-  const turn = createTurn()
   const keys = { account, secretKey: deps.secretKey, pubkeyHex: deps.pubkeyHex }
   /** The record the registration reads the passkey's credential id from. */
   const accountRecord = {
@@ -118,14 +119,7 @@ export function openClaims(deps: ClaimsDeps): ClaimTag {
         withdrawalFee: () =>
           Promise.reject(new WalletError("invariant", "a sign-up in the app carries no link")),
         asks,
-        reportShortAsk(schedule) {
-          const floor = registrationFloor(schedule)
-          if (floor > asks.standard)
-            console.error(
-              `the standard registration deposit this build asks for (${asks.standard}) does not ` +
-                `cover this deployment's floor (${floor}); raise VITE_REGISTRATION_ASK_DEPOSIT_TOTAL`,
-            )
-        },
+        reportShortAsk: (schedule) => reportShortAsk(asks, schedule),
       },
       // An unpaid tag is priced as earned, as the web wallet's sign-up prices it.
       { handle: tag, keys, onStage, requireEarnedQuote: route !== "paid", ticket: null, route },

@@ -47,6 +47,7 @@ import type { ClaimTag } from "./claim"
 import type { AccountContacts } from "./contacts"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
+import type { AccountRegistration } from "./registration"
 import { openSignup, type RegistrationAsks } from "./signup"
 
 /** How a pass over an account's deposits ended. */
@@ -83,6 +84,8 @@ export interface OpenedAccount extends Payments {
   node: ObsidionWallet["node"]
   /** Claims a tag for the account at the claim server, and files the registration it starts. */
   claim: ClaimTag
+  /** The account's registration, which carries a claimed tag until it is the account's. */
+  registration: AccountRegistration
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -295,8 +298,9 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const registration = listOf((held) => held.registration.state)
 
-  const state = derived(
+  const posted = derived(
     [wallet, opened, fromSignIn, balance(), replayed, activity, contacts, signup.state],
     (booted, held, signedInHere, read, complete, list, people, signingUp): EngineState => ({
       protocol: PROTOCOL,
@@ -329,6 +333,18 @@ export function createEngine(deps: EngineDeps): Engine {
         },
       }),
       ...(!signedInHere && { signup: signingUp }),
+    }),
+    sameState,
+  )
+  const state = derived(
+    [posted, registration],
+    (page, registering): EngineState => ({
+      ...page,
+      // A registration that settles on this page names the account, as its next sign-in would.
+      ...(page.account &&
+        !page.account.tag &&
+        registering?.settled && { account: { ...page.account, tag: registering.tag } }),
+      ...(registering && { registration: registering }),
     }),
     sameState,
   )
@@ -377,10 +393,13 @@ export function createEngine(deps: EngineDeps): Engine {
         opened.set(held)
         fromSignIn.set(bySignIn)
       })
-      runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
-        ...deps.runtime,
-        milestones: held.milestones,
-      })
+      runtime = startRuntime(
+        [deposits, transfers, links, settle, sweep, marks, ...held.registration.tasks],
+        {
+          ...deps.runtime,
+          milestones: held.milestones,
+        },
+      )
       return held
     } catch (e) {
       entered = false
@@ -487,6 +506,8 @@ export function createEngine(deps: EngineDeps): Engine {
         throw new WalletError("invariant", "an account has signed in on this page")
       return signup.act(action)
     },
+    registrationAction: async (action) =>
+      signedIn().registration.act(action, (task) => runtime?.wake(task) ?? Promise.resolve()),
     async depositAction({ action }) {
       signedIn()
       throw new WalletError("invariant", `the page serves no deposit ${action} yet`)

@@ -34,14 +34,19 @@ function openPage() {
   // The wallet's sends take their turns on it, and each payment runs as its user flow.
   const prover = createProver({ now })
   const prove = nativeProve(window, __AZTEC_MAJOR__)
+  const asks = readAsks(import.meta.env)
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    asks: readAsks(import.meta.env),
+    asks,
     boot: () =>
-      bootWallet(config, { query, now, sinceLoad, prover, sign: nativeSign(window) }, prove),
+      bootWallet(
+        config,
+        { query, now, sinceLoad, prover, asks, pace, sign: nativeSign(window) },
+        prove,
+      ),
     gate: prover,
     query,
     runtime: { db, visible, pace, now, sinceLoad },

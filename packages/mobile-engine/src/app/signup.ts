@@ -35,7 +35,7 @@ import type { ClaimTag } from "./claim"
 /** What a registration of each kind is asked to deposit, in 18-dp base units. */
 export type RegistrationAsks = Readonly<Record<RegistrationKind, bigint>>
 
-const ASK_DECIMALS = 18
+export const ASK_DECIMALS = 18
 
 /** The page keeps the sign-up in memory alone: a reload starts it over. */
 const NO_STASH: TabStash = { get: () => null, set: () => undefined, remove: () => undefined }
