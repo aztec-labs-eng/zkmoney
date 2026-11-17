@@ -6,15 +6,16 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, parseAbi, type Address, type Hex } from "viem"
-import { foundry } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../../src/config/env"
-import type { PageFacts } from "../../../src/session/pageChain"
-import { testChain } from "../../support/query"
-
-const { createPageChain } = await import("../../../src/app/pageChain")
-const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
-  await import("../../../src/features/sipa/loadDepositFacts")
+import { createChainFacts } from "../../src/oxide/chainFacts"
+import {
+  loadDepositDisplayFacts,
+  loadDepositTokens,
+  recoveryProbeTokens,
+  sipaFundingTokens,
+  type DepositFacts,
+} from "../../src/oxide/depositFacts"
+import { chainDeps } from "./chainFactsDeps"
 
 const RPC_URL = "http://l1.test/"
 const TABLE = `0x${"fb".repeat(20)}` as Address
@@ -89,17 +90,20 @@ function answer(call: { to: Address; data: Hex }): Hex {
 
 let served = 0
 const originalFetch = globalThis.fetch
+/** While set, the fixture L1 answers no call. */
+let l1Down = false
 
 /** A profile pinned to `TEST_PORTAL` in a manifest of its own, served with the fixture L1. */
 function serve(
   document: ReturnType<typeof manifest>,
   assets: { symbol: string; portal: string }[] = [],
-): PageFacts {
+): DepositFacts {
   const manifestUrl = `https://oxide.test/${++served}.json`
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
     if (url === manifestUrl) return Response.json(document)
     if (url !== RPC_URL) throw new Error(`unexpected fetch ${url}`)
+    if (l1Down) throw new Error("l1 down")
     const body = JSON.parse(String(init?.body))
     const one = (request: { id: number; params: [{ to: Address; data: Hex }] }) => ({
       jsonrpc: "2.0",
@@ -108,21 +112,19 @@ function serve(
     })
     return Response.json(Array.isArray(body) ? body.map(one) : one(body))
   }) as typeof fetch
-  const config = {
-    oxideProfile: { manifestUrl, portal: TEST_PORTAL },
-    network: Network.SANDBOX,
-    l1ChainId: 31337,
-    l1Chain: foundry,
-    l1RpcUrl: RPC_URL,
-    assets,
-  } as unknown as WebWalletConfig
-  return { config, chain: createPageChain(config, testChain()) }
+  const deps = chainDeps(RPC_URL)
+  const chain = createChainFacts(
+    { oxideProfile: { manifestUrl, portal: TEST_PORTAL }, network: Network.SANDBOX },
+    deps,
+  )
+  return { config: { assets }, chain, client: deps.client, swapChainId: 31337n }
 }
 
 const symbols = (tokens: { options: { symbol: string }[] }) => tokens.options.map((t) => t.symbol)
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+  l1Down = false
 })
 
 describe("loadDepositTokens", () => {
@@ -171,17 +173,26 @@ describe("loadDepositTokens", () => {
     const listed = await loadDepositTokens({
       ...sky,
       config: {
-        ...sky.config,
         assets: [
           { symbol: "TEST", portal: TEST_PORTAL },
           { symbol: "USD2", portal: USD2_PORTAL },
         ],
-      } as WebWalletConfig,
+      },
     })
     expect(listed.offered.map((t) => t.symbol)).toEqual(["TEST"])
     expect(tokens.settlement.symbol).toBe("TEST")
     expect((await sipaFundingTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
     expect((await recoveryProbeTokens(sky, TEST)).map((t) => t.address)).toEqual([TEST, USD2])
+  })
+
+  it("fails while the table cannot be read, never listing no token, and reads it again after", async () => {
+    const page = serve(manifest([bridge("test", TEST, TEST_PORTAL, "a1")]))
+    l1Down = true
+    await expect(loadDepositTokens(page)).rejects.toThrow()
+    await expect(loadDepositDisplayFacts(page)).rejects.toThrow()
+
+    l1Down = false
+    expect(symbols(await loadDepositTokens(page))).toEqual(["TEST"])
   })
 
   it("probes the named token alone when the table cannot be read", async () => {

@@ -4,10 +4,14 @@
  */
 import { describe, expect, it } from "vitest"
 import {
+  capacityAllowsFunding,
+  capacityFinding,
   evaluateCapacityEligibility,
+  fundingEligibility,
   PortalCapacityReferenceError,
   type PortalCapacityState,
   type RequiredCredit,
+  type UnknownCapacityPolicy,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { CAPACITY_CHECKING, CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"
@@ -15,14 +19,10 @@ import {
   CAPACITY_FITS,
   CAPACITY_LOW,
   CAPACITY_NONE,
-  capacityAllowsFunding,
   capacityAmount,
-  capacityFinding,
   capacityStateLabel,
   fundingCapacityView,
-  fundingEligibility,
   type FundingMode,
-  type UnknownCapacityPolicy,
 } from "../../../../src/features/deposit/fundingCapacity"
 
 const DAI = 10n ** 18n
@@ -328,91 +328,59 @@ describe("fundingCapacityView under the proceed policy", () => {
   })
 })
 
-describe("capacityFinding and capacityAllowsFunding", () => {
-  const cases: [string, PortalCapacityState, RequiredCredit, string][] = [
-    ["a fit", fresh(), known(10n), "fits"],
-    ["a loading read", loading, known(10n), "unknown"],
-    ["an aged read", aged, known(10n), "unknown"],
-    ["a clock-ahead read", clockAhead, known(10n), "unknown"],
-    ["a failed read", failed, known(10n), "unknown"],
-    [
-      "an unknown credit and a low bucket",
-      fresh({ availableAtomic: 1n }),
-      { status: "unknown" },
-      "unknown",
-    ],
+describe("the view's gate", () => {
+  const cases: [string, PortalCapacityState, RequiredCredit][] = [
+    ["a fit", fresh(), known(10n)],
+    ["a loading read", loading, known(10n)],
+    ["an aged read", aged, known(10n)],
+    ["a clock-ahead read", clockAhead, known(10n)],
+    ["a failed read", failed, known(10n)],
+    ["an unknown credit and a low bucket", fresh({ availableAtomic: 1n }), { status: "unknown" }],
     [
       "an unknown credit and an empty bucket",
       fresh({ availableAtomic: 0n }),
       { status: "unknown" },
-      "short",
     ],
-    ["a shortfall", fresh(), known(2_000n), "short"],
-    [
-      "an amount above the ceiling",
-      fresh({ globalLimitAtomic: 1_000n * DAI }),
-      known(2_000n),
-      "short",
-    ],
-    ["a chain mismatch", unsupported, known(10n), "unsupported"],
-    [
-      "a node that follows another chain",
-      referenceFailed("chain-mismatch"),
-      known(10n),
-      "unsupported",
-    ],
-    ["a node that has not synced L1", referenceFailed("unsynced"), known(10n), "unknown"],
+    ["a shortfall", fresh(), known(2_000n)],
+    ["an amount above the ceiling", fresh({ globalLimitAtomic: 1_000n * DAI }), known(2_000n)],
+    ["a chain mismatch", unsupported, known(10n)],
+    ["a node that follows another chain", referenceFailed("chain-mismatch"), known(10n)],
+    ["a node that has not synced L1", referenceFailed("unsynced"), known(10n)],
     [
       "a portal without capacity getters",
       { status: "unsupported", key, reason: "no-capacity-getters", detail: "x" },
       known(10n),
-      "unknown",
     ],
   ]
 
-  it.each(cases)("classifies %s", (_case, state, required, finding) => {
-    expect(capacityFinding(eligibilityFor(state, required))).toBe(finding)
-  })
-
   it.each(cases)(
-    "the view's gate for %s is the gate the last check applies, under both policies",
+    "for %s is the gate the last check applies, under both policies",
     (_case, state, required) => {
       const eligibility = eligibilityFor(state, required)
       for (const policy of ["hold", "proceed"] as const) {
         const v = view(state, required, "editable", required.status === "known", policy)
         expect(v.canFund).toBe(capacityAllowsFunding(eligibility, policy))
       }
-      expect(capacityAllowsFunding(eligibility, "hold")).toBe(eligibility.kind === "fits")
     },
   )
-})
 
-describe("fundingEligibility", () => {
-  /** A failed read after a snapshot fetched `age` ms ago. */
-  const failedAfter = (
-    over: Partial<PortalCapacitySnapshot>,
-    lastWasFresh = true,
-    age = 1_000,
-  ): PortalCapacityState => ({
-    status: "unavailable",
-    key,
-    error: new Error("rpc"),
-    failedAt: NOW,
-    lastSnapshot: snapshot(over),
-    lastFetchedAt: NOW - age,
-    lastWasFresh,
-  })
-  const funding = (
-    state: PortalCapacityState,
-    required: RequiredCredit,
-    unknownCapacity?: UnknownCapacityPolicy,
-  ) => fundingEligibility({ state, required, now: NOW, unknownCapacity })
-
-  it("under proceed, keeps a current shortfall, empty bucket or mismatch that a failed read follows", () => {
-    const shortfall = funding(failedAfter({}), known(2_000n), "proceed")
-    expect(shortfall.kind).toBe("exceeds-available")
+  it("words a current shortfall that a failed read follows, under proceed", () => {
+    const state: PortalCapacityState = {
+      status: "unavailable",
+      key,
+      error: new Error("rpc"),
+      failedAt: NOW,
+      lastSnapshot: snapshot(),
+      lastFetchedAt: NOW - 1_000,
+      lastWasFresh: true,
+    }
     const v = fundingCapacityView({
-      eligibility: shortfall,
+      eligibility: fundingEligibility({
+        state,
+        required: known(2_000n),
+        now: NOW,
+        unknownCapacity: "proceed",
+      }),
       mode: "editable",
       symbol: "DAI",
       sentSymbol: "DAI",
@@ -423,34 +391,6 @@ describe("fundingEligibility", () => {
       canFund: false,
       statusText: "This deposit needs 2,000 DAI; 500 DAI is available now.",
     })
-    expect(
-      funding(failedAfter({ availableAtomic: 0n }), { status: "unknown" }, "proceed"),
-    ).toMatchObject({ kind: "amount-unknown", zero: true })
-    expect(
-      funding(failedAfter({ globalLimitAtomic: 1_000n * DAI }), known(2_000n), "proceed").kind,
-    ).toBe("exceeds-ceiling")
-    expect(funding(failedAfter({ decimals: 6 }), known(10n), "proceed").kind).toBe("unsupported")
-  })
-
-  it("under proceed, leaves a failed read unknown when its last snapshot fits, is no longer current, or was not published fresh", () => {
-    const unknown = [
-      funding(failedAfter({}), known(10n), "proceed"),
-      funding(failedAfter({ availableAtomic: 1n }), { status: "unknown" }, "proceed"),
-      funding(failedAfter({}, true, 30_000), known(2_000n), "proceed"),
-      funding(failedAfter({}, false), known(2_000n), "proceed"),
-    ]
-    for (const eligibility of unknown) {
-      expect(eligibility.kind).toBe("unavailable")
-      expect(capacityAllowsFunding(eligibility, "proceed")).toBe(true)
-    }
-  })
-
-  it("under hold, is the plain evaluation", () => {
-    for (const policy of [undefined, "hold"] as const) {
-      expect(funding(failedAfter({}), known(2_000n), policy)).toEqual(
-        eligibilityFor(failedAfter({}), known(2_000n)),
-      )
-    }
   })
 })
 

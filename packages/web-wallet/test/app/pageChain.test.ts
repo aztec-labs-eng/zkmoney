@@ -2,12 +2,11 @@
 /** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { ASSET_TUPLE_TIMEOUT_MS, type QueryEntry } from "@obsidion/front-core"
+import { ASSET_TUPLE_TIMEOUT_MS, slotGrids, type QueryEntry } from "@obsidion/front-core"
 import {
   createPageChain,
   depositTokenReads,
   RESOLVER_OPERATOR_REUSE_MS,
-  slotGrids,
 } from "../../src/app/pageChain"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
 import { createPageWallet } from "../../src/platform/wallet"
@@ -133,14 +132,6 @@ describe("createPageChain", () => {
     off()
     expect(key.get()).toMatchObject({ status: "failed" })
     expect(retryAt()).toBeUndefined()
-  })
-
-  it("reads the slot grid off the page's node, with no wallet up", async () => {
-    const node = { getL1Constants: async () => ({ l1GenesisTime: 1_700n, slotDuration: 36 }) }
-    await expect(slotGrids(testQuery(), () => node as never).read()).resolves.toEqual({
-      l1GenesisTime: 1_700,
-      slotDuration: 36,
-    })
   })
 
   it("starts no wallet, whatever read a page starts", async () => {

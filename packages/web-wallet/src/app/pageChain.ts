@@ -1,6 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
 import { createPublicClient, erc20Abi, type Address, type Hex } from "viem"
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import { type BridgeOutProviderId, type WithdrawalExecutor, readEthUsd } from "@obsidion/sdk"
 import {
@@ -25,6 +24,7 @@ import {
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
+  type ArrivalGrid,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
@@ -55,7 +55,6 @@ import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import { acrossBridge } from "../session/walletChains"
-import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
@@ -69,13 +68,6 @@ const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
 const sourceGeneration = () => import("../platform/sourceGeneration")
-const depositArrival = () => import("../features/deposit/depositArrival")
-
-/** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
-export const slotGrids = (query: QueryFactory, node: () => Pick<AztecNode, "getL1Constants">) =>
-  query<[], ArrivalGrid>("slotGrid", {
-    load: async () => (await depositArrival()).loadArrivalGrid(node()),
-  })()
 
 /** How long the accepted tokens wait before a failed read is read again, doubling to 5 min. */
 export const DEPOSIT_TOKENS_RETRY_MS = 5_000

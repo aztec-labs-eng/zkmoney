@@ -2,34 +2,31 @@
  * The pre-boot node reference through the real SDK node client and JSON-RPC transport (only `fetch` is replaced): it
  * sends the configured API key, and a node read that never answers does not hold later reads, so Retry recovers.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { memoryStore, type PortalCapacityState } from "@obsidion/front-core"
-import { testQuery } from "../../../support/query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { createNode, Network } from "@obsidion/sdk"
+import { memoryStore } from "../../src/engine"
+import { capacityRegistry } from "../../src/oxide/capacityRegistry"
+import type { PortalCapacityState } from "../../src/oxide/portalCapacityStore"
+import { chainDeps } from "./chainFactsDeps"
 
-const config = vi.hoisted(() => ({
-  network: "testnet",
-  nodeUrl: "http://node.invalid",
-  nodeApiKey: "node-key",
-}))
-const portal = vi.hoisted(() => ({
+const config = { nodeUrl: "http://node.invalid", nodeApiKey: "node-key" }
+const portal = {
   chainId: 11155111,
   portal: "0xabcdef0123456789abcdef0123456789abcdef01",
   token: "0x2222222222222222222222222222222222222222",
-}))
-vi.mock("../../../../src/config/oxideTuple", () => ({
-  l1PublicClient: () => ({
-    getChainId: async () => portal.chainId,
-    getBlock: async () => ({ number: 10n, timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
-    readContract: async ({ functionName }: { functionName: string }) =>
-      ({
-        UNDERLYING: portal.token,
-        RATE: 1n,
-        GLOBAL_LIMIT: 100n,
-        getCurrentAvailable: 40n,
-        decimals: 18,
-      }[functionName]),
-  }),
-}))
+}
+const client = {
+  getChainId: async () => portal.chainId,
+  getBlock: async () => ({ number: 10n, timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
+  readContract: async ({ functionName }: { functionName: string }) =>
+    ({
+      UNDERLYING: portal.token,
+      RATE: 1n,
+      GLOBAL_LIMIT: 100n,
+      getCurrentAvailable: 40n,
+      decimals: 18,
+    }[functionName]),
+}
 
 /** The node behind `config.nodeUrl`: answers JSON-RPC batches, or, while `silent`, never answers. */
 const node = {
@@ -59,19 +56,17 @@ const nodeFetch = async (url: string, init: { body: string; headers: Record<stri
   }
 }
 
-/** The registry, over fresh mocks, of a page whose wallet never boots. */
-const load = async () =>
-  (await import("../../../../src/features/deposit/capacityRegistry")).capacityRegistry(
-    config as never,
-    memoryStore({ status: "pending" }) as never,
-    testQuery(),
-  )
+/** The registry of a page whose wallet never boots, bounded by a pre-boot node at `config.nodeUrl`. */
+const registry = () =>
+  capacityRegistry({
+    network: Network.TESTNET,
+    client: () => client as never,
+    wallet: memoryStore({ status: "pending" }) as never,
+    preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+    query: chainDeps().query,
+  })
 
-// The first load compiles the SDK bundle, which can take longer than one test's timeout.
-beforeAll(() => load(), 60_000)
-
-beforeEach(async () => {
-  vi.resetModules()
+beforeEach(() => {
   node.silent = false
   node.requests.length = 0
   vi.stubGlobal("fetch", vi.fn(nodeFetch))
@@ -84,7 +79,13 @@ afterEach(() => {
 
 describe("capacityStore before boot", () => {
   it("reads the node with the configured API key", async () => {
-    expect((await (await load()).store(portal as never).retry()).status).toBe("fresh")
+    expect(
+      (
+        await registry()
+          .store(portal as never)
+          .retry()
+      ).status,
+    ).toBe("fresh")
     expect(node.requests.flatMap((request) => request.methods)).toEqual(
       expect.arrayContaining(["aztec_getChainId", "aztec_getSyncedL1Timestamp"]),
     )
@@ -95,7 +96,7 @@ describe("capacityStore before boot", () => {
 
   it("recovers on Retry after a node read that never answers", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
-    const store = (await load()).store(portal as never)
+    const store = registry().store(portal as never)
     node.silent = true
     const stalled = store.retry()
     await vi.advanceTimersByTimeAsync(store.policy.readTimeoutMs)
