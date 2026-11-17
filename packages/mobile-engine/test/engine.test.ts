@@ -26,6 +26,7 @@ import {
 } from "../src/app/engine"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
+import { passkeySigner } from "../src/app/signer"
 import type { AccountActivity } from "../src/app/activity"
 import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER } from "../src/app/withdraw"
 import type {
@@ -464,6 +465,28 @@ describe("engine payments", () => {
     expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
     take()
     expect(await first).toEqual({ ok: true, value: SENT })
+  })
+
+  it("ends a payment whose passkey sheet closed, with nothing sent and no record left", async () => {
+    const closed = passkeySigner(() => Promise.resolve(undefined), new Uint8Array(64))
+    const sent: string[] = []
+    const held = account({
+      // The wallet asks the passkey to sign before the token sends.
+      async send() {
+        await closed(Buffer.alloc(32, 7))
+        sent.push(SENT.txHash)
+        return { ...SENT, included: Promise.resolve() }
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = await page.request("send", PAYMENT)
+    expect({ reply, records: held.operations.view.get().records, sent }).toEqual({
+      reply: { ok: false, failure: expect.objectContaining({ code: "aborted" }) },
+      records: [],
+      sent: [],
+    })
   })
 
   it("fails what an earlier launch left unsent, and holds payments until what it sent settles", async () => {
