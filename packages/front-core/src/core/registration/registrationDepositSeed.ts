@@ -6,22 +6,22 @@
  * before the seeder existed (or whose seed was lost): with the wallet unlocked it re-derives each
  * custodial registration and seeds the ones whose address still re-derives.
  */
-
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import type { IdentityView } from "../../engine/identity"
+import type { QueryEntry } from "../../engine/query"
+import { loadRecords } from "../../engine/persistentStore"
 import {
-  loadRecords,
-  createRegistrationSipaDeriver,
   isTerminalRegistrationPhase,
-  type IdentityView,
   type PendingRegistrationRecord,
-  type ReadonlyStore,
-  type RegistrationSipaSeed,
-  type RegistrationStore,
-  type SipaDeposits,
-} from "@obsidion/front-core"
-import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
-import type { PageFacts } from "../../session/pageChain"
+} from "../../engine/registrationRecord"
+import type { RegistrationStore } from "../../engine/registrations"
+import type { SipaDeposits } from "../../engine/sipaDeposits"
+import type { ReadonlyStore } from "../../engine/store"
+import type { RegistrationSipaSeed } from "../../oxide/oxideRegistration"
+import { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps"
+import type { RegistrationEnvRead } from "./registrationDeps"
 
 /** The salt seeded with a registration address on this device, if any. */
 export const seededRegistrationSalt =
@@ -65,7 +65,7 @@ export interface RegistrationSeedStores {
   sipaDeposits: Pick<SipaDeposits, "view" | "apply">
   registrations: Pick<RegistrationStore, "view">
   identity: ReadonlyStore<IdentityView>
-  auth: Pick<WebAlphaAuthService, "getSecretKey">
+  auth: { getSecretKey(): Promise<Fr | undefined> }
 }
 
 /** A registration whose funds the rail should be tracking: money touched it, or it registered. */
@@ -86,7 +86,7 @@ function fundsBearing(record: PendingRegistrationRecord): boolean {
  */
 export async function healRegistrationDeposits(
   own: RegistrationSeedStores,
-  page: PageFacts,
+  page: { chain: { oxideEnv: QueryEntry<RegistrationEnvRead> } },
   networkId: string,
 ): Promise<number> {
   const identity = own.identity.get().value

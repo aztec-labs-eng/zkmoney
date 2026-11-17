@@ -13,10 +13,15 @@ const h = vi.hoisted(() => ({
   shapes: {} as Record<string, unknown>,
 }))
 
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  registeredOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
-}))
+async function frontCoreMock(importOriginal: () => Promise<typeof import("@obsidion/front-core")>) {
+  return {
+    ...(await importOriginal()),
+    registeredOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({
+      token,
+    }),
+  }
+}
+vi.mock("@obsidion/front-core", frontCoreMock) // debt-check-ignore: registeredOxideToken moved to front-core from the classArtifacts module this test mocked
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSpendShape: async (_wallet: unknown, { token }: { token: string }) => h.shapes[token],

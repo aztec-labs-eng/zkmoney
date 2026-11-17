@@ -30,6 +30,7 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+  loadedRegistrations,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
   isFlowCancelled,
@@ -93,6 +94,7 @@ import {
   quoteExpired,
   registrationOffer,
   signedSchedule,
+  claimSponsorRail,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
@@ -113,11 +115,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { emailLockedLinksEnabled } from "../../config/features"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import {
-  claimSponsorContext,
-  claimSponsorRail,
-  noteSubscribed,
-} from "../registration/claimSponsorship"
+import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
@@ -150,7 +148,6 @@ import {
   registrationPayloadDeps,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
-import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30

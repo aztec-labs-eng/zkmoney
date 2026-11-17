@@ -1,6 +1,6 @@
 /** The session's registration broadcasts: front-core's executor over this page's keys and reads. */
 import {
-  createRegistrationBroadcaster,
+  readyRegistrationBroadcaster,
   registrationBroadcastExecutor,
   registrationBroadcastSeen,
   type AccountRecord,
@@ -10,6 +10,7 @@ import {
   type RegistrationPayloadDeps,
   type RegistrationPayloads,
   type Service,
+  buildRetrySignDeps,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -17,7 +18,6 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { reportShortAsk } from "../../config/registrationAsks"
 import type { SponsorParts } from "../../session/session"
 import { claimSponsorContext } from "../registration/claimSponsorship"
-import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import {
   buildWebDetectionDeps,
@@ -98,7 +98,7 @@ export function registrationExecutor(
     broadcastSeen: (record, sinceBlock) =>
       registrationBroadcastSeen(session.sipaDeposits, record, session.page, wallet, sinceBlock),
     broadcaster: async (account, handle) =>
-      createRegistrationBroadcaster(
+      readyRegistrationBroadcaster(
         registrationBroadcasterDeps(
           wallet,
           account,

@@ -13,10 +13,13 @@ const { claimSponsorRail, claimSponsorContext } = vi.hoisted(() => ({
   claimSponsorContext: vi.fn(),
 }))
 vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorRail,
   claimSponsorContext,
   noteSubscribed: vi.fn(),
 }))
+async function frontCoreMock(importOriginal: () => Promise<typeof import("@obsidion/front-core")>) {
+  return { ...(await importOriginal()), claimSponsorRail }
+}
+vi.mock("@obsidion/front-core", frontCoreMock) // debt-check-ignore: claimSponsorRail moved to front-core from the claimSponsorship module this test mocked
 const { paylinkVoucherUses } = vi.hoisted(() => ({ paylinkVoucherUses: vi.fn() }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),

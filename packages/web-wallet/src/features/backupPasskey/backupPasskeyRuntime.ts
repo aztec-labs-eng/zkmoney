@@ -23,6 +23,7 @@ import {
   type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
+  oxideAccountPasskey,
   RAIL_REGISTERED,
   runOperation,
 } from "@obsidion/front-core"
@@ -64,7 +65,6 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
 import { withTimeout } from "@obsidion/front-core"
-import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { DepositReadError, EmptyDepositError } from "../deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity, type OnboardingKeys } from "../../session/account"
