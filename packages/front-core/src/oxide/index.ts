@@ -42,3 +42,5 @@ export * from "./resolverPayments"
 
 export * from "./refundableSavingsDeposits"
 export * from "./registrationRefunds"
+export * from "./oxideToken"
+export * from "./chainFacts"

@@ -19,7 +19,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { withTimeout } from "../../lib/withTimeout"
+import { withTimeout } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
 import { burnLanding } from "../withdraw/burnTiming"
 import { SWAP_QUOTE_REFRESH_MS } from "../withdraw/swapQuotes"
