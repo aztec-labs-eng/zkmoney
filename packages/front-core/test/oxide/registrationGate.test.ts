@@ -12,13 +12,16 @@ const {
   registrationInbox: vi.fn(),
   hasClaimFpcSubscription: vi.fn(),
 }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  findRegistrationMessage,
-  readPortalChainIdentity,
-  registrationInbox,
-  hasClaimFpcSubscription,
-}))
+async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sdk")>) {
+  return {
+    ...(await importOriginal()),
+    findRegistrationMessage,
+    readPortalChainIdentity,
+    registrationInbox,
+    hasClaimFpcSubscription,
+  }
+}
+vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: the gate takes no portal seam; a copy of web-wallet's registrationRail.test.ts, which mocks sdk the same way
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"

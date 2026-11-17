@@ -2,9 +2,7 @@ import { createPace } from "@obsidion/core/cadence"
 import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
-import { createNode } from "@obsidion/sdk"
 import {
-  capacityRegistry,
   createProver,
   createTurn,
   createClock,
@@ -15,11 +13,8 @@ import {
   queries,
   screenings,
   service,
-  slotGrids,
   type AddressScreener,
   type Database,
-  type PrimedReads,
-  createSignupStash,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
@@ -28,7 +23,13 @@ import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import { createPageChain, createPageReads, depositTokenReads } from "../../src/app/pageChain"
+import {
+  createPageChain,
+  createPageReads,
+  depositTokenReads,
+  slotGrids,
+  type PrimedReads,
+} from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -39,6 +40,7 @@ import {
 import { createPastUser } from "../../src/features/registration/pastUser"
 import { createClaims } from "../../src/features/paylink/claims"
 import { verifyTag } from "../../src/features/contacts/registryResolution"
+import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
@@ -47,7 +49,7 @@ import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
 import { createPageWallet } from "../../src/platform/wallet"
-import { l1PublicClient } from "../../src/config/oxideTuple"
+import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "../../src/features/paylink/chainClock"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
 import { networkReadiness } from "../../src/features/cutover/networkReadiness"
@@ -183,13 +185,7 @@ export function testPage(
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
-    capacity: capacityRegistry({
-      network: config.network,
-      client: () => l1PublicClient(config),
-      wallet: wallet.wallet,
-      preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
-      query,
-    }),
+    capacity: capacityRegistry(config, wallet.wallet, query),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),

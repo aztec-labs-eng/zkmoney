@@ -6,16 +6,15 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  WalletError,
-  type OperationEvent,
-  runOperation,
-  type OperationHandle,
-} from "@obsidion/front-core"
+import { WalletError, type OperationEvent } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-import { SAFE_SHOWN_MS } from "../../../src/features/operations/operations"
+import {
+  runOperation,
+  SAFE_SHOWN_MS,
+  type OperationHandle,
+} from "../../../src/features/operations/operations"
 import { testCore, testPage } from "../../support/page"
 import { testSession } from "../../support/operations"
 
