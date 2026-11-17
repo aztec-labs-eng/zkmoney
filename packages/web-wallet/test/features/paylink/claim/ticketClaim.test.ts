@@ -14,9 +14,9 @@ import {
   type OperationRecord,
   type RegistrationTerms,
   type Withdrawals,
+  runOperation,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
-import { runOperation } from "../../../../src/features/operations/operations"
 import { createClaims } from "@obsidion/front-core"
 import { claimNote } from "@obsidion/front-core"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"

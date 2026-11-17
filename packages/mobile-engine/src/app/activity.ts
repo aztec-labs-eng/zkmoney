@@ -6,10 +6,8 @@ import {
   createCatchUp,
   createClock,
   createContactsByL2,
-  createPaylinks,
   createTagForwardResolver,
   createTransferEventSource,
-  createTransfers,
   depositAmounts,
   depositPhaseCopy,
   derived,
@@ -17,7 +15,6 @@ import {
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
-  memoryStore,
   normalizeTag,
   rebuildPaylinks,
   selectContactDirectory,
@@ -29,13 +26,15 @@ import {
   type Database,
   type FeedItem,
   type FeedSources,
-  type OperationRecord,
+  type Operations,
+  type Paylinks,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
   type SipaDeposits,
   type TokenTransaction,
   type Transaction,
+  type Transfers,
   type TransferScanPass,
 } from "@obsidion/front-core"
 import {
@@ -52,9 +51,11 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
-const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
-  operations: { records: [], loaded: true, failed: false },
+/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
+const none = (): Omit<
+  FeedSources,
+  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
+> => ({
   requests: [],
   requestsLoaded: true,
   withdrawals: { records: [], hydrated: true },
@@ -71,6 +72,8 @@ export interface ActivityDeps {
   /** The account's own part of the wallet store. */
   db: Database
   now: () => number
+  transfers: Transfers
+  links: Paylinks
   wallet: ObsidionWallet
   account: ObsidionAccount
   /** Main's token. */
@@ -78,6 +81,8 @@ export interface ActivityDeps {
   info: { address: string; symbol: string; decimals: number }
   contracts: ContractService
   deposits: Pick<SipaDeposits, "view">
+  /** The account's payments: a link's funding is its operation's. */
+  operations: Pick<Operations, "view">
   /** Re-derives each link's creator-only refund material. */
   masterSecret: Fr
   tag?: string
@@ -101,10 +106,8 @@ export interface AccountActivity {
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info } = deps
+  const { wallet, account, token, contracts, info, transfers, links } = deps
   const accountAddress = account.getAddress().toString()
-  const transfers = createTransfers({ db: deps.db, now: deps.now })
-  const links = createPaylinks({ db: deps.db, transfers })
   const catchUp = createCatchUp()
   const source = createTransferEventSource({
     wallet,
@@ -124,9 +127,6 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
-  const noOperations = {
-    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
-  }
 
   const transactions = transfers.where("time", { reverse: true })
   const sources = derived(
@@ -134,14 +134,16 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       transactions,
       links.view,
       deps.deposits.view,
+      deps.operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
     ] as const,
-    (rows, links, deposits, catchingUp, now): FeedSources => ({
+    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
       ...empty,
       rows,
       links,
       deposits,
+      operations,
       catchingUp,
       now,
     }),
@@ -194,7 +196,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         {
           checkSpent: checkSpentViaPaylinkService(paylinks),
           links,
-          operations: noOperations,
+          operations: deps.operations,
           transfers,
         },
         wallet.networkId,
