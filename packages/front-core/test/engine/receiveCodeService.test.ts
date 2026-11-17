@@ -1,19 +1,17 @@
+// @vitest-environment node
+/** Receive's code: minted, replaced, and minted anew once stale or paid. */
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
-import {
-  createReceiveCodes,
-  memoryBackend,
-  openDatabase,
-  type MintedRequestLink,
-} from "@obsidion/front-core"
+import type { MintedRequestLink } from "../../src/core/paymentRequest/requestLinkMint"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createReceiveCodes } from "../../src/engine/receiveCodes"
 import {
   CODE_LIFETIME_MS,
-  currentCode,
-  openCode,
-  setCodeAmount,
+  createReceiveCodeService,
   type CodeDeps,
   type ReadyAddress,
-} from "../../../src/features/receive/receiveCode"
+} from "../../src/engine/receiveCodeService"
 
 const DAY_MS = 86_400_000
 const NOW = 1_800_000_000_000
@@ -57,10 +55,10 @@ function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
 describe("receive code", () => {
   it("carries no address while none is ready, and takes one once it is", async () => {
     const { deps, cancelled } = harness([null, null, { address: addr(2), day: TODAY }])
-    const plain = await currentCode(deps, NOW)
+    const plain = await createReceiveCodeService(deps).current(NOW)
     expect(plain.address).toBeUndefined()
-    expect(await currentCode(deps, NOW)).toEqual(plain)
-    const upgraded = await currentCode(deps, NOW)
+    expect(await createReceiveCodeService(deps).current(NOW)).toEqual(plain)
+    const upgraded = await createReceiveCodeService(deps).current(NOW)
     expect(upgraded.address).toBe(addr(2))
     expect(cancelled).toEqual([plain.requestId])
   })
@@ -73,8 +71,8 @@ describe("receive code", () => {
       ready,
       { address: addr(4), day: Math.floor(later / DAY_MS) },
     ])
-    const old = await currentCode(deps, NOW)
-    const fresh = await currentCode(deps, later)
+    const old = await createReceiveCodeService(deps).current(NOW)
+    const fresh = await createReceiveCodeService(deps).current(later)
     expect(fresh.address).toBe(addr(4))
     expect(cancelled).toEqual([old.requestId])
   })
@@ -88,11 +86,11 @@ describe("receive code", () => {
       ],
       before,
     )
-    const old = await currentCode(deps, NOW)
-    expect(await openCode(deps, NOW)).toEqual(old)
+    const old = await createReceiveCodeService(deps).current(NOW)
+    expect(await createReceiveCodeService(deps).open(NOW)).toEqual(old)
     // A backup passkey moves the account to a new L2 address.
     deps.requester = `0x${"0b".repeat(32)}`
-    const fresh = await openCode(deps, NOW)
+    const fresh = await createReceiveCodeService(deps).open(NOW)
     expect(fresh.address).toBe(addr(10))
     expect(cancelled).toEqual([old.requestId])
   })
@@ -102,12 +100,12 @@ describe("receive code", () => {
       { address: addr(11), day: TODAY },
       { address: addr(12), day: TODAY },
     ])
-    const old = await currentCode(deps, NOW)
+    const old = await createReceiveCodeService(deps).current(NOW)
     deps.requester = `0x${"0a".repeat(32)}`
-    const fresh = await openCode(deps, NOW)
+    const fresh = await createReceiveCodeService(deps).open(NOW)
     expect(fresh).toMatchObject({ address: addr(12), requester: deps.requester })
     expect(cancelled).toEqual([old.requestId])
-    expect(await openCode(deps, NOW)).toEqual(fresh)
+    expect(await createReceiveCodeService(deps).open(NOW)).toEqual(fresh)
   })
 
   it("puts an amount on a code minted for an old L2 address with a new address", async () => {
@@ -118,23 +116,29 @@ describe("receive code", () => {
       ],
       `0x${"0a".repeat(32)}`,
     )
-    const old = await currentCode(deps, NOW)
+    const old = await createReceiveCodeService(deps).current(NOW)
     deps.requester = `0x${"0b".repeat(32)}`
-    const priced = await setCodeAmount(deps, { amountInput: "5", noteInput: "" }, NOW)
+    const priced = await createReceiveCodeService(deps).setAmount(
+      { amountInput: "5", noteInput: "" },
+      NOW,
+    )
     expect(priced).toMatchObject({ address: addr(14), amount: 5, requester: deps.requester })
     expect(cancelled).toEqual([old.requestId])
   })
 
   it("puts an amount on the code, then opens on a plain code with the same address", async () => {
     const { deps, cancelled } = harness([{ address: addr(5), day: TODAY }])
-    await currentCode(deps, NOW)
+    await createReceiveCodeService(deps).current(NOW)
     const note = "Lunch"
-    const priced = await setCodeAmount(deps, { amountInput: "12.5", noteInput: note }, NOW)
+    const priced = await createReceiveCodeService(deps).setAmount(
+      { amountInput: "12.5", noteInput: note },
+      NOW,
+    )
     expect(priced).toMatchObject({ address: addr(5), amount: 12.5, note })
-    const opened = await openCode(deps, NOW)
+    const opened = await createReceiveCodeService(deps).open(NOW)
     expect(opened).toMatchObject({ address: addr(5), amount: 0, note: undefined })
     expect(cancelled).toContain(priced.requestId)
-    expect(await openCode(deps, NOW)).toEqual(opened)
+    expect(await createReceiveCodeService(deps).open(NOW)).toEqual(opened)
   })
 
   it.each([
@@ -145,9 +149,12 @@ describe("receive code", () => {
       { address: addr(7), day: TODAY },
       { address: addr(8), day: TODAY },
     ])
-    const first = await setCodeAmount(deps, { amountInput, noteInput: "" }, NOW)
+    const first = await createReceiveCodeService(deps).setAmount(
+      { amountInput, noteInput: "" },
+      NOW,
+    )
     paidIds.add(first.requestId)
-    const opened = await openCode(deps, NOW + 1)
+    const opened = await createReceiveCodeService(deps).open(NOW + 1)
     expect(opened.address).toBe(addr(8))
     expect(opened.amount).toBe(0)
     expect(cancelled).not.toContain(first.requestId)
