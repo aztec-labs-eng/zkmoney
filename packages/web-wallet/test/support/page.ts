@@ -38,7 +38,7 @@ import {
   type WebAlphaAuthServiceOptions,
 } from "../../src/platform/auth/WebAlphaAuthService"
 import { createPastUser } from "../../src/features/registration/pastUser"
-import { createClaims } from "../../src/features/paylink/claims"
+import { createClaims } from "@obsidion/front-core"
 import { verifyTag } from "../../src/features/contacts/registryResolution"
 import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"

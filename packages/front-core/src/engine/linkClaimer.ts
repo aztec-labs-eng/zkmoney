@@ -1,10 +1,151 @@
 /**
+ * The claim of a paylink into the account, run as one Operation: it reads the escrow's note, pays
+ * the batch through the ClaimFPC rail the front names, saves the hash before the node takes the
+ * transaction, and marks this device's link claimed when the account made it.
+ */
+import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
+import { DEFAULT_CONTRACTS, tokenDecimalsForNetwork, type Network } from "@obsidion/core/constants"
+import {
+  ClaimBatchFullError,
+  decodePaylinkInline,
+  type ClaimSponsorContext,
+  type ContractService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type PaylinkClaimWithdraw,
+  type PaylinkNoteView,
+  type PaylinkParams,
+  type PaylinkService,
+  type TokenService,
+} from "@obsidion/sdk"
+import { formatUnits } from "viem"
+import {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowNotOpenRevert,
+  isPaylinkWindowRevert,
+} from "../core/services/paylink/refundRevert"
+import { trackSubmission, TxInFlightError } from "../core/services/transactions/trackSubmission"
+import { readPaylinkNote } from "../hooks/readPaylinkNote"
+import type { deadline } from "../utils/withTimeout"
+import type { Write } from "./database"
+import { bestEffort, WalletError } from "./errors"
+import {
+  linkSummary,
+  markLinkClaimed,
+  payout,
+  writing,
+  type LinkStores,
+  type PayoutDeps,
+} from "./linkRecords"
+import type { OperationEvent } from "./operationTransition"
+import type { ProvingProgress } from "./prover"
+import type { ReadonlyStore } from "./store"
+
+/** What the claim does with the Operation it runs as. */
+export interface ClaimOperation {
+  operationId: string
+  /** Renames the operation once the claim has read the link's amount. */
+  describe(summary: string): void
+  /** Saves what the claim's row shows: the operation is the transfer's record. */
+  transfer(transfer: Extract<OperationEvent, { type: "transfer" }>["transfer"]): Promise<void>
+}
+
+/** The ClaimFPC rail that pays a claim's batch, and the link's voucher rail when that pays instead. */
+export interface ClaimRail {
+  sponsor: ClaimSponsorContext
+  voucherRail: ClaimSponsorContext | undefined
+}
+
+/**
+ * What a claim's batch carries besides the claim, which the front that asks for it prepares: the
+ * web wallet's registration burn, and the broadcast of the address that burn pays.
+ */
+export interface ClaimRider {
+  /** The burn the batch adds. */
+  withdraw: PaylinkClaimWithdraw
+  /** Calls that ride the batch unsigned by the enclave. */
+  broadcasts?: ContractFunctionInteraction[]
+  /** The batch has no room for `broadcasts`: they go out alone, and the claim sends without them. */
+  alone(): Promise<void>
+  /** Saves the claim's hash on the rider's own records, in the write that saves it on the operation. */
+  stamp(txHash: string, w: Write): Promise<void>
+  /** After a failed send: the hash of a batch that went out anyway, or null when none did. */
+  recover(err: unknown): Promise<string | null>
+  /** The batch landed. */
+  landed(txHash: string): Promise<void>
+}
+
+/** What a claim runs with: the account it pays into, its services and stores, and the front's ports. */
+export interface LinkClaimerDeps {
+  wallet: ObsidionWallet
+  /** The account the claim pays: the escrow's note goes to it. */
+  account: ObsidionAccount
+  tokenService: TokenService
+  contractService: ContractService
+  /** The paylink service the claim reads the note and proves through. */
+  paylinks: PaylinkService
+  /** What pays the claim of `params`. */
+  sponsor(params: PaylinkParams): Promise<ClaimRail>
+  /** A claim on `sponsor` landed: the front's own bookkeeping, such as a subscription it carried. */
+  landed(sponsor: ClaimSponsorContext): void
+  /** The stores the claim's operation and this device's link write to. */
+  links: LinkStores
+  /** The page prover's stages, which tell a claim that reached the node from one that did not. */
+  progress: ReadonlyStore<ProvingProgress>
+  network: Network
+  now: () => number
+  /**
+   * Refuses the claim before it reads or proves anything, such as while the account must upgrade
+   * or a backup passkey moves its balance: the action verdict, read when the claim runs.
+   */
+  gate?(): Promise<void>
+}
+
+/** The cap on a claim's preparation: its reads before it sends anything. */
+export type ClaimPreparation = ReturnType<typeof deadline>
+
+export interface ClaimHooks {
+  /** Caps the claim's reads; the claim clears it before it sends. */
+  prepare?: ClaimPreparation
+  onStage?: (stage: "proving" | "submitting") => void
+  /** The claimer-bound zkJWT proof an email-locked link needs. */
+  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] }
+  /** What rides the claim's batch, read under `prepare` once the note is read; none for a plain claim. */
+  rider?(params: PaylinkParams, note: PaylinkNoteView | undefined): Promise<ClaimRider | undefined>
+  /** The claim landed; `amount` is the note's, when it was read. */
+  onClaimed?(params: PaylinkParams, amount: bigint | undefined): void
+}
+
+/** Claims paylinks into one account. */
+export interface LinkClaimer {
+  /** Claims the link `fragment` names as the operation `op`; resolves to the claim's tx hash. */
+  claim(op: ClaimOperation, fragment: string, hooks?: ClaimHooks): Promise<string>
+}
+
+/** Why a claim failed, in the terms a screen words it. */
+export type ClaimFailure = "notClaimableYet" | "windowClosed" | "claimed"
+
+/**
+ * What a failed claim tells its screen: the window has not opened yet, it has closed, or another
+ * claim or the creator's refund spent the link first. Undefined for any other failure.
+ */
+export function claimFailure(error: unknown): ClaimFailure | undefined {
+  if (isPaylinkWindowNotOpenRevert(error)) return "notClaimableYet"
+  // Expired at the window's end: waiting won't reopen it.
+  if (isPaylinkWindowRevert(error)) return "windowClosed"
+  if (isPaylinkAlreadySpentRevert(error)) return "claimed"
+  return undefined
+}
+
+const UNCAPPED: ClaimPreparation = { within: (step) => step, clear: () => undefined }
+
+/**
  * The note a claim reads before its proof. A note the link was not made for is the link's claim's
  * final failure, so the claim's payload goes on before the refusal throws.
  */
 export async function claimNote(
-  op: OperationHandle,
-  deps: ReadyPaylinkDeps,
+  op: Pick<ClaimOperation, "transfer">,
+  deps: PayoutDeps,
   params: PaylinkParams,
   read: Promise<PaylinkNoteView | undefined>,
 ): Promise<PaylinkNoteView | undefined> {
@@ -12,132 +153,121 @@ export async function claimNote(
     return await read
   } catch (e) {
     if (e instanceof WalletError && e.code === "paylink.termsMismatch")
-      await startPayout(op, deps, "paylink-claim", params, undefined)
+      await op.transfer(await payout(deps, "paylink-claim", params, undefined))
     throw e
   }
 }
 
-/** Resolves to the claim tx hash. */
-async function claimSponsoredLinkFlow(
-  op: OperationHandle,
-  input: SponsoredPaylinkDeps,
-  fragment: string,
-  prepare: ReturnType<typeof deadline>,
-  onStage?: (stage: CreateStage) => void,
-  zkProof?: { vkey: string[]; proof: string[]; public_inputs: string[] },
-  opts?: ClaimSponsoredLinkOptions,
-): Promise<string> {
-  onStage?.("building")
-  const deps = await readyPaylinkDeps(input)
-  const stores = deps.session
-  const svc = service(deps)
-  const params = decodePaylinkInline(fragment)
-  const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
-  if (isEmail && !zkProof) {
-    throw new Error("This link is locked to an email — sign in first to prove ownership")
-  }
-  // The operation's row is up already; the note read fills it in. The payload names the link, so
-  // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
-  const flavor: LinkFlavor = isEmail ? "email" : "direct"
-  const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
-  op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
-  const { operationId } = op
-  await startPayout(
-    op,
-    deps,
-    "paylink-claim",
-    params,
-    note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
-  )
-  const [{ sponsor, voucherRail }] = await prepare.within(
-    Promise.all([
-      claimRail(deps, params, Boolean(opts?.fundRegistration)),
-      isEmail
-        ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
-        : undefined,
-    ]),
-  )
-  onStage?.("proving")
-  let txHash: string
-  let burn: Awaited<ReturnType<typeof seedRegistrationBurn>> | undefined
-  let publish: Awaited<ReturnType<typeof registrationPublish>> | undefined
-  const submission = trackSubmission(deps.session.page.prover.progress, operationId)
-  try {
-    const slice = await prepare.within(
-      registrationSlice(deps, note?.amount, Boolean(opts?.fundRegistration)),
-    )
-    const batched = opts?.batchRegistrationBroadcast ?? CLAIM_BATCHES_REGISTRATION_BROADCAST
-    publish = slice?.unpublished
-      ? await prepare.within(registrationPublish(deps, slice.unpublished, batched))
-      : undefined
-    // What follows sends, and is never cut short.
-    prepare.clear()
-    // The address the burn pays is published before the burn, by the batch or on its own.
-    if (publish && !publish.calls) {
-      await publish.alone()
-      publish = undefined
-    }
-    burn = slice ? await seedRegistrationBurn(deps, params, slice, operationId) : undefined
-    const send = (broadcasts?: ContractFunctionInteraction[]) =>
-      svc.claimSponsoredPaylink(params, sponsor, {
-        operationId,
-        // The claim's operation and the burn riding it hold the hash, in one write, before the
-        // node takes it.
-        onTxHash: async (hash) => {
-          await writing(stores, async (w) => {
-            if (!(await stores.operations.apply(operationId, { type: "sent", txHash: hash }, w)))
-              throw new WalletError("invariant", "paylink claim: no record for its hash")
-            await burn?.stamp(hash, w)
-          })
-        },
-        ...(isEmail ? { zkProof } : {}),
-        ...(voucherRail
-          ? {
-              voucher: {
-                railId: voucherRail.railId,
-                // Same-batch SIPA burn when this claim is paying for a pending registration.
-                ...(slice ? { withdraw: burnArgs(slice) } : {}),
-              },
-            }
-          : slice
-          ? { withdraw: burnArgs(slice) }
-          : {}),
-        ...(broadcasts ? { broadcasts } : {}),
-      })
-    try {
-      try {
-        txHash = await send(publish?.calls)
-      } catch (err) {
-        if (!publish || !(err instanceof ClaimBatchFullError)) throw err
-        // A batch with no room for the broadcast: it goes first, on its own, and the burn after.
-        await publish.alone()
-        publish = undefined
-        txHash = await send()
+/**
+ * The sponsored claim of a paylink into `deps.account`. An email-locked link also needs the
+ * claimer-bound zkJWT proof (`hooks.zkProof`); its claim enqueues a public `assert_valid` view on
+ * the OidcKeyRegistry, so that contract is registered in the PXE first.
+ */
+export function createLinkClaimer(deps: LinkClaimerDeps): LinkClaimer {
+  return {
+    async claim(op, fragment, { prepare = UNCAPPED, onStage, zkProof, rider, onClaimed } = {}) {
+      await deps.gate?.()
+      const svc = deps.paylinks
+      const params = decodePaylinkInline(fragment)
+      const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+      if (isEmail && !zkProof) {
+        throw new WalletError(
+          "unknown",
+          "This link is locked to an email — sign in first to prove ownership",
+        )
       }
-    } catch (err) {
-      // A batch that went out is a claim that went out: the burn's record keeps its hash, and the
-      // chain settles both.
-      const broadcast = burn ? await burn.recover(err) : null
-      if (!broadcast) throw err
-      await publish?.inFlight(broadcast)
-      throw new TxInFlightError(broadcast, err)
-    }
-    await publish?.landed()
-    await burn?.mined(txHash)
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-    onStage?.("submitting")
-    await bestEffort(
-      "unknown",
-      markLinkClaimed(stores, params, deps.account.getAddress().toString()),
-    )
-  } catch (e) {
-    if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
-  } finally {
-    submission.stop()
+      // The operation's row is up already; the note read fills it in. The payload names the link, so
+      // every failure after it, the voucher's refusal included, is the link's claim's.
+      const note = await claimNote(op, deps, params, prepare.within(readPaylinkNote(svc, params)))
+      const decimals = tokenDecimalsForNetwork(deps.network)
+      op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
+      const { operationId } = op
+      await op.transfer(
+        await payout(
+          deps,
+          "paylink-claim",
+          params,
+          note && { atomic: note.amount, human: Number(formatUnits(note.amount, decimals)) },
+        ),
+      )
+      const [{ sponsor, voucherRail }] = await prepare.within(
+        Promise.all([
+          deps.sponsor(params),
+          isEmail
+            ? deps.contractService.registerContractWithName(DEFAULT_CONTRACTS.oidcKeyRegistry)
+            : undefined,
+        ]),
+      )
+      onStage?.("proving")
+      let txHash: string
+      const submission = trackSubmission(deps.progress, operationId)
+      try {
+        const riding = await rider?.(params, note)
+        // What follows sends, and is never cut short.
+        prepare.clear()
+        const send = (broadcasts?: ContractFunctionInteraction[]) =>
+          svc.claimSponsoredPaylink(params, sponsor, {
+            operationId,
+            // The claim's operation and what rides it hold the hash, in one write, before the node
+            // takes it.
+            onTxHash: async (hash) => {
+              await writing(deps.links, async (w) => {
+                const sent = await deps.links.operations.apply(
+                  operationId,
+                  { type: "sent", txHash: hash },
+                  w,
+                )
+                if (!sent)
+                  throw new WalletError("invariant", "paylink claim: no record for its hash")
+                await riding?.stamp(hash, w)
+              })
+            },
+            ...(isEmail ? { zkProof } : {}),
+            ...(voucherRail
+              ? {
+                  voucher: {
+                    railId: voucherRail.railId,
+                    // Same-batch SIPA burn when this claim is paying for a pending registration.
+                    ...(riding ? { withdraw: riding.withdraw } : {}),
+                  },
+                }
+              : riding
+              ? { withdraw: riding.withdraw }
+              : {}),
+            ...(broadcasts ? { broadcasts } : {}),
+          })
+        try {
+          try {
+            txHash = await send(riding?.broadcasts)
+          } catch (err) {
+            if (!riding?.broadcasts || !(err instanceof ClaimBatchFullError)) throw err
+            // A batch with no room for the broadcast: it goes first, on its own, and the burn after.
+            await riding.alone()
+            txHash = await send()
+          }
+        } catch (err) {
+          // A batch that went out is a claim that went out: the rider's record keeps its hash, and
+          // the chain settles both.
+          const broadcast = riding ? await riding.recover(err) : null
+          if (!broadcast) throw err
+          throw new TxInFlightError(broadcast, err)
+        }
+        await riding?.landed(txHash)
+        deps.landed(sponsor)
+        onStage?.("submitting")
+        await bestEffort(
+          "unknown",
+          markLinkClaimed(deps.links, params, deps.account.getAddress().toString(), deps.now()),
+        )
+      } catch (e) {
+        if (e instanceof TxInFlightError) throw e
+        const inFlight = await submission.survived(deps.wallet.node)
+        throw inFlight ? new TxInFlightError(inFlight, e) : e
+      } finally {
+        submission.stop()
+      }
+      onClaimed?.(params, note?.amount)
+      return txHash
+    },
   }
-  emitPaylinkStage("claimed", flavor, deps, params.secret, note?.amount, decimals)
-  return txHash
 }

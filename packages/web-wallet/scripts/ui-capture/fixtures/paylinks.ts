@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/paylink/sponsoredPaylink"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
-import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
+import { linkIdFor, linkedActivity, markLinkClaimed, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/dev/demoFixtures"
@@ -123,7 +123,7 @@ async function fakeClaim(op: OperationHandle, ...args: Parameters<typeof actual.
     token: { ...TOKEN_INFO, amount: Number(formatUnits(amount, TOKEN_INFO.decimals)), price: 1, logo: "" },
   } })
   await operation("paylink-claim", onStage, true, { operationId: op.operationId, txHash, onTxHash: op.sent })
-  await actual.markLinkClaimed(deps.session, params, signerOf(deps).getAddress().toString())
+  await markLinkClaimed(deps.session, params, signerOf(deps).getAddress().toString(), deps.session.page.now())
   return txHash
 }
 export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>

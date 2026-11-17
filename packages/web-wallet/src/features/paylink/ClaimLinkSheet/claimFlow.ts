@@ -44,7 +44,7 @@ import {
 import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
-import type { LinkFunding } from "../claims"
+import type { LinkFunding } from "@obsidion/front-core"
 import { failureCodeOf, retryableFailure } from "../../operations/operations"
 import copy from "./ClaimLinkSheet.copy"
 
