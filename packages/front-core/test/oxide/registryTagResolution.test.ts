@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { PublicClient } from "viem"
 import { Network } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { resolveTagViaRegistry } from "../../src/oxide/registryTagResolution"
+import { WalletError } from "@obsidion/core/errors"
+import { payableRecipient, resolveTagViaRegistry } from "../../src/oxide/registryTagResolution"
 
 const REGISTRY = "0x0b903b955dbc0c97252f1ce9e43f8c26e8f5635f"
 const AMR = "0x1c903b955dbc0c97252f1ce9e43f8c26e8f5635f"
@@ -170,5 +171,33 @@ describe("resolveTagViaRegistry with a portal pin", () => {
     await expect(
       resolveTagViaRegistry("alice", { ...baseOpts(), portal: "0x" + "99".repeat(20) }),
     ).rejects.toThrow(/no deployment for pinned portal/)
+  })
+})
+
+describe("payableRecipient", () => {
+  it("pays a resolved tag at its record", () => {
+    const resolved = {
+      status: "resolved" as const,
+      account: ACCOUNT,
+      l2Address: L2_ADDRESS,
+      rollupId: "4",
+      sipaStealthPublicKey: { x: 1n, y: 2n },
+      xmtpAddress: BOOTSTRAP,
+    }
+    expect(payableRecipient("alice", resolved)).toBe(resolved)
+  })
+
+  it.each([
+    ["staleRollup", "contact.notUpgraded"],
+    ["notFound", "contact.unregistered"],
+  ] as const)("refuses a %s tag as %s", (status, code) => {
+    let refusal: unknown
+    try {
+      payableRecipient("alice", { status })
+    } catch (e) {
+      refusal = e
+    }
+    expect(refusal).toBeInstanceOf(WalletError)
+    expect(refusal).toMatchObject({ code, data: { tag: "alice" } })
   })
 })
