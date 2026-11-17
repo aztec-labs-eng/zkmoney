@@ -59,7 +59,8 @@ import type {
   Service,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
