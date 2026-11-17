@@ -1,6 +1,7 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  interruptedSweep,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -22,6 +23,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import { PasskeyPolicyError } from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
@@ -68,6 +70,8 @@ export interface OpenedAccount extends Payments {
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   milestones: Milestones
+  /** The account's withdrawals: a relaunch fails one whose burn an earlier launch never sent. */
+  withdrawals: Withdrawals
   /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
   withdrawalTasks: WithdrawalTasks
   /** Where a sent payment's receipt is read. */
@@ -217,11 +221,6 @@ export function createEngine(deps: EngineDeps): Engine {
   })
   /** The page's payments all begin after this, so an earlier one left unsent was cut off. */
   const loadedAt = deps.runtime.now()
-  const sweep = task("operationsSweep", {
-    needs: { account },
-    every: "once",
-    run: ({ account: held }) => held.operations.sweep(loadedAt, deps.runtime.now()),
-  })
   const marks = provingMarks(deps.gate.progress, {
     apply: async (operationId, event) => opened.get()?.operations.apply(operationId, event),
   })
@@ -368,6 +367,13 @@ export function createEngine(deps: EngineDeps): Engine {
           // A burn a reorg reopens or fails moves the balance.
           () => balance().refresh(),
         )
+        const sweep = interruptedSweep({
+          wallet: account,
+          operations: held.operations,
+          withdrawals: held.withdrawals,
+          activeSince: () => loadedAt,
+          now: deps.runtime.now,
+        })
         runtime = startRuntime([deposits, transfers, links, settle, sweep, marks, ...withdrawals], {
           ...deps.runtime,
           milestones: held.milestones,

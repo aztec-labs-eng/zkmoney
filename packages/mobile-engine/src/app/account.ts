@@ -297,6 +297,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       operations,
       milestones: core.milestones,
+      withdrawals: core.withdrawals,
       withdrawalTasks: withdrawals.tasks(core),
       node: wallet.node,
       address: recipient.toString(),
