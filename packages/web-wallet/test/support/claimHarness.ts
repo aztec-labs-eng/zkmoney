@@ -2,13 +2,9 @@
 import { vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  admissionFloor,
-  createRegistrationRecovery,
-  refundedEntry,
-  type ClaimDeps,
-} from "@obsidion/front-core"
-import { registrationAsks, reportShortAsk } from "../../src/config/registrationAsks"
+import { createRegistrationRecovery } from "@obsidion/front-core"
+import type { ClaimDeps } from "../../src/features/onboarding/oxideOnboarding"
+import { admissionFloor, refundedEntry } from "../../src/features/registration/admission"
 import { makeRegistrationDepositSeeder } from "../../src/features/registration/registrationDepositSeed"
 import type { Session } from "../../src/session/session"
 
@@ -94,8 +90,8 @@ export function claimHarness(session: Session, tag = "demo") {
     l1: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt } as never),
     fundingTokens: async (fee) => [fee],
     decimalsOf: async () => 18,
-    admissionFloor: (record) => admissionFloor(record, registrationAsks),
-    entryFor: (record, refund) => refundedEntry(record, refund, registrationAsks),
+    admissionFloor,
+    entryFor: refundedEntry,
     heal: async () => 0,
   })
   const deps: ClaimDeps = {
@@ -138,8 +134,6 @@ export function claimHarness(session: Session, tag = "demo") {
     }),
     redeemTicket: (onProving) => h.redeem(onProving),
     withdrawalFee: () => h.withdrawalFee(),
-    asks: registrationAsks,
-    reportShortAsk,
   }
   h.registeredOwner.mockResolvedValue(`0x${"00".repeat(20)}`)
   h.heldName.mockResolvedValue(`0x${"00".repeat(32)}`)
