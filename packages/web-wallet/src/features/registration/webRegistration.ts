@@ -31,7 +31,6 @@ import {
   type RegistrationStore,
   type ResumeOptions,
   type WalletIdentity,
-  type SignupStash,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
@@ -44,6 +43,7 @@ import type { PageFacts, PageChain } from "../../session/pageChain"
 import { fireOnboardingEvent } from "../../lib/analytics"
 import { useSession, type Session, type SessionDeps } from "../../session/session"
 import { rememberUsertag } from "../../platform/auth/WebPasskeyIdentityMap"
+import type { SignupStash } from "./signupStash"
 
 /** A session's registrations, as the reads below take them. */
 export type Registrations = Pick<RegistrationStore, "view">
