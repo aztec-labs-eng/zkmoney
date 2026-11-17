@@ -49,6 +49,7 @@ export type { WithdrawalGroup } from "./withdrawalGroups"
 export { WITHDRAWAL_STEPS, withdrawalStepIndex, withdrawalSteps } from "./withdrawalSteps"
 export { WITHDRAWAL_FUNDS_UNSENT, WITHDRAWAL_PHASE_COPY } from "./withdrawalCopy"
 export type { WithdrawalPhaseCopy } from "./withdrawalCopy"
+export { withdrawalFailureText } from "./withdrawalFailure"
 export type { WithdrawalStep } from "./withdrawalSteps"
 
 export {
