@@ -110,6 +110,8 @@ internal class EngineHost(activity: Activity) {
     private set
   /** Signs the payments the page sends. */
   val signer = PaymentSigner()
+  /** Creates the passkey a sign-up asks for. */
+  val creator = PasskeyCreator()
 
   /** The activity whose window holds the web view: a web view in no window is throttled. */
   private var activity: Activity = activity
@@ -212,14 +214,27 @@ internal class EngineHost(activity: Activity) {
         onState(text)
         answer(null, null)
       }
-      kind == "sign" && text != null -> scope.launch {
-        try {
-          answer(signer.sign(text, activity, activity.applicationContext), null)
-        } catch (e: Exception) {
-          answer(null, e.message ?: e.toString())
-        }
+      kind == "sign" && text != null -> respond(answer) {
+        signer.sign(text, activity, activity.applicationContext)
+      }
+      kind == "create" && text != null -> respond(answer) {
+        creator.create(text, activity, activity.applicationContext)
+      }
+      kind == "read" && text != null -> respond(answer) {
+        creator.read(text, activity, activity.applicationContext)
       }
       else -> answer(null, "unknown message")
+    }
+  }
+
+  /** Replies with what `work` gives, or with why it failed. */
+  private fun respond(answer: (Any?, String?) -> Unit, work: suspend () -> String) {
+    scope.launch {
+      try {
+        answer(work(), null)
+      } catch (e: Exception) {
+        answer(null, e.message ?: e.toString())
+      }
     }
   }
 

@@ -27,6 +27,8 @@ import {
 } from "@obsidion/passkey-web"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
+  AppEvent,
+  BusyWork,
   EngineFailure,
   EngineMethod,
   EngineRequests,
@@ -37,6 +39,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { inputDestination } from "./input"
+import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 
@@ -93,6 +96,8 @@ export interface EngineDeps {
   prover: EngineState["prover"]
   boot(): Promise<BootedWallet>
   query: QueryFactory
+  /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
+  lifecycle: Lifecycle
   runtime: Omit<RuntimeDeps, "milestones">
   /** Deletes what the page keeps on disk. It rejects while a store is open. */
   removeData(): Promise<void>
@@ -112,6 +117,8 @@ export interface Engine {
    * Never rejects: a failure is a reply.
    */
   request(method: string, params: string): Promise<string>
+  /** Hears what the app says about itself. */
+  lifecycle(event: AppEvent): void
   close(): void
 }
 
@@ -233,8 +240,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy],
+    (booted, held, read, complete, list, people, busy): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -264,6 +271,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
         },
       }),
+      ...(busy && { busy }),
     }),
     sameState,
   )
@@ -295,12 +303,19 @@ export function createEngine(deps: EngineDeps): Engine {
    * (docs/mobile/README.md, "Signing a payment"), so a payment that waited would outlast it.
    */
   let paying = false
-  const pay = async <T>(run: (held: OpenedAccount) => Promise<Paid<T>>): Promise<T> => {
+  /**
+   * The app holds background time while the payment proves and the node takes it: once the node
+   * has it, the chain needs nothing more of the page.
+   */
+  const pay = async <T>(
+    reason: BusyWork,
+    run: (held: OpenedAccount) => Promise<Paid<T>>,
+  ): Promise<T> => {
     const held = signedIn()
     if (paying) throw new WalletError("operation.running")
     paying = true
     try {
-      const { included, ...made } = await run(held)
+      const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
       void included.finally(() => {
         paying = false
         // The figure and the activity move only now.
@@ -360,8 +375,8 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    send: (payment) => pay((held) => held.send(payment)),
-    createPaylink: (payment) => pay((held) => held.createPaylink(payment)),
+    send: (payment) => pay("send", (held) => held.send(payment)),
+    createPaylink: (payment) => pay("createPaylink", (held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     classifyInput: async ({ text }) => inputDestination(text, opened.get()),
   }
@@ -378,6 +393,7 @@ export function createEngine(deps: EngineDeps): Engine {
         return JSON.stringify({ ok: false, failure: failureOf(e) })
       }
     },
+    lifecycle: deps.lifecycle.hear,
     close() {
       runtime.stop()
       milestones.stop()

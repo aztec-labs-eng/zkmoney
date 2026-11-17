@@ -27,6 +27,18 @@ export function nativeHost(scope: WebKitScope): ((state: EngineState) => void) |
     void bestEffort("unknown", handler.postMessage({ kind: "state", body: JSON.stringify(state) }))
 }
 
+/**
+ * Tells the app that the page's work began, with true, and that the last of it ended, so the app
+ * holds background time in between (docs/mobile/README.md, "Leaving the app"). A plain browser has
+ * no app.
+ */
+export function nativeHold(scope: WebKitScope): ((held: boolean) => void) | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return (held) =>
+    void bestEffort("unknown", handler.postMessage({ kind: "work", body: held ? "start" : "end" }))
+}
+
 /** The signed-in passkey's signature over `hash`, or nothing when the user closed its sheet. */
 export type NativeSign = (hash: Uint8Array) => Promise<PasskeySignature | undefined>
 
