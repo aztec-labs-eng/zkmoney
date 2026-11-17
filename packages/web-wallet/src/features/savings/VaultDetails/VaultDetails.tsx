@@ -1,5 +1,5 @@
 import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { moveNowEta, useStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
@@ -7,7 +7,7 @@ import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/Activit
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
 import { selectHoldingRows, type HoldingRowView } from "../holdingRows"
 import { selectVaultSwappable } from "../savingsLine"
-import { etaPhrase, moveNowEta, useSavingsMoveTiming } from "../savingsMoveTiming"
+import { etaPhrase, useSavingsMoveTiming } from "../savingsMoveTiming"
 import copy from "./VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
