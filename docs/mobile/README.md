@@ -134,9 +134,9 @@ The withdraw flow opens in the page (`src/app/withdraw.ts`). `account.withdraw` 
 - `fresh`, when the network runs a swap stack and its Oxide deployment names every contract a fresh-address withdrawal reads. Testnet has no swap stack.
 - `bridge`, the features document's Across chains that the token's bridge has an escrow factory for, each with a coin that Oxide delivers there. A features document the page can't read turns every feature off, so the flow offers no bridge until the next launch. The web wallet falls back to a document baked into its build instead.
 
-The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The account quotes the burn and screens its recipient through `withdrawQuote` and `withdrawScreener`. Until WDR.13 quotes and WDR.10 screens, both refuse, so no recipient clears and no review can be confirmed.
+The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The account quotes the burn and screens its recipient through `withdrawQuote` and `withdrawScreener`. Both refuse until the page reads a live quote and screens addresses, so no recipient clears and no review can be confirmed.
 
-`withdraw` confirms the flow's review, and refuses one the view says can't be confirmed (`flow.view.valid`). It names the flow, not a plan: the page burns the plan it priced. The burn (`src/app/withdrawBurn.ts`) is front-core's `runBurn` over `TokenService.exitToL1Private`. The SponsorFPC pays its fee, as it pays a payment's, so the page refuses a withdrawal on mainnet until ZKT-239 pays withdrawals there. The page quotes no swap, so it burns DAI straight to its recipient alone. The burn screens its recipient again before it seeds a record, as the web wallet's does.
+`withdraw` confirms the flow's review, and refuses one the view says can't be confirmed (`flow.view.valid`). It names the flow, not a plan: the page burns the plan it priced. The burn (`src/app/withdrawBurn.ts`) is front-core's `runBurn` over `TokenService.exitToL1Private`. The SponsorFPC pays its fee, as it pays a payment's, so the page refuses a withdrawal on mainnet, as it refuses a payment there. The page quotes no swap, so it burns DAI straight to its recipient alone. The burn screens its recipient again before it seeds a record, as the web wallet's does.
 
 - **The reply comes once the node has the burn**, inside the two minutes the app allows its signature ([Signing a payment](#signing-a-payment)). It carries the withdrawal record's `localId` and the burn's hash. The burn's block comes later, and the tracker takes the withdrawal from there.
 - **`flow.beat` follows the burn**: `preparing` while it builds, `signing` while the passkey sheet is up, `proving` once it is answered, and `sent` once the node has the burn. It goes once the burn is in a block or has failed, and `flow.localId` stays.
@@ -232,3 +232,23 @@ These are not built:
 - **The links an account made.** The app lists none and takes none back. The account's master key finds its paylinks again (`PaylinkService.recoverPaylinks`), which no screen uses.
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
 - **Mainnet fees.** Mainnet's SponsorFPC holds no funds. The web wallet pays through the ClaimFPC's rails, and the code that picks a rail lives in `web-wallet/src`.
+- **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. The wallet database beside it holds the secret of each link the account made, which can claim the link, in the same backups. That needs a decision before the app signs in on a network with real funds, so the app refuses to sign in on mainnet.
+- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build. Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
+- **Android.**
+
+## What the page repeats from the web wallet
+
+The page may not import `web-wallet`, so it repeats three small pieces of it:
+
+- the Vite glue in `vite.config.ts`: the node polyfill resolve fix and the sqlite runtime assets;
+- the two shims in `src/shims`, for a native KZG addon and `node:module`;
+- `src/platform/pxeStore.ts`, which opens the PXE's store as the web wallet's `createPxeStore` does.
+
+A package below both fronts should own them, beside `passkey-web`.
+
+It also orders shared rules its own way in two places, where the web wallet's ordering lives in `web-wallet/src`:
+
+- `src/app/signIn.ts` is the fresh-device branch of the web wallet's `enterOnce` (`features/onboarding/oxideOnboarding.ts`), with the catalog's account factories as `features/registration/oxideGenerations.ts` lists them;
+- `src/app/account.ts` reads the deployment's facts as `app/pageChain.ts` does, builds the identity catalog as `oxideGenerations.ts` does, and derives the deposit keys and wires the scan as `features/deposit/sipaRail.ts` and `sipaTasks.ts` do, without the parts that publish or that a screen watches.
+
+A rule that changes in front-core or passkey-web reaches both fronts. A step the web wallet adds to its own ordering does not reach the page. The page's bundle is also larger than it needs to be, about 80 MB: front-core has one entry point, so importing its **Service** and **Store** brings in all of it.

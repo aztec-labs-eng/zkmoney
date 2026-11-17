@@ -341,7 +341,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         wake = wakeTask
         return withdrawals.tasks(core)(wakeTask, onOutcome)
       },
-      // A refusing quote and screener, so no review can be confirmed until WDR.13 and WDR.10.
+      // A refusing quote and screener: no review can be confirmed until the page quotes and screens.
       withdrawQuote: () => NO_WITHDRAW_QUOTE,
       withdrawScreener: NO_WITHDRAW_SCREENER,
       prompting: prompting.readonly,

@@ -32,8 +32,8 @@ export interface WithdrawBurnDeps {
 }
 
 /**
- * The account's burns. Mainnet's SponsorFPC pays no fee, so the page burns nothing there until
- * ZKT-239 pays withdrawals; and the page quotes no swap, so it burns DAI straight to its recipient.
+ * The account's burns. Mainnet's SponsorFPC pays no fee, so the page burns nothing there, as it pays
+ * nothing there; and the page quotes no swap, so it burns DAI straight to its recipient.
  */
 export function openWithdrawBurn(deps: WithdrawBurnDeps): OpenedAccount["burnWithdrawal"] {
   return async (op, plan, screener, onStage, onSent) => {

@@ -101,7 +101,7 @@ export function withdrawFacts(input: {
 /** The burn's quotes on Ethereum, with the gas share and without it. */
 export type WithdrawQuote = Pick<WithdrawQuotes, "swap" | "gasless">
 
-/** Nothing quoted, so no review can be confirmed: an account's quote until WDR.13 reads one. */
+/** Nothing quoted, so no review can be confirmed: an account's quote until the page reads one. */
 export const NO_WITHDRAW_QUOTE: WithdrawQuote = {
   swap: { status: "unavailable" },
   gasless: { status: "unavailable" },
@@ -113,7 +113,7 @@ export interface WithdrawScreener extends AddressScreener {
   cleared(recipient: string): boolean
 }
 
-/** No recipient clears, and a screen refuses: an account's screener until WDR.10 screens. */
+/** No recipient clears, and a screen refuses: an account's screener until the page screens. */
 export const NO_WITHDRAW_SCREENER: WithdrawScreener = {
   cleared: () => false,
   screen: () => Promise.reject(new WalletError("invariant", "the page screens no address yet")),
