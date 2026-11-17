@@ -25,6 +25,7 @@ import {
   type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  getSipaSweepRoutes,
   RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
@@ -42,7 +43,6 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { requireTupleField } from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
-import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"

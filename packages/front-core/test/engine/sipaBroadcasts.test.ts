@@ -5,8 +5,10 @@ import { WalletError } from "../../src/engine/errors"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
 import { fixed } from "../../src/engine/service"
 import { startRuntime, type Runtime } from "../../src/engine/runtime"
+import { createProver, type Prover } from "../../src/engine/prover"
 import {
   BroadcastDeferred,
+  broadcastGate,
   broadcastJob,
   sipaBroadcasts,
   type BroadcastExecutor,
@@ -122,6 +124,8 @@ const slowRecords = (): DatabaseBackend => ({
 function page(
   opts: {
     busy?: () => boolean
+    /** The page's prover: attempts prove through it instead of at once. */
+    proving?: Prover
     backend?: DatabaseBackend
     after?: (after: { firstBalance?: boolean }) => Promise<boolean>
   } = {},
@@ -141,6 +145,7 @@ function page(
     busy: opts.busy,
     describe: (job) =>
       job.kind === "pool" ? undefined : { flow: "deposit", summary: "Deposit address" },
+    ...(opts.proving && broadcastGate(opts.proving, () => clock)),
     now: () => clock,
   })
   const runtime = startRuntime([broadcasts.task], {
@@ -329,6 +334,41 @@ describe("sipaBroadcasts", () => {
     await p.drain()
     expect(p.prover.sent).toEqual([address(2), address(1)])
     expect(p.job(1)?.operationId).toBeUndefined()
+  })
+
+  const hang = () => new Promise<void>(() => {})
+  it.each([
+    ["the user's own flow", (proving: Prover) => proving.runUserFlow(hang)],
+    ["another background proof", (proving: Prover) => proving.runBackground(hang)],
+  ])("proves nothing beside %s", async (_, other) => {
+    const proving = createProver({ now: () => clock })
+    const p = page({ proving })
+    await p.owe(1)
+    void other(proving)
+    await p.drain()
+    expect(p.prover.sent).toEqual([])
+    expect(p.job(1)).toMatchObject({ state: "queued", failures: 0 })
+  })
+
+  it("waits for a user flow raised while an attempt reads the chain, then proves", async () => {
+    const proving = createProver({ now: () => clock })
+    const p = page({ proving })
+    let endFlow!: () => void
+    let flow: Promise<void> | undefined
+    const landed = p.prover.landed
+    p.prover.landed = async (job) => {
+      flow ??= proving.runUserFlow(() => new Promise<void>((resolve) => (endFlow = resolve)))
+      return landed(job)
+    }
+    await p.owe(1)
+    await p.drain()
+    expect(p.prover.sent).toEqual([])
+    expect(p.job(1)).toMatchObject({ failures: 0 })
+
+    endFlow()
+    await flow
+    await p.drain()
+    expect(p.prover.sent).toEqual([address(1)])
   })
 
   it("proves nothing before the first balance", async () => {

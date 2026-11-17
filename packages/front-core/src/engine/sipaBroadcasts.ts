@@ -10,6 +10,7 @@ import { bestEffort, WalletError, toFailure } from "./errors"
 import type { Database } from "./database"
 import type { Operations } from "./operations"
 import { loadRecords, type RecordSet } from "./persistentStore"
+import { provingBusy, type Prover } from "./prover"
 import type { Service } from "./service"
 import { task, within, type Task } from "./runtime"
 import type {
@@ -162,6 +163,35 @@ export interface SipaBroadcastsDeps<W> {
   describe(job: BroadcastJob): { flow: string; summary: string; background?: boolean } | undefined
   now(): number
 }
+
+/**
+ * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
+ * local proving is single-flight, so an attempt never starts under another proof.
+ */
+export const broadcastGate = (
+  proving: Prover,
+  now: () => number,
+): Required<Pick<SipaBroadcastsDeps<unknown>, "runExclusive" | "busy" | "describe">> => ({
+  // Checked in the same synchronous block that registers the proof, so a user flow raised during
+  // the attempt's reads makes it wait instead of colliding with it.
+  runExclusive: async (attempt) => {
+    if (provingBusy(proving.state.get())) throw new BroadcastDeferred(now())
+    let result!: Awaited<ReturnType<typeof attempt>>
+    await proving.runBackground(async () => {
+      result = await attempt()
+    })
+    return result
+  },
+  busy: () => provingBusy(proving.state.get()),
+  describe: (job) =>
+    job.kind === "pool"
+      ? undefined
+      : {
+          flow: "deposit",
+          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
+          background: true,
+        },
+})
 
 export interface SipaBroadcastsTask {
   task: Task
