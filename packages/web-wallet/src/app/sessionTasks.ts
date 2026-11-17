@@ -38,6 +38,8 @@ import {
   vaultSwapQuotes,
   vaultSwapTargets,
   openMoves,
+  movesPorts,
+  shareRescanTokens,
   boundRails,
   recoverableRails,
   runnableRails,
@@ -134,7 +136,6 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { movesPorts, shareRescanTokens } from "@obsidion/front-core"
 import { movesPlatform } from "../features/savings/movesPlatform"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"

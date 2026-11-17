@@ -99,7 +99,6 @@ export type MovesSession = BurnSession &
 export interface MoveSponsorKit {
   wallet: ObsidionWallet
   account: ObsidionAccount
-  tokenService: TokenService
   contractService: ContractService
 }
 
@@ -342,7 +341,7 @@ function movesAccount<Watch>(
       const cap = await page.chain.txAmountCap(source.portal as Address).read()
       platform.assertWithinLimit(direction, amount, cap)
       if ((await sourceToken.getBalance()) < amount) throw new WalletError("move.overspent")
-      const kit = platform.sponsoring({ wallet, account, tokenService: main, contractService })
+      const kit = platform.sponsoring({ wallet, account, contractService })
       const sponsor = await kit.sponsor()
       const tokenInfo = await sourceToken.fetchTokenInformation()
       const options = withdrawalOptions(platform.l1(), source.tuple)

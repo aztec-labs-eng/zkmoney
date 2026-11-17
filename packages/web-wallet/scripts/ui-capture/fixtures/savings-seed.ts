@@ -21,6 +21,7 @@ import {
 import {
   balanceScope,
   executorRoutes,
+  moveRails,
   RELAYER_MAX_PENDING_AGE_MS,
   skyEscrowRoutes,
   vaultSwapTargets,
@@ -36,7 +37,6 @@ import {
   installL1RpcStub,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
-import { moveRails } from "@obsidion/front-core"
 import type { Session } from "../../../src/session/session"
 import { fixtureState } from "./control"
 import { field, ROLLUP, TX_HASH } from "./data"
