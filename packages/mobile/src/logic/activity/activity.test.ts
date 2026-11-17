@@ -4,7 +4,16 @@ import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../fill/fill.ts"
 import { copy as days } from "../time/time.copy.ts"
 import { copy } from "./activity.copy.ts"
-import { expiryLabel, groupByDay, matches, rowView, sheetHead, sheetStatus } from "./activity.ts"
+import {
+  expiryLabel,
+  groupByDay,
+  isListed,
+  matches,
+  rowView,
+  sheetHead,
+  sheetStatus,
+  type ListedItem,
+} from "./activity.ts"
 
 const BOB = `0x${"2e".repeat(32)}`
 const FIVE = { atomic: "5000000000000000000", decimals: 18 }
@@ -14,7 +23,7 @@ const transfer = (
   direction: "in" | "out",
   counterparty: Extract<ActivityItem, { kind: "transfer" }>["counterparty"],
   state: "pending" | "success" | "failed" = "success",
-): ActivityItem => ({
+): ListedItem => ({
   ...at,
   direction,
   pending: state === "pending",
@@ -25,7 +34,7 @@ const transfer = (
 })
 
 test("a transfer's row names its verified name, a sent-to address, else the web's fallback", () => {
-  const cases: [ActivityItem, string, string][] = [
+  const cases: [ListedItem, string, string][] = [
     [
       transfer("out", { tag: "bob", address: BOB }),
       fill(copy.counterparty.tag, { tag: "bob" }),
@@ -54,7 +63,7 @@ test("a pending or failed transfer carries its badge, and a pending one the cloc
 })
 
 test("a deposit credits its net, and shows a gross that may never reach the balance unsigned", () => {
-  const deposit = (over: Partial<Extract<ActivityItem, { kind: "deposit" }>>): ActivityItem => ({
+  const deposit = (over: Partial<Extract<ActivityItem, { kind: "deposit" }>>): ListedItem => ({
     ...at,
     direction: "in",
     kind: "deposit",
@@ -91,7 +100,7 @@ test("a sheet names a settled transfer as done and an unsettled one by its actio
     subtitle: fill(copy.subtitle, { tag: "bob" }),
   })
   assert.equal(sheetHead(transfer("in", { tag: "bob" }, "pending")).title, copy.type.receive)
-  const link: ActivityItem = {
+  const link: ListedItem = {
     ...at,
     direction: "out",
     amount: FIVE,
@@ -142,4 +151,18 @@ test("the Activity page groups items under their day, in the order it was given 
       [`03 ${days.months[2]} 2025`, ["d"]],
     ],
   )
+})
+
+test("the app lists no withdrawal until its row view-model draws one", () => {
+  const withdrawal: ActivityItem = {
+    ...at,
+    direction: "out",
+    amount: FIVE,
+    kind: "withdrawal",
+    phase: "l2_mined",
+    chain: { id: 11155111 },
+    recipient: `0x${"b0".repeat(20)}`,
+  }
+  assert.equal(isListed(withdrawal), false)
+  assert.equal(isListed(transfer("out", { tag: "bob" })), true)
 })
