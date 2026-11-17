@@ -93,11 +93,11 @@ import {
   quoteExpired,
   registrationOffer,
   signedSchedule,
+  recordBurnDuration,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms.copy"
-import { recordBurnDuration } from "../withdraw/burnTiming"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
