@@ -33,7 +33,12 @@ import { recordBurnDuration } from "@obsidion/front-core"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
 import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
 import { submitSponsoredWithdrawal, type WithdrawDeps } from "../withdrawGateway"
-import { ACTIVE_SOURCE, type SwapKey, type SwapQuote, type WithdrawStage } from "@obsidion/front-core"
+import {
+  ACTIVE_SOURCE,
+  type SwapKey,
+  type SwapQuote,
+  type WithdrawStage,
+} from "@obsidion/front-core"
 import {
   CENT,
   bridgeFee,
