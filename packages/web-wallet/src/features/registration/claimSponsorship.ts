@@ -48,7 +48,8 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import {
   collectOnboardingKeys,

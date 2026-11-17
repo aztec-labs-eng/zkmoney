@@ -18,8 +18,6 @@ import {
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
 
-export { requireTupleField } from "@obsidion/front-core"
-
 /** How long one manifest tuple fetch may take before a later read fetches again. */
 export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 

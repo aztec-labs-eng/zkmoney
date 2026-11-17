@@ -55,6 +55,7 @@ import {
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
+import { requireTupleField } from "@obsidion/front-core"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   fleetUrl,
@@ -63,7 +64,6 @@ import {
   loadManifestDeployments,
   oxideEnvOf,
   type OxideEnv,
-  requireTupleField,
   withRegistryController,
 } from "../config/oxideTuple"
 import {
