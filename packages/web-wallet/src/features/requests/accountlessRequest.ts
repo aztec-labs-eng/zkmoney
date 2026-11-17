@@ -20,8 +20,11 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   deploymentScanRange,
   deploymentSipaRoute,
+  MISMATCH_REASON_TIMEOUT_MS,
+  pinsRequester,
   type RegistryTagResolution,
   sipaDeploymentTag,
+  type RequesterMismatch,
   type RequestInlinePacket,
   type SipaLinkPreimage,
 } from "@obsidion/front-core"
@@ -41,7 +44,6 @@ import {
   RequesterNotUpgradedError,
   requesterMismatch,
 } from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
 
 export interface AccountlessResolveResult {
@@ -277,7 +279,7 @@ async function pinRequester(
   if (resolution.status === "staleRollup") return "notUpgraded"
   if (resolution.status !== "resolved") return "unregistered"
   const pin = packet.requesterAddress ?? packet.requesterPin
-  if (pin && !pins(pin, resolution.l2Address)) {
+  if (pin && !pinsRequester(pin, resolution.l2Address)) {
     throw requesterMismatch(
       packet.requesterTag,
       await mismatchReason(deps, resolution.account as Address, pin),
@@ -285,14 +287,6 @@ async function pinRequester(
   }
   return undefined
 }
-
-/** A full link pins the whole L2 address; a code pins its first bytes. */
-function pins(pin: string, l2Address: string): boolean {
-  return l2Address.toLowerCase().startsWith(pin.toLowerCase())
-}
-
-/** How long a refusal waits to say why, so the payer soon reads not to pay. */
-export const MISMATCH_REASON_TIMEOUT_MS = 8_000
 
 /**
  * Whether `account`'s record named the pinned address at any point in the active deployment's life.
@@ -315,5 +309,5 @@ async function mismatchReason(
     withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS),
   )
   if (!history) return "unknown"
-  return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"
+  return history.some((recorded) => pinsRequester(pin, recorded)) ? "moved" : "otherOwner"
 }

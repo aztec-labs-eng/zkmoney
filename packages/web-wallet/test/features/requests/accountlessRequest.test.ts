@@ -1,11 +1,14 @@
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { RegistryTagResolution, RequestInlinePacket } from "@obsidion/front-core"
+import {
+  MISMATCH_REASON_TIMEOUT_MS,
+  type RegistryTagResolution,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
 import type { PublicClient } from "viem"
 import { SipaNameUndepositableError } from "@obsidion/sdk"
 import {
   linkDeployment,
-  MISMATCH_REASON_TIMEOUT_MS,
   resolveAccountlessRequest,
 } from "../../../src/features/requests/accountlessRequest"
 import {
