@@ -202,7 +202,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       oxideTuple: chain.oxideTuple,
       oxideEnv: page.query<[], RegistrationEnvRead>("oxideEnv", {
         load: async () => {
-          const tuple = await pinnedTuple()
+          const tuple = await chain.oxideTuple.read()
           // The address the deposit goes to commits the ClaimFPC the name message is reported to,
           // and the sponsored rail admits the account only once that message lands.
           const claimFpc = await contracts.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
@@ -621,7 +621,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     /** The deployment's facts, which the page reads once for every account and the sign-up. */
     chain,
     async find(assertion: PasskeyAssertion, earlier?: PasskeyAssertion): Promise<FoundAccount> {
-      const tuple = await pinnedTuple()
+      // The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain.
+      const tuple = await chain.oxideTuple.read()
       return foundOn(tuple, await signIn(await signInChain(tuple), assertion, earlier))
     },
     async create(passkey: PasskeyCreation): Promise<FoundAccount> {
