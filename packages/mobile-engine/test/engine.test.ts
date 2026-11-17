@@ -7,7 +7,7 @@ import {
   openDatabase,
   type ReadonlyStore,
 } from "@obsidion/front-core"
-import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
+import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
 import type { ActivityItem, EngineActivity } from "../src/protocol"
@@ -36,6 +36,7 @@ import {
   SIGN_IN,
   TOKEN,
 } from "./harness"
+import { read, registration } from "./support/passkeyAnswers"
 
 let open: { engine: Engine; stop: () => void } | undefined
 afterEach(() => {
@@ -485,6 +486,9 @@ describe("engine payments", () => {
       ok: false,
       failure: { code: "tx.failed" },
     })
+    // The refused payment gave its background time back.
+    expect(page.holds).toEqual([true, false])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
@@ -603,6 +607,51 @@ describe("engine payments", () => {
   })
 })
 
+describe("engine lifecycle", () => {
+  it("pauses the balance's poll while the app is in the background, and reads it once on return", async () => {
+    vi.useFakeTimers()
+    let reads = 0n
+    const page = (open = running(holding(account({}, { read: async () => ++reads }))))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    page.hear("background")
+    const hidden = BigInt(page.balance()!.atomic)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()?.atomic).toBe(hidden.toString())
+    page.hear("foreground")
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(page.balance()?.atomic).toBe((hidden + 1n).toString())
+  })
+
+  it.each([
+    { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
+    { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
+  ] as const)(
+    "has the app hold background time while $method proves, until the node has it",
+    async ({ method, params, value }) => {
+      let take!: () => void
+      const taken = new Promise<void>((resolve) => (take = resolve))
+      const page = (open = running(
+        holding(
+          account({
+            [method]: () => taken.then(() => ({ ...value, included: Promise.resolve() })),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      const reply = page.request(method, params)
+      await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: [method] }))
+      expect(page.holds).toEqual([true])
+      take()
+      expect(await reply).toEqual({ ok: true, value })
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+      expect(page.holds).toEqual([true, false])
+    },
+  )
+})
+
 describe("engine requests", () => {
   const ready = () => Promise.resolve(booted())
   const unknown = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
@@ -621,5 +670,54 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+})
+
+describe("engine passkey creation", () => {
+  const recording = (userHandle: string) =>
+    JSON.stringify({ userHandle, created: registration(), read })
+  const ADA = bytesToHex(encodeUserHandle("ada"))
+  const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+
+  it.each([
+    {
+      name: "holds a recorded creation for the account that follows",
+      method: "createPasskeyFromRecord",
+      params: recording(ADA),
+      reply: { ok: true, value: null },
+    },
+    {
+      name: "refuses a recording whose passkey carries no name",
+      method: "createPasskeyFromRecord",
+      params: recording("00"),
+      reply: refused,
+    },
+    {
+      name: "refuses a creation with no app to ask",
+      method: "createPasskey",
+      params: JSON.stringify({ name: "ada" }),
+      reply: refused,
+    },
+  ])("$name", async ({ method, params, reply }) => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request(method, params)).toEqual(reply)
+  })
+
+  it("says a passkey was saved when the creation fails after iOS saved it", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const noRead = JSON.stringify({ userHandle: ADA, created: registration() })
+    expect(await page.request("createPasskeyFromRecord", noRead)).toEqual({
+      ok: false,
+      failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+    })
+  })
+
+  it("refuses a passkey once an account has signed in, since the app signs with the new one", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("createPasskeyFromRecord", recording(ADA))).toEqual(refused)
   })
 })

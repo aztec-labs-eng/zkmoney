@@ -6,11 +6,17 @@ import { fileURLToPath } from "node:url"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const built = resolve(app, "../mobile-engine/dist")
-const target = resolve(app, "modules/wallet-engine/ios/engine-page")
+// Each platform's build bundles the page from its own side of the module.
+const targets = [
+  resolve(app, "modules/wallet-engine/ios/engine-page"),
+  resolve(app, "modules/wallet-engine/android/src/main/assets/engine-page"),
+]
 
 const request = resolve(built, "passkey.json")
 
-if (!existsSync(resolve(built, "index.html")) || !existsSync(request)) {
+if (
+  !["index.html", "passkey.json", "signing.json"].every((file) => existsSync(resolve(built, file)))
+) {
   console.error(
     `No built page at ${built}.\nFrom the repository root, run: pnpm build:mobile-engine`,
   )
@@ -27,6 +33,8 @@ if (rpId !== "localhost" && !associatedDomains.includes(`webcredentials:${rpId}`
   )
   process.exit(1)
 }
-rmSync(target, { recursive: true, force: true })
-cpSync(built, target, { recursive: true })
-console.log(`Copied the wallet page to ${target}`)
+for (const target of targets) {
+  rmSync(target, { recursive: true, force: true })
+  cpSync(built, target, { recursive: true })
+  console.log(`Copied the wallet page to ${target}`)
+}
