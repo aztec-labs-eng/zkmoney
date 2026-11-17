@@ -32,9 +32,7 @@ describe("selectSavingsEstimate", () => {
   const one = (held: SavingsPosition | null = position): SavingsLine => ({
     lines: [line("sky", held)],
     hydrated: true,
-    linesRead: "ready",
     sharesReadAt: NO_READS,
-    sharesAnchor: NO_READS,
   })
   const at = (ms: number, savings = one()) => selectSavingsEstimate(savings, true, T0 + ms)
 
@@ -69,19 +67,12 @@ describe("selectSavingsEstimate", () => {
     const savings = {
       lines: [line("flat", unrated), line("usdc", usdc)],
       hydrated: true,
-      linesRead: "ready" as const,
       sharesReadAt: NO_READS,
-      sharesAnchor: NO_READS,
     }
     expect(at(0, savings).value).toBe(1500n * WAD)
     const later = at(1_200, savings).value!
-    const alone = at(1_200, {
-      lines: [line("usdc", usdc)],
-      hydrated: true,
-      linesRead: "ready",
-      sharesReadAt: NO_READS,
-      sharesAnchor: NO_READS,
-    }).value!
+    const alone = at(1_200, { lines: [line("usdc", usdc)], hydrated: true, sharesReadAt: NO_READS })
+      .value!
     expect(alone).toBeGreaterThan(500n * WAD)
     expect(later).toBe(1000n * WAD + alone)
   })
@@ -90,9 +81,7 @@ describe("selectSavingsEstimate", () => {
     const unread: SavingsLine = {
       lines: [line("sky"), line("vault", null)],
       hydrated: false,
-      linesRead: "ready",
       sharesReadAt: NO_READS,
-      sharesAnchor: NO_READS,
     }
     expect(at(1_200, unread)).toEqual({ value: undefined, earned: undefined, ticking: false })
   })

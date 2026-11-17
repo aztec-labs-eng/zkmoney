@@ -15,13 +15,8 @@ import { RATE_SCALE } from "../../src/core/services/holdings/holdingFigures"
 import type { SavingsPrice, SavingsPriceRead } from "../../src/oxide/chainReads"
 import { arrivingFunds } from "../../src/engine/activityFeed"
 import type { BackupRotationRecord } from "../../src/engine/backupRotations"
-import {
-  selectHomeMain,
-  selectHomeTotal,
-  type BalanceEntry,
-  type BalanceView,
-} from "../../src/engine/balances"
-import type { MoveQuote, MoveRecord } from "../../src/engine/moveTransition"
+import type { BalanceEntry } from "../../src/engine/balances"
+import type { MoveRecord } from "../../src/engine/moveTransition"
 import type { RecordSet } from "../../src/engine/persistentStore"
 import type { QueryState } from "../../src/engine/query"
 import {
@@ -31,7 +26,6 @@ import {
   moveOutSource,
   savingsTotal,
   selectHoldingPrices,
-  selectHomeSavings,
   selectSavingsEarned,
   selectSavingsLine,
   selectSavingsListed,
@@ -611,154 +605,6 @@ describe("what the feed counts in each holding", () => {
       )
       expect(selectBackupShares(lines, [rotation], undefined)).toEqual(new Map())
     })
-  })
-})
-
-describe("Savings on Home", () => {
-  const priced = ready([price(LISTED, WAD)])
-  const shares = (atomic: bigint, readAt = 1): BalanceEntry => ({
-    scope: SCOPE,
-    token: LISTED.l2Token,
-    atomic,
-    readAt,
-  })
-  const oldShares = (atomic: bigint): BalanceEntry => ({
-    scope: SCOPE,
-    token: HELD.l2Token,
-    atomic,
-    readAt: 1,
-  })
-  const line = (
-    holdings: QueryState<DeploymentHoldings>,
-    prices: QueryState<readonly SavingsPriceRead[]>,
-    records: BalanceEntry[],
-    { accountRead = true, listed = [LISTED.id], moves = [] as MoveRecord[] } = {},
-  ) =>
-    selectSavingsLine(
-      listed,
-      holdings,
-      prices,
-      { ...balances, records },
-      accountRead ? SCOPE : undefined,
-      moves,
-      [],
-    )
-
-  it("is the lines' worth with the funds on their way into Savings", () => {
-    const savings = line(ready(deployment), priced, [shares(5n * WAD), oldShares(0n)])
-    expect(selectHomeSavings(savings, { arriving: 2n * WAD })).toEqual({
-      status: "read",
-      atomic: 7n * WAD,
-    })
-  })
-
-  it("loads until the holdings, the account, every holding's shares and a price are read", () => {
-    const loading = [
-      line({ status: "pending" }, priced, [shares(5n * WAD), oldShares(0n)]),
-      line(ready(deployment), priced, [shares(5n * WAD), oldShares(0n)], { accountRead: false }),
-      line(ready(deployment), { status: "pending" }, [shares(5n * WAD), oldShares(0n)]),
-      line(ready(deployment), priced, [oldShares(0n)]),
-    ]
-    for (const savings of loading)
-      expect(selectHomeSavings(savings, { arriving: 0n })).toEqual({ status: "loading" })
-  })
-
-  it("fails when the holdings' read failed, or a line with shares has no price once read", () => {
-    const failed = [
-      line({ status: "failed", error: new Error("down") }, priced, [shares(5n * WAD)]),
-      line(ready(deployment), ready([{ holding: LISTED, failed: true }]), [
-        shares(5n * WAD),
-        oldShares(0n),
-      ]),
-    ]
-    for (const savings of failed)
-      expect(selectHomeSavings(savings, { arriving: 0n })).toEqual({ status: "failed" })
-  })
-
-  it("has none where the profile lists no holding and the account holds none", () => {
-    const savings = line(ready(deployment), priced, [shares(0n), oldShares(0n)], { listed: [] })
-    expect(selectHomeSavings(savings, { arriving: 0n })).toEqual({ status: "none" })
-    expect(selectHomeSavings(savings, { arriving: WAD })).toEqual({ status: "read", atomic: WAD })
-  })
-
-  it("loads while a holding the profile does not list is unread, as it may hold shares", () => {
-    const both = ready([price(LISTED, WAD), price(HELD, WAD)])
-    const home = (records: BalanceEntry[], listed = [LISTED.id]) =>
-      selectHomeSavings(line(ready(deployment), both, records, { listed }), { arriving: 0n })
-    expect(home([shares(5n * WAD)])).toEqual({ status: "loading" })
-    expect(home([], [])).toEqual({ status: "loading" })
-    expect(home([shares(5n * WAD), oldShares(3n * WAD)])).toEqual({
-      status: "read",
-      atomic: 8n * WAD,
-    })
-  })
-
-  it("shows what a held upgrade will land, whatever the lines say", () => {
-    const savings = line({ status: "pending" }, priced, [])
-    expect(selectHomeSavings(savings, { arriving: WAD, held: 9n * WAD })).toEqual({
-      status: "read",
-      atomic: 9n * WAD,
-    })
-  })
-
-  it("keeps Home's total through a move from Main into Savings: never twice, never lost", () => {
-    const quote: MoveQuote = {
-      routed: 10n * WAD,
-      relayerTip: 0n,
-      conversionOut: 10n * WAD,
-      conversionMinOut: 10n * WAD,
-      expectedOut: 10n * WAD,
-      minOut: 10n * WAD,
-      withdrawalFee: 0n,
-    }
-    const burned = moveRecord({ holdingId: LISTED.id, quote })
-    const claimed = moveRecord({
-      holdingId: LISTED.id,
-      quote,
-      phase: "claimed",
-      deposit: { inboxIndex: 1n, amount: 10n * WAD, at: 400 },
-      endTime: 500,
-    })
-    const total = (main: bigint, held: BalanceEntry, moves: MoveRecord[], mainAnchor = 90) => {
-      const savings = line(ready(deployment), priced, [held, oldShares(0n)], { moves })
-      const arriving = arrivingFunds({
-        deposits: [],
-        burns: [{ localId: "w1", phase: "done", blockNumber: 60 } as WithdrawalRecord],
-        moves,
-        rows: [],
-        holdingPrices: selectHoldingPrices(ready(deployment), priced),
-        balanceReadAt: {
-          main: 900,
-          holdings: savings.sharesReadAt,
-          mainAnchor,
-          holdingAnchors: savings.sharesAnchor,
-        },
-      })
-      const view: BalanceView = {
-        main: { atomic: main },
-        readThisSession: true,
-        known: true,
-        syncing: false,
-        progress: null,
-        readAt: 900,
-        token: "0xmain",
-        anchor: mainAnchor,
-      }
-      const home = selectHomeMain(view, {
-        arriving: arriving.main,
-        lock: { checked: true, held: false },
-        upgradesLoaded: true,
-      })
-      return selectHomeTotal(home, selectHomeSavings(savings, { arriving: arriving.savings })).shown
-    }
-    expect(total(40n * WAD, shares(0n), [])).toBe(40n * WAD)
-    // The burn has left Main, but Main's figure was read at a block before it.
-    expect(total(40n * WAD, shares(0n), [burned], 59)).toBe(40n * WAD)
-    // Main is read without the burned funds, and the shares are on their way.
-    expect(total(30n * WAD, shares(0n), [burned])).toBe(40n * WAD)
-    // Claimed, but the shares were last read before the claim landed.
-    expect(total(30n * WAD, shares(0n, 499), [claimed])).toBe(40n * WAD)
-    expect(total(30n * WAD, shares(10n * WAD, 500), [claimed])).toBe(40n * WAD)
   })
 })
 

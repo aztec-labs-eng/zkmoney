@@ -321,9 +321,6 @@ export interface BackupMove {
 export interface BalanceReadAt {
   main?: number
   holdings?: ReadonlyMap<string, number>
-  /** The block each was read at. */
-  mainAnchor?: number
-  holdingAnchors?: ReadonlyMap<string, number>
 }
 
 export interface Feed {
@@ -875,9 +872,8 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
- * Savings' for a deposit on a holding's token, at that holding's price. A migration counts once its
- * burn has left the source, a holding move once its source is also read at its block: at its
- * quote, then at its deposit once the route
+ * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
+ * move counts once its burn has left the source, at its quote, then at its deposit once the route
  * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
  * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
  * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
@@ -963,15 +959,7 @@ export function arrivingFunds(input: {
     const unread = claimedAt !== undefined && readAt(holding) < claimedAt
     if (isMoveSettled(move) && !unread) continue
     const local = move.withdrawalLocalId
-    const burn = local === undefined ? undefined : burnById.get(local)
-    if (local !== undefined && !left(burn)) continue
-    // The source's figure holds the burned funds until it is read at or past the burn's block.
-    const source =
-      move.direction === "in"
-        ? balanceReadAt.mainAnchor
-        : balanceReadAt.holdingAnchors?.get(move.holdingId)
-    if (burn?.blockNumber !== undefined && source !== undefined && source < burn.blockNumber)
-      continue
+    if (local !== undefined && !left(burnById.get(local))) continue
     const landed = move.deposit?.amount
     if (holding === undefined) {
       main += landed ?? move.quote?.conversionOut ?? 0n

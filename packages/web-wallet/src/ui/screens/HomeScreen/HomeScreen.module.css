@@ -39,11 +39,6 @@
   font-size: 16px;
   font-weight: 500;
 }
-/* Under Home's figure when it leaves out Savings, which failed to load. */
-.homeBalanceNote {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
 /* The APY pill and the earned figure on one row under the Savings balance. */
 .homeBalanceMeta {
   display: flex;

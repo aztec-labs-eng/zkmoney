@@ -46,6 +46,7 @@ import {
   transferScan,
   type BalanceStore,
   type Contacts,
+  createContactsByL2,
   type Loaded,
   type MoveRail,
   type AccountService,
@@ -135,7 +136,7 @@ import {
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
-import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
+import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
@@ -149,7 +150,6 @@ import {
   type RescanDeps,
 } from "../features/withdraw/withdrawGateway"
 import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
-import { createContactsByL2 } from "../platform/xmtp/adapters"
 import { saveIdentity } from "../session/account"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"

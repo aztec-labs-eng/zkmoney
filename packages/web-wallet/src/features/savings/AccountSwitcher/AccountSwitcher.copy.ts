@@ -1,5 +1,4 @@
 export default {
-  account: "Account",
   main: "Main Account",
   savings: "Savings",
   select: "Select account",

@@ -5,15 +5,12 @@
  * chain-native (the `transferScan` task), not an XMTP port.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
 import {
   approvedContactTags,
   contactRowFromEntry,
   incomingRequestToRow,
   isPaymentContactEntry,
   type Contact,
-  type Contacts,
-  type ContactsByL2,
   type IncomingRequestInput,
   type RequestSenderPolicy,
   type Requests,
@@ -23,56 +20,6 @@ import {
 
 /** The book, read once. */
 type ContactReads = { all(): Promise<readonly Contact[]> }
-
-/**
- * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
- * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
- * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
- * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so
- * an unsolicited transfer can never finish a handshake the user is still waiting on. The row is
- * `autoAdded`: a transfer does not make the sender a contact who may send requests.
- */
-export function createContactsByL2(
-  contacts: ContactReads & Pick<Contacts, "addOrMergeContact">,
-): ContactsByL2 {
-  return {
-    async findByL2Address(addr: string): Promise<{ tag: string } | null> {
-      try {
-        const needle = addr.toLowerCase()
-        const match = (await contacts.all()).find(
-          (e) =>
-            e.tag &&
-            (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-            e.address.toLowerCase() === needle,
-        )
-        return match?.tag ? { tag: match.tag } : null
-      } catch {
-        return null
-      }
-    },
-    async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
-      // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
-      // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
-      const needle = tag.toLowerCase()
-      const entries: readonly Contact[] = (await bestEffort("unknown", contacts.all())) ?? []
-      const collidesWithPending = entries.some(
-        (e) =>
-          (e.addressKind as string | undefined) === "pending-handshake" &&
-          ((e.tag ?? "").toLowerCase() === needle || (e.name ?? "").toLowerCase() === needle),
-      )
-      if (collidesWithPending) return
-
-      await contacts.addOrMergeContact({
-        name: tag,
-        address: l2Address,
-        addressKind: "aztec-l2",
-        tag,
-        verified: true,
-        autoAdded: true,
-      })
-    },
-  }
-}
 
 /**
  * Sender lookup for the request receiver: a tag's Registry bootstrap address, always over a fresh
