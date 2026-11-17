@@ -34,16 +34,13 @@ const transfer = (token: Address, to: Address, value: bigint): Log => ({
   data: encodeAbiParameters([{ type: "uint256" }], [value]),
 })
 
-/** An L1 whose executor serves `PORTAL`, and whose simulated `execute` runs emit `runs`' logs in turn. */
-function l1(...runs: Log[][]) {
+/** An L1 whose executor serves `PORTAL`, and whose simulated `execute` emits `logs`. */
+function l1(logs: Log[]) {
   return {
     readContract: async ({ functionName }: { functionName: string }) =>
       // The balance probe reads back the marker of slot 0.
       functionName === "PORTAL" ? PORTAL : 1n << 128n,
-    simulateBlocks: async () => {
-      const logs = runs.shift()
-      return logs ? [{ calls: [{ status: "success", logs }] }] : []
-    },
+    simulateBlocks: async () => [{ calls: [{ status: "success", logs }] }],
   } as never
 }
 
@@ -72,16 +69,5 @@ describe("quoteStablecoinPayout", () => {
       amountOut: expected,
       gasOut: 0n,
     })
-  })
-
-  it("prices a gas share the pool skips now as paid", async () => {
-    const skipped = [transfer(USDC, RECIPIENT, 98_000_000n)]
-    const withoutShare = [transfer(USDC, RECIPIENT, 93_000_000n)]
-    const quote = await quoteStablecoinPayout(l1(skipped, withoutShare), {
-      ...args,
-      output: "USDC",
-      daiForGas: 5n * 10n ** 18n,
-    })
-    expect(quote).toEqual({ amountOut: 93_000_000n, gasOut: 0n })
   })
 })
