@@ -18,7 +18,6 @@ import {
   registrationAt,
   registrationUiState,
   resumeOxideRegistration,
-  signedSchedule,
   stageIdentity,
   useStore,
   type NameClaimRecord,
@@ -32,7 +31,7 @@ import {
   type WalletIdentity,
 } from "@obsidion/front-core"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
-import { scheduleSource } from "./registrationTerms"
+import { scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -404,6 +403,14 @@ export function useRegistrationEscalated(): boolean {
 export function useRegistrationPublishStalled(record: PendingRegistrationRecord | null): boolean {
   const escalated = useRegistrationEscalated()
   return record !== null && !record.broadcast && escalated
+}
+
+/**
+ * Whether a surface may show the record's address. Until its broadcast lands nothing sweeps a deposit
+ * there. A record whose predecessor spent the rail is never broadcast; only a manual sweep registers it.
+ */
+export function registrationAddressPublished(record: PendingRegistrationRecord): boolean {
+  return record.broadcast || record.replaced?.broadcastSpent === true
 }
 
 // ── Logout gate ────────────────────────────────────────────────────────────────

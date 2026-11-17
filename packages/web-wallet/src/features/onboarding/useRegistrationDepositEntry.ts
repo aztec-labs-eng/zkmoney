@@ -8,11 +8,7 @@ import {
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
-  quotedRegistrationKind,
   registrationAt,
-  registrationQuote,
-  scheduleForRecord,
-  signedWithoutSchedule,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -20,11 +16,14 @@ import { useFundingTransfer } from "../registration/registrationFunding"
 import { useSession, type Session } from "../../session/session"
 import { usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
-import { registrationAsks } from "../../config/registrationAsks"
-import { useDepositAdmission, useDepositShown } from "../registration/useDepositAdmission"
+import { useDepositAdmission, useDepositShown } from "../registration/admission"
 import {
+  quotedRegistrationKind,
   registrationDepositCredit,
   registrationDepositGross,
+  registrationQuote,
+  scheduleForRecord,
+  signedWithoutSchedule,
   useRegistrationTerms,
 } from "../registration/registrationTerms"
 import { useRegistrationPricing } from "../registration/registrationPricing"
@@ -170,8 +169,8 @@ export function useRegistrationDepositEntry(): RegistrationDepositEntry | null {
   const feeOwed = committedFee ?? schedule?.fee
   // The floor decides whether the deposit is taken; the asked total is what a row still waiting for
   // one quotes.
-  const kind = quotedRegistrationKind(terms?.feeWaived, schedule, registrationAsks)
-  const quote = registrationQuote(schedule, kind, registrationAsks)
+  const kind = quotedRegistrationKind(terms?.feeWaived, schedule)
+  const quote = registrationQuote(schedule, kind)
   const { credit, short } = registrationDepositCredit({ gross, floor: quote.floor, feeOwed })
   // A short deposit credits nothing, so the row names what was deposited, unsigned, the way the
   // rail's own rows name a deposit no sweep will move. An unpriceable one names it the same way.
