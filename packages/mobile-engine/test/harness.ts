@@ -10,12 +10,14 @@ import {
   createWithdrawals,
   memoryBackend,
   memoryStore,
+  NO_SAVINGS,
   openDatabase,
   queries,
   task,
   transferScanTask,
   type CatchUp,
   type Database,
+  type QueryEntry,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { expect, vi } from "vitest"
@@ -55,6 +57,15 @@ export const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 export const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 
 export const NOTHING_YET: EngineActivity = { items: [], complete: true }
+
+/** A query that never answers. */
+export const unanswered = <T>(name: string): QueryEntry<T> => ({
+  name,
+  get: () => ({ status: "pending" }),
+  subscribe: () => () => {},
+  read: () => new Promise(() => {}),
+  refresh: () => {},
+})
 export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
 export const activity = (
@@ -119,6 +130,16 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     readWithdrawFacts: () => new Promise(() => {}),
     // As an account with no moves: its replay finds none once the balance and the deposits are in.
     savings: memoryStore(undefined).readonly,
+    // As an account with no Savings lines: there is nothing to move.
+    moves: {
+      line: NO_SAVINGS,
+      words: {},
+      quote: () => unanswered("moveQuote"),
+      vaultSwapQuote: () => unanswered("vaultSwapQuote"),
+      vaultSwapTargets: memoryStore(new Map()).readonly,
+      txAmountCap: () => unanswered("txAmountCap"),
+      portal: TOKEN,
+    },
     savingsTasks: () => [
       task("replayMoves", {
         needs: {},

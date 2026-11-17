@@ -1,4 +1,5 @@
 /** The account's Savings: its lines, as front-core's Savings line values them. */
+import type { EngineMove } from "./move"
 
 /** One line: a holding the profile lists, or one the account holds shares of. */
 export interface EngineSavingsLine {
@@ -28,4 +29,6 @@ export interface EngineSavings {
   lines: EngineSavingsLine[]
   /** What Savings is worth, in dollars. Absent until every line with shares is priced. */
   totalAtomic?: string
+  /** The move between Main and Savings, while one is open. */
+  move?: EngineMove
 }

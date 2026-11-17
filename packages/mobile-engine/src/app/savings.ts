@@ -4,25 +4,24 @@ import {
   assetUsd,
   derived,
   RATE_SCALE,
-  savingsLine,
   savingsTotal,
   selectSavingsListed,
+  type ChainReads,
   type ReadonlyStore,
   type SavingsLine,
 } from "@obsidion/front-core"
 import type { EngineSavings } from "../protocol"
 
-type LineDeps = Parameters<typeof savingsLine>
-
-/** The account's Savings in the state, over front-core's Savings line. */
+/** The account's Savings in the state, over its front-core Savings line. */
 export function openSavings(
-  session: LineDeps[0],
-  account: LineDeps[1],
-  balances: LineDeps[2],
+  page: {
+    config: { holdings: readonly string[] | undefined }
+    chain: Pick<ChainReads, "holdings">
+  },
+  line: ReadonlyStore<SavingsLine>,
 ): ReadonlyStore<EngineSavings | undefined> {
-  const { chain, config } = session.page
-  return derived([chain.holdings, savingsLine(session, account, balances)], (holdings, line) =>
-    accountSavings(selectSavingsListed(holdings, config.holdings), line),
+  return derived([page.chain.holdings, line], (holdings, savings) =>
+    accountSavings(selectSavingsListed(holdings, page.config.holdings), savings),
   )
 }
 

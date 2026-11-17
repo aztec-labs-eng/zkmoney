@@ -12,6 +12,7 @@ import {
   memoryStore,
   openDatabase,
   RATE_SCALE,
+  savingsLine,
   selectSavingsLine,
   type BalanceEntry,
   type ChainReads,
@@ -114,14 +115,14 @@ describe("the account's Savings", () => {
       }).readonly,
     } as unknown as Pick<ChainReads, "holdings" | "savingsPrices">
     const owner = { getCompleteAddress: () => ({ toString: () => COMPLETE_ADDRESS }) }
+    const session = {
+      page: { config: { holdings: [LISTED.id], network: "sandbox" }, chain },
+      moves: { view: memoryStore(NONE).readonly },
+      withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
+    }
     const state = openSavings(
-      {
-        page: { config: { holdings: [LISTED.id], network: "sandbox" }, chain },
-        moves: { view: memoryStore(NONE).readonly },
-        withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
-      },
-      fixed("account", owner as unknown as ObsidionAccount),
-      balances,
+      session.page,
+      savingsLine(session, fixed("account", owner as unknown as ObsidionAccount), balances),
     )
     stops.push(state.subscribe(() => {}))
     const valued = () => state.get()?.lines.map(({ shares, valueAtomic }) => [shares, valueAtomic])

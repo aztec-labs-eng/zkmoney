@@ -1,11 +1,12 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { Features } from "@obsidion/config-client"
+import type { Features, HoldingWords } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  boundRails,
   claimSipaDeposits,
   createBalanceStore,
   createCatchUp,
@@ -17,18 +18,23 @@ import {
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
+  derived,
   deriveStealthKey,
   fixed,
   keyedService,
   memoryStore,
+  moveQuotes,
   movesPorts,
   openSessionCore,
   openTeeSigner,
   resolveTagViaRegistry,
+  savingsLine,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
   trackerRails,
+  vaultSwapQuotes,
+  vaultSwapTargets,
   withdrawalReads,
   within,
   type ChainReadsConfig,
@@ -37,6 +43,7 @@ import {
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
+  type Task,
 } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
@@ -83,6 +90,8 @@ export interface WalletContext {
   linkOrigin: string
   /** The profile's Savings portals and the holdings it lists. */
   savings: ChainReadsConfig
+  /** What the profile calls each holding it lists. */
+  holdingCopy: Readonly<Record<string, HoldingWords>>
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
 }
@@ -175,7 +184,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
    * The account in the PXE, with its token. A fresh PXE holds neither the senders the account's
    * notes are tagged by nor the token's immutables, and reads a balance of zero without them.
    */
-  const open = async (tuple: OxideEnvTuple, found: SignedIn): Promise<OpenedAccount> => {
+  const open = async (
+    tuple: OxideEnvTuple,
+    found: SignedIn,
+    wake: (task: Task) => void,
+  ): Promise<OpenedAccount> => {
     const key = Buffer.from(found.pubkeyHex, "hex")
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
@@ -364,6 +377,31 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
     })
     const services = { wallet: fixed("wallet", wallet), account: fixed("account", account) }
+    const savings = savingsLine(
+      {
+        page: { config: { holdings: ctx.savings.holdings, network }, chain: reads },
+        moves,
+        withdrawals: core.withdrawals,
+      },
+      services.account,
+      balances,
+    )
+    // One for the account: its Tasks and its move flow's quotes go through it.
+    const ports = movesPorts({
+      ...services,
+      token: fixed("token", main),
+      contractService: fixed("contractService", contracts),
+      withdrawals: core.withdrawals,
+      withdrawalTracker: core.withdrawalTracker,
+      operations,
+      moves,
+      db,
+      wake,
+      page: { ...movesPage, now: page.now, prover: page.prover },
+      balances: balances.view,
+      sighted: rescan.sighted,
+      platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
+    })
     const contacts = openContacts({
       book,
       transactions: activity.transactions,
@@ -381,15 +419,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       milestones: core.milestones,
       withdrawals: core.withdrawals,
       withdrawalTasks: withdrawals.tasks(core),
-      savings: openSavings(
-        {
-          page: { config: { holdings: ctx.savings.holdings, network }, chain: reads },
-          moves,
-          withdrawals: core.withdrawals,
-        },
-        services.account,
-        balances,
-      ),
+      savings: openSavings({ config: { holdings: ctx.savings.holdings }, chain: reads }, savings),
+      moves: {
+        line: savings,
+        words: ctx.holdingCopy,
+        quote: moveQuotes(page.query, ports),
+        vaultSwapQuote: vaultSwapQuotes(page.query, ports),
+        vaultSwapTargets: derived([boundRails(ports)], vaultSwapTargets),
+        txAmountCap: (portal) => chain.txAmountCap(portal as Address),
+        portal: tuple.portal,
+      },
       savingsTasks: openSavingsTasks({
         ...services,
         db,
@@ -400,22 +439,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         shareToken: (l2Token) => others(l2Token).ready(),
         scan: activity.scan,
         milestones: core.milestones,
-        ports: (wake) =>
-          movesPorts({
-            ...services,
-            token: fixed("token", main),
-            contractService: fixed("contractService", contracts),
-            withdrawals: core.withdrawals,
-            withdrawalTracker: core.withdrawalTracker,
-            operations,
-            moves,
-            db,
-            wake,
-            page: { ...movesPage, now: page.now, prover: page.prover },
-            balances: balances.view,
-            sighted: rescan.sighted,
-            platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
-          }),
+        ports: () => ports,
       }),
       async readWithdrawFacts(signal) {
         const [{ deployment }, txAmountCap] = await Promise.all([
@@ -476,7 +500,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: held.some((other) => !same(other.address.toString(), found.address)),
-        open: () => open(tuple, found),
+        open: (wake) => open(tuple, found, wake),
       }
     },
   }

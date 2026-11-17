@@ -43,6 +43,7 @@ import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { failureOf } from "./failure"
+import { openMoveFlows, type MoveReads } from "./move"
 import type { SavingsTasks } from "./moves"
 import type { Paid, Payments } from "./payments"
 import { openWithdrawFlows, type WithdrawFacts } from "./withdraw"
@@ -91,6 +92,8 @@ export interface OpenedAccount extends Payments {
   savingsTasks: SavingsTasks
   /** Its Savings lines; undefined until they are read. */
   savings: ReadonlyStore<EngineSavings | undefined>
+  /** What a move between Main and Savings reads. */
+  moves: MoveReads
   /** What the network offers a withdrawal of the account's token. */
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
   /** Where a sent payment's receipt is read. */
@@ -101,8 +104,8 @@ export interface OpenedAccount extends Payments {
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
-  /** Registers the account in the PXE. */
-  open(): Promise<OpenedAccount>
+  /** Registers the account in the PXE. `wake` runs one of its Tasks now. */
+  open(wake: (task: Task) => void): Promise<OpenedAccount>
 }
 
 /** What the engine needs of the wallet once it has booted. */
@@ -284,16 +287,18 @@ export function createEngine(deps: EngineDeps): Engine {
     { from: [account], retry: WITHDRAW_FACTS_RETRY },
     ([held], signal) => held.readWithdrawFacts(signal),
   )
+  // Only a read from this launch counts, as the balance query's did.
+  const mainBalance = derived(
+    [figure],
+    (view) => (view?.readThisSession && view.main ? { atomic: view.main.atomic } : undefined),
+    (a, b) => a?.atomic === b?.atomic,
+  )
   const withdraw = openWithdrawFlows({
     facts: withdrawFacts,
-    // Only a read from this launch counts, as the balance query's did.
-    balance: derived(
-      [figure],
-      (view) => (view?.readThisSession && view.main ? { atomic: view.main.atomic } : undefined),
-      (a, b) => a?.atomic === b?.atomic,
-    ),
+    balance: mainBalance,
     failure: failureOf,
   })
+  const move = openMoveFlows({ account: () => signedIn(), balance: mainBalance })
 
   const state = derived(
     [
@@ -307,6 +312,7 @@ export function createEngine(deps: EngineDeps): Engine {
       actions,
       savings,
       withdraw.state,
+      move.flow,
     ],
     (
       booted,
@@ -319,6 +325,7 @@ export function createEngine(deps: EngineDeps): Engine {
       verdicts,
       lines,
       withdrawing,
+      moving,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
@@ -342,7 +349,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(verdicts && { actions: verdicts }),
-          ...(lines && { savings: lines }),
+          ...(lines && { savings: moving ? { ...lines, move: { flow: moving } } : lines }),
           ...(withdrawing && { withdraw: withdrawing }),
         },
       }),
@@ -417,7 +424,8 @@ export function createEngine(deps: EngineDeps): Engine {
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
-        const held = await found.open()
+        const wake = (task: Task) => void runtime?.wake(task)
+        const held = await found.open(wake)
         if (closed) {
           held.milestones.stop()
           throw new WalletError("aborted", "the engine closed")
@@ -425,7 +433,6 @@ export function createEngine(deps: EngineDeps): Engine {
         // No old versions to read: the boot sync does not wait on them. The moves' replay marks its own.
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
-        const wake = (task: Task) => void runtime?.wake(task)
         // A burn a reorg reopens or fails moves the balance.
         const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
         const savingsTasks = held.savingsTasks(wake)
@@ -484,6 +491,9 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
     withdrawClose: async ({ flowId }) => withdraw.close(flowId),
+    moveOpen: async ({ entry }) => move.open(entry),
+    moveEvent: async ({ flowId, event }) => move.event(flowId, event),
+    moveClose: async ({ flowId }) => move.close(flowId),
   }
   return {
     state,

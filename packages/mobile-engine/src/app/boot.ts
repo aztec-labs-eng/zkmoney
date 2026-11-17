@@ -154,6 +154,7 @@ export async function bootWallet(
         features: await features,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
         savings: { portals: profile.version.portals, holdings: profile.version.holdings },
+        holdingCopy: profile.version.holdingCopy ?? {},
         saved: openDatabase(saved.backend),
       },
       page,
