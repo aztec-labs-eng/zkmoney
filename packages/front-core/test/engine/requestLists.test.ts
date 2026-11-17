@@ -19,6 +19,10 @@ const paying = (requestId: string) =>
     amountAtomic: 10n * E18,
   })
 
+/** What pays a request made to the account: a send carrying its id that has not failed. */
+const sending = (requestId: string) =>
+  tx({ action: "send", txHash: `0x${requestId}`, requestId, to: "ada", amountAtomic: 10n * E18 })
+
 const read = { rows: [ada], hydrated: true, failed: false }
 
 /** The lists over `rows` stored, paid by `payments`, as the chain and the clock have them. */
@@ -31,17 +35,30 @@ const lists = (rows: StoredRequest[], payments: Transaction[] = [], contacts = r
   )
 
 describe("selectRequestLists", () => {
-  it.each<[string, Partial<StoredRequest>, boolean, RequestState]>([
-    ["unpaid", {}, false, "pending"],
-    ["paid by a receive carrying its id", {}, true, "fulfilled"],
-    ["declined", { status: "declined" }, false, "declined"],
-    ["cancelled", { status: "cancelled" }, false, "cancelled"],
-    ["unpaid past its expiry", { expiresAt: NOW - 1 }, false, "expired"],
-    ["paid past its expiry", { expiresAt: NOW - 1 }, true, "fulfilled"],
-    ["cancelled past its expiry", { status: "cancelled", expiresAt: NOW - 1 }, false, "cancelled"],
-  ])("reads a request %s as %s", (_, over, paid, state) => {
+  it.each<[string, RequestState, Partial<StoredRequest>, boolean]>([
+    ["unpaid", "pending", {}, false],
+    ["paid by a receive carrying its id", "fulfilled", {}, true],
+    ["declined", "declined", { status: "declined" }, false],
+    ["cancelled", "cancelled", { status: "cancelled" }, false],
+    ["unpaid past its expiry", "expired", { expiresAt: NOW - 1 }, false],
+    ["paid past its expiry", "fulfilled", { expiresAt: NOW - 1 }, true],
+    ["cancelled past its expiry", "cancelled", { status: "cancelled", expiresAt: NOW - 1 }, false],
+  ])("reads a request %s as %s", (_, state, over, paid) => {
     const { sent } = lists([stored({ id: "r", ...over })], paid ? [paying("r")] : [])
     expect(sent.map((r) => r.state)).toEqual([state])
+  })
+
+  it.each<[string, RequestState, Partial<StoredRequest>, boolean]>([
+    ["unpaid", "pending", {}, false],
+    ["paid by a send carrying its id", "fulfilled", {}, true],
+    ["declined", "declined", { status: "declined" }, false],
+    ["cancelled", "cancelled", { status: "cancelled" }, false],
+    ["unpaid past its expiry", "expired", { expiresAt: NOW - 1 }, false],
+    ["declined and then paid", "fulfilled", { status: "declined" }, true],
+  ])("reads a request made to the account %s as %s", (_, state, over, paid) => {
+    const row = stored({ id: "r", direction: "incoming", ...over })
+    const { received } = lists([row], paid ? [sending("r")] : [])
+    expect(received.map((r) => r.state)).toEqual([state])
   })
 
   it("names the receive that paid a request the account made", () => {

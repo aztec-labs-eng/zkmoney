@@ -105,22 +105,34 @@ function useStageReads(): RegistrationReads {
   return session
 }
 
+/** `openRegistration`, kept current over the stores a stage reads. */
+export const openRegistrationView = (
+  own: RegistrationReads,
+): ReadonlyStore<OpenRegistration | null> =>
+  derived([own.registrations.view, own.sipaDeposits.view, own.withdrawals.list, own.identity], () =>
+    openRegistration(own),
+  )
+
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
  *  deposit screen instead. */
-export function useRegistrationDepositOwed(): boolean {
-  const open = openRegistration(useStageReads())
-  return open?.stage !== undefined && depositOwed(open.stage)
-}
+export const depositOwedOf = (open: OpenRegistration | null): boolean =>
+  open?.stage !== undefined && depositOwed(open.stage)
 
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
+export const claimPendingOf = (open: OpenRegistration | null): boolean =>
+  open !== null &&
+  open.stage !== "crediting" &&
+  open.stage !== "registered" &&
+  open.stage !== "failed"
+
+/** {@link depositOwedOf}, kept current. */
+export function useRegistrationDepositOwed(): boolean {
+  return depositOwedOf(openRegistration(useStageReads()))
+}
+
+/** {@link claimPendingOf}, kept current. */
 export function useNameClaimPending(): boolean {
-  const open = openRegistration(useStageReads())
-  return (
-    open !== null &&
-    open.stage !== "crediting" &&
-    open.stage !== "registered" &&
-    open.stage !== "failed"
-  )
+  return claimPendingOf(openRegistration(useStageReads()))
 }
 
 /**

@@ -115,6 +115,7 @@ describe("engine account", () => {
       activity: NOTHING_YET,
       contacts: NOBODY,
       requests: NO_REQUESTS,
+      actions: expect.objectContaining({ send: "open", withdraw: "open" }),
     })
     // A pass that fell short is tried again, and one that waits on L2 looks again within a minute.
     endFirst("short")

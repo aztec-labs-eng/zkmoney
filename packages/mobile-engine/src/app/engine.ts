@@ -12,10 +12,10 @@ import {
   serviceStatus,
   startRuntime,
   task,
-  transferScanTask,
   userFlowActive,
   valueOf,
   within,
+  type BalanceStore,
   type BalanceView,
   type Backoff,
   type Milestones,
@@ -37,6 +37,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
@@ -54,10 +55,10 @@ export type DepositPass =
 /** Main's figure over its stored reads: each pass of the transfer scan stores one. */
 export interface AccountBalance {
   view: ReadonlyStore<BalanceView>
+  /** The reads the scan stores: Main's, and each token a later Task adds through `alsoRead`. */
+  store: BalanceStore
   symbol: string
   decimals: number
-  /** Reads the balance alone at a fresh anchor, and stores it. */
-  refresh(): Promise<void>
 }
 
 /** A signed-in account, registered in the PXE. */
@@ -210,7 +211,7 @@ export function createEngine(deps: EngineDeps): Engine {
         // The pass may store more, and the figure predates this one until a later read lands.
         replayed.set(false)
         storedAt.set(deps.runtime.now())
-        await within(held.balance.refresh(), "balance", { signal })
+        await within(held.activity.scan.refreshBalance(), "balance", { signal })
       }
       let pass: DepositPass = "short"
       try {
@@ -223,9 +224,6 @@ export function createEngine(deps: EngineDeps): Engine {
       if (pass === "settling") return { nextMs: SETTLING_MS }
     },
   })
-  const transfers = transferScanTask({ account }, (pass, { account: held }) =>
-    held.activity.scan(pass),
-  )
   /** One of the signed-in account's services, which the paylink sweep needs. */
   const accountService = <K extends keyof OpenedAccount["services"]>(key: K) =>
     service(
@@ -287,10 +285,11 @@ export function createEngine(deps: EngineDeps): Engine {
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
   const requests = ofAccount((held) => held.requests.list)
+  const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, requests, feeCap()],
-    (booted, held, view, stored, depositAt, list, people, asked, cap): EngineState => ({
+    [wallet, opened, figure, replayed, storedAt, activity, contacts, requests, actions, feeCap()],
+    (booted, held, view, stored, depositAt, list, people, asked, verdicts, cap): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -314,6 +313,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(asked && { requests: asked }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
     }),
@@ -364,7 +364,7 @@ export function createEngine(deps: EngineDeps): Engine {
     void included.finally(() => {
       // The operation, the figure and the activity move only now.
       void runtime?.wake(settle)
-      void runtime?.wake(transfers)
+      void runtime?.wake(held.activity.scan.task)
       void runtime?.wake(links.task)
     })
     return made as unknown as T
@@ -397,8 +397,19 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
         runtime = startRuntime(
-          [deposits, transfers, links.task, settle, sweep, marks, held.requests.approvals],
-          { ...deps.runtime, milestones: held.milestones },
+          [
+            deposits,
+            held.activity.scan.task,
+            links.task,
+            settle,
+            sweep,
+            marks,
+            held.requests.approvals,
+          ],
+          {
+            ...deps.runtime,
+            milestones: held.milestones,
+          },
         )
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
@@ -448,6 +459,7 @@ export function createEngine(deps: EngineDeps): Engine {
       closed = true
       runtime?.stop()
       opened.get()?.milestones.stop()
+      opened.get()?.activity.scan.dispose()
       for (const need of Object.values(linkNeeds)) need.close()
       account.close()
       wallet.close()
