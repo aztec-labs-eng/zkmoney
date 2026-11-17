@@ -3,9 +3,8 @@
  * same headline. "Check again" re-reads the deposit's own portal; it never sweeps or recovers anything.
  */
 import { useState, type ReactNode } from "react"
-import type { SipaProcessingState } from "@obsidion/front-core"
+import { processingCopy, type SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../../ui/detailRows"
-import { processingCopy } from "../processingCopy"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./DepositProcessingNotice.copy"

@@ -4,10 +4,11 @@ import {
   deploymentOfTuples,
   type OxideDeploymentTable,
   type OxideRowTerms,
+  type PinnedOxideDeployment,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { depositTokenRoutes } from "../../src/oxide/depositTokenRoutes"
+import { depositTokenRoutes, recordedRowToken } from "../../src/oxide/depositTokenRoutes"
 
 const DAI = MAINNET_DAI.toString()
 const USDC = MAINNET_USDC.toString()
@@ -111,5 +112,33 @@ describe("depositTokenRoutes", () => {
     expect(listed(depositTokenRoutes(rows, 31337))).toEqual([
       [USDC.toLowerCase(), USDC.toLowerCase(), false],
     ])
+  })
+})
+
+describe("recordedRowToken", () => {
+  const FEE_TOKEN = `0x${"fe".repeat(20)}`
+  const pinned = {
+    deployment: { feeToken: FEE_TOKEN },
+    pinned: { underlying: DAI },
+  } as unknown as PinnedOxideDeployment
+  const row = (intent: SipaIntentName, token?: string, swapChainId = 1n) =>
+    recordedRowToken(swapChainId, pinned, intent, token).toLowerCase()
+
+  it("is the row a swapped token settles on, as the deposit-token routes name it, on the swap chain only", () => {
+    const usdc = depositTokenRoutes(table([[DAI, ["deposit"]]]), 1).find(
+      (route) => route.token.toLowerCase() === USDC.toLowerCase(),
+    )!
+    expect(row("deposit", USDC)).toBe(DAI.toLowerCase())
+    expect(row("deposit", USDC)).toBe(usdc.row.bridge.underlying.toLowerCase())
+    expect(row("deposit", USDC, 31337n)).toBe(USDC.toLowerCase())
+  })
+
+  it("is the token's own row for a deposit, and the fee token's row for every other intent", () => {
+    expect(row("deposit", DAI)).toBe(DAI.toLowerCase())
+    expect(row("registration", USDC)).toBe(FEE_TOKEN)
+  })
+
+  it("is the pinned bridge's row for a record with no token", () => {
+    expect(row("deposit")).toBe(DAI.toLowerCase())
   })
 })

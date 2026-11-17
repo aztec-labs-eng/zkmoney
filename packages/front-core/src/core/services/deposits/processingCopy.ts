@@ -8,7 +8,7 @@ import {
   SIPA_PROCESSING_COPY,
   type SipaProcessingState,
   type SipaSweepBlocker,
-} from "@obsidion/front-core"
+} from "./sipaProcessing"
 
 export interface ProcessingCopy {
   headline: string

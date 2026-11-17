@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { SIPA_PROCESSING_COPY, type SipaProcessingState } from "@obsidion/front-core"
+import {
+  SIPA_PROCESSING_COPY,
+  type SipaProcessingState,
+} from "../../../src/core/services/deposits/sipaProcessing"
 import {
   capacityAmount,
   heldDepositLine,
   processingCopy,
-} from "../../../src/features/deposit/processingCopy"
+} from "../../../src/core/services/deposits/processingCopy"
 
 const E18 = 10n ** 18n
 const AT = Date.UTC(2026, 8, 25, 12)

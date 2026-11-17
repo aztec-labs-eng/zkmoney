@@ -3,14 +3,16 @@ import { depositPayoutTokenFor, depositTokensFor } from "@oxide/l1-contracts"
 import {
   feeTokenRow,
   sipaIntentRow,
+  sipaIntentToken,
   type OxideBridge,
   type OxideDeployment,
   type OxideDeploymentTable,
   type OxideFeature,
   type OxideTableRow,
+  type PinnedOxideDeployment,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import type { Address } from "viem"
+import { getAddress, type Address } from "viem"
 import { SKY_PROJECT, SKY_ROLES, VAULT_PROJECT, VAULT_ROLES } from "@obsidion/core/oxide"
 
 /** A token a SIPA of the pinned table accepts, and the row its sweep settles on. */
@@ -139,4 +141,20 @@ export function sweepsInto(chainId: number | bigint, sent: string, rowToken: str
   } catch {
     return false
   }
+}
+
+/**
+ * The row token a recorded SIPA's funds in `token` settle on, by the SIPA swap rule of `swapChainId` and the intent's
+ * row rule: the pinned bridge's underlying for a record that predates token tracking. Reads nothing.
+ */
+export function recordedRowToken(
+  swapChainId: bigint,
+  { deployment, pinned }: PinnedOxideDeployment,
+  intent: SipaIntentName,
+  token: string | undefined,
+): Address {
+  const funded = token
+    ? getAddress(depositPayoutTokenFor(swapChainId, EthAddress.fromString(token)).toString())
+    : pinned.underlying
+  return sipaIntentToken(deployment, intent, funded) as Address
 }

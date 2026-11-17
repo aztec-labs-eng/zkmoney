@@ -36,6 +36,7 @@ import {
   holdingPrices,
   keyedService,
   loadOxideManifestTuple,
+  recordedRowToken,
   rpcOriginChain,
   savingsHolding,
   savingsHoldings,
@@ -274,13 +275,13 @@ export function createPageChain(
     "sipaPortalTerms",
     {
       load: async (route, token, signal) => {
-        const [{ recordedRowToken }, pinned] = await Promise.all([
+        const [{ swapChainId }, pinned] = await Promise.all([
           depositFacts(),
           deployment.read(signal),
         ])
         return readSipaPortalTerms(client(), {
           ...route,
-          token: recordedRowToken(config, pinned, sipaIntentName(route.intent), token),
+          token: recordedRowToken(swapChainId(config), pinned, sipaIntentName(route.intent), token),
         })
       },
       retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },

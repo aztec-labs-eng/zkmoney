@@ -235,7 +235,6 @@ export default migrated({
     "src/features/deposit/fundingPreflight.ts",
     "src/features/deposit/l1Balances.ts",
     "src/features/deposit/l1DepositTokenBalance.ts",
-    "src/features/deposit/processingCopy.ts",
     "src/features/deposit/sentDepositRecord.ts",
     "src/features/deposit/sipaProcessingObserver.ts",
     "src/features/deposit/unsweepableCopy.ts",
