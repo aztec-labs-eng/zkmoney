@@ -1,34 +1,24 @@
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
-import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../config/env"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { reportShortAsk } from "../../config/registrationAsks"
-import type { PageFacts } from "../../session/pageChain"
-import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
+import type { NameClaimResponse, OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
+import type { QueryEntry } from "../../engine/query"
+import type { PendingRegistrationRecord, RegistrationTerms } from "../../engine/registrationRecord"
+import { latestRegistration, type RegistrationStore } from "../../engine/registrations"
+import { requireTupleField } from "../../oxide/oxideTupleField"
 import {
-  latestRegistration,
   registrationOffer,
   signedSchedule,
-  useStore,
   wireTermsFundLink,
   wireTermsFundTicket,
-  type PendingRegistrationRecord,
-  type RegistrationStore,
-  type RegistrationTerms,
-} from "@obsidion/front-core"
-import { useSession } from "../../session/session"
-import errorWords from "../../errors/catalog.copy"
+} from "./registrationAsk"
 
 /** Where a record's terms change. */
 type TermsWriter = Pick<RegistrationStore, "apply">
 
-/** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
-export const PAYLINK_TICKET_REFUSED_MESSAGE = errorWords["registration.ticketRefused"]
-
-/** A ticket signup that goes on without its ticket: the network paused them before it was redeemed. */
-export const PAYLINK_TICKET_PAUSED_MESSAGE =
-  "paylink tickets are paused right now, so the tag is at its usual price. Your payment is claimed once you enter the wallet."
+/** What a schedule read takes of the page: the pinned bridge's tuple. */
+export interface SchedulePage {
+  chain: { oxideTuple: QueryEntry<OxideEnvTuple> }
+}
 
 /** What a NameClaim states about its registration: the reservation's end and, when signed, its schedule. */
 export function claimTerms(
@@ -46,11 +36,14 @@ export function claimTerms(
   }
 }
 
-/** The terms a claim writes onto its record; a short signed schedule is reported as it arrives. */
-export function receivedClaimTerms(claim: Pick<NameClaimResponse, "hold" | "terms">) {
+/** The terms a claim writes onto its record; a signed schedule goes to `report` as it arrives. */
+export function receivedClaimTerms(
+  claim: Pick<NameClaimResponse, "hold" | "terms">,
+  report: (schedule: RegistrationSchedule) => void,
+) {
   const terms = claimTerms(claim)
   const signed = signedSchedule(terms)
-  if (signed) reportShortAsk(signed)
+  if (signed) report(signed)
   return terms
 }
 
@@ -72,7 +65,7 @@ export function reservedUntil(
 }
 
 /** The newest record of one claim, identified by both halves of what it priced. */
-function claimRecord(
+export function claimRecord(
   records: readonly PendingRegistrationRecord[],
   account: string | undefined,
   tag?: string,
@@ -115,12 +108,13 @@ export async function updateRegistrationTerms(
  *
  * A ticket-funded registration keeps its link either way. Renewed terms the link cannot pay, or
  * that price another fee, block it (`ticketRefused`); terms it can pay lift the block; terms that
- * carry no schedule leave it as it was.
+ * carry no schedule leave it as it was. A signed schedule the record takes goes to `report`.
  */
 export function rememberReissuedClaim(
   registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "fee" | "terms">,
   claim: Pick<NameClaimResponse, "hold" | "terms">,
+  report: (schedule: RegistrationSchedule) => void,
 ): { ticketRefused: boolean } {
   const stored = record.terms
   const funded = registrationOffer(stored).funding === "paylink"
@@ -141,7 +135,7 @@ export function rememberReissuedClaim(
   void bestEffort(
     "unknown",
     updateRegistrationTerms(registrations, record, {
-      ...receivedClaimTerms(claim),
+      ...receivedClaimTerms(claim, report),
       ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
     }),
   )
@@ -180,16 +174,6 @@ export async function commitRegistrationProverTip(
   await updateRegistrationTerms(registrations, record, { proverTip: tip.toString(), speed, ...fee })
 }
 
-export function useRegistrationTerms(
-  account: string | undefined,
-  tag?: string,
-): RegistrationTerms | null {
-  return useStore(
-    useSession().registrations.view,
-    (view) => claimRecord(view.records, account, tag)?.terms ?? null,
-  )
-}
-
 /**
  * The gross a registration deposit is credited against: the live balance while the address still
  * holds it, else the summed on-chain funding (all tranches), with what the SIPA record showed only
@@ -210,11 +194,6 @@ export function registrationDepositGross(
   return fundedTotal > stamped ? fundedTotal : stamped
 }
 
-/** Where the deposit is sent, for copy: the L1 by name, or the sandbox's local chain. */
-export function depositChainLabel(config: WebWalletConfig): string {
-  return config.network === Network.SANDBOX ? "the sandbox L1" : config.l1Chain.name
-}
-
 const REGISTRY_PARAMS_ABI = parseAbi([
   "function REGISTRATION_MIN() view returns (uint256)",
   "function REGISTRATION_FEE() view returns (uint256)",
@@ -229,7 +208,10 @@ const REGISTRY_CONTROLLER_ABI = parseAbi([
  * of truth — a manifest pin can be absent or stale, and staging proved both. A pre-split registry
  * does not answer the call and holds the immutables itself.
  */
-export async function scheduleSource({ chain }: PageFacts, client: PublicClient): Promise<Address> {
+export async function scheduleSource(
+  { chain }: SchedulePage,
+  client: PublicClient,
+): Promise<Address> {
   const registry = requireTupleField(await chain.oxideTuple.read(), "registry") as Address
   const controller = await bestEffort(
     "unknown",
@@ -256,8 +238,11 @@ const BENEFICIARY_ABI = parseAbi([
  * id's address when the chain has it, else the newest allowlisted one; with none the registration
  * cannot be priced.
  */
-export async function resolveBeneficiary(page: PageFacts, preferred: number): Promise<Address> {
-  const client = l1PublicClient(page.config)
+export async function resolveBeneficiary(
+  page: SchedulePage,
+  client: PublicClient,
+  preferred: number,
+): Promise<Address> {
   const source = await scheduleSource(page, client)
   const read = (fn: "beneficiaries" | "nextBeneficiaryId", args?: readonly [bigint]) =>
     client.readContract({
@@ -277,8 +262,10 @@ export async function resolveBeneficiary(page: PageFacts, preferred: number): Pr
 }
 
 /** The deployment's on-chain default schedule, the amounts a terms-less deposit must cover. */
-export async function readRegistrationSchedule(page: PageFacts): Promise<RegistrationSchedule> {
-  const client = l1PublicClient(page.config)
+export async function readRegistrationSchedule(
+  page: SchedulePage,
+  client: PublicClient,
+): Promise<RegistrationSchedule> {
   const address = await scheduleSource(page, client)
   const [min, fee] = await Promise.all([
     client.readContract({ address, abi: REGISTRY_PARAMS_ABI, functionName: "REGISTRATION_MIN" }),

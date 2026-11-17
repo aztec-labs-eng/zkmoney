@@ -63,7 +63,6 @@ vi.mock("../../../src/config/env", async () => {
   }
 })
 vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, unknown>, key: string) => tuple[key],
   l1PublicClient: () => "l1-client",
 }))
 vi.mock("../../../src/features/sipa/loadDepositFacts", (importOriginal) =>
