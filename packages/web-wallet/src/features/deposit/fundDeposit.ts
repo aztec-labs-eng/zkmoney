@@ -17,7 +17,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError, type SipaDeposit, type SipaDeposits } from "@obsidion/front-core"
 import { l1ChainFor, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import {
   DesktopSendUnresolvedError,
   type submitViaDesktopBridge,
