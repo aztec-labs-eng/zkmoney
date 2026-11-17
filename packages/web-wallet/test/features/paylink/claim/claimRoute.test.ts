@@ -1,13 +1,13 @@
 /** The claim-to-wallet modal's bridge route: its quote, kept while a new tip prices it, and its leg. */
 import { describe, expect, it } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/front-core"
 import {
-  bridgeOutQueries,
+  WalletError,
   type BridgeOutAsk,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../../../src/features/withdraw/bridgeOutQuote"
+} from "@obsidion/front-core"
+import { bridgeOutQueries } from "../../../../src/features/withdraw/bridgeOutQuote"
 import { openClaimRouteFlow } from "../../../../src/features/paylink/claimRouteFlow"
 import {
   claimBridgeChoice,

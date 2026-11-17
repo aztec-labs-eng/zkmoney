@@ -84,9 +84,7 @@ const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const D120 = parseUnits("120", 18)
-const { planSwapLeg, submitSponsoredWithdrawal } = await import(
-  "../../../src/features/withdraw/withdrawGateway"
-)
+const { submitSponsoredWithdrawal } = await import("../../../src/features/withdraw/withdrawGateway")
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
@@ -427,32 +425,6 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     ).rejects.toThrow(/accountFactory/)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
-    )
-  })
-})
-
-describe("planSwapLeg", () => {
-  it("commits to a given recoverer, salted from its secret, without the wallet's", async () => {
-    mockTuple.mockReturnValue(SWAP_TUPLE)
-    mockSecretKey.mockClear()
-    readContract.mockClear()
-    const secret = { toString: () => `0x${"22".repeat(32)}` }
-    const leg = await planSwapLeg(
-      reads as never,
-      async () => ({ account: RECIPIENT, secret }),
-      "USDC",
-      RECIPIENT,
-      parseUnits("120", 18),
-      SWAP_COMMIT,
-    )
-
-    expect(leg!.plan.recovery).toEqual({
-      account: RECIPIENT,
-      salt: deriveSwapEscrowRecoverySalt(secret, leg!.plan.escrowArgs.nonce),
-    })
-    expect(mockSecretKey).not.toHaveBeenCalled()
-    expect(readContract).not.toHaveBeenCalledWith(
-      expect.objectContaining({ functionName: "predictAccountAddress" }),
     )
   })
 })

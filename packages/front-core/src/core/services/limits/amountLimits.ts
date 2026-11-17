@@ -1,4 +1,4 @@
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import { AMOUNT_MAX_DECIMALS } from "../../../utils/validate"
 
 /**
@@ -109,6 +109,30 @@ export function withdrawalLimits(input: {
     publicLimit: checkPublicLimit(input.debitAtomic, input.decimals, input.valuation),
     protocolCeiling: checkProtocolCeiling(input.debitAtomic, input.txAmountCap),
   }
+}
+
+/** The first per-withdrawal limit a burn breaks: the published one, the network's, or one it cannot value. */
+export type WithdrawalLimitProblem = "public" | "protocol" | "valuation"
+
+/**
+ * The per-withdrawal limit as the sheets and the gateways apply it: each burn counts what it
+ * spends, fees included, at the nominal $1 valuation. Undefined when it fits.
+ */
+export function withdrawalLimitProblem(
+  debitAtomic: bigint,
+  txAmountCap: bigint | undefined,
+  decimals = DEFAULT_DECIMALS,
+): WithdrawalLimitProblem | undefined {
+  const limits = withdrawalLimits({
+    debitAtomic,
+    decimals,
+    valuation: NOMINAL_USD_VALUATION,
+    txAmountCap,
+  })
+  if (limits.publicLimit === "valuation-unavailable") return "valuation"
+  if (limits.publicLimit === "over") return "public"
+  if (limits.protocolCeiling === "over") return "protocol"
+  return undefined
 }
 
 export type WithdrawalMax =
