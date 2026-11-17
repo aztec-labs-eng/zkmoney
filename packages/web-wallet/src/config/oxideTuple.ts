@@ -8,7 +8,6 @@ import {
 } from "@obsidion/front-core"
 import { l1Transport, type WebWalletConfig } from "./env"
 
-export { requireTupleField } from "@obsidion/front-core"
 
 /** The fleet a deployment's requests go to: the configured enclave override, else the manifest's router URL. */
 export function fleetUrl(
