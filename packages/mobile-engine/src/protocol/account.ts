@@ -36,8 +36,12 @@ export interface SignedInAccount {
 export interface AccountRequests {
   /** The newest block the node reports. */
   blockNumber: { params: null; result: number }
-  /** Finds the account the passkey opens and registers it in the PXE. It sends nothing. */
-  signIn: { params: PasskeyAssertion; result: SignedInAccount }
+  /**
+   * Finds the account the passkey opens and registers it in the PXE. It sends nothing. When the
+   * passkey carries none of the account's tags, the reply is `needsTag`, and `signInAction` opens
+   * the account once the person types the tag.
+   */
+  signIn: { params: PasskeyAssertion; result: SignedInAccount | { needsTag: true } }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
 }

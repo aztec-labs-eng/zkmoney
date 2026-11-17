@@ -61,7 +61,7 @@ import { openClaims, reportShortAsk } from "./claim"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { openRegistration } from "./registration"
-import { signIn, signUp, type SignInChain, type SignedIn } from "./signIn"
+import { nameAccount, signIn, signUp, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -436,10 +436,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   /** `found`, which the PXE must not hold beside another account. */
   const foundOn = async (tuple: OxideEnvTuple, found: SignedIn): Promise<FoundAccount> => {
     const held = await wallet.pxe.getRegisteredAccounts()
-    return {
-      stale: held.some((other) => !same(other.address.toString(), found.address)),
+    const stale = held.some((other) => !same(other.address.toString(), found.address))
+    const foundAs = (found: SignedIn): FoundAccount => ({
+      stale,
+      ...(found.unnamed && { withTag: (tag: string) => foundAs(nameAccount(found, tag)) }),
       open: () => open(tuple, found),
-    }
+    })
+    return foundAs(found)
   }
 
   return {

@@ -6,7 +6,7 @@ import type { PasskeyAssertResult, PasskeyCreation } from "@obsidion/passkey-web
 import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
 import { getContractAddress, namehash, type Address, type Hex } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { keptAnswers, signIn, signUp, type SignInChain } from "../src/app/signIn"
+import { keptAnswers, nameAccount, signIn, signUp, type SignInChain } from "../src/app/signIn"
 import type { PasskeyAssertion } from "../src/protocol"
 
 const sha256 = (...parts: Uint8Array[]) =>
@@ -157,12 +157,28 @@ describe("signIn", () => {
     })
   })
 
-  it("signs in without a name when the account registered another than the passkey's", async () => {
+  it("leaves an account that registered another name than the passkey's for the person to name", async () => {
     const key = passkey()
     const account = await accountOf(key, "bob")
     const found = await signIn(chain(account), key.assert())
-    expect(found).toMatchObject({ address: account.l2Address })
+    expect(found).toMatchObject({
+      address: account.l2Address,
+      unnamed: {
+        registered: {
+          nameHash: namehash(`bob.${ENS_DOMAIN}`),
+          address: account.l2Address,
+          ensDomain: ENS_DOMAIN,
+        },
+      },
+    })
     expect(found.tag).toBeUndefined()
+    // The typed tag names it in the form that hashes to the record's name, however it was typed.
+    const { unnamed, ...rest } = nameAccount(found, "@Bob")
+    expect(unnamed).toBeUndefined()
+    expect(rest).toEqual({ ...found, unnamed: undefined, tag: "bob" })
+    expect(() => nameAccount(found, "ada")).toThrow(
+      expect.objectContaining({ code: "onboarding.tagMismatch" }),
+    )
   })
 
   it.each([
@@ -233,12 +249,6 @@ describe("signIn through the claim ledger", () => {
       refusal: { name: "NoWalletForPasskeyError" },
     },
     {
-      name: "a reservation under another tag than the passkey's",
-      claims: (account: { msk: Fr }) => [{ msk: account.msk, tag: "bob" }],
-      earlier: (key: Passkey) => key.assert(),
-      refusal: { code: "onboarding.tagMismatch" },
-    },
-    {
       name: "an earlier answer from another passkey",
       claims: (account: { msk: Fr }) => [{ msk: account.msk, tag: "ada" }],
       earlier: () => passkey().assert(),
@@ -248,6 +258,38 @@ describe("signIn through the claim ledger", () => {
     const key = passkey()
     ledger(claims(await accountOf(key)))
     await expect(signIn(chain(), key.assert(), earlier(key))).rejects.toMatchObject(refusal)
+  })
+
+  it("leaves a reservation under another tag than the passkey's for the person to name", async () => {
+    const key = passkey()
+    const account = await accountOf(key)
+    ledger([
+      { msk: account.msk, tag: "bob" },
+      { msk: account.msk, tag: "cris" },
+    ])
+    const found = await signIn(chain(), key.assert(), key.assert())
+    expect(found).toMatchObject({
+      address: account.l2Address,
+      unnamed: {
+        reserved: {
+          nameHashes: [namehash(`bob.${ENS_DOMAIN}`), namehash(`cris.${ENS_DOMAIN}`)],
+          ensDomain: ENS_DOMAIN,
+        },
+      },
+    })
+    expect(found.reserved).toBeUndefined()
+    const named = nameAccount(found, "CRIS")
+    expect(named).toMatchObject({ address: account.l2Address, reserved: "cris" })
+    expect(named.unnamed).toBeUndefined()
+    expect(() => nameAccount(found, "ada")).toThrow(
+      expect.objectContaining({ code: "onboarding.tagMismatch" }),
+    )
+  })
+
+  it("names no account whose passkey carries its tag", async () => {
+    const key = passkey()
+    const found = await signIn(chain(await accountOf(key)), key.assert())
+    expect(() => nameAccount(found, "ada")).toThrow(expect.objectContaining({ code: "invariant" }))
   })
 
   it("settles a passkey's key with its next answer alone", async () => {

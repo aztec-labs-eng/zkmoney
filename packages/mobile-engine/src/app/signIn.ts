@@ -4,15 +4,17 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
   anchorTiers,
+  confirmTag,
   deriveBootstrapKey,
-  matchWireNameHash,
   readInstalledPasskeyKey,
   requireVerifiedIdentity,
   reservedNameHashes,
   reservedTagMatch,
   resolveOxideIdentity,
   resolveRecoveredMsk,
+  tagMatches,
   type AccountServiceConfig,
+  type EnteredClaim,
   type OxideIdentityDeps,
   type OxideL1Reader,
 } from "@obsidion/front-core"
@@ -44,6 +46,16 @@ export interface SignInChain {
   accountService: AccountServiceConfig
 }
 
+/**
+ * What names an account whose passkey carries none of its tags. Only a tag's hash is on chain and
+ * in the claim ledger, so the person types the tag.
+ */
+export type TagToConfirm =
+  /** The name the Registry's record registered. */
+  | { registered: EnteredClaim }
+  /** The tags the claim ledger holds for a sign-up that never paid. */
+  | { reserved: { nameHashes: Parameters<typeof reservedTagMatch>[0]; ensDomain: string } }
+
 /** What a sign-in found. It stays in the page. */
 export interface SignedIn {
   msk: Fr
@@ -57,6 +69,8 @@ export interface SignedIn {
   tag?: string
   /** The tag the claim ledger holds for an account no deposit has registered yet. */
   reserved?: string
+  /** Set when the passkey carries none of the account's tags: `nameAccount` names it. */
+  unnamed?: TagToConfirm
 }
 
 /** A PRF read without user verification is another secret, so it is never the account's. */
@@ -162,19 +176,35 @@ export async function signIn(
 
   if (resolved.tier === "reservation") {
     // A sign-up that never paid: the claim ledger alone names it, under the tag it reserved.
-    const claimed = await reservedNameHashes(bootstrap, chain.accountService)
-    const reserved = name && reservedTagMatch(claimed, chain.ensDomain, name)
-    if (!reserved)
-      throw new WalletError("onboarding.tagMismatch", "the ledger holds no tag the passkey names")
-    return { ...opened, reserved }
+    const nameHashes = await reservedNameHashes(bootstrap, chain.accountService)
+    const reserved = name && reservedTagMatch(nameHashes, chain.ensDomain, name)
+    if (reserved) return { ...opened, reserved }
+    return { ...opened, unnamed: { reserved: { nameHashes, ensDomain: chain.ensDomain } } }
   }
   // The probe verified this identity; it is read again for the name it registered.
   const verified = requireVerifiedIdentity(
     await resolveOxideIdentity(identity, bootstrap.address, address),
   )
   if (!verified) throw new NoWalletForPasskeyError()
-  const tag = matchWireNameHash(name, chain.ensDomain, verified.nameHash)
-  return { ...opened, ...(tag && { tag }) }
+  const claim = { nameHash: verified.nameHash, address, ensDomain: chain.ensDomain }
+  const tag = name ? tagMatches(claim, name) : null
+  return { ...opened, ...(tag ? { tag } : { unnamed: { registered: claim } }) }
+}
+
+/**
+ * `found` under the tag the person typed, in the form that hashes to the account's. A tag that isn't
+ * the account's fails with `onboarding.tagMismatch`, as in the web wallet's sign-in.
+ */
+export function nameAccount(found: SignedIn, typed: string): SignedIn {
+  const { unnamed, ...account } = found
+  if (!unnamed) throw new WalletError("invariant", "the passkey carries the account's tag")
+  if ("registered" in unnamed)
+    return { ...account, tag: confirmTag(unnamed.registered, typed).handle }
+  const { nameHashes, ensDomain } = unnamed.reserved
+  const reserved = reservedTagMatch(nameHashes, ensDomain, typed)
+  if (!reserved)
+    throw new WalletError("onboarding.tagMismatch", undefined, { data: { handle: typed } })
+  return { ...account, reserved }
 }
 
 /**

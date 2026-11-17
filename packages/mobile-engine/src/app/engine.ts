@@ -98,6 +98,11 @@ export interface OpenedAccount extends Payments {
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
+  /**
+   * Set when the passkey carries none of the account's tags, which the person types: the account
+   * under that tag. A tag that isn't the account's fails with `onboarding.tagMismatch`.
+   */
+  withTag?(tag: string): FoundAccount
   /** Registers the account in the PXE. */
   open(): Promise<OpenedAccount>
 }
@@ -215,6 +220,16 @@ export function createEngine(deps: EngineDeps): Engine {
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
   /** The account came from a sign-in, which ends the sign-up. */
   const fromSignIn = memoryStore(false)
+  /** A sign-in's account while the person types the tag its passkey doesn't carry. */
+  const awaiting = memoryStore<
+    | {
+        withTag: NonNullable<FoundAccount["withTag"]>
+        confirming?: true
+        refusal?: "tagMismatch"
+        failure?: EngineFailure
+      }
+    | undefined
+  >(undefined)
   const account = service(
     "account",
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
@@ -322,6 +337,7 @@ export function createEngine(deps: EngineDeps): Engine {
       signup.state,
       name,
       registration,
+      awaiting,
     ],
     (
       booted,
@@ -334,6 +350,7 @@ export function createEngine(deps: EngineDeps): Engine {
       signingUp,
       named,
       registering,
+      waiting,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
@@ -364,6 +381,14 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
         },
       }),
+      ...(waiting && {
+        signIn: {
+          step: "needsTag",
+          confirming: waiting.confirming === true,
+          ...(waiting.refusal && { refusal: waiting.refusal }),
+          ...(waiting.failure && { failure: waiting.failure }),
+        },
+      }),
       ...(!signedInHere && { signup: signingUp }),
       ...(registering && { registration: registering }),
     }),
@@ -383,17 +408,48 @@ export function createEngine(deps: EngineDeps): Engine {
     return held
   }
   /**
+   * Opens `found` in this page's PXE and starts the page's tasks over it. A sign-up that never paid
+   * claims its reserved tag again first, as the web wallet's sign-in does, and the registration
+   * carries it from there.
+   */
+  const opening = async (found: FoundAccount, bySignIn: boolean): Promise<OpenedAccount> => {
+    const held = await found.open()
+    try {
+      if (!closed && held.reserved)
+        await held.claim({ tag: held.reserved, asks: deps.asks }, () => undefined)
+      if (closed) throw new WalletError("aborted", "the engine closed")
+    } catch (e) {
+      held.milestones.stop()
+      throw e
+    }
+    batch(() => {
+      opened.set(held)
+      fromSignIn.set(bySignIn)
+      awaiting.set(undefined)
+    })
+    runtime = startRuntime(
+      [deposits, transfers, links, settle, sweep, marks, ...held.registration.tasks],
+      {
+        ...deps.runtime,
+        milestones: held.milestones,
+      },
+    )
+    return held
+  }
+  /**
    * Opens the account `find` names, in this page's PXE, which is emptied first when it holds
-   * another's, and starts the page's tasks over it. A sign-up that never paid claims its reserved
-   * tag again first, as the web wallet's sign-in does, and the registration carries it from there.
+   * another's. An account whose passkey carries none of its tags waits for the person to type it,
+   * and opens with `confirmTag`: none opens here.
    */
   const enter = async (
     find: (booted: BootedWallet) => Promise<FoundAccount>,
     bySignIn: boolean,
-  ): Promise<OpenedAccount> => {
+  ): Promise<OpenedAccount | undefined> => {
     if (entered) throw new WalletError("invariant", "an account has signed in on this page")
     entered = true
     try {
+      // A new lookup drops the account an earlier one left waiting for its tag.
+      awaiting.set(undefined)
       let found = await find(await wallet.ready())
       if (found.stale) {
         try {
@@ -406,27 +462,12 @@ export function createEngine(deps: EngineDeps): Engine {
         if (found.stale)
           throw new WalletError("invariant", "the emptied PXE still holds another account")
       }
-      const held = await found.open()
-      try {
-        if (!closed && held.reserved)
-          await held.claim({ tag: held.reserved, asks: deps.asks }, () => undefined)
-        if (closed) throw new WalletError("aborted", "the engine closed")
-      } catch (e) {
-        held.milestones.stop()
-        throw e
+      if (found.withTag) {
+        entered = false
+        awaiting.set({ withTag: found.withTag })
+        return undefined
       }
-      batch(() => {
-        opened.set(held)
-        fromSignIn.set(bySignIn)
-      })
-      runtime = startRuntime(
-        [deposits, transfers, links, settle, sweep, marks, ...held.registration.tasks],
-        {
-          ...deps.runtime,
-          milestones: held.milestones,
-        },
-      )
-      return held
+      return await opening(found, bySignIn)
     } catch (e) {
       entered = false
       throw e
@@ -499,6 +540,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const held = await answers(assertion, (earlier) =>
         enter((booted) => booted.find(assertion, earlier), true),
       )
+      if (!held) return { needsTag: true }
       signup.end()
       const tag = held.name.get()
       return { address: held.address, ...(tag && { tag }) }
@@ -532,6 +574,36 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async signInAction(action) {
+      const waiting = awaiting.get()
+      if (!waiting || waiting.confirming)
+        throw new WalletError("invariant", "no sign-in waits for its tag")
+      if (action.action === "cancel") {
+        awaiting.set(undefined)
+        return null
+      }
+      const { withTag } = waiting
+      let found: FoundAccount
+      try {
+        found = withTag(action.tag)
+      } catch (e) {
+        if (!(e instanceof WalletError && e.code === "onboarding.tagMismatch")) throw e
+        awaiting.set({ withTag, refusal: "tagMismatch" })
+        return null
+      }
+      // A sign-in or a sign-up that opened an account meanwhile would have dropped this one.
+      entered = true
+      awaiting.set({ withTag, confirming: true })
+      try {
+        await opening(found, true)
+      } catch (e) {
+        entered = false
+        awaiting.set({ withTag, failure: failureOf(e) })
+        return null
+      }
+      signup.end()
+      return null
+    },
     async signupAction(action) {
       // The sign-up's own account claims its tag once open, and only the sign-up's claim runs then.
       if (entered && action.action !== "claim")

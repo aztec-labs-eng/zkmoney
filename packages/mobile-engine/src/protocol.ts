@@ -11,6 +11,7 @@ import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 import type { EngineRegistration, RegistrationRequests } from "./protocol/registration"
+import type { EngineSignIn, SignInRequests } from "./protocol/signIn"
 import type { EngineSignup, SignupRequests } from "./protocol/signup"
 
 export type * from "./protocol/account"
@@ -20,6 +21,7 @@ export type * from "./protocol/deposit"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/registration"
+export type * from "./protocol/signIn"
 export type * from "./protocol/signup"
 
 /**
@@ -68,6 +70,8 @@ export interface EngineState {
   identity?: "l1" | "node"
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
+  /** The account a sign-in found, while it waits for the tag its passkey doesn't carry. */
+  signIn?: EngineSignIn
   /** The sign-up, until an account signs in on the page. */
   signup?: EngineSignup
   /** The signed-in account's newest registration, while the page holds one. */
@@ -77,6 +81,7 @@ export interface EngineState {
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
 export interface EngineRequests
   extends AccountRequests,
+    SignInRequests,
     PaymentRequests,
     ContactRequests,
     PasskeyCreationRequests,

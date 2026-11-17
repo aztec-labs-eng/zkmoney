@@ -565,6 +565,128 @@ describe("engine account", () => {
   })
 })
 
+describe("engine sign-in's tag", () => {
+  const mismatch = () => new WalletError("onboarding.tagMismatch")
+  /** An account whose passkey carries none of its tags: it opens as `opens` under "bob" alone. */
+  const unnamed = (opens: () => FoundAccount = () => found(account({ name: named("bob") }))) =>
+    ({
+      stale: false,
+      withTag: (tag) => {
+        if (tag !== "bob") throw mismatch()
+        return opens()
+      },
+      open: () => Promise.reject(new Error("an account opened with no tag")),
+    } satisfies FoundAccount)
+  const confirm = (tag: string) => JSON.stringify({ action: "confirmTag", tag })
+  const CANCEL = JSON.stringify({ action: "cancel" })
+
+  it("asks for the tag, refuses another, and opens the account under it with no second answer", async () => {
+    const signupStore = openDatabase(memoryBackend())
+    await signupStore.write(async (w) => w.put("stash", JSON.stringify({ passkeyMade: "true" })))
+    let finds = 0
+    const page = (open = running(() =>
+      Promise.resolve(booted({ signupStore, find: async () => (finds++, unnamed()) })),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({ ok: true, value: { needsTag: true } })
+    expect(page.states.at(-1)).toMatchObject({ signIn: { step: "needsTag", confirming: false } })
+    expect(page.states.at(-1)?.account).toBeUndefined()
+
+    expect(await page.request("signInAction", confirm("carol"))).toEqual({ ok: true, value: null })
+    expect(page.states.at(-1)?.signIn).toEqual({
+      step: "needsTag",
+      confirming: false,
+      refusal: "tagMismatch",
+    })
+
+    expect(await page.request("signInAction", confirm("bob"))).toEqual({ ok: true, value: null })
+    const after = page.states.at(-1)
+    expect(after?.account).toMatchObject({ address: ADDRESS, tag: "bob" })
+    expect(after?.signIn).toBeUndefined()
+    expect(finds).toBe(1)
+    // The sign-in ends the sign-up, as one the passkey named does.
+    await vi.waitFor(async () => expect(await signupStore.range("")).toEqual([]))
+    expect(await page.request("signInAction", confirm("bob"))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("keeps the account through a failed open, and lets another try open it", async () => {
+    const opens = [
+      () => Promise.reject(new WalletError("network.unreachable")),
+      () => Promise.resolve(account({ name: named("bob") })),
+    ]
+    const page = (open = running(() =>
+      Promise.resolve(
+        booted({ find: async () => unnamed(() => ({ stale: false, open: opens.shift()! })) }),
+      ),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signInAction", confirm("bob"))).toEqual({ ok: true, value: null })
+    expect(page.states.at(-1)?.signIn).toMatchObject({
+      step: "needsTag",
+      confirming: false,
+      failure: { code: "network.unreachable" },
+    })
+    expect(page.states.at(-1)?.account).toBeUndefined()
+    await page.request("signInAction", confirm("bob"))
+    expect(page.states.at(-1)?.signIn).toBeUndefined()
+    expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: "bob" })
+  })
+
+  it("refuses another tag while one opens the account", async () => {
+    let land!: (held: OpenedAccount) => void
+    const opening: FoundAccount = { stale: false, open: () => new Promise((done) => (land = done)) }
+    const page = (open = running(() =>
+      Promise.resolve(booted({ find: async () => unnamed(() => opening) })),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const first = page.request("signInAction", confirm("bob"))
+    await vi.waitFor(() => expect(land).toBeDefined())
+    expect(page.states.at(-1)?.signIn).toEqual({ step: "needsTag", confirming: true })
+    expect(await page.request("signInAction", confirm("bob"))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    land(account({ name: named("bob") }))
+    expect(await first).toEqual({ ok: true, value: null })
+    expect(page.states.at(-1)?.account).toMatchObject({ tag: "bob" })
+  })
+
+  it("drops the account on cancel, and on another sign-in, even one that fails", async () => {
+    const finds: (() => Promise<FoundAccount>)[] = [
+      async () => unnamed(),
+      async () => unnamed(),
+      () => Promise.reject(new NoWalletForPasskeyError()),
+    ]
+    const page = (open = running(() => Promise.resolve(booted({ find: () => finds.shift()!() }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("signInAction", CANCEL)).toEqual({ ok: true, value: null })
+    expect(page.states.at(-1)?.signIn).toBeUndefined()
+    expect(await page.request("signInAction", confirm("bob"))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.signIn).toBeDefined()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: false })
+    expect(page.states.at(-1)?.signIn).toBeUndefined()
+    expect(await page.request("signInAction", confirm("bob"))).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+})
+
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
   const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
