@@ -140,16 +140,17 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
-import { registrationBroadcastPayload } from "@obsidion/front-core"
 import {
+  cacheFreshClaim,
+  createRegistrationBroadcaster,
+  registrationBroadcastCalls,
+  registrationBroadcastPayload,
+} from "@obsidion/front-core"
+import {
+  registrationBroadcasterDeps,
   registrationPayloadDeps,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
-import {
-  cacheFreshClaim,
-  createWebRegistrationBroadcaster,
-  registrationBroadcastCalls,
-} from "../registration/webRegistrationBroadcast"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -1248,14 +1249,13 @@ async function registrationPublish(
       }`,
     )
   }
-  const sender = {
-    wallet: deps.wallet,
-    account: built.account,
-    contractService: deps.contractService,
-    config,
-    handle: record.tag,
-    session: deps.session,
-  }
+  const sender = registrationBroadcasterDeps(
+    deps.wallet,
+    built.account,
+    deps.contractService,
+    record.tag,
+    deps.session,
+  )
   await cacheFreshClaim(sender, built.payload)
   const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
   if (job()) await store.apply(address, { type: "broadcastAbandoned" })
@@ -1276,7 +1276,7 @@ async function registrationPublish(
       let noted: Promise<unknown> | undefined
       const release = holdBroadcast(address)
       try {
-        await createWebRegistrationBroadcaster(sender)(built.payload, {
+        await createRegistrationBroadcaster(sender)(built.payload, {
           onTxHash: async (txHash) => {
             noted = owed(txHash)
             await noted

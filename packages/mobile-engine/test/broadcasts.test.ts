@@ -1,4 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
+import { WalletError } from "@obsidion/core/errors"
 import {
   broadcastJob,
   createOperations,
@@ -17,9 +18,20 @@ import {
   type Runtime,
   type Task,
 } from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import type {
+  ClaimSponsorContext,
+  ContractService,
+  ObsidionAccount,
+  ObsidionWallet,
+} from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { openAccountBroadcasts, type RegistrationPorts } from "../src/app/broadcasts"
+import {
+  openAccountBroadcasts,
+  registrationDeps,
+  type AccountBroadcastsDeps,
+  type RegistrationChain,
+  type RegistrationPorts,
+} from "../src/app/broadcasts"
 
 const address = (n: number) => `0x${n.toString(16).padStart(40, "0")}`
 const L2 = "0x00000000000000000000000000000000000000000000000000000000000000aa"
@@ -30,7 +42,7 @@ afterEach(() => {
 })
 
 /** The account's broadcasts over a fresh database, with a chain that includes whatever is sent. */
-function account(opts: { registration?: RegistrationPorts } = {}) {
+function account(opts: Pick<AccountBroadcastsDeps, "registration"> = {}) {
   let clock = 1_000_000
   const now = () => clock
   const db = openDatabase(memoryBackend())
@@ -107,7 +119,10 @@ function signUp(n: number) {
     signedTerms: { deadline: far },
   } as unknown as RegistrationBroadcastPayload
   const broadcastSent = vi.fn(() => Promise.resolve())
-  const published: RegistrationBroadcastPayload[] = []
+  const nameClaims = { put: vi.fn(() => Promise.resolve()) }
+  const sponsor = vi.fn((_account: ObsidionAccount, _rail: string) =>
+    Promise.resolve({} as ClaimSponsorContext),
+  )
   const ports: RegistrationPorts = {
     registrationPayloads: new Map([[address(n), payload]]),
     registrations: { broadcastSent } as unknown as RegistrationPorts["registrations"],
@@ -119,15 +134,10 @@ function signUp(n: number) {
       }),
     resumeDeps: () => Promise.reject(new Error("no rebuild while the payload holds")),
     reportSchedule() {},
-    broadcastSeen: () => Promise.resolve(false),
-    broadcaster: () =>
-      Promise.resolve(async (signed, attempt) => {
-        published.push(signed)
-        await attempt?.onTxHash?.("0xfeed")
-        return "0xfeed"
-      }),
+    nameClaims,
+    sponsor,
   }
-  return { ports, payload, published, broadcastSent }
+  return { ports, payload, broadcastSent, nameClaims, sponsor }
 }
 
 describe("openAccountBroadcasts", () => {
@@ -165,8 +175,20 @@ describe("openAccountBroadcasts", () => {
   })
 
   it("publishes a registration's address with the payload the sign-up signed", async () => {
-    const { ports, payload, published, broadcastSent } = signUp(2)
-    const a = account({ registration: ports })
+    const { ports, payload, broadcastSent } = signUp(2)
+    const published: RegistrationBroadcastPayload[] = []
+    const a = account({
+      registration: () => ({
+        ...ports,
+        broadcastSeen: () => Promise.resolve(false),
+        broadcaster: () =>
+          Promise.resolve(async (signed, attempt) => {
+            published.push(signed)
+            await attempt?.onTxHash?.("0xfeed")
+            return "0xfeed"
+          }),
+      }),
+    })
     await a.store.oweBroadcast(address(2), {
       kind: "registration",
       source: { type: "registration", account: "0xacc" },
@@ -183,5 +205,45 @@ describe("openAccountBroadcasts", () => {
     const before = a.woken.length
     await a.prover.runUserFlow(() => Promise.resolve())
     expect(a.woken.length).toBe(before)
+  })
+})
+
+describe("registrationDeps", () => {
+  const noBridge = new Error("no bridge in this test")
+  const signer = { getAddress: () => ({ toString: () => L2 }) } as unknown as ObsidionAccount
+  /** A page whose fee token's bridge cannot be read, so a send stops before it builds a batch. */
+  const chain = (store: RegistrationChain["store"]): RegistrationChain => ({
+    store,
+    page: {
+      config: { l1ChainId: 1 },
+      chain: {
+        oxideTuple: { read: () => Promise.resolve({ ensDomain: "zk.money" }) },
+        feeTokenBridgeTuple: { read: () => Promise.reject(noBridge) },
+      },
+      client: () => ({}),
+    } as unknown as RegistrationChain["page"],
+    contracts: fixed("contracts", {} as ContractService),
+  })
+
+  it("checks a registration's broadcast against the account's deposits", async () => {
+    const { ports } = signUp(2)
+    const store = { get: vi.fn(() => Promise.resolve(undefined)) }
+    const deps = registrationDeps(ports, chain(store))({} as ObsidionWallet)
+    await expect(deps.broadcastSeen(registrationRecord(2))).rejects.toBeInstanceOf(WalletError)
+    expect(store.get).toHaveBeenCalledWith(address(2))
+  })
+
+  it("sends a registration's broadcast with the sign-up's NameClaims and sponsor", async () => {
+    const { ports, payload, nameClaims, sponsor } = signUp(2)
+    const sendTx = vi.fn()
+    const store = { get: () => Promise.resolve(undefined) }
+    const deps = registrationDeps(ports, chain(store))({ sendTx } as unknown as ObsidionWallet)
+    const send = await deps.broadcaster(signer, "alice")
+    await expect(send(payload)).rejects.toBe(noBridge)
+    expect(nameClaims.put).toHaveBeenCalledWith(
+      expect.objectContaining({ address: L2, handle: "alice" }),
+    )
+    expect(sponsor).toHaveBeenCalledWith(signer, "registration-broadcast")
+    expect(sendTx).not.toHaveBeenCalled()
   })
 })
