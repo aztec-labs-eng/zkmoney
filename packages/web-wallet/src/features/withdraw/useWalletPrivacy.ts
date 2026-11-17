@@ -4,13 +4,14 @@ import {
   derived,
   memoryStore,
   useStore,
+  type L1AddressActivity,
   type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
 import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
-import type { AddressFacts, L1AddressActivity } from "./addressFacts"
+import type { AddressFacts } from "./addressFacts"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
@@ -55,7 +56,10 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
       .map((key) => {
         const [address, etherfi] = key.split(":") as [Address, string]
         return derived(
-          [page.l1AddressActivity(address), etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address)],
+          [
+            page.l1AddressActivity(address),
+            etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address),
+          ],
           (activity, name) => ({ activity, name }),
         )
       })

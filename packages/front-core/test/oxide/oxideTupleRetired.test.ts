@@ -11,25 +11,24 @@ const h = vi.hoisted(() => ({
 vi.mock("@obsidion/core/oxide", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/core/oxide")>()),
   loadRetiredRollupSources: h.loadRetiredRollupSources,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   loadOxideManifestTuple: h.loadOxideManifestTuple,
 }))
 
 import { Network } from "@obsidion/core/constants"
-import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
-import { createPageChain } from "../../src/app/pageChain"
-import type { WebWalletConfig } from "../../src/config/env"
-import { testChain } from "../support/query"
+import {
+  ASSET_TUPLE_TIMEOUT_MS,
+  createChainFacts,
+  type ChainFactsConfig,
+} from "../../src/oxide/chainFacts"
+import { chainDeps } from "./chainFactsDeps"
 
 const CONFIG = {
   oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
   network: Network.TESTNET,
-} as unknown as WebWalletConfig
+} as unknown as ChainFactsConfig
 
 describe("retiredRollupSources", () => {
-  const { retiredRollupSources } = createPageChain(CONFIG, testChain())
+  const { retiredRollupSources } = createChainFacts(CONFIG, chainDeps())
   afterEach(() => {
     vi.useRealTimers()
     h.loadRetiredRollupSources.mockReset()
@@ -73,8 +72,8 @@ describe("otherManifestSources", () => {
         pins: [{ portal: "0xv5" }],
       },
     ],
-  } as unknown as WebWalletConfig
-  const { otherManifestSources } = createPageChain(WITH_V5, testChain())
+  } as unknown as ChainFactsConfig
+  const { otherManifestSources } = createChainFacts(WITH_V5, chainDeps())
 
   afterEach(() => {
     vi.useRealTimers()
