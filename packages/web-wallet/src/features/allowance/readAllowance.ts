@@ -11,18 +11,14 @@ import {
   type ContractService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  type AccountService,
-  type AllowanceRead,
-  type Service,
-  RegistrationPendingError,
-  RAIL_REGISTERED,
-} from "@obsidion/front-core"
+import type { AccountService, AllowanceRead, Service } from "@obsidion/front-core"
 import {
   claimSponsorContext,
   claimSponsorRail,
   type ClaimSponsorDeps,
 } from "../registration/claimSponsorship"
+import { RegistrationPendingError } from "../registration/registrationRail"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { signerKitOf } from "../../session/session"
 
 /** The services an account session's allowance reads over. */
