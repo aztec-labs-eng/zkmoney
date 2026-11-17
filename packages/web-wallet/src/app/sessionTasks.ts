@@ -8,16 +8,15 @@ import {
   BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
-  activityReads,
   balanceScope,
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
   createCatchUp,
+  createRequests,
   createTagForwardResolver,
   claimReversalReports,
   chainPass,
-  contactActivity,
   derived,
   ensContactNames,
   interruptedSweep,
@@ -25,7 +24,6 @@ import {
   memoryStore,
   notificationStamps,
   oldVersionWithdrawalTask,
-  openRequests,
   operationsSettle,
   payerApprovals,
   paylinkSweep,
@@ -158,6 +156,7 @@ import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
 import type { Page } from "./sessionDeps"
 import type { SessionDeps, SignInDeps } from "../session/session"
+import { activityReads, contactActivity } from "../ui/activity/feedSources"
 import { feedBase, feedSources, mergedRows, upgradesStore } from "@obsidion/front-core"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
@@ -217,7 +216,20 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
   const { db, transfers, paylinks, withdrawals, sipaDeposits, notifications, milestones } = session
   const processing = session.sipaProcessingObserver()?.states ?? NOTHING_WAITS
   const reads = activityReads(transfers, paylinks, session.operations)
-  const requests = openRequests({ db, reads, sipaDeposits, legacy: session.deps.database })
+  const requests = createRequests({
+    db,
+    // A request this device paid is paid by its send's operation.
+    payments: derived(
+      [mergedRows([reads.paying, reads.transfers]), sipaDeposits.view] as const,
+      (rows, sipa) => ({
+        rows: rows.records,
+        deposits: sipa.records,
+        loaded: rows.loaded && sipa.loaded,
+        failed: rows.failed || sipa.failed,
+      }),
+    ),
+    legacy: session.deps.database,
+  })
   const base = feedBase(
     requests,
     withdrawals,
@@ -356,7 +368,11 @@ export function sessionTasks(session: Core) {
     ...(signedIn && contacts
       ? [
           // The payer of each paid request becomes a full contact.
-          payerApprovals({ requests: signedIn.requests, paying: signedIn.reads.paying, contacts }),
+          payerApprovals({
+            requests: signedIn.requests,
+            rows: derived([signedIn.reads.paying], (rows) => rows.records),
+            approve: (address) => contacts.approveAutoAdded(address),
+          }),
           ensContactNames(contacts, page.chain.ensName),
         ]
       : []),
