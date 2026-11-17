@@ -14,14 +14,14 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ readContract: vi.fn() }),
+}))
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   requireTupleField: (tuple: Record<string, string>, key: string) => {
     const value = tuple[key]
     if (!value) throw new Error(`missing ${key}`)
     return value
   },
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   resolveOxideAccountFactory: () => h.tuple.accountFactory,
 }))
 

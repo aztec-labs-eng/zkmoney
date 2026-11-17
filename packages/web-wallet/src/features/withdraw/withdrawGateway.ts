@@ -54,7 +54,8 @@ import type {
   Withdrawals,
   Service,
 } from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
