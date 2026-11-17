@@ -186,6 +186,10 @@ export default {
   "operation.running": "A transaction is already in progress.",
   "passkey.unasked": "The passkey that answered is not the one this device asked for",
   "scan.incomplete": "Something went wrong. Try again.",
+  "sponsorship.allowanceExhausted":
+    "You have no sponsored transactions left right now. Nothing was sent. Try again later.",
+  "sponsorship.feesTooHigh":
+    "Network fees are too high right now. Nothing was sent, and your funds are safe.",
   "sponsorship.paused": "Transactions aren't available on this network yet.",
   "tx.failed": "The transaction didn't go through.",
   "unknown": "Something went wrong. Try again.",
