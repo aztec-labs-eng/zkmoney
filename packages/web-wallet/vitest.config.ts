@@ -8,7 +8,6 @@ export default defineConfig({
     include: ["test/**/*.test.{ts,tsx}"],
     setupFiles: ["./test/setup.ts"],
   },
-  ssr: { resolve: { conditions: ["source"] } },
   resolve: {
     conditions: ["source"],
     alias: {
@@ -20,4 +19,5 @@ export default defineConfig({
       ),
     },
   },
+  ssr: { resolve: { conditions: ["source"] } },
 })
