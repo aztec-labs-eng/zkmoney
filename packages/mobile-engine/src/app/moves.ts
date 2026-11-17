@@ -4,6 +4,7 @@ import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
   memoryStore,
+  movesPorts,
   moveWords,
   replayMoves,
   savingsLookup,
@@ -21,6 +22,7 @@ import {
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
+import { openWithdrawals, type WithdrawalsDeps } from "./withdrawals"
 
 /** The Tasks the engine runs for an account's Savings, given how it wakes one. */
 export type SavingsTasks = (wake: (task: Task) => void) => Task[]
@@ -35,17 +37,28 @@ const noL1Wallet = async (what: string): Promise<never> => {
   throw new WalletError("move.l1WalletNeeded", what)
 }
 
+/** What the moves ports read beyond `accountMoves`' page and the rescan's sighting. */
+type PortsSession<Watch> = Omit<Parameters<typeof movesPorts<Watch>>[0], "page" | "sighted"> & {
+  page: Omit<Parameters<typeof movesPorts<Watch>>[0]["page"], keyof MovesPage>
+}
+
 /**
- * What the withdrawal rescan reads and tells the moves, as the web wallet's Session wires it: each
- * Sky holding's share token, whose burns rebuild a move out's withdrawal on a fresh device, and
- * whether it sighted a vault move's burn, which binds the vault's rail so the replay rebuilds the move.
+ * The account's withdrawals and moves ports over one sighting, as the web wallet's Session wires
+ * them. The withdrawal rescan reads each Sky holding's share token beside Main's, so a fresh device
+ * rebuilds a move out's withdrawal, and tells the ports of a burn whose memo names a vault move,
+ * which binds the vault's rail so the replay rebuilds the move.
  */
-export function movesRescan(page: Pick<MovesPage, "chain" | "tokenServices">) {
+export function accountMoves(page: MovesPage) {
   const sighted = memoryStore(false)
   return {
-    shares: (account: ObsidionAccount) => shareRescanTokens(page, account),
-    onSighted: () => sighted.set(true),
-    sighted: sighted.readonly,
+    withdrawals: (deps: Omit<WithdrawalsDeps, "shares" | "onSighted">) =>
+      openWithdrawals({
+        ...deps,
+        shares: (account) => shareRescanTokens(page, account),
+        onSighted: () => sighted.set(true),
+      }),
+    ports: <Watch>(session: PortsSession<Watch>) =>
+      movesPorts({ ...session, page: { ...page, ...session.page }, sighted: sighted.readonly }),
   }
 }
 
