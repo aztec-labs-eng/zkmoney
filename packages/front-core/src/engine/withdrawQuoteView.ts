@@ -2,36 +2,40 @@
  * What a withdrawal pays, lands and confirms, from its state and the quotes the view reads: the
  * fee, what arrives, the limit and balance checks, the speed's tip and the plan it submits.
  */
-import type { Address } from "viem"
+import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import {
-  NOMINAL_USD_VALUATION,
-  exceedsBalance,
-  withdrawalMaxNet,
-  type BalanceView,
-} from "@obsidion/front-core"
-import type { BridgeOutToken } from "@obsidion/sdk"
-import { parseUnits } from "viem"
-import { amountError, chargedAmount } from "../../ui/format"
-import { withdrawalLimitProblem } from "../limits/withdrawalLimit"
-import type { LimitProblem } from "../limits/publicLimit"
-import type { BridgeOutChoice } from "./bridgeOut"
+import type { BridgeOutToken, SwapEscrowOutput } from "@obsidion/sdk"
 import {
   bridgeOutDecimals,
   type BridgeOutAnswer,
   type BridgeOutAsk,
   type BridgeOutChain,
+  type BridgeOutChoice,
   type BridgeOutPriced,
-} from "./bridgeOutQuote"
-import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
-import {
-  speedTerms,
-  type FasterWithdrawal,
-  type WithdrawalEta,
-  type WithdrawalQuoteState,
-  type WithdrawalSpeed,
-} from "@obsidion/front-core"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
+} from "../core/services/bridge/bridgeOutQuote"
+import type { SwapCommit } from "../core/services/bridge/withdrawalBurn"
+import { NOMINAL_USD_VALUATION, withdrawalMaxNet } from "../core/services/limits/amountLimits"
+import { amountProblem, chargedAmount } from "../utils/amountInput"
+import { exceedsBalance, type BalanceView } from "./balances"
+import type { FasterWithdrawal, WithdrawalEta } from "./fasterOffers"
+import { speedTerms, type WithdrawalSpeed } from "./speedChoice"
+import { WITHDRAWAL_ASSETS, withdrawalAsset } from "./withdrawAssets"
+import type { WithdrawalQuoteState } from "./withdrawQuote"
+
+/** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
+export interface FreshQuote extends SwapCommit {
+  floorAtomic: bigint
+  /** The burn's prover tip, inside `floorAtomic`. */
+  proverTip?: bigint
+}
+
+/** The DAI the escrow swaps to ETH for gas. The ETH route already pays ETH, so its gas share rides the route. */
+export function freshDaiForGas(fundsAsset: SwapEscrowOutput, gasAtomic: bigint): bigint {
+  return fundsAsset === "ETH" ? 0n : gasAtomic
+}
+
+/** The first per-withdrawal limit a burn breaks: the public one, the network's, or one it cannot value. */
+export type WithdrawLimitProblem = "public" | "protocol" | "valuation"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */
 export type WithdrawRoute =
@@ -42,13 +46,13 @@ export type WithdrawRoute =
 /**
  * Everything a withdrawal needs to submit. `fresh` sends it through the fresh-address gateway
  * (funds, gas, `route.quote`); otherwise an Ethereum route goes through the sponsored one and a
- * bridge through `submitBridgeOut`. Amounts are DAI base units, `receivedAtomic` the coin's.
+ * bridge through the bridge-out one. Amounts are DAI base units, `receivedAtomic` the coin's.
  */
 export interface WithdrawPlan {
   recipient: Address
   name?: string
   chainId: number
-  coin: WithdrawalReceiveAsset
+  coin: SwapEscrowOutput
   /** From: what leaves the wallet before any gas share, every fee inside it. */
   amountAtomic: bigint
   /** DAI that lands as ETH for gas. */
@@ -89,7 +93,7 @@ export interface WithdrawSolve {
 export interface WithdrawQuoteState {
   history: readonly WithdrawStep[]
   chosen?: Chosen
-  route: { chainId: number; coin: WithdrawalReceiveAsset }
+  route: { chainId: number; coin: SwapEscrowOutput }
   /** The amount field's text, the field it was typed in, and whether MAX holds it. */
   amount: { text: string; side: "from" | "to"; maxed: boolean }
   /** The gas chip picked on the gas step. */
@@ -112,7 +116,7 @@ export interface WithdrawContext {
   /** The bridge chains the recipient can take: none for an ether.fi Cash address. */
   routes: readonly BridgeOutChain[]
   /** The coins Ethereum lands. */
-  ethCoins: readonly WithdrawalReceiveAsset[]
+  ethCoins: readonly SwapEscrowOutput[]
   /** A gas share can land: the swap stack runs, and the recipient is neither Cash nor a contract. */
   gasOffered: boolean
   /** The recipient's L1 reads: a contract, holds ETH, never used. */
@@ -125,6 +129,11 @@ export interface WithdrawContext {
   eta?: WithdrawalEta
   /** The first speed quote is out. */
   speedLoading: boolean
+  /** The first per-withdrawal limit a burn of `burnAtomic` breaks under `txAmountCap`. */
+  limitProblem: (
+    burnAtomic: bigint,
+    txAmountCap: bigint | undefined,
+  ) => WithdrawLimitProblem | undefined
 }
 
 /** The live quotes for the current asks. */
@@ -175,14 +184,14 @@ export const bridgeFee = (amount: bigint, quote: BridgeOutPriced, decimals: numb
 }
 
 /** The units To is typed and quoted in: off Ethereum, the token Across lands there. */
-function decimalsOf(onL1: boolean, coin: WithdrawalReceiveAsset, chainId: number): number {
+function decimalsOf(onL1: boolean, coin: SwapEscrowOutput, chainId: number): number {
   if (!onL1) return bridgeOutDecimals(coin as BridgeOutToken, chainId)
   return coin === "USDC" || coin === "USDT" ? STABLE_DECIMALS : DEFAULT_DECIMALS
 }
 
 const parsed = (text: string, decimals: number): bigint | undefined => {
   const charged = chargedAmount(text, "0", decimals)
-  return charged !== undefined && !amountError(text, decimals)
+  return charged !== undefined && !amountProblem(text, decimals)
     ? parseUnits(charged, decimals)
     : undefined
 }
@@ -195,7 +204,7 @@ export function withdrawAsks(
 ) {
   const { wallet, txAmountCap } = balance
   const bridgeRoutes = ctx.routes
-  const offered = (id: number): readonly WithdrawalReceiveAsset[] =>
+  const offered = (id: number): readonly SwapEscrowOutput[] =>
     id === ctx.l1ChainId
       ? ctx.ethCoins
       : bridgeRoutes.find((r) => r.chain.chainId === id)?.tokens.map((t) => t.symbol) ?? []
@@ -333,8 +342,7 @@ export function selectWithdrawQuote(
   const { offer } = quotes
   const quote = quotes.swap
   const gaslessQuote = asks.gaslessLive ? quotes.gasless : quote
-  const asset = withdrawalReceiveAsset(coin)
-  const direct = onL1 && asset.direct && asks.daiForGas === 0n
+  const direct = onL1 && withdrawalAsset(coin, WITHDRAWAL_ASSETS).direct && asks.daiForGas === 0n
 
   // What the gas share adds to the fee; undefined until both quotes answer.
   const gasTopUp =
@@ -433,8 +441,8 @@ export function selectWithdrawQuote(
   }
 
   // A floor not yet priced counts nothing, so only a known excess shows.
-  const problem: LimitProblem | undefined =
-    burnAtomic !== undefined ? withdrawalLimitProblem(burnAtomic, txAmountCap) : undefined
+  const problem =
+    burnAtomic !== undefined ? quotes.limitProblem(burnAtomic, txAmountCap) : undefined
   // Only a known shortfall blocks: a balance still loading reads 0.
   const overspent = exceedsBalance(wallet, burnAtomic)
   const tipInFee = onL1 ? quote.fee?.proverTip ?? 0n : 0n
@@ -530,7 +538,6 @@ export function selectWithdrawQuote(
 
   return {
     ...asks,
-    asset,
     direct,
     gasTopUp,
     topUp,

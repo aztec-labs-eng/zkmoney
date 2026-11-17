@@ -1,10 +1,10 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AcrossChain } from "@obsidion/config-client"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
+  type BridgeOutChoice,
   type WithdrawalRecord,
   runOperation,
 } from "@obsidion/front-core"
@@ -14,7 +14,6 @@ import {
   nextOperationId,
   registerBroadcaster,
   type BridgeOutBroadcaster,
-  type BridgeOutToken,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
@@ -31,15 +30,8 @@ import {
   type WithdrawStage,
 } from "@obsidion/front-core"
 import { withdrawalExecutor } from "@obsidion/front-core"
-import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
+import { readAcrossExit, requireAcrossEscrowFactory } from "./bridgeOutQuote"
 import { accountKitOf, type Chain } from "../../session/session"
-
-/** What a bridge-out pays and lands, chosen and priced before the burn. */
-export interface BridgeOutChoice {
-  chain: AcrossChain
-  token: BridgeOutToken
-  quote: BridgeOutPriced
-}
 
 type BridgeLegArgs = BridgeOutChoice & {
   from: AztecAddress

@@ -1,6 +1,6 @@
 /** Where a paylink claimed to an external wallet lands: Ethereum, or another chain over Across. */
+import { type BridgeOutPriced } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
-import type { BridgeOutPriced } from "../withdraw/bridgeOutQuote"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 
 export type ClaimRoute =

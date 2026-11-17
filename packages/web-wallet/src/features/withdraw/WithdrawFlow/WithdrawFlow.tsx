@@ -7,15 +7,32 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import {
   ACROSS_INPUT_DECIMALS,
+  GAS_CHIPS,
   NO_SERVICE,
   UNREAD,
+  addressName,
+  asksName,
+  bridgeAsk,
+  bridgeOutDecimals,
+  connectedRecipient,
+  openWithdrawFlow,
   ratePrivacy,
+  selectWithdrawQuote,
   serviceStatus,
   useEnsAddress,
   useLookup,
   useStore,
   verdictFromFacts,
+  walletPillName,
+  withdrawAsks,
+  withdrawInitial,
+  type BridgeOutChain,
   type PrivacyRing,
+  type WithdrawContext,
+  type WithdrawFlowEntry,
+  type WithdrawInputs,
+  type WithdrawStart,
+  type WithdrawStep,
 } from "@obsidion/front-core"
 import {
   Card,
@@ -33,7 +50,6 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
 import { l1Links } from "../../../ui/detailRows"
 import { useOpened, useScreenFlow } from "../../../ui/useScreenFlow"
-import type { WithdrawStart } from "./withdrawStart"
 import { Blockie, L1AddressText } from "../../../ui/L1AddressText"
 import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
 import flowStyles from "../../../ui/flow/flow.module.css"
@@ -80,10 +96,7 @@ import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { bridgeAsk, GAS_CHIPS, selectWithdrawQuote, withdrawAsks } from "../withdrawQuoteView"
-import type { WithdrawContext, WithdrawStep } from "../withdrawQuoteView"
-import { bridgeOutDecimals } from "../bridgeOutQuote"
-import type { BridgeOutChain } from "../bridgeOutQuote"
+import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useAddressFacts } from "../addressFacts"
 import {
   ETHERFI_CONTACT_NAME,
@@ -103,7 +116,6 @@ import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
 import { etaLabel } from "../WithdrawalSpeedPicker"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
-import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "../../token/tokenName"
 import {
@@ -114,9 +126,7 @@ import {
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
-import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
-import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawScreenFlow"
-import type { WithdrawInputs } from "./withdrawScreenFlow"
+import { withdrawFlowDeps } from "./withdrawFlowDeps"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "./WithdrawFlow.copy"
@@ -352,6 +362,7 @@ export function WithdrawFlow({
     offer: faster.offer,
     eta: faster.eta,
     speedLoading: faster.loading,
+    limitProblem: withdrawalLimitProblem,
   }
   const balance = { wallet, txAmountCap }
   const asks = withdrawAsks(s, ctx, balance)
@@ -383,7 +394,8 @@ export function WithdrawFlow({
   useStore(step === "review" && heldAsk ? flow.bridgeReview(heldAsk) : UNREAD)
   const quotes = { ...ctx, swap: quote, gasless: gaslessSimulated, bridge: bridgeLookup }
   const v = selectWithdrawQuote(s, quotes, balance)
-  const { onL1, coin, asset, fundsAtomic, receivedAtomic, toDecimals } = v
+  const { onL1, coin, fundsAtomic, receivedAtomic, toDecimals } = v
+  const asset = withdrawalReceiveAsset(coin)
 
   const networks: PickerNetwork[] = [
     { chainId: l1ChainId, name: chainsCopy.ethereum },
@@ -883,6 +895,7 @@ export function WithdrawFlow({
               save: !usingSaved && keep,
               unsaved: !usingSaved && !keep,
               previous: savedEtherfi ?? undefined,
+              name: ETHERFI_CONTACT_NAME,
             })
           }
           className="ww-deposit-sheet__cta"

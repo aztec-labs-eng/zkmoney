@@ -1,6 +1,6 @@
 import { zeroAddress, type Address } from "viem"
-import { coinPricing, type CoinPricing } from "../deposit/coinBalance"
-import type { BridgeOutChain } from "./bridgeOutQuote"
+import type { BridgeOutChain } from "../core/services/bridge/bridgeOutQuote"
+import { coinPricing, type CoinPricing } from "./coinPricing"
 
 /** Where a picker row reads the recipient's balance of the coin that lands. */
 export interface WithdrawCoinRead {

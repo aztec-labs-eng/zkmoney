@@ -32,6 +32,7 @@ import {
   type WithdrawalRecord,
   type OperationHandle,
   RAIL_VOUCHER,
+  type BridgeOutChoice,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "@obsidion/front-core"
 import { withTimeout } from "@obsidion/front-core"
@@ -55,7 +56,7 @@ import {
   type SwapOnWithdrawLeg,
   type WithdrawStage,
 } from "@obsidion/front-core"
-import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+import { planBridgeLeg } from "../withdraw/bridgeOut"
 import { chainOf, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
