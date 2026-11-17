@@ -2,7 +2,7 @@
   "name": "@obsidion/design-core",
   "version": "0.1.0",
   "private": true,
-  "description": "The design every zk.money front draws: tokens, type, icons, fonts and the component inventory, platform-neutral",
+  "description": "The zk.money design as platform-neutral data: tokens, type, icons, fonts and the component inventory",
   "type": "module",
   "exports": {
     "./tokens": {
