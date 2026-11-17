@@ -130,22 +130,29 @@ export async function bootWallet(
       },
       page,
     )
+    const links = openLinkReader({
+      wallet,
+      network,
+      l1ChainId,
+      profileRollupVersion: profile.profile.shared.rollupVersion,
+      registry: {
+        publicClient: quick,
+        manifestUrl: oxide.manifestUrl,
+        portal: oxide.portal,
+        network,
+        ...(oxide.expectedGitSha && { expectedGitSha: oxide.expectedGitSha }),
+      },
+      query: page.query,
+    })
     // The engine stops a wallet to delete its data, and again when it lets the wallet go.
     let stopped: Promise<void> | undefined
     return {
       store: kind,
+      links,
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
-      links: openLinkReader({
-        wallet,
-        network,
-        l1ChainId,
-        profileRollupVersion: profile.profile.shared.rollupVersion,
-        resolveTag: accounts.resolveTag,
-        query: page.query,
-      }),
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {

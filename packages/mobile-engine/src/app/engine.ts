@@ -72,10 +72,10 @@ export interface FoundAccount {
 /** What the engine needs of the wallet once it has booted. */
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
-  blockNumber(): Promise<number>
-  find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Reads a paylink, with or without an account. */
   links: LinkReader
+  blockNumber(): Promise<number>
+  find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }

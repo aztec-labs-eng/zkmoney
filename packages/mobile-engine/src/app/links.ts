@@ -7,6 +7,7 @@ import {
   liveStore,
   memoryStore,
   paylinkView,
+  resolveTagViaRegistry,
   shortLinkLookup,
   viewLink,
   type LinkPageFacts,
@@ -16,7 +17,7 @@ import {
   type QueryFactory,
   type QueryState,
   type ReadonlyStore,
-  type RegistryTagResolution,
+  type RegistryTagResolutionOpts,
 } from "@obsidion/front-core"
 import {
   decodeLinkFragment,
@@ -53,11 +54,13 @@ export function openLinkReader(deps: {
   l1ChainId: number
   /** The rollup the config profile pins: a link made on another rollup of the chain is retired. */
   profileRollupVersion: string
-  resolveTag(tag: string): Promise<RegistryTagResolution>
+  /** Where the name registry checks the creator's tag: a fresh manifest's, with no account. */
+  registry: RegistryTagResolutionOpts
   query: QueryFactory
 }): LinkReader {
-  const { wallet, resolveTag } = deps
+  const { wallet, registry } = deps
   const { contractService } = wallet
+  const resolveTag = (tag: string) => resolveTagViaRegistry(tag, registry)
   const facts: LinkPageFacts = {
     network: deps.network,
     l1ChainId: deps.l1ChainId,
