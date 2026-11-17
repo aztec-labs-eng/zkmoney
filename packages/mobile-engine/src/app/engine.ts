@@ -27,9 +27,19 @@ import {
   type RuntimeDeps,
   type Task,
 } from "@obsidion/front-core"
-import { PasskeyPolicyError } from "@obsidion/passkey-web"
+import {
+  PasskeyPolicyError,
+  decodeUserHandle,
+  hexToBytes,
+  passkeyWritten,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
+import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
+  AppEvent,
+  BusyWork,
   EngineAccount,
   EngineFailure,
   EngineMethod,
@@ -41,6 +51,8 @@ import type {
 import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import type { Lifecycle } from "./lifecycle"
+import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -112,11 +124,17 @@ export interface EngineDeps {
   gate: Prover
   boot(): Promise<BootedWallet>
   query: QueryFactory
+  /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
+  lifecycle: Lifecycle
   runtime: Omit<RuntimeDeps, "milestones">
   /** Deletes what the page keeps on disk. It rejects while a store is open. */
   removeData(): Promise<void>
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
+  /** The app's passkey sheet. A plain browser has none. */
+  ceremony: PasskeyCeremony | undefined
+  /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
+  createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
 }
 
 /** The page's wallet, as the app sees it. */
@@ -127,6 +145,8 @@ export interface Engine {
    * Never rejects: a failure is a reply.
    */
   request(method: string, params: string): Promise<string>
+  /** Hears what the app says about itself. */
+  lifecycle(event: AppEvent): void
   close(): void
 }
 
@@ -157,6 +177,7 @@ function parse(params: string): unknown {
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
 })
 
 // A scan pass republishes an equal figure, which the app need not hear again.
@@ -288,8 +309,19 @@ export function createEngine(deps: EngineDeps): Engine {
   const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions, feeCap()],
-    (booted, held, view, stored, depositAt, list, people, verdicts, cap): EngineState => ({
+    [
+      wallet,
+      opened,
+      figure,
+      replayed,
+      storedAt,
+      activity,
+      contacts,
+      actions,
+      feeCap(),
+      deps.lifecycle.busy,
+    ],
+    (booted, held, view, stored, depositAt, list, people, verdicts, cap, busy): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -315,6 +347,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(verdicts && { actions: verdicts }),
         },
       }),
+      ...(busy && { busy }),
     }),
     sameState,
   )
@@ -331,14 +364,25 @@ export function createEngine(deps: EngineDeps): Engine {
     if (!held) throw new WalletError("invariant", "no account is signed in")
     return held
   }
+  /** The passkey a sign-up created, until the account that follows opens with it. */
+  const created = heldPasskey()
+  const createPasskey = async (ceremony: PasskeyCeremony | undefined, name: string) => {
+    // The app signs with the passkey it creates, so it must not replace a signed-in account's.
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
+    created.hold(await deps.createPasskey(ceremony, name))
+    return null
+  }
   /**
    * A payment is an operation of the account's, from its request until the chain settles it. The
    * reply comes once the node has the transaction, and the next payment is refused until then: the
    * sdk holds a send until the one before it is in a block, and the app allows a signature for two
    * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
-   * would outlast it.
+   * would outlast it. The app holds background time while the payment proves and the node takes
+   * it: once the node has it, the chain needs nothing more of the page.
    */
   const pay = async <T extends { txHash: string }>(
+    reason: BusyWork,
     flow: "send" | "paylink-create",
     summary: string,
     run: (held: OpenedAccount, operationId: string) => Promise<Paid<T>>,
@@ -354,7 +398,9 @@ export function createEngine(deps: EngineDeps): Engine {
       { operations, page: { prover: deps.gate, now: deps.runtime.now } },
       { operationId: nextOperationId(flow), flow, summary },
       async (op) => {
-        const { included: inBlock, ...paid } = await run(held, op.operationId)
+        const { included: inBlock, ...paid } = await deps.lifecycle.backgroundWork(reason, () =>
+          run(held, op.operationId),
+        )
         included = inBlock
         op.leaveToChain(paid.txHash)
         return paid
@@ -418,17 +464,23 @@ export function createEngine(deps: EngineDeps): Engine {
       }
       return null
     },
+    createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
+    async createPasskeyFromRecord(record) {
+      const name = decodeUserHandle(hexToBytes(record.userHandle))
+      if (!name) throw new WalletError("invariant", "the recorded passkey carries no name")
+      return createPasskey(recordedCeremony(record), name)
+    },
     findTag: async (query) => signedIn().findTag(query),
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
+      pay("send", "send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
         held.send(payment, operationId),
       ),
     voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
+      pay("createPaylink", "paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
@@ -446,6 +498,7 @@ export function createEngine(deps: EngineDeps): Engine {
         return JSON.stringify({ ok: false, failure: failureOf(e) })
       }
     },
+    lifecycle: deps.lifecycle.hear,
     close() {
       closed = true
       runtime?.stop()
