@@ -15,6 +15,7 @@ import {
   createMoveStore,
   createOxideL1Reader,
   createOxideTeeSignerSource,
+  fleetSignerConnector,
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
@@ -62,7 +63,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
-import { accountMoves, openSavingsTasks, pageLacks, pagePlatform } from "./moves"
+import { accountMoves, openSavingsTasks, pagePlatform, tokenCoSigners } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
 import { openSavings } from "./savings"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
@@ -135,6 +136,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     { query: page.query, client: () => l1 },
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
+  const l1Chain = defineChain({
+    id: l1ChainId,
+    name: "L1",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
+  })
+  const coSigners = tokenCoSigners(chain, fleetSignerConnector(ctx.l1RpcUrl, l1Chain))
   const { withdrawalExecutorAt, executorPortalAt } = withdrawalReads(() => l1, page.query)
   // The holdings and their prices, which is all the page reads of them.
   const reads = createChainReads(
@@ -252,7 +260,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         portalTuple: chain.portalTuple,
         withdrawalExecutorAt,
         executorPortalAt,
-        teeSignerOfToken: pageLacks("Savings token's co-signer"),
+        teeSignerOfToken: coSigners,
       },
       config: { holdings: ctx.savings.holdings, network, l1ChainId },
       tokenServices: (_account, l2Token) => others(l2Token),
@@ -302,12 +310,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const teeSigner = openTeeSigner(
       createOxideTeeSignerSource({
         l1RpcUrl: ctx.l1RpcUrl,
-        l1Chain: defineChain({
-          id: l1ChainId,
-          name: "L1",
-          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-          rpcUrls: { default: { http: [ctx.l1RpcUrl] } },
-        }),
+        l1Chain,
         getTuple: () => tuple,
         oxideClient: () => contracts.getOxideClient(),
       }),
