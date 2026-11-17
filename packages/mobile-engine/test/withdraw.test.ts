@@ -605,19 +605,20 @@ describe("confirming a withdrawal", () => {
     ["Assertion failed: insufficient fee payer balance", "sponsorship.paused"],
     ["Assertion failed: Gas settings exceed whitelist max_fee", "sponsorship.feesTooHigh"],
     ["Assertion failed: allowance exhausted", "sponsorship.allowanceExhausted"],
-  ])(
-    "replies a burn the sponsor refused (%s) as %s, which the review shows",
+  ] as const)(
+    "replies a burn the sponsor refused (%s) as %s in the catalog's words, which the review shows",
     async (thrown, code) => {
       const burn = burning({ burnWithdrawal: () => Promise.reject(new Error(thrown)) })
       const page = await signedIn(burn.held)
       const flowId = await reviewed(page)
       const failed = await page.request("withdraw", { flowId })
       const flow = page.withdraw()!.flow!
-      expect({ reply: failed.failure?.code, step: flow.step, shown: flow.failure?.code }).toEqual({
-        reply: code,
-        step: "review",
-        shown: code,
-      })
+      const worded = { code, message: errorWords[code] }
+      expect({
+        reply: failed.failure && { code: failed.failure.code, message: failed.failure.message },
+        step: flow.step,
+        shown: flow.failure && { code: flow.failure.code, message: flow.failure.message },
+      }).toEqual({ reply: worded, step: "review", shown: worded })
     },
   )
 
