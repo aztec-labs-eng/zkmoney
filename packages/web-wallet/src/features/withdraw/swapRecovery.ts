@@ -18,11 +18,9 @@ import {
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
-  type SwapRecoverer,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -33,7 +31,7 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
-import { sessionSwapRecoverer } from "./withdrawGateway"
+import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
 import type { Session } from "../../session/session"
 
 export interface SwapExitOptions {

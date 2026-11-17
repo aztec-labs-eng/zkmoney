@@ -4,9 +4,11 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount } from "../../ui/format"
-import type { FasterWithdrawal, WithdrawalSpeed } from "@obsidion/front-core"
+import type { FasterWithdrawal } from "./useFasterWithdrawal"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
 import copy from "./WithdrawalSpeedPicker.copy"
+
+export type WithdrawalSpeed = "standard" | "faster"
 
 export function etaLabel(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
