@@ -12,6 +12,10 @@ import {
 // The phone header's glass against the page sliding under it, through real layout, which jsdom cannot check
 // (ZKM-2162). Setting scrollTop fires the same scroll events a swipe does.
 const HOME = "/?demo=fresh&flowFixture=success&savingsFixture=funded"
+// The first load of a fresh checkout, which waits for Vite to bundle the dependencies.
+const WARM_TIMEOUT = 240_000
+// Any later load: Vite serves the wallet's two thousand modules one by one, 20 seconds' work on CI's two CPUs.
+const LOAD_TIMEOUT = 60_000
 
 let server, browser, base
 const repo = path.resolve(walletDir, "../..")
@@ -22,8 +26,9 @@ before(
     server = started.server
     base = localBaseUrl(started.origin)
     browser = await chromium.launch({ headless: true, args: ["--disable-dev-shm-usage"] })
+    await warm()
   },
-  { timeout: 120_000 },
+  { timeout: 300_000 },
 )
 after(async () => {
   try {
@@ -33,8 +38,8 @@ after(async () => {
   }
 })
 
-/** Phone Home on the demo fixtures, in `theme`. */
-async function home({ width, height, theme }, report) {
+/** A phone's browser, allowed the wallet's own origin. */
+async function phone({ width, height }) {
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: 1,
@@ -45,6 +50,34 @@ async function home({ width, height, theme }, report) {
     timezoneId: "UTC",
   })
   await context.grantPermissions(["local-network-access"], { origin: base.origin })
+  return context
+}
+
+/**
+ * Loads Home once, so that the tests' loads find Vite's dependencies bundled. A fresh checkout has no Vite cache:
+ * the server bundles the dependencies during the first load, holds the page's requests until it has and reloads
+ * the page for those it finds late, which can take two minutes on CI's two CPUs. The capture guard fails a request
+ * held for 30 seconds, which leaves the page on its loading screen, so this page only refuses other origins.
+ */
+async function warm() {
+  const context = await phone({ width: 402, height: 500 })
+  try {
+    await context.route(
+      (url) => url.origin !== base.origin,
+      (route) => route.abort("blockedbyclient"),
+    )
+    const page = await context.newPage()
+    page.setDefaultTimeout(WARM_TIMEOUT)
+    await page.goto(`${base.origin}${HOME}`, { waitUntil: "domcontentloaded" })
+    await page.locator(".ww-shell-header + *").waitFor({ state: "visible" })
+  } finally {
+    await context.close()
+  }
+}
+
+/** Phone Home on the demo fixtures, in `theme`. */
+async function home({ width, height, theme }, report) {
+  const context = await phone({ width, height })
   await installCaptureGuard(context, base, report)
   // The saved theme index.html applies before first paint, on the wallet's origin: the blank page before it has no
   // storage.
@@ -56,8 +89,8 @@ async function home({ width, height, theme }, report) {
   )
   const page = await context.newPage()
   page.setDefaultTimeout(20_000)
-  await page.goto(`${base.origin}${HOME}`, { waitUntil: "domcontentloaded" })
-  await page.locator(".ww-shell-header + *").waitFor({ state: "visible" })
+  await page.goto(`${base.origin}${HOME}`, { waitUntil: "domcontentloaded", timeout: LOAD_TIMEOUT })
+  await page.locator(".ww-shell-header + *").waitFor({ state: "visible", timeout: LOAD_TIMEOUT })
   return { context, page }
 }
 
