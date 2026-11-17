@@ -34,8 +34,6 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
-  type UpgradeState,
-  upgradeVerdict,
   useResource,
   WalletSyncCoordinator,
   isFlowCancelled,
@@ -90,6 +88,7 @@ import {
   useLeavingLosesTransaction,
   useUserFlowActive,
 } from "../../operations/operations"
+import { upgradeVerdict } from "../../actionGate"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
@@ -135,6 +134,7 @@ import {
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
+  type UpgradeState,
 } from "../migrationDialog"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
@@ -157,10 +157,10 @@ import {
   releaseUpgradeLock,
   useUpgradeLock,
 } from "../upgradeLock"
-import { savingsTotal, sharePriceAt } from "@obsidion/front-core"
+import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 
 export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** The probe of old versions waits for the v6 balance. */

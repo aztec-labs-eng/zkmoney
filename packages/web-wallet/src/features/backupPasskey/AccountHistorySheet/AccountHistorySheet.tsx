@@ -8,10 +8,9 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import { WalletError, useStore, serviceStatus, bestEffort } from "@obsidion/front-core"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { HIDDEN_BALANCE, shortAddr } from "../../../ui/format"
-import { usdAtomicFloor } from "@obsidion/front-core"
+import { HIDDEN_BALANCE, shortAddr, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { approvalsLeft, MoveSteps, type MoveStepRow } from "../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../ui/MoveSteps/MoveSteps.copy"

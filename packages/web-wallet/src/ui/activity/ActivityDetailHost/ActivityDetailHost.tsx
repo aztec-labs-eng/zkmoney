@@ -27,7 +27,6 @@ import {
   selectMoveRecoverable,
   tagPriceOf,
   useStore,
-  moveFinalizeDeployment,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
@@ -77,7 +76,8 @@ import { CancelRequestLinkModal } from "../../../features/requests/CancelRequest
 import { IncomingRequestDetailModal } from "../../../features/requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../../features/requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../../features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
-import { ledgerNote } from "@obsidion/front-core"
+import { moveFinalizeDeployment } from "../../../features/savings/movesSession"
+import { ledgerNote } from "../../../features/savings/savingsLine"
 import { useSavingsMoveTiming } from "../../../features/savings/savingsMoveTiming"
 import { OldVersionRefundExitModal } from "../../../features/withdraw/OldVersionRefundExitModal"
 import { useHoldingPrices } from "../../../features/savings/useSavings"

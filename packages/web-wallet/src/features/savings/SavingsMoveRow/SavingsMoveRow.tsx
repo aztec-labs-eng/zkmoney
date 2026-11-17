@@ -1,21 +1,22 @@
 import { ActivityListRow, type StatusLabel } from "@obsidion/web-ds"
 import {
-  savingsMoveFigure,
   savingsMoveLabel,
-  savingsMoveStatus,
-  vaultSwapFigures,
   type HoldingPrice,
   type MoveDirection,
   type MoveRecord,
   type MoveState,
-  type SavingsAccount,
   type SavingsMoveEta,
-  type SavingsMoveStatus,
 } from "@obsidion/front-core"
-import { fmt } from "@obsidion/front-core"
-import { rowTimestamp, shortL1Addr } from "../../../ui/format"
-import { usdAtomicFloor } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
+import { rowTimestamp, shortL1Addr, usdAtomicFloor } from "../../../ui/format"
+import type { SavingsAccount } from "../AccountSwitcher/AccountSwitcher"
 import shared from "../savingsMove.copy"
+import {
+  savingsMoveFigure,
+  savingsMoveStatus,
+  vaultSwapFigures,
+  type SavingsMoveStatus,
+} from "../savingsMove"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import copy from "./SavingsMoveRow.copy"
 import styles from "./SavingsMoveRow.module.css"

@@ -1,15 +1,8 @@
 import { formatUnits } from "viem"
 import {
-  isStrandedMove,
-  moveNet,
-  moveValue,
   REORGED_ERROR,
-  savingsMoveDestination,
-  savingsMoveFigure,
   savingsMoveLabel,
-  savingsMoveStatus,
   shortHex,
-  vaultSwapFigures,
   withdrawalFailureText,
   type HoldingPrice,
   type MoveRecord,
@@ -19,10 +12,9 @@ import {
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import { l2TxUrl } from "../../../lib/explorer"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { l1Links, whenLabel } from "../../../ui/detailRows"
-import { shortL1Addr, tokenAmount, usdAtomic } from "../../../ui/format"
-import { usdAtomicFloor } from "@obsidion/front-core"
+import { shortL1Addr, tokenAmount, usdAtomic, usdAtomicFloor } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { DepositFact } from "../../../ui/screens/DepositFact"
 import { DepositHashFact } from "../../../ui/screens/DepositHashFact"
@@ -30,6 +22,15 @@ import { DepositStatusValue } from "../../../ui/screens/DepositStatusValue"
 import { TabLine } from "../../operations/TabLine"
 import { useWithdrawableSources } from "../../migration/oldVersionWithdraw"
 import shared from "../savingsMove.copy"
+import {
+  isStrandedMove,
+  moveNet,
+  moveValue,
+  savingsMoveDestination,
+  savingsMoveFigure,
+  savingsMoveStatus,
+  vaultSwapFigures,
+} from "../savingsMove"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import { useSession } from "../../../session/session"
 import copy from "./SavingsMoveDetailModal.copy"

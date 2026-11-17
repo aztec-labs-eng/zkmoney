@@ -1,6 +1,6 @@
 import { Icon, Toast } from "@obsidion/web-ds"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../lib/fmt"
 import { useOperationsInProgress, useTabBoundOperation } from "../../features/operations/operations"
 import type { TabPlace } from "../../features/operations/TabLine"
 import {

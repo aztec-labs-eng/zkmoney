@@ -16,7 +16,7 @@ import { usePastUserCheck } from "../../registration/pastUser"
 import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/VerifyPastUserModal"
 import { TagPickSheet } from "../../registration/TagPickSheet/TagPickSheet"
 import { useSession } from "../../../session/session"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./ChooseNameSheet.copy"
 import { confirmsAtPick } from "./nameChoice"
 

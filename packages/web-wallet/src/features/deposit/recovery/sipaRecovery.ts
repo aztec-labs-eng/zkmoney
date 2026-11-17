@@ -61,7 +61,7 @@ import {
 } from "../../registration/registrationRederive"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
 import { EmptyDepositError } from "../depositReadErrors"
 import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"

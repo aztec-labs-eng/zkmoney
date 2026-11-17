@@ -1,18 +1,18 @@
 import { FactBox, GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows, selectVaultSwappable } from "@obsidion/front-core"
-import type { HoldingWords } from "../../../config/env"
+import { selectHoldingRows, type HoldingRowView } from "../holdingRows"
+import { selectVaultSwappable } from "../savingsLine"
 import { etaPhrase, moveNowEta, useSavingsMoveTiming } from "../savingsMoveTiming"
 import copy from "./VaultDetails.copy"
 import styles from "./VaultDetails.module.css"
 
 /** The profile's facts about a line; how long a move back takes, once timed. */
-function facts(words: HoldingWords, eta: string | undefined) {
+function facts(words: NonNullable<HoldingRowView["words"]>, eta: string | undefined) {
   return [
     { label: copy.fact.yieldFrom, value: words.yieldFrom },
     {

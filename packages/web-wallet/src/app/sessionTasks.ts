@@ -4,7 +4,6 @@
  */
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  NO_SWEEP,
   BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
@@ -17,7 +16,6 @@ import {
   createRequests,
   createTagForwardResolver,
   claimReversalReports,
-  chainPass,
   derived,
   ensContactNames,
   interruptedSweep,
@@ -27,7 +25,6 @@ import {
   oldVersionWithdrawalTask,
   operationsSettle,
   payerApprovals,
-  paylinkSweep,
   previousAccountFind,
   fpcRefuels,
   previousAccountHistory,
@@ -42,8 +39,6 @@ import {
   vaultSwapQuotes,
   vaultSwapTargets,
   openMoves,
-  movesPorts,
-  shareRescanTokens,
   boundRails,
   recoverableRails,
   runnableRails,
@@ -122,6 +117,7 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
+import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -139,8 +135,8 @@ import {
 } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
 import { buildWebDetectionDeps } from "../features/registration/webRegistration"
-import { movesPlatform } from "../features/savings/movesPlatform"
-import { NO_SAVINGS, savingsLine } from "@obsidion/front-core"
+import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
+import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
@@ -436,14 +432,13 @@ export function sessionTasks(session: Core) {
         }),
     })
     const sighted = memoryStore(false)
-    const movesSession = { ...session, auth: deps.auth }
     const ports = movesPorts({
-      ...movesSession,
+      ...session,
+      auth: deps.auth,
       account,
       token,
       balances: balanceStore.view,
       sighted: sighted.readonly,
-      platform: movesPlatform(movesSession),
     })
     const movesDeps = { db, moves: session.moves, withdrawals, now: page.now, ports }
     const moves = openMoves(movesDeps)
@@ -464,7 +459,6 @@ export function sessionTasks(session: Core) {
         db,
         secretKey: () => deps.auth.getSecretKey(),
         endpointScope: () => deps.page.config.nodeEndpointDigest,
-        linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
       }),
       wake,
     )

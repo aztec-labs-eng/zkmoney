@@ -9,7 +9,7 @@ import {
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { operationIdOf, operationText } from "../../src/features/operations/operationEntries"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
 import { notificationText } from "../../src/ui/notificationText"
 

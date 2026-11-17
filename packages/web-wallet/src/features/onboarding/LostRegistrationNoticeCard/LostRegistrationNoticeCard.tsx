@@ -7,7 +7,7 @@ import {
   acknowledgeLostRegistration,
   lostRegistrationNotice,
 } from "../../registration/webRegistration"
-import { fmt } from "@obsidion/front-core"
+import { fmt } from "../../../lib/fmt"
 import copy from "./LostRegistrationNoticeCard.copy"
 
 const COPY = {

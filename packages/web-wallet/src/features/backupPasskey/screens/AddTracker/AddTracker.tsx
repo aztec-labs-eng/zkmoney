@@ -1,6 +1,6 @@
 import { InfoBox, StepTracker, type SheetAction, type TrackerStep } from "@obsidion/web-ds"
-import { fmt } from "@obsidion/front-core"
-import { usdFromCents } from "@obsidion/front-core"
+import { fmt } from "../../../../lib/fmt"
+import { usdFromCents } from "../../../../ui/format"
 import { addCost } from "../../backupCost"
 import { failureLine, type BackupFailure } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
