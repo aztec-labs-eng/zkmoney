@@ -20,13 +20,12 @@ import type { WithdrawStage } from "../../withdraw/withdrawGateway"
 import type { ClaimBeat, ClaimStage } from "../ClaimLinkModal"
 import type { ClaimToL1Choice } from "../ClaimToL1Modal"
 import { subscribeToChainSeconds } from "../chainTime"
-import { claimWaitSeconds, LINK_READ_BUDGET_MS, withExpiry } from "@obsidion/front-core"
-import { claimWindowRevertCopy } from "../claimWindow"
+import { claimWaitSeconds, claimWindowRevertCopy, withExpiry } from "../claimWindow"
 import { clearClaimStash } from "../claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { obtainEmailClaimProof, type EmailClaimOwner } from "../emailClaim"
 import { GoogleSignInCancelled } from "../googleRelay"
-import { readBefore, seededLink, watchLink } from "../linkStatus"
+import { LINK_READ_BUDGET_MS, readBefore, seededLink, watchLink } from "../linkStatus"
 import {
   claimLinkToL1,
   claimSponsoredLink,
