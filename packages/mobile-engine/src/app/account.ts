@@ -1,7 +1,7 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import type { Network } from "@obsidion/core/constants"
+import { CLAIM_FPC_FUNDING, type Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   loadOxideDeployment,
@@ -22,6 +22,8 @@ import {
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fixed,
+  fpcRefuels,
   keyedService,
   memoryStore,
   openSessionCore,
@@ -34,7 +36,6 @@ import {
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
-  subscriptionKey,
   within,
   type Database,
   type OxideIdentityDeps,
@@ -47,6 +48,7 @@ import {
 import {
   claimSponsorRail,
   DEFAULT_CONTRACTS,
+  FpcRefuelService,
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
@@ -54,7 +56,7 @@ import {
   readClaimFpcIdentityCatalog,
   readDeploymentTable,
   sipaNullifierHidingKey,
-  type ClaimSponsorContext,
+  type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
   type OxideTokenImmutables,
@@ -69,6 +71,7 @@ import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { sponsorMined } from "./sponsorMined"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -164,6 +167,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     },
   })
   const subscriptions = createSubscriptionChecks(page.query)
+  /** The page's ClaimFPC refuel check, at the network's threshold, as the web wallet's is. */
+  const fpcRefuel = fixed(
+    "fpcRefuel",
+    new FpcRefuelService(wallet, wallet.node, l1Scans, {
+      threshold: CLAIM_FPC_FUNDING[network].refuelBelow,
+    }),
+  )
 
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await deployment().read()).pinned.tuple
@@ -334,6 +344,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
     }
     const rail = railDeps(tuple, found, account)
+    const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
       { retry: "manual" },
@@ -356,8 +367,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       prepare: async () => main.setTeeSigner(await connected()),
       sponsor: () => registeredSponsor(rail),
-      subscribed: (paid: ClaimSponsorContext) =>
-        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId)),
+      sponsorMined: sponsorMined({ subscriptions, account, owed: owedRefuels }),
       paylinks: () => paylinks().ready(),
       resolveTag,
       contacts: book,
@@ -402,6 +412,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       activity,
+      refuels: fpcRefuels({
+        owed: owedRefuels,
+        refuel: fpcRefuel,
+        prover: page.prover,
+        now: page.now,
+      }),
       services: { wallet, account, token: main, contractService: contracts },
       contacts,
       balance: { view: figure.view, store: balances, symbol, decimals },
