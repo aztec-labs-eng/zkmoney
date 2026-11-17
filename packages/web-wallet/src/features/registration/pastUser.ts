@@ -1,7 +1,7 @@
 import { useMemo } from "react"
 import type { Hex } from "viem"
 import type { Config } from "wagmi"
-import { memoryStore, useStore, NO_SERVICE, serviceStatus, readStash } from "@obsidion/front-core"
+import { memoryStore, useStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { TabKey, tabStash } from "../../platform/storage/tabStash"
@@ -18,6 +18,7 @@ import {
 } from "./pastUserClaim"
 import { NotPastUserError, provePastUser, signPastUserMessage } from "./pastUserProver"
 import { accountServiceFor } from "./registrationDeps"
+import { readStash } from "./signupStash"
 
 /** `not_found` and `claimed` end a check that cannot pass with this wallet. */
 export type PastUserStep = "connect" | "sign" | "check" | "confirmed" | "not_found" | "claimed"
@@ -83,7 +84,7 @@ export function createPastUser(
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
     open: false,
-    verified: readStash(stash, VERIFIED_KEY, (raw): PastUserVerified => JSON.parse(raw)),
+    verified: readStash<PastUserVerified>(stash, VERIFIED_KEY, JSON.parse),
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
@@ -92,7 +93,7 @@ export function createPastUser(
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
     const saved = owner
-      ? readStash(stash, checkKey(owner), (raw): PastUserState => JSON.parse(raw))
+      ? readStash<PastUserState>(stash, checkKey(owner), JSON.parse)
       : state.get().verified
     return saved && (!owner || (saved as PastUserState).step === "confirmed")
       ? { step: "confirmed", account: saved.account }

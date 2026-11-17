@@ -8,6 +8,10 @@ import type { RegistryTagResolution } from "@obsidion/front-core"
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
   fresh: vi.fn(),
+  probe: vi.fn(),
+}))
+vi.mock("../../../src/features/registration/nameAvailability", () => ({
+  probeNameAvailability: mocks.probe,
 }))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagViaRegistry: mocks.resolve,
@@ -73,6 +77,7 @@ describe("shared inline contact verification", () => {
     mocks.resolve.mockResolvedValue(hit())
     mocks.fresh.mockResolvedValue(hit())
     add.mockResolvedValue(undefined)
+    mocks.probe.mockResolvedValue({ status: "unknown", grantValid: false, grantBound: false })
     container = document.createElement("div")
     document.body.append(container)
     root = createRoot(container)
