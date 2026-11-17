@@ -37,6 +37,8 @@ import {
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import { recordedCeremony } from "../platform/passkeyCeremony"
 import type {
+  AppEvent,
+  BusyWork,
   EngineFailure,
   EngineMethod,
   EngineRequests,
@@ -46,6 +48,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { Payments } from "./payments"
 
@@ -108,6 +111,8 @@ export interface EngineDeps {
   gate: Prover
   boot(): Promise<BootedWallet>
   query: QueryFactory
+  /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
+  lifecycle: Lifecycle
   runtime: Omit<RuntimeDeps, "milestones">
   /** Deletes what the page keeps on disk. It rejects while a store is open. */
   removeData(): Promise<void>
@@ -127,6 +132,8 @@ export interface Engine {
    * Never rejects: a failure is a reply.
    */
   request(method: string, params: string): Promise<string>
+  /** Hears what the app says about itself. */
+  lifecycle(event: AppEvent): void
   close(): void
 }
 
@@ -282,8 +289,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy],
+    (booted, held, read, complete, list, people, busy): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -313,6 +320,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(people && { contacts: people }),
         },
       }),
+      ...(busy && { busy }),
     }),
     sameState,
   )
@@ -344,9 +352,12 @@ export function createEngine(deps: EngineDeps): Engine {
    * sdk holds a send until the one before it is in a block, and the app allows a signature for two
    * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
    * would outlast it. A request that fails once the node may hold its transaction leaves the record
-   * `sent` for the chain to settle, and `lost` makes the reply when the hash alone is enough.
+   * `sent` for the chain to settle, and `lost` makes the reply when the hash alone is enough. The
+   * app holds background time around the operation's run, while the payment proves and until the
+   * node has it: from then the chain needs nothing more of the page.
    */
   const pay = async <T extends { txHash: string }>(
+    reason: BusyWork,
     flow: "send" | "paylink-create",
     summary: string,
     run: (held: OpenedAccount, operationId: string) => Promise<T>,
@@ -355,7 +366,8 @@ export function createEngine(deps: EngineDeps): Engine {
     const held = signedIn()
     const { operations } = held
     await operations.ready
-    // No await from this check to the gate's count, which `runOperation` raises at once.
+    // No await from this check to the gate's count, which `runOperation` raises at once:
+    // `backgroundWork` starts its work before it awaits anything.
     if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
       throw new WalletError("operation.running")
     /** The hash, once the node may have the transaction. */
@@ -365,25 +377,27 @@ export function createEngine(deps: EngineDeps): Engine {
       awaited.add(TxHash.fromString(txHash).toString())
     }
     try {
-      return await runOperation(
-        { operations, page: { prover: deps.gate, now: deps.runtime.now } },
-        { operationId: nextOperationId(flow), flow, summary },
-        async (op) => {
-          const submission = trackSubmission(deps.gate.progress, op.operationId)
-          try {
-            const paid = await run(held, op.operationId)
-            watch(paid.txHash)
-            op.leaveToChain(paid.txHash)
-            return paid
-          } catch (err) {
-            const reached = await submission.survived(held.node)
-            if (!reached) throw err
-            watch(reached)
-            throw new TxInFlightError(reached, err)
-          } finally {
-            submission.stop()
-          }
-        },
+      return await deps.lifecycle.backgroundWork(reason, () =>
+        runOperation(
+          { operations, page: { prover: deps.gate, now: deps.runtime.now } },
+          { operationId: nextOperationId(flow), flow, summary },
+          async (op) => {
+            const submission = trackSubmission(deps.gate.progress, op.operationId)
+            try {
+              const paid = await run(held, op.operationId)
+              watch(paid.txHash)
+              op.leaveToChain(paid.txHash)
+              return paid
+            } catch (err) {
+              const reached = await submission.survived(held.node)
+              if (!reached) throw err
+              watch(reached)
+              throw new TxInFlightError(reached, err)
+            } finally {
+              submission.stop()
+            }
+          },
+        ),
       )
     } catch (err) {
       if (err instanceof TxInFlightError && lost) return lost(err.txHash)
@@ -450,12 +464,13 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) =>
       pay(
         "send",
+        "send",
         `$${payment.amount} to @${payment.tag}`,
         (held, operationId) => held.send(payment, operationId),
         (txHash) => ({ txHash }),
       ),
     createPaylink: (payment) =>
-      pay("paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
+      pay("createPaylink", "paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
@@ -473,6 +488,7 @@ export function createEngine(deps: EngineDeps): Engine {
         return JSON.stringify({ ok: false, failure: failureOf(e) })
       }
     },
+    lifecycle: deps.lifecycle.hear,
     close() {
       runtime.stop()
       milestones.stop()
