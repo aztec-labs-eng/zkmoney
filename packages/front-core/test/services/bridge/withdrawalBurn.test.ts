@@ -3,6 +3,7 @@
  * takes it, and a burn that fails leaves a record that says what happened.
  */
 import { describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import { ProvingStage, type OxideEnvTuple } from "@obsidion/core/types"
 import type { ClaimSponsorContext } from "@obsidion/sdk"
 import { isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
@@ -270,6 +271,27 @@ describe("burnContext", () => {
     expect(screen).toHaveBeenCalledWith(RECIPIENT, 8453)
     expect(sponsor).not.toHaveBeenCalled()
     expect(fetchTokenInformation).not.toHaveBeenCalled()
+  })
+
+  it("refuses a recipient blocked with no reason as sweep.addressBlocked", async () => {
+    const { kit } = kitOf(open().session, { verdict: { compliant: false } })
+    const refused = await burnContext(kit, RECIPIENT).catch((e: unknown) => e)
+    expect(refused).toBeInstanceOf(WalletError)
+    expect(refused).toMatchObject({ code: "sweep.addressBlocked" })
+  })
+
+  it("refuses a recipient the screener gives a reason for as sweep.addressRefused, with that reason", async () => {
+    const reason = "This address is on a sanctions list"
+    const { kit } = kitOf(open().session, {
+      verdict: { compliant: false, reason: { message: reason } },
+    })
+    const refused = await burnContext(kit, RECIPIENT).catch((e: unknown) => e)
+    expect(refused).toBeInstanceOf(WalletError)
+    expect(refused).toMatchObject({
+      code: "sweep.addressRefused",
+      message: reason,
+      data: { reason },
+    })
   })
 
   it("stops when the screener cannot answer", async () => {
