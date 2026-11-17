@@ -6,10 +6,10 @@ import type { ChainFactsConfig } from "../../src/oxide/chainFacts"
 import { chainDeps } from "./chainFactsDeps"
 
 const h = vi.hoisted(() => ({ readDeploymentTable: vi.fn() }))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readDeploymentTable: h.readDeploymentTable,
-}))
+async function sdkMock(importOriginal: () => Promise<typeof import("@obsidion/sdk")>) {
+  return { ...(await importOriginal()), readDeploymentTable: h.readDeploymentTable }
+}
+vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: copied from web-wallet's test/config/sipaDeploymentTable.test.ts until convergence; createChainFacts takes no table-reader seam
 
 const { createChainFacts } = await import("../../src/oxide/chainFacts")
 
