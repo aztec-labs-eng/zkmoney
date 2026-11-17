@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest"
-import type { HoldingPrice } from "@obsidion/front-core"
+import { moveSummaryWords as copy, type HoldingPrice } from "@obsidion/front-core"
 import { fmt } from "../../../src/lib/fmt"
 import { moveSummary } from "../../../src/features/savings/moveSummary"
-import copy from "../../../src/features/savings/moveSummary.copy"
 
 describe("moveSummary", () => {
   const ONE = 10n ** 18n

@@ -1,7 +1,11 @@
-import { holdingUsd, type HoldingPrice, type MoveDirection } from "@obsidion/front-core"
+import {
+  holdingUsd,
+  moveSummaryWords as copy,
+  type HoldingPrice,
+  type MoveDirection,
+} from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import { usdAtomicFloor } from "../../ui/format"
-import copy from "./moveSummary.copy"
 
 /**
  * What the tray and the bell call a move while it sends: its dollar value and where it goes, the
