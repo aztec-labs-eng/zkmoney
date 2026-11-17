@@ -9,13 +9,16 @@ import {
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
+import { createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
 import { nativeHost, nativeSign } from "./platform/host"
+import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
 import { removePageData } from "./platform/pxeStore"
 
 declare const __PAGE_BUILD__: string
 declare const __AZTEC_MAJOR__: string
+declare const __PASSKEY_RP_ID__: string
 
 // A function, so the page's stores are built here and are not module state.
 function openPage() {
@@ -43,6 +46,9 @@ function openPage() {
     runtime: { db, visible, pace, now, sinceLoad },
     removeData: removePageData,
     reload: () => setTimeout(() => location.reload()),
+    ceremony: nativeCeremony(window),
+    createPasskey: (ceremony, name) =>
+      createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
   })
   const view = document.getElementById("state")
   const post = nativeHost(window)

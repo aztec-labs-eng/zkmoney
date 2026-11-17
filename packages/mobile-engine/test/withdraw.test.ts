@@ -166,6 +166,8 @@ async function signedIn(held: OpenedAccount, routes = true) {
     query: queries({ pace, visible, now }),
     runtime: { db: openDatabase(memoryBackend()), visible, pace, now, sinceLoad: () => 0 },
     removeData: () => Promise.resolve(),
+    ceremony: undefined,
+    createPasskey: () => Promise.reject(new Error("no passkey")),
     reload: () => {},
   })
   const states: EngineState[] = []

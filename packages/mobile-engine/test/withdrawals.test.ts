@@ -208,6 +208,8 @@ async function signIn(held: OpenedAccount) {
       sinceLoad: () => performance.now(),
     },
     removeData: async () => {},
+    ceremony: undefined,
+    createPasskey: () => Promise.reject(new Error("no passkey")),
     reload: () => {},
   })
   // The app's bridge watches the state, which reads the balance.
