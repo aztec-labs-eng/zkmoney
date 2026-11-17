@@ -9,6 +9,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { nextOperationId } from "@obsidion/sdk"
 import {
+  payableRecipient,
   RequestBroadcaster,
   trackSubmission,
   TxInFlightError,
@@ -28,20 +29,11 @@ import {
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
 
 type ContactPayKit = AccountKit & { session: Session; contacts: Contacts }
-
-/** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
-export class RecipientNotUpgradedError extends Error {
-  constructor(readonly tag: string) {
-    super(recipientNotUpgradedCopy.title(tag))
-    this.name = "RecipientNotUpgradedError"
-  }
-}
 
 /**
  * Whether `tag` has upgraded, read from the cached manifest before the user enters an amount. A
@@ -58,13 +50,8 @@ export async function recipientUpgraded(
   }
 }
 
-async function resolveContact(session: Pick<Session, "page">, tag: string) {
-  const resolved = await resolveTagForCommit(session.page, tag)
-  if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
-  if (resolved.status !== "resolved")
-    throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
-  return resolved
-}
+const resolveContact = async (session: Pick<Session, "page">, tag: string) =>
+  payableRecipient(tag, await resolveTagForCommit(session.page, tag))
 
 /**
  * Send `amountDisplay` to the contact's registry-resolved L2 address and wait for the mine. The

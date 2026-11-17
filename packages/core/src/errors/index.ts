@@ -39,6 +39,8 @@ export type ErrorCode =
   | "registration.replaceWaiting"
   | "contact.unavailable"
   | "contact.unregistered"
+  /** The tag is still on a retired rollup, so nothing can reach it until it upgrades. */
+  | "contact.notUpgraded"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
   /** Another contact holds the address, tag, email or wallet. */
