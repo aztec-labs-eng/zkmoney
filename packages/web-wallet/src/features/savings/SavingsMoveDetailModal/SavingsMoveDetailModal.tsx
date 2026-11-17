@@ -3,7 +3,6 @@ import {
   REORGED_ERROR,
   savingsMoveLabel,
   shortHex,
-  withdrawalFailureText,
   type HoldingPrice,
   type MoveRecord,
   type MoveState,
@@ -33,6 +32,7 @@ import {
 } from "../savingsMove"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import { useSession } from "../../../session/session"
+import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
 import copy from "./SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 

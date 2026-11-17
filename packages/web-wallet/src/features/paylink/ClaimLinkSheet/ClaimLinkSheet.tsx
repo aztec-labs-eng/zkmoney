@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort, commitRegistrationProverTip, useStore } from "@obsidion/front-core"
+import { bestEffort, useStore } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -9,8 +9,11 @@ import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useActionGuard, useActionVerdict } from "../../actionGate"
 import { balanceMovingCopy } from "../../backupPasskey/backupPasskeyCopy"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
-import { useRegistrationPricing } from "../../registration/useRegistrationPricing"
-import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
+import { useRegistrationPricing } from "../../registration/registrationPricing"
+import {
+  commitRegistrationProverTip,
+  useRegistrationTerms,
+} from "../../registration/registrationTerms"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
