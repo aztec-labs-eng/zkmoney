@@ -4,7 +4,7 @@
  * instance is picked yet, so the current instance answers (it reports no subscription).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { RegistrationPendingError } from "@obsidion/front-core"
+import { RegistrationPendingError } from "../../../src/features/registration/registrationRail"
 
 const { claimSponsorContext, claimSponsorRail, readClaimFpcAllowance } = vi.hoisted(() => ({
   claimSponsorContext: vi.fn(),
@@ -16,11 +16,10 @@ const { claimSponsorContext, claimSponsorRail, readClaimFpcAllowance } = vi.hois
     refillPeriod: 86_400,
   })),
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({ claimSponsorContext }))
-async function frontCoreMock(importOriginal: () => Promise<typeof import("@obsidion/front-core")>) {
-  return { ...(await importOriginal()), claimSponsorRail }
-}
-vi.mock("@obsidion/front-core", frontCoreMock) // debt-check-ignore: claimSponsorRail moved to front-core from the claimSponsorship module this test mocked
+vi.mock("../../../src/features/registration/claimSponsorship", () => ({
+  claimSponsorContext,
+  claimSponsorRail,
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readClaimFpcAllowance,

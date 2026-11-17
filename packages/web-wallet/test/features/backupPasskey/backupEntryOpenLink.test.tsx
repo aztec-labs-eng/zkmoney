@@ -40,6 +40,7 @@ vi.mock("../../../src/features/registration/registrationResume", () => ({
 const DAI = 10n ** 18n
 vi.mock("../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({}),
+  requireTupleField: () => "0x",
 }))
 /** What the add moves, as each test sets it: Main Account's token, and Savings' shares. */
 let moving = [{ token: "0xmain", cap: 5n * DAI }]
@@ -134,7 +135,7 @@ beforeEach(async () => {
   )
   assignReads(open.page.chain, {
     currentTxAmountCap: async () => 5n * DAI,
-    feeTokenBridgeTuple: async () => ({ plainWithdrawalExecutor: "0x" }),
+    feeTokenBridgeTuple: async () => ({}),
   })
   Object.assign(open, {
     wallet: fixed("wallet", {

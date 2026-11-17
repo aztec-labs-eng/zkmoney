@@ -4,7 +4,6 @@
  */
 import {
   estimateWithdrawalSpeedup,
-  loadArrivalGrid,
   memoryStore,
   type QueryFactory,
   type QueryState,
@@ -14,6 +13,7 @@ import {
   serviceStatus,
   useStore,
 } from "@obsidion/front-core"
+import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { useSession, type Session } from "../../session/session"
 
