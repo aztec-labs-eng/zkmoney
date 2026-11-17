@@ -40,6 +40,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Paid, Payments } from "./payments"
+import { openWithdrawFlows, type WithdrawFacts } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
 
 /** How a pass over an account's deposits ended. */
@@ -76,6 +77,8 @@ export interface OpenedAccount extends Payments {
   withdrawals: Withdrawals
   /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
   withdrawalTasks: WithdrawalTasks
+  /** What the network offers a withdrawal of the account's token. */
+  readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -138,6 +141,7 @@ const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 /** A link's claim is someone else's transaction, which only a pass over the links finds. */
 const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
+const WITHDRAW_FACTS_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -254,10 +258,24 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const withdrawFacts = service(
+    "withdrawFacts",
+    { from: [account], retry: WITHDRAW_FACTS_RETRY },
+    ([held], signal) => held.readWithdrawFacts(signal),
+  )
+  const withdraw = openWithdrawFlows({
+    facts: withdrawFacts,
+    balance: derived(
+      [balance()],
+      (read) => (read.status === "ready" ? { atomic: read.value.atomic } : undefined),
+      (a, b) => a?.atomic === b?.atomic,
+    ),
+    failure: failureOf,
+  })
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, withdraw.state],
+    (booted, held, read, complete, list, people, withdrawing): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -285,6 +303,7 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(withdrawing && { withdraw: withdrawing }),
         },
       }),
     }),
@@ -410,6 +429,12 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    withdrawOpen: async ({ entry }) => {
+      signedIn()
+      return withdraw.open(entry)
+    },
+    withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
+    withdrawClose: async ({ flowId }) => withdraw.close(flowId),
   }
   return {
     state,
@@ -428,6 +453,7 @@ export function createEngine(deps: EngineDeps): Engine {
       closed = true
       runtime?.stop()
       opened.get()?.milestones.stop()
+      withdrawFacts.close()
       account.close()
       wallet.close()
     },

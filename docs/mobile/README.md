@@ -43,12 +43,14 @@ In the page, `createEngine` builds the wallet as a front-core **Service** and de
 
 ### A flow on the bridge
 
-The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts` and `activity.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
+The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts` and `withdraw.ts`. A new flow adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
 
 A flow crosses the bridge in two pieces:
 
 - **One slice of state.** The flow's state is one serializable value in `EngineState`, or in its `account` when the flow belongs to the account, named after the flow, such as `withdraw`. The page computes it with a front-core **Selector** over its **Stores**, and the app draws it as it is. A screen reads where the flow stands from the slice, never from a reply.
 - **One request, `<flow>Action`.** Its params name the action, as `{ action: "confirm" }`, with that action's own fields beside it. Its reply holds only what the state can't carry, such as a paylink's address, and `null` otherwise.
+
+A flow that front-core drives through a **Coordinator**, such as the withdrawal, takes the Coordinator's events instead of actions. `withdrawOpen` opens it and replies with its `flowId`, `withdrawEvent` moves it, and `withdrawClose` ends it. The app sends a typed amount once the user stops typing, and the event's reply is the flow as the slice then shows it, so the screen draws the figures for that text without waiting for the next state. A request for a flow that is no longer open fails, so a late event can't move the flow that replaced it.
 
 An action that sends a transaction asks for the passkey's signature, and `SignedRequests` names it: `true` for a request whose every call signs, such as `send`, or the actions that sign, such as `withdrawAction: "confirm"`. The app sends those through `requestSigned`, whose params type allows only those actions. The native module refuses a signed request whose method it doesn't list (`signed` in `WalletEngineModule.swift`). It checks the method alone, so an action request that signs needs that check to read the params' `action` first: listing the method would open the signing window for each of its actions.
 
@@ -125,6 +127,13 @@ The page makes no withdrawal, but it follows the account's (`src/app/withdrawals
 - at sign-in, front-core's `interruptedSweep`, which fails a withdrawal an earlier launch or a reload left before its burn's hash was saved, as it ends such a payment. One whose hash was saved stays for the tracker;
 - a reorg pass every 30 seconds, which reopens a withdrawal or a payment whose transaction the chain took back, and then reads the balance again;
 - the rescan, which rebuilds the account's past withdrawals from its own burn events on chain. It runs once per sign-in, after `firstBalance` and `depositsReplayed`. A sign-in that emptied the PXE and the wallet database gets the account's withdrawals back only this way. The page holds no Savings, so it rescans Main's token alone.
+
+The withdraw flow opens in the page (`src/app/withdraw.ts`), but it sends no withdrawal yet. `account.withdraw` appears once the page has read what the network offers, and `methods` lists the routes beside a typed Ethereum address that receives DAI, which every network takes:
+
+- `fresh`, when the network runs a swap stack and its Oxide deployment names every contract a fresh-address withdrawal reads. Testnet has no swap stack.
+- `bridge`, the features document's Across chains that the token's bridge has an escrow factory for, each with a coin that Oxide delivers there. A features document the page can't read turns every feature off, so the flow offers no bridge until the next launch. The web wallet falls back to a document baked into its build instead.
+
+The rules are the web wallet's (`freshAddressAvailability.ts`, and `bridgeOutChains` in `features/withdraw/bridgeOutQuote.ts`), so staging, which has no swap stack and whose features document names no feature, offers the typed address alone. `flow` is front-core's withdraw **Coordinator** with the page's own pieces: no Ethereum wallet, no analytics, and a failed burn's error worded as an `EngineFailure` in `flow.failure`. The page reads no quote and screens no address yet, so no recipient clears and the review can't be confirmed.
 
 ## Paying and requesting
 

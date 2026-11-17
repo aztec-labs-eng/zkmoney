@@ -2,8 +2,12 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import {
   assertProfilePolicy,
   createArtifactCatalog,
+  FeaturesDocumentError,
+  featuresUrlOf,
+  fetchFeaturesDocument,
   parseNetwork,
   resolveWalletProfile,
+  type Features,
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -38,6 +42,23 @@ const L1_RETRIES = 1
 /** For log scans, which a public RPC answers slowly. */
 const L1_SCAN_TIMEOUT_MS = 15_000
 
+/** The features document beside the profile. One that can't be read turns every feature off. */
+async function readFeatures(
+  profileUrl: string,
+  expected: Parameters<typeof fetchFeaturesDocument>[1]["expected"],
+  log: ReturnType<typeof createLogger>,
+): Promise<Features> {
+  const url = featuresUrlOf(profileUrl)
+  if (!url) return {}
+  try {
+    return (await fetchFeaturesDocument(url, { expected })).features
+  } catch (e) {
+    if (!(e instanceof FeaturesDocumentError)) throw e
+    log.warn(`no features document (${e.code}): every feature is off`)
+    return {}
+  }
+}
+
 /**
  * The wallet's PXE over the node the config profile names. It proves with `prove`, the app's
  * native prover, or with bb.js in the page when the app has none. The profile passes the wallet's
@@ -59,6 +80,11 @@ export async function bootWallet(
     network,
   })
   const oxide = assertProfilePolicy(profile, network)
+  const features = readFeatures(
+    profileUrl,
+    { profileId: profile.profile.profileId, network: profile.profile.network },
+    log,
+  )
   const { portal } = oxide
   const node = createNode(profile.nodeUrl, config.nodeApiKey)
   const l1RpcUrl = config.l1RpcUrl ?? profile.version.l1RpcUrl
@@ -125,6 +151,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         oxide,
+        features: await features,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
         saved: openDatabase(saved.backend),
       },

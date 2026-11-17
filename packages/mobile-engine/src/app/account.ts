@@ -1,6 +1,7 @@
 // Accounts over the booted wallet: what sign-in reads the chain through, the account in the PXE,
 // its token, the deposits it replays and what it pays.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import type { Features } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
@@ -48,6 +49,7 @@ import { openContacts } from "./contacts"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
+import { withdrawFacts } from "./withdraw"
 import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
@@ -64,6 +66,8 @@ export interface WalletContext {
   /** The rollup version the boot checks settled on. */
   rollupVersion: string
   oxide: OxideEnvProfile
+  /** The features document's, or none when it could not be read. */
+  features: Features
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
@@ -299,6 +303,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       milestones: core.milestones,
       withdrawals: core.withdrawals,
       withdrawalTasks: withdrawals.tasks(core),
+      async readWithdrawFacts(signal) {
+        const [{ deployment }, txAmountCap] = await Promise.all([
+          chain.oxideDeployment.read(signal),
+          chain.txAmountCap(tuple.portal as Address).read(signal),
+        ])
+        const { features } = ctx
+        return withdrawFacts({ network, l1ChainId, features, deployment, tuple, txAmountCap })
+      },
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

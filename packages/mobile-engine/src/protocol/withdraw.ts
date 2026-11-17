@@ -1,0 +1,107 @@
+/** Withdrawing to an Ethereum address, or across a bridge to another chain. */
+import type { EngineFailure } from "../protocol"
+
+export type WithdrawStep = "etherfi" | "address" | "amount" | "gas" | "review" | "status"
+
+/** What a withdrawal lands as. */
+export type WithdrawCoin = "DAI" | "USDC" | "USDT" | "ETH"
+
+/** The routes this network offers besides a typed Ethereum address, which every network takes. */
+export interface WithdrawMethods {
+  /**
+   * A fresh address can be offered: the network runs a swap stack, and its Oxide deployment names
+   * every contract a fresh-address withdrawal reads.
+   */
+  fresh: boolean
+  /** The chains a withdrawal can bridge to: the features document's Across chains for the token. */
+  bridge: { chainId: number; name: string }[]
+}
+
+/** Where the flow opens. */
+export interface WithdrawEntry {
+  recipient?: string
+  name?: string
+  /** A bridge chain to start on, with its first coin. */
+  startChainId?: number
+  /** Opens on the amount, `recipient` already chosen. */
+  atAmount?: boolean
+}
+
+/** What the user did in the flow. Amounts are base units as decimal text. */
+export type WithdrawFlowEvent =
+  | { type: "go"; step: WithdrawStep }
+  | { type: "back" }
+  | { type: "choose"; recipient: string; name?: string; then?: WithdrawStep }
+  /** The amount field's text, as the user stopped typing it, in From or To. */
+  | { type: "typed"; text: string; side: "from" | "to" }
+  | { type: "max" }
+  | { type: "route"; chainId: number; coin: WithdrawCoin }
+  /** DAI that lands as ETH for gas. */
+  | { type: "gas"; atomic: string }
+  | { type: "speed"; speed: "standard" | "faster" }
+  | { type: "review" }
+  /** From a failed status, back to the amount. */
+  | { type: "retry" }
+
+/** What the flow's figures come to. Amounts are DAI base units as decimal text. */
+export interface WithdrawView {
+  /** The route the flow resolved: a coin the chain does not land falls back to its first. */
+  chainId: number
+  coin: WithdrawCoin
+  /** The coins `chainId` lands. */
+  coins: WithdrawCoin[]
+  /** The decimals To is typed in. */
+  toDecimals: number
+  /** The route offers the gas step. */
+  gasStep: boolean
+  /** The gas the gas step starts on. */
+  defaultGasAtomic: string
+  /** From: what leaves before any gas. Absent until an amount is typed. */
+  fundsAtomic?: string
+  /** The whole burn: From and the gas share. */
+  burnAtomic?: string
+  /** The most that can leave. Absent until this launch reads the balance. */
+  maxAtomic?: string
+  canMax: boolean
+  /** The burn is over the per-withdrawal limit, the portal's cap, or a limit with no valuation. */
+  limit?: "public" | "protocol" | "valuation"
+  /** The burn is over the balance. */
+  overspent: boolean
+  /** The review can be confirmed. */
+  valid: boolean
+}
+
+export interface WithdrawFlowState {
+  flowId: string
+  step: WithdrawStep
+  /** The steps `back` goes through, `step` last. */
+  history: WithdrawStep[]
+  recipient?: { address: string; name?: string }
+  amount: { text: string; side: "from" | "to"; maxed: boolean }
+  /** The chain and coin the user picked. */
+  route: { chainId: number; coin: WithdrawCoin }
+  /** The gas the user picked. */
+  gasAtomic: string
+  speed?: "standard" | "faster"
+  /** Why the last burn failed. */
+  failure?: EngineFailure
+  view: WithdrawView
+}
+
+export interface EngineWithdraw {
+  methods: WithdrawMethods
+  /** The open flow, from `withdrawOpen` until `withdrawClose`. */
+  flow?: WithdrawFlowState
+}
+
+export interface WithdrawRequests {
+  /** Opens the flow at `entry`, in place of one already open. It sends nothing. */
+  withdrawOpen: { params: { entry: WithdrawEntry }; result: { flowId: string } }
+  /** Moves the open flow. The reply is the flow after the event, as the state will show it. */
+  withdrawEvent: {
+    params: { flowId: string; event: WithdrawFlowEvent }
+    result: WithdrawFlowState
+  }
+  /** Closes the flow. A flow already closed stays closed. */
+  withdrawClose: { params: { flowId: string }; result: null }
+}

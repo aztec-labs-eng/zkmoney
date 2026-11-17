@@ -8,11 +8,13 @@ import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EngineWithdraw, WithdrawRequests } from "./protocol/withdraw"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/payments"
+export type * from "./protocol/withdraw"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -43,6 +45,8 @@ export interface EngineAccount extends SignedInAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** Absent until the page knows the network's withdraw routes. */
+  withdraw?: EngineWithdraw
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
@@ -69,7 +73,11 @@ export interface EngineState {
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
-export interface EngineRequests extends AccountRequests, PaymentRequests, ContactRequests {}
+export interface EngineRequests
+  extends AccountRequests,
+    PaymentRequests,
+    ContactRequests,
+    WithdrawRequests {}
 
 export type EngineMethod = keyof EngineRequests
 

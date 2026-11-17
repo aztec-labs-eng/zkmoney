@@ -71,6 +71,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
   withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
   withdrawalTasks: () => [],
+  readWithdrawFacts: () => new Promise(() => {}),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
