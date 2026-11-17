@@ -7,6 +7,7 @@ import {
   useStore,
   type ReadonlyStore,
   type ServiceState,
+  type WalletAction,
 } from "@obsidion/front-core"
 import {
   BrowserRouter,
@@ -28,7 +29,7 @@ import { enteredIdentity } from "./session/account"
 import { NameRequiredScreen } from "./ui/screens/NameRequiredScreen"
 import { BalanceMovingScreen } from "./features/backupPasskey/BalanceMovingScreen"
 import { LinkWaitsScreen } from "./features/backupPasskey/LinkWaitsScreen"
-import { useActionVerdict, type WalletAction } from "./features/actionGate"
+import { useActionVerdict } from "./features/actionGate"
 import { openMigrationDialog } from "./features/migration/migrationDialog"
 import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
