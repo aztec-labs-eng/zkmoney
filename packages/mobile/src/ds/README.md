@@ -1,6 +1,6 @@
 # The mobile design system
 
-The app's tokens and the components its screens are built from. The design itself, which is the colors, gradients, shadows, spacing, radii, type, glyphs, fonts and the list of components, is `@obsidion/design-core`'s, shared with the web design system (`@obsidion/web-ds`). The components are the app's own.
+The app's tokens and the components its screens are built from. The design itself, which is the colors, gradients, shadows, spacing, radii, type, glyphs, fonts and the list of components, is `@obsidion/design-core`'s, a copy of the web design system's (`@obsidion/web-ds`) until web-ds draws from it after launch. The components are the app's own.
 
 - `core` holds design-core's modules as `pnpm design:sync` copies them, and the same command copies Sen into `assets/fonts`. Never edit them here: change `packages/design-core`, then run `pnpm design:sync`. `design.test.ts` fails when a copy differs from the source. [The shared design source](../../../../docs/conventions/design-core.md) explains the package.
 
