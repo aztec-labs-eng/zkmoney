@@ -2,12 +2,12 @@ import {
   L1IdentityUnavailableError,
   NodeIdentityMismatchError,
   PortalIdentityMismatchError,
+  bootIdentity,
   memoryStore,
   profileRollupSkew,
+  readNodeIdentity,
   useStore,
-  verifyNodeIdentity,
   type NodeIdentityField,
-  type NodeIdentityInfo,
   type IdentityView,
 } from "@obsidion/front-core"
 import { readPortalChainIdentity } from "@obsidion/sdk"
@@ -115,33 +115,9 @@ function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): 
   throw new ProfileRollupSkewError(skew.profile, skew.l1)
 }
 
-function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
-  return {
-    l1ChainId: info.l1ChainId,
-    rollupVersion: String(info.rollupVersion),
-    rollupAddress: info.l1ContractAddresses.rollupAddress.toString().toLowerCase(),
-    inboxAddress: info.l1ContractAddresses.inboxAddress.toString().toLowerCase(),
-  }
-}
-
-// The node client has no request timeout, so a node that accepts the connection and never answers
-// would hold the boot forever; the L1 reads carry their own.
-const NODE_READ_TIMEOUT_MS = 30_000
-
-function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
-  return new Promise((resolve, reject) => {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const timer = setTimeout(
-      () => reject(new Error(`${what} did not answer`)),
-      NODE_READ_TIMEOUT_MS,
-    )
-    read.then(resolve, reject).finally(() => clearTimeout(timer))
-  })
-}
-
 /**
- * The L1 and node reads `verifiedIdentity` judges. They fire no events, so a boot can start them
- * before consent is bound.
+ * The L1 and node reads `verifiedIdentity` judges, the node's failing as `NodeUnreachableError`.
+ * They fire no events, so a boot can start them before consent is bound.
  */
 export function identityReads(config: WebWalletConfig, node: AztecNode) {
   return Promise.allSettled([
@@ -150,15 +126,15 @@ export function identityReads(config: WebWalletConfig, node: AztecNode) {
       config.oxideProfile.portal as Hex,
       config.l1ChainId,
     ),
-    withinDeadline(node.getNodeInfo(), "getNodeInfo"),
+    readNodeIdentity(node).catch((cause: unknown) => {
+      throw new NodeUnreachableError(cause)
+    }),
   ])
 }
 
 /**
- * The identity the wallet boots on. L1 is the source and the node must agree with it. Only the
- * default node may boot on its own answers, and only when L1 yields no identity at all and the
- * node names this network's chain: a wrong-chain RPC or a disagreeing node refuses whichever node
- * it is, and a custom node refuses on anything but agreement.
+ * The identity the wallet boots on: `bootIdentity`'s, held to the profile's rollup version. A boot
+ * on the node's own answers is reported.
  */
 export async function verifiedIdentity(
   config: WebWalletConfig,
@@ -166,28 +142,18 @@ export async function verifiedIdentity(
   reads = identityReads(config, node),
 ): Promise<ChainIdentity> {
   const [l1, info] = await reads
-  // A wrong-chain RPC is the more specific finding, whatever the node did.
-  if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
-  if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
-  if (l1.status === "fulfilled") {
-    verifyNodeIdentity({ nodeInfo: info.value, expected: l1.value })
-    return assertProfileAgrees(config, l1.value)
+  const { identity, unverified } = bootIdentity(l1, info, {
+    l1ChainId: config.l1ChainId,
+    nodeIsDefault: config.endpoints.node.isDefault,
+  })
+  if (unverified) {
+    console.error(
+      "L1 identity read failed; the default node boots on its own answers",
+      unverified.cause,
+    )
+    fireEvent("node_identity_unverified", { call: unverified.call })
   }
-  const failure: unknown = l1.reason
-  if (!(failure instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) {
-    throw failure
-  }
-  // The chain id needs no L1 read, so a default node on another chain is refused even now.
-  if (info.value.l1ChainId !== config.l1ChainId) {
-    throw new NodeIdentityMismatchError({
-      field: "l1ChainId",
-      expected: config.l1ChainId,
-      got: info.value.l1ChainId,
-    })
-  }
-  console.error("L1 identity read failed; the default node boots on its own answers", failure.cause)
-  fireEvent("node_identity_unverified", { call: failure.call })
-  return assertProfileAgrees(config, identityFromNode(info.value))
+  return assertProfileAgrees(config, identity)
 }
 
 /** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
