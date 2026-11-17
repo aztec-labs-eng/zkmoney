@@ -34,11 +34,11 @@ import { TagSearch } from "../TagSearch/TagSearch"
 import { copy } from "./Shell.copy"
 
 /** The pages the app shows. Contacts is Send's, as on the web, so it marks Send in the tab bar. */
-export type Tab = "home" | "request" | "send" | "activity" | "contacts"
+export type Tab = "home" | "request" | "send" | "deposit" | "activity" | "contacts"
 
 const marked = (tab: Tab): Tab => (tab === "contacts" ? "send" : tab)
 
-/** The tab bar: every page but Activity, which Home's card and the menu open. */
+/** The tab bar: every page but Deposit and Activity, which Home and the menu open. */
 const TABS: readonly TabBarItem<Tab>[] = [
   { name: "home", icon: "home", label: copy.nav.home },
   { name: "request", icon: "payments-arrows", label: copy.nav.request },
@@ -47,6 +47,7 @@ const TABS: readonly TabBarItem<Tab>[] = [
 
 const MENU: readonly TabBarItem<Tab>[] = [
   ...TABS,
+  { name: "deposit", icon: "arrow-down-circle", label: copy.nav.deposit },
   { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 

@@ -6,6 +6,7 @@ export const copy = {
   incomplete: "Checking for deposits…",
   receive: "Receive",
   send: "Send",
+  deposit: "Deposit",
   /** While network fees are above what the ClaimFPC sponsors, as the web wallet's Home says. */
   feesAboveCap: {
     title: "Payments are paused while network fees are high",

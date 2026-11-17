@@ -11,12 +11,21 @@ interface Props {
   feesAboveCap: boolean
   onReceive(): void
   onSend(): void
+  onDeposit(): void
   onOpen(item: ActivityItem): void
   onViewAll(): void
 }
 
 /** The home page: the balance, the quick actions the app has, and the newest activity. */
-export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, onViewAll }: Props) {
+export function HomeScreen({
+  account,
+  feesAboveCap,
+  onReceive,
+  onSend,
+  onDeposit,
+  onOpen,
+  onViewAll,
+}: Props) {
   const { figure, incomplete } = heroBalance(account.balance)
   return (
     <>
@@ -67,6 +76,7 @@ export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, o
       <View style={styles.actions}>
         <QuickAction icon="arrow-down" label={copy.receive} onPress={onReceive} />
         <QuickAction icon="send" label={copy.send} onPress={onSend} />
+        <QuickAction icon="arrow-down-circle" label={copy.deposit} onPress={onDeposit} />
       </View>
       <HomeTransactions activity={account.activity} onOpen={onOpen} onViewAll={onViewAll} />
     </>

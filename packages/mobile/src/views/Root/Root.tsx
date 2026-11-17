@@ -14,6 +14,7 @@ import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaylinkInfoSheet } from "../PaylinkInfoSheet/PaylinkInfoSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
@@ -168,6 +169,7 @@ export function Root({ engine, testPasskey }: Props) {
                 feesAboveCap={state?.feesAboveCap === true}
                 onReceive={() => open("request")}
                 onSend={() => open("send")}
+                onDeposit={() => open("deposit")}
                 onOpen={setDetail}
                 onViewAll={() => open("activity")}
               />
@@ -187,6 +189,9 @@ export function Root({ engine, testPasskey }: Props) {
             )}
             {tab === "request" && (
               <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
+            )}
+            {tab === "deposit" && (
+              <DepositScreen engine={engine} account={account} onBack={() => open("home")} />
             )}
             {tab === "contacts" && (
               <ContactsScreen

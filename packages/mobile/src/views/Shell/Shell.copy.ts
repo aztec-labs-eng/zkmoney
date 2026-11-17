@@ -1,5 +1,11 @@
 export const copy = {
-  nav: { home: "Home", request: "Requests", send: "Send", activity: "Activity" },
+  nav: {
+    home: "Home",
+    request: "Requests",
+    send: "Send",
+    deposit: "Deposit",
+    activity: "Activity",
+  },
   quickNav: "Quick navigation",
   domain: ".zk.money",
   openMenu: "Open menu",
