@@ -19,6 +19,7 @@ import {
   burnContext,
   deriveBootstrapKey,
   planSwapLeg,
+  requireTupleField,
   runSponsoredBurn,
   runOperation,
   type OperationHandle,
@@ -32,7 +33,7 @@ import type {
   AddressScreener,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
+import { l1PublicClient } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
