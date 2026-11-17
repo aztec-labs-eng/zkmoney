@@ -11,6 +11,11 @@ name: CI — Oxide Pin On main
 # `vendor/oxide` conflict that neither side could resolve — a submodule holds
 # one value, and no single SHA satisfied both branches.
 #
+# A pull request must also keep every oxide commit the base branch's pin has. An
+# older pin is on oxide's `main` too, so the first assertion passes it, and the
+# merge takes the wallet back to an older oxide. A push has no base to compare
+# with, so it is checked against oxide's `main` alone.
+#
 # Escape hatch: the `pin-pre-merge` label. It records a deliberate pre-merge pin
 # rather than hiding it, and has to come off before the PR can go in.
 on:
@@ -38,9 +43,16 @@ jobs:
     steps:
       # No `submodules:` — the pin is a gitlink in this repo's tree, and the
       # check reads ancestry from the API, so oxide is never cloned.
+      #
+      # On a pull request this is GitHub's merge of the head into the base, so
+      # the pin read is the one the merge would leave: a branch that never moved
+      # the gitlink has the base's pin here. Depth 2 brings the merge's parents,
+      # and the first is the base's tip.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
 
-      - name: Assert the pin is on oxide main
+      - name: Assert the pin is on oxide main and keeps the base's commits
         env:
           # Same org, but the default GITHUB_TOKEN is still scoped to this
           # repository alone and 404s on oxide. OXIDE_SUBMODULE_PAT already carries
@@ -49,4 +61,7 @@ jobs:
           # narrower, read-only credential. The step says so explicitly when the
           # read fails.
           GH_TOKEN: ${{ secrets.OXIDE_READ_TOKEN || secrets.OXIDE_SUBMODULE_PAT || secrets.GITHUB_TOKEN }}
+          # The base's tip, on a pull request only: a push and a manual run have
+          # no base to compare with.
+          PIN_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: .github/scripts/assert-oxide-pin-on-main.sh
