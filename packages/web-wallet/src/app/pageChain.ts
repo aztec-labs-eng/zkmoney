@@ -11,6 +11,7 @@ import {
   fetchSignupResolverRecord,
   fleetSignerConnector,
   keyedService,
+  recordedRowToken,
   fixed,
   type BridgeInProvider,
   type BridgeInQuote,
@@ -130,7 +131,7 @@ export function createPageChain(
       },
       broadcasterArtifact: webBroadcasterArtifact(resolve),
       recordedRowToken: async (pinned, intent, token) =>
-        (await depositFacts()).recordedRowToken(config, pinned, intent, token),
+        recordedRowToken((await depositFacts()).swapChainId(config), pinned, intent, token),
     },
     chainFacts,
   )

@@ -48,7 +48,11 @@ import {
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { canManualRegistrationSweep, type RecoveryReason } from "@obsidion/front-core"
+import {
+  canManualRegistrationSweep,
+  heldDepositLine,
+  type RecoveryReason,
+} from "@obsidion/front-core"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isWalletRejection } from "../../../session/l1Wallet"
@@ -66,7 +70,6 @@ import type { WalletPromptToken } from "../../../session/walletPrompt"
 import { WalletPromptNote } from "../WalletPromptNote/WalletPromptNote"
 import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProcessingNotice"
 import { useSipaProcessing } from "../sipaProcessing"
-import { heldDepositLine } from "../processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import {
   settlementDecimals,
