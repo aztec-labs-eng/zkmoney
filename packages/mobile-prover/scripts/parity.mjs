@@ -3,9 +3,12 @@
 // barretenberg's own pinned transactions with it in normal and low memory mode, and checks each
 // proof with the `bb` that the Aztec release ships. Prints time and peak memory per proof.
 //
-// Usage: pnpm test:parity <pin> [--simulator] [flow...]     (no flow: every pinned transaction)
+// Usage: pnpm test:parity <pin> [--simulator | --android] [flow...]
+//                                                      (no flow: every pinned transaction)
 //   --simulator  prove with the simulator framework that build.mjs made, in an iOS simulator.
 //                Nothing is measured there.
+//   --android    on Linux x86_64: prove with a library for Linux that links as build-android.mjs
+//                links an Android one, and check the Android libraries that it built.
 // Env:   CRS_PATH   CRS folder (default: one in the build cache, filled on first use)
 //        SIMULATOR  the simulator's name or UDID, to pick one of several booted ones
 //                   (default: the booted one)
@@ -22,7 +25,10 @@ import {
 import path from "node:path"
 import {
   cache,
+  checkShared,
   digest,
+  host,
+  linkShared,
   linkSlice,
   loadPin,
   pkg,
@@ -35,13 +41,22 @@ import {
 } from "./lib.mjs"
 
 const simulator = process.argv.includes("--simulator")
-const [pinName, ...only] = process.argv.slice(2).filter((arg) => arg !== "--simulator")
-if (!pinName) {
-  console.error("usage: pnpm test:parity <pin> [--simulator] [flow...]")
+const android = process.argv.includes("--android")
+const [pinName, ...only] = process.argv
+  .slice(2)
+  .filter((arg) => arg !== "--simulator" && arg !== "--android")
+if (!pinName || (simulator && android)) {
+  console.error("usage: pnpm test:parity <pin> [--simulator | --android] [flow...]")
   process.exit(2)
 }
+if (host !== (android ? "linux-x64" : "darwin-arm64"))
+  throw new Error(
+    android
+      ? "The Android parity test runs on Linux x86_64"
+      : "The parity test runs on an Apple silicon Mac with Xcode, and on Linux with --android",
+  )
 const pin = loadPin(pinName)
-const slice = simulator ? "ios-arm64-simulator" : "macos-arm64"
+const slice = simulator ? "ios-arm64-simulator" : android ? "linux-x64" : "macos-arm64"
 const out = path.join(pkg, "build", pin.name, "parity", slice)
 const crs = path.resolve(root, process.env.CRS_PATH || path.join(cache, "crs"))
 mkdirSync(crs, { recursive: true })
@@ -75,7 +90,7 @@ function unpack(buf) {
   return value()
 }
 
-const bb = path.join(unpackPinned(pin.parity.verifier, "verifier"), "bb")
+const bb = path.join(unpackPinned(pin.parity.verifier[host], "verifier"), "bb")
 const version = read(bb, ["--version"])
 if (version !== pin.aztecVersion)
   throw new Error(`The verifier is bb ${version}, not ${pin.aztecVersion}`)
@@ -123,23 +138,75 @@ function simulatorFramework() {
   }
 }
 
-const { minOs, link } = simulator ? simulatorFramework() : macLibrary()
+/**
+ * Checks each library that build-android.mjs recorded, as the build did: its exports, the
+ * libraries it needs, its segments' alignment. Returns what the NDK's tools read.
+ */
+function checkAndroidLibraries() {
+  const record = path.join(pkg, "dist", `${pin.framework}.android.json`)
+  if (!existsSync(record))
+    throw new Error(`No built Android library: run build:android ${pin.name} first`)
+  const { barretenberg, abis } = JSON.parse(readFileSync(record, "utf8"))
+  if (barretenberg !== pin.barretenberg.commit)
+    throw new Error(
+      `The built libraries are of another commit: run build:android ${pin.name} again`,
+    )
+  return Object.entries(abis).map(([abi, built]) => {
+    const library = path.join(pkg, "dist/android", abi, `lib${pin.library}.so`)
+    if (sha256(library) !== built.sha256)
+      throw new Error(`${library} is not the build that ${record} records`)
+    return { abi, minimumApi: built.minimumApi, ...checkShared(pin, library, built.minimumApi) }
+  })
+}
+
+const androidChecks = android ? checkAndroidLibraries() : []
 const driver = path.join(out, "prove")
-xcode(slice, minOs, "clang", [
-  path.join(pkg, "test/prove.c"),
-  `-I${out}`,
-  `-DZKM_PROVE=${pin.symbol}`,
-  ...link,
-  "-o",
-  driver,
-])
-const launch = simulator
-  ? ["xcrun", "simctl", "spawn", process.env.SIMULATOR || "booted"]
-  : ["/usr/bin/time", "-l"]
+
+/** Builds the test driver on the Mac or for its simulator, and returns how to launch it. */
+function appleDriver() {
+  const { minOs, link } = simulator ? simulatorFramework() : macLibrary()
+  xcode(slice, minOs, "clang", [
+    path.join(pkg, "test/prove.c"),
+    `-I${out}`,
+    `-DZKM_PROVE=${pin.symbol}`,
+    ...link,
+    "-o",
+    driver,
+  ])
+  return simulator
+    ? ["xcrun", "simctl", "spawn", process.env.SIMULATOR || "booted"]
+    : ["/usr/bin/time", "-l"]
+}
+
+/**
+ * Builds the test driver on Linux, linked to a library linked as build-android.mjs links one,
+ * and returns how to launch it: under test/measure.c, which Zig compiles for Linux too.
+ */
+function linuxDriver() {
+  const { library, target, env } = linkShared(pin, slice, out)
+  const zig = (source, output, args) =>
+    run("zig", ["cc", "-target", target, source, ...args, "-o", output], { env })
+  zig(path.join(pkg, "test/prove.c"), driver, [
+    `-I${out}`,
+    `-DZKM_PROVE=${pin.symbol}`,
+    library,
+    "-Wl,-rpath,$ORIGIN",
+  ])
+  const measure = path.join(out, "measure")
+  zig(path.join(pkg, "test/measure.c"), measure, [])
+  return [measure]
+}
+
+const launch = android ? linuxDriver() : appleDriver()
+// Low memory mode's files go to TMPDIR. On Linux the test points it at a folder on this disk,
+// which the measured fall in free space counts, as an app points it at its own storage.
+const tmp = path.join(out, "tmp")
+if (android) mkdirSync(tmp, { recursive: true })
 const prove = (steps, dir, low) => {
   const proved = spawnSync(launch[0], [...launch.slice(1), driver, steps, dir, crs, low], {
     encoding: "utf8",
     maxBuffer: 1 << 26,
+    ...(android && { env: { ...process.env, TMPDIR: tmp } }),
   })
   if (proved.status !== 0)
     throw new Error(`${steps} did not prove (low memory ${low}):\n${proved.stderr}`)
@@ -190,12 +257,23 @@ for (const flow of flows) {
       throw new Error(`${flow} (${mode}): proof.compressed differs from bb's compression`)
 
     const megabytes = (pattern) => Math.round(measured(pattern) / 2 ** 20)
+    const fromKb = (pattern) => Math.round(measured(pattern) / 2 ** 10)
     results.push({
       flow,
       kernel: kernel[0],
       mode,
       ...(simulator
         ? {}
+        : android
+        ? {
+            seconds: measured(/^([\d.]+) real$/m),
+            cpuSeconds: measured(/^([\d.]+) cpu$/m),
+            // Anonymous pages are what low memory mode moves out. Resident size also counts the
+            // pages of its mapped files, and the disk the files take.
+            anonymousMb: fromKb(/^(\d+) peak anonymous kB$/m),
+            residentMb: fromKb(/^(\d+) peak resident kB$/m),
+            diskMb: fromKb(/^(\d+) peak disk kB$/m),
+          }
         : {
             seconds: measured(/^\s*([\d.]+) real/m),
             // The footprint is what iOS limits an app by. Resident size also counts mapped files.
@@ -207,10 +285,22 @@ for (const flow of flows) {
 }
 
 console.table(results)
+for (const { abi, minimumApi, exported, needed, alignments } of androidChecks)
+  console.log(
+    `${abi} (API ${minimumApi}+) exports ${exported.join(" and ")}, needs ${needed.join(
+      " and ",
+    )}, and aligns its load segments to ${alignments.join(", ")}`,
+  )
 writeFileSync(
   path.join(out, "parity.json"),
   `${JSON.stringify(
-    { aztecVersion: version, barretenberg: pin.barretenberg.commit, slice, results },
+    {
+      aztecVersion: version,
+      barretenberg: pin.barretenberg.commit,
+      slice,
+      results,
+      ...(android && { android: androidChecks }),
+    },
     null,
     2,
   )}\n`,
