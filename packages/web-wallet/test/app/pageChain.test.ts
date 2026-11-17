@@ -182,6 +182,25 @@ describe("createPageChain", () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
   })
 
+  it("reads a SIPA's failed terms again every 15 s while subscribed, and stops after", async () => {
+    vi.useFakeTimers()
+    heldL1().release()
+    const reads = createPageChain(config, testChain())
+    const terms = reads.sipaPortalTerms({ forwardingTable: address("fb"), intent: 1 }, undefined)
+    const retryAt = () => (terms.get() as { retryAt?: number }).retryAt
+    const off = terms.subscribe(() => {})
+    await vi.waitFor(() => expect(retryAt()).toBeDefined())
+    const first = retryAt()!
+    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.waitFor(() => expect(retryAt()).toBeGreaterThan(first))
+    off()
+    const stopped = terms.get()
+    expect(stopped).toMatchObject({ status: "failed" })
+    expect(retryAt()).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(terms.get()).toBe(stopped)
+  })
+
   it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
     vi.useFakeTimers()
     const reads = createPageChain(config, testChain())
@@ -250,7 +269,6 @@ describe("createPageChain", () => {
       savingsPrices: reads.savingsPrices,
       tagResolution: reads.tagResolution("alice"),
       retiredRollupMajor: reads.retiredRollupMajor(PORTAL),
-      l1AddressActivity: reads.l1AddressActivity(PORTAL),
     } satisfies Record<
       Exclude<
         keyof PageChain,
