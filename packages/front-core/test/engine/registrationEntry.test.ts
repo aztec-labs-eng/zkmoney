@@ -1,34 +1,52 @@
 // The pending entry over the session's registration and deposit stores: when the open
 // registration's tag settles and its broadcast is owed, and when it never is.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  createRegistrations,
-  createSipaDeposits,
-  loadRecords,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  queries,
-  registrationEntry,
-  startRuntime,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
 import { createPace } from "@obsidion/core/cadence"
+import {
+  REGISTRATION_ASK_DEPOSIT_TOTAL,
+  REGISTRATION_SCHEDULE_DEFAULTS,
+} from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { registrationAsks } from "../../../src/config/registrationAsks"
-import {
-  pendingRecord,
-  registrationTerms,
-  ticketBoundTerms,
-} from "../../support/registrationFixtures"
-import { PAID, RANDOM } from "../../support/registrationPrices"
-import {
-  fakeClock,
-  flush,
-  sessions,
-  table,
-  type Step,
-} from "../../../../front-core/test/engine/taskTable"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { loadRecords } from "../../src/engine/persistentStore"
+import { queries } from "../../src/engine/query"
+import type {
+  PendingRegistrationRecord,
+  RegistrationTerms,
+} from "../../src/engine/registrationRecord"
+import { registrationEntry } from "../../src/engine/registrationTasks"
+import { createRegistrations } from "../../src/engine/registrations"
+import { startRuntime } from "../../src/engine/runtime"
+import { createSipaDeposits } from "../../src/engine/sipaDeposits"
+import { memoryStore } from "../../src/engine/store"
+import { pendingRegistration } from "../__test-helpers__/registrationFixtures"
+import { fakeClock, flush, sessions, table, type Step } from "./taskTable"
+
+const PAID = REGISTRATION_SCHEDULE_DEFAULTS.standard
+const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
+/** A registration opened now at the earned price. */
+const pendingRecord = (over: Partial<PendingRegistrationRecord> = {}) =>
+  pendingRegistration({
+    fee: String(RANDOM.fee),
+    beneficiary: "0x00000000000000000000000000000000000000b5",
+    startTime: Date.now(),
+    ...over,
+  })
+/** Stored terms for one registration, live for two more hours. */
+const registrationTerms = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
+  deadline: Math.floor(Date.now() / 1000) + 7200,
+  ...over,
+})
+/** Stored terms a paylink's golden ticket bought: the tag price waived, the link pays the rest. */
+const ticketBoundTerms = (): RegistrationTerms =>
+  registrationTerms({
+    fee: String(10n ** 18n / 2n),
+    minDeposit: "0",
+    feeWaived: true,
+    paylinkFunded: true,
+    paylinkId: "id:paylink-frag",
+  })
 
 fakeClock()
 
@@ -93,7 +111,7 @@ async function entry(over: Partial<PendingRegistrationRecord> = PAID_TAG) {
       registrationSchedule: schedule.entry,
       linkFunds,
       confirmTag,
-      asks: registrationAsks,
+      asks: REGISTRATION_ASK_DEPOSIT_TOTAL,
       now: () => Date.now(),
     }),
   )
