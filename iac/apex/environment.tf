@@ -55,4 +55,7 @@ module "apex_tier" {
     "YL5MS3Z639.money.zk.mobile",
     "YL5MS3Z639.money.zk.mobile.staging",
   ] : []
+  # The mobile app build that opens the tier's short links: the store build on prod, the staging
+  # build on staging.
+  ios_link_apps = [var.environment == "prod" ? "YL5MS3Z639.money.zk.mobile" : "YL5MS3Z639.money.zk.mobile.staging"]
 }
