@@ -36,6 +36,7 @@ import {
   isFlowCancelled,
   runOperation,
   type OperationHandle,
+  type BridgeOutChoice,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "@obsidion/front-core"
 import {
@@ -138,7 +139,7 @@ import {
   type SwapOnWithdrawLeg,
   type WithdrawStage,
 } from "@obsidion/front-core"
-import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
+import { planBridgeLeg } from "../withdraw/bridgeOut"
 import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {

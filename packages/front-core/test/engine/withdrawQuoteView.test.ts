@@ -2,21 +2,21 @@
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { BalanceView } from "@obsidion/front-core"
-import { withdrawInitial } from "../../../src/features/withdraw/WithdrawFlow/withdrawScreenFlow"
-import type { WithdrawState } from "../../../src/features/withdraw/WithdrawFlow/withdrawTransition"
+import { withdrawInitial } from "../../src/engine/withdrawFlow"
+import type { WithdrawState } from "../../src/engine/withdrawTransition"
 import {
   bridgeOutDecimals,
   type BridgeOutChain,
   type BridgeOutPriced,
-} from "../../../src/features/withdraw/bridgeOutQuote"
-import type { WithdrawalQuoteState } from "@obsidion/front-core"
+} from "../../src/core/services/bridge/bridgeOutQuote"
+import type { BalanceView } from "../../src/engine/balances"
+import type { WithdrawalQuoteState } from "../../src/engine/withdrawQuote"
 import {
   bridgeKey,
   feeRoute,
   selectWithdrawQuote,
   type WithdrawQuotes,
-} from "../../../src/features/withdraw/withdrawQuoteView"
+} from "../../src/engine/withdrawQuoteView"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const L1 = 1
@@ -38,7 +38,7 @@ const wallet = (readThisSession = true, main = dai("100")): BalanceView => ({
 const ROUTE: BridgeOutChain = {
   provider: "across",
   l2Token: `0x${"0b".repeat(32)}`,
-  chain: { chainId: BASE, name: "Base", etaMinutes: 3, rpcUrl: "https://base.example", in: [] },
+  chain: { chainId: BASE, name: "Base", etaMinutes: 3 },
   tokens: [{ symbol: "USDC", address: getAddress(`0x${"22".repeat(20)}`) }],
 }
 
@@ -66,6 +66,7 @@ const quotes = (over: Partial<WithdrawQuotes> = {}): WithdrawQuotes => ({
   fresh: true,
   cleared: true,
   speedLoading: false,
+  limitProblem: () => undefined,
   swap: quoted("0.1"),
   gasless: quoted("0.1"),
   bridge: { status: "idle" },

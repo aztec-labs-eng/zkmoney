@@ -1,13 +1,11 @@
-import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
+import { formatUnits, getAddress, isAddress } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   AMOUNT_MAX_DECIMALS,
-  decimalPlaces,
+  amountProblem,
   formatDateLabel,
   formatTimeLabel,
   groupedCents,
-  isDecimalAmount,
-  isSafeAmountNumber,
 } from "@obsidion/front-core"
 
 /** `0x1234…abcd` — the app-wide middle ellipsis for addresses and hashes. */
@@ -33,18 +31,13 @@ export function shortL1Addr(address: string): string {
 
 export { normalizeAmountInput as decimalInput, tokenAmount } from "@obsidion/front-core"
 
-/**
- * Field message for typed amount text the wallet will not accept; nothing while the field is empty.
- * A field read with `parseUnits` passes its token's `decimals`: it takes that precision and never
- * goes through a JS number, so it skips the number check.
- */
+/** Field message for typed amount text the wallet will not accept; nothing while the field is empty. */
 export function amountError(text: string, decimals?: number): string | undefined {
-  if (!text) return undefined
-  if (!isDecimalAmount(text)) return "Enter a number"
-  const places = decimals ?? AMOUNT_MAX_DECIMALS
-  if (decimalPlaces(text) > places) return `Use up to ${places} decimal places`
-  if (decimals === undefined && !isSafeAmountNumber(text)) return "Amount is too large"
-  return undefined
+  const problem = amountProblem(text, decimals)
+  if (!problem) return undefined
+  if (problem.kind === "notNumber") return "Enter a number"
+  if (problem.kind === "places") return `Use up to ${problem.places} decimal places`
+  return "Amount is too large"
 }
 
 /** Typed amount as a number, or NaN when `amountError` would show (`2-`, `1e3`, `1.111`, spaces). */
@@ -66,15 +59,6 @@ export function floorTo(atomic: bigint, decimals: number, places: number): strin
 export function floorAtomic(atomic: bigint, decimals: number, places: number): bigint {
   if (places >= decimals) return atomic
   return atomic - (atomic % 10n ** BigInt(decimals - places))
-}
-
-/** Wallet-side amount: what the user wants to land plus the fee, decimal-safe. */
-export function chargedAmount(amount: string, fee: string, decimals: number): string | undefined {
-  try {
-    return formatUnits(parseUnits(amount.trim(), decimals) + parseUnits(fee, decimals), decimals)
-  } catch {
-    return undefined
-  }
 }
 
 /** Whole cents, rounded up or down in the token's integer arithmetic. */

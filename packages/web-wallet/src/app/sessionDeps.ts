@@ -31,6 +31,7 @@ import {
   type WithdrawalSpeedupEstimator,
   valueOf,
   registrationCustody,
+  type WithdrawStart,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -118,7 +119,6 @@ import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
-import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 

@@ -1,39 +1,28 @@
+/**
+ * The withdraw flow's Coordinator. The platform supplies its gateways, signing window, L1 wallet,
+ * analytics and error report as ports.
+ */
 import { getAddress } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
-import {
-  memoryStore,
-  upsertSavedL1WalletContact,
-  type AddressScreener,
-  type QueryEntry,
-  type QueryState,
-  type ReadonlyStore,
-  type WithdrawalRecord,
-  failureCodeOf,
-} from "@obsidion/front-core"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
-import type { BridgeOutToken } from "@obsidion/sdk"
-import { showReportableError } from "../../../errors/errorModal"
-import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
-import type { L1Wallet } from "../../../session/l1Wallet"
-import { ETHERFI_PROVIDER, type SavedL1Wallet } from "../../../session/savedL1Wallets"
-import type { Session } from "../../../session/session"
-import type { WithdrawFlowEntry } from "../../../session/routeStates"
-import type { useProvingOutcome } from "../../../ui/hooks"
-import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { submitBridgeOut } from "../bridgeOut"
+import { bestEffort, isPasskeyCancelled } from "@obsidion/core/errors"
+import type { BridgeOutToken, SwapEscrowOutput } from "@obsidion/sdk"
 import {
   answerFloor,
   bridgeOutDecimals,
   bridgeOutSendable,
   type BridgeOutAnswer,
   type BridgeOutAsk,
-} from "../bridgeOutQuote"
-import { recordBurnDuration } from "@obsidion/front-core"
-import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
-import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
-import { submitSponsoredWithdrawal, type WithdrawDeps } from "../withdrawGateway"
-import { ACTIVE_SOURCE, type SwapKey, type SwapQuote, type WithdrawStage } from "@obsidion/front-core"
+} from "../core/services/bridge/bridgeOutQuote"
+import type { WithdrawalRecord } from "../core/services/bridge/types"
+import type { WithdrawStage } from "../core/services/bridge/withdrawalBurn"
+import type { AddressScreener } from "../core/services/screening/PredicateScreeningService"
+import { failureCodeOf } from "./operationRun"
+import type { QueryEntry, QueryState } from "./query"
+import type { WithdrawalSpeed } from "./speedChoice"
+import { memoryStore, type ReadonlyStore } from "./store"
+import { ACTIVE_SOURCE, type SwapKey } from "./swapQuotes"
+import { connectedRecipient } from "./walletRecipient"
+import type { SwapQuote } from "./withdrawQuote"
 import {
   CENT,
   bridgeFee,
@@ -47,15 +36,54 @@ import {
   type WithdrawQuoteView,
   type WithdrawQuotes,
   type WithdrawStep,
-} from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "@obsidion/front-core"
-import type { WithdrawalReceiveAsset } from "../withdrawAssets"
-import { connectedRecipient } from "./walletRecipient"
-import type { WithdrawStart } from "./withdrawStart"
+} from "./withdrawQuoteView"
+import type { WithdrawFlowEntry, WithdrawStart } from "./withdrawStart"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
 
 /** What a submitted withdrawal's record tells the flow. */
 export type SentRecord = Pick<WithdrawalRecord, "localId" | "phase" | "rawAmount" | "tokenDecimals">
+
+/** The L1 wallet a recipient connects from. */
+export interface WithdrawL1Wallet {
+  view: ReadonlyStore<{
+    account: string | null
+    walletName: string | null
+    connecting: boolean
+    reopening: boolean
+  }>
+  /**
+   * Drops the connected wallet and awaits `open`, the connect picker's opener. Resolves with the
+   * next wallet that connects while `pickerOpen()`, or undefined.
+   */
+  connectAnother(
+    open: () => void | Promise<void>,
+    pickerOpen: () => boolean,
+    signal?: AbortSignal,
+  ): Promise<{ account: string; walletName: string | null } | undefined>
+}
+
+/** What a withdrawal reports; a platform without analytics passes no-ops. */
+export interface WithdrawAnalytics {
+  confirmed(): void
+  /** `durationMs` spans confirm to mine, for a mined burn only. */
+  submitted(record: SentRecord, durationMs: number | undefined): void
+  failed(context: string, error: unknown): void
+}
+
+/** A live burn's hand-off: its beat, and the leave that hands the burn to the bell. */
+export interface WithdrawHandOff {
+  /** `signing` while a passkey prompt is up; `proving` once the flow's ceremonies are over. */
+  beat: "preparing" | "signing" | "proving"
+  leave(): void
+}
+
+/** The proving attempt the platform reports: started, staged, then finished or cancelled. */
+export interface ProvingOutcome {
+  start(stage: string): void
+  updateStage(stage: string): void
+  finish(): void
+  cancel(): void
+}
 
 export interface WithdrawFlowDeps {
   initial: WithdrawState
@@ -72,9 +100,15 @@ export interface WithdrawFlowDeps {
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
   recordBurn(ms: number): Promise<unknown>
-  l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
+  /** Absent where no L1 wallet can connect. */
+  l1Wallet?: WithdrawL1Wallet
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
+  /** Starts a stopwatch: each call returns the milliseconds since the last. */
+  stopwatch: () => () => number
+  analytics: WithdrawAnalytics
+  /** Shows a failed burn's error, reported under `context`. */
+  reportError(error: unknown, context: string): void
 }
 
 /** What the flow reads from the latest render. */
@@ -87,9 +121,9 @@ export interface WithdrawInputs {
   network: string
   /** The recipient is an ether.fi Cash address, which saves as ether.fi. */
   etherfiCash: boolean
-  saved: readonly SavedL1Wallet[]
-  outcome: ReturnType<typeof useProvingOutcome>
-  handOff: { current: OperationHandOffHandle | null }
+  saved: readonly { address: string; name?: string }[]
+  outcome: ProvingOutcome
+  handOff: { current: WithdrawHandOff | null }
   /** The connect picker's opener, and whether it is up. */
   openPicker: () => void | Promise<void>
   pickerShown: () => boolean
@@ -121,78 +155,6 @@ export function withdrawInitial(
     signing: false,
     live: false,
     closed: false,
-  }
-}
-
-/** The gateway a plan's route takes. */
-export function sendPlan(session: Session) {
-  return (
-    plan: WithdrawPlan,
-    screener: AddressScreener,
-    onStage: (stage: WithdrawStage) => void,
-  ): Promise<WithdrawalRecord> => {
-    const deps: WithdrawDeps = { screener, session }
-    const { route } = plan
-    const recipient = { recipient: plan.recipient, recipientAlias: plan.name }
-    if (route.kind === "bridge")
-      return submitBridgeOut(
-        deps,
-        { ...route.choice, ...recipient, amountAtomic: plan.burnAtomic, proverTip: plan.proverTip },
-        onStage,
-      )
-    if (plan.fresh)
-      return submitFreshAddressWithdrawal(
-        deps,
-        {
-          ...recipient,
-          amountAtomic: plan.amountAtomic,
-          burnAtomic: plan.burnAtomic,
-          gasAtomic: plan.gasAtomic,
-          fundsAsset: plan.coin,
-          quote: route.quote,
-        },
-        onStage,
-      )
-    return submitSponsoredWithdrawal(
-      deps,
-      plan.recipient,
-      plan.burnAtomic,
-      onStage,
-      plan.name,
-      plan.coin,
-      route.kind === "swap" ? route.quote : undefined,
-      plan.proverTip,
-    )
-  }
-}
-
-/** The flow's services from the session it runs in. */
-export function withdrawFlowDeps(
-  session: Session,
-  initial: WithdrawState,
-  signing?: ReadonlyStore<boolean>,
-): WithdrawFlowDeps {
-  const { contacts, page } = session
-  return {
-    initial,
-    signing,
-    send: sendPlan(session),
-    auth: session.auth,
-    saveRecipient: contacts
-      ? (plan, etherfi) =>
-          upsertSavedL1WalletContact(contacts, {
-            address: plan.recipient,
-            name: etherfi ? plan.name ?? ETHERFI_CONTACT_NAME : plan.name,
-            provider: etherfi ? ETHERFI_PROVIDER : undefined,
-          })
-      : undefined,
-    saveEtherfi: contacts
-      ? (address, previous) => saveEtherfiAddress(contacts, address, previous)
-      : undefined,
-    recordBurn: (ms) => recordBurnDuration(session.burnDurations, ms),
-    l1Wallet: page.l1Wallet,
-    bridgeOutQuote: page.bridgeOutQuote,
-    swapQuote: page.swapQuote,
   }
 }
 
@@ -362,7 +324,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
 
   const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
   /** A live swap quote answered on `output`'s route. */
-  const swapPriced = (output: WithdrawalReceiveAsset, fee: bigint) => {
+  const swapPriced = (output: SwapEscrowOutput, fee: bigint) => {
     const { view, quotes } = latest()
     dispatch({
       type: "priced",
@@ -480,7 +442,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     /** The ether.fi step's address, saved first when asked. */
     chooseEtherfi(
       address: `0x${string}`,
-      opts: { save: boolean; unsaved: boolean; previous?: `0x${string}` },
+      opts: { save: boolean; unsaved: boolean; previous?: `0x${string}`; name: string },
     ) {
       if (opts.save && deps.saveEtherfi)
         void bestEffort("unknown", deps.saveEtherfi(address, opts.previous))
@@ -488,7 +450,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         type: "choose",
         chosen: {
           recipient: address,
-          name: ETHERFI_CONTACT_NAME,
+          name: opts.name,
           etherfi: true,
           unsaved: opts.unsaved,
         },
@@ -502,7 +464,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     max() {
       dispatch({ type: "max" })
     },
-    route(chainId: number, coin: WithdrawalReceiveAsset) {
+    route(chainId: number, coin: SwapEscrowOutput) {
       dispatch({ type: "route", chainId, coin })
       if (s().amount.side === "to") solve()
     },
@@ -513,7 +475,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "speed", speed })
     },
     /** The passkey beat of a live burn's hand-off. */
-    beat(beat: OperationHandOffHandle["beat"]) {
+    beat(beat: WithdrawHandOff["beat"]) {
       dispatch({ type: "signing", signing: beat !== "proving" })
     },
     solve,
@@ -521,23 +483,27 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
     /** Connects a wallet from the address step; resolves with it, or undefined. */
     connectWallet() {
       const { openPicker, pickerShown } = latest()
-      return deps.l1Wallet.connectAnother(openPicker, pickerShown, shown)
+      return (
+        deps.l1Wallet?.connectAnother(openPicker, pickerShown, shown) ?? Promise.resolve(undefined)
+      )
     },
     /**
      * The wallet picker closed on a change: a switched account becomes the recipient at once,
      * and another wallet once it connects while the picker is up.
      */
     walletPicked() {
+      const { l1Wallet } = deps
+      if (!l1Wallet) return
       following?.()
       const from = s().chosen?.recipient
       const fresh = () => {
-        const { account, walletName, connecting, reopening } = deps.l1Wallet.view.get()
+        const { account, walletName, connecting, reopening } = l1Wallet.view.get()
         if (account && !same(account, from)) {
           stop()
           land(account, walletName)
         } else if (!connecting && !reopening && !latest().pickerShown()) stop()
       }
-      const off = deps.l1Wallet.view.subscribe(fresh)
+      const off = l1Wallet.view.subscribe(fresh)
       const stop = () => {
         off()
         following = undefined
@@ -545,7 +511,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       following = stop
       fresh()
     },
-    pickSaved(wallet: SavedL1Wallet, etherfi: boolean) {
+    pickSaved(wallet: { address: string; name?: string }, etherfi: boolean) {
       dispatch({
         type: "choose",
         chosen: { recipient: getAddress(wallet.address), name: wallet.name, etherfi },
@@ -564,8 +530,8 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const signingWindow = (ceremony = deps.auth.beginSigning())
       dispatch({ type: "submitted", plan, chain: network })
       outcome.start("building")
-      fireEvent("withdraw_confirmed")
-      const elapsed = lapTimer()
+      deps.analytics.confirmed()
+      const elapsed = deps.stopwatch()
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
@@ -585,10 +551,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
         const durationMs = elapsed()
         if (mined && plan.route.kind !== "bridge")
           void bestEffort("unknown", deps.recordBurn(durationMs))
-        fireEvent("withdraw_submitted", {
-          duration_ms: mined ? durationMs : undefined,
-          amount_bucket: amountBucket(BigInt(record.rawAmount ?? 0), record.tokenDecimals),
-        })
+        deps.analytics.submitted(record, mined ? durationMs : undefined)
         // A Cash address saves as ether.fi, so the next visit knows it.
         if (plan.route.kind !== "bridge" && !unsaved && deps.saveRecipient)
           void bestEffort("unknown", deps.saveRecipient(plan, etherfiCash))
@@ -600,9 +563,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           return
         }
         outcome.finish()
-        fireEvent("action_failed", { action: context, code: failureCode(e) })
+        deps.analytics.failed(context, e)
         if (s().closed) return
-        showReportableError(e, context)
+        deps.reportError(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })
       } finally {
         deps.auth.endSigning(signingWindow)

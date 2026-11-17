@@ -7,6 +7,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { errorMessage } from "../../../errors/catalog"
 import {
   admitDeposit,
+  chargedAmount,
   floorToTypeable,
   usdFigureGrouped,
   useStore,
@@ -17,7 +18,6 @@ import {
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import {
   amountError,
-  chargedAmount,
   floorAtomic,
   floorTo,
   shortL1Addr,
