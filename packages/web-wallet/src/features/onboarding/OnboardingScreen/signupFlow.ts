@@ -4,17 +4,13 @@ import type { Hex } from "viem"
 import {
   broadcastJob,
   broadcastSettled,
-  commitRegistrationProverTip,
   createAccount,
   currentRegistration as latestOpenRegistration,
   expectsEarned,
-  feeField,
   hasDepositAdmission,
   latestRegistration,
-  loadRegistrationTerms,
   memoryStore,
   normalizeTag,
-  rememberReissuedClaim,
   selectPendingExit,
   TxInFlightError,
   valueOf,
@@ -25,7 +21,7 @@ import {
   type RegistrationRoute,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import { registrationAsks, reportShortAsk } from "../../../config/registrationAsks"
+import { registrationAsks } from "../../../config/registrationAsks"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
@@ -104,6 +100,12 @@ import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
+import {
+  commitRegistrationProverTip,
+  feeField,
+  loadRegistrationTerms,
+  rememberReissuedClaim,
+} from "../../registration/registrationTerms"
 import type { ChosenTag } from "../../registration/signupStash"
 import {
   abandonPendingRegistration,
@@ -1166,10 +1168,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
-              if (
-                rememberReissuedClaim(session.registrations, rec, claim, reportShortAsk)
-                  .ticketRefused
-              )
+              if (rememberReissuedClaim(session.registrations, rec, claim).ticketRefused)
                 renewalRefused = true
               return claim
             },

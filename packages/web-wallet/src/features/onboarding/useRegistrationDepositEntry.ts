@@ -10,8 +10,6 @@ import {
   isUnfundedSipaDeposit,
   quotedRegistrationKind,
   registrationAt,
-  registrationDepositCredit,
-  registrationDepositGross,
   registrationQuote,
   scheduleForRecord,
   signedWithoutSchedule,
@@ -24,8 +22,12 @@ import { usdFigure } from "../../ui/format"
 import { DETECTING_AMOUNT } from "../../ui/screens/activityView"
 import { registrationAsks } from "../../config/registrationAsks"
 import { useDepositAdmission, useDepositShown } from "../registration/useDepositAdmission"
-import { useRegistrationTerms } from "../registration/useRegistrationTerms"
-import { useRegistrationPricing } from "../registration/useRegistrationPricing"
+import {
+  registrationDepositCredit,
+  registrationDepositGross,
+  useRegistrationTerms,
+} from "../registration/registrationTerms"
+import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { loadedRegistrations } from "../registration/webRegistration"

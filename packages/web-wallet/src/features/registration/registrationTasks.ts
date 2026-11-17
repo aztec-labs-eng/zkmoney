@@ -23,7 +23,6 @@ import {
   type PendingRegistrationRecord,
   type QueryEntry,
   type ReadonlyStore,
-  type RegistrationPricing,
   type RegistrationRecovery,
   type RegistrationStore,
   type Service,
@@ -43,6 +42,7 @@ import { registrationAsks } from "../../config/registrationAsks"
 import type { PageFacts } from "../../session/pageChain"
 import { readRegistrationStage } from "./openRegistration"
 import { healRegistrationDeposits, type RegistrationSeedStores } from "./registrationDepositSeed"
+import type { RegistrationPricing } from "./registrationPricing"
 import { registrationCandidates, seedRegistrationCandidates } from "./registrationRederive"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
 import { sponsoredRailPending } from "./sponsoredRailReadiness"

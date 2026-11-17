@@ -30,7 +30,7 @@ import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
-import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,

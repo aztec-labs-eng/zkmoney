@@ -21,7 +21,6 @@ import {
   composeWireNameHash,
   matchWireNameHash,
   createOxideL1Reader,
-  receivedClaimTerms,
   deriveBootstrapKey,
   readInstalledPasskeyKey,
   requireVerifiedIdentity,
@@ -50,16 +49,16 @@ import {
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { receivedClaimTerms } from "../registration/registrationTerms"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { updateTicketSignup, type TicketSignupStash } from "../paylink/claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { redeemGoldenTicketForLink } from "./goldenTicket"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { WebWalletConfig } from "../../config/env"
-import { registrationAsks, reportShortAsk } from "../../config/registrationAsks"
+import { registrationAsks } from "../../config/registrationAsks"
 import {
   AmbiguousPasskeyError,
   type PasskeyRequestScope,
@@ -465,7 +464,7 @@ export function checkpointRegistrationTerms(
 ): RegistrationTerms {
   const ticket = opts.ticket && wireTermsFundTicket(claim.terms) ? opts.ticket : null
   return {
-    ...receivedClaimTerms(claim, reportShortAsk),
+    ...receivedClaimTerms(claim),
     ...(opts.earnedExpected ? { earnedExpected: true } : {}),
     ...(ticket
       ? {

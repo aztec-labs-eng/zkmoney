@@ -3,14 +3,12 @@ import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
-  claimTerms,
   isRegistrationEscalated,
   normalizeTag,
   pendingRecordState,
   quotedRegistrationKind,
   registrationAddressPublished,
   registrationQuote,
-  reservedUntil,
   scheduleForRecord,
   selectPendingEntry,
   signedSchedule,
@@ -84,10 +82,12 @@ import {
   depositChainLabel,
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
-} from "../../registration/registrationTerms.copy"
-import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
+  claimTerms,
+  reservedUntil,
+  useRegistrationTerms,
+} from "../../registration/registrationTerms"
 import { registrationAsks } from "../../../config/registrationAsks"
-import { useRegistrationPricing } from "../../registration/useRegistrationPricing"
+import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "../../registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"

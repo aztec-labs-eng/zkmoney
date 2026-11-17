@@ -10,7 +10,6 @@ import {
   fundsIn,
   isTerminalRegistrationPhase,
   registrationDepositState,
-  reservedUntil,
   sipaSweepAllowed,
   truncateMiddle,
   useScreener,
@@ -57,6 +56,7 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { canManualRegistrationSweep } from "@obsidion/front-core"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import type { RegistrationTerms } from "@obsidion/front-core"
+import { reservedUntil } from "../../registration/registrationTerms"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"

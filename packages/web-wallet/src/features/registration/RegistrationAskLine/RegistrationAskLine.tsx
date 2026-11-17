@@ -2,7 +2,6 @@ import type { Address } from "viem"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import {
   isTicketSignup,
-  quoteExpired,
   quotedRegistrationKind,
   registrationQuote,
   scheduleForRecord,
@@ -11,8 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { registrationAsks } from "../../../config/registrationAsks"
 import { useOpenRegistration } from "../openRegistration"
-import { useRegistrationTerms } from "../useRegistrationTerms"
-import { useRegistrationPricing } from "../useRegistrationPricing"
+import { quoteExpired, useRegistrationTerms } from "../registrationTerms"
+import { useRegistrationPricing } from "../registrationPricing"
 import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useDepositShown } from "../useDepositAdmission"

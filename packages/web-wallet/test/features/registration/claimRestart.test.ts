@@ -7,11 +7,11 @@ import {
   composeWireNameHash,
   hasDepositAdmission,
   loadRecords,
-  loadRegistrationTerms,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { registrationAsks } from "../../../src/config/registrationAsks"
 import { claimWith, type ClaimRequest } from "../../../src/features/onboarding/oxideOnboarding"
+import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import { registrationRecordForSipa } from "../../../src/features/registration/webRegistration"
 import { setIdentity } from "../../support/identity"
 import { closeSession, type Session } from "../../../src/session/session"
