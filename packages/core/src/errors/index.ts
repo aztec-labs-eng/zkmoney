@@ -189,6 +189,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** The move's L1 step is the person's own Ethereum transaction, and this front has no L1 wallet. */
+  | "move.l1WalletNeeded"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

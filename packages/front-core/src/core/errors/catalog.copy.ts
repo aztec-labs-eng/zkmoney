@@ -173,6 +173,9 @@ export default {
   "move.exitOnly": "This vault no longer takes new funds. You can still move funds out.",
   "move.routeUnread": "Couldn't get a quote for this move. Try again.",
   "holding.noRoute": "The wallet can't move funds for this vault.",
+  // Proposed copy for the mobile app's refusal of a move's L1 step, pending review.
+  "move.l1WalletNeeded":
+    "This step needs your Ethereum wallet. Finish it in the zk.money web wallet.",
   // Proposed copy for the operation.sent refusal, pending review.
   "operation.sent": "This transaction was already sent.",
   // Proposed copy for the codes the mobile app's page raises, pending review.
