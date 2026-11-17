@@ -18,9 +18,9 @@ import type { OnboardingKeys } from "../../../session/account"
 import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
-import { askedTotal } from "../../registration/registrationAsk"
 import { formatDepositDue } from "../../registration/depositAmounts"
 import { useSession, signedInAccount } from "../../../session/session"
+import { registrationAsks } from "../../../config/registrationAsks"
 import copy from "./RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -47,7 +47,7 @@ export function RegistrationRefundAction({
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
-    askedTotal("earned_tag"),
+    registrationAsks.earned_tag,
     tokenDecimalsForNetwork(session.page.config.network),
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1806
