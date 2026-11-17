@@ -1,6 +1,7 @@
 // An account's Savings moves: front-core's moves Tasks and the page's part of their ports. A move's
-// burn needs a ClaimFPC sponsor, and one out of Savings its token's co-signer, which the page has
-// neither of yet; nor has it an L1 wallet for a move's own Ethereum transaction.
+// burn rides the account's ClaimFPC rail, as a withdrawal's does. One out of Savings needs its
+// token's co-signer, which the page has not yet, nor has it an L1 wallet for a move's own Ethereum
+// transaction.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -22,6 +23,7 @@ import {
   type Service,
   type Task,
   type TransferScan,
+  type WithdrawKit,
   withdrawalLimitProblem,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
@@ -68,13 +70,15 @@ export function accountMoves(page: MovesPage) {
 
 /**
  * The page's part of the moves ports: the signed-in key, the L1 it reads, the account a move's
- * recovery opens to, the burn's limits and front-core's words. A recovery's signature and every L1
- * send refuse, and so does a burn's sponsor: the page has no ClaimFPC rail yet.
+ * recovery opens to, the account's ClaimFPC rail, the burn's limits and front-core's words. A
+ * recovery's signature and every L1 send refuse.
  */
 export function pagePlatform(page: {
   secret: Fr
   l1: PublicClient
   recoveryAccount: Address
+  /** The sponsor of the account's batches, and what a mined one notes: its withdrawals' too. */
+  sponsorship: Pick<WithdrawKit, "sponsor" | "sponsorMined">
 }): MovesPlatform<never> {
   return {
     secretKey: async () => page.secret,
@@ -85,7 +89,7 @@ export function pagePlatform(page: {
       signAccount: () => noL1Wallet("a recovery's signature"),
     }),
     l1Exit: (title) => noL1Wallet(title),
-    sponsoring: pageLacks("ClaimFPC sponsor for a move's burn"),
+    sponsoring: () => page.sponsorship,
     assertWithinLimit(direction, amount, cap) {
       // The web wallet's: Main's withdrawal limits on a move in, the portal's cap on a move's shares.
       const over =

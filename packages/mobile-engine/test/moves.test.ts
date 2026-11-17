@@ -4,11 +4,12 @@
  * neither reaching a send or an L1 step. The withdrawal rescan reads the Sky share tokens, and its
  * sighting of a vault move's burn binds the vault's rail on the page's moves ports. A move whose burn
  * a killed launch left proving fails with that burn's withdrawal. The page refuses a move's own L1
- * step, and a burn over its cap or at its sponsor, and the activity lists a move's burn as no
- * withdrawal of its own.
+ * step and a burn over its cap. A burn rides the account's ClaimFPC rail, which a refused one fails
+ * its record in the words of, and the activity lists a move's burn as no withdrawal of its own.
  */
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Network } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createBalanceStore,
@@ -35,7 +36,12 @@ import {
   type TransferScan,
   type Withdrawals,
 } from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet, TokenService } from "@obsidion/sdk"
+import type {
+  ClaimSponsorContext,
+  ObsidionAccount,
+  ObsidionWallet,
+  TokenService,
+} from "@obsidion/sdk"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { openActivity } from "../src/app/activity"
@@ -289,15 +295,53 @@ function rescanTasks(wiring: ReturnType<typeof accountMoves>, sighted?: string) 
   return withdrawals.tasks(session)
 }
 
+/** The registered rail's context. */
+const SPONSOR = { railId: 1 } as unknown as ClaimSponsorContext
+const HASH = `0x${"b0".repeat(32)}`
+
+/**
+ * The account's ClaimFPC rail, keeping each sponsor it gives and each it notes mined, and Main's
+ * token, whose burn keeps the sponsor it pays with, then throws `refused` or waits for `mine`.
+ */
+function onRail(refused?: Error) {
+  const given: ClaimSponsorContext[] = []
+  const noted: ClaimSponsorContext[] = []
+  const paid: ClaimSponsorContext[] = []
+  let mine!: () => void
+  const mined = new Promise<void>((resolve) => (mine = resolve))
+  const sponsorship = {
+    sponsor: async () => (given.push(SPONSOR), SPONSOR),
+    sponsorMined: (sponsor: ClaimSponsorContext) => void noted.push(sponsor),
+  }
+  const main = {
+    getBalance: async () => 100n,
+    fetchTokenInformation: async () => ({ symbol: "DAI", decimals: 18 }),
+    async exitToL1PrivateSponsored(
+      _recipient: unknown,
+      _amount: string,
+      sponsor: ClaimSponsorContext,
+    ) {
+      paid.push(sponsor)
+      if (refused) throw refused
+      await mined
+      return { txHash: HASH, blockNumber: 7 }
+    },
+  }
+  return { sponsorship, main, given, noted, paid, mine }
+}
+
 /**
  * The account's moves as `account.ts` wires them: `accountMoves` over a deployment of `holdings`,
- * none of which the profile lists, and its ports on the page's platform over `l1`. `asked` keeps
- * each token the page's token services are asked for.
+ * none of which the profile lists, and its ports on the page's platform over `l1` and the account's
+ * `sponsorship`, with `main` its Main token. `asked` keeps each token the page's token services
+ * are asked for.
  */
 function pagePorts({
   holdings = [] as readonly unknown[],
   moves = createMoveStore(openDatabase(memoryBackend())),
   l1 = {} as PublicClient,
+  sponsorship = onRail().sponsorship as Parameters<typeof pagePlatform>[0]["sponsorship"],
+  main = { getBalance: async () => 100n } as object,
 } = {}) {
   const db = openDatabase(memoryBackend())
   const now = () => 5_000
@@ -321,9 +365,12 @@ function pagePorts({
     },
   } as unknown as MovesPage)
   const ports = wiring.ports({
-    wallet: fixed("wallet", {}),
+    wallet: fixed("wallet", {
+      networkId: "0x01",
+      node: { getTxReceipt: () => Promise.reject(new Error("offline")) },
+    }),
     account: fixed("account", account),
-    token: fixed("token", { getBalance: async () => 100n }),
+    token: fixed("token", main),
     contractService: fixed("contractService", {}),
     withdrawals,
     withdrawalTracker: { name: "withdrawalTracker" },
@@ -333,15 +380,15 @@ function pagePorts({
     wake: () => undefined,
     balances: memoryStore(NONE).readonly,
     page: { now, prover: createProver({ now }) },
-    platform: pagePlatform({ secret: new Fr(1n), l1, recoveryAccount: RECOVERY }),
+    platform: pagePlatform({ secret: new Fr(1n), l1, recoveryAccount: RECOVERY, sponsorship }),
   } as unknown as Parameters<typeof wiring.ports>[0])
   ends.push(() => ports.close())
   return { wiring, ports, withdrawals, operations, asked }
 }
 
 /** The account's moves ports over the page's platform, with no holding bound. */
-async function pageMoves() {
-  const { ports, withdrawals, operations } = pagePorts()
+async function pageMoves(over: Parameters<typeof pagePorts>[0] = {}) {
+  const { ports, withdrawals, operations } = pagePorts(over)
   return { moves: (await ports.ready()).account, withdrawals, operations }
 }
 
@@ -368,23 +415,84 @@ describe("the page's moves ports", () => {
   it.each([
     { name: "a burn over its portal's cap", amount: 2_000n, code: "move.overNetworkLimit" },
     {
-      name: "a burn at its sponsor: the page has no ClaimFPC rail yet",
+      name: "a burn whose sponsor the rail refuses",
       amount: 1n,
-      code: "invariant",
+      code: "config.invalid",
+      sponsorship: {
+        sponsor: () =>
+          Promise.reject(new WalletError("config.invalid", "the rail gates on a pass")),
+        sponsorMined: () => undefined,
+      },
     },
-  ])("refuse $name, before it proves, and leave no record", async ({ amount, code }) => {
-    const { moves, withdrawals, operations } = await pageMoves()
-    const summaries = new Set<string>()
-    const off = operations.view.subscribe(() =>
-      operations.view.get().records.forEach(({ summary }) => summaries.add(summary)),
-    )
-    await expect(moves.burn({ ...burn, amount })).rejects.toMatchObject({ code })
-    off()
+  ])(
+    "refuse $name, before it proves, and leave no record",
+    async ({ amount, code, sponsorship }) => {
+      const { moves, withdrawals, operations } = await pageMoves(sponsorship && { sponsorship })
+      const summaries = new Set<string>()
+      const off = operations.view.subscribe(() =>
+        operations.view.get().records.forEach(({ summary }) => summaries.add(summary)),
+      )
+      await expect(moves.burn({ ...burn, amount })).rejects.toMatchObject({ code })
+      off()
+      expect({
+        summaries: [...summaries],
+        withdrawals: await withdrawals.all(),
+        operations: operations.view.get().records,
+      }).toEqual({ summaries: [moveSummary("in", amount)], withdrawals: [], operations: [] })
+    },
+  )
+})
+
+/** A burn into Savings from Main's bridge that pays a Sky escrow. */
+const sponsored = {
+  ...burn,
+  nonce: "0x01",
+  target: TARGET,
+  releaseTip: 1n,
+  withdrawal: {
+    escrow: {
+      memo: {
+        sky: {
+          factory: `0x${"fa".repeat(20)}`,
+          recipientCommitment: `0x${"01".repeat(32)}`,
+          recoveryCommitment: `0x${"02".repeat(32)}`,
+          relayerTip: 1n,
+          nonce: "0x01",
+        },
+      },
+    },
+  },
+} as unknown as BurnRequest
+
+describe("a move's burn on the account's ClaimFPC rail", () => {
+  it("pays with the sponsor the rail gives, and notes it only once the burn is mined", async () => {
+    const rail = onRail()
+    const { moves, withdrawals } = await pageMoves(rail)
+    const burned = moves.burn(sponsored)
+    await vi.waitFor(() => expect(rail.paid).toEqual([SPONSOR]))
+    expect(rail.noted).toEqual([])
+    rail.mine()
+    expect(await burned).toEqual({ txHash: HASH, blockNumber: 7 })
     expect({
-      summaries: [...summaries],
-      withdrawals: await withdrawals.all(),
-      operations: operations.view.get().records,
-    }).toEqual({ summaries: [moveSummary("in", amount)], withdrawals: [], operations: [] })
+      given: rail.given,
+      noted: rail.noted,
+      record: await withdrawals.get(sponsored.withdrawalLocalId),
+    }).toMatchObject({ given: [SPONSOR], noted: [SPONSOR], record: { phase: "l2_mined" } })
+  })
+
+  it.each([
+    ["Insufficient fee payer balance (required=2, available=1)", "sponsorship.paused"],
+    ["Assertion failed: Gas settings exceed whitelist max_fee", "sponsorship.feesTooHigh"],
+    ["Assertion failed: allowance exhausted", "sponsorship.allowanceExhausted"],
+  ])("fails a burn the ClaimFPC refused for %s as %s, and notes no sponsor", async (text, code) => {
+    const refused = new Error("Proving failed", { cause: new Error(text) })
+    const rail = onRail(refused)
+    const { moves, withdrawals } = await pageMoves(rail)
+    await expect(moves.burn(sponsored)).rejects.toBe(refused)
+    expect({
+      record: await withdrawals.get(sponsored.withdrawalLocalId),
+      noted: rail.noted,
+    }).toMatchObject({ record: { phase: "failed", failure: { code } }, noted: [] })
   })
 })
 

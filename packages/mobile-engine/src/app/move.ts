@@ -41,6 +41,7 @@ import type {
   MoveFlowState,
   MoveView,
 } from "../protocol"
+import { sponsorshipFailure } from "./payments"
 
 /**
  * The web wallet's rules (`moveRules` in `features/savings/MoveFundsSheet/moveFlowDeps.ts`, over
@@ -355,9 +356,13 @@ export function openMoveFlows(deps: MoveFlowsDeps) {
         throw new WalletError("invariant", `the account has no Savings line ${holdingId}`)
       const failure = memoryStore<EngineFailure | undefined>(undefined)
       const sending = memoryStore<Sending | undefined>(undefined)
-      /** Keeps what a send threw for its reply: the Coordinator reports no changed quote or cancel. */
+      /**
+       * Keeps what a send threw for its reply: the Coordinator reports no changed quote or cancel. A
+       * burn the ClaimFPC refused throws its proof's error, worded as a withdrawal's is.
+       */
       const kept = <T>(run: Promise<T>): Promise<T> =>
-        run.catch((error: unknown) => {
+        run.catch((thrown: unknown) => {
+          const error = sponsorshipFailure(thrown)
           sending.update((was) => was && { ...was, error })
           throw error
         })

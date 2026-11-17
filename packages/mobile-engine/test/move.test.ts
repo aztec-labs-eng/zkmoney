@@ -544,6 +544,26 @@ describe("sending a move over the bridge", () => {
   })
 
   it.each([
+    ["Insufficient fee payer balance (required=2, available=1)", "sponsorship.paused"],
+    ["Assertion failed: Gas settings exceed whitelist max_fee", "sponsorship.feesTooHigh"],
+    ["Assertion failed: allowance exhausted", "sponsorship.allowanceExhausted"],
+  ])(
+    "shows a burn the ClaimFPC refused for %s as %s, on the review and in the reply",
+    async (text, code) => {
+      const page = await signedIn({
+        add: () => () => Promise.reject(new Error("Proving failed", { cause: new Error(text) })),
+      })
+      const flowId = await page.review()
+      const reply = await page.request("moveSend", { flowId })
+      await vi.waitFor(() => expect(page.move()?.step).toBe("confirm"))
+      expect({ reply: reply.failure?.code, failure: page.move()?.failure?.code }).toEqual({
+        reply: code,
+        failure: code,
+      })
+    },
+  )
+
+  it.each([
     {
       at: "preparing",
       name: "closing while the burn builds cancels it, and nothing is sent",

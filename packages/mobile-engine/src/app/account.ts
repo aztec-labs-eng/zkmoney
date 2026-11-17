@@ -542,7 +542,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       wake,
       page: { now: page.now, prover: page.prover },
       balances: balances.view,
-      platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
+      platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount, sponsorship }),
     })
     // A paylink's token is priced on no deployment here: the page pays no paylink out to L1.
     const withdrawQuotes: WithdrawQuoteReads = {
