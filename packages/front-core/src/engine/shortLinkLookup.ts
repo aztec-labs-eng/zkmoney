@@ -21,7 +21,7 @@ export type ShortLinkLookup =
   | { status: "notFound" }
 
 export interface ShortLinkLookupStore extends ReadonlyStore<ShortLinkLookup> {
-  /** Looks again from the start, the give-up clock included. */
+  /** Once the lookup reads `notFound`, looks again from the start, the give-up clock included. */
   retry(): void
 }
 
@@ -75,7 +75,12 @@ export function shortLinkLookup(
       }
     },
   })
-  return { ...store, retry: () => again() }
+  return {
+    ...store,
+    retry: () => {
+      if (store.get().status === "notFound") again()
+    },
+  }
 }
 
 const LOOKING: ShortLinkLookup = { status: "looking" }
