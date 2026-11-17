@@ -69,10 +69,10 @@ const config: ExpoConfig = {
       "expo-font",
       {
         fonts: [
-          "./assets/fonts/Sen-Regular.ttf",
-          "./assets/fonts/Sen-Medium.ttf",
-          "./assets/fonts/Sen-SemiBold.ttf",
-          "./assets/fonts/Sen-Bold.ttf",
+          "../design/core/fonts/Sen-Regular.ttf",
+          "../design/core/fonts/Sen-Medium.ttf",
+          "../design/core/fonts/Sen-SemiBold.ttf",
+          "../design/core/fonts/Sen-Bold.ttf",
         ],
       },
     ],
