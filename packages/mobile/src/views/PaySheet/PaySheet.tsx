@@ -15,7 +15,7 @@ import {
   space,
   Text,
   TextButton,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -179,8 +179,8 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
         )}
         {failure && <FailureMessage failure={failure} />}
         <Button
-          label={words.confirm}
-          disabled={!confirmed}
+          title={words.confirm}
+          isDisabled={!confirmed}
           onPress={() => confirmed && void onConfirm(confirmed)}
         />
       </Sheet>
@@ -234,8 +234,8 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
         </Announced>
       )}
       <Button
-        label={balance ? words.submit : copy.checking}
-        disabled={!request}
+        title={balance ? words.submit : copy.checking}
+        isDisabled={!request}
         onPress={() => setStep("review")}
       />
     </Sheet>
@@ -261,7 +261,7 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
           {lead}
         </Text>
       </View>
-      <Button label={copy.done} onPress={onClose} />
+      <Button title={copy.done} onPress={onClose} />
     </Sheet>
   )
 }
@@ -316,16 +316,16 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
       <View style={styles.buttons}>
         <View style={styles.half}>
           <Button
-            kind="secondary"
+            buttonStyle="secondary"
             icon="share-forward"
-            label={copy.ready.share}
+            title={copy.ready.share}
             onPress={() => void onShare()}
           />
         </View>
         <View style={styles.half}>
           <Button
             icon={copied ? "check" : "copy"}
-            label={copied ? copy.ready.copied : copy.ready.copy}
+            title={copied ? copy.ready.copied : copy.ready.copy}
             onPress={() => void onCopy()}
           />
         </View>
