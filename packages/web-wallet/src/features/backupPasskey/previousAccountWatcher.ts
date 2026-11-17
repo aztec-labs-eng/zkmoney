@@ -29,7 +29,7 @@ import {
   type ObsidionWallet,
   type RecoveryMetadata,
 } from "@obsidion/sdk"
-import { registeredOxideToken } from "@obsidion/front-core"
+import { getWebOxideToken } from "../../config/classArtifacts"
 import type { PreviousAccountParts } from "../../session/session"
 import { usdAtomicFloor } from "../../ui/format"
 import { claimSponsorContext } from "../registration/claimSponsorship"
@@ -600,7 +600,7 @@ export class PreviousAccountWatcher {
     const plans = await Promise.all(
       tokens.map(async (token) => {
         const [shape, most, dust] = await Promise.all([
-          registeredOxideToken(previous.wallet, contractService, token.l2Token).then((oxide) =>
+          getWebOxideToken(previous.wallet, contractService, token.l2Token).then((oxide) =>
             readSpendShape(previous.wallet, oxide, account.getAddress()),
           ),
           cap ?? moveCap(previous.session.page.chain, token.l2Token),
@@ -704,7 +704,7 @@ async function moveDeps(
     shape: async () =>
       readSpendShape(
         wallet,
-        await registeredOxideToken(wallet, contractService, token.l2Token),
+        await getWebOxideToken(wallet, contractService, token.l2Token),
         account.getAddress(),
       ),
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
