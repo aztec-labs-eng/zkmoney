@@ -270,7 +270,7 @@ export function openedLinks(deps: {
   return {
     view,
     pending: pending.readonly,
-    async open(url: string, { signedOut }: { signedOut: boolean }): Promise<void> {
+    async open(url: string, { signedOut }: { signedOut: () => boolean }): Promise<void> {
       const opening = ++turn
       const target = await linkTarget(url)
       if (opening !== turn) return
@@ -282,7 +282,7 @@ export function openedLinks(deps: {
       )
       batch(() => {
         current.set({ ...link, id, view, showClaim: claim.set })
-        pending.set(signedOut ? id : undefined)
+        pending.set(signedOut() ? id : undefined)
       })
     },
     close(): void {

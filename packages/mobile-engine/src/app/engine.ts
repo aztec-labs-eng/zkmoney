@@ -515,7 +515,7 @@ export function createEngine(deps: EngineDeps): Engine {
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async openLink({ url }) {
-      await openedLink.open(url, { signedOut: opened.get() === undefined })
+      await openedLink.open(url, { signedOut: () => opened.get() === undefined })
       return null
     },
     async closeLink() {
