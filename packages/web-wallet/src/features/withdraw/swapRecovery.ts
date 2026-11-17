@@ -182,11 +182,8 @@ export async function recoverStablecoinPayout(
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
   const nonce = record.stablecoinPayout?.nonce
-  if (!nonce || !record.l2TxHash || !record.deployment?.executor) {
+  if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
     throw new WalletError("withdraw.detailsUnstored", record.localId)
-  }
-  if (!canBuildRelease(record)) {
-    throw new Error("This withdrawal's details weren't stored, so this wallet can't act on it.")
   }
   const { config } = opts.session.page
   const l1 = l1PublicClient(config)

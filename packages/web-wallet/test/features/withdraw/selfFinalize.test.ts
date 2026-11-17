@@ -257,6 +257,7 @@ describe("selfFinalize", () => {
   describe("the executor the release goes through", () => {
     const LISTED = `0x${"e8".repeat(20)}`
     const wallet = { node: {}, signer: {}, wallet: {}, owner: {} } as never
+    const STOP = new Error("stop at the builder")
 
     beforeEach(() => {
       vi.clearAllMocks()
@@ -267,7 +268,7 @@ describe("selfFinalize", () => {
         account: WALLET,
         chain: { id: 11155111 },
       })
-      sdk.buildWithdrawFinalizationCall.mockRejectedValue(new Error("stop at the builder"))
+      sdk.buildWithdrawFinalizationCall.mockRejectedValue(STOP)
     })
 
     const executorOf = async (patch: Partial<WithdrawalRecord>) => {
@@ -277,7 +278,7 @@ describe("selfFinalize", () => {
           wagmi: WAGMI,
           from: WALLET,
         }),
-      ).rejects.toThrow("stop at the builder")
+      ).rejects.toThrow(STOP)
       return sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].executor
     }
 
@@ -289,7 +290,7 @@ describe("selfFinalize", () => {
           { node: {}, signer: {} } as never,
           { session, wagmi: WAGMI, from: WALLET },
         ),
-      ).rejects.toThrow("stop at the builder")
+      ).rejects.toThrow(STOP)
       const [deps, args] = sdk.buildWithdrawFinalizationCall.mock.calls[0]!
       expect(deps.wallet).toBeUndefined()
       expect(args).toMatchObject({ finalizationRequest: request })
@@ -303,7 +304,7 @@ describe("selfFinalize", () => {
           wagmi: WAGMI,
           from: WALLET,
         }),
-      ).rejects.toThrow(/Unlock your wallet/)
+      ).rejects.toMatchObject({ code: "account.unlockWithPasskey" })
       expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
     })
 

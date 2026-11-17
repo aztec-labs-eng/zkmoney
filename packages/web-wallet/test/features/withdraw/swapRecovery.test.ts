@@ -414,7 +414,7 @@ describe("recoverStablecoinPayout", () => {
           from: RECIPIENT,
           linkFragment: "frag",
         }),
-      ).rejects.toThrow(/weren't stored/)
+      ).rejects.toMatchObject({ code: "withdraw.detailsUnstored" })
       expect(h.runStablecoinPayoutRecovery).not.toHaveBeenCalled()
       expect(h.signMessage).not.toHaveBeenCalled()
     })
