@@ -1,5 +1,5 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
-import { Avatar, ListRow } from "../../ds"
+import { Avatar, ListRow } from "@obsidion/mobile-ds"
 import { rowWords } from "../../logic/contacts/contacts"
 
 /** A contact in a list, as the web's `ContactRow`: their avatar, their name and their tag. */
