@@ -1,7 +1,10 @@
 {
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "modules": ["WalletEngineModule", "WalletLinksModule"],
     "appDelegateSubscribers": ["UniversalLinkSubscriber"]
+  },
+  "android": {
+    "modules": ["money.zk.walletengine.WalletEngineModule"]
   }
 }
