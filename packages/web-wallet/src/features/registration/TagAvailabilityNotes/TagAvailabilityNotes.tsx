@@ -1,6 +1,6 @@
 import { Spinner } from "@obsidion/web-ds"
 import { tagError } from "../tagError"
-import { nameIsUnavailable, type NameAvailability } from "@obsidion/front-core"
+import { nameIsUnavailable, type NameAvailability } from "../nameAvailability"
 import { fmt } from "../../../lib/fmt"
 import copy from "./TagAvailabilityNotes.copy"
 
