@@ -2,13 +2,14 @@
  * What the chain and this wallet know about one L1 address. The fresh verdict and the privacy
  * rating both derive from it.
  */
-import type { Address } from "viem"
+import type { Address, PublicClient } from "viem"
 import { useMemo } from "react"
 import {
   derived,
   memoryStore,
   useLookup,
   useStore,
+  type QueryFactory,
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
@@ -16,7 +17,6 @@ import {
 import type {
   BridgeInRecord,
   Contact,
-  L1AddressActivity,
   Loaded,
   SipaDeposit,
   WithdrawalRecord,
@@ -38,6 +38,9 @@ export interface AddressFacts {
   localRead: boolean
 }
 
+/** An address's activity on the L1; each fact is undefined when its read did not answer. */
+export type L1AddressActivity = Pick<AddressFacts, "code" | "nonce" | "balance">
+
 export type AddressFactsRead =
   | { kind: "idle" }
   | { kind: "checking" }
@@ -45,6 +48,9 @@ export type AddressFactsRead =
   | { kind: "read"; facts: AddressFacts }
 
 const DEBOUNCE_MS = 300
+
+const settled = <T>(result: PromiseSettledResult<T>): T | undefined =>
+  result.status === "fulfilled" ? result.value : undefined
 
 /** A tombstoned contact is revived by activity newer than its removal. */
 const isLiveL1Contact = (contact: Contact): boolean => {
@@ -123,6 +129,30 @@ export function localVerdict(
     return { kind: "linked-deposit" }
   if (provenance.includes("saved-recipient")) return { kind: "withdrew-before" }
   return withdrawalsTo(target, withdrawals) > 0 ? { kind: "withdrew-before" } : null
+}
+
+/** Each address's nonce, ETH balance and code on the L1, read again on every read. */
+export function l1AddressActivities(
+  query: QueryFactory,
+  client: () => Pick<PublicClient, "getTransactionCount" | "getBalance" | "getCode">,
+) {
+  return query<[Address], L1AddressActivity>("l1AddressActivity", {
+    load: async (address) => {
+      const l1 = client()
+      const [nonce, balance, code] = await Promise.allSettled([
+        l1.getTransactionCount({ address }),
+        l1.getBalance({ address }),
+        l1.getCode({ address }),
+      ])
+      const codeRead = settled(code)
+      return {
+        code: code.status === "fulfilled" ? !!codeRead && codeRead !== "0x" : undefined,
+        nonce: settled(nonce),
+        balance: settled(balance),
+      }
+    },
+    stale: 0,
+  })
 }
 
 /** The facts from the L1 activity, the ENS name and the wallet's own records. */
