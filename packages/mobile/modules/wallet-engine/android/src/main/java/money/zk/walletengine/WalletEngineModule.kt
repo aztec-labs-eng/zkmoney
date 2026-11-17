@@ -25,6 +25,10 @@ class WalletEngineModule : Module() {
 
     /** The page's requests that send a transaction (`SignedMethod` in its protocol). */
     private val signed = setOf("send", "createPaylink")
+    /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
+    private val creating = setOf("createPasskey")
+    /** The page's requests that take a recorded passkey answer, which a release build refuses. */
+    private val recorded = setOf("signIn", "createPasskeyFromRecord")
 
     /** A debug build: one a person can attach a debugger to, which no store build is. */
     internal fun debuggable(context: Context): Boolean =
@@ -62,10 +66,10 @@ class WalletEngineModule : Module() {
 
     AsyncFunction("request") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
-        // A release build signs in through `signInWithPasskey` alone, so its JavaScript never
-        // holds a passkey's answer.
-        if (method == "signIn" && !debuggable(context)) {
-          throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer signs in.")
+        // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
+        // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+        if (method in recorded && !debuggable(context)) {
+          throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
         }
         started().request(method, params)
       }
@@ -80,6 +84,22 @@ class WalletEngineModule : Module() {
         val host = started()
         if (method !in signed) throw EngineException("WalletEngineRefused", "$method takes no signature.")
         host.signer.approving { host.request(method, params) }
+      }
+    }
+
+    /**
+     * A sign-up the user has just confirmed: the page may have Android create one passkey while the
+     * request runs, and read it once. The passkey it created signs from then on.
+     */
+    AsyncFunction("requestCreating") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in creating) throw EngineException("WalletEngineRefused", "$method creates no passkey.")
+        val (reply, created) = host.creator.approving { host.request(method, params) }
+        // The page creates a passkey only while no account is signed in, and the account that
+        // follows opens with it.
+        if (accepted(reply) && created != null) host.signer.credential = created
+        reply
       }
     }
 
