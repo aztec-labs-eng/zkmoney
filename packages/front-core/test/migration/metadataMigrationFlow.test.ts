@@ -806,13 +806,50 @@ describe("shared metadata migration", () => {
     expect(steps.broadcast).toHaveBeenCalledTimes(2)
   })
 
-  it("sends no transaction when the account binding changed", async () => {
-    const { drive, steps, stored } = fixture()
-    steps.binding = vi.fn(async () => "different-account")
-    await drive()
-    expect(stored().phase).toBe("needsAttention")
-    expect(steps.prepare).not.toHaveBeenCalled()
-    expect(steps.broadcast).not.toHaveBeenCalled()
+  it("prepares a run that sent nothing again under a republished deployment", async () => {
+    const { steps, persist, stored } = fixture()
+    steps.binding = vi.fn(async () => "republished-deployments")
+    const halted: MetadataMigrationRecord = {
+      ...newMetadataMigration("migration", "bound-deployments"),
+      phase: "needsAttention",
+      draft: "first-coordinates",
+      halt: "account",
+    }
+    await advanceMetadataMigration(halted, steps, persist, { start: true })
+    expect(steps.prepare).toHaveBeenCalledWith(
+      undefined,
+      expect.any(Function),
+      undefined,
+      expect.any(Function),
+    )
+    expect(stored()).toMatchObject({
+      binding: "republished-deployments",
+      plan: "signed-plan",
+      bootstrapTx: "bootstrap-hash",
+    })
+    expect(stored().halt).toBeUndefined()
+  })
+
+  it.each([
+    { bootstrapTx: "bootstrap-hash" },
+    { subscriptionTx: "subscription-hash" },
+    { fundsSent: true },
+  ])("keeps a run that sent %o halted under another binding", async (sent) => {
+    const { steps, persist, stored } = fixture()
+    steps.binding = vi.fn(async () => "republished-deployments")
+    const run = {
+      ...newMetadataMigration("migration", "bound-deployments"),
+      plan: "signed-plan",
+      ...sent,
+    }
+    await advanceMetadataMigration(run, steps, persist, { start: true })
+    expect(stored()).toMatchObject({
+      phase: "needsAttention",
+      halt: "account",
+      binding: "bound-deployments",
+      plan: "signed-plan",
+    })
+    expect(steps.ready).not.toHaveBeenCalled()
   })
 
   it("keeps a registration run waiting until its record update reaches the destination", async () => {

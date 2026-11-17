@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
 import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
@@ -81,7 +82,7 @@ function fixture(
     },
   } as unknown as ConstructorParameters<typeof FrozenMetadataMigrationSource>[0]
   const make = () => new FrozenMetadataMigrationSource(options)
-  return { runtime, saved, make }
+  return { runtime, saved, make, options }
 }
 
 /** Runs selection to exhaustion, as successive recoveries do; returns the batches and what is left. */
@@ -237,6 +238,23 @@ describe("a frozen source on the migration route", () => {
     expect(f.saved.size).toBe(0)
     expect(await source.remainingComplete()).toBe(true)
     expect(f.runtime.candidates).toHaveBeenLastCalledWith({ fresh: true })
+  })
+})
+
+describe("a frozen source whose destination was republished", () => {
+  it("plans again the unsent batches of the earlier deployment", async () => {
+    const f = fixture([note("medium")])
+    const plan = (factory: string) =>
+      new FrozenMetadataMigrationSource({
+        ...f.options,
+        destination: { ...f.options.destination, factory },
+        selfResolver: { resolve: async () => ({ messageSecret: new Fr(7n) }) },
+        approvalsOnly: () => true,
+      } as never).prepareRemaining()
+    await plan(addr("fa"))
+    await plan(addr("fb"))
+    expect(f.saved.get("remaining-0")?.abandoned).toBe(true)
+    expect(f.saved.get("remaining-1")).toMatchObject({ sourceSelection: ["medium"] })
   })
 })
 

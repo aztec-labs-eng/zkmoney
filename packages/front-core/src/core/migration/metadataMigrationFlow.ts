@@ -237,16 +237,30 @@ export async function advanceMetadataMigration(
   // A replacement for a stale plan is under way: a failed attempt keeps the plan stale.
   let replacing = false
   try {
-    if ((await steps.binding()) !== record.binding) {
-      throw new MigrationHaltedError(
-        "account",
-        "Switch back to the account and deployments used to start this upgrade",
-      )
+    // No hash means this driver never authorized RPC submission. A stale plan, or one under another
+    // binding that moved no funds, is prepared again with fresh consent; any other stop keeps it and
+    // its saved approvals. Submitted plans stay intact.
+    const unpublished = !record.bootstrapTx && !record.subscriptionTx
+    const binding = await steps.binding()
+    if (binding !== record.binding) {
+      if (!unpublished || record.fundsSent) {
+        throw new MigrationHaltedError(
+          "account",
+          "Switch back to the account and deployments used to start this upgrade",
+        )
+      }
+      await save({
+        binding,
+        plan: undefined,
+        draft: undefined,
+        phase: "preparing",
+        error: undefined,
+        halt: undefined,
+        stale: undefined,
+        refused: undefined,
+      })
     }
     if (start && !observeOnly && summary) await save({ summary })
-    // No hash means this driver never authorized RPC submission. A stale plan is prepared again,
-    // with fresh consent; any other stop keeps it and its saved approvals. Submitted plans stay intact.
-    const unpublished = !record.bootstrapTx && !record.subscriptionTx
     if (observeOnly && !record.plan) return record
     if (promptless && (!record.plan || record.stale)) throw new ApprovalNeededError()
     if (!observeOnly && record.phase === "needsAttention" && unpublished && record.stale) {
