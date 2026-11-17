@@ -31,12 +31,20 @@ const SPONSOR = {
   railId: 1,
   subscribe: { gate: { kind: "registration" } },
 } as unknown as ClaimSponsorContext
+const ESCROWS = getAddress("0x0000000000000000000000000000000000000004")
 const TUPLE = {
   l2Token: "0x03",
   portal: PORTAL,
   token: "0x0000000000000000000000000000000000000001",
   plainWithdrawalExecutor: "0x0000000000000000000000000000000000000008",
+  swapEscrowFactoryV2: ESCROWS,
+  l2Broadcaster: "0x07",
 } as unknown as OxideEnvTuple
+/** The account's Oxide account and its secret, which can take a swap's escrow back. */
+const RECOVERER = {
+  account: getAddress("0x00000000000000000000000000000000000000ee"),
+  secret: { toString: () => `0x${"5e".repeat(32)}` },
+}
 
 const plan = (over: Partial<WithdrawPlan> = {}): WithdrawPlan => ({
   recipient: RECIPIENT,
@@ -66,6 +74,8 @@ interface Exit {
   account?: ObsidionAccount
   operationId?: string
   rawAmount?: boolean
+  /** The escrow the burn's swap leg commits to. */
+  swap?: string
 }
 
 /** A burn whose node takes it at once, and whose block comes when the test says. */
@@ -77,6 +87,7 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}, refused?: Error) {
   const prover = createProver({ now })
   const exits: Exit[] = []
   const noted: ClaimSponsorContext[] = []
+  const recovered: OxideEnvTuple[] = []
   let mine!: () => void
   const mined = new Promise<void>((resolve) => (mine = resolve))
   const deps: WithdrawBurnDeps = {
@@ -90,6 +101,9 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}, refused?: Error) {
           account: options.userAccount,
           operationId: options.operationId,
           rawAmount: options.useRawAmount,
+          ...(options.withdrawal?.swap && {
+            swap: options.withdrawal.swap.escrowArgs.recoveryCommitment,
+          }),
         })
         if (refused) throw refused
         await options.onTxHash?.(BURN, { expiresAtMs: now() + 60_000 })
@@ -115,6 +129,10 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}, refused?: Error) {
       }),
     } as unknown as WithdrawBurnDeps["chain"],
     l1: {} as never,
+    async swapRecoverer(tuple) {
+      recovered.push(tuple)
+      return RECOVERER
+    },
     session: {
       wallet: fixed("wallet", { networkId: "0x01", node: {} } as never),
       withdrawals,
@@ -140,7 +158,7 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}, refused?: Error) {
           (s) => sent.push(s),
         ),
     )
-  return { burn, mine, exits, sent, noted, withdrawals }
+  return { burn, mine, exits, sent, noted, recovered, withdrawals }
 }
 
 describe("a withdrawal's burn", () => {
@@ -194,7 +212,60 @@ describe("a withdrawal's burn", () => {
     })
   })
 
-  const swap = plan({ coin: "USDC", route: { kind: "swap", quote: plan().route as never } })
+  it.each([
+    { coin: "USDC", amountOut: 11_000_000n, decimals: 6 },
+    { coin: "USDT", amountOut: 11_000_000n, decimals: 6 },
+    { coin: "ETH", amountOut: 4n * 10n ** 15n, decimals: 18 },
+  ] as const)(
+    "burns $coin to a swap escrow that pays the recipient, and keeps the swap on the record",
+    async ({ coin, amountOut, decimals }) => {
+      const page = burnOver()
+      const quote = { amountOut, decimals, relayerTip: 5n, floorAtomic: DAI }
+      const burning = page.burn(
+        plan({
+          coin,
+          receivedAtomic: amountOut,
+          receivedDecimals: decimals,
+          route: { kind: "swap", quote },
+        }),
+      )
+      await expect.poll(() => page.sent.length).toBe(1)
+      page.mine()
+      const record = await burning
+      const escrow = record.swapEscrow?.toLowerCase()
+      expect({
+        paid: page.exits.map(({ recipient, amount, swap }) => ({ recipient, amount, swap })),
+        recovered: page.recovered,
+        record: {
+          recipient: record.recipient,
+          output: record.swapOutput,
+          factory: record.swapEscrowFactory,
+          relayerTip: record.swapRelayerTip,
+          estimate: record.swapEstimatedOut,
+          decimals: record.swapOutputDecimals,
+        },
+      }).toEqual({
+        paid: [
+          {
+            recipient: escrow,
+            amount: (12n * DAI).toString(),
+            swap: record.swapRecoveryCommitment,
+          },
+        ],
+        recovered: [TUPLE],
+        record: {
+          recipient: RECIPIENT,
+          output: coin,
+          factory: ESCROWS,
+          relayerTip: "5",
+          estimate: amountOut.toString(),
+          decimals,
+        },
+      })
+      expect(escrow).not.toBe(RECIPIENT.toLowerCase())
+    },
+  )
+
   it.each<{
     refusal: string
     over?: Partial<WithdrawBurnDeps>
@@ -203,7 +274,11 @@ describe("a withdrawal's burn", () => {
     code: string
     data?: Record<string, string>
   }>([
-    { refusal: "a swap, which the page quotes none of", burned: swap, code: "invariant" },
+    {
+      refusal: "a bridge-out, which the page quotes none of",
+      burned: plan({ coin: "USDC", route: { kind: "bridge", choice: {} as never } }),
+      code: "invariant",
+    },
     { refusal: "a gas share", burned: plan({ gasAtomic: DAI }), code: "invariant" },
     {
       refusal: "a recipient the screening refuses",

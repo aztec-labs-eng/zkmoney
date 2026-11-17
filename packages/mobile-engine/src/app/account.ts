@@ -339,10 +339,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const store = core.sipaDeposits
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
-    const recoveryAccount = predictAccountAddressLocally(
-      required(tuple, "accountFactory") as Address,
-      deriveBootstrapKey(found.msk).address,
-    )
+    /** The account's Oxide account on `deployment`, which can take back its SIPA deposits and swap escrows. */
+    const recoveryAccountOn = (deployment: OxideEnvTuple) =>
+      predictAccountAddressLocally(
+        required(deployment, "accountFactory") as Address,
+        deriveBootstrapKey(found.msk).address,
+      )
+    const recoveryAccount = recoveryAccountOn(tuple)
 
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
     const teeWanted = memoryStore(false)
@@ -474,6 +477,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...sponsorship,
       chain: { ...chain, withdrawalExecutorAt },
       l1,
+      swapRecoverer: async (deployment) => ({
+        account: recoveryAccountOn(deployment),
+        secret: found.msk,
+      }),
       session: {
         wallet: fixed("wallet", wallet),
         withdrawals: core.withdrawals,

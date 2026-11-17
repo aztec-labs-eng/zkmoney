@@ -375,9 +375,9 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     }
   }
 
-  /** What `withdraw` can't send yet: any swap. */
+  /** What `withdraw` can't send yet: a gas share. */
   const unsendableOf = (view: WithdrawInputs["view"]) =>
-    view.onL1 && !view.direct ? ("swap" as const) : undefined
+    view.gasAtomic > 0n ? ("gas" as const) : undefined
 
   /** The review can be confirmed, and `withdraw` can send its route. */
   const confirmable = (view: WithdrawInputs["view"]) => view.valid && !unsendableOf(view)

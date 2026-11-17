@@ -88,10 +88,10 @@ export interface WithdrawView {
   /** The fee moved since the review opened: the review shows the new figures. */
   feeChanged: boolean
   /**
-   * What `withdraw` can't send yet, so the review can't be confirmed: `swap`, any route but DAI
-   * straight to Ethereum.
+   * What `withdraw` can't send yet, so the review can't be confirmed: `gas`, a gas share, which
+   * the page burns none of yet.
    */
-  unsendable?: "swap"
+  unsendable?: "gas"
   /** The review can be confirmed. */
   valid: boolean
 }

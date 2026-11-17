@@ -736,7 +736,55 @@ describe("the flow's live quote", () => {
     })
   })
 
-  it("carries a swap's estimate, and keeps its review unconfirmable until withdraw sends swaps", async () => {
+  const SWAPS = [
+    { coin: "USDC", estimate: { amountOut: 99_000_000n, decimals: 6 } },
+    { coin: "USDT", estimate: { amountOut: 99_000_000n, decimals: 6 } },
+    { coin: "ETH", estimate: { amountOut: 3n * 10n ** 16n, decimals: 18 } },
+  ] as const
+  it.each(SWAPS)(
+    "lets a $coin swap's review be confirmed, and burns the route on the quote it showed",
+    async ({ coin, estimate }) => {
+      const burn = burning({
+        withdrawQuotes: quotesOf({
+          executor: () => Promise.resolve({ fee: FEE, beneficiary: undefined }),
+          simulate: () => Promise.resolve({ ...swapQuote(estimate.amountOut), estimate }),
+        }),
+      })
+      const page = await signedIn(burn.held)
+      const flowId = await atAmount(page, { ...USDC_ON_ETHEREUM, coin })
+      await vi.waitFor(() =>
+        expect(page.withdraw()?.flow?.view.receivedAtomic).toBe(estimate.amountOut.toString()),
+      )
+      await page.request("withdrawEvent", { flowId, event: { type: "review" } })
+      await vi.waitFor(() => expect(page.withdraw()?.flow?.view.valid).toBe(true))
+      const { step, view } = page.withdraw()!.flow!
+      const replied = page.request("withdraw", { flowId })
+      burn.built.settle()
+      burn.sheet.settle(true)
+      burn.sent.settle()
+      expect(await replied).toEqual({ ok: true, value: { localId: "wdraw_1", txHash: BURN } })
+      const [sent] = burn.burned
+      expect({
+        step,
+        fee: view.feeAtomic,
+        unsendable: view.unsendable,
+        burned: burn.burned.length,
+        coin: sent?.coin,
+        route: sent?.route.kind,
+        quoted: sent?.route.kind === "swap" ? sent.route.quote.amountOut : undefined,
+      }).toEqual({
+        step: "review",
+        fee: (FEE + WITHDRAW_RELAYER_TIP).toString(),
+        unsendable: undefined,
+        burned: 1,
+        coin,
+        route: "swap",
+        quoted: estimate.amountOut,
+      })
+    },
+  )
+
+  it("keeps a review with a gas share unconfirmable, since the page burns no gas share", async () => {
     const burn = burning({
       withdrawQuotes: quotesOf({
         executor: () => Promise.resolve({ fee: FEE, beneficiary: undefined }),
@@ -745,21 +793,25 @@ describe("the flow's live quote", () => {
     })
     const page = await signedIn(burn.held)
     const flowId = await atAmount(page, USDC_ON_ETHEREUM)
-    await vi.waitFor(() => expect(page.withdraw()?.flow?.view.receivedAtomic).toBe("99000000"))
+    await page.request("withdrawEvent", { flowId, event: { type: "go", step: "gas" } })
+    await page.request("withdrawEvent", { flowId, event: { type: "gas", atomic: DAI.toString() } })
     await page.request("withdrawEvent", { flowId, event: { type: "review" } })
-    const { step, view } = page.withdraw()!.flow!
+    await vi.waitFor(() =>
+      expect(page.withdraw()?.flow?.recipient?.screening.status).toBe("compliant"),
+    )
+    const { step, gasAtomic, view } = page.withdraw()!.flow!
     const refused = await page.request("withdraw", { flowId })
     expect({
       step,
-      fee: view.feeAtomic,
+      gas: gasAtomic,
       unsendable: view.unsendable,
       valid: view.valid,
       refused: refused.failure?.code,
       burned: burn.burned.length,
     }).toEqual({
       step: "review",
-      fee: (FEE + WITHDRAW_RELAYER_TIP).toString(),
-      unsendable: "swap",
+      gas: DAI.toString(),
+      unsendable: "gas",
       valid: false,
       refused: "invariant",
       burned: 0,
