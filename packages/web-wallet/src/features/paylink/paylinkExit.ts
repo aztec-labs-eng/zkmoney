@@ -33,9 +33,8 @@ import {
   type OperationHandle,
   RAIL_VOUCHER,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "@obsidion/front-core"
+import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { withTimeout } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
@@ -52,9 +51,9 @@ import {
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type SwapOnWithdrawLeg,
+  type SwapLeg,
   type WithdrawStage,
-} from "@obsidion/front-core"
+} from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import { chainOf, type ChainSession, type Session } from "../../session/session"
 
@@ -123,7 +122,7 @@ export function cashOutLink(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapOnWithdrawLeg,
+  swap?: SwapLeg,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -159,7 +158,7 @@ export async function planCashOutSwap(
   recipient: Address,
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
-): Promise<SwapOnWithdrawLeg | undefined> {
+): Promise<SwapLeg | undefined> {
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
@@ -177,7 +176,7 @@ async function cashOutLinkFlow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapOnWithdrawLeg,
+  planned?: SwapLeg,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
@@ -228,8 +227,8 @@ async function cashOutLinkFlow(
   assertPaylinkSwapSource(swap, tuple)
   const { config } = deps.session.page
   const withdrawal = bridgeLeg
-    ? { ...withdrawalOptions(l1PublicClient(config), tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(l1PublicClient(config), tuple, swap)
+    ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
+    : withdrawalOptions(config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
@@ -247,7 +246,7 @@ async function cashOutLinkFlow(
     op,
     session: deps.session,
     // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
-    ownAllowance: false,
+    reportContext: "paylink:claim",
     record: {
       recipient,
       // Whoever held the link typed this address; no contact in this browser stands behind it.
