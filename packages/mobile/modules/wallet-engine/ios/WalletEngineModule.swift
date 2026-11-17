@@ -35,11 +35,12 @@ public final class WalletEngineModule: Module {
     }
 
     /// A payment the user has just confirmed: the page may ask the signed-in passkey for one
-    /// signature while the request runs.
+    /// signature while the request runs. Only a request the page's signing policy allows opens
+    /// that window, and an action request only for the action it names.
     AsyncFunction("requestSigned") {
       @MainActor (method: String, params: String) async throws -> String in
       let host = try Self.started()
-      guard Self.signed.contains(method) else {
+      guard SigningPolicy.bundled?.signs(method, params: params) == true else {
         throw Exception(
           name: "WalletEngineRefused", description: "\(method) takes no signature.")
       }
@@ -94,8 +95,6 @@ public final class WalletEngineModule: Module {
     }
   }
 
-  /// The page's requests that send a transaction (`SignedMethod` in its protocol).
-  private static let signed: Set<String> = ["send", "createPaylink"]
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
   private static let creating: Set<String> = ["createPasskey"]
   /// The page's requests that take a recorded passkey answer, which a release build refuses.
