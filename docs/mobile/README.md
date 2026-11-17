@@ -146,7 +146,7 @@ On the sandbox, a scripted run in a browser has the page send to another account
 - **iOS creates a passkey on this phone alone**, through `ASAuthorizationPlatformPublicKeyCredentialProvider`. The app offers no security key, and passkey-web's phone route refuses a passkey another device made. If iOS gives no PRF output at creation, the read asks for Face ID a second time.
 - **A sandbox build replays a recording.** iOS cannot ask under `localhost`, so `createPasskeyFromRecord` takes a `RecordedCreation`: the handle, iOS's answer and the read. Like a recorded sign-in, it must come from a passkey to throw away. A release build refuses it.
 
-Nobody has created a passkey through the app on a phone yet. A failed creation leaves the passkey on the phone, where the person deletes it in the Passwords app: the page's call that asks a browser to forget one does not reach iOS.
+No screen creates a passkey yet. A test build on an iPhone, with a button added for the test, and a debug build on a Pixel 7a, called through its debugger, have each created one. Both phones gave the PRF outputs at creation, so the second read has not run on a phone. A failed creation leaves the passkey on the phone, where the person deletes it in the Passwords app: the page's call that asks a browser to forget one does not reach iOS.
 
 ## Signing a payment
 
