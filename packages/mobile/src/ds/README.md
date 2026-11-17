@@ -2,7 +2,7 @@
 
 The app's tokens and the components its screens are built from. The design itself, which is the colors, gradients, shadows, spacing, radii, type, glyphs, fonts and the list of components, is `@obsidion/design-core`'s, a copy of the web design system's (`@obsidion/web-ds`) until web-ds draws from it after launch. The components are the app's own.
 
-- `core` holds design-core's modules as `pnpm design:sync` copies them, and the same command copies Sen into `assets/fonts`. Never edit them here: change `packages/design-core`, then run `pnpm design:sync`. `design.test.ts` fails when a copy differs from the source. [The shared design source](../../../../docs/conventions/design-core.md) explains the package.
+- `core` holds design-core's modules as `pnpm design:sync` copies them, and the same command copies Sen into `assets/fonts`. Never edit them here: change `packages/design/core`, then run `pnpm design:sync`. `design.test.ts` fails when a copy differs from the source. [The shared design source](../../../../docs/conventions/design-core.md) explains the package.
 
 - `tokens.ts` holds the values that screens and components share, by the names the app uses, and takes the design's from `core`; `docs/Tokens.md` lists its groups.
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in `docs/<Name>.md`, in the web design system's format.

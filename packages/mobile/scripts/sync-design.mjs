@@ -4,10 +4,10 @@
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { staticFonts } from "../../design-core/src/fonts.ts"
+import { staticFonts } from "../../design/core/src/fonts.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const source = resolve(app, "../design-core")
+const source = resolve(app, "../design/core")
 const modules = resolve(app, "src/ds/core")
 
 rmSync(modules, { recursive: true, force: true })

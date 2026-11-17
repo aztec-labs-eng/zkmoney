@@ -8,7 +8,7 @@ import { staticFonts } from "./core/fonts.ts"
 
 const ds = dirname(fileURLToPath(import.meta.url))
 const app = resolve(ds, "../..")
-const source = resolve(app, "../design-core")
+const source = resolve(app, "../design/core")
 const sync = "run `pnpm design:sync` and commit what it copies"
 
 test("src/ds/core is @obsidion/design-core's source", () => {
