@@ -24,6 +24,7 @@ import {
   rebuildPaylinks,
   selectContactDirectory,
   selectFeed,
+  swapWithdrawalAmounts,
   sweepLinks,
   TransferEventScanner,
   validateAddress,
@@ -257,6 +258,10 @@ export function activityItems(
     const amount = (atomic: bigint, decimals: number) => ({
       amount: { atomic: atomic.toString(), decimals },
     })
+    const l1Tx = (hash: string) => ({
+      hash,
+      ...(l1Explorer && { url: `${l1Explorer}/tx/${hash}` }),
+    })
     /** One withdrawal: a record, or a group as its head with the group's phase, sum and wait. */
     const withdrawal = (
       record: WithdrawalRecord,
@@ -272,9 +277,12 @@ export function activityItems(
         registrationTag?: string
       },
     ): ActivityItem => {
-      const { bridgeOut, l1TxHash } = record
+      const { bridgeOut, l1TxHash, swapOutput, swapExecuteTxHash } = record
       const { failure, intent, registrationTag } = shown
       const waiting = withdrawalWait(shown.waits, now)
+      // A failed exit released nothing, and a recovered one swapped nothing, so neither names a figure.
+      const unpaid = record.phase === "failed" || record.phase === "recovered"
+      const estimate = unpaid ? undefined : swapWithdrawalAmounts(record)?.estimate
       return {
         ...base,
         ...amount(parseUnits(shown.amount, record.tokenDecimals), record.tokenDecimals),
@@ -284,8 +292,20 @@ export function activityItems(
         ...(shown.label && { label: shown.label }),
         chain: bridgeOut ? { id: bridgeOut.chainId, name: bridgeOut.chainName } : { id: l1ChainId },
         recipient: record.recipient,
-        ...(l1TxHash && {
-          l1Tx: { hash: l1TxHash, ...(l1Explorer && { url: `${l1Explorer}/tx/${l1TxHash}` }) },
+        ...(l1TxHash && { l1Tx: l1Tx(l1TxHash) }),
+        ...(swapOutput && {
+          swap: {
+            coin: swapOutput,
+            ...(estimate && {
+              received: {
+                atomic: estimate.outAtomic.toString(),
+                decimals: estimate.outDecimals,
+                as: !bridgeOut ? "estimate" : bridgeOut.filledAmount ? "paid" : "minimum",
+              },
+              rate: estimate.rate,
+            }),
+            ...(swapExecuteTxHash && { tx: l1Tx(swapExecuteTxHash) }),
+          },
         }),
         ...(intent && { intent }),
         ...(registrationTag && { registrationTag }),

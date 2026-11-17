@@ -15,6 +15,7 @@ import {
   openWithdrawFlow,
   selectWithdrawQuote,
   shownQuote,
+  sponsorshipRefusal,
   swapsTo,
   withdrawAsks,
   withdrawInitial,
@@ -66,6 +67,18 @@ const FRESH_FIELDS = [
   "l2Broadcaster",
   "plainWithdrawalExecutor",
 ] as const satisfies readonly (keyof OxideEnvTuple)[]
+
+/**
+ * A burn's failure in the code its words key on: why the fee's sponsor refused it, as the web
+ * wallet's withdraw sheet words it. A withdrawal spends the account's own allowance. Anything else
+ * stays as it was.
+ */
+const burnFailure = (error: unknown): unknown => {
+  const refusal = sponsorshipRefusal(error, true)
+  if (!refusal) return error
+  const detail = error instanceof Error ? error.message : String(error)
+  return new WalletError(refusal, detail, { cause: error })
+}
 
 /** What the network offers a withdrawal of the account's token. */
 export interface WithdrawFacts {
@@ -591,7 +604,8 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
                 ...(record.l2TxHash && { txHash: record.l2TxHash }),
               })
               return record
-            } catch (error) {
+            } catch (thrown) {
+              const error = burnFailure(thrown)
               burning.update((was) => was && { ...was, error })
               throw error
             }

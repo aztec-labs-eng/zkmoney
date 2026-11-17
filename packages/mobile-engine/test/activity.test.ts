@@ -329,6 +329,70 @@ describe("activityItems' withdrawals", () => {
     expect(filled).toMatchObject({ id: "b", chain: { id: 8453, name: "Base" }, bridgeFilled: true })
   })
 
+  const USDC = 10n ** 6n
+  const SWAP = `0x${"5a".repeat(32)}` as const
+  /** 12.5 DAI to USDC with its fee known: 0.25 DAI to the executor's relayer, 0.25 to the swap's. */
+  const swapped = (over: Partial<WithdrawalRecord>) =>
+    record({
+      l2TxHash: BURN,
+      relayerTip: (DAI / 4n).toString(),
+      swapOutput: "USDC",
+      swapRelayerTip: (DAI / 4n).toString(),
+      swapEstimatedOut: (24n * USDC).toString(),
+      swapOutputDecimals: 6,
+      ...over,
+    })
+
+  it("shows a swap's quoted figure, its rate per DAI swapped and its swap on Etherscan", () => {
+    const [item] = listed([swapped({ phase: "done", swapExecuteTxHash: SWAP, endTime: NOW })])
+    expect(item).toMatchObject({
+      swap: {
+        coin: "USDC",
+        received: { atomic: (24n * USDC).toString(), decimals: 6, as: "estimate" },
+        rate: 2,
+        tx: { hash: SWAP, url: `https://sepolia.etherscan.io/tx/${SWAP}` },
+      },
+    })
+  })
+
+  it.each([
+    { name: "a bridge's floor until it fills", filledAmount: undefined, as: "minimum", out: 23n },
+    { name: "what the fill paid once it fills", filledAmount: 25n, as: "paid", out: 25n },
+  ] as const)("shows $name", (row) => {
+    const bridgeOut = {
+      chainId: 8453,
+      chainName: "Base",
+      minReceived: (23n * USDC).toString(),
+      acrossFee: "0",
+      ...(row.filledAmount && { filledAmount: (row.filledAmount * USDC).toString() }),
+    } as WithdrawalRecord["bridgeOut"]
+    const [item] = listed([
+      swapped({ phase: "bridging", swapEstimatedOut: undefined, bridgeOut, phaseEnteredAt: NOW }),
+    ])
+    expect(item).toMatchObject({
+      swap: { received: { atomic: (row.out * USDC).toString(), decimals: 6, as: row.as } },
+    })
+  })
+
+  it.each(["failed", "recovered"] as const)(
+    "names no figure or rate for a swap that %s, and keeps its swap transaction",
+    (phase) => {
+      const [item] = listed([swapped({ phase, swapExecuteTxHash: SWAP, endTime: NOW })])
+      expect(item).toMatchObject({ swap: { coin: "USDC", tx: { hash: SWAP } } })
+      expect(item).not.toHaveProperty("swap.received")
+      expect(item).not.toHaveProperty("swap.rate")
+    },
+  )
+
+  it("names no figure or rate for a swap until its fee is known", () => {
+    const [item] = listed([
+      swapped({ phase: "swapping", relayerTip: undefined, phaseEnteredAt: NOW }),
+    ])
+    expect(item).toMatchObject({ swap: { coin: "USDC" } })
+    expect(item).not.toHaveProperty("swap.received")
+    expect(item).not.toHaveProperty("swap.rate")
+  })
+
   it("says a release that waits past the hour is delayed, and still pending", () => {
     const [item] = listed([
       record({ phase: "l2_mined", l2TxHash: BURN, phaseEnteredAt: NOW - 2 * HOUR }),

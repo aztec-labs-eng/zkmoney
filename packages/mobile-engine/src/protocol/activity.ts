@@ -1,6 +1,7 @@
 /** The account's activity: every movement of its funds. */
 
 import type { EngineFailure } from "../protocol"
+import type { WithdrawCoin } from "./withdraw"
 
 /** A figure in a token's base units: whole units as decimal text, and the token's decimals. */
 export interface EngineAmount {
@@ -63,6 +64,25 @@ export interface WithdrawalWaiting {
   swappedTo?: string
 }
 
+/**
+ * A withdrawal's swap, as the web wallet's withdrawal detail shows it. `received` and `rate` come
+ * from the quote the burn committed to: absent until the fee is known, and once it failed or was
+ * recovered.
+ */
+export interface WithdrawalSwap {
+  /** The coin the escrow swaps the DAI to. */
+  coin: WithdrawCoin
+  /**
+   * What the recipient gets in `coin`: the swap's quote (`estimate`), a bridge's floor
+   * (`minimum`), or what the bridge's fill paid (`paid`).
+   */
+  received?: EngineAmount & { as: "estimate" | "minimum" | "paid" }
+  /** Units of `coin` per DAI swapped. */
+  rate?: number
+  /** The L1 transaction that ran the swap, and its page where the chain has an explorer. */
+  tx?: { hash: string; url?: string }
+}
+
 /** One movement of the account's funds, as the activity lists it. */
 export type ActivityItem = {
   id: string
@@ -109,6 +129,8 @@ export type ActivityItem = {
       registrationTag?: string
       /** The bridge filled it on the destination chain. */
       bridgeFilled?: true
+      /** It pays the recipient another coin than DAI, through a swap on Ethereum. */
+      swap?: WithdrawalSwap
       /** It waits longer than usual. It has not failed. */
       delayed?: true
       /** What it waits on. Absent once it is paid or recovered. */
