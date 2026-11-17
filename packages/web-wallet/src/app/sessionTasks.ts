@@ -11,27 +11,22 @@ import {
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
-  chainPricing,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
   claimReversalReports,
   derived,
   ensContactNames,
-  interruptedSweep,
   liveStore,
   memoryStore,
   notificationStamps,
   oldVersionWithdrawalTask,
-  operationsSettle,
   payerApprovals,
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
   provingBusy,
-  provingMarks,
   rebuildPaylinks,
-  registrationPricing,
   isMoveBurn,
   keyedService,
   moveQuotes,
@@ -62,7 +57,6 @@ import {
   type PendingRegistrationRecord,
   type Prover,
   type ReadonlyStore,
-  type RegistrationPricing,
   type SipaBroadcastsDeps,
   type SipaProcessingState,
   type Service,
@@ -86,7 +80,6 @@ import { metadataRecordStates, oldVersionsByRecord } from "../features/migration
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
-import { reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -114,12 +107,22 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
+import {
+  interruptedSweep,
+  operationsSettle,
+  provingMarks,
+} from "../features/operations/operationsTasks"
 import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
+import {
+  chainPricing,
+  registrationPricing,
+  type RegistrationPricing,
+} from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -722,11 +725,7 @@ export function sessionTasks(session: Core) {
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
-    chainPricing(
-      () => session.page,
-      () => l1PublicClient(session.page.config),
-    ),
-    reportShortAsk,
+    chainPricing(() => session.page),
   )
   const funding = fundingTransfers(
     page.query,
@@ -825,7 +824,6 @@ export function sessionTasks(session: Core) {
       withdrawals,
       operations,
       activeSince: () => deps.page.activeSince.get(),
-      now: deps.page.now,
     }),
     ...(work?.tasks ?? []),
   ]

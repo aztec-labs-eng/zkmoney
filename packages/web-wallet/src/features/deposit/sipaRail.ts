@@ -33,8 +33,7 @@ import {
   type Service,
   type SipaRow,
 } from "@obsidion/front-core"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 
