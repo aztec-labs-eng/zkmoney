@@ -26,7 +26,6 @@ import {
   signAccountDigest,
   deriveBootstrapKey,
   consentDigest,
-  readRegistrationSchedule,
   readSipaFunding,
   settledBalance,
   submissionGone,
@@ -45,8 +44,7 @@ import {
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { requireTupleField } from "../../config/oxideTuple"
 import {
   assertSweepCapacity,
   readSipaDeployed,
@@ -62,6 +60,7 @@ import {
   type L1ExitStage,
 } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
+import { readRegistrationSchedule } from "./registrationTerms"
 import { requireNameClaim } from "./nameClaim"
 import { seededRegistrationSalt } from "./registrationDepositSeed"
 import type { OnboardingKeys } from "../../session/account"
@@ -141,7 +140,7 @@ export async function manualRegistrationSweep(
       reader: createOxideL1Reader(publicClient),
       derive: createRegistrationSipaDeriver({ publicClient, env, tuple }),
       claim: (...args) => requireNameClaim(session, ...args),
-      schedule: () => readRegistrationSchedule(session.page, l1PublicClient(config)),
+      schedule: () => readRegistrationSchedule(session.page),
       cap: () =>
         chain.feeTokenBridgeTuple
           .read()
