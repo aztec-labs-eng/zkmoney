@@ -5,6 +5,7 @@ import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  capacityRegistry,
   claimSipaDeposits,
   createCatchUp,
   createChainFacts,
@@ -14,6 +15,7 @@ import {
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fixed,
   keyedService,
   memoryStore,
   openSessionCore,
@@ -22,8 +24,10 @@ import {
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
+  slotGrids,
   within,
   type Database,
+  type DepositFactsConfig,
   type Prover,
   type QueryFactory,
 } from "@obsidion/front-core"
@@ -43,6 +47,7 @@ import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
+import { openDepositReads } from "./deposit"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -65,6 +70,8 @@ export interface WalletContext {
   linkOrigin: string
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
+  /** The profile's names and order of the coins, and Main's portals. */
+  deposit: DepositFactsConfig
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -98,6 +105,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     { query: page.query, client: () => l1 },
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
+  const deposits = openDepositReads({
+    config: ctx.deposit,
+    chain,
+    client: () => l1,
+    swapChainId: BigInt(l1ChainId),
+    query: page.query,
+    capacity: capacityRegistry({
+      network,
+      client: () => l1,
+      wallet: fixed("wallet", wallet),
+      preBootNode: () => wallet.node,
+      query: page.query,
+    }),
+    slotGrid: slotGrids(page.query, () => wallet.node),
+    now: page.now,
+  })
 
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
@@ -276,6 +299,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts,
       operations,
       milestones: core.milestones,
+      deposits,
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

@@ -9,6 +9,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  type DepositTokens,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
@@ -23,6 +24,7 @@ import {
 } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
+import type { DepositReads } from "../src/app/deposit"
 import type {
   ActivityItem,
   EngineActivity,
@@ -59,6 +61,23 @@ const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): Account
   transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
 })
 
+const DAI_COIN = {
+  address: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+  symbol: "DAI",
+  decimals: 18,
+  settlesIn: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+  swapped: false,
+} as const
+const COINS: DepositTokens = { options: [DAI_COIN], offered: [DAI_COIN], settlement: DAI_COIN }
+/** Deposit reads whose coins are a real query entry, and whose limits no test asks for. */
+const deposits = (): DepositReads => ({
+  coins: queries({ pace: createPace(), visible: memoryStore(true), now: Date.now })<
+    [],
+    DepositTokens
+  >("depositTokens", { load: () => Promise.resolve(COINS) })(),
+  limits: () => Promise.reject(new WalletError("invariant", "no limits are read here")),
+})
+
 const operations = () => createOperations({ db: openDatabase(memoryBackend()), now: Date.now })
 /** A node whose receipts put every transaction in a block. */
 const inBlock = { getTxReceipt: () => Promise.resolve({ blockNumber: BLOCK }) } as never
@@ -67,6 +86,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   operations: operations(),
   milestones: createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 }),
+  deposits: deposits(),
   node: inBlock,
   activity: activity(memoryStore(NOTHING_YET).readonly),
   contacts: {
@@ -184,6 +204,31 @@ describe("engine state", () => {
 })
 
 describe("engine account", () => {
+  it("adds the deposit to the account once a screen asks for the coins, and not before", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(page.balance()).toBeDefined())
+    expect(page.states.at(-1)?.account).not.toHaveProperty("deposit")
+    expect(await page.request("depositAction", '{"action":"coins"}')).toEqual({
+      ok: true,
+      value: null,
+    })
+    await vi.waitFor(() =>
+      expect(page.states.at(-1)?.account?.deposit).toEqual({
+        coins: [
+          {
+            token: DAI_COIN.address,
+            symbol: "DAI",
+            decimals: 18,
+            settlesIn: DAI_COIN.settlesIn,
+            swapped: false,
+          },
+        ],
+      }),
+    )
+  })
+
   it("shows the account and its balance, complete while the last pass stored every deposit", async () => {
     vi.useFakeTimers()
     let endFirst!: (pass: DepositPass) => void

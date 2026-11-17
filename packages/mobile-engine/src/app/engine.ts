@@ -35,6 +35,7 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { openDeposit, type DepositReads } from "./deposit"
 import type { Paid, Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
@@ -67,6 +68,8 @@ export interface OpenedAccount extends Payments {
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   milestones: Milestones
+  /** What the deposit screens read. */
+  deposits: DepositReads
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -249,10 +252,11 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const deposit = openDeposit({ reads: () => signedIn().deposits, failureOf })
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts],
-    (booted, held, read, complete, list, people): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, deposit.state],
+    (booted, held, read, complete, list, people, funding): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -280,6 +284,7 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(funding && { deposit: funding }),
         },
       }),
     }),
@@ -393,10 +398,7 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    async depositAction({ action }) {
-      signedIn()
-      throw new WalletError("invariant", `the page serves no deposit ${action} yet`)
-    },
+    depositAction: (action) => deposit.act(action),
   }
   return {
     state,
