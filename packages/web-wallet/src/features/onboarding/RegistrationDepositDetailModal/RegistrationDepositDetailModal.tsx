@@ -19,8 +19,7 @@ import {
   serviceStatus,
   useStore,
 } from "@obsidion/front-core"
-import { errorCopy } from "@obsidion/front-core"
-import { errorMessage } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { useSipaRecord } from "../../sipa/useDepositWatch"
 import {

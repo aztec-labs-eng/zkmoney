@@ -1,6 +1,6 @@
 import { isClaimAttemptsExhausted, isClaimConflict } from "@obsidion/front-core"
 import { passkeyWritten } from "@obsidion/passkey-web"
-import { errorCopy } from "@obsidion/front-core"
+import { errorCopy } from "../../errors/catalog"
 import { NameTakenError } from "./oxideOnboarding"
 
 /** Shown in place of the deposit address where this network prices no registration a sweep can take. */
