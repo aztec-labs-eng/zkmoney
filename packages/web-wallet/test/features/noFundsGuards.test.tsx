@@ -44,6 +44,7 @@ vi.mock("../../src/features/withdraw/useWithdrawals", () => ({
 vi.mock("../../src/features/contacts/contactPay", () => ({
   runContactPay: vi.fn(),
   recipientUpgraded: async () => true,
+  RecipientNotUpgradedError: class RecipientNotUpgradedError extends Error {},
 }))
 vi.mock("../../src/features/contacts/SendScreen/SendScreen", () => ({ SendScreen: () => null }))
 vi.mock("../../src/features/actionGate", async (importOriginal) => ({

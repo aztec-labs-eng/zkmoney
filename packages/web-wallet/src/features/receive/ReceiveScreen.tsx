@@ -2,7 +2,7 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, useStore } from "@obsidion/front-core"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -13,7 +13,7 @@ import { requestShareText } from "../requests/shareView"
 import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../registration/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
-import { requestFromContact } from "../contacts/contactPay"
+import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
 import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
@@ -129,7 +129,7 @@ export function ReceiveScreen() {
       await clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
       navigate(REQUESTS_PATH)
     } catch (e) {
-      if (e instanceof WalletError && e.code === "contact.notUpgraded") {
+      if (e instanceof RecipientNotUpgradedError) {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
         setSendError(
