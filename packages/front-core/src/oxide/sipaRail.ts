@@ -12,8 +12,11 @@ import {
   BroadcasterContract,
   ContractService,
   DEFAULT_CONTRACTS,
+  getBroadcasterArtifact,
   predictAccountAddressLocally,
+  resolveInstanceArtifact,
   sipaNullifierHidingKey,
+  type createClassArtifactResolver,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -36,6 +39,22 @@ export interface SipaRailPage {
   /** A public client on that L1. */
   client(): PublicClient
 }
+
+/**
+ * The broadcaster artifact of the instance at an address, through the profile's class catalog
+ * `resolve`. `instance`: the broadcaster's on-chain instance when the caller already read it.
+ */
+export const broadcasterArtifactOf =
+  (
+    resolve: ReturnType<typeof createClassArtifactResolver> | undefined,
+  ): ChainReads["broadcasterArtifact"] =>
+  (wallet, address, instance) =>
+    resolveInstanceArtifact(
+      instance ? { getContract: async () => instance } : wallet.node,
+      typeof address === "string" ? AztecAddress.fromStringUnsafe(address) : address,
+      getBroadcasterArtifact,
+      resolve,
+    )
 
 /** The pinned deployment's token, which every self-derived address names before it is funded. */
 export async function pinnedToken(
