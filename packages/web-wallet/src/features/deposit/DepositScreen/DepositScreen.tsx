@@ -114,8 +114,8 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError, openDepositHandOutFlow } from "@obsidion/front-core"
-import { depositHandOutReports } from "../depositHandOutReports"
+import { AddressesPublishingError } from "../addressesPublishing"
+import { openDepositHandOutFlow } from "../depositHandOutFlow"
 import { openDepositScreenFlow, type DepositScreenInputs } from "./depositScreenFlow"
 import { depositScreenStart } from "./depositScreenTransition"
 import {
@@ -318,7 +318,7 @@ function DepositScreenBody({
   const addresses = (walletBuilt && contracts && !claiming && sipaAddresses) || undefined
   const account = identity?.address
   const handOut = useScreenFlow({ handle, account, addresses, sheetOpen }, (latest) =>
-    openDepositHandOutFlow(latest, session.sipaDeposits.view, depositHandOutReports(friendlyError)),
+    openDepositHandOutFlow(latest, session.sipaDeposits.view, friendlyError),
   )
   const handedOut = useStore(handOut.state)
   const { address: deposit, failed: resolveFailed } = handedOut
