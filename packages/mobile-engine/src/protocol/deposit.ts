@@ -68,6 +68,16 @@ export interface DepositAddress {
    * check. DEP.9.
    */
   problem?: "limit" | "capacity"
+  /**
+   * What the balance gains from spotted funds: the sweep's net once it names its fee, else what
+   * reached the address less the fee read when it was spotted. Absent while unknown, and for a coin
+   * the address swaps until the swap runs. DEP.9.
+   */
+  arriving?: EngineAmount & { token: string }
+  /** About how long until the balance holds spotted funds, as of their last read. DEP.9. */
+  arrivalMinutes?: number
+  /** What the balance received, once arrived: what reached the address while the fee is unknown. DEP.9. */
+  arrived?: EngineAmount & { token: string }
 }
 
 /** The shown address's balance on Ethereum, read every few seconds while a screen watches. DEP.9. */
@@ -109,7 +119,7 @@ export type DepositAction =
   | { action: "dropAddress" }
   /** Starts or stops reading the held address's balance every few seconds. DEP.9. */
   | { action: "watch"; on: boolean }
-  /** Reads the held address's balance now, and why its funds wait. DEP.9. */
+  /** Reads the held address's balance now, and what its funds come to. DEP.9. */
   | { action: "check" }
   /** Reads again why a funded deposit is still waiting. DEP.10. */
   | { action: "recheck"; sipaAddress: string }

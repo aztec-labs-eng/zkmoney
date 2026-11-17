@@ -81,11 +81,25 @@ export interface DepositReads {
   /** The limits of `token`, with the network's capacity for it read now. */
   limits(token: string, signal?: AbortSignal): Promise<DepositLimits>
   /**
-   * Why what an address holds of `token`, counted in its row's units, isn't credited as it is, with
-   * the coin's limits and the network's capacity read now.
+   * What an address holds of `token`, counted in its row's units, comes to: why it isn't credited as
+   * it is, what the sweep keeps, and when it arrives, with the coin's limits and the network's
+   * capacity read now.
    */
-  problem(token: string, heldRow: bigint, signal?: AbortSignal): Promise<DepositAddress["problem"]>
+  spotted(token: string, heldRow: bigint, signal?: AbortSignal): Promise<SpottedRead>
 }
+
+/** A read of the funds an address holds. */
+export interface SpottedRead {
+  problem?: DepositAddress["problem"]
+  /** What the sweep keeps, in the row's units. */
+  fee: bigint
+  /** Absent when the slot grid can't be read. */
+  arrivalMinutes?: number
+}
+
+/** About how long a deposit spotted at `nowSeconds` takes to reach the balance. */
+const arrivalAt = (grid: ArrivalGrid, nowSeconds: number) =>
+  depositArrivalMinutes(depositArrivalSeconds({ nowSeconds, ...grid }))
 
 /** What a screen shows of a read of the network's capacity for an address, which names no amount. */
 export function capacityOf(eligibility: CapacityEligibility): DepositLimits["capacity"] {
@@ -191,11 +205,7 @@ export function depositLimits(input: {
     minimum: amount(parseUnits("1", coin.decimals), coin.decimals),
     ...(limitNow !== undefined && { limitNow: amount(limitNow, coin.decimals) }),
     fee: amount(quote.sweepFeeAtomic, settlementOf(tokens, coin).decimals),
-    ...(grid && {
-      arrivalMinutes: depositArrivalMinutes(
-        depositArrivalSeconds({ nowSeconds: input.nowSeconds, ...grid }),
-      ),
-    }),
+    ...(grid && { arrivalMinutes: arrivalAt(grid, input.nowSeconds) }),
     capacity: capacityOf(eligibility),
   }
 }
@@ -241,10 +251,19 @@ export function openDepositReads(deps: DepositReadDeps): DepositReads {
         nowSeconds: Math.floor(deps.now() / 1000),
       })
     },
-    async problem(token, heldRow, signal) {
+    async spotted(token, heldRow, signal) {
       const tokens = await coins.read(signal)
       const coin = coinOf(tokens.options, token)
-      return spottedProblem({ coin, tokens, ...(await assess(coin)), heldRow })
+      const [read, grid] = await Promise.all([
+        assess(coin),
+        bestEffort("unknown", deps.slotGrid.read(signal)),
+      ])
+      const problem = spottedProblem({ coin, tokens, ...read, heldRow })
+      return {
+        ...(problem && { problem }),
+        fee: read.quote.sweepFeeAtomic,
+        ...(grid && { arrivalMinutes: arrivalAt(grid, Math.floor(deps.now() / 1000)) }),
+      }
     },
   }
 }
@@ -302,14 +321,27 @@ const spottedOf = (record: SipaDeposit): DepositAddress["spotted"] => {
   return atomic > 0n ? { ...amount(atomic, row.decimals), token: row.token } : undefined
 }
 
-/** What an assessment of an address's waiting funds was made over. */
-const fundsKey = (record: SipaDeposit) =>
-  `${record.tokenAddress?.toLowerCase() ?? ""}:${record.heldBalance ?? "0"}`
+/** The last read of the funds an address held. */
+interface Assessed extends SpottedRead {
+  address: string
+  token: string
+  /** The balance it read, in the row's units. */
+  held: string
+}
 
-/** Why the funds an address held, as the last assessment of them found. */
-interface Assessed {
-  key: string
-  problem?: DepositAddress["problem"]
+/** `assessed` read the funds `record` holds of its token now. */
+const readOf = (assessed: Assessed | undefined, record: SipaDeposit) =>
+  !!assessed &&
+  same(assessed.address, record.sipaAddress) &&
+  same(assessed.token, record.tokenAddress ?? "") &&
+  assessed.held === (record.heldBalance ?? "0")
+
+/** What the balance gains from `record`, once its sweep names the fee. */
+const creditOf = (record: SipaDeposit): DepositAddress["arriving"] => {
+  const row = rowOf(record)
+  if (!row) return undefined
+  const { netAtomic, feeKnown } = depositAmounts(record, row.decimals)
+  return feeKnown ? { ...amount(netAtomic, row.decimals), token: row.token } : undefined
 }
 
 const addressOf = (
@@ -318,22 +350,38 @@ const addressOf = (
   assessed: Assessed | undefined,
 ): DepositAddress => {
   const broadcast = addressBroadcastOf(records, held.address)
-  const record = records?.loaded ? selectSipaDeposit(records, held.address) : undefined
-  const phase =
-    !record || !fundsReached(record) ? "ready" : sipaSweepsReceived(record) ? "arrived" : "spotted"
-  const spotted = record && phase !== "ready" ? spottedOf(record) : undefined
-  const problem =
-    record && phase === "spotted" && assessed?.key === fundsKey(record)
-      ? assessed.problem
-      : undefined
-  return {
+  const shown = {
     address: held.address,
     name: held.name,
     source: held.source ?? "derived",
     ...(broadcast && { broadcast }),
-    phase,
+  }
+  const record = records?.loaded ? selectSipaDeposit(records, held.address) : undefined
+  if (!record || !fundsReached(record)) return { ...shown, phase: "ready" }
+  const spotted = spottedOf(record)
+  if (sipaSweepsReceived(record)) {
+    const arrived = creditOf(record) ?? spotted
+    return { ...shown, phase: "arrived", ...(spotted && { spotted }), ...(arrived && { arrived }) }
+  }
+  // A read of another address says nothing of this one; one of other funds, nothing of why these wait.
+  const read = assessed && same(assessed.address, record.sipaAddress) ? assessed : undefined
+  const problem = readOf(read, record) ? read?.problem : undefined
+  // A swap's rate is only known once it runs.
+  const fee =
+    read && same(read.token, record.tokenAddress ?? "") && !record.rowToken ? read.fee : undefined
+  const left = spotted && fee !== undefined ? BigInt(spotted.atomic) - fee : undefined
+  const arriving =
+    creditOf(record) ??
+    (spotted && left !== undefined
+      ? { ...spotted, atomic: (left > 0n ? left : 0n).toString() }
+      : undefined)
+  return {
+    ...shown,
+    phase: "spotted",
     ...(spotted && { spotted }),
     ...(problem && { problem }),
+    ...(arriving && { arriving }),
+    ...(read?.arrivalMinutes !== undefined && { arrivalMinutes: read.arrivalMinutes }),
   }
 }
 
@@ -424,15 +472,19 @@ export function openDeposit({
     const saved = records.get()
     return shown && saved?.loaded ? selectSipaDeposit(saved, shown.address) : undefined
   }
-  /** Reads why the held address's funds wait: once for each balance it holds, or anew on a check. */
+  /** Reads what the held address's funds come to: once for each balance it holds, or anew on a check. */
   const assess = async (deposits: DepositReads, again: boolean) => {
     const record = heldRecord()
     const heldRow = BigInt(record?.heldBalance ?? 0)
     if (!record?.tokenAddress || heldRow === 0n || sipaSweepsReceived(record)) return
-    const key = fundsKey(record)
-    if (!again && assessed.get()?.key === key) return
-    const problem = await deposits.problem(record.tokenAddress, heldRow)
-    assessed.set({ key, ...(problem && { problem }) })
+    if (!again && readOf(assessed.get(), record)) return
+    const read = await deposits.spotted(record.tokenAddress, heldRow)
+    assessed.set({
+      address: record.sipaAddress,
+      token: record.tokenAddress,
+      held: heldRow.toString(),
+      ...read,
+    })
   }
 
   const state = derived(

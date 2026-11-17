@@ -93,7 +93,7 @@ const deposits = (): DepositReads => ({
     DepositTokens
   >("depositTokens", { load: () => Promise.resolve(COINS) })(),
   limits: () => Promise.reject(new Error("no limits are read here")),
-  problem: () => Promise.reject(new Error("no problem is read here")),
+  spotted: () => Promise.reject(new Error("no funds are read here")),
 })
 
 export const operations = () =>
