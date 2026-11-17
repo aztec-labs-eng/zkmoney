@@ -32,6 +32,7 @@ export default migrated({
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
     "src/oxide/chainFacts.ts",
+    "src/oxide/chainReads.ts",
     "src/oxide/oxideTupleField.ts",
   ],
   react: [
@@ -65,6 +66,8 @@ export default migrated({
     "test/oxide/oxideRegistrationResume.test.ts",
     "test/oxide/chainFacts.test.ts",
     "test/oxide/chainFactsDeps.ts",
+    "test/oxide/chainReads.test.ts",
+    "test/oxide/savingsPrices.test.ts",
     "test/e2e/reorg.e2e.ts",
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],
