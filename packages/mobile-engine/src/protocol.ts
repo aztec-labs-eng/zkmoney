@@ -7,11 +7,13 @@
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 
 /**
@@ -26,6 +28,8 @@ export interface EngineFailure {
   detail?: string
   /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
+  /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
+  passkeyWritten?: true
 }
 
 export interface EngineAccount extends SignedInAccount {
@@ -61,7 +65,11 @@ export interface EngineState {
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
-export interface EngineRequests extends AccountRequests, PaymentRequests, ContactRequests {}
+export interface EngineRequests
+  extends AccountRequests,
+    PaymentRequests,
+    ContactRequests,
+    PasskeyCreationRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
@@ -80,6 +88,9 @@ export type SignedMethod = keyof SignedRequests
 export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends string
   ? Extract<EngineRequests[M]["params"], { action: SignedRequests[M] }>
   : EngineRequests[M]["params"]
+
+/** The requests that ask the app to create a passkey. */
+export type CreatingMethod = "createPasskey"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }
