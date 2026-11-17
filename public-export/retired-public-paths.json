@@ -114,6 +114,7 @@
   "packages/web-wallet/test/browser/sealedHandoff.browser.mjs",
   "packages/web-wallet/test/campaignClaimNotice.test.ts",
   "packages/web-wallet/test/ethRecipientCheck.test.tsx",
+  "packages/web-wallet/test/features/fees/fpcRefuel.test.ts",
   "packages/web-wallet/test/fpcFundingCut.test.ts",
   "packages/web-wallet/test/gateStep.test.tsx",
   "packages/web-wallet/test/handoffFragment.test.ts",
