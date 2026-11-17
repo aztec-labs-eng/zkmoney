@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { WalletError } from "@obsidion/core/errors"
-import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
   requestLinkOperationId,
   trackSubmission,
@@ -15,13 +14,10 @@ import {
   base64UrlToBytes,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
-  bytesToBase64Url,
   claimFpcSponsoredFee,
-  findLinkPayloads,
   linkAnnounceInteraction,
   type LinkKey,
   LinkKind,
-  type LinkLocatorClasses,
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
   shortLinksEnabled,
@@ -240,17 +236,4 @@ function useShortLinksEnabled(contracts: boolean): boolean {
     }
   }, [contracts, contractService])
   return enabled
-}
-
-/**
- * The fragment a short request link stands for, or undefined until its announce tx lands. Only
- * what the link's key signed counts, so a link holder cannot redirect it.
- */
-export async function resolveShortRequest(
-  node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
-  seed: Uint8Array,
-): Promise<string | undefined> {
-  const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)
-  return first && bytesToBase64Url(first.bytes)
 }

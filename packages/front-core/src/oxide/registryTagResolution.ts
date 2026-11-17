@@ -6,6 +6,7 @@ import {
   RegistryTagResolver,
   type RegistryTagResolution,
 } from "../core/services/RegistryTagResolver"
+import { WalletError } from "../engine/errors"
 import { loadOxideManifestTuple } from "./loadOxideManifestTuple"
 
 export interface RegistryTagResolutionOpts {
@@ -84,4 +85,17 @@ export async function resolveTagViaRegistry(
 ): Promise<RegistryTagResolution> {
   const { resolver, currentRollupVersion } = await buildResolver(opts)
   return resolver.resolveTag(tag, currentRollupVersion, opts.retiredRollupVersions)
+}
+
+/**
+ * A commit-time resolution as the record a payment or request reaches. A tag still on a retired
+ * rollup is refused as not upgraded; any other unresolved tag as unregistered.
+ */
+export function payableRecipient(
+  tag: string,
+  resolution: RegistryTagResolution,
+): Extract<RegistryTagResolution, { status: "resolved" }> {
+  if (resolution.status === "resolved") return resolution
+  const code = resolution.status === "staleRollup" ? "contact.notUpgraded" : "contact.unregistered"
+  throw new WalletError(code, `@${tag}`, { data: { tag } })
 }

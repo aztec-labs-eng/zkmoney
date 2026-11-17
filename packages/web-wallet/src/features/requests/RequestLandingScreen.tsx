@@ -18,9 +18,14 @@ import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom"
 import { createPublicClient, type PublicClient } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import {
-  decodeRequestInline,
+  MISMATCH_PROBLEM,
   normalizeTag,
+  readRequestLink,
+  resolveShortRequest,
+  validateRequestPacket,
+  type PayProblem,
   type RegistryTagResolution,
+  type RequesterMismatch,
   type RequestInlinePacket,
   useStore,
   serviceStatus,
@@ -48,12 +53,10 @@ import { InvitationChrome } from "../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "./accountlessRequest"
 import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
 import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
-import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { loadDepositTokens } from "../sipa/loadDepositFacts"
-import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
+import { requestAmountDisplay } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
-import { resolveShortRequest } from "./shortRequestLink"
 import { useShortLinkLookup } from "../shortLinks"
 import type { PayStart } from "./payStart"
 import { errorMessage } from "../../errors/catalog"
@@ -65,29 +68,9 @@ import { useOpened } from "../../ui/useScreenFlow"
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
 
-/**
- * `unknownPayee`: a pay page for a tag nobody holds, such as a mistyped `<tag>.zk.money`.
- * `notUpgraded`: the payee's tag is still on a retired rollup.
- * `requesterMoved` / `requesterChanged` / `requesterMismatch`: the tag names another L2 account
- * than the link pins: the requester's own new one, another owner's, or one whose history could not
- * be read.
- */
-type PayProblem =
-  | RequestLinkProblem
-  | "unknownPayee"
-  | "notUpgraded"
-  | "requesterMoved"
-  | "requesterChanged"
-  | "requesterMismatch"
-
-const MISMATCH_PROBLEM: Record<RequesterMismatch, PayProblem> = {
-  moved: "requesterMoved",
-  otherOwner: "requesterChanged",
-  unknown: "requesterMismatch",
-}
-
 /** A refused link offers no way on to pay, since the send sheet refuses it too. */
-const refusesRequester = (problem: PayProblem) => Object.values(MISMATCH_PROBLEM).includes(problem)
+const refusesRequester = (problem: PayProblem) =>
+  Object.values<PayProblem>(MISMATCH_PROBLEM).includes(problem)
 
 function problemCopy(problem: PayProblem, tag: string): string {
   return problem === "notUpgraded"
@@ -114,17 +97,6 @@ async function rollupAddressOf(
   identity?: ChainIdentity,
 ): Promise<string> {
   return (identity ?? (await verifiedIdentity(config, node))).rollupAddress
-}
-
-/** 31 random bytes: a valid field, so it can ride in the transfer's request reference. */
-function standingRequestId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(31))
-  return `0x00${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`
-}
-
-/** The request a bare `/pay/<tag>` stands for: any amount, to the tag, on this wallet's network. */
-function standingPacket(tag: string): RequestInlinePacket {
-  return { requestId: standingRequestId(), requesterTag: tag, amountAtomic: 0n, networkId: "" }
 }
 
 /** A standing packet is built here, so only its payee can be wrong. */
@@ -196,23 +168,10 @@ function FullRequestLanding({
     session.page.config.rpId,
   )
   const standing = !fragment && pathTag !== undefined
-  const read = useMemo(() => {
-    // The link is untrusted input and its tag derives the payee's deposit address, which a
-    // different case resolves differently. Fold it once here so every consumer agrees; a tag
-    // that does not survive the fold is a link nothing can be paid to.
-    const payee = pathTag === undefined ? undefined : normalizeTag(pathTag)
-    if (payee === null) return null
-    if (!fragment) return payee ? standingPacket(payee) : null
-    try {
-      const decoded = decodeRequestInline(fragment)
-      const requesterTag = normalizeTag(decoded.requesterTag)
-      // A pay page names one payee; a fragment for another is not its request.
-      if (requesterTag === null || (payee && payee !== requesterTag)) return null
-      return { ...decoded, requesterTag }
-    } catch {
-      return null
-    }
-  }, [fragment, pathTag])
+  const read = useMemo(
+    () => readRequestLink({ tag: pathTag, fragment })?.packet ?? null,
+    [fragment, pathTag],
+  )
   const packet = start?.request ?? read
   // The loaded identity + MSK breadcrumb. An unreadable identity is not a visitor's.
   const identity = entered ?? undefined
@@ -289,11 +248,11 @@ function SignedInRequest({
         if (cancelled) return
         const found = standing
           ? payeeProblem
-          : validateRequestPacket(packet, {
-              rollupAddress,
-              l2Token: tuple.l2Token,
-              requireTokenAddress: false,
-            })
+          : validateRequestPacket(
+              packet,
+              { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: false },
+              Date.now(),
+            )
         if (cancelled) return
         if (found) {
           setProblem(found)
@@ -460,11 +419,11 @@ function AccountlessRequest({
           ])
           const problem = standing
             ? payeeProblem
-            : validateRequestPacket(packet, {
-                rollupAddress,
-                l2Token: tuple.l2Token,
-                requireTokenAddress: true,
-              })
+            : validateRequestPacket(
+                packet,
+                { rollupAddress, l2Token: tuple.l2Token, requireTokenAddress: true },
+                Date.now(),
+              )
           if (problem) return { kind: "problem", problem }
           return { kind: "resolved", result: await (early ?? resolve()) }
         } catch (e) {

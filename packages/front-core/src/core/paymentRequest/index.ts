@@ -1,3 +1,5 @@
 export * from "./requestInlineCodec"
+export * from "./requestLinkChecks"
 export * from "./requestLinkMint"
+export * from "./shortRequestLink"
 export * from "./sipaRequestFulfillment"

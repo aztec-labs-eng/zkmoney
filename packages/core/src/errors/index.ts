@@ -3,6 +3,8 @@ export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"
+  /** A send over the published limit per send (`PUBLIC_TX_LIMIT_USD`). Nothing was signed. */
+  | "send.overLimit"
   | "balance.unread"
   | "scan.incomplete"
   | "refund.unchecked"
@@ -34,6 +36,8 @@ export type ErrorCode =
   | "registration.replaceWaiting"
   | "contact.unavailable"
   | "contact.unregistered"
+  /** The tag is still on a retired rollup, so nothing can reach it until it upgrades. */
+  | "contact.notUpgraded"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
   /** Another contact holds the address, tag, email or wallet. */
