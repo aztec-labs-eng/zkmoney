@@ -53,6 +53,7 @@ import type { AccountActivity } from "./activity"
 import type { ClaimTag } from "./claim"
 import type { AccountContacts } from "./contacts"
 import { openDeposit, type DepositReads } from "./deposit"
+import { openKeys, type AccountKeysEntry } from "./keys"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
@@ -82,6 +83,8 @@ export interface OpenedAccount extends Payments, Pick<EngineAccount, "role" | "b
   /** What the paylink sweep runs its passes over. */
   services: Parameters<AccountActivity["links"]>[0]
   contacts: AccountContacts
+  /** The keys L1 lists for the account, which the Passkeys sheet shows. */
+  keys: AccountKeysEntry
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
   milestones: Milestones
@@ -340,6 +343,7 @@ export function createEngine(deps: EngineDeps): Engine {
     records: ofAccount((held) => held.sipa.records),
     failureOf,
   })
+  const keys = openKeys(() => signedIn().keys)
 
   const state = derived(
     [
@@ -351,6 +355,7 @@ export function createEngine(deps: EngineDeps): Engine {
       activity,
       contacts,
       deposit.state,
+      keys.state,
       deps.lifecycle.busy,
       feeCap(),
       signup.state,
@@ -367,6 +372,7 @@ export function createEngine(deps: EngineDeps): Engine {
       list,
       people,
       funding,
+      listed,
       busy,
       cap,
       signingUp,
@@ -403,6 +409,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(funding && { deposit: funding }),
+          ...(listed && { keys: listed }),
         },
       }),
       ...(waiting && {
@@ -656,6 +663,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return held.registration.act(action, wake)
     },
     depositAction: (action) => deposit.act(action),
+    keysAction: (action) => keys.act(action),
   }
   return {
     state,

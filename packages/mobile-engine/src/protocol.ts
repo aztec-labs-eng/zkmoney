@@ -13,6 +13,7 @@ import type {
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
+import type { EngineKeys, KeysRequests } from "./protocol/keys"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
@@ -24,6 +25,7 @@ export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/deposit"
+export type * from "./protocol/keys"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
@@ -58,6 +60,8 @@ export interface EngineAccount extends SignedInAccount {
   contacts?: EngineContacts
   /** Absent until a deposit screen asks for it. */
   deposit?: EngineDeposit
+  /** Absent until the Passkeys sheet asks for it. */
+  keys?: EngineKeys
 }
 
 /** What the page reports about itself. It posts the whole value on every change. */
@@ -105,6 +109,7 @@ export interface EngineRequests
     PasskeyCreationRequests,
     SignupRequests,
     DepositRequests,
+    KeysRequests,
     RegistrationRequests {}
 
 export type EngineMethod = keyof EngineRequests

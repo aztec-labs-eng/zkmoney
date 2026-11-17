@@ -13,6 +13,7 @@ import {
   openDatabase,
   queries,
   task,
+  type AccountKeys,
   type CatchUp,
   type Database,
   type DepositTokens,
@@ -174,6 +175,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       renameContact: () => Promise.resolve(null),
       removeContact: () => Promise.resolve(null),
     },
+    keys: keyReads("unverified").entry,
     sipa: sipa(),
     findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
     send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
@@ -193,6 +195,26 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     },
     ...over,
   }
+}
+
+/** A key read whose loads answer `answers` in turn: a value, or an error each one throws. */
+export function keyReads(
+  ...answers: (AccountKeys | "unverified" | Error | Promise<AccountKeys>)[]
+) {
+  let loads = 0
+  const entry = queries({ pace: createPace(), visible: memoryStore(true), now: Date.now })<
+    [],
+    AccountKeys | "unverified"
+  >("accountKeys", {
+    load: async () => {
+      const answer = answers[loads++]
+      if (answer === undefined) throw new Error("no answer left")
+      if (answer instanceof Error) throw answer
+      return answer
+    },
+    stale: 0,
+  })()
+  return { entry, loads: () => loads }
 }
 
 export const found = (held = account(), stale = false): FoundAccount => ({

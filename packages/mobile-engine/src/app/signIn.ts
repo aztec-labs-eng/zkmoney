@@ -80,6 +80,8 @@ export interface SignedIn {
   role: PasskeyRole
   /** The passkey's provider may copy it to the person's other devices, as its flags say. */
   backupEligible: boolean
+  /** The authenticator model, which only a passkey's creation reports. */
+  aaguid?: string
   tag?: string
   /** The tag the claim ledger holds for an account no deposit has registered yet. */
   reserved?: string
@@ -314,7 +316,7 @@ export async function signUp(
   const msk = deriveMskFromPrfOutput(passkey.prfOutput)
   const pubkeyHex = bytesToHex(passkey.created.pubkey)
   const passkeys = [pubkeyHex]
-  const { credentialId } = passkey.created
+  const { credentialId, aaguid } = passkey.created
   return {
     msk,
     address: await deriveAddress(msk, passkeys),
@@ -323,5 +325,6 @@ export async function signUp(
     passkeys,
     role: "sign-up",
     backupEligible: passkey.backupEligible,
+    ...(aaguid && { aaguid }),
   }
 }

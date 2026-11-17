@@ -1,6 +1,7 @@
 // Sign-in over a software passkey and an Ethereum that exists only in this file.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { GPM_AAGUID } from "@obsidion/core/constants"
 import {
   credentialIdHash,
   credentialIdToMetadata,
@@ -511,6 +512,15 @@ describe("signUp", () => {
     await expect(signUp(deriveAddress, creation(passkey(), verified, read))).rejects.toMatchObject({
       code: "account.unlockFailed",
     })
+  })
+
+  it("keeps the authenticator model its creation reported", async () => {
+    const made = creation(passkey())
+    const opened = await signUp(deriveAddress, {
+      ...made,
+      created: { ...made.created, aaguid: GPM_AAGUID },
+    })
+    expect(opened.aaguid).toBe(GPM_AAGUID)
   })
 
   it("says when the new passkey is one no other device holds", async () => {

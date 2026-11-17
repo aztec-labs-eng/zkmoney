@@ -74,6 +74,7 @@ import { mainFigure } from "./balance"
 import { openClaims, reportShortAsk } from "./claim"
 import { openContacts } from "./contacts"
 import { openDepositReads } from "./deposit"
+import { openAccountKeys } from "./keys"
 import { openPayments, paylinkUrl } from "./payments"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { openRegistration } from "./registration"
@@ -478,6 +479,13 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contacts: book,
       linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
     })
+    const keys = openAccountKeys({
+      query: page.query,
+      address: recipient.toString(),
+      found,
+      generations: () => identity(tuple),
+      reader: createOxideL1Reader(l1),
+    })
     const contacts = openContacts({
       book,
       transactions: activity.transactions,
@@ -563,6 +571,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       activity,
       services: { wallet, account, token: main, contractService: contracts },
       contacts,
+      keys,
       balance: {
         view: figure.view,
         symbol,
