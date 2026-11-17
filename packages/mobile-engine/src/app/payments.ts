@@ -72,8 +72,9 @@ export type Paid<T> = T & { included: Promise<void> }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
-  send(payment: Payment & TagQuery): Promise<Paid<Sent>>
-  createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
+  /** `operationId` names the operation the send's stages report under. */
+  send(payment: Payment & TagQuery, operationId?: string): Promise<Paid<Sent>>
+  createPaylink(payment: Payment, operationId?: string): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
 }
 
@@ -163,7 +164,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       }
     },
 
-    async send({ amount, tag, note }) {
+    async send({ amount, tag, note }, operationId) {
       const [payee, units, resolveSpendMetadata, paying] = await Promise.all([
         lookUp(tag),
         atomic(amount),
@@ -182,6 +183,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
           recipientTag: payee.tag,
           ...(deps.tag && { senderTag: deps.tag }),
           ...(note && { memo: note }),
+          ...(operationId && { operationId }),
           onTxHash,
           silent: true,
         }),
@@ -190,7 +192,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
       return sent
     },
 
-    async createPaylink({ amount, note }) {
+    async createPaylink({ amount, note }, operationId) {
       const [service, units, block, paying] = await Promise.all([
         deps.paylinks(),
         atomic(amount),
@@ -215,6 +217,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
           },
           paying,
           {
+            ...(operationId && { operationId }),
             onPrepared: (prepared) => {
               link = prepared
             },

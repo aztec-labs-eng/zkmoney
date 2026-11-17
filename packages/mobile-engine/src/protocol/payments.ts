@@ -1,0 +1,49 @@
+/** Paying a name, making a paylink and asking with a request link. */
+
+/** A passkey's signature over a transaction's hash, as iOS returns it. Bytes are hex. */
+export interface PasskeySignature {
+  authenticatorData: string
+  clientDataJSON: string
+  /** ASN.1 DER. */
+  signature: string
+}
+
+/** A name as the user typed it, with or without its @. */
+export interface TagQuery {
+  tag: string
+}
+
+export interface FoundTag {
+  /** The name in its registered form, without the @. */
+  tag: string
+  /** Whether it names an account on this rollup that a payment can go to. */
+  payable: boolean
+  /** The account it names, when it is payable. */
+  address?: string
+}
+
+export interface Payment {
+  /** Decimal text in whole tokens, such as "12.50". A request link may leave it blank. */
+  amount: string
+  /** Travels with the payment, for whoever receives it. */
+  note?: string
+}
+
+/** A transaction the node has taken. It is not in a block yet. */
+export interface Sent {
+  txHash: string
+}
+
+export interface PaymentRequests {
+  /** Reads the account a name is registered to. It sends nothing. */
+  findTag: { params: TagQuery; result: FoundTag }
+  /**
+   * Sends the amount to the account `tag` names, and adds them to the contact book. It asks the
+   * app for one signature.
+   */
+  send: { params: Payment & TagQuery; result: Sent }
+  /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
+  createPaylink: { params: Payment; result: Sent & { url: string } }
+  /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
+  createRequestLink: { params: Payment; result: { url: string } }
+}
