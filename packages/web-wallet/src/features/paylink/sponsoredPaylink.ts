@@ -30,7 +30,6 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
-  loadedRegistrations,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -86,15 +85,17 @@ import {
   currentRegistration,
   goldenTicketCoverage,
   allowanceCovers,
-  committedProverTip,
   deriveAllowanceState,
-  quoteExpired,
-  registrationOffer,
-  signedSchedule,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
-import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms.copy"
+import {
+  committedProverTip,
+  PAYLINK_TICKET_REFUSED_MESSAGE,
+  quoteExpired,
+  registrationOffer,
+  signedSchedule,
+} from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { chainOf } from "../../session/session"
@@ -148,6 +149,7 @@ import {
   createWebRegistrationBroadcaster,
   registrationBroadcastCalls,
 } from "../registration/webRegistrationBroadcast"
+import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30

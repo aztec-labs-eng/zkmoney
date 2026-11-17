@@ -1,6 +1,7 @@
 // A name of the user's own claimed over the registration still owed its deposit.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { claimWith, type PendingRegistrationRecord } from "@obsidion/front-core"
+import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { claimWith } from "../../../src/features/onboarding/oxideOnboarding"
 import { chooseOwnName, type ClaimOver } from "../../../src/features/registration/chooseOwnName"
 import { usertagFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { savedIdentity, setIdentity } from "../../support/identity"
