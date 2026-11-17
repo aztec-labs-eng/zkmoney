@@ -7,37 +7,7 @@
  */
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Address } from "viem"
-import {
-  deploymentScanRange,
-  bestEffort,
-  claimSipaDeposits,
-  createTurn,
-  createResolverWindow,
-  derived,
-  ensureDirectMigrationDepositRecords,
-  loadRecords,
-  scanSipaDeposits,
-  RESOLVER_SLOTS,
-  SELF_SLOTS,
-  selfSipaResolverKeys,
-  stopIfAborted,
-  task,
-  type UpgradeActivity,
-  within,
-  liveStore,
-  memoryStore,
-  type CatchUp,
-  type Database,
-  type Milestones,
-  type ReadonlyStore,
-  type SipaClaimResult,
-  type SipaDeposit,
-  type SipaDeposits,
-  type SipaScanResult,
-  type SipaRow,
-  type Task,
-  type Service,
-} from "@obsidion/front-core"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   migrationDirectCommitment,
   SipaSelfResolver,
@@ -45,13 +15,25 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
-import type { Session } from "../../session/session"
-import { fireEvent } from "../../lib/analytics"
-import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
-import { l2TokenService } from "../token/l2TokenService"
+import { createTurn } from "../engine/turns"
+import type { CatchUp } from "../engine/catchUp"
+import type { Database } from "../engine/database"
+import { bestEffort } from "../engine/errors"
+import type { Milestones } from "../engine/milestones"
+import { loadRecords } from "../engine/persistentStore"
+import type { Service } from "../engine/service"
+import type { SipaDeposit, SipaDeposits } from "../engine/sipaDeposits"
+import { liveStore } from "../engine/liveStore"
+import { task, within, type Task } from "../engine/runtime"
+import { derived, memoryStore, type ReadonlyStore } from "../engine/store"
+import type { UpgradeActivity } from "../core/migration/upgradeActivity"
+import type { ChainFacts } from "./chainFacts"
+import { deploymentScanRange } from "./deploymentScanRange"
+import { ensureDirectMigrationDepositRecords } from "./directMigrationDeposits"
+import { selfSipaResolverKeys } from "./oxideAccountKeys"
+import { requireTupleField } from "./oxideTupleField"
+import { createResolverWindow, RESOLVER_SLOTS, SELF_SLOTS } from "./resolverPayments"
+import { claimSipaDeposits, type SipaClaimResult } from "./sipaClaim"
 import {
   pinnedToken,
   railRows,
@@ -59,7 +41,15 @@ import {
   type ResolverDeployments,
   type SipaDiscovery,
   type SipaKeys,
-} from "@obsidion/front-core"
+  type SipaRailPage,
+} from "./sipaRail"
+import type { SipaRow } from "./sipaRows"
+import {
+  scanSipaDeposits,
+  stopIfAborted,
+  type RegistrationScheduleAnswer,
+  type SipaScanResult,
+} from "./sipaScan"
 
 /** While a screen watches an address, L1 is read this often. */
 const WATCH_MS = 4_000
@@ -107,9 +97,26 @@ export function passQueue() {
     })
 }
 
+/** What the pipeline reads of the page: the rail's reads, and each bridge's cap on one sweep. */
+export interface SipaPipelinePage extends SipaRailPage {
+  chain: SipaRailPage["chain"] & Pick<ChainFacts, "txAmountCap">
+}
+
+/** What the pipeline tells the page: the analytics its claim runs report. */
+export interface SipaPipelineReports {
+  /** The passes started failing: reported on the way into failure, not on every failed run. */
+  syncFailed(): void
+  /** A claim settled live, `durationMs` after its address was handed out. */
+  swept(durationMs: number, registration: boolean): void
+}
+
 export interface SipaPipelineDeps {
   store: SipaDeposits
-  registrations: Registrations
+  /** The schedule a registration address's sweep is priced against; undefined for any other. */
+  registrationScheduleFor(sipa: Address): RegistrationScheduleAnswer
+  /** The account's service of `l2Token`, for a sweep that settled on another bridge's token. */
+  tokenServiceFor(account: ObsidionAccount, l2Token: string): Promise<TokenService>
+  reports: SipaPipelineReports
   db: Pick<Database, "get" | "write">
   wallet: Service<ObsidionWallet>
   keys: Service<SipaKeys>
@@ -128,11 +135,11 @@ export interface SipaPipelineDeps {
   wakeBroadcasts(): void
   /** The upgrade runs, whose direct deposits each get a record. */
   upgrades: Pick<UpgradeActivity, "directBatches">
-  page: Pick<Session["page"], "config" | "chain" | "tokenServices">
+  page: SipaPipelinePage
 }
 
 /** A pass's inputs read once per run. */
-async function railInputs(page: PageFacts, store: SipaDeposits, networkId: string) {
+async function railInputs(page: SipaPipelinePage, store: SipaDeposits, networkId: string) {
   const { config } = page
   const tuple = await page.chain.oxideTuple.read()
   const [meta, rows] = await Promise.all([pinnedToken(page, tuple), railRows(page)])
@@ -175,7 +182,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     recipient: AztecAddress,
     inputs: Awaited<ReturnType<typeof railInputs>>,
   ) => {
-    const publicClient = l1PublicClient(inputs.config)
+    const publicClient = deps.page.client()
     return {
       publicClient,
       wallet,
@@ -190,8 +197,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       rows: inputs.rows,
       l1ChainId: inputs.config.l1ChainId,
       networkId: wallet.networkId,
-      registrationScheduleFor: (sipa: string) =>
-        registrationScheduleForSipa(deps.registrations, sipa),
+      registrationScheduleFor: deps.registrationScheduleFor,
       // The account has no on-chain creation block, and no deposit to it predates the deployment.
       historyStartBlock: async (head: bigint) =>
         (await deploymentScanRange(publicClient, inputs.tuple, head)).fromBlock,
@@ -270,7 +276,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
             ...claimDeps(wallet, keys.recipient, inputs, (l2Token) =>
               l2Token.toLowerCase() === pinnedL2Token
                 ? Promise.resolve(token)
-                : l2TokenService(deps.page, account, l2Token),
+                : deps.tokenServiceFor(account, l2Token),
             ),
             refreshBalance: deps.refreshBalance,
             onProgress: (done, total) => deps.milestones.progress("deposits", done, total),
@@ -283,13 +289,9 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
       if (result.failed > 0) console.warn("[sipa] claim run left", result.failed, "sweep(s)")
       const scanFailures = scanFailed.get()
       if (scanFailures === 0 && result.failed === 0) deps.milestones.mark("depositsReplayed")
-      if (reportFailures((scanFailures ?? 0) + result.failed))
-        fireEvent("action_failed", { action: "deposit:sync", code: "note_sync_failed" })
+      if (reportFailures((scanFailures ?? 0) + result.failed)) deps.reports.syncFailed()
       for (const r of reportSweeps(await loadRecords(store.view))) {
-        fireEvent("deposit_swept", {
-          duration_ms: r.endTime! - r.startTime,
-          ...(r.intent === "registration" && { registration: true }),
-        })
+        deps.reports.swept(r.endTime! - r.startTime, r.intent === "registration")
       }
     },
   })

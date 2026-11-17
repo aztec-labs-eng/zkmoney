@@ -103,9 +103,10 @@ import {
   openSipaDiscovery,
   openSipaKeys,
   resolverDeployments,
+  sipaPipeline,
 } from "@obsidion/front-core"
+import { sipaPipelineReports } from "../features/deposit/sipaPipelineReports"
 import { sipaRailPage } from "../features/deposit/sipaRailPage"
-import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
 import { upgradeStatusStore } from "../features/migration/migrationDialog"
 import { upgradeLockReads } from "../features/migration/upgradeLock"
@@ -140,7 +141,10 @@ import {
   registrationPendingError,
   type RailQuery,
 } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import {
+  buildWebDetectionDeps,
+  registrationScheduleForSipa,
+} from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
@@ -644,7 +648,10 @@ export function sessionTasks(session: Core) {
     work && account && token && sipaKeys
       ? sipaPipeline({
           store: sipaDeposits,
-          registrations: session.registrations,
+          registrationScheduleFor: (sipa) =>
+            registrationScheduleForSipa(session.registrations, sipa),
+          tokenServiceFor: (holder, l2Token) => l2TokenService(deps.page, holder, l2Token),
+          reports: sipaPipelineReports,
           db,
           wallet,
           keys: sipaKeys,
@@ -659,7 +666,7 @@ export function sessionTasks(session: Core) {
           upgrades: session.rollup.upgrades,
           refreshBalance: () => work.scan.refreshBalance(),
           wakeBroadcasts,
-          page: deps.page,
+          page: sipaRailPage(deps.page),
         })
       : null
   const previous = signIn?.previousAccount

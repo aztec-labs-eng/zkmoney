@@ -39,6 +39,7 @@ export default migrated({
     "src/oxide/addressesPublishing.ts",
     "src/oxide/depositHandOutFlow.ts",
     "src/oxide/depositTarget.ts",
+    "src/oxide/sipaTasks.ts",
   ],
   react: [
     "src/hooks/useStore.ts",
@@ -81,6 +82,9 @@ export default migrated({
     "test/oxide/sipaRailFakes.ts",
     "test/oxide/addressesPublishing.test.ts",
     "test/oxide/depositHandOutFlow.test.ts",
+    "test/oxide/sipaTasks.test.ts",
+    "test/oxide/sipaPassQueue.test.ts",
+    "test/oxide/sipaDepositAnalytics.test.ts",
     "test/e2e/reorg.e2e.ts",
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],
