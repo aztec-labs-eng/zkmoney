@@ -1,23 +1,18 @@
 import type { ReactNode } from "react"
-import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+import {
+  formatPublicLimit,
+  limitNoticeView,
+  USE_MAXIMUM,
+  type LimitNoticeOperation,
+  type LimitProblem,
+} from "@obsidion/front-core"
 import { Icon } from "@obsidion/web-ds"
-import { groupedCents } from "../../ui/groupedCents"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
-import { maximumNow, OVER_LIMIT, SHEET_TITLE } from "./limitsCopy"
+import { SHEET_TITLE } from "./limitsCopy"
 import "./aboutLimits.css"
 
-/** `$2,499.65` / `$2,500` / `<$0.01`: dollars with thousands separators, so an amount and the limit
- *  it is checked against read alike in the deposit and withdrawal sheets. */
-export function usdFigureGrouped(display: string): string {
-  const grouped = groupedCents(display)
-  if (grouped === undefined) return display
-  return grouped.startsWith("<") ? `<$${grouped.slice(1)}` : `$${grouped}`
-}
-
-/** `$5,000`: the published per-operation limit. */
-export function formatPublicLimit(): string {
-  return usdFigureGrouped(String(PUBLIC_TX_LIMIT_USD))
-}
+/** For importers that open PRs also edit; they import from front-core once those land. */
+export { formatPublicLimit, type LimitProblem }
 
 export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
 
@@ -25,8 +20,6 @@ export const DEPOSIT_LIMIT_BASIS = "sent, including fees"
 export function nominalValuationNote(symbol: string): string {
   return `The limit counts 1 ${symbol} as $1. This is a fixed rate, not a market price.`
 }
-
-type Operation = "deposit" | "withdrawal" | "move"
 
 /**
  * The limit in the words of the amount it counts. A fresh-address withdrawal is two burns, each its
@@ -55,8 +48,6 @@ export function LimitLine({
   )
 }
 
-export type LimitProblem = "public" | "protocol" | "valuation"
-
 /** Why an amount cannot go, next to the field, with the one correction the wallet can offer. */
 export function LimitNotice({
   operation,
@@ -65,38 +56,26 @@ export function LimitNotice({
   onUseMaximum,
   onAboutLimits,
 }: {
-  operation: Operation
+  operation: LimitNoticeOperation
   problem: LimitProblem
   /** Display figure of the largest amount that passes; never the protocol ceiling itself. */
   maximum?: string
   onUseMaximum?: () => void
   onAboutLimits?: () => void
 }) {
-  if (problem === "valuation")
-    return (
-      <LimitReason
-        reason={`This token can't be checked against the ${formatPublicLimit()} limit, so it can't be sent from here.`}
-      />
-    )
-  const reason = maximum
-    ? maximumNow(OPERATION_VERB[operation], maximum)
-    : problem === "public"
-    ? `Over the ${formatPublicLimit()} limit`
-    : `Over the network's maximum per ${operation}`
+  const notice = limitNoticeView({ operation, problem, maximum })
   return (
     <LimitReason
-      title={OVER_LIMIT}
-      reason={reason}
+      title={notice.title}
+      reason={notice.reason}
       onAboutLimits={onAboutLimits}
-      action={onUseMaximum && { label: "Use maximum", onSelect: onUseMaximum }}
+      action={
+        notice.useMaximum && onUseMaximum
+          ? { label: USE_MAXIMUM, onSelect: onUseMaximum }
+          : undefined
+      }
     />
   )
-}
-
-const OPERATION_VERB: Record<Operation, string> = {
-  deposit: "deposit",
-  withdrawal: "withdraw",
-  move: "move",
 }
 
 /** One blocking reason, with the action that resolves it when there is one. */

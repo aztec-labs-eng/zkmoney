@@ -55,7 +55,6 @@ vi.mock("../../../src/features/limits/withdrawalLimit", () => ({
   withdrawalMaxAtomic: (balance: bigint) => (balance > limits.dollars ? limits.dollars : balance),
 }))
 vi.mock("../../../src/features/limits/publicLimit", () => ({
-  usdFigureGrouped: (display: string) => `$${Number(display).toFixed(2)}`,
   LimitNotice: ({
     problem,
     maximum,
