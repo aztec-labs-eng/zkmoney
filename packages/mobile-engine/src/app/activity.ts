@@ -9,13 +9,18 @@ import {
   depositAmounts,
   depositPhaseCopy,
   derived,
+  feedBase,
+  feedSources,
+  fixed as fixedService,
   FUNDING_STATUS,
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
+  memoryStore,
   normalizeTag,
   selectContactDirectory,
   selectFeed,
+  transferScan,
   validateAddress,
   WalletSyncCoordinator,
   type BalanceStore,
@@ -23,7 +28,6 @@ import {
   type Contacts,
   type Database,
   type FeedItem,
-  type FeedSources,
   type Milestones,
   type Operations,
   type Paylinks,
@@ -34,7 +38,7 @@ import {
   type TokenTransaction,
   type Transaction,
   type Transfers,
-  type TransferScanPass,
+  type TransferScan,
 } from "@obsidion/front-core"
 import {
   createWalletSyncSource,
@@ -50,22 +54,8 @@ import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no requests, withdrawals or moves. */
-const none = (): Omit<
-  FeedSources,
-  "rows" | "links" | "deposits" | "operations" | "catchingUp" | "now"
-> => ({
-  requests: [],
-  requestsLoaded: true,
-  withdrawals: { records: [], hydrated: true },
-  bridgeIns: { records: [], hydrated: true },
-  upgrades: { items: [], recipients: new Set(), loaded: true },
-  moves: { records: [], loaded: true, failed: false },
-  movesReplayed: true,
-  oldVersionWithdrawals: [],
-  processing: new Map(),
-  rotations: [],
-})
+/** A source the page has none of, as an empty slot of the feed. */
+const fixed = <T>(value: T): ReadonlyStore<T> => memoryStore(value).readonly
 
 export interface ActivityDeps {
   /** The account's own part of the wallet store. */
@@ -75,6 +65,8 @@ export interface ActivityDeps {
   links: Paylinks
   /** The transfer scan's, which the Session's Milestones also follow. */
   catchUp: CatchUp
+  /** The scan's refreshes read only while the page shows. */
+  visible: ReadonlyStore<boolean>
   /** Where each pass stores Main's balance, read at the anchor it scanned at. */
   balance: { store: Pick<BalanceStore, "write">; scope: string }
   /** Each pass marks the first balance and the history at head. */
@@ -101,10 +93,8 @@ export interface ActivityDeps {
 }
 
 export interface AccountActivity {
-  /** One pass of the transfer scan, which stores Main's balance. False when a part fell short. */
-  scan(pass: TransferScanPass): Promise<boolean>
-  /** Reads Main's balance alone at a fresh anchor, and stores it. */
-  refreshBalance(): Promise<void>
+  /** The transfer scan, which stores Main's balance and each token `alsoRead` adds at every pass. */
+  scan: TransferScan
   /** A pass over the links the account made: their rebuild from chain, then the claim sweep. */
   links: ReturnType<typeof chainPass>
   list: ReadonlyStore<EngineActivity>
@@ -115,52 +105,59 @@ export interface AccountActivity {
 export function openActivity(deps: ActivityDeps): AccountActivity {
   const { wallet, account, token, contracts, info, transfers, links, catchUp } = deps
   const accountAddress = account.getAddress().toString()
-  const source = createWalletSyncSource({
-    wallet,
-    tokenAddress: info.address,
-    accountAddress,
-    contractService: contracts,
-    // Main's alone: the page holds no Savings shares. Stamped when the read resolves.
-    readBalances: async () => {
-      const atomic = await token.readBalanceAssumingSynced(account)
-      return { balances: { [info.address]: atomic }, readAt: { [info.address]: deps.now() } }
-    },
-    prepareToken: async () => void (await token.getTokenContract()),
-  })
-  const scanner = new WalletSyncCoordinator({
-    source,
-    db: deps.db,
-    transactionStore: transfers,
-    tags: createTagForwardResolver(deps.resolveTag),
-    contacts: createContactsByL2(deps.contacts),
-    token: info,
-    catchUp,
-    balance: { ...deps.balance, tokenAddress: info.address },
-    milestones: deps.milestones,
+  // As the web wallet's Session builds it, over the signed-in account's fixed Services.
+  const scan = transferScan({
+    wallet: fixedService("wallet", wallet),
+    account: fixedService("account", account),
+    token: fixedService("token", token),
+    contractService: fixedService("contractService", contracts),
+    now: deps.now,
+    tag: () => deps.tag,
+    visible: deps.visible,
+    coordinator: (ready, readBalances) =>
+      new WalletSyncCoordinator({
+        source: createWalletSyncSource({
+          readBalances,
+          prepareToken: async () => void (await ready.token.getTokenContract()),
+          wallet: ready.wallet,
+          tokenAddress: info.address,
+          accountAddress,
+          contractService: ready.contractService,
+        }),
+        db: deps.db,
+        transactionStore: transfers,
+        tags: createTagForwardResolver(deps.resolveTag),
+        contacts: createContactsByL2(deps.contacts),
+        token: info,
+        catchUp,
+        balance: { ...deps.balance, tokenAddress: info.address },
+        milestones: deps.milestones,
+      }),
   })
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
-  const empty = none()
+  const empty = { records: [], loaded: true, failed: false }
 
   const transactions = transfers.where("time", { reverse: true })
-  const sources = derived(
-    [
-      transactions,
-      links.view,
-      deps.deposits.view,
-      deps.operations.view,
-      catchUp.status,
-      createClock(CLOCK_MS, deps.now),
-    ] as const,
-    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
-      ...empty,
-      rows,
-      links,
-      deposits,
-      operations,
-      catchingUp,
-      now,
-    }),
+  // The page keeps no requests, withdrawals or moves: a slot it has no source for stays empty.
+  const base = feedBase(
+    { view: fixed([]), loaded: fixed(true) },
+    { list: fixed({ records: [], hydrated: true }) },
+    deps.deposits,
+    { list: fixed({ records: [], hydrated: true }) },
+    fixed(new Map()),
+    links,
+    deps.operations,
+    { view: fixed(empty) },
+    fixed(true),
+    {
+      upgrades: fixed({ loaded: true, value: { items: [], recipients: new Set(), loaded: true } }),
+      oldVersionWithdrawals: fixed({ records: [], hydrated: true }),
+    },
+    fixed(empty),
+    catchUp.status,
+    createClock(CLOCK_MS, deps.now),
   )
+  const sources = feedSources(base, transactions)
   const list = derived(
     [sources, deps.contacts.view] as const,
     (sources, book): EngineActivity => {
@@ -180,16 +177,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   )
 
   return {
-    scan: (pass) =>
-      scanner.pass(
-        {
-          accountAddress,
-          accountTag: deps.tag ?? accountAddress,
-          networkId: wallet.networkId,
-        },
-        pass,
-      ),
-    refreshBalance: async () => void (await scanner.readBalanceCoalesced()),
+    scan,
     links: chainPass({
       transfers,
       paylinks: links,
