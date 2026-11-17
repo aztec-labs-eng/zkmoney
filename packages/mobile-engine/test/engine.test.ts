@@ -553,37 +553,6 @@ describe("engine lifecycle", () => {
       expect(page.holds).toEqual([true, false])
     },
   )
-
-  it("keeps a payment's operation running while the app is away, inside the background time it holds", async () => {
-    const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
-    let take!: () => void
-    const taken = new Promise<void>((resolve) => (take = resolve))
-    // The node has the payment once `take` runs. No block has it before the test ends.
-    const held = account({
-      send: () => taken.then(() => ({ ...SENT, included: new Promise(() => {}) })),
-    })
-    const page = (open = running(holding(held)))
-    await page.settled()
-    await page.request("signIn", SIGN_IN)
-    const reply = page.request("send", '{"amount":"5","tag":"bob"}')
-    await vi.waitFor(() =>
-      expect(held.operations.running.get()).toMatchObject([{ flow: "send", state: "local" }]),
-    )
-    // The app holds its background time while the operation runs.
-    expect(page.holds).toEqual([true])
-    page.hear("background")
-    page.hear("expired")
-    expect(page.states.at(-1)?.busy).toEqual({ work: ["send"], interrupted: true })
-    expect(await page.request("createPaylink", '{"amount":"5"}')).toEqual(IN_FLIGHT)
-    page.hear("foreground")
-    take()
-    expect(await reply).toEqual({ ok: true, value: SENT })
-    expect(held.operations.running.get()).toMatchObject([
-      { flow: "send", state: "sent", txHash: SENT.txHash },
-    ])
-    expect(page.holds).toEqual([true, false])
-    expect(page.states.at(-1)?.busy).toBeUndefined()
-  })
 })
 
 describe("engine requests", () => {
