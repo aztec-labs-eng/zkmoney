@@ -50,7 +50,7 @@ import {
   type Turn,
 } from "@obsidion/front-core"
 import type { Address, PublicClient } from "viem"
-import type { EngineRegistration, RegistrationAction } from "../protocol"
+import type { EngineRegistration, RegistrationAction, RegistrationStage } from "../protocol"
 import { ASK_DECIMALS } from "./signup"
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -113,10 +113,27 @@ export interface RegistrationDeps {
   reportShortAsk(schedule: RegistrationSchedule): void
 }
 
+/** What the account's actions wait on while its tag is claimed. */
+export interface RegistrationGates {
+  /** The tag is not the account's on Ethereum yet, or the records cannot be read. */
+  claimPending: boolean
+  /** The registration's deposit is owed. */
+  depositOwed: boolean
+}
+
+/** Stages past the tag's claim: the tag is the account's, or the registration closed without it. */
+const CLAIMED: ReadonlySet<RegistrationStage | undefined> = new Set([
+  "crediting",
+  "registered",
+  "failed",
+])
+
 export interface AccountRegistration {
   /** What carries the registration, for the page's runtime. */
   tasks: Task[]
   state: ReadonlyStore<EngineRegistration | undefined>
+  /** The slice's stage as the web wallet's `claimPendingOf` and `depositOwedOf` read it. */
+  gates: ReadonlyStore<RegistrationGates>
   /** `wake` runs one of `tasks` now. */
   act(action: RegistrationAction, wake: (task: Task) => Promise<void>): Promise<null>
 }
@@ -235,9 +252,19 @@ export function openRegistration(deps: RegistrationDeps): AccountRegistration {
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
   )
 
+  const gates = derived(
+    [registrations.view, state],
+    (view, slice): RegistrationGates => ({
+      claimPending: view.failed || (slice !== undefined && !CLAIMED.has(slice.stage)),
+      depositOwed: slice?.stage !== undefined && depositOwed(slice.stage),
+    }),
+    (a, b) => a.claimPending === b.claimPending && a.depositOwed === b.depositOwed,
+  )
+
   return {
     tasks: [tasks.detection, tasks.identity, tasks.refunds, tasks.entry],
     state,
+    gates,
     async act({ action }, wake) {
       if (action !== "checkAgain")
         throw new WalletError("invariant", `no registration action named ${String(action)}`)

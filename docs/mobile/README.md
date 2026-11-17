@@ -146,7 +146,7 @@ The page publishes nothing. A deposit sent to the account's name waits at its ad
 
 ## The actions
 
-The account's `actions` hold front-core's action verdict for each action the web wallet gates: `open`, or why the action waits. The page builds them with front-core's `actionState`, over what it knows of the account (`src/app/actions.ts`). Every verdict is `open` today. A sign-in opens only an account whose name the Registry holds, so no name or claim is owed. The page registers nothing, adds no backup passkey and runs no upgrade from an old version, so it does not gate on them. Its payments go through the SponsorFPC, which needs no registration, so the sponsored rail reads as ready. On mainnet a payment is still refused with `sponsorship.paused`, whatever its verdict. The app shows none of them yet.
+The account's `actions` hold front-core's action verdict for each action the web wallet gates: `open`, or why the action waits. The page builds them with front-core's `actionState`, over what it knows of the account (`src/app/actions.ts`). The account's name and its tag's claim come from its registration ([The registration](#the-registration)): while the tag is not the account's on Ethereum, or the records cannot be read, the actions that need the tag say `home`, and a deposit stays `open` while the registration owes it. An account with no name says `name`. The page adds no backup passkey and runs no upgrade from an old version, so it does not gate on them. Its payments go through the SponsorFPC, which needs no registration, so the sponsored rail reads as ready. On mainnet a payment is still refused with `sponsorship.paused`, whatever its verdict. The app shows none of them yet.
 
 ## Paying and requesting
 

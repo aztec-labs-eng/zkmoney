@@ -42,8 +42,8 @@ afterEach(() => {
  * The account's registration over memory stores, and how many times it read the chain. With a
  * `schedule`, the deployment's pricing reads answer it; without one, they fail as the chain does.
  */
-function opened(schedule?: RegistrationSchedule) {
-  const database = openDatabase(memoryBackend())
+function opened(schedule?: RegistrationSchedule, backend = memoryBackend()) {
+  const database = openDatabase(backend)
   const db = database.scoped(PREFIX)
   const now = Date.now
   const visible = memoryStore(true)
@@ -133,6 +133,9 @@ function opened(schedule?: RegistrationSchedule) {
     })
     await sipaDeposits.apply(SIPA, { type: "observed", fields: { heldBalance: String(balance) } })
   }
+  /** The sweep claimed the tag, and the deposit's credit is settling. */
+  const crediting = () =>
+    sipaDeposits.apply(SIPA, { type: "observed", fields: { phase: "pendingClaim" } })
   const run = () => {
     const runtime = startRuntime(registration.tasks, {
       db: openDatabase(memoryBackend()),
@@ -152,6 +155,7 @@ function opened(schedule?: RegistrationSchedule) {
     identity,
     start,
     held,
+    crediting,
     run,
     settle,
     chainReads: () => chainReads,
@@ -217,6 +221,60 @@ describe("openRegistration", () => {
       paused: false,
       ...expected,
     })
+  })
+
+  it.each([
+    { name: "while its deposit is owed", steps: async () => {}, gates: [true, true] },
+    {
+      name: "once a deposit at the floor is in",
+      steps: async (page: ReturnType<typeof opened>) => {
+        await page.held(5_000)
+        await page.registrations.apply(SIPA, { type: "funded" })
+      },
+      gates: [true, false],
+    },
+    {
+      name: "once the sweep claimed the tag",
+      steps: async (page: ReturnType<typeof opened>) => {
+        await page.held(5_000)
+        await page.registrations.apply(SIPA, { type: "funded" })
+        await page.crediting()
+      },
+      gates: [false, false],
+    },
+    {
+      name: "once the tag is the account's",
+      steps: async (page: ReturnType<typeof opened>) => {
+        await page.registrations.apply(SIPA, { type: "funded" })
+        await page.registrations.apply(SIPA, { type: "closed", outcome: "confirmed" })
+      },
+      gates: [false, false],
+    },
+    {
+      name: "once someone else took the tag",
+      steps: async (page: ReturnType<typeof opened>) => {
+        await page.registrations.apply(SIPA, { type: "closed", outcome: "taken" })
+      },
+      gates: [false, false],
+    },
+  ])("gates the account's actions $name", async ({ steps, gates: [claimPending, depositOwed] }) => {
+    const page = opened()
+    await page.start()
+    await steps(page)
+    expect(page.registration.gates.get()).toEqual({ claimPending, depositOwed })
+  })
+
+  it("gates nothing for an account with no registration", () => {
+    expect(opened().registration.gates.get()).toEqual({ claimPending: false, depositOwed: false })
+  })
+
+  it("keeps the claim pending while the records cannot be read", async () => {
+    const backend = memoryBackend()
+    backend.failing.reads = true
+    const page = opened(undefined, backend)
+    ends.push(page.registration.gates.subscribe(() => undefined))
+    await vi.waitFor(() => expect(page.registrations.view.get().failed).toBe(true))
+    expect(page.registration.gates.get()).toEqual({ claimPending: true, depositOwed: false })
   })
 
   it("names the account once its deposit buys the tag", async () => {

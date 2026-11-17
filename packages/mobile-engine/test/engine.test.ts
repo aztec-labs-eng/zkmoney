@@ -112,6 +112,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   registration: {
     tasks: [],
     state: memoryStore<EngineRegistration | undefined>(undefined).readonly,
+    gates: memoryStore({ claimPending: false, depositOwed: false }).readonly,
     act: () => Promise.resolve(null),
   },
   ...over,
@@ -305,6 +306,7 @@ describe("engine account", () => {
       registration: {
         tasks: [entry],
         state: registering.readonly,
+        gates: memoryStore({ claimPending: false, depositOwed: false }).readonly,
         act: async (_action, wake) => (await wake(entry), null),
       },
     })

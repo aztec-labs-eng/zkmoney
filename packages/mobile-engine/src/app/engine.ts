@@ -303,7 +303,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
   const name = listOf((held) => held.name)
   const registration = listOf((held) => held.registration.state)
-  const actions = listOf((held) => accountActions(held.address))
+  const actions = listOf(accountActions)
 
   const state = derived(
     [
