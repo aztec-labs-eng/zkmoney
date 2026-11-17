@@ -79,7 +79,7 @@ import { openPayFlow } from "./payFlow"
 import { payFixedAmounts } from "./payTransition"
 import payCopy from "./ExternalWalletPayModal.copy"
 import chainsCopy from "../../ui/chains.copy"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 /** Why a fixed request cannot be paid. It never suggests more transfers to the same address. */
 const OVER_LIMIT_COPY = {

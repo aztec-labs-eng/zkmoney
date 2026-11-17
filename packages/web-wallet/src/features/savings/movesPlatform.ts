@@ -1,15 +1,20 @@
 /**
  * The web's part of the moves ports: the unlocked passkey account, the L1 wallet a call goes out
- * from, the registered rail's sponsor, Main's limit and the summary line.
+ * from, the registered rail's sponsor and Main's limit.
  */
-import { moveWords, RAIL_REGISTERED, WalletError, type MovesPlatform } from "@obsidion/front-core"
+import {
+  moveSummary,
+  moveWords,
+  RAIL_REGISTERED,
+  WalletError,
+  type MovesPlatform,
+} from "@obsidion/front-core"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { Session } from "../../session/session"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"
 import { noteSponsoredMine } from "../withdraw/withdrawGateway"
-import { moveSummary } from "./moveSummary"
 
 /** What the session's moves take from the web. */
 export function movesPlatform(

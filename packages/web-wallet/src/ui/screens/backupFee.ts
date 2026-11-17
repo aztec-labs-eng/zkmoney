@@ -8,9 +8,10 @@ import {
 import type { StatusLabel } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import rowCopy from "../activity/ActivityRow.copy"
-import { toCents, usdFigure } from "../format"
+import { usdFigure } from "../format"
+import { toCents } from "@obsidion/front-core"
 import copy from "./WithdrawalDetailModal.copy"
 
 /**

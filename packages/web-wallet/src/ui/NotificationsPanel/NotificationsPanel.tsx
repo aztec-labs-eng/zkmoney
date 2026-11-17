@@ -10,7 +10,7 @@ import {
   type NotificationState,
   type OperationRecord,
 } from "@obsidion/front-core"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"
 import { usePhoneLayout } from "../usePhoneLayout"

@@ -54,7 +54,7 @@ import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
 import balanceCopy from "../../../ui/balance.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useOpened } from "../../../ui/useScreenFlow"
 
 type Phase = "amount" | "options" | "confirm" | "working"

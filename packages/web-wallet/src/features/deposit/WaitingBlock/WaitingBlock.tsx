@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { useStore } from "@obsidion/front-core"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { NO_CLOCK } from "../depositArrival"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"

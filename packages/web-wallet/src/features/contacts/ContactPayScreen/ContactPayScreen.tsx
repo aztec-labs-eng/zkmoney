@@ -42,7 +42,7 @@ import { sendLimitError } from "../../limits/withdrawalLimit"
 import { accountContacts } from "../../../session/contacts"
 import { useSession } from "../../../session/session"
 import copy from "./ContactPayScreen.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 /** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
  *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop

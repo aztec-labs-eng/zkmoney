@@ -17,7 +17,7 @@ import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useDepositShown } from "../useDepositAdmission"
 import { useRegistrationPublishStalled } from "../webRegistration"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import copy from "./RegistrationAskLine.copy"
 

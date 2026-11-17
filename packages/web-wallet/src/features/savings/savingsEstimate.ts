@@ -7,11 +7,11 @@ import {
   memoryStore,
   selectSavingsEstimate,
   ticking,
+  usdAtomicFloor,
   useStore,
   type SavingsEstimate,
   type SavingsLine,
 } from "@obsidion/front-core"
-import { usdAtomicFloor } from "../../ui/format"
 import { useSession } from "../../session/session"
 
 /** Tick while funded with a rate: the micro-cent estimate moves, so must the figure. */

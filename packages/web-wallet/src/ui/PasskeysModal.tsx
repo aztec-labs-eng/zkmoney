@@ -33,7 +33,7 @@ import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/key
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
-import { fmt } from "../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useSession } from "../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">

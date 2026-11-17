@@ -16,7 +16,7 @@ import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScre
 import { DoneScreen } from "../../../src/features/backupPasskey/screens/DoneScreen/DoneScreen"
 import { FinishScreen } from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen"
 import finishCopy from "../../../src/features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
-import { fmt } from "../../../src/lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import stepsCopy from "../../../src/ui/MoveSteps/MoveSteps.copy"
 import { PLAN } from "../../support/backupAdd"

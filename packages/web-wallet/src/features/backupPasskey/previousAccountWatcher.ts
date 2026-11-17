@@ -32,7 +32,7 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { PreviousAccountParts } from "../../session/session"
-import { usdAtomicFloor } from "../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"

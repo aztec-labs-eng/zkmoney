@@ -56,7 +56,8 @@ import {
   useSavingsEstimate,
 } from "../../../features/savings/savingsEstimate"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
-import { HIDDEN_BALANCE, usdAtomicFloor } from "../../format"
+import { HIDDEN_BALANCE } from "../../format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { BalanceSkeleton } from "../../Skeletons"
 import { customEndpointsLabel } from "../../EndpointsModal"
@@ -86,7 +87,7 @@ import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
 import copy from "./HomeScreen.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { useDomLayoutEffect } from "../../useDomEffect"
 
 /**

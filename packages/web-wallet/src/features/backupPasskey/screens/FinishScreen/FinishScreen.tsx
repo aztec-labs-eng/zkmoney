@@ -1,5 +1,5 @@
 import { InfoBox, SheetShell } from "@obsidion/web-ds"
-import { fmt } from "../../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { MoveSteps, type MoveStepRow } from "../../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../../ui/MoveSteps/MoveSteps.copy"
 import { relandingCopy } from "../../backupPasskeyCopy"

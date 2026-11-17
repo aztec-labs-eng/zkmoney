@@ -78,7 +78,7 @@ import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession, signedInAccount } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "./DepositExitModal.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 /** Which exit the user is running. */
 type ExitAction = "sweep" | "recover"

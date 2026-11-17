@@ -28,9 +28,9 @@ import {
   floorToCents,
   parseAmount,
   usdAtomic,
-  usdAtomicFloor,
   usdFigure,
 } from "../../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { useProvingOutcome } from "../../../ui/hooks"
 import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -56,7 +56,7 @@ import { useSession } from "../../../session/session"
 import { moveFlowDeps, moveRules, seededFor } from "./moveFlowDeps"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 /** A payback time in the unit that fits: days under two months, months under two years, else years. */
 function paybackLabel(years: number): string {

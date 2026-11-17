@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react"
 import { ComingSoonPill, Icon } from "@obsidion/web-ds"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import copy from "./PickerList.copy"
 import styles from "./PickerList.module.css"
 

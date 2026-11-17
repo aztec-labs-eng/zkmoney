@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import flowStyles from "../../../ui/flow/flow.module.css"
 import { Hops, MoveReview, type MoveHop, type MoveRoute } from "../../../ui/MoveReview/MoveReview"
 import { WalletCallout } from "../WalletCallout/WalletCallout"

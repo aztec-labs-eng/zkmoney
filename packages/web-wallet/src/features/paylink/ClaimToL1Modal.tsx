@@ -63,7 +63,7 @@ import { AssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import claimCopy from "./ClaimToL1Modal.copy"
 import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { openClaimRouteFlow } from "./claimRouteFlow"
 import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
 

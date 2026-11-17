@@ -1,8 +1,8 @@
 // @vitest-environment node
 /** The Savings figure: its cents and the digits that tick beneath them. */
 import { describe, expect, it } from "vitest"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { splitTicking, tickingDigits } from "../../../src/features/savings/savingsEstimate"
-import { usdAtomicFloor } from "../../../src/ui/format"
 
 const WAD = 10n ** 18n
 

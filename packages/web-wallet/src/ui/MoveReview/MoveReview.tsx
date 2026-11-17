@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { DepositFact } from "../screens/DepositFact"
 import copy from "./MoveReview.copy"
 import styles from "./MoveReview.module.css"

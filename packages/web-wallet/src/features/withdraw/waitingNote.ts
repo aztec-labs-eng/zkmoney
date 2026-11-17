@@ -10,7 +10,7 @@ import {
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import chainsCopy from "../../ui/chains.copy"
 import copy from "./waitingNote.copy"
 import { unswappableCopy } from "./unswappableCopy"

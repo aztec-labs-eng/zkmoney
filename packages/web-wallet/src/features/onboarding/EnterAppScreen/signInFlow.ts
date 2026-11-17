@@ -17,7 +17,7 @@ import {
 } from "@obsidion/passkey-web"
 import { showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, fireOnboardingEvent, reportLanding } from "../../../lib/analytics"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { firstInTab } from "../../../lib/trafficSource"
 import {

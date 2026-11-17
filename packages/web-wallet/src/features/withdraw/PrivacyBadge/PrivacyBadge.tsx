@@ -1,5 +1,5 @@
 import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import {

@@ -30,7 +30,8 @@ import {
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
-import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
+import { shortL1Addr } from "../../ui/format"
+import { usdAtomicFloor } from "@obsidion/front-core"
 import { Modal } from "../../ui/Modal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
 import { withdrawKind } from "./withdrawFunnel"
@@ -54,7 +55,7 @@ import { ExitWalletRow } from "./ExitWalletRow"
 import { executeSwapWithdrawal, recoverSwapWithdrawal, type MoveSendWatch } from "./swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
 import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
-import { fmt } from "../../lib/fmt"
+import { fmt } from "@obsidion/front-core"
 
 /** Which exit the user is running. */
 type ExitAction = "execute" | "recover"
