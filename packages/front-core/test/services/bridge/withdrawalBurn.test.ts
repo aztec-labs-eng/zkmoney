@@ -397,6 +397,9 @@ describe("planSwapLeg", () => {
       planSwapLeg(kit.chain, async () => RECOVERER, output, RECIPIENT, AMOUNT, commit)
 
     await expect(plan("DAI", SWAP_COMMIT)).resolves.toBeUndefined()
-    await expect(plan("USDC")).rejects.toThrow()
+    await expect(plan("USDC")).rejects.toMatchObject({
+      name: "WalletError",
+      code: "bridge.quoteFailed",
+    })
   })
 })

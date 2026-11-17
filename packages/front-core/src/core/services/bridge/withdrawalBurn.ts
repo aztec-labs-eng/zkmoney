@@ -178,7 +178,7 @@ export async function runBurn<R extends BurnResult>(
       rawAmount: figures?.amount ?? record.rawAmount ?? "0",
       relayerTip: figures?.relayerTip ?? record.relayerTip,
     })
-    if (!marked) throw new Error(`no withdrawal record ${localId}`)
+    if (!marked) throw new WalletError("invariant", `no withdrawal record ${localId}`)
     mined = marked
   } catch (err) {
     // Mined but not recorded as such: the tracker picks it up from the stamped hash.
@@ -231,7 +231,8 @@ export async function planSwapLeg(
   daiForGas = 0n,
 ): Promise<SwapOnWithdrawLeg | undefined> {
   if (receiveAsset === "DAI" && daiForGas === 0n) return undefined
-  if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
+  if (!commit)
+    throw new WalletError("bridge.quoteFailed", "Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
   const swapEscrowFactoryV2 = requireTupleField(tuple, "swapEscrowFactoryV2") as Address
