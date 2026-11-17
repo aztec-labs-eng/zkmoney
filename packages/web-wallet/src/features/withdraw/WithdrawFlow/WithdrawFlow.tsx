@@ -96,7 +96,6 @@ import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
 import { useTxAmountCap } from "../../token/useTxAmountCap"
-import { withdrawalLimitProblem } from "../../limits/withdrawalLimit"
 import { useAddressFacts } from "../addressFacts"
 import {
   ETHERFI_CONTACT_NAME,
@@ -362,7 +361,6 @@ export function WithdrawFlow({
     offer: faster.offer,
     eta: faster.eta,
     speedLoading: faster.loading,
-    limitProblem: withdrawalLimitProblem,
   }
   const balance = { wallet, txAmountCap }
   const asks = withdrawAsks(s, ctx, balance)

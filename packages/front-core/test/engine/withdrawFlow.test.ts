@@ -61,7 +61,6 @@ const QUOTES: WithdrawQuotes = {
   fresh: false,
   cleared: true,
   speedLoading: false,
-  limitProblem: () => undefined,
   swap: DIRECT,
   gasless: DIRECT,
   bridge: { status: "idle" },

@@ -31,6 +31,7 @@ import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import {
   swapFloorAtomic,
+  withdrawalLimitProblem,
   type FasterWithdrawal,
   type WithdrawalQuoteState,
 } from "@obsidion/front-core"
@@ -54,7 +55,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
-import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
+import { withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"

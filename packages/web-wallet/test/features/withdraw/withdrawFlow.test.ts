@@ -21,7 +21,6 @@ import {
   type WithdrawQuotes,
 } from "@obsidion/front-core"
 import type { SwapKey, SwapQuote, WithdrawalQuoteState, WithdrawStage } from "@obsidion/front-core"
-import { withdrawalLimitProblem } from "../../../src/features/limits/withdrawalLimit"
 import { lapTimer } from "../../../src/lib/analytics"
 import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testWagmi } from "../../support/page"
@@ -72,7 +71,6 @@ const QUOTES: WithdrawQuotes = {
   fresh: false,
   cleared: true,
   speedLoading: false,
-  limitProblem: withdrawalLimitProblem,
   swap: DIRECT,
   gasless: DIRECT,
   bridge: { status: "idle" },
