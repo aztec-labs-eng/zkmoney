@@ -65,6 +65,12 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
+  registrationDetection,
+  registrationEntry,
+  registrationHeal,
+  registrationIdentity,
+  registrationRederive,
+  registrationRefunds,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -81,8 +87,8 @@ import { webAccountRecordState } from "../features/migration/createWebMetadataMi
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
-import { l1PublicClient } from "../config/oxideTuple"
-import { reportShortAsk } from "../config/registrationAsks"
+import { l1MulticallClient, l1PublicClient } from "../config/oxideTuple"
+import { registrationAsks, reportShortAsk } from "../config/registrationAsks"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
 import {
@@ -122,17 +128,9 @@ import { chainFunding, fundingTransfers } from "../features/registration/registr
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
-import {
-  registrationDetection,
-  registrationEntry,
-  registrationHeal,
-  registrationIdentity,
-  registrationRederive,
-  registrationRefunds,
-  sponsoredRail,
-} from "../features/registration/registrationTasks"
+import { sponsoredRail } from "../features/registration/registrationTasks"
 import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
@@ -701,6 +699,10 @@ export function sessionTasks(session: Core) {
     subscriptionChecks: session.subscriptionChecks,
     oweFpcRefuel: session.oweFpcRefuel,
   }
+  const registrationSeeding = {
+    ...registrationBroadcasts,
+    multicallClient: () => l1MulticallClient(session.page.config),
+  }
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
@@ -708,6 +710,7 @@ export function sessionTasks(session: Core) {
     session.registrations,
     registrationReads,
     session.page.now,
+    (deps) => runDetectionTick(deps),
   )
   const entering = registrationIdentity({
     registrations: session.registrations,
@@ -718,6 +721,8 @@ export function sessionTasks(session: Core) {
       return storageId === namespace.id && msk !== null
     },
     save: (identity) => saveIdentity(deps.page, identity),
+    asks: registrationAsks,
+    now: session.page.now,
   })
   const recovery = registrationRecovery(registrationBroadcasts)
   const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
@@ -748,6 +753,8 @@ export function sessionTasks(session: Core) {
     registrationRecovery: recovery,
     linkFunds: (record) => claimPublishesAddress(record),
     confirmTag,
+    asks: registrationAsks,
+    now: session.page.now,
   })
   const gate = broadcastGate(page.prover)
   const broadcasts = sipaBroadcasts<ObsidionWallet>({
@@ -806,8 +813,8 @@ export function sessionTasks(session: Core) {
     entry,
     ...(account
       ? [
-          registrationRederive({ wallet }, registrationBroadcasts),
-          registrationHeal({ wallet }, registrationBroadcasts),
+          registrationRederive({ wallet }, registrationSeeding),
+          registrationHeal({ wallet }, registrationSeeding),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),

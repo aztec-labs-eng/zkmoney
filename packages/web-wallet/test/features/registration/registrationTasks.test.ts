@@ -15,21 +15,20 @@ import {
   startRuntime,
   task,
   type IdentityView,
-  type PendingRegistrationRecord,
-} from "@obsidion/front-core"
-import type { ObsidionWallet } from "@obsidion/sdk"
-import type { Hex } from "viem"
-import { makeRegistrationDepositSeeder } from "@obsidion/front-core"
-import {
   detectionCadence,
   registrationDetection,
   registrationHeal,
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-} from "../../../src/features/registration/registrationTasks"
-import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
+  type DetectionDeps,
+  type PendingRegistrationRecord,
+} from "@obsidion/front-core"
+import type { ObsidionWallet } from "@obsidion/sdk"
+import type { Hex } from "viem"
+import { makeRegistrationDepositSeeder } from "@obsidion/front-core"
 import { sessionTasks } from "../../../src/app/sessionTasks"
+import { registrationAsks } from "../../../src/config/registrationAsks"
 import { openSession, type SessionDeps } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
@@ -87,7 +86,7 @@ describe("registrationDetection", () => {
     const h = harness()
     const registrations = view(records)
     // Each call asks for the reads.
-    const start = vi.fn(() => fixed("registrationReads", {} as WebDetectionDeps))
+    const start = vi.fn(() => fixed("registrationReads", {} as DetectionDeps))
     const tick = vi.fn(async () => ({ outcome: "pending" as const, nextMs: 0 }))
     h.tasks.push(
       registrationDetection({ view: registrations.readonly }, start, () => Date.now(), tick),
@@ -222,7 +221,11 @@ describe("the seeding tasks", () => {
     const wallet = later<ObsidionWallet>("wallet")
     const identity = memoryStore<IdentityView>({ ...ALICE, failed: false })
     const secret = vi.fn(async (): Promise<Fr | undefined> => Fr.ONE)
-    const own = { identity, auth: { getSecretKey: secret }, config: () => ({}) } as never
+    const own = {
+      identity,
+      auth: { getSecretKey: secret },
+      multicallClient: () => ({}),
+    } as never
     // No candidates for the rederive to seed; the heal's count is unread.
     const work = vi.fn(async () => ({ salts: [], fees: [] } as never))
     h.tasks.push(factory({ wallet: wallet.service }, own, work))
@@ -327,7 +330,7 @@ describe("registrationRederive", () => {
       identity: memoryStore<IdentityView>({ ...ALICE, failed: false }),
       auth: { getSecretKey: async () => Fr.ONE },
       sipaDeposits: deposits,
-      config: () => ({}),
+      multicallClient: () => ({}),
     } as never
     h.tasks.push(
       registrationRederive({ wallet: wallet.service }, own, async () => candidates as never),
@@ -360,6 +363,8 @@ describe("registrationIdentity", () => {
         identity,
         signedIn: signed,
         save: (value) => page.write(async (w) => stageIdentity(w, "a.", value)),
+        asks: registrationAsks,
+        now: () => Date.now(),
       }),
     )
     return { h, record, identity, signed }
