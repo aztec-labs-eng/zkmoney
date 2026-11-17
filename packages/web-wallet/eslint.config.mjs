@@ -255,7 +255,6 @@ export default migrated({
     "src/features/operations/operationCopy.ts",
     "src/features/paylink/claimWindow.ts",
     "src/features/paylink/linkIdentity.ts",
-    "src/features/paylink/pastedLink.ts",
     "src/features/paylink/paylinkSignupQuote.ts",
     "src/features/paylink/senderLine.ts",
     "src/features/paylink/ticketContinuation.ts",
