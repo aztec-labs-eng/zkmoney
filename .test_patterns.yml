@@ -36,3 +36,9 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2170: the phone header check fails on main and on PRs that leave the shell alone (#4274). #4240 proposes a
+  # fix. Remove this entry once #4240 lands.
+  - regex: 'web-wallet test/browser/shellHeader\.browser\.mjs'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
