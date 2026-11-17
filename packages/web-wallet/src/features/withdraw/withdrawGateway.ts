@@ -47,10 +47,6 @@ import {
   within,
   WalletError,
   withdrawalFailure,
-  isFlowCancelled,
-  runOperation,
-  type OperationHandle,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -63,13 +59,14 @@ import type {
   Service,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "@obsidion/front-core"
-import { l1PublicClient } from "../../config/oxideTuple"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
-import { portalDomainOfToken } from "@obsidion/front-core"
+import { portalDomainOfToken } from "../token/oxideToken"
 import { usdBalance } from "../../ui/format"
+import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee } from "./withdrawalFee"
