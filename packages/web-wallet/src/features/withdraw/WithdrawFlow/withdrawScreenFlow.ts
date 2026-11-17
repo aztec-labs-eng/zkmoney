@@ -9,6 +9,7 @@ import {
   type QueryState,
   type ReadonlyStore,
   type WithdrawalRecord,
+  failureCodeOf,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { BridgeOutToken } from "@obsidion/sdk"
@@ -20,7 +21,6 @@ import type { Session } from "../../../session/session"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import type { useProvingOutcome } from "../../../ui/hooks"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { failureCodeOf } from "../../operations/operations"
 import { submitBridgeOut } from "../bridgeOut"
 import {
   answerFloor,

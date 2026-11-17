@@ -222,6 +222,12 @@ export function toFailure(e: unknown, fallback: ErrorCode = "unknown"): Failure 
   return { code: fallback, detail: e instanceof Error ? e.message : String(e) }
 }
 
+/** The browser's passkey prompt was closed, or timed out, before it answered. Nothing was signed. */
+export function isPasskeyCancelled(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name
+  return name === "NotAllowedError" || name === "AbortError"
+}
+
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */
 export async function bestEffort<T>(code: ErrorCode, work: Promise<T>): Promise<T | undefined> {
   try {
