@@ -4,7 +4,7 @@ These tests cover a paylink claimed to an Ethereum address with no manual releas
 
 | Test | Who claims | Route |
 | --- | --- | --- |
-| `packages/sdk/test/sandbox/paylinkSwap.relayer.test.ts` | An account holder, direct link | ETH through the escrow; DAI through the executor |
+| `packages/sdk/test/sandbox/paylinkSwap.relayer.test.ts` | An account holder, direct link | ETH through the escrow |
 | `packages/sdk/test/sandbox/paylinkEmail.relayer.test.ts` | An account holder, email link | DAI through the executor |
 | `packages/web-wallet/e2e/paylink-swap/claim.spec.ts` | An account holder in the browser, direct link | ETH through the escrow |
 | `packages/web-wallet/e2e/paylink-swap/visitor-claim.spec.ts` | A visitor with no account, paying with the link's voucher | DAI through the executor |
