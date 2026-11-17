@@ -6,12 +6,12 @@ import {
   type ContactRow,
   type Contacts,
   type InlineAddedContact,
-  probeNameAvailability,
 } from "@obsidion/front-core"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
+import { probeNameAvailability } from "../registration/nameAvailability"
 
 /** Write-through for the shared add-contact hooks over the contact book. */
 export async function addContact(
@@ -66,13 +66,8 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   )
   const book = useMemo(
     () => ({
-      addContact: (
-        name: string,
-        address: string,
-        email?: string,
-        verified?: boolean,
-        tag?: string,
-      ) => addContact(accountContacts(session), name, address, email, verified, tag),
+      addContact: (name: string, address: string, email?: string, verified?: boolean, tag?: string) =>
+        addContact(accountContacts(session), name, address, email, verified, tag),
       getContacts: () => accountContacts(session).all(),
     }),
     [session],

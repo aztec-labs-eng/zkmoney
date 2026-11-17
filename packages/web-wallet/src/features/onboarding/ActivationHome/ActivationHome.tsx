@@ -2,19 +2,12 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState, type ReactNode } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
-import {
-  depositOwed,
-  registrationOffer,
-  useStore,
-  NO_SERVICE,
-  serviceStatus,
-} from "@obsidion/front-core"
+import { depositOwed, useStore, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
-import { registrationAsks } from "../../../config/registrationAsks"
 import { usdFigure, shortL1Addr } from "../../../ui/format"
 import {
   ACTIVATION_STEP_COUNT,
@@ -30,7 +23,8 @@ import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { usePastUserCheck } from "../../registration/pastUser"
 import { useRegistrationAsk } from "../../registration/RegistrationAskLine/RegistrationAskLine"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
-import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
+import { askedTotal, registrationOffer } from "../../registration/registrationAsk"
+import { useRegistrationTerms } from "../../registration/registrationTerms"
 import {
   useOpenRegistration,
   useRegistrationTagConfirmed,
@@ -43,8 +37,8 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./ActivationHome.copy"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
-const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(registrationAsks.earned_tag, 18))
-const PAID_TAG_DEPOSIT = usdFigure(formatUnits(registrationAsks.standard, 18))
+const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
+const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = copy.titles
 const tagPitch = (steps: ActivationStep[]) =>
   activationStepsLeft(steps) === 1 ? copy.tagPitchOne : copy.tagPitch

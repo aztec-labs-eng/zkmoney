@@ -44,8 +44,6 @@ import {
   type RecordSet,
   type Service,
   type WithdrawalRecord,
-  RAIL_REGISTERED,
-  runOperation,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -62,7 +60,9 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
+import { runOperation } from "../operations/operations"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalContract } from "@obsidion/front-core"

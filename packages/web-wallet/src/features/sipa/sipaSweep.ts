@@ -60,7 +60,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import type { Session } from "../../session/session"
 import {

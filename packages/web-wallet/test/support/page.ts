@@ -19,7 +19,6 @@ import {
   type AddressScreener,
   type Database,
   type PrimedReads,
-  createSignupStash,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
@@ -39,6 +38,7 @@ import {
 import { createPastUser } from "../../src/features/registration/pastUser"
 import { createClaims } from "../../src/features/paylink/claims"
 import { verifyTag } from "../../src/features/contacts/registryResolution"
+import { createSignupStash } from "../../src/features/registration/signupStash"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
