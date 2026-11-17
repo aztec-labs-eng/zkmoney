@@ -1,8 +1,10 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
+import { createPace } from "@obsidion/core/cadence"
+import { memoryStore } from "@obsidion/front-core"
 import { encodeLinkFragment, encodePaylinkInline, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { linkTarget } from "../src/app/links"
+import { linkTarget, openedLinks } from "../src/app/links"
 
 const PAYLINK = encodePaylinkInline({
   secret: new Fr(1n),
@@ -54,5 +56,20 @@ describe("linkTarget", () => {
     ["a connect link", "https://zk.money/connect#AAAA"],
   ])("refuses %s", async (_, url) => {
     expect(await linkTarget(url)).toEqual({ status: "refused" })
+  })
+})
+
+describe("openedLinks", () => {
+  it("marks a link pending by whether the account is signed out once the link is read", async () => {
+    const links = openedLinks({
+      reader: memoryStore(undefined).readonly,
+      pace: createPace(),
+      now: () => 0,
+    })
+    let signedOut = true
+    const opening = links.open(`https://zk.money/p#${PAYLINK}`, { signedOut: () => signedOut })
+    signedOut = false
+    await opening
+    expect(links.pending.get()).toBeUndefined()
   })
 })

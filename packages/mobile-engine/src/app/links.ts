@@ -243,14 +243,14 @@ export function openedLinks(deps: {
   return {
     view,
     pending: pending.readonly,
-    async open(url: string, { signedOut }: { signedOut: boolean }): Promise<void> {
+    async open(url: string, { signedOut }: { signedOut: () => boolean }): Promise<void> {
       const opening = ++turn
       const target = await linkTarget(url)
       if (opening !== turn) return
       const id = crypto.randomUUID()
       batch(() => {
         current.set(linkView(id, target, deps.reader, deps))
-        pending.set(signedOut ? id : undefined)
+        pending.set(signedOut() ? id : undefined)
       })
     },
     close(): void {
