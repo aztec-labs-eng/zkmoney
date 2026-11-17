@@ -43,6 +43,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { ClaimTag } from "./claim"
 import type { AccountContacts } from "./contacts"
@@ -302,6 +303,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
   const name = listOf((held) => held.name)
   const registration = listOf((held) => held.registration.state)
+  const actions = listOf((held) => accountActions(held.address))
 
   const state = derived(
     [
@@ -312,6 +314,7 @@ export function createEngine(deps: EngineDeps): Engine {
       replayed,
       activity,
       contacts,
+      actions,
       signup.state,
       name,
       registration,
@@ -324,6 +327,7 @@ export function createEngine(deps: EngineDeps): Engine {
       complete,
       list,
       people,
+      verdicts,
       signingUp,
       named,
       registering,
@@ -355,6 +359,7 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
       ...(!signedInHere && { signup: signingUp }),
