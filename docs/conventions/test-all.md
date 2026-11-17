@@ -113,7 +113,12 @@ its own (the light-node configs give each run one under the system's temporary d
 `unit-tests`, `chain-tests` and `e2e-tests` queue `./bootstrap.sh test_cmds --kind
 unit|chain|e2e` (`scripts/test-cmds.sh` behind a hash of the repository) as soon as what they need
 is built, and the test engine skips a command that already passed at the same hash. Under `make full`
-(`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs.
+(`ci-full`), `v5-tests` also queues `--kind v5` once `v5-deps` has fetched its inputs, and
+`isolated-tests` queues `--kind isolated`. No PR runs those two, so they hash only their own inputs
+(`v5_test_patterns` and `provisioner_test_patterns` in `bootstrap.sh`): their packages and workspace
+dependencies, what they read by path (`sandbox-env`, `iac/`), `scripts/`, `.github/scripts/` and the
+build roots. A merge that touches none of those reuses their last pass instead of rerunning them on
+`main`.
 
 Labels: `ci-full` (also every push to `main`), `ci-skip`, `ci-no-fail-fast`, `no-cache`; a draft PR
 runs only with `ci-draft`. `.test_patterns.yml` lists tests CI3 skips or retries. The same run on
