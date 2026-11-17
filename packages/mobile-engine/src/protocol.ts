@@ -7,11 +7,13 @@
 import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
+import type { LinkRequests } from "./protocol/links"
 import type { PaymentRequests } from "./protocol/payments"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
+export type * from "./protocol/links"
 export type * from "./protocol/payments"
 
 /**
@@ -61,7 +63,11 @@ export interface EngineState {
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
-export interface EngineRequests extends AccountRequests, PaymentRequests, ContactRequests {}
+export interface EngineRequests
+  extends AccountRequests,
+    PaymentRequests,
+    ContactRequests,
+    LinkRequests {}
 
 export type EngineMethod = keyof EngineRequests
 

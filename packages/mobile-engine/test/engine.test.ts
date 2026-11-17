@@ -452,3 +452,30 @@ describe("engine requests", () => {
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
   })
 })
+
+describe("classifyInput", () => {
+  const text = (value: string) => JSON.stringify({ text: value })
+
+  it("reads a text on a page whose wallet has not started", async () => {
+    const page = (open = running(() => Promise.reject(new WalletError("wallet.notReady"))))
+    await page.settled()
+    expect(await page.request("classifyInput", text("@bob"))).toEqual({
+      ok: true,
+      value: { kind: "search", tag: "bob" },
+    })
+  })
+
+  it("reads a text against the signed-in account", async () => {
+    const page = (open = running(holding(account({ tag: "bob" }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("classifyInput", text("@bob"))).toEqual({
+      ok: true,
+      value: { kind: "error", reason: "ownTag" },
+    })
+    expect(await page.request("classifyInput", text(ADDRESS))).toEqual({
+      ok: true,
+      value: { kind: "error", reason: "ownAddress" },
+    })
+  })
+})
