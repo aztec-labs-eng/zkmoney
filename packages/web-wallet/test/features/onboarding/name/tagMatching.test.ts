@@ -1,55 +1,16 @@
 /**
- * The tag→nameHash match surfaces: the entry-path pair (`tagMatches`/`confirmTag`) and the
- * production detection resolver, which must delegate to the shared matcher rather than a local
- * comparison. A tag hashes folded, so every one of them answers in the folded form whatever
- * casing the caller arrived with.
+ * The production detection resolver, which must delegate to the shared matcher rather than a local
+ * comparison. A tag hashes folded, so it answers in the folded form whatever casing the caller
+ * arrived with. The entry-path pair (`tagMatches`/`confirmTag`) is tested in front-core.
  */
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest"
 import { composeWireNameHash, resolveLocalTag } from "@obsidion/front-core"
-
-import {
-  confirmTag,
-  tagMatches,
-  type EnteredClaim,
-} from "../../../../src/features/onboarding/oxideOnboarding"
 import { answered } from "../../../support/query"
 
 const DOMAIN = "oxidestaging.eth"
 
 const reads = { oxideTuple: answered({ ensDomain: DOMAIN }) } as never
-
-function claim(handle: string): EnteredClaim {
-  return {
-    nameHash: composeWireNameHash(handle, DOMAIN).toLowerCase() as EnteredClaim["nameHash"],
-    address: "0x" + "11".repeat(32),
-    ensDomain: DOMAIN,
-  }
-}
-
-describe("tagMatches / confirmTag", () => {
-  it("answers folded however the claim and the handle were cased", () => {
-    // A registration cannot be mixed-case: composeWireNameHash folds, so claim("Alice") is
-    // the same node as claim("alice") and both reach it as "alice".
-    expect(claim("Alice").nameHash).toBe(claim("alice").nameHash)
-    for (const handle of ["Alice", "@Alice", "ALICE", "alice"]) {
-      expect(tagMatches(claim("Alice"), handle)).toBe("alice")
-    }
-  })
-
-  it("confirmTag persists the matched form, not the caller's casing", () => {
-    // finish() spreads this straight into saveIdentity, so the returned handle is
-    // what every later detection tick re-hashes.
-    expect(confirmTag(claim("alice"), "Alice")).toEqual({
-      handle: "alice",
-      address: claim("alice").address,
-    })
-  })
-
-  it("confirmTag throws on a non-matching handle", () => {
-    expect(() => confirmTag(claim("alice"), "bob")).toThrow()
-  })
-})
 
 describe("resolveLocalTag (production detection resolver)", () => {
   const identity = (handle: string) => ({ handle, address: "0x" + "11".repeat(32), claimedAt: 1 })

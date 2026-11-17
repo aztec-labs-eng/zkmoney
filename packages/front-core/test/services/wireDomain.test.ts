@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest"
 import {
   composeWireNameHash,
+  confirmTag,
   matchWireNameHash,
   reservedTagMatch,
+  tagMatches,
+  type EnteredClaim,
 } from "../../src/core/services/wireDomain"
 
 // `cast namehash "alice.oxidestaging.eth"` — the byte-exact wire node.
@@ -118,5 +121,37 @@ describe("reservedTagMatch", () => {
     expect(reservedTagMatch([hash("cris")], DOMAIN, "bob")).toBeNull()
     expect(reservedTagMatch([hash("cris", "zk.money")], DOMAIN, "cris")).toBeNull()
     expect(reservedTagMatch([], DOMAIN, "cris")).toBeNull()
+  })
+})
+
+function claim(handle: string): EnteredClaim {
+  return {
+    nameHash: composeWireNameHash(handle, DOMAIN).toLowerCase() as EnteredClaim["nameHash"],
+    address: "0x" + "11".repeat(32),
+    ensDomain: DOMAIN,
+  }
+}
+
+describe("tagMatches / confirmTag", () => {
+  it("answers folded however the claim and the handle were cased", () => {
+    // A registration cannot be mixed-case: composeWireNameHash folds, so claim("Alice") is
+    // the same node as claim("alice") and both reach it as "alice".
+    expect(claim("Alice").nameHash).toBe(claim("alice").nameHash)
+    for (const handle of ["Alice", "@Alice", "ALICE", "alice"]) {
+      expect(tagMatches(claim("Alice"), handle)).toBe("alice")
+    }
+  })
+
+  it("confirmTag persists the matched form, not the caller's casing", () => {
+    // finish() spreads this straight into saveIdentity, so the returned handle is
+    // what every later detection tick re-hashes.
+    expect(confirmTag(claim("alice"), "Alice")).toEqual({
+      handle: "alice",
+      address: claim("alice").address,
+    })
+  })
+
+  it("confirmTag throws on a non-matching handle", () => {
+    expect(() => confirmTag(claim("alice"), "bob")).toThrow()
   })
 })

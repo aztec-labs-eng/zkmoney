@@ -52,14 +52,14 @@ import { linkIdentity } from "../../paylink/linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import { probeNameAvailability } from "../../registration/nameAvailability"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "../findPasskeyByTag"
+import { claimTag, enterWithPasskey, type EnterResult } from "../oxideOnboarding"
 import {
-  claimTag,
+  boundNameGrantOwner,
   confirmTag,
-  enterWithPasskey,
+  reservedNameHashes,
+  reservedTagMatch,
   type EnteredClaim,
-  type EnterResult,
-} from "../oxideOnboarding"
-import { boundNameGrantOwner, reservedNameHashes, reservedTagMatch } from "@obsidion/front-core"
+} from "@obsidion/front-core"
 import {
   keyOptions,
   oneRowPerWallet,
