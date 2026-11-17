@@ -6,40 +6,37 @@ import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   capacityRegistry,
-  claimSipaDeposits,
   createBalanceStore,
   createCatchUp,
   createChainFacts,
   createOxideL1Reader,
   createOxideTeeSignerSource,
-  deploymentScanRange,
   deploymentScans,
-  deriveBootstrapKey,
-  deriveStealthKey,
   fixed,
   keyedService,
   memoryStore,
   openSessionCore,
+  openSipaDiscovery,
   openTeeSigner,
   resolveTagViaRegistry,
-  scanSipaDeposits,
-  setupSipaDiscovery,
-  sipaRows,
   slotGrids,
   within,
   type Database,
   type DepositFactsConfig,
   type Prover,
   type QueryFactory,
+  type ReadonlyStore,
+  type SipaPipelinePage,
 } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
-  predictAccountAddressLocally,
+  getBroadcasterArtifact,
   readClaimFpcIdentityCatalog,
-  sipaNullifierHidingKey,
+  resolveInstanceArtifact,
+  type createClassArtifactResolver,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { defineChain, type Address, type PublicClient } from "viem"
@@ -52,6 +49,7 @@ import { openContacts } from "./contacts"
 import { openDepositReads } from "./deposit"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
+import { openAccountSipa } from "./sipa"
 import { passkeySigner } from "./signer"
 
 /** The booted wallet and what named its chain. */
@@ -74,6 +72,8 @@ export interface WalletContext {
   saved: Database
   /** The profile's names and order of the coins, and Main's portals. */
   deposit: DepositFactsConfig
+  /** Reads a historical contract class's artifact from the profile's catalog. */
+  resolveClassArtifact: ReturnType<typeof createClassArtifactResolver>
 }
 
 /** The page's own primitives, which every reader and store here is built over. */
@@ -85,6 +85,8 @@ export interface PageDeps {
   /** The page's one prover: every send of the wallet takes its turn on it. */
   prover: Prover
   sign?: NativeSign
+  /** The app is in front. */
+  visible: ReadonlyStore<boolean>
 }
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
@@ -123,6 +125,25 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     slotGrid: slotGrids(page.query, () => wallet.node),
     now: page.now,
   })
+  /** What the SIPA Tasks read: the chain's facts, the deployments' scans and the broadcaster's class. */
+  const rail: SipaPipelinePage = {
+    config: { l1ChainId, network },
+    chain: {
+      oxideTuple: chain.oxideTuple,
+      deploymentTable: chain.deploymentTable,
+      tokenMetadata: chain.tokenMetadata,
+      txAmountCap: chain.txAmountCap,
+      scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
+      broadcasterArtifact: (on, address, instance) =>
+        resolveInstanceArtifact(
+          instance ? { getContract: () => Promise.resolve(instance) } : on.node,
+          typeof address === "string" ? AztecAddress.fromStringUnsafe(address) : address,
+          getBroadcasterArtifact,
+          ctx.resolveClassArtifact,
+        ),
+    },
+    client: () => l1Scans,
+  }
 
   /** What names an account on Ethereum, for this rollup alone. */
   const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
@@ -167,16 +188,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       contracts,
       AztecAddress.fromStringUnsafe(mainToken),
     )
-    const sponsorFpc = await contracts.getContractAddress(DEFAULT_CONTRACTS.claimFpc)
-    await setupSipaDiscovery({
-      pxe: wallet.pxe as never,
-      node: wallet.node as never,
-      scans: deploymentScans(page.query, () => l1Scans, ctx.saved),
-      publicClient: l1Scans,
-      tuple,
-      network,
-      ...(sponsorFpc && { sponsorFpc }),
-    })
+    const walletService = fixed("wallet", wallet)
+    const discovery = openSipaDiscovery(rail, walletService, fixed("contracts", contracts))
+    await discovery().ready()
     const main = await TokenService.create(wallet, account)
     const { address: mainAddress, symbol, decimals } = await main.fetchTokenInformation()
     // A sweep is stored on the token of the row it settled on, which can be another than Main's.
@@ -206,13 +220,6 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       { network, completeAddress: account.getCompleteAddress().toString(), mainAddress },
       core.milestones.sync,
       page.now,
-    )
-    const store = core.sipaDeposits
-    const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
-    const stealthPublicKey = deriveStealthKey(found.msk).publicKey
-    const recoveryAccount = predictAccountAddressLocally(
-      required(tuple, "accountFactory") as Address,
-      deriveBootstrapKey(found.msk).address,
     )
 
     // A sign-in and a balance need none of these, so each exists once a payment asks for it.
@@ -290,7 +297,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       token: main,
       info: { address: mainAddress, symbol, decimals },
       contracts,
-      deposits: store,
+      deposits: core.sipaDeposits,
       operations,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
@@ -323,43 +330,23 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
-      async replayDeposits(signal, reread) {
-        /** The rows a deposit settles on, each token's symbol and decimals read off L1. */
-        const rows = await sipaRows(await chain.deploymentTable.read(signal), l1ChainId, (token) =>
-          chain.tokenMetadata(token).read(signal),
-        )
-        const rail = { store, tuple, rows, recipient, signal }
-        const scanned = await scanSipaDeposits({
-          ...rail,
-          publicClient: l1Scans,
-          wallet,
-          node: wallet.node,
-          masterNullifierHidingKey,
-          discover: true,
-          // The app publishes nothing: it only stores what the chain already holds.
-          republishes: false,
-          db,
-          stealthPublicKey,
-          recoveryAccount,
-          txAmountCap: (row) => chain.txAmountCap(row.portal).read(signal),
-          l1ChainId,
-          networkId: wallet.networkId,
-          // No deposit to the account predates the deployment.
-          historyStartBlock: async (head) =>
-            (
-              await deploymentScanRange(l1Scans, tuple, head)
-            ).fromBlock,
-        })
-        const claimed = await claimSipaDeposits({
-          ...rail,
-          node: wallet.node as never,
-          tokenServiceFor: tokenFor,
-          refreshBalance: reread,
-          onProgress: (done, total) => core.milestones.progress("deposits", done, total),
-        })
-        if (!scanned.complete || !claimed.complete) return "short"
-        return claimed.pendingSettlement > 0 ? "settling" : "stored"
-      },
+      sipa: openAccountSipa({
+        page: rail,
+        wallet: walletService,
+        discovery,
+        account,
+        msk: found.msk,
+        token: main,
+        tokenFor,
+        query: page.query,
+        store: core.sipaDeposits,
+        db,
+        milestones: core.milestones,
+        catchUp,
+        visible: page.visible,
+        refreshBalance: activity.refreshBalance,
+        now: page.now,
+      }),
     }
   }
 

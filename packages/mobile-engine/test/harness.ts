@@ -133,7 +133,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       renameContact: () => Promise.resolve(null),
       removeContact: () => Promise.resolve(null),
     },
-    replayDeposits: () => Promise.resolve("stored"),
+    sipa: { tasks: [], replay: memoryStore({ stored: true }).readonly },
     findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
     send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
     createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),

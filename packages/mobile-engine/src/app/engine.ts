@@ -40,15 +40,7 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { openDeposit, type DepositReads } from "./deposit"
 import type { Paid, Payments } from "./payments"
-
-/** How a pass over an account's deposits ended. */
-export type DepositPass =
-  /** The PXE holds every deposit the chain holds for the account. */
-  | "stored"
-  /** A swept deposit has not reached L2, so a later pass stores it. */
-  | "settling"
-  /** A part of the pass failed or gave up. */
-  | "short"
+import type { AccountSipa } from "./sipa"
 
 /** Main's figure over its stored reads: each pass of the transfer scan stores one. */
 export interface AccountBalance {
@@ -63,11 +55,8 @@ export interface AccountBalance {
 export interface OpenedAccount extends Payments {
   address: string
   tag?: string
-  /**
-   * Stores in the PXE the deposits the chain holds for the account, which a PXE that never held
-   * them lacks. It awaits `reread` once a deposit is stored, before it records the deposit.
-   */
-  replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
+  /** Stores in the PXE the deposits the chain holds for the account, which a fresh PXE lacks. */
+  sipa: AccountSipa
   balance: AccountBalance
   activity: AccountActivity
   contacts: AccountContacts
@@ -128,11 +117,6 @@ const PROTOCOL: ProtocolVersion = 1
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
-/** A deposit takes minutes to settle on L2, so a pass a minute finds it soon enough. */
-const DEPOSITS_MS = 60_000
-/** While a swept deposit is on its way to L2, which takes a few blocks. */
-const SETTLING_MS = 15_000
-const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
 /** A link's claim is someone else's transaction, which only a pass over the links finds. */
 const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
@@ -186,32 +170,6 @@ export function createEngine(deps: EngineDeps): Engine {
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
     async () => signedIn(),
   )
-  /** The last pass stored every deposit, and the running one has not reread after a store. */
-  const replayed = memoryStore(false)
-  /** When a pass last stored a deposit. */
-  const storedAt = memoryStore<number | undefined>(undefined)
-  const deposits = task("deposits", {
-    needs: { account },
-    every: DEPOSITS_MS,
-    backoff: DEPOSITS_BACKOFF,
-    async run({ account: held, signal }) {
-      const reread = async () => {
-        // The pass may store more, and the figure predates this one until a later read lands.
-        replayed.set(false)
-        storedAt.set(deps.runtime.now())
-        await within(held.balance.refresh(), "balance", { signal })
-      }
-      let pass: DepositPass = "short"
-      try {
-        pass = await within(held.replayDeposits(signal, reread), "deposits", { signal })
-      } finally {
-        replayed.set(pass === "stored")
-      }
-      if (pass === "short") throw new WalletError("scan.incomplete")
-      held.milestones.mark("depositsReplayed")
-      if (pass === "settling") return { nextMs: SETTLING_MS }
-    },
-  })
   const transfers = transferScanTask({ account }, (pass, { account: held }) =>
     held.activity.scan(pass),
   )
@@ -263,13 +221,14 @@ export function createEngine(deps: EngineDeps): Engine {
       },
     })
   const figure = ofAccount((held) => held.balance.view)
+  const replay = ofAccount((held) => held.sipa.replay)
   const activity = ofAccount((held) => held.activity.list)
   const contacts = ofAccount((held) => held.contacts.list)
   const deposit = openDeposit({ reads: () => signedIn().deposits, failureOf })
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, deposit.state],
-    (booted, held, view, stored, depositAt, list, people, funding): EngineState => ({
+    [wallet, opened, figure, replay, activity, contacts, deposit.state],
+    (booted, held, view, replayed, list, people, funding): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -288,7 +247,11 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(held.tag && { tag: held.tag }),
           // A figure read before the last deposit was stored may lack it.
           ...(view &&
-            balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
+            balanceOf(
+              held.balance,
+              view,
+              !!replayed?.stored && (replayed.storedAt ?? 0) <= (view.readAt ?? 0),
+            )),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(funding && { deposit: funding }),
@@ -374,7 +337,7 @@ export function createEngine(deps: EngineDeps): Engine {
         held.milestones.mark("movesReplayed")
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
-        runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
+        runtime = startRuntime([...held.sipa.tasks, transfers, links, settle, sweep, marks], {
           ...deps.runtime,
           milestones: held.milestones,
         })
