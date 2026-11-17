@@ -6,8 +6,8 @@
 import {
   runBackgroundOperation,
   runListedOperation,
-  type OperationInput,
-} from "../operations/operations"
+  type OperationRunInput,
+} from "@obsidion/front-core"
 import type { MigrationSendGate } from "@obsidion/sdk"
 import type { Session } from "../../session/session"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
@@ -34,7 +34,7 @@ export const backgroundSend =
  */
 export function runGatedMigrationQueue<T extends MigrationQueueJob>(
   session: Pick<Session, "operations" | "page">,
-  operation: OperationInput,
+  operation: OperationRunInput,
   jobs: T[],
   options: Omit<Parameters<typeof runMigrationQueue<T>>[1], "prepare" | "exclusive"> & {
     /**

@@ -5,23 +5,19 @@
  */
 import { afterEach, expect, it, vi } from "vitest"
 import { ProvingStage } from "@obsidion/core/types"
-import {
-  createWithdrawals,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  startRuntime,
-  type ProvingProgress,
-} from "@obsidion/front-core"
-import {
-  interruptedSweep,
-  operationsSettle,
-  provingMarks,
-} from "../../../src/features/operations/operationsTasks"
-import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
-import { testOperations } from "../../support/operations"
+import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createOperations } from "../../src/engine/operations"
+import { interruptedSweep, operationsSettle, provingMarks } from "../../src/engine/operationsTasks"
+import type { ProvingProgress } from "../../src/engine/prover"
+import { startRuntime } from "../../src/engine/runtime"
+import { memoryStore } from "../../src/engine/store"
+import { createWithdrawals } from "../../src/engine/withdrawals"
+import { later, periodicSteps, sessions, table } from "./taskTable"
 
 const db = openDatabase(memoryBackend())
+const testOperations = () =>
+  createOperations({ db: openDatabase(memoryBackend()), now: () => Date.now() })
 const ends: (() => void)[] = []
 afterEach(() => {
   for (const end of ends.splice(0)) end()
@@ -62,6 +58,7 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
       withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
       activeSince: () => 5_000,
+      now: () => 9_000,
     }),
   )
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
@@ -71,6 +68,7 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
 
   h.ready()
   await vi.waitFor(() => expect(states()).toEqual({ before: "failed", after: "local" }))
+  expect(store.view.get().records.find((r) => r.operationId === "before")?.endedAt).toBe(9_000)
 
   await begin("later", 4_500)
   h.hide()
