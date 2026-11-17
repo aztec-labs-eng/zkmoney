@@ -1,7 +1,7 @@
 import { suiteHandle } from "@obsidion/e2e-harness/suite-client"
 import { expect, test } from "../support/test"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
-import type { Address } from "viem"
+import { parseAbiItem, parseEventLogs, type Address } from "viem"
 import { mineBlocks, warpChainBy } from "../support/chain"
 import {
   addVirtualAuthenticator,
@@ -14,6 +14,13 @@ import {
 import { onboard } from "../support/onboarding"
 import { fundWalletBalance } from "../support/l1"
 import { liveSwapSandbox } from "../../../sdk/test/utils/relayer/liveSwapSandbox"
+
+const ESCROW_EXECUTED = parseAbiItem(
+  "event EscrowExecuted(address indexed escrow, address tipRecipient)",
+)
+const TRANSFER = parseAbiItem(
+  "event Transfer(address indexed from, address indexed to, uint256 value)",
+)
 
 // Two real, onboarded browser accounts. The running relayer must finalize the burn AND execute
 // the advertised swap. There is deliberately no manual escrow deployment/release fallback.
@@ -75,6 +82,7 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
         swapOutput?: string
         swapEscrow?: string
         swapEstimatedOut?: string
+        swapRelayerTip?: string
         txHash?: string
       }>(await walletEntries(recipient), "withdrawals")
       return records.find((r) => r.recipient.toLowerCase() === payout.toLowerCase()) ?? null
@@ -94,6 +102,24 @@ test("account holder withdraws a direct paylink as ETH through the relayer", asy
       )
       .toBe(expectedOutput)
     expect(await sandbox.balance(sandbox.token, swap.swapEscrow as Address)).toBe(0n)
+    // The link pays for its own swap: the escrow tips the relayer exactly the committed DAI.
+    expect(swap.swapRelayerTip).toMatch(/^[1-9][0-9]*$/)
+    const [executed] = await sandbox.client.getLogs({
+      address: sandbox.factory,
+      event: ESCROW_EXECUTED,
+      args: { escrow: swap.swapEscrow as Address },
+      fromBlock: 0n,
+    })
+    expect(executed, "EscrowExecuted must have fired for the record's escrow").toBeTruthy()
+    const receipt = await sandbox.client.getTransactionReceipt({ hash: executed!.transactionHash })
+    const tip = parseEventLogs({ abi: [TRANSFER], logs: receipt.logs }).find(
+      (log) =>
+        log.address.toLowerCase() === sandbox.token.toLowerCase() &&
+        log.args.from.toLowerCase() === swap.swapEscrow!.toLowerCase() &&
+        log.args.to.toLowerCase() === executed!.args.tipRecipient!.toLowerCase(),
+    )
+    expect(tip, "the escrow must have paid its tip recipient in DAI").toBeTruthy()
+    expect(tip!.args.value).toBe(BigInt(swap.swapRelayerTip!))
     await expect.poll(readSwap, { timeout: 60_000 }).toMatchObject({ phase: "done" })
     await recipient.evaluate((href) => {
       history.pushState(null, "", href)

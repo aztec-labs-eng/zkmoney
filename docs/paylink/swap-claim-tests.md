@@ -25,7 +25,7 @@ The direct SDK suite creates ECDSA account fixtures and uses a funded ClaimFPC w
 
 The email SDK suite follows the order the web wallet uses before its Google popup: it fixes the payout first, proves a zkJWT bound to it, deploys an `OidcKeyRegistry` seeded with that proof's keys, then creates the email-locked link. Before the burn it checks that the proof is refused for the same payout to another address.
 
-The account-holder Playwright test onboards two browser accounts through the normal registration flow. The recipient opens the creator's link, chooses “Claim to an Ethereum wallet instead”, selects ETH, and confirms. It checks the recipient's ETH balance against the quote persisted on the withdrawal record, waits for completion, and verifies the link is claimed.
+The account-holder Playwright test onboards two browser accounts through the normal registration flow. The recipient opens the creator's link, chooses “Claim to an Ethereum wallet instead”, selects ETH, and confirms. It checks the recipient's ETH balance against the quote persisted on the withdrawal record, and that the swap transaction paid the relayer, from the escrow, exactly the DAI tip on that record, so the link pays for its own swap. It then waits for completion and verifies the link is claimed.
 
 The visitor Playwright test onboards only the creator. A fresh browser context with no account opens the link, chooses “Claim to an Ethereum wallet”, selects DAI, and confirms; the link's voucher pays. It checks the recipient's DAI balance against the terms persisted on the withdrawal record, then reloads the link and expects the page to report the browser's own withdrawal.
 
