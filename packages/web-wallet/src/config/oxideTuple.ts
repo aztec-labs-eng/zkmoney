@@ -11,7 +11,6 @@ import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { PageChain } from "../session/pageChain"
 import { l1Transport, type WebWalletConfig } from "./env"
 
-export { requireTupleField } from "@obsidion/front-core"
 
 /**
  * The first L1 block of the earliest deployment the manifest lists on `rollupVersion`: nothing a deployment on that
