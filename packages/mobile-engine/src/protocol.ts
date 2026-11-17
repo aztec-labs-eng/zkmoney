@@ -64,6 +64,11 @@ export interface EngineState {
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */
   identity?: "l1" | "node"
+  /**
+   * Network fees are above what the ClaimFPC sponsors, so it refuses every payment until they fall.
+   * Read every minute while an account is signed in; absent until the first read.
+   */
+  feesAboveCap?: boolean
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */

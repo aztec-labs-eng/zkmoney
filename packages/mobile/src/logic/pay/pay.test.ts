@@ -6,6 +6,7 @@ import {
   amountProblem,
   amountText,
   checkAmount,
+  confirmRequest,
   EMPTY_FORM,
   payRequest,
   shownAmount,
@@ -118,6 +119,11 @@ test("the form asks the page for a send, a paylink or a request link", () => {
     method: "createRequestLink",
     params: { amount: "5000.00" },
   })
+  // A request sends nothing, so fees above the ClaimFPC's cap leave it alone.
+  assert.deepEqual(payRequest("request", form({ amount: "5" }), IDLE, BALANCE, true), {
+    method: "createRequestLink",
+    params: { amount: "5.00" },
+  })
 })
 
 test("a payment spends from no figure an earlier launch stored until a read confirms it", () => {
@@ -149,8 +155,31 @@ test("a form that cannot be sent asks for nothing", () => {
     ["a balance not read yet", ["send", form({ amount: "5", tag: "bob" }), BOB, undefined]],
     ["a paylink over the balance", ["send", form({ amount: "13", target: "link" }), IDLE, BALANCE]],
     ["a request for text that is no amount", ["request", form({ amount: "x" }), IDLE, BALANCE]],
+    [
+      "a send while network fees are above the ClaimFPC's cap",
+      ["send", form({ amount: "5", tag: "bob" }), BOB, BALANCE, true],
+    ],
+    [
+      "a paylink while network fees are above the ClaimFPC's cap",
+      ["send", form({ amount: "5", target: "link" }), IDLE, BALANCE, true],
+    ],
   ]
   for (const [name, args] of cases) assert.equal(payRequest(...args), undefined, name)
+})
+
+test("a review confirms a paylink once the page says whether it carries a voucher, and asks for one when it can", () => {
+  const paylink = payRequest("send", form({ amount: "3", target: "link" }), IDLE, BALANCE)
+  const send = payRequest("send", form({ amount: "3", tag: "bob" }), BOB, BALANCE)
+  assert.equal(confirmRequest(paylink, undefined), undefined)
+  for (const voucher of [true, false]) {
+    assert.deepEqual(confirmRequest(paylink, voucher), {
+      method: "createPaylink",
+      params: { amount: "3.00", voucher },
+    })
+  }
+  // A send to a name has no voucher to wait for.
+  assert.deepEqual(confirmRequest(send, undefined), send)
+  assert.equal(confirmRequest(undefined, true), undefined)
 })
 
 test("a reply ends as what was made, a failure, or nothing for a closed passkey sheet", () => {

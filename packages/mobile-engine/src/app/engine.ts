@@ -99,6 +99,8 @@ export interface FoundAccount {
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
+  /** Whether network fees are above what the ClaimFPC sponsors, which then refuses every payment. */
+  feesAboveCap(): Promise<boolean>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
@@ -146,6 +148,8 @@ const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
 /** A link's claim is someone else's transaction, which only a pass over the links finds. */
 const LINKS_MS = 60_000
 const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
+/** As often as the web wallet reads it. */
+const FEE_CAP_MS = 60_000
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -196,6 +200,14 @@ export function createEngine(deps: EngineDeps): Engine {
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
     async () => signedIn(),
   )
+  /** Read only while an account is signed in: only its payments meet the cap. */
+  const feeCap = deps.query<[], boolean>("sponsoredFeeCap", {
+    load: async (signal) => {
+      await account.ready(signal)
+      return (await wallet.ready(signal)).feesAboveCap()
+    },
+    poll: FEE_CAP_MS,
+  })
   const transfers = transferScanTask({ account }, (pass, { account: held }) =>
     held.activity.scan(pass),
   )
@@ -259,8 +271,18 @@ export function createEngine(deps: EngineDeps): Engine {
   })
 
   const state = derived(
-    [wallet, opened, figure, replay, activity, contacts, deposit.state, deps.lifecycle.busy],
-    (booted, held, view, replayed, list, people, funding, busy): EngineState => ({
+    [
+      wallet,
+      opened,
+      figure,
+      replay,
+      activity,
+      contacts,
+      deposit.state,
+      deps.lifecycle.busy,
+      feeCap(),
+    ],
+    (booted, held, view, replayed, list, people, funding, busy, cap): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -273,6 +295,7 @@ export function createEngine(deps: EngineDeps): Engine {
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
+      ...(held && cap.status === "ready" && { feesAboveCap: cap.value }),
       ...(held && {
         account: {
           address: held.address,
@@ -415,11 +438,12 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", "send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
+      pay("send", "send", `${payment.amount} to @${payment.tag}`, (held, operationId) =>
         held.send(payment, operationId),
       ),
+    voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("createPaylink", "paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
+      pay("createPaylink", "paylink-create", `${payment.amount} paylink`, (held, operationId) =>
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),

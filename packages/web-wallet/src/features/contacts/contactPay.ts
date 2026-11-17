@@ -15,9 +15,9 @@ import {
   resolveAssetConstants,
   WalletError,
   type Contacts,
+  RAIL_REGISTERED,
   runOperation,
   type OperationHandle,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { parseUnits } from "viem"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"

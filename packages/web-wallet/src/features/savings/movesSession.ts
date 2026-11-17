@@ -44,8 +44,8 @@ import {
   type RecordSet,
   type Service,
   type WithdrawalRecord,
-  runOperation,
   RAIL_REGISTERED,
+  runOperation,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
