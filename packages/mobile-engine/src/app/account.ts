@@ -9,23 +9,29 @@ import {
   createBalanceStore,
   createCatchUp,
   createChainFacts,
+  createChainReads,
+  createMoveStore,
   createOxideL1Reader,
   createOxideTeeSignerSource,
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
   deriveStealthKey,
+  fixed,
   keyedService,
   memoryStore,
+  movesPorts,
   openSessionCore,
   openTeeSigner,
   resolveTagViaRegistry,
+  savingsLookup,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
   trackerRails,
   withdrawalReads,
   within,
+  type ChainReadsConfig,
   type Database,
   type Prover,
   type QueryFactory,
@@ -48,6 +54,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
+import { moveTasks, pagePlatform, sendsNoMove } from "./moves"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -69,6 +76,8 @@ export interface WalletContext {
   oxide: OxideEnvProfile
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The profile's Savings portals and the holdings it lists. */
+  savings: ChainReadsConfig
   /** Each account's records and the L1 scans, which the web wallet keeps on disk too. */
   saved: Database
 }
@@ -91,6 +100,11 @@ const TEE_READY_MS = 90_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/** A chain read the page never makes. */
+const unread = (what: string) => (): never => {
+  throw new WalletError("invariant", `the page reads no ${what}`)
+}
+
 const required = <K extends keyof OxideEnvTuple>(tuple: OxideEnvTuple, field: K) => {
   const value = tuple[field]
   if (!value) throw new WalletError("config.invalid", `the Oxide deployment names no ${field}`)
@@ -106,7 +120,22 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     { query: page.query, client: () => l1 },
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
-  const { withdrawalExecutorAt } = withdrawalReads(() => l1, page.query)
+  const { withdrawalExecutorAt, executorPortalAt } = withdrawalReads(() => l1, page.query)
+  // The holdings and their prices, which is all the page reads of them.
+  const reads = createChainReads(
+    ctx.savings,
+    {
+      query: page.query,
+      client: () => l1,
+      now: page.now,
+      database: ctx.saved,
+      bridgeChainClient: unread("bridge chain"),
+      ensClient: () => null,
+      broadcasterArtifact: unread("broadcaster artifact"),
+      recordedRowToken: unread("SIPA row token"),
+    },
+    chain,
+  )
   // The release search reads L1's logs. The page bridges out to no other chain.
   const withdrawalRails = keyedService(
     "withdrawalRails",
@@ -209,6 +238,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       page.now,
     )
     const store = core.sipaDeposits
+    const moves = createMoveStore(db)
+    /** Whether the boot sync's move replay is in, or its wait ran out. */
+    const movesReplayed = memoryStore(false)
+    void core.milestones
+      .after({ movesReplayed: true })
+      .then((over) => over && movesReplayed.set(true))
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
     const recoveryAccount = predictAccountAddressLocally(
@@ -295,6 +330,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: store,
       operations,
       withdrawals: core.withdrawals,
+      moves,
+      movesReplayed: movesReplayed.readonly,
       l1ChainId,
       masterSecret: found.msk,
       ...(found.tag && { tag: found.tag }),
@@ -320,6 +357,62 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       operations,
       milestones: core.milestones,
       withdrawalTasks: withdrawals.tasks(core),
+      savingsTasks(wake) {
+        const services = { wallet: fixed("wallet", wallet), account: fixed("account", account) }
+        const ports = movesPorts({
+          ...services,
+          token: fixed("token", main),
+          contractService: fixed("contractService", contracts),
+          withdrawals: core.withdrawals,
+          withdrawalTracker: core.withdrawalTracker,
+          operations,
+          moves,
+          db,
+          wake,
+          page: {
+            now: page.now,
+            prover: page.prover,
+            chain: {
+              holdings: reads.holdings,
+              holdingPrice: reads.holdingPrice,
+              oxideTuple: chain.oxideTuple,
+              txAmountCap: chain.txAmountCap,
+              portalTuple: chain.portalTuple,
+              withdrawalExecutorAt,
+              executorPortalAt,
+              teeSignerOfToken: sendsNoMove("a Savings token's co-signer"),
+            },
+            config: { holdings: ctx.savings.holdings, network, l1ChainId },
+            tokenServices: (_account, l2Token) => others(l2Token),
+          },
+          balances: balances.view,
+          sighted: memoryStore(false).readonly,
+          platform: pagePlatform({ secret: found.msk, l1: l1Scans, recoveryAccount }),
+        })
+        const { scan } = activity
+        // Each holding's share token is read beside Main's from the first balance on.
+        const lookup = savingsLookup({
+          ...services,
+          scan,
+          lookup: async () => {
+            const { holdings } = await reads.holdings.read()
+            const held = new Set(holdings.map((h) => h.held.l2Token.toLowerCase()))
+            return [...held].map((l2Token) => async () => ({
+              tokenService: await others(l2Token).ready(),
+            }))
+          },
+        })
+        const deps = { db, moves, withdrawals: core.withdrawals, now: page.now }
+        return [
+          lookup,
+          ...moveTasks({
+            ...deps,
+            ports,
+            milestones: core.milestones,
+            refreshBalance: () => scan.refreshBalance(),
+          }),
+        ]
+      },
       node: wallet.node,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),

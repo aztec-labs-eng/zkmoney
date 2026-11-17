@@ -35,6 +35,7 @@ import {
   type Database,
   type FeedItem,
   type Milestones,
+  type MoveStore,
   type Operations,
   type Paylinks,
   type ReadonlyStore,
@@ -98,6 +99,10 @@ export interface ActivityDeps {
   /** The account's payments: a link's funding is its operation's. */
   operations: Pick<Operations, "view">
   withdrawals: Pick<Withdrawals, "list">
+  /** The account's Savings moves: each joins the burn that sent it. */
+  moves: Pick<MoveStore, "view">
+  /** The boot sync's move replay is in, or its wait ran out. */
+  movesReplayed: ReadonlyStore<boolean>
   /** The chain the account withdraws to. */
   l1ChainId: number
   /** Re-derives each link's creator-only refund material. */
@@ -158,7 +163,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const empty = { records: [], loaded: true, failed: false }
 
   const transactions = transfers.where("time", { reverse: true })
-  // The page keeps no requests or moves: a slot it has no source for stays empty.
+  // The page keeps no requests: a slot it has no source for stays empty.
   const base = feedBase(
     { view: fixed([]), loaded: fixed(true) },
     deps.withdrawals,
@@ -167,8 +172,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     fixed(new Map()),
     links,
     deps.operations,
-    { view: fixed(empty) },
-    fixed(true),
+    deps.moves,
+    deps.movesReplayed,
     {
       upgrades: fixed({ loaded: true, value: { items: [], recipients: new Set(), loaded: true } }),
       oldVersionWithdrawals: fixed({ records: [], hydrated: true }),

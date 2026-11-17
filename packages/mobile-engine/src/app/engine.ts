@@ -25,6 +25,7 @@ import {
   type ReadonlyStore,
   type Runtime,
   type RuntimeDeps,
+  type Task,
 } from "@obsidion/front-core"
 import { nextOperationId, type ObsidionWallet } from "@obsidion/sdk"
 import type {
@@ -39,6 +40,7 @@ import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { failureOf } from "./failure"
+import type { SavingsTasks } from "./moves"
 import type { Paid, Payments } from "./payments"
 import type { WithdrawalTasks } from "./withdrawals"
 
@@ -79,6 +81,8 @@ export interface OpenedAccount extends Payments {
   milestones: Milestones
   /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
   withdrawalTasks: WithdrawalTasks
+  /** Its Savings: the share tokens' lookup, and its moves' settle pass and replay. */
+  savingsTasks: SavingsTasks
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -372,21 +376,25 @@ export function createEngine(deps: EngineDeps): Engine {
           held.milestones.stop()
           throw new WalletError("aborted", "the engine closed")
         }
-        // No Savings moves to replay and no old versions to read: the boot sync waits on neither.
-        held.milestones.mark("movesReplayed")
+        // No old versions to read: the boot sync does not wait on them. The moves' replay marks its own.
         held.milestones.mark("oldVersionsRead")
         opened.set(held)
-        const withdrawals = held.withdrawalTasks(
-          (task) => void runtime?.wake(task),
-          // A burn a reorg reopens or fails moves the balance.
-          () => held.activity.scan.refreshBalance(),
-        )
+        const wake = (task: Task) => void runtime?.wake(task)
+        // A burn a reorg reopens or fails moves the balance.
+        const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
+        const savings = held.savingsTasks(wake)
         runtime = startRuntime(
-          [deposits, held.activity.scan.task, links.task, settle, sweep, marks, ...withdrawals],
-          {
-            ...deps.runtime,
-            milestones: held.milestones,
-          },
+          [
+            deposits,
+            held.activity.scan.task,
+            links.task,
+            settle,
+            sweep,
+            marks,
+            ...withdrawals,
+            ...savings,
+          ],
+          { ...deps.runtime, milestones: held.milestones },
         )
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {

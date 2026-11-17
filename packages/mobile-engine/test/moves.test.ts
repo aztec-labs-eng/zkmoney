@@ -1,0 +1,251 @@
+/**
+ * An account's Savings moves in the engine: after sign-in a move another device made is rebuilt and
+ * settled, and a pending one settles, with neither reaching a send or an L1 step. The page refuses a
+ * move's own L1 step and its send, and the activity lists a move's burn as no withdrawal of its own.
+ */
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Network } from "@obsidion/core/constants"
+import {
+  createBalanceStore,
+  createCatchUp,
+  createMilestones,
+  createMoveStore,
+  createOperations,
+  createProver,
+  createWithdrawals,
+  fixed,
+  memoryBackend,
+  memoryStore,
+  movesPorts,
+  openDatabase,
+  openSessionCore,
+  service,
+  type BurnRequest,
+  type MovePorts,
+  type MoveStore,
+  type MovesAccount,
+  type Service,
+} from "@obsidion/front-core"
+import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Address, Hex, PublicClient } from "viem"
+import { openActivity } from "../src/app/activity"
+import { moveTasks, pagePlatform } from "../src/app/moves"
+import { SKY_HOLDING } from "../../front-core/test/services/moves/fixtures"
+import { moveWorld, runRoute, type MoveWorld } from "../../front-core/test/services/moves/moveWorld"
+import { account, holding, running, SIGN_IN } from "./harness"
+
+const ADDRESS = `0x${"1f".repeat(32)}`
+const TOKEN = `0x${"2a".repeat(32)}`
+const MAIN = `0x${"a1".repeat(20)}` as Address
+const TARGET = `0x${"7e".repeat(20)}` as Address
+const RECOVERY = `0x${"aa".repeat(20)}` as Address
+const CALL = { to: `0x${"c0".repeat(20)}` as Address, data: "0x01" as Hex }
+const NONE = { records: [], loaded: true, failed: false }
+
+const ends: (() => void)[] = []
+afterEach(() => {
+  for (const end of ends.splice(0)) end()
+})
+
+/**
+ * The world's ports as a Task gets them: its rails, and its account with every member refusing
+ * that reaches a send-path port or an L1 step. A burn reads the move's summary, its sponsor, its
+ * limit and its co-signer, and a release reads the co-signer too. `reached` keeps each refusal it
+ * meets.
+ */
+function tasksOnly(world: MoveWorld, reached: string[]): MovePorts {
+  const refuse = (what: string) => async (): Promise<never> => {
+    reached.push(what)
+    throw new Error(`a move's Task reached its ${what}`)
+  }
+  const account: MovesAccount = {
+    ...world.ports.account,
+    burn: refuse("burn: its summary, sponsor, limit and co-signer"),
+    releaseArgs: refuse("release: its co-signer"),
+    runRoute: refuse("route's run"),
+    recovery: { sign: refuse("recovery's signature"), send: refuse("recovery") },
+  }
+  return { rails: world.ports.rails, account }
+}
+
+/** The engine, signed in to an account whose moves are `world`'s, while the app listens. */
+async function signIn(world: MoveWorld, ports: Service<MovePorts>, catchUp = createCatchUp()) {
+  const milestones = createMilestones({ catchUp, sinceLoad: () => 0 })
+  const held = account({
+    milestones,
+    savingsTasks: () =>
+      moveTasks({ ...world.deps, ports, milestones, refreshBalance: async () => {} }),
+  })
+  const page = running(holding(held))
+  ends.push(page.stop, () => page.engine.close())
+  expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+  return milestones
+}
+
+describe("the engine's moves", () => {
+  it.each([
+    { name: "rebuild and settle a move another device made", device: "another" },
+    { name: "settle a move this device left pending", device: "this" },
+  ] as const)("$name, and reach no send or L1 step", async ({ device }) => {
+    const first = await moveWorld()
+    const made = await first.service.add(SKY_HOLDING.id, 100n, "op-1")
+    await runRoute(first, made, { assets: 97n, deposit: 90n })
+    const world =
+      device === "this" ? first : await moveWorld({ l1: first.l1, account: first.account })
+    const reached: string[] = []
+
+    await signIn(world, fixed("ports", tasksOnly(world, reached)))
+
+    // A rebuilt move is a new record of the same nonce.
+    const move = () => world.moves.view.get().records.find((m) => m.nonce === made.nonce)
+    await vi.waitFor(() => expect(move()).toMatchObject({ phase: "claimed" }), { timeout: 5_000 })
+    expect(reached).toEqual([])
+  })
+
+  it("hold the boot sync until they are replayed", async () => {
+    const world = await moveWorld()
+    let open!: () => void
+    const opened = new Promise<void>((resolve) => (open = resolve))
+    const ports = service("ports", { from: [], retry: "manual" }, async () => {
+      await opened
+      return tasksOnly(world, [])
+    })
+    const catchUp = createCatchUp()
+    // A scan that rebuilds the history before the first balance opens the boot sync.
+    const rebuilt = catchUp.begin()
+
+    const milestones = await signIn(world, ports, catchUp)
+    rebuilt()
+    await vi.waitFor(() => expect(milestones.reached("depositsReplayed")).toBe(true))
+
+    expect(milestones.reached("movesReplayed")).toBe(false)
+    open()
+    await vi.waitFor(() => expect(milestones.reached("movesReplayed")).toBe(true))
+  })
+})
+
+/** The account's moves ports over the page's platform, with no holding bound. */
+async function pageMoves() {
+  const db = openDatabase(memoryBackend())
+  const now = () => 5_000
+  const withdrawals = createWithdrawals({ db, now })
+  const account = { getAddress: () => ADDRESS, getCompleteAddress: () => ADDRESS }
+  const session = {
+    wallet: fixed("wallet", {}),
+    account: fixed("account", account),
+    token: fixed("token", { getBalance: async () => 100n }),
+    contractService: fixed("contractService", {}),
+    withdrawals,
+    withdrawalTracker: { name: "withdrawalTracker" },
+    operations: createOperations({ db, now }),
+    moves: createMoveStore(db),
+    db,
+    wake: () => undefined,
+    balances: memoryStore(NONE).readonly,
+    sighted: memoryStore(false).readonly,
+    page: {
+      now,
+      prover: createProver({ now }),
+      config: { holdings: undefined, network: "sandbox", l1ChainId: 1 },
+      tokenServices: () => fixed("token", {}),
+      chain: {
+        holdings: { read: async () => ({ holdings: [], rejected: [] }) },
+        oxideTuple: { read: async () => ({ portal: MAIN }) },
+        txAmountCap: () => ({ read: async () => 1_000n }),
+      },
+    },
+  } as unknown as Omit<Parameters<typeof movesPorts<never>>[0], "platform">
+  const platform = pagePlatform({
+    secret: new Fr(1n),
+    l1: {} as PublicClient,
+    recoveryAccount: RECOVERY,
+  })
+  const ports = movesPorts({ ...session, platform })
+  ends.push(() => ports.close())
+  return { moves: (await ports.ready()).account, withdrawals }
+}
+
+/** A burn into Savings from Main's bridge. */
+const burn = {
+  direction: "in",
+  source: { portal: MAIN, l2Token: TOKEN, tuple: {} },
+  amount: 1n,
+  operationId: "op-in",
+  withdrawalLocalId: "wd-in",
+  holdingId: SKY_HOLDING.id,
+} as unknown as BurnRequest
+
+describe("the page's moves ports", () => {
+  it.each([
+    { step: "a route's run", run: (moves: MovesAccount) => moves.runRoute(CALL, TARGET) },
+    { step: "a recovery", run: (moves: MovesAccount) => moves.recovery.send(CALL, TARGET) },
+    { step: "a recovery's signature", run: (moves: MovesAccount) => moves.recovery.sign("0x22") },
+  ])("refuse $step, which needs the person's own Ethereum wallet", async ({ run }) => {
+    const { moves } = await pageMoves()
+    await expect(run(moves)).rejects.toMatchObject({ code: "move.l1WalletNeeded" })
+  })
+
+  it("refuse a move's burn at its summary, before its withdrawal is recorded: the page sends no move yet", async () => {
+    const { moves, withdrawals } = await pageMoves()
+    await expect(moves.burn(burn)).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringContaining("summary"),
+    })
+    expect(await withdrawals.all()).toEqual([])
+  })
+})
+
+/** The account's activity over `world`'s withdrawals and `moves`. */
+function activityOf(world: MoveWorld, moves: Pick<MoveStore, "view">) {
+  const now = () => world.clock.now
+  const catchUp = createCatchUp()
+  const core = openSessionCore({ db: world.db, now, sinceLoad: () => 0, catchUp, account: true })
+  const activity = openActivity({
+    db: world.db,
+    now,
+    transfers: core.transfers,
+    links: core.paylinks,
+    catchUp,
+    visible: memoryStore(true).readonly,
+    balance: { store: createBalanceStore({ db: world.db, now }), scope: "scope" },
+    milestones: core.milestones,
+    wallet: { networkId: "0xnet" } as ObsidionWallet,
+    account: { getAddress: () => ({ toString: () => ADDRESS }) } as unknown as ObsidionAccount,
+    token: {} as never,
+    info: { address: TOKEN, symbol: "DAI", decimals: 18 },
+    contracts: {} as never,
+    deposits: core.sipaDeposits,
+    operations: core.operations,
+    withdrawals: world.withdrawals,
+    moves,
+    movesReplayed: memoryStore(true).readonly,
+    l1ChainId: 1,
+    masterSecret: new Fr(1n),
+    network: Network.SANDBOX,
+    nodeUrl: "http://node.test",
+    resolveTag: async () => {
+      throw new Error("no name resolves here")
+    },
+    contacts: core.contacts,
+    linkFor: () => "",
+  })
+  ends.push(() => activity.scan.dispose())
+  return activity
+}
+
+describe("the account's activity", () => {
+  it.each([
+    { name: "lists a move's burn as no withdrawal", moved: true, kinds: [] },
+    { name: "lists a burn no move sent as a withdrawal", moved: false, kinds: ["withdrawal"] },
+  ])("$name", async ({ moved, kinds }) => {
+    const world = await moveWorld()
+    await world.service.add(SKY_HOLDING.id, 100n, "op-1")
+    const moves = moved ? world.moves : createMoveStore(openDatabase(memoryBackend()))
+    const { list } = activityOf(world, moves)
+    ends.push(list.subscribe(() => {}))
+
+    await vi.waitFor(() => expect(list.get().complete).toBe(true))
+    expect(list.get().items.map((item) => item.kind)).toEqual(kinds)
+  })
+})

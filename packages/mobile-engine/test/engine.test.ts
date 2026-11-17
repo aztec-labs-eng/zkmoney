@@ -143,7 +143,7 @@ describe("engine account", () => {
     expect(watchers).toBe(0)
   })
 
-  it("marks what the page replays none of at sign-in, and the deposits replayed once a pass does not fall short", async () => {
+  it("marks the old versions at sign-in, and the deposits replayed once a pass does not fall short", async () => {
     vi.useFakeTimers()
     const passes: DepositPass[] = ["short", "settling"]
     const held = account({ replayDeposits: () => Promise.resolve(passes.shift() ?? "stored") })
@@ -151,7 +151,6 @@ describe("engine account", () => {
     await vi.advanceTimersByTimeAsync(0)
     await page.request("signIn", SIGN_IN)
     await vi.advanceTimersByTimeAsync(0)
-    expect(held.milestones.reached("movesReplayed")).toBe(true)
     expect(held.milestones.reached("oldVersionsRead")).toBe(true)
     expect(held.milestones.reached("depositsReplayed")).toBe(false)
     // A pass that waits on L2 has stored every deposit the chain holds so far.

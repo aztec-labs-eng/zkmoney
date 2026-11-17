@@ -11,6 +11,7 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  task,
   transferScanTask,
   type CatchUp,
   type Database,
@@ -113,6 +114,15 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     operations: operations(),
     milestones,
     withdrawalTasks: () => [],
+    // As an account with no moves: its replay finds none once the balance and the deposits are in.
+    savingsTasks: () => [
+      task("replayMoves", {
+        needs: {},
+        after: { firstBalance: true, depositsReplayed: { whenCatchingUp: 0 } },
+        every: "once",
+        run: async () => milestones.mark("movesReplayed"),
+      }),
+    ],
     node: inBlock,
     activity: activity(memoryStore(NOTHING_YET).readonly, pass),
     services: {} as OpenedAccount["services"],

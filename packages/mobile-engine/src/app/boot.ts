@@ -126,6 +126,7 @@ export async function bootWallet(
         rollupVersion: String(identity.rollupVersion),
         oxide,
         linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
+        savings: { portals: profile.version.portals, holdings: profile.version.holdings },
         saved: openDatabase(saved.backend),
       },
       page,
