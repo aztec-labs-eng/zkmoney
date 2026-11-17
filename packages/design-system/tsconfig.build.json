@@ -5,8 +5,7 @@
     "declaration": true,
     "outDir": "dist",
     "rootDir": "src",
-    "paths": {},
-    "customConditions": []
+    "paths": {}
   },
   "include": ["src"],
   "exclude": ["src/**/*.stories.tsx"]

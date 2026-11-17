@@ -2,8 +2,9 @@ import type { TokenName } from "./tokens"
 
 /**
  * Every component of the two design systems, by one name: its export from `@obsidion/web-ds` (`web`) and from the
- * app's `src/ds` (`native`). A component one platform lacks names only the other. Each platform's tests fail on a
- * component it exports that this list does not name, so a new component is a decision here first.
+ * app's `src/ds` (`native`). A component one platform lacks names only the other. Each front that draws this
+ * package fails its tests on a component it exports that this list does not name, so a new component is a decision
+ * here first.
  */
 export interface ComponentEntry {
   readonly web?: string
@@ -145,7 +146,7 @@ export type StatusTone = keyof typeof statusTones
 
 /**
  * The props every platform's version of a component takes, by the same names. A platform's version may take
- * more. Each platform's typecheck fails when its version stops taking one of these.
+ * more. Each front that draws this package fails its typecheck when its version stops taking one of these.
  */
 export interface ComponentContracts {
   Avatar: { name: string; size?: number }
