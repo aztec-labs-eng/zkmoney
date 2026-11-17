@@ -386,7 +386,10 @@ export function createEngine(deps: EngineDeps): Engine {
         opened.set(held)
         const wake = (task: Task) => void runtime?.wake(task)
         // A burn a reorg reopens or fails moves the balance.
-        const withdrawals = held.withdrawalTasks(wake, () => held.activity.scan.refreshBalance())
+        const withdrawals = held.withdrawalTasks(
+          wake,
+          () => void held.activity.scan.refreshBalance(),
+        )
         const savingsTasks = held.savingsTasks(wake)
         runtime = startRuntime(
           [

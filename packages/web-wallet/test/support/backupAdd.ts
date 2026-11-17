@@ -25,7 +25,10 @@ import { vi } from "vitest"
 import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
 import type { EntryConditions } from "../../src/features/backupPasskey/backupPasskeyEntry"
-import type { FasterWithdrawal, FasterWithdrawalQuote } from "@obsidion/front-core"
+import type {
+  FasterWithdrawal,
+  FasterWithdrawalQuote,
+} from "../../src/features/withdraw/useFasterWithdrawal"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 
