@@ -11,12 +11,20 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ openDatabase, memoryStore, queries, ACROSS_INPUT_DECIMALS, errorWords }) => ({
+  ...(({
     openDatabase,
     memoryStore,
     queries,
     ACROSS_INPUT_DECIMALS,
     errorWords,
+    WITHDRAWAL_ASSETS,
+  }) => ({
+    openDatabase,
+    memoryStore,
+    queries,
+    ACROSS_INPUT_DECIMALS,
+    errorWords,
+    WITHDRAWAL_ASSETS,
   }))(await importOriginal<typeof import("@obsidion/front-core")>()),
   createMetadataMigrationSession: h.session,
   portalContract: vi.fn(),

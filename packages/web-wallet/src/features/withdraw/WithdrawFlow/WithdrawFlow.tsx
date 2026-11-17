@@ -9,11 +9,14 @@ import {
   ACROSS_INPUT_DECIMALS,
   NO_SERVICE,
   UNREAD,
+  ratePrivacy,
   serviceStatus,
   usdFigureGrouped,
   useEnsAddress,
   useLookup,
   useStore,
+  verdictFromFacts,
+  type PrivacyRing,
 } from "@obsidion/front-core"
 import {
   Card,
@@ -82,7 +85,7 @@ import { bridgeAsk, GAS_CHIPS, selectWithdrawQuote, withdrawAsks } from "../with
 import type { WithdrawContext, WithdrawStep } from "../withdrawQuoteView"
 import { bridgeOutDecimals } from "../bridgeOutQuote"
 import type { BridgeOutChain } from "../bridgeOutQuote"
-import { useAddressFacts, verdictFromFacts } from "../addressFacts"
+import { useAddressFacts } from "../addressFacts"
 import {
   ETHERFI_CONTACT_NAME,
   ETHERFI_RECEIVE_ASSETS,
@@ -96,11 +99,9 @@ import type { EtherfiAddressVerdict } from "../etherfiCheck"
 import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "../PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "../privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
-import { ratePrivacy } from "../useWalletPrivacy"
 import { etaLabel } from "../WithdrawalSpeedPicker"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
