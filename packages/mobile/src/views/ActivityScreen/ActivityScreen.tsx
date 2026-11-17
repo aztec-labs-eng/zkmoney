@@ -12,7 +12,7 @@ import {
   size,
   space,
   Text,
-} from "../../ds"
+} from "@obsidion/mobile-ds"
 import { FILTERS, groupByDay, matches, type ActivityFilter } from "../../logic/activity/activity"
 import { copy as filters } from "../../logic/activity/activity.copy"
 import { fill } from "../../logic/fill/fill"

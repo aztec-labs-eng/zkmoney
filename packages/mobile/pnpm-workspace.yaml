@@ -1,3 +1,6 @@
 # A pnpm root of its own. The monorepo's pnpm-workspace.yaml says why.
 packages:
   - "."
+  # The app's design system, @obsidion/mobile-ds. It sits with the other design packages, but React Native
+  # installs only here, so it is a member of this root and not the monorepo's.
+  - "../design/mobile"
