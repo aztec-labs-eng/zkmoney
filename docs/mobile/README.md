@@ -46,20 +46,7 @@ In the page, `createEngine` builds the wallet as a front-core **Service** and de
 
 ### A flow on the bridge
 
-The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts`, `actions.ts` and `requests.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
-
-A flow crosses the bridge in two pieces:
-
-- **One slice of state.** The flow's state is one serializable value in `EngineState`, or in its `account` when the flow belongs to the account, named after the flow, such as `withdraw`. The page computes it with a front-core **Selector** over its **Stores**, and the app draws it as it is. A screen reads where the flow stands from the slice, never from a reply.
-- **One request, `<flow>Action`.** Its params name the action, as `{ action: "confirm" }`, with that action's own fields beside it. Its reply holds only what the state can't carry, such as a paylink's address, and `null` otherwise.
-
-An action that sends a transaction asks for the passkey's signature, and `SignedRequests` names it: `true` for a request whose every call signs, such as `send`, or the actions that sign, such as `withdrawAction: "confirm"`. The app sends those through `requestSigned`, whose params type allows only those actions. The native module refuses a signed request whose method it doesn't list (`signed` in `WalletEngineModule.swift`). It checks the method alone, so an action request that signs needs that check to read the params' `action` first: listing the method would open the signing window for each of its actions.
-
-The state carries the bridge's version, `protocol`. The app compares it with its own (`PROTOCOL` in the app's `src/logic/engineClient/engineClient.ts`), and when they differ it says it can't run the wallet, as for a page bundled from another build. `ProtocolVersion` types both values, so raising it fails each side's typecheck until that side is raised too. Raise it for a change that an app built before it would misread, such as a removed or renamed field or request. A new optional field doesn't need it.
-
-### A flow on the bridge
-
-The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts`, `passkeyCreation.ts` and `lifecycle.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
+The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts`, `passkeyCreation.ts`, `lifecycle.ts`, `actions.ts` and `requests.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
 
 A flow crosses the bridge in two pieces:
 
