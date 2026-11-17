@@ -81,17 +81,23 @@ export {
 export {
   burnContext,
   currentDeployment,
+  noteSponsoredBatch,
   planSwapLeg,
   runBurn,
   runSponsoredBurn,
   swapRecordFields,
+  passkeySigningRecoverer,
+  walletSwapRecoverer,
   withdrawalOptions,
 } from "./withdrawalBurn"
 export type {
   BurnContext,
   BurnInput,
   BurnSession,
+  SigningRecoverer,
   SponsoredBurnInput,
+  SponsorMined,
+  SponsorNotes,
   SwapCommit,
   SwapOnWithdrawLeg,
   SwapRecoverer,

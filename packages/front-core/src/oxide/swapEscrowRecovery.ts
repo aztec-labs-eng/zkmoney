@@ -40,6 +40,22 @@ export interface SwapEscrowExitChannel {
   waitForReceipt: (hash: Hex) => Promise<boolean>
 }
 
+/** Who an exit's L1 call pays, as its channel shows it. */
+export interface L1ExitPaid {
+  label: string
+  address: Address
+}
+
+/**
+ * Opens the channel an exit's L1 call goes out on, showing `title` and `paid`. `Watch` is the
+ * platform's own hooks on the send, such as the account it sends from and its progress.
+ */
+export type L1ExitChannelPort<Watch> = (
+  title: string,
+  paid: L1ExitPaid,
+  watch?: Watch,
+) => Promise<SwapEscrowExitChannel>
+
 export interface SwapEscrowExitDeps {
   record: WithdrawalRecord
   channel: SwapEscrowExitChannel

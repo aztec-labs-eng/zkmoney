@@ -11,7 +11,9 @@ import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   planSwapOnWithdraw,
+  predictAccountAddress,
   type ClaimSponsorContext,
+  type FpcRefuelTarget,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapEscrowArgs,
@@ -34,8 +36,14 @@ import {
 } from "../../../engine/withdrawalTracker"
 import { withdrawalFailure } from "../../../engine/withdrawalTransition"
 import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals"
+import { signAccountDigestWithPasskey, type AccountPasskey } from "../../../oxide/accountSignature"
 import type { ChainFacts } from "../../../oxide/chainFacts"
-import { deriveSwapEscrowRecoverySalt, type FieldLike } from "../../../oxide/oxideAccountKeys"
+import {
+  deriveBootstrapKey,
+  deriveSwapEscrowRecoverySalt,
+  type FieldLike,
+} from "../../../oxide/oxideAccountKeys"
+import type { OxideL1Reader } from "../../../oxide/oxideRegistration"
 import { requireTupleField } from "../../../oxide/oxideTupleField"
 import { sponsorshipRefusal } from "../../sponsorship/refusal"
 import type { BurnResult } from "../moves/types"
@@ -208,6 +216,42 @@ export interface SwapRecoverer {
   secret: FieldLike
 }
 
+/** A recoverer that also signs as its account, as a recovery's signature asks. */
+export interface SigningRecoverer extends SwapRecoverer {
+  signAccount: (account: Address, digest: Hex) => Promise<Hex>
+}
+
+/** This wallet's Oxide account, predicted under the tuple's factory from the bootstrap key of `secret`. */
+export async function walletSwapRecoverer(
+  l1: PublicClient,
+  tuple: OxideEnvTuple,
+  secret: FieldLike,
+): Promise<SwapRecoverer> {
+  const account = await predictAccountAddress(
+    l1,
+    requireTupleField(tuple, "accountFactory") as Address,
+    deriveBootstrapKey(secret).address,
+  )
+  return { account, secret }
+}
+
+/** `recoverer`, signing as an account with that account's installed `passkey`. */
+export function passkeySigningRecoverer(
+  { account, secret }: SwapRecoverer,
+  signer: {
+    reader: Pick<OxideL1Reader, "getCode" | "readAuthKeys">
+    chainId: number
+    passkey?: AccountPasskey
+  },
+): SigningRecoverer {
+  return {
+    account,
+    secret,
+    signAccount: (signerAccount, hash) =>
+      signAccountDigestWithPasskey({ ...signer, account: signerAccount, hash }),
+  }
+}
+
 /**
  * Plan the swap leg of a burn. A non-DAI output, or any output with a gas swap, burns to oxide's
  * counterfactual SwapEscrow instead of the recipient; the sdk pairs the escrow's swap with the
@@ -300,6 +344,29 @@ function gasRecordFields(args: SwapEscrowArgs): Partial<WithdrawalRecord> {
   }
 }
 
+/** A batch on `sponsor` mined: notes its subscription and its FPC's fuel; never throws. */
+export type SponsorMined = (sponsor: ClaimSponsorContext) => void
+
+/** What the platform notes once a sponsored batch mines: the subscription it landed, and its FPC's fuel. */
+export interface SponsorNotes {
+  subscribed: (fpcAddress: ClaimSponsorContext["fpcAddress"], railId: number) => void
+  oweFpcRefuel: (fpc: FpcRefuelTarget) => void
+}
+
+/** Notes a batch mined on `sponsor`. A failed note only warns, so nothing after the mine fails it. */
+export function noteSponsoredBatch(
+  notes: SponsorNotes,
+  sponsor: ClaimSponsorContext,
+  what: string,
+): void {
+  try {
+    if (sponsor.subscribe) notes.subscribed(sponsor.fpcAddress, sponsor.railId)
+    notes.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+  } catch (err) {
+    console.warn(`[withdrawGateway] ${what} mined; sponsor bookkeeping failed:`, err)
+  }
+}
+
 /** What a sponsored withdrawal burns through: the account and its token, the session, and the page's reads. */
 export interface WithdrawKit {
   screener: AddressScreener
@@ -311,8 +378,7 @@ export interface WithdrawKit {
   l1(): PublicClient
   /** The ClaimFPC context of the account's next batch on the registered rail. */
   sponsor(): Promise<ClaimSponsorContext>
-  /** A batch on `sponsor` mined: notes its subscription and its FPC's fuel; never throws. */
-  sponsorMined(sponsor: ClaimSponsorContext): void
+  sponsorMined: SponsorMined
 }
 
 /**

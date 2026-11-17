@@ -4,16 +4,20 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
+import { accountPersonalSignHash, predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { ProvingStage, type OxideEnvTuple } from "@obsidion/core/types"
-import type { ClaimSponsorContext } from "@obsidion/sdk"
+import type { ClaimSponsorContext, FpcRefuelTarget } from "@obsidion/sdk"
 import { isAddressEqual, type Address, type Hex, type PublicClient } from "viem"
 import { escrowLeg } from "../../../src/core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import {
   burnContext,
+  noteSponsoredBatch,
   planSwapLeg,
   runBurn,
+  passkeySigningRecoverer,
   runSponsoredBurn,
+  walletSwapRecoverer,
   type WithdrawKit,
 } from "../../../src/core/services/bridge/withdrawalBurn"
 import { PendingTxConflictError } from "../../../src/core/services/transactions/trackSubmission"
@@ -26,7 +30,10 @@ import type { QueryEntry } from "../../../src/engine/query"
 import type { Task } from "../../../src/engine/runtime"
 import { fixed } from "../../../src/engine/service"
 import { createWithdrawals } from "../../../src/engine/withdrawals"
-import { deriveSwapEscrowRecoverySalt } from "../../../src/oxide/oxideAccountKeys"
+import {
+  deriveBootstrapKey,
+  deriveSwapEscrowRecoverySalt,
+} from "../../../src/oxide/oxideAccountKeys"
 
 const HASH = `0x${"2a".repeat(32)}`
 const EARLIER = `0x${"3b".repeat(32)}` as const
@@ -401,5 +408,89 @@ describe("planSwapLeg", () => {
       name: "WalletError",
       code: "bridge.quoteFailed",
     })
+  })
+})
+
+describe("walletSwapRecoverer", () => {
+  it("recovers as the account the factory predicts for the secret's bootstrap key", async () => {
+    const factory = `0x${"fc".repeat(20)}` as Address
+    const l1 = {
+      readContract: async ({ address, args }: { address: Address; args: [Address] }) =>
+        predictAccountAddressLocally(address, args[0]),
+    } as unknown as PublicClient
+    const tuple = { ...TUPLE, accountFactory: factory } as unknown as OxideEnvTuple
+    await expect(walletSwapRecoverer(l1, tuple, RECOVERER.secret)).resolves.toEqual({
+      account: predictAccountAddressLocally(factory, deriveBootstrapKey(RECOVERER.secret).address),
+      secret: RECOVERER.secret,
+    })
+  })
+})
+
+describe("passkeySigningRecoverer", () => {
+  it("signs the account's digest on the chain with the account's installed passkey", async () => {
+    const key = { qx: `0x${"01".repeat(32)}` as Hex, qy: `0x${"02".repeat(32)}` as Hex }
+    const reader = {
+      getCode: async () => "0x01" as Hex,
+      readAuthKeys: async () => [{ key, metadata: "0x" as Hex }],
+    }
+    const sign = vi.fn(async () => ({
+      r: `0x${"03".repeat(32)}` as Hex,
+      s: `0x${"04".repeat(32)}` as Hex,
+      challengeIndex: 1n,
+      typeIndex: 2n,
+      authenticatorData: "0x" as Hex,
+      clientDataJSON: "{}",
+    }))
+    const recoverer = passkeySigningRecoverer(RECOVERER, {
+      reader,
+      chainId: 31337,
+      passkey: { key, sign },
+    })
+    expect(recoverer).toMatchObject(RECOVERER)
+    await expect(recoverer.signAccount(RECOVERER.account, HASH as Hex)).resolves.toMatch(/^0x/)
+    expect(sign).toHaveBeenCalledWith(
+      accountPersonalSignHash(RECOVERER.account, 31337, HASH as Hex),
+    )
+  })
+})
+
+describe("noteSponsoredBatch", () => {
+  const fpc = { toString: () => "0x" + "f0".repeat(32) }
+  const mined = (subscribe: boolean) =>
+    ({
+      subscribe,
+      fpcAddress: fpc,
+      railId: 2,
+      fpcArtifact: { name: "ClaimFPC" },
+    } as unknown as ClaimSponsorContext)
+
+  it.each([true, false])(
+    "owes the FPC its fuel, and notes the subscription only when the batch subscribed (%s)",
+    (subscribe) => {
+      const subscriptions: unknown[][] = []
+      const owed: FpcRefuelTarget[] = []
+      noteSponsoredBatch(
+        {
+          subscribed: (...args) => void subscriptions.push(args),
+          oweFpcRefuel: (target) => void owed.push(target),
+        },
+        mined(subscribe),
+        "withdrawal",
+      )
+      expect(owed).toEqual([{ address: fpc, artifact: { name: "ClaimFPC" } }])
+      expect(subscriptions).toEqual(subscribe ? [[fpc, 2]] : [])
+    },
+  )
+
+  it("never fails the mined batch when a note throws", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const notes = {
+      subscribed: () => {
+        throw new Error("subscription store down")
+      },
+      oweFpcRefuel: () => {},
+    }
+    expect(() => noteSponsoredBatch(notes, mined(true), "withdrawal")).not.toThrow()
+    warn.mockRestore()
   })
 })
