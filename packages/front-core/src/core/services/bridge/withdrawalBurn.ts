@@ -5,7 +5,7 @@
  */
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -392,7 +392,10 @@ export async function burnContext(kit: WithdrawKit, recipient: Address, chainId?
   // swap-output recipient is the only meaningful one.
   const verdict = await kit.screener.screen(recipient, chainId)
   if (!verdict.compliant) {
-    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+    const reason = verdict.reason?.message
+    throw reason
+      ? new WalletError("sweep.addressRefused", reason, { data: { reason } })
+      : new WalletError("sweep.addressBlocked", "This address can't receive withdrawals")
   }
 
   const token = await kit.tokenService.fetchTokenInformation()
