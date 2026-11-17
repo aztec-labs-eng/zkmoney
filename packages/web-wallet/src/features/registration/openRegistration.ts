@@ -7,7 +7,6 @@ import {
   currentRegistration,
   depositOwed,
   derived,
-  registrationAddressPublished,
   registrationStage,
   routeConfirmsTag,
   useStore,
@@ -20,7 +19,11 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useSession, type Session } from "../../session/session"
-import { isTagPresentationPending, loadedRegistrations } from "./webRegistration"
+import {
+  isTagPresentationPending,
+  loadedRegistrations,
+  registrationAddressPublished,
+} from "./webRegistration"
 
 /** What a stage reads: the session's deposits and withdrawals. */
 type StageReads = Pick<Session, "sipaDeposits" | "withdrawals">
