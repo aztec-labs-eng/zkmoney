@@ -89,13 +89,13 @@ import {
   committedProverTip,
   paylinkVoucherAvailable,
   quoteExpired,
+  recordBurnDuration,
   registrationOffer,
   signedSchedule,
   type OperationKind,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
 import { PAYLINK_TICKET_REFUSED_MESSAGE } from "../registration/registrationTerms.copy"
-import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
 import { chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"

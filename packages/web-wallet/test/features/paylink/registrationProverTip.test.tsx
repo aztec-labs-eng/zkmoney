@@ -10,8 +10,7 @@ import {
   useRegistrationSpeed,
   type RegistrationSpeed,
 } from "../../../src/features/paylink/registrationProverTip"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
-import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/useFasterWithdrawal"
+import { fasterOffers, type FasterWithdrawalQuote } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"

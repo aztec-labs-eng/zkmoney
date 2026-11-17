@@ -24,6 +24,7 @@ export default migrated({
     "src/core/services/paylink/paylinkRescan.ts",
     "src/core/services/paylink/PaylinkClaimReconciler.ts",
     "src/core/services/bridge/withdrawalPhases.ts",
+    "src/core/services/bridge/withdrawalFailure.ts",
     "src/core/services/crossChain/acrossFill.ts",
     "src/oxide/sipaClaim.ts",
     "src/oxide/sipaScan.ts",
