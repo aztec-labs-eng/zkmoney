@@ -1,7 +1,7 @@
 import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState } from "react"
 import { Share } from "react-native"
-import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "../../ds"
+import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -113,8 +113,8 @@ export function RequestScreen({ engine, account, onBack }: Props) {
           {failure && <FailureMessage failure={failure} />}
           <Button
             icon="share-forward"
-            label={copy.share}
-            disabled={!current}
+            title={copy.share}
+            isDisabled={!current}
             onPress={() => void onShare()}
           />
         </>
