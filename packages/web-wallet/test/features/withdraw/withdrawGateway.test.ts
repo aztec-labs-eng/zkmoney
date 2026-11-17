@@ -39,35 +39,33 @@ const SWAP_TUPLE = {
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
-  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 const executorAt = vi.fn(async (..._args: unknown[]) => ({ fee: 0n }))
+vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
+  withdrawalExecutorFee: async () => 0n,
+  activeWithdrawalFee: async () => 0n,
+  activeWithdrawalExecutor: async () => ({ fee: 0n }),
+  withdrawalExecutor: async () => ({ fee: 0n }),
+  useActiveWithdrawalFee: () => 0n,
+}))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   // The tracker's rails build an L1 client this suite never reads.
   l1Transport: () => custom({ request: async () => undefined }),
 }))
-// Without an L2 token the tuple resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
+// The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
-const PORTAL_ONLY = {
-  portal: `0x${"70".repeat(20)}`,
-  plainWithdrawalExecutor: SWAP_TUPLE.plainWithdrawalExecutor,
-}
+const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
 const WIRED_TUPLE = {
   ...PORTAL_ONLY,
   token: SWAP_TUPLE.token,
   l2Token: `0x${"2a".repeat(32)}`,
+  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
-const reads = fakeReads({
-  oxideTuple: () => mockTuple(),
-  currentTxAmountCap: () => TX_AMOUNT_CAP,
-  tokenMetadata: async (token: string) => ({ symbol: await l1Symbol(token), decimals: 18 }),
-  // The executor every tuple here lists, serving their one portal.
-  withdrawalExecutorAt: (address: Address) => ({ address, portal: PORTAL_ONLY.portal, fee: 0n }),
-})
+const reads = fakeReads({ oxideTuple: () => mockTuple(), currentTxAmountCap: () => TX_AMOUNT_CAP })
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
 // A swap asks the account factory for the wallet's account.
@@ -85,6 +83,12 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
 // The L1 token a burn's amount counts; its symbol differs from the L2 token's.
 const SUSDS = `0x${"5d".repeat(20)}`
 const l1Symbol = async (token: string) => (token === SUSDS ? "sUSDS" : "DAI")
+vi.mock("../../../src/features/sipa/loadDepositFacts", () => ({
+  tokenMetadata: async (_page: unknown, token: string) => ({
+    symbol: await l1Symbol(token),
+    decimals: 18,
+  }),
+}))
 // The escrow's recovery account and salt derive from the passkey secret; an unlocked session
 // answers it.
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
@@ -106,7 +110,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const D120 = parseUnits("120", 18)
-const { planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
+const { burnContext, planSwapLeg, rescanWithdrawals, submitSponsoredWithdrawal } = await import(
   "../../../src/features/withdraw/withdrawGateway"
 )
 const { activeNamespace, closeSession, switchSession } = await import(
@@ -615,5 +619,14 @@ describe("planSwapLeg", () => {
     expect(readContract).not.toHaveBeenCalledWith(
       expect.objectContaining({ functionName: "predictAccountAddress" }),
     )
+  })
+})
+
+describe("burnContext", () => {
+  it("screens a bridge-out recipient on its destination chain, and stops on a block", async () => {
+    const over = deps()
+    const screen = vi.spyOn(over.screener, "screen").mockResolvedValue({ compliant: false })
+    await expect(burnContext(over, RECIPIENT, 8453)).rejects.toThrow()
+    expect(screen).toHaveBeenCalledWith(RECIPIENT, 8453)
   })
 })
