@@ -63,9 +63,9 @@ export interface ClaimsDeps {
 }
 
 /**
- * The sign-up's ports for a registration's broadcast, without the registration's resume reads and
- * the rail's sponsor, which the page does not build yet. A rebuild re-signs with no grant, since the
- * claim spent it.
+ * The sign-up's ports for a registration's broadcast, without the resume reads and the schedule
+ * check, which the account's registration adds. A rebuild re-signs with no grant, since the claim
+ * spent it.
  */
 export type ClaimPorts = Omit<RegistrationPorts, "resumeDeps" | "reportSchedule">
 
