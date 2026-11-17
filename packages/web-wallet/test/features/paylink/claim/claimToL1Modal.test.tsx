@@ -55,6 +55,7 @@ vi.mock("../../../../src/features/withdraw/withdrawQuote", async () => {
             },
           }
         : { status: route.state === "unavailable" ? "unavailable" : "ready" },
+    swapFloorAtomic: (state: { fee?: { floorAtomic: bigint } }) => state.fee?.floorAtomic ?? 0n,
     WithdrawalEstimate: () => null,
   }
 })
