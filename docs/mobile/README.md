@@ -33,13 +33,26 @@ The app takes two things from the page: its built `dist`, which `pnpm engine:syn
 The page and the app exchange JSON text, so neither side converts a value on the way.
 
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. The native module keeps the last state, for an app that starts listening after the page posted it.
-- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `openLink`, which reads a link iOS opened the app with ([Links](#links)), and the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
+- **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `openLink`, which reads a link iOS opened the app with ([Links](#links)), the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), the three that keep its contact book, `addContact`, `renameContact` and `removeContact`, and `classifyInput`, which reads what a pasted, scanned or tapped text opens ([Reading a link](#reading-a-link)). A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
 
 A screen turns a failure's code into its own words. A passkey refusal is the exception: passkey-web words its refusals itself, so the failure carries the refusal's name and those words, and a screen shows them as they are. A failure's `detail` is debug text, and only a development build shows it.
 
 In the page, `createEngine` builds the wallet as a front-core **Service** and derives the state as a **Store**, and `serve` puts both on the bridge. A failed boot retries with a backoff, because a phone loses its network often. The signed-in account is a second **Service**, its deposits a **Task** and its balance a **Query**. In the app, `createEngineClient` turns the native module into a store that a screen reads with `useSyncExternalStore`.
+
+### A flow on the bridge
+
+The page's `src/protocol.ts` joins the bridge's types, and each area types its own in a file of `src/protocol/`: `account.ts`, `payments.ts`, `contacts.ts`, `activity.ts` and `links.ts`. A new flow, such as a withdrawal, adds a file named after it, so two flows never edit the same lines. `protocol.ts` re-exports every file, and the app imports from it alone.
+
+A flow crosses the bridge in two pieces:
+
+- **One slice of state.** The flow's state is one serializable value in `EngineState`, or in its `account` when the flow belongs to the account, named after the flow, such as `withdraw`. The page computes it with a front-core **Selector** over its **Stores**, and the app draws it as it is. A screen reads where the flow stands from the slice, never from a reply.
+- **One request, `<flow>Action`.** Its params name the action, as `{ action: "confirm" }`, with that action's own fields beside it. Its reply holds only what the state can't carry, such as a paylink's address, and `null` otherwise.
+
+An action that sends a transaction asks for the passkey's signature, and `SignedRequests` names it: `true` for a request whose every call signs, such as `send`, or the actions that sign, such as `withdrawAction: "confirm"`. The app sends those through `requestSigned`, whose params type allows only those actions. The native module refuses a signed request whose method it doesn't list (`signed` in `WalletEngineModule.swift`). It checks the method alone, so an action request that signs needs that check to read the params' `action` first: listing the method would open the signing window for each of its actions.
+
+The state carries the bridge's version, `protocol`. The app compares it with its own (`PROTOCOL` in the app's `src/logic/engineClient/engineClient.ts`), and when they differ it says it can't run the wallet, as for a page bundled from another build. `ProtocolVersion` types both values, so raising it fails each side's typecheck until that side is raised too. Raise it for a change that an app built before it would misread, such as a removed or renamed field or request. A new optional field doesn't need it.
 
 ## The web view
 
@@ -118,6 +131,12 @@ A signed-in account can send to a name, make a paylink and make a request link (
 - **`<wallet>` is the network's web wallet** (front-core's `walletBaseUrl`). `VITE_LINK_ORIGIN` names another, such as a local one for the sandbox.
 
 On the sandbox, a scripted run in a browser has the page send to another account's name, make a paylink that the web wallet claims and make a request link that the web wallet opens, with a virtual passkey standing in for iOS. No phone has paid.
+
+## Reading a link
+
+`classifyInput` tells the app what a pasted, scanned or tapped text opens (`src/app/input.ts`). The page runs front-core's `classifyInput`, the rule the web wallet's scanner uses, against the signed-in account's name, its address and the contacts it lists, or against no account when none has signed in. The rule takes a link on any wallet host (`/link`, `/p`, `/claim`, `/request`, `/r`, `/pay/<name>`, `/connect`), a bare fragment, a short link's seed, a name or an address, and never opens junk.
+
+The reply is the destination's kind, with the name a pay link, a contact or a search names, or why the text opens nothing. It holds none of the text. A paylink's fragment is a bearer secret, so the app keeps the text it sent and opens the link with it. The page does not check a connect link's packet yet: the contacts work adds that check. No screen calls the request yet.
 
 ## Signing a payment
 

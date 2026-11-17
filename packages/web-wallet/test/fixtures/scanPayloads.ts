@@ -38,24 +38,6 @@ export const PAYLINK_FRAGMENT = encodePaylinkInline({
   escrowTagSecret: Grumpkin.generator,
 })
 
-const preparedPaylink = {
-  secret: new Fr(4n),
-  paylinkType: "paylinkDirect",
-  classId: new Fr(5n),
-  chainId: 31337,
-  fallbackKeyHash: new Fr(6n),
-  rollupVersion: 1,
-  escrowTagSecret: Grumpkin.generator,
-} satisfies Parameters<typeof encodePaylinkInline>[0]
-
-export const PREPARED_PAYLINK_FRAGMENTS = {
-  direct: encodePaylinkInline(preparedPaylink),
-  email: encodePaylinkInline({
-    ...preparedPaylink,
-    paylinkType: "paylinkEmail",
-  } satisfies Parameters<typeof encodePaylinkInline>[0]),
-}
-
 export async function walletQrCorpus() {
   const longConnect = buildHandshakeLink(
     "https://wallet-pr-123456789.staging.zk.money",

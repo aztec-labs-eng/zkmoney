@@ -98,6 +98,8 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
+/** The facts as the page posts them. */
+const posted = { protocol: 1, ...facts } as const
 
 /** The engine with its states as the app hears them. */
 function running(
@@ -145,8 +147,8 @@ describe("engine state", () => {
     const page = (open = running(() => Promise.resolve(booted())))
     await page.settled()
     expect(page.states).toEqual([
-      { ...facts, wallet: "loading" },
-      { ...facts, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
+      { ...posted, wallet: "loading" },
+      { ...posted, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
     ])
   })
 
@@ -159,7 +161,7 @@ describe("engine state", () => {
     const page = (open = running(() => boots.shift()!()))
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)).toEqual({
-      ...facts,
+      ...posted,
       wallet: "failed",
       failure: { code: "config.invalid" },
     })
@@ -454,5 +456,32 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+})
+
+describe("classifyInput", () => {
+  const text = (value: string) => JSON.stringify({ text: value })
+
+  it("reads a text on a page whose wallet has not started", async () => {
+    const page = (open = running(() => Promise.reject(new WalletError("wallet.notReady"))))
+    await page.settled()
+    expect(await page.request("classifyInput", text("@bob"))).toEqual({
+      ok: true,
+      value: { kind: "search", tag: "bob" },
+    })
+  })
+
+  it("reads a text against the signed-in account", async () => {
+    const page = (open = running(holding(account({ tag: "bob" }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("classifyInput", text("@bob"))).toEqual({
+      ok: true,
+      value: { kind: "error", reason: "ownTag" },
+    })
+    expect(await page.request("classifyInput", text(ADDRESS))).toEqual({
+      ok: true,
+      value: { kind: "error", reason: "ownAddress" },
+    })
   })
 })
