@@ -62,17 +62,17 @@ MSG
     ;;
 esac
 
-# A push has no base to compare with: the workflow sets PIN_BASE on a pull request only.
 [ -n "${PIN_BASE:-}" ] || exit 0
 
-# There HEAD is GitHub's merge of the head into the base and PIN_BASE its first parent, the
-# base's tip. A branch that never moved the gitlink takes the base's pin in that merge, so a
-# branch that is only stale has the base's pin here.
 if ! git rev-parse --verify --quiet "${PIN_BASE}^{commit}" >/dev/null; then
   echo "::error::base commit ${PIN_BASE} is not in this clone — the checkout needs fetch-depth: 2 to bring the merge's parents."
   exit 1
 fi
 base_pin=$(git ls-tree "$PIN_BASE" vendor/oxide | awk '{print $3}')
+if [ -z "$base_pin" ]; then
+  echo "OK — the base has no vendor/oxide pin to compare with"
+  exit 0
+fi
 echo "base's vendor/oxide pin: $base_pin"
 if [ "$base_pin" = "$pin" ]; then
   echo "OK — pin is the base's pin"
