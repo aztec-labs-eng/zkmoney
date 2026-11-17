@@ -8,6 +8,7 @@ import {
   reopenScreen,
   upgradeStopText,
 } from "../../../src/features/migration/upgradeCopy"
+import { errorCopy } from "../../../src/features/cutover/cutoverCopy"
 
 describe("recipientNotUpgradedCopy.payHint", () => {
   it("names the recipient by tag", () => {
@@ -35,7 +36,7 @@ describe("a halted upgrade", () => {
   ] as const)("asks for a report, not another try, once it cannot go on: %o", (stop) => {
     const record = stopped(stop)
     expect(reopenScreen(record)).toBe("error")
-    expect(upgradeStopText(record)).toContain("Report this issue")
+    expect(upgradeStopText(record)).toContain(errorCopy.report.idle)
     expect(upgradeStopText(record)).not.toMatch(/try again/i)
   })
 
@@ -43,6 +44,6 @@ describe("a halted upgrade", () => {
     const record = stopped({ halt: "account" })
     expect(reopenScreen(record)).toBe("left")
     expect(upgradeStopText(record)).toBe(upgradeStopText(stopped({ stale: true })))
-    expect(continueLabel(record)).toBe("Continue upgrade")
+    expect(continueLabel(record)).toBe(continueLabel(stopped({})))
   })
 })
