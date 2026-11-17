@@ -62,6 +62,7 @@ import {
   type WithdrawSent,
 } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
+import type { WithdrawSpeed } from "./withdrawSpeed"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -101,6 +102,8 @@ export interface OpenedAccount extends Payments {
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
   /** What a withdraw flow prices its burn with. */
   withdrawQuotes: WithdrawQuoteReads
+  /** How long a withdrawal takes on this phone: the ETA a flow shows, and each burn's time. */
+  withdrawSpeed: WithdrawSpeed
   /** The app's passkey sheet is up for one of the account's signatures. */
   prompting: ReadonlyStore<boolean>
   /**
@@ -309,6 +312,7 @@ export function createEngine(deps: EngineDeps): Engine {
     ),
     failure: failureOf,
     recipients: () => signedIn().recipients,
+    now: deps.runtime.now,
   })
 
   const state = derived(
@@ -419,6 +423,7 @@ export function createEngine(deps: EngineDeps): Engine {
    */
   const withdrawing = (held: OpenedAccount): WithdrawAccount => ({
     quotes: held.withdrawQuotes,
+    speed: held.withdrawSpeed,
     prompting: held.prompting,
     async burn(plan, screener, onStage, onSent) {
       const { operations } = held

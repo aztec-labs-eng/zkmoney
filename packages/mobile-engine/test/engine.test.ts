@@ -30,7 +30,7 @@ import { serve, type PageEntry } from "../src/app/serve"
 import { passkeySigner } from "../src/app/signer"
 import type { AccountActivity } from "../src/app/activity"
 import { recipientsOf } from "./support/recipients"
-import { quotesOf } from "./support/withdrawQuotes"
+import { quotesOf, speedOf } from "./support/withdrawQuotes"
 import type {
   ActivityItem,
   EngineActivity,
@@ -80,6 +80,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   withdrawalTasks: () => [],
   readWithdrawFacts: () => new Promise(() => {}),
   withdrawQuotes: quotesOf(),
+  withdrawSpeed: speedOf(),
   prompting: memoryStore(false).readonly,
   burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
   recipients: recipientsOf(),

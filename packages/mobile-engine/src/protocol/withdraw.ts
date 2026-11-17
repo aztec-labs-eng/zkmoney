@@ -84,6 +84,12 @@ export interface WithdrawView {
   pricing: boolean
   /** What lands, in To's decimals: From less the fee for DAI, a swap's estimate for another coin. */
   receivedAtomic?: string
+  /**
+   * About how many minutes until Ethereum releases the withdrawal, at Standard speed: front-core's
+   * estimate of where the burn lands, from how long this phone's recent burns took. Absent on the
+   * address step, until the first quote answers, and when a quote fails.
+   */
+  etaMinutes?: number
   notice?: WithdrawNotice
   /** The fee moved since the review opened: the review shows the new figures. */
   feeChanged: boolean
@@ -92,7 +98,7 @@ export interface WithdrawView {
    * fee on this network (mainnet); `swap`, any route but DAI straight to Ethereum.
    */
   unsendable?: "fees" | "swap"
-  /** The review can be confirmed. */
+  /** The review can be confirmed. It waits for the first ETA quote, which gives up after a minute. */
   valid: boolean
 }
 

@@ -25,6 +25,7 @@ import {
   setupSipaDiscovery,
   simulateSwapRoute,
   sipaRows,
+  speedupEstimatorService,
   swapQuotes,
   trackerRails,
   withdrawalExecutor,
@@ -63,6 +64,7 @@ import { withdrawFacts, type WithdrawQuoteReads } from "./withdraw"
 import { openWithdrawBurn } from "./withdrawBurn"
 import { sponsoredFee } from "./withdrawFee"
 import { openWithdrawals } from "./withdrawals"
+import { openWithdrawSpeed } from "./withdrawSpeed"
 
 /** The booted wallet and what named its chain. */
 export interface WalletContext {
@@ -122,6 +124,8 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   )
   TokenService.setImmutablesSource((token) => chain.tokenImmutablesOf(token.toString()).read())
   const { withdrawalExecutorAt, swapSimulator } = withdrawalReads(() => l1, page.query)
+  // The page's one: it keeps what L1's recent proofs took across accounts and flows.
+  const speedupEstimator = speedupEstimatorService(fixed("wallet", wallet), () => l1Scans)
   const executorTerms = (tuple: OxideEnvTuple) =>
     withdrawalExecutor({ withdrawalExecutorAt }, tuple)
   const recipients = openRecipients({
@@ -340,6 +344,15 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           simulateSwapRoute(args, on, { swapSimulator, executor: executorTerms }),
       }),
     }
+    const withdrawSpeed = openWithdrawSpeed({
+      db,
+      query: page.query,
+      now: page.now,
+      oxideTuple: chain.oxideTuple,
+      speedupEstimator,
+      publicClient: l1,
+      l1ChainId,
+    })
     /** The runtime's, once the engine starts the account's Tasks. */
     let wake: (task: Task) => void = () => {}
     const burnWithdrawal = openWithdrawBurn({
@@ -379,6 +392,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         return withdrawals.tasks(core)(wakeTask, onOutcome)
       },
       withdrawQuotes,
+      withdrawSpeed,
       prompting: prompting.readonly,
       burnWithdrawal,
       recipients,

@@ -7,6 +7,7 @@ import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ACTIVE_SOURCE,
+  createClock,
   derived,
   directQuote,
   isFlowCancelled,
@@ -14,6 +15,7 @@ import {
   memoryStore,
   openWithdrawFlow,
   selectWithdrawQuote,
+  shownOffer,
   shownQuote,
   sponsorshipRefusal,
   swapsTo,
@@ -24,6 +26,7 @@ import {
   type BalanceView,
   type BridgeOutChain,
   type ExecutorTerms,
+  type FasterWithdrawalState,
   type QueryEntry,
   type QueryState,
   type ReadonlyStore,
@@ -58,6 +61,7 @@ import type {
 } from "../protocol"
 import { addressOf, screenVerdict, type Recipients } from "./recipients"
 import { sponsored } from "./withdrawFee"
+import type { WithdrawSpeed } from "./withdrawSpeed"
 
 /** The Oxide deployment fields a fresh-address quote or burn reads. */
 const FRESH_FIELDS = [
@@ -146,6 +150,8 @@ export type WithdrawSent = EngineRequests["withdraw"]["result"]
 /** What a flow quotes and burns through: the signed-in account's. */
 export interface WithdrawAccount {
   quotes: WithdrawQuoteReads
+  /** How long a withdrawal takes on this phone: the flow shows its ETA and keeps each burn's time. */
+  speed: WithdrawSpeed
   /** The app's passkey sheet is up for a signature. */
   prompting: ReadonlyStore<boolean>
   /**
@@ -186,8 +192,15 @@ const balanceView = (main: { atomic: bigint } | undefined): BalanceView => ({
   anchor: undefined,
 })
 
-/** What the flow prices against. The page reads no address facts or speed offer. */
-const contextOf = (facts: WithdrawFacts, cleared: boolean): WithdrawContext => ({
+/**
+ * What the flow prices against. The page reads no address facts, and takes only the speed quote's
+ * standard ETA: it offers no Faster tip.
+ */
+const contextOf = (
+  facts: WithdrawFacts,
+  cleared: boolean,
+  speed: FasterWithdrawalState,
+): WithdrawContext => ({
   l1ChainId: facts.l1ChainId,
   l1Name: "Ethereum",
   routes: facts.routes,
@@ -197,7 +210,8 @@ const contextOf = (facts: WithdrawFacts, cleared: boolean): WithdrawContext => (
   hasEth: false,
   fresh: false,
   cleared,
-  speedLoading: false,
+  ...(speed.eta && { eta: speed.eta }),
+  speedLoading: speed.loading,
 })
 
 /** An ask's quote key on the active deployment: no amount prices the route alone. */
@@ -248,6 +262,8 @@ export interface WithdrawFlowsDeps {
   failure: (error: unknown) => EngineFailure
   /** The signed-in account's checks on a recipient. */
   recipients: () => Recipients
+  /** The page's wall time, ms epoch: it times each burn and ages each speed quote. */
+  now: () => number
 }
 
 /** The account's one withdraw flow at a time, and the slice of state it shows. */
@@ -295,6 +311,20 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
       },
     })
 
+  /** The page's second, which ages a speed quote as the web wallet's flow does. */
+  const seconds = createClock(1_000, deps.now)
+
+  /** The flow reads its speed quote once past the address, as the web wallet's does. */
+  const quotesSpeed = (s: WithdrawState) => {
+    const step = s.history.at(-1)
+    return step !== undefined && step !== "address" && step !== "etherfi"
+  }
+
+  const speedOf = (held: OpenFlow, s: WithdrawState): FasterWithdrawalState =>
+    quotesSpeed(s)
+      ? shownOffer(held.account.speed.quote.get(), seconds.get())
+      : { current: false, loading: false }
+
   const balanceOf = (held: OpenFlow): WithdrawBalance => ({
     wallet: balanceView(deps.balance.get()),
     txAmountCap: held.facts.txAmountCap,
@@ -332,7 +362,10 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
     return shownQuote(key, { key, state: simulation.get() })
   }
 
-  /** Keeps the flow's quotes read while its state is followed, each simulation polling meanwhile. */
+  /**
+   * Keeps the flow's quotes read while its state is followed, each simulation and the speed quote
+   * polling meanwhile.
+   */
   const quoting = (held: OpenFlow) =>
     liveStore<number>(0, {
       whileSubscribed(set) {
@@ -342,10 +375,14 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         const changed = () => set(++changes)
         const follow = () => {
           const s = held.flow.state.get()
-          const { swap, gasless } = pricing(held, s, contextOf(held.facts, false), balanceOf(held))
-          const wanted = [held.account.quotes.executor, swap.simulation, gasless.simulation].filter(
-            (read) => read !== undefined,
-          )
+          const ctx = contextOf(held.facts, false, speedOf(held, s))
+          const { swap, gasless } = pricing(held, s, ctx, balanceOf(held))
+          const wanted = [
+            held.account.quotes.executor,
+            swap.simulation,
+            gasless.simulation,
+            ...(quotesSpeed(s) ? [held.account.speed.quote, seconds] : []),
+          ].filter((read) => read !== undefined)
           if (wanted.length === reads.length && wanted.every((read, i) => read === reads[i])) return
           offs.forEach((off) => off())
           reads = wanted
@@ -363,7 +400,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
 
   const inputsOf = (held: OpenFlow, s: WithdrawState): WithdrawInputs => {
     const cleared = screeningShown(verdictOf(held, s)?.get()).status === "compliant"
-    const ctx = contextOf(held.facts, cleared)
+    const ctx = contextOf(held.facts, cleared, speedOf(held, s))
     const balance = balanceOf(held)
     const { swap, gasless } = pricing(held, s, ctx, balance)
     const quotes: WithdrawQuotes = {
@@ -472,6 +509,7 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
         ...(view.receivedAtomic !== undefined && {
           receivedAtomic: view.receivedAtomic.toString(),
         }),
+        ...(view.etaMinutes !== undefined && { etaMinutes: view.etaMinutes }),
         ...(notice && { notice }),
         feeChanged: s.review.changed,
         ...(unsendable && { unsendable }),
@@ -611,10 +649,18 @@ export function openWithdrawFlows(deps: WithdrawFlowsDeps) {
             }
           },
           auth: { beginSigning: () => new AbortController(), endSigning: () => {} },
-          recordBurn: () => Promise.resolve(),
+          recordBurn: (ms) => account.speed.record(ms),
           bridgeOutQuote: () => noBridgeQuote,
           swapQuote: (key) => account.quotes.swap(key),
-          stopwatch: () => () => 0,
+          stopwatch: () => {
+            let lap = deps.now()
+            return () => {
+              const at = deps.now()
+              const ms = at - lap
+              lap = at
+              return ms
+            }
+          },
           analytics: { confirmed() {}, submitted() {}, failed() {} },
           reportError: (error) => failure.set(deps.failure(error)),
         },

@@ -32,7 +32,7 @@ import { passkeySigner } from "../src/app/signer"
 import { withdrawFacts } from "../src/app/withdraw"
 import type { EngineState, Sent, WithdrawFlowState } from "../src/protocol"
 import { recipientsOf } from "./support/recipients"
-import { quotesOf } from "./support/withdrawQuotes"
+import { quotesOf, speedOf } from "./support/withdrawQuotes"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
@@ -132,6 +132,7 @@ const account = (
   withdrawalTracker: { name: "withdrawalTracker" },
   readWithdrawFacts: read,
   withdrawQuotes: quotesOf(),
+  withdrawSpeed: speedOf(),
   prompting: memoryStore(false).readonly,
   burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
   recipients: recipientsOf(),
