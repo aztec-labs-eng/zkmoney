@@ -68,7 +68,7 @@ import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
-import { useDomLayoutEffect } from "../useDomEffect"
+import { useDomEffect, useDomLayoutEffect } from "../useDomEffect"
 import { activePath } from "./activePath"
 import { NoticeSlot } from "./noticeSlot"
 
@@ -293,8 +293,11 @@ export function SidebarLayout({
     }
     update()
     scroller.addEventListener("scroll", update, { passive: true })
-    return () => scroller.removeEventListener("scroll", update)
-  }, [phone])
+    return () => {
+      scroller.removeEventListener("scroll", update)
+      bar.style.removeProperty("--ww-header-glass")
+    }
+  }, [phone, pageHeader, notificationsOpen, location.pathname])
   // Focus lost to a layout switch moves to the same control in the new layout, else to the page.
   const lastFocused = useRef<string | null>(null)
   const laidOut = useRef(phone)
