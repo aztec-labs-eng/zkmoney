@@ -25,6 +25,7 @@ import {
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
+  type RailQuery,
   type Runtime,
   type RuntimeDeps,
   type Task,
@@ -94,6 +95,8 @@ export interface OpenedAccount extends Payments {
   claim: ClaimTag
   /** The account's registration, which carries a claimed tag until it is the account's. */
   registration: AccountRegistration
+  /** Whether the account can ride the registered rail its payments ride yet, asked again while it waits. */
+  railPending: RailQuery
   /** The tag the claim ledger holds for the account, when no deposit has registered one yet. */
   reserved?: string
 }

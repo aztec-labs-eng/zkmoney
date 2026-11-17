@@ -38,6 +38,8 @@ import {
   resolveTagViaRegistry,
   rollupScanFloor,
   slotGrids,
+  sponsoredRail,
+  sponsoredRailPending,
   subscriptionKey,
   within,
   type AccountServiceConfig,
@@ -403,6 +405,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         db: ctx.saved.scoped(`feePayer/${recipient.toString()}/`),
       }),
     )
+    const railPending = sponsoredRail(
+      page.query,
+      { wallet: walletService, account: fixed("account", account), contractService },
+      { read: () => sponsoredRailPending(() => registeredSponsor(feeRail)) },
+    )
     const paylinks = keyedService<[], PaylinkService>(
       "paylinks",
       { retry: "manual" },
@@ -572,6 +579,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits,
       claim: claims.claim,
       registration: accountRegistration,
+      railPending,
       node: wallet.node,
       address: recipient.toString(),
       name,

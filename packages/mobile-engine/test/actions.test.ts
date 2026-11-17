@@ -1,5 +1,10 @@
 /** The page's action verdicts: front-core's, over what the page knows of an account. */
-import { memoryStore, type ActionVerdict, type WalletAction } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type ActionVerdict,
+  type RailQuery,
+  type WalletAction,
+} from "@obsidion/front-core"
 import { describe, expect, expectTypeOf, it } from "vitest"
 import { accountActions } from "../src/app/actions"
 import type { RegistrationGates } from "../src/app/registration"
@@ -16,7 +21,11 @@ const OPEN = {
   claim: "open",
 } as const
 
-/** An open account named `name`, whose registration's gates are `gates`. */
+type RailState = ReturnType<RailQuery["get"]>
+/** The registered rail sponsors the account. */
+const RAIL_READY: RailState = { status: "ready", value: false, refreshing: false }
+
+/** An open account named `name`, whose registration's gates are `gates`, and whose rail is ready. */
 const held = (
   name: string | undefined,
   gates: RegistrationGates = { claimPending: false, depositOwed: false },
@@ -24,6 +33,7 @@ const held = (
   address: `0x${"1f".repeat(32)}`,
   name: memoryStore(name).readonly,
   registration: { gates: memoryStore(gates).readonly } as never,
+  railPending: memoryStore(RAIL_READY).readonly,
 })
 
 describe("the account's actions", () => {
@@ -55,6 +65,26 @@ describe("the account's actions", () => {
       withdraw: "name",
       link: "name",
     })
+  })
+
+  it("checks the rail first, then holds its actions while the account registers", () => {
+    const rail = memoryStore<RailState>({ status: "pending" })
+    const actions = accountActions({ ...held("ada"), railPending: rail.readonly })
+    expect(actions.get()).toEqual({
+      ...OPEN,
+      send: "checking",
+      withdraw: "checking",
+      link: "checking",
+    })
+    rail.set({ status: "ready", value: { pending: "message" }, refreshing: false })
+    expect(actions.get()).toEqual({
+      ...OPEN,
+      send: "registering",
+      withdraw: "registering",
+      link: "registering",
+    })
+    rail.set(RAIL_READY)
+    expect(actions.get()).toEqual(OPEN)
   })
 
   it("follows the registration as its claim lands", () => {
