@@ -25,6 +25,7 @@ import {
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
+import { mainnet, sepolia } from "viem/chains"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { openPxeStore } from "../platform/pxeStore"
 import { openWalletStore } from "../platform/walletStore"
@@ -32,6 +33,7 @@ import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
+import { predicateScreener } from "./recipients"
 
 /**
  * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
@@ -72,6 +74,7 @@ export async function bootWallet(
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
   const l1ChainId = l1ChainIdForNetwork(network)
+  const screener = predicateScreener(config.predicate ?? {}, network)
   const { profileUrl } = config
   if (!profileUrl) throw new WalletError("config.invalid", "the build names no config profile")
   const profile = await resolveWalletProfile({
@@ -91,6 +94,7 @@ export async function bootWallet(
   const l1 = (options: Parameters<typeof http>[1]) =>
     createPublicClient({ transport: http(l1RpcUrl, { ...options, batch: true }) }) as PublicClient
   const quick = l1({ timeout: L1_REQUEST_TIMEOUT_MS, retryCount: L1_RETRIES })
+  const ensChain = [mainnet, sepolia].find((chain) => chain.id === l1ChainId)
   const [fromL1, fromNode] = await Promise.allSettled([
     readPortalChainIdentity(quick, portal as Hex, l1ChainId),
     readNodeIdentity(node),
@@ -156,6 +160,13 @@ export async function bootWallet(
         savings: { portals: profile.version.portals, holdings: profile.version.holdings },
         holdingCopy: profile.version.holdingCopy ?? {},
         saved: openDatabase(saved.backend),
+        screener,
+        ens: ensChain
+          ? createPublicClient({
+              chain: ensChain,
+              transport: http(l1RpcUrl, { timeout: L1_REQUEST_TIMEOUT_MS, retryCount: L1_RETRIES }),
+            })
+          : null,
       },
       page,
     )
@@ -166,6 +177,7 @@ export async function bootWallet(
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),
+      feesAboveCap: () => wallet.sponsoredFeesAboveCap(),
       find: accounts.find,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }

@@ -157,14 +157,14 @@ function opened(
   })
   const held = account(
     {
+      address: ADDRESS,
       operations: session.operations,
-      milestones: session.milestones,
       withdrawals: session.withdrawals,
       withdrawalTasks: withdrawals.tasks(session),
-      node: WALLET.node as OpenedAccount["node"],
+      node: WALLET.node,
       replayDeposits,
     },
-    { db },
+    { db, milestones: session.milestones, read: async () => 0n },
   )
   return { held, session }
 }
@@ -192,6 +192,7 @@ async function signIn(held: OpenedAccount) {
       rollupAddress: `0x${"a8".repeat(20)}`,
       identity: "l1",
       blockNumber: async () => 100,
+      feesAboveCap: async () => false,
       find: async () => ({ stale: false, open: async () => held }),
       stop: async () => {},
     }),

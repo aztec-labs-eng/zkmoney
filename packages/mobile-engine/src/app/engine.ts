@@ -34,7 +34,6 @@ import {
   type Withdrawals,
   type WithdrawPlan,
   type WithdrawStage,
-  type WithdrawState,
 } from "@obsidion/front-core"
 import {
   decodeUserHandle,
@@ -58,16 +57,17 @@ import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import { failureOf } from "./failure"
+export { failureOf }
 import { openMoveFlows, type MoveReads } from "./move"
 import type { SavingsTasks } from "./moves"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
+import type { Recipients } from "./recipients"
 import {
   openWithdrawFlows,
   type WithdrawAccount,
   type WithdrawFacts,
-  type WithdrawQuote,
-  type WithdrawScreener,
+  type WithdrawQuoteReads,
   type WithdrawSent,
 } from "./withdraw"
 import type { WithdrawalTasks } from "./withdrawals"
@@ -106,6 +106,8 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
+  /** Runs the ClaimFPC refuel checks the account's mined batches owe. */
+  refuels: Task
   milestones: Milestones
   /** The account's withdrawals: a relaunch fails one whose burn an earlier launch never sent. */
   withdrawals: Withdrawals
@@ -119,9 +121,8 @@ export interface OpenedAccount extends Payments {
   moves: MoveReads
   /** What the network offers a withdrawal of the account's token. */
   readWithdrawFacts(signal: AbortSignal): Promise<WithdrawFacts>
-  /** The burn's quote for a withdraw flow's state. */
-  withdrawQuote(state: WithdrawState): WithdrawQuote
-  withdrawScreener: WithdrawScreener
+  /** What a withdraw flow prices its burn with. */
+  withdrawQuotes: WithdrawQuoteReads
   /** The app's passkey sheet is up for one of the account's signatures. */
   prompting: ReadonlyStore<boolean>
   /**
@@ -135,6 +136,8 @@ export interface OpenedAccount extends Payments {
     onStage: (stage: WithdrawStage) => void,
     onSent: (sent: WithdrawSent) => void,
   ): Promise<WithdrawalRecord>
+  /** A recipient's ENS name, screening and use of Ethereum, before a withdrawal pays it. */
+  recipients: Recipients
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -151,6 +154,8 @@ export interface FoundAccount {
 export interface BootedWallet
   extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
+  /** Whether network fees are above what the ClaimFPC sponsors, which then refuses every payment. */
+  feesAboveCap(): Promise<boolean>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
@@ -196,6 +201,8 @@ const DEPOSITS_MS = 60_000
 /** While a swept deposit is on its way to L2, which takes a few blocks. */
 const SETTLING_MS = 15_000
 const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
+/** As often as the web wallet reads it. */
+const FEE_CAP_MS = 60_000
 const WITHDRAW_FACTS_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
 
 type Handlers = {
@@ -246,6 +253,14 @@ export function createEngine(deps: EngineDeps): Engine {
   const replayed = memoryStore(false)
   /** When a pass last stored a deposit. */
   const storedAt = memoryStore<number | undefined>(undefined)
+  /** Read only while an account is signed in: only its payments meet the cap. */
+  const feeCap = deps.query<[], boolean>("sponsoredFeeCap", {
+    load: async (signal) => {
+      await account.ready(signal)
+      return (await wallet.ready(signal)).feesAboveCap()
+    },
+    poll: FEE_CAP_MS,
+  })
   const deposits = task("deposits", {
     needs: { account },
     every: DEPOSITS_MS,
@@ -338,8 +353,16 @@ export function createEngine(deps: EngineDeps): Engine {
   )
   const withdraw = openWithdrawFlows({
     facts: withdrawFacts,
-    balance: mainBalance,
+    balance: derived(
+      [figure],
+      (view) => {
+        const shown = view && selectHomeMain(view, HOME)
+        return shown?.known && shown.shown !== undefined ? { atomic: shown.shown } : undefined
+      },
+      (a, b) => a?.atomic === b?.atomic,
+    ),
     failure: failureOf,
+    recipients: () => signedIn().recipients,
   })
   const move = openMoveFlows({
     account: () => signedIn(),
@@ -367,6 +390,7 @@ export function createEngine(deps: EngineDeps): Engine {
       contacts,
       actions,
       savings,
+      feeCap(),
       withdraw.state,
       move.flow,
     ],
@@ -380,6 +404,7 @@ export function createEngine(deps: EngineDeps): Engine {
       people,
       verdicts,
       lines,
+      cap,
       withdrawing,
       moving,
     ): EngineState => ({
@@ -395,6 +420,7 @@ export function createEngine(deps: EngineDeps): Engine {
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
+      ...(held && cap.status === "ready" && { feesAboveCap: cap.value }),
       ...(held && {
         account: {
           address: held.address,
@@ -485,8 +511,7 @@ export function createEngine(deps: EngineDeps): Engine {
    * runs, and holds the next one until its block is in, as the web wallet's does.
    */
   const withdrawing = (held: OpenedAccount): WithdrawAccount => ({
-    quote: (state) => held.withdrawQuote(state),
-    screener: held.withdrawScreener,
+    quotes: held.withdrawQuotes,
     prompting: held.prompting,
     async burn(plan, screener, onStage, onSent) {
       const { operations } = held
@@ -554,6 +579,7 @@ export function createEngine(deps: EngineDeps): Engine {
             settle,
             sweep,
             marks,
+            held.refuels,
             ...withdrawals,
             ...savingsTasks,
           ],
@@ -586,14 +612,18 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
+      pay("send", `${payment.amount} to @${payment.tag}`, (held, operationId) =>
         held.send(payment, operationId),
       ),
+    voucherAvailable: async () => signedIn().voucherAvailable(),
     createPaylink: (payment) =>
-      pay("paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
+      pay("paylink-create", `${payment.amount} paylink`, (held, operationId) =>
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    resolveEns: async (params) => signedIn().recipients.resolveEns(params),
+    screenAddress: async (params) => signedIn().recipients.screenAddress(params),
+    checkAddress: async (params) => signedIn().recipients.checkAddress(params),
     withdrawOpen: async ({ entry }) => withdraw.open(entry, withdrawing(signedIn())),
     withdrawEvent: async ({ flowId, event }) => withdraw.event(flowId, event),
     withdraw: async ({ flowId }) => withdraw.withdraw(flowId),

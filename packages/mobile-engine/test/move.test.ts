@@ -23,10 +23,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OpenedAccount } from "../src/app/engine"
 import type { MoveReads } from "../src/app/move"
 import { passkeySigner } from "../src/app/signer"
-import type { WithdrawQuote } from "../src/app/withdraw"
 import type { EngineSavings, MoveEntry, MoveFlowState } from "../src/protocol"
 import { signedRequests } from "../src/protocol/signing"
 import { account, holding, running, SIGN_IN, unanswered } from "./harness"
+import { quotesOf } from "./support/withdrawQuotes"
 
 const DAI = 10n ** 18n
 /** The relayer's tips on every move, and the withdrawal executor's part of them. */
@@ -146,27 +146,14 @@ interface Reply {
 }
 
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
-/** A withdrawal's quote on Ethereum, priced: DAI straight to the recipient, less its fee. */
-const WITHDRAW_QUOTE: WithdrawQuote = {
-  swap: {
-    status: "ready",
-    fee: {
-      withdrawalFee: FEE,
-      withdrawalRelayerTip: 0n,
-      swapRelayerTip: 0n,
-      proverTip: 0n,
-      floorAtomic: FEE,
-    },
-    estimate: { amountOut: 0n, decimals: 18 },
-  },
-  gasless: { status: "unavailable" },
-}
 /** An account that withdraws to a fresh address, its withdrawal's burn running `burn`. */
 const withdrawable = (burn: OpenedAccount["burnWithdrawal"]): Partial<OpenedAccount> => ({
   readWithdrawFacts: () =>
     Promise.resolve({ l1ChainId: 31337, fresh: true, routes: [], txAmountCap: 1_000_000n * DAI }),
-  withdrawQuote: () => WITHDRAW_QUOTE,
-  withdrawScreener: { cleared: () => true, screen: () => Promise.resolve({ compliant: true }) },
+  // The executor the burn pays takes FEE.
+  withdrawQuotes: quotesOf({
+    executor: () => Promise.resolve({ fee: FEE, beneficiary: undefined }),
+  }),
   burnWithdrawal: burn,
 })
 

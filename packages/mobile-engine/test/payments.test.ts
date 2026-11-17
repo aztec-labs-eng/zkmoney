@@ -1,14 +1,15 @@
 // Payments over an account, a token and a node that exist only in this file.
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
-import { Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
+import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
   createContacts,
   decodeRequestInline,
   memoryBackend,
   openDatabase,
+  RegistrationPendingError,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
 import {
@@ -17,6 +18,7 @@ import {
   decodePaylinkInline,
   LinkKind,
   randomLinkKey,
+  type ClaimSponsorContext,
   type PaylinkParams,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
@@ -25,7 +27,7 @@ import { openPayments, type PaymentsDeps } from "../src/app/payments"
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
 const TOKEN = AztecAddress.fromStringUnsafe(`0x${"0c".repeat(32)}`)
-const SPONSOR = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
+const FPC = AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const ORIGIN = "https://wallet.test"
 const SENT = `0x${"0e".repeat(32)}`
@@ -34,11 +36,16 @@ const NOW = 1_800_000_000_000
 const CHAIN_SECONDS = 1_700_000_000n
 const DAY = 86_400
 
-type Receipt = "pending" | "mined" | "dropped"
-const receipt = (state: Receipt) => ({
-  isMined: () => state === "mined",
-  isDropped: () => state === "dropped",
-})
+/** The voucher rail's context, whose id a vouchered link's escrow holds. */
+const VOUCHER = { fpcAddress: FPC, railId: 2 } as unknown as ClaimSponsorContext
+
+/** The registered rail's context, with the subscribe leg an account that holds no note carries. */
+const rail = (subscribes = false) =>
+  ({
+    fpcAddress: FPC,
+    railId: 1,
+    ...(subscribes && { subscribe: { gate: { kind: "registration" } } }),
+  } as unknown as ClaimSponsorContext)
 
 const resolved = (l2Address: string): RegistryTagResolution => ({
   status: "resolved",
@@ -59,43 +66,65 @@ const link = (over: Partial<PaylinkParams> = {}): PaylinkParams => ({
   ...over,
 })
 
+/** A batch the node has taken, which lands, or fails, when the test says. */
+function chain() {
+  let land: () => void = () => {}
+  let fail: (e: Error) => void = () => {}
+  const landed = new Promise<void>((resolve, reject) => {
+    land = resolve
+    fail = reject
+  })
+  return { landed, land, fail }
+}
+
 type Options = Partial<PaymentsDeps> & {
   created?: PaylinkParams
   /** The token's. */
   decimals?: number
-  /** What the node says of a transaction, at each poll. */
-  receipts?: () => Receipt
+  /** How a batch fails before the node takes it. */
+  refused?: Error
 }
 
-function payments({
-  created = link(),
-  decimals = 6,
-  receipts = () => "mined",
-  ...over
-}: Options = {}) {
-  /** The page's clock, which only a poll's wait moves. */
-  let clock = NOW
+function payments({ created = link(), decimals = 6, refused, ...over }: Options = {}) {
   let prepared = false
-  const sendToken = vi.fn<PaymentsDeps["token"]["sendToken"]>(() =>
+  const batch = chain()
+  const noted: ClaimSponsorContext[] = []
+  /** The sdk's sponsored send: one passkey prompt, the node takes it, then it lands. */
+  const submit = async (
+    onTxHash: ((hash: string, tx: { expiresAtMs: number }) => Promise<void>) | undefined,
+    txHash: string,
+  ) => {
+    if (refused) throw refused
+    await onTxHash?.(txHash, { expiresAtMs: NOW })
+    await batch.landed
+    return txHash
+  }
+  type Token = PaymentsDeps["token"]
+  const sendTokenSponsored = vi.fn<Token["sendTokenSponsored"]>(async (to, amount, _, options) => {
     // The token cannot send before it has its TEE signer.
-    prepared
-      ? Promise.resolve({ txHash: Promise.resolve(SENT), txPromise: Promise.resolve() } as never)
-      : Promise.reject(new Error("no TEE signer")),
-  )
+    if (!prepared) throw new Error("no TEE signer")
+    const txHash = await submit(options?.onTxHash, SENT)
+    return {
+      txHash,
+      blockNumber: 1,
+      amount: BigInt(amount),
+      humanReadableAmount: amount,
+      recipient: to.toString(),
+    }
+  })
   type Paylinks = Awaited<ReturnType<PaymentsDeps["paylinks"]>>
-  const createPaylinkContract = vi.fn<Paylinks["createPaylinkContract"]>(() =>
-    Promise.resolve({ ...created, fallbackSecret: new Fr(14n), txHash: LINKED }),
+  const createSponsoredPaylink = vi.fn<Paylinks["createSponsoredPaylink"]>(
+    async (_, __, options) => {
+      const params = { ...created, fallbackSecret: new Fr(14n) }
+      await options?.onPrepared?.(params)
+      return { ...params, txHash: await submit(options?.onTxHash, LINKED) }
+    },
   )
   const node = {
-    getNodeInfo: () => Promise.resolve({ txsLimits: { gas: new Gas(1_000, 2_000) } }),
-    getCurrentMinFees: () => Promise.resolve(new GasFees(1, 1)),
     getBlockData: () =>
-      Promise.resolve({
-        header: { globalVariables: { gasFees: new GasFees(3, 3), timestamp: CHAIN_SECONDS } },
-      }),
-    getTxReceipt: () => Promise.resolve(receipt(receipts())),
+      Promise.resolve({ header: { globalVariables: { timestamp: CHAIN_SECONDS } } }),
   } as unknown as AztecNode
-  const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => clock })
+  const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => NOW })
   const made = openPayments({
     node,
     account: {
@@ -106,31 +135,28 @@ function payments({
       tokenAddress: TOKEN,
       fetchTokenInformation: () =>
         Promise.resolve({ address: TOKEN.toString(), name: "Dai", symbol: "DAI", decimals }),
-      sendToken,
+      sendTokenSponsored,
     },
     prepare: async () => {
       await Promise.resolve()
       prepared = true
     },
-    sponsor: () => Promise.resolve(SPONSOR),
-    paylinks: () =>
-      Promise.resolve({
-        computeCommitmentHash: () => Promise.resolve(Fr.ZERO),
-        createPaylinkContract,
-      }),
+    sponsor: () => Promise.resolve(rail()),
+    sponsorMined: (sponsor) => void noted.push(sponsor),
+    paylinks: () => Promise.resolve({ createSponsoredPaylink }),
+    voucherAvailable: () => Promise.resolve(true),
+    voucherRail: () => Promise.resolve(VOUCHER),
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
-    pace: { wait: (ms) => Promise.resolve(void (clock += ms)) },
     contacts,
     msk: new Fr(99n),
     tag: "ada",
-    network: Network.SANDBOX,
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
-    now: () => clock,
+    now: () => NOW,
     ...over,
   })
-  return { made, sendToken, createPaylinkContract, contacts, waited: () => clock - NOW }
+  return { made, sendTokenSponsored, createSponsoredPaylink, contacts, batch, noted }
 }
 
 describe("finding a name", () => {
@@ -167,22 +193,26 @@ describe("finding a name", () => {
 })
 
 describe("sending to a name", () => {
-  it("sends base units to the name's account, with both names, the note and a sponsored fee", async () => {
-    const { made, sendToken } = payments()
+  it("answers with the hash once the node takes the send, before it lands", async () => {
+    const { made, sendTokenSponsored, batch } = payments()
     const sent = await made.send({ amount: "12.5", tag: "@bob", note: "lunch" }, "send-1")
     expect(sent.txHash).toBe(SENT)
-    const [to, amount, options] = sendToken.mock.calls[0]!
+    const [to, amount, sponsor, options] = sendTokenSponsored.mock.calls[0]!
     expect(to.toString()).toBe(BOB)
     expect({ amount, raw: options?.useRawAmount }).toEqual({ amount: "12500000", raw: true })
+    expect(sponsor).toEqual(rail())
     expect(options).toMatchObject({
       recipientTag: "bob",
       senderTag: "ada",
       memo: "lunch",
       operationId: "send-1",
     })
-    expect(options?.sendOptions?.from).toEqual(SENDER)
-    const fee = await options!.sendOptions!.fee!.paymentMethod!.getExecutionPayload()
-    expect(fee.feePayer).toEqual(SPONSOR)
+    let included = false
+    void sent.included.then(() => (included = true))
+    await Promise.resolve()
+    expect(included).toBe(false)
+    batch.land()
+    await sent.included
   })
 
   it.each([
@@ -204,9 +234,9 @@ describe("sending to a name", () => {
   })
 
   it("sends whole units of a token with no decimals, which the app still writes with cents", async () => {
-    const { made, sendToken } = payments({ decimals: 0 })
+    const { made, sendTokenSponsored } = payments({ decimals: 0 })
     await made.send({ amount: "5.00", tag: "bob" })
-    expect(sendToken.mock.calls[0]![1]).toBe("5")
+    expect(sendTokenSponsored.mock.calls[0]![1]).toBe("5")
   })
 
   it.each([
@@ -236,41 +266,60 @@ describe("sending to a name", () => {
       code: "invariant",
     },
     {
-      name: "mainnet, where nothing pays its fee",
+      name: "an account whose registration has not reached the rollup",
       payment: { amount: "5", tag: "bob" },
-      over: { network: Network.MAINNET },
-      code: "sponsorship.paused",
+      over: {
+        sponsor: () => Promise.reject(new RegistrationPendingError({ pending: "message" })),
+      },
+      code: "sponsorship.registrationPending",
     },
   ])("sends nothing for $name", async ({ payment, over, code, data }) => {
-    const { made, sendToken } = payments(over)
+    const { made, sendTokenSponsored } = payments(over)
     await expect(made.send(payment)).rejects.toMatchObject({ code, ...(data && { data }) })
-    expect(sendToken).not.toHaveBeenCalled()
+    expect(sendTokenSponsored).not.toHaveBeenCalled()
   })
 
   it.each([
-    { name: "is in a block", states: ["pending", "pending", "mined"], waited: 4_000 },
-    // A node can call a transaction dropped in the moment after it took it.
-    { name: "stays dropped", states: ["dropped"], waited: 12_000 },
-    { name: "has sat in the pool for five minutes", states: ["pending"], waited: 300_000 },
-  ] as { name: string; states: Receipt[]; waited: number }[])(
-    "holds the next payment until its transaction $name",
-    async ({ states, waited }) => {
-      const page = payments({ receipts: () => (states.length > 1 ? states.shift()! : states[0]!) })
-      await (
-        await page.made.send({ amount: "5", tag: "bob" })
-      ).included
-      expect(page.waited()).toBe(waited)
-    },
-  )
+    ["Insufficient fee payer balance (required=2, available=1)", "sponsorship.paused"],
+    ["Assertion failed: Gas settings exceed whitelist max_fee", "sponsorship.feesTooHigh"],
+    ["Assertion failed: allowance exhausted", "sponsorship.allowanceExhausted"],
+    ["Simulation failed", "unknown"],
+  ])("words a batch the ClaimFPC refused for %s as %s", async (text, code) => {
+    const refused = new Error("Proving failed", { cause: new Error(text) })
+    const failed = payments({ refused }).made.send({ amount: "5", tag: "bob" })
+    await expect(failed).rejects.toSatisfy(
+      (e) => (e instanceof WalletError ? e.code : "unknown") === code,
+    )
+  })
+
+  it("keeps a closed passkey sheet as the refusal it is", async () => {
+    const refused = new WalletError("aborted")
+    await expect(payments({ refused }).made.send({ amount: "5", tag: "bob" })).rejects.toBe(refused)
+  })
+
+  it.each([
+    { name: "a send that carried a subscribe lands", subscribes: true, lands: true, noted: 1 },
+    { name: "a send that rode a held note lands", subscribes: false, lands: true, noted: 1 },
+    { name: "a send that carried a subscribe fails", subscribes: true, lands: false, noted: 0 },
+  ])("notes its sponsor only once $name", async ({ subscribes, lands, noted }) => {
+    const page = payments({ sponsor: () => Promise.resolve(rail(subscribes)) })
+    const sent = await page.made.send({ amount: "5", tag: "bob" })
+    expect(page.noted).toEqual([])
+    if (lands) page.batch.land()
+    else page.batch.fail(new Error("reverted"))
+    // A failure past the node is the chain's: `included` settles, and never rejects.
+    await sent.included
+    expect(page.noted).toHaveLength(noted)
+  })
 })
 
 describe("a paylink", () => {
   it("escrows base units for thirty days from the chain's clock, and names its sender", async () => {
-    const { made, createPaylinkContract } = payments()
+    const { made, createSponsoredPaylink } = payments()
     const created = await made.createPaylink({ amount: "3", note: "coffee" }, "paylink-1")
     expect(created.txHash).toBe(LINKED)
-    const [args, kind, options] = createPaylinkContract.mock.calls[0]!
-    expect(kind).toBe(DEFAULT_CONTRACTS.paylinkDirect)
+    const [args, sponsor, options] = createSponsoredPaylink.mock.calls[0]!
+    expect(sponsor).toEqual(rail())
     expect(options).toMatchObject({ operationId: "paylink-1" })
     const until = CHAIN_SECONDS + BigInt(30 * DAY)
     expect(args).toMatchObject({
@@ -297,12 +346,34 @@ describe("a paylink", () => {
     })
   })
 
-  it("makes none on mainnet, where nothing pays its fee", async () => {
-    const { made, createPaylinkContract } = payments({ network: Network.MAINNET })
-    await expect(made.createPaylink({ amount: "3" })).rejects.toMatchObject({
-      code: "sponsorship.paused",
+  it.each([
+    {
+      name: "carries a voucher on the voucher rail when asked",
+      voucher: true,
+      over: {},
+      gift: { railId: 2 },
+    },
+    { name: "carries none when not asked", voucher: false, over: {}, gift: undefined },
+    {
+      name: "is made without its voucher when the voucher rail cannot be read",
+      voucher: true,
+      over: { voucherRail: () => Promise.reject(new Error("no rail named voucher")) },
+      gift: undefined,
+    },
+  ])("$name", async ({ voucher, over, gift }) => {
+    const { made, createSponsoredPaylink } = payments(over)
+    await made.createPaylink({ amount: "3", voucher })
+    expect(createSponsoredPaylink.mock.calls[0]![0].voucher).toEqual(gift)
+  })
+
+  it("makes none while the account's registration has not reached the rollup", async () => {
+    const { made, createSponsoredPaylink } = payments({
+      sponsor: () => Promise.reject(new RegistrationPendingError({ pending: "message" })),
     })
-    expect(createPaylinkContract).not.toHaveBeenCalled()
+    await expect(made.createPaylink({ amount: "3" })).rejects.toMatchObject({
+      code: "sponsorship.registrationPending",
+    })
+    expect(createSponsoredPaylink).not.toHaveBeenCalled()
   })
 })
 

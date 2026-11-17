@@ -9,6 +9,7 @@ import {
   createProver,
   createWithdrawals,
   fixed,
+  fpcRefuels,
   memoryBackend,
   memoryStore,
   NO_SAVINGS,
@@ -19,6 +20,7 @@ import {
   type CatchUp,
   type Database,
   type QueryEntry,
+  type Milestones,
   type ReadonlyStore,
 } from "@obsidion/front-core"
 import { expect, vi } from "vitest"
@@ -33,8 +35,9 @@ import {
 } from "../src/app/engine"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
-import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER } from "../src/app/withdraw"
 import type { EngineActivity, EngineContacts, EngineState, PasskeyAssertion } from "../src/protocol"
+import { recipientsOf } from "./support/recipients"
+import { quotesOf } from "./support/withdrawQuotes"
 
 export const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 export const BLOCK = 42
@@ -102,6 +105,8 @@ interface Chain {
   db?: Database
   /** The transfer scan's. */
   catchUp?: CatchUp
+  /** The account's, where a test opens its own Session. */
+  milestones?: Milestones
 }
 
 /**
@@ -111,6 +116,7 @@ interface Chain {
 export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): OpenedAccount => {
   const milestones =
     over.milestones ??
+    chain.milestones ??
     createMilestones({
       catchUp: chain.catchUp ?? createCatchUp(),
       sinceLoad: () => 0,
@@ -134,10 +140,10 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     withdrawals: createWithdrawals({ db: openDatabase(memoryBackend()), now: Date.now }),
     withdrawalTasks: () => [],
     readWithdrawFacts: () => new Promise(() => {}),
-    withdrawQuote: () => NO_WITHDRAW_QUOTE,
-    withdrawScreener: NO_WITHDRAW_SCREENER,
+    withdrawQuotes: quotesOf(),
     prompting: memoryStore(false).readonly,
     burnWithdrawal: () => Promise.reject(new Error("no withdrawal")),
+    recipients: recipientsOf(),
     // As an account with no moves: its replay finds none once the balance and the deposits are in.
     savings: memoryStore(undefined).readonly,
     // As an account with no Savings lines: there is nothing to move.
@@ -170,8 +176,15 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       removeContact: () => Promise.resolve(null),
     },
     replayDeposits: () => Promise.resolve("stored"),
+    refuels: fpcRefuels({
+      owed: memoryStore(new Map()),
+      refuel: fixed("fpcRefuel", { refuel: () => Promise.resolve() }),
+      prover: createProver({ now: Date.now }),
+      now: Date.now,
+    }),
     findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
     send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+    voucherAvailable: () => Promise.resolve(true),
     createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
     createRequestLink: () => Promise.resolve(REQUEST_LINK),
     ...over,
@@ -188,6 +201,7 @@ export const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   rollupAddress: ROLLUP,
   identity: "l1",
   blockNumber: () => Promise.resolve(BLOCK),
+  feesAboveCap: () => Promise.resolve(false),
   find: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,

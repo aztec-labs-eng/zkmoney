@@ -1,12 +1,14 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { color, QuickAction, space, Text, type } from "../../ds"
+import { Card, color, QuickAction, space, Text, type } from "../../ds"
 import { heroBalance } from "../../logic/balance/balance"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 
 interface Props {
   account: EngineAccount
+  /** Network fees are above what the ClaimFPC sponsors, so no payment goes through. */
+  feesAboveCap: boolean
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
@@ -14,7 +16,7 @@ interface Props {
 }
 
 /** The home page: the balance, the quick actions the app has, and the newest activity. */
-export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Props) {
+export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, onViewAll }: Props) {
   const { figure, incomplete } = heroBalance(account.balance)
   return (
     <>
@@ -52,6 +54,16 @@ export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Pr
           </View>
         )}
       </View>
+      {feesAboveCap && (
+        <Card tone="surface" style={styles.notice} accessible accessibilityRole="alert">
+          <Text variant="bodyBold" tone="warn">
+            {copy.feesAboveCap.title}
+          </Text>
+          <Text variant="caption" tone="secondary">
+            {copy.feesAboveCap.body}
+          </Text>
+        </Card>
+      )}
       <View style={styles.actions}>
         <QuickAction icon="arrow-down" label={copy.receive} onPress={onReceive} />
         <QuickAction icon="send" label={copy.send} onPress={onSend} />
@@ -70,5 +82,6 @@ const styles = StyleSheet.create({
   },
   incomplete: { flexDirection: "row", alignItems: "center", gap: space[8] },
   incompleteLabel: { flexShrink: 1 },
+  notice: { gap: space[4], padding: space[16] },
   actions: { flexDirection: "row", gap: space[24] },
 })

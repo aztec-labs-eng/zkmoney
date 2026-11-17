@@ -1,6 +1,5 @@
 // A withdrawal's burn over a token, a chain and a session that exist only in this file.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createOperations,
@@ -9,11 +8,12 @@ import {
   fixed,
   memoryBackend,
   openDatabase,
+  RegistrationPendingError,
   runOperation,
   type ScreeningVerdict,
   type WithdrawPlan,
 } from "@obsidion/front-core"
-import type { WithdrawalExecutor } from "@obsidion/sdk"
+import type { ClaimSponsorContext, ObsidionAccount, WithdrawalExecutor } from "@obsidion/sdk"
 import { getAddress } from "viem"
 import { describe, expect, it } from "vitest"
 import type { WithdrawSent } from "../src/app/withdraw"
@@ -24,6 +24,13 @@ const RECIPIENT = getAddress("0x00000000000000000000000000000000000000aa")
 const PORTAL = getAddress("0x0000000000000000000000000000000000000002")
 const BURN = `0x${"0b".repeat(32)}`
 const FROM = AztecAddress.fromStringUnsafe(`0x${"1f".repeat(32)}`)
+const ACCOUNT = { getAddress: () => FROM } as unknown as ObsidionAccount
+/** The registered rail's context, with the subscribe leg an account that holds no note carries. */
+const SPONSOR = {
+  fpcAddress: AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`),
+  railId: 1,
+  subscribe: { gate: { kind: "registration" } },
+} as unknown as ClaimSponsorContext
 const TUPLE = {
   l2Token: "0x03",
   portal: PORTAL,
@@ -51,62 +58,55 @@ const plan = (over: Partial<WithdrawPlan> = {}): WithdrawPlan => ({
   ...over,
 })
 
-/** What the token was asked to burn. */
+/** What the token was asked to burn, and on whose fee. */
 interface Exit {
   recipient: string
   amount: string
+  sponsor: ClaimSponsorContext
+  account?: ObsidionAccount
   operationId?: string
   rawAmount?: boolean
 }
 
 /** A burn whose node takes it at once, and whose block comes when the test says. */
-function burnOver(over: Partial<WithdrawBurnDeps> = {}) {
+function burnOver(over: Partial<WithdrawBurnDeps> = {}, refused?: Error) {
   const now = Date.now
   const db = openDatabase(memoryBackend())
   const operations = createOperations({ db, now })
   const withdrawals = createWithdrawals({ db, now })
   const prover = createProver({ now })
   const exits: Exit[] = []
+  const noted: ClaimSponsorContext[] = []
   let mine!: () => void
   const mined = new Promise<void>((resolve) => (mine = resolve))
   const deps: WithdrawBurnDeps = {
-    network: Network.TESTNET,
     token: {
       fetchTokenInformation: () => Promise.resolve({ decimals: 18 }),
-      async exitToL1Private(
-        l1Recipient: { toString(): string },
-        amount: string,
-        options: { operationId?: string; useRawAmount?: boolean; sendOptions: object },
-      ) {
+      async exitToL1PrivateSponsored(l1Recipient, amount, sponsor, options) {
         exits.push({
           recipient: l1Recipient.toString(),
           amount,
+          sponsor,
+          account: options.userAccount,
           operationId: options.operationId,
           rawAmount: options.useRawAmount,
         })
-        const { onTxHash } = options.sendOptions as {
-          onTxHash(hash: string, tx: object): Promise<void>
-        }
-        await onTxHash(BURN, { expiresAtMs: now() + 60_000 })
+        if (refused) throw refused
+        await options.onTxHash?.(BURN, { expiresAtMs: now() + 60_000 })
+        await mined
         return {
-          txHash: Promise.resolve(BURN),
-          txPromise: mined.then(() => ({
-            txHash: BURN,
-            amount: BigInt(amount),
-            humanReadableAmount: "12",
-            l1Recipient: l1Recipient.toString(),
-            blockNumber: 7,
-          })),
-          sentTx: new Promise(() => {}),
+          txHash: BURN,
+          amount: BigInt(amount),
+          humanReadableAmount: "12",
+          l1Recipient: l1Recipient.toString(),
+          blockNumber: 7,
         }
       },
-    } as unknown as WithdrawBurnDeps["token"],
-    account: {
-      getAddress: () => FROM,
-      makeSpendMetadataResolver: () => Promise.resolve((() => undefined) as never),
-    },
+    } as WithdrawBurnDeps["token"],
+    account: ACCOUNT,
     prepare: () => Promise.resolve(),
-    fee: () => Promise.resolve({} as never),
+    sponsor: () => Promise.resolve(SPONSOR),
+    sponsorMined: (sponsor) => void noted.push(sponsor),
     chain: {
       oxideTuple: { read: () => Promise.resolve(TUPLE) },
       tokenMetadata: () => ({ read: () => Promise.resolve({ symbol: "DAI", decimals: 18 }) }),
@@ -140,25 +140,27 @@ function burnOver(over: Partial<WithdrawBurnDeps> = {}) {
           (s) => sent.push(s),
         ),
     )
-  return { burn, mine, exits, sent, withdrawals }
+  return { burn, mine, exits, sent, noted, withdrawals }
 }
 
 describe("a withdrawal's burn", () => {
-  it("burns DAI to the recipient, hears the node take it, and marks it mined", async () => {
+  it("burns DAI on the ClaimFPC's rail as the account, hears the node take it, and notes the rail once mined", async () => {
     const page = burnOver()
     const burning = page.burn()
     await expect.poll(() => page.sent.length).toBe(1)
     const { localId } = page.sent[0]!
     const seeded = await page.withdrawals.get(localId)
-    expect({ sent: page.sent, phase: seeded?.phase, hash: seeded?.l2TxHash }).toEqual({
-      sent: [{ localId, txHash: BURN }],
-      phase: "submitting",
-      hash: BURN,
-    })
+    expect({
+      sent: page.sent,
+      phase: seeded?.phase,
+      hash: seeded?.l2TxHash,
+      noted: page.noted,
+    }).toEqual({ sent: [{ localId, txHash: BURN }], phase: "submitting", hash: BURN, noted: [] })
     page.mine()
     const record = await burning
     expect({
       exits: page.exits,
+      noted: page.noted,
       record: {
         recipient: record.recipient,
         alias: record.recipientAlias,
@@ -173,10 +175,13 @@ describe("a withdrawal's burn", () => {
         {
           recipient: RECIPIENT.toLowerCase(),
           amount: (12n * DAI).toString(),
+          sponsor: SPONSOR,
+          account: ACCOUNT,
           operationId: "withdraw_1",
           rawAmount: true,
         },
       ],
+      noted: [SPONSOR],
       record: {
         recipient: RECIPIENT,
         alias: "Ada",
@@ -198,11 +203,6 @@ describe("a withdrawal's burn", () => {
     code: string
     data?: Record<string, string>
   }>([
-    {
-      refusal: "mainnet, whose SponsorFPC pays nothing",
-      over: { network: Network.MAINNET },
-      code: "sponsorship.paused",
-    },
     { refusal: "a swap, which the page quotes none of", burned: swap, code: "invariant" },
     { refusal: "a gas share", burned: plan({ gasAtomic: DAI }), code: "invariant" },
     {
@@ -219,13 +219,39 @@ describe("a withdrawal's burn", () => {
       code: "sweep.addressRefused",
       data: { reason: "a sanctioned address" },
     },
+    {
+      refusal: "an account whose registration has not reached the rollup",
+      over: { sponsor: () => Promise.reject(new RegistrationPendingError({ pending: "message" })) },
+      code: "sponsorship.registrationPending",
+    },
   ])("refuses $refusal before any record", async ({ over, burned, verdict, code, data }) => {
     const page = burnOver(over)
     const refused = await page.burn(burned, verdict).catch((e: unknown) => e)
-    expect({ refused, records: await page.withdrawals.all(), exits: page.exits }).toMatchObject({
+    expect({
+      refused,
+      records: await page.withdrawals.all(),
+      exits: page.exits,
+      noted: page.noted,
+    }).toMatchObject({
       refused: { code, ...(data && { data }) },
       records: [],
       exits: [],
+      noted: [],
+    })
+  })
+
+  it.each([
+    ["Insufficient fee payer balance (required=2, available=1)", "sponsorship.paused"],
+    ["Assertion failed: Gas settings exceed whitelist max_fee", "sponsorship.feesTooHigh"],
+    ["Assertion failed: allowance exhausted", "sponsorship.allowanceExhausted"],
+  ])("words a burn the ClaimFPC refused for %s as %s, and notes no rail", async (text, code) => {
+    const page = burnOver({}, new Error("Proving failed", { cause: new Error(text) }))
+    const refused = await page.burn().catch((e: unknown) => e)
+    const [record] = await page.withdrawals.all()
+    expect({ refused, failure: record?.failure, noted: page.noted }).toMatchObject({
+      refused: { code },
+      failure: { code },
+      noted: [],
     })
   })
 })

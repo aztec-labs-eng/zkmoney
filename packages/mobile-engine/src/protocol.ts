@@ -12,6 +12,7 @@ import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { MoveRequests } from "./protocol/move"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { RecipientRequests } from "./protocol/recipient"
 import type { EngineSavings } from "./protocol/savings"
 import type { signedRequests } from "./protocol/signing"
 import type { EngineWithdraw, WithdrawRequests } from "./protocol/withdraw"
@@ -23,6 +24,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/move"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/recipient"
 export type * from "./protocol/savings"
 export type * from "./protocol/withdraw"
 
@@ -82,6 +84,11 @@ export interface EngineState {
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */
   identity?: "l1" | "node"
+  /**
+   * Network fees are above what the ClaimFPC sponsors, so it refuses every payment until they fall.
+   * Read every minute while an account is signed in; absent until the first read.
+   */
+  feesAboveCap?: boolean
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
 }
@@ -92,6 +99,7 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     PasskeyCreationRequests,
+    RecipientRequests,
     WithdrawRequests,
     MoveRequests {}
 

@@ -1,5 +1,6 @@
 /** Withdrawing to an Ethereum address, or across a bridge to another chain. */
 import type { EngineFailure } from "../protocol"
+import type { ScreenVerdict } from "./recipient"
 
 export type WithdrawStep = "etherfi" | "address" | "amount" | "gas" | "review" | "status"
 
@@ -43,6 +44,13 @@ export type WithdrawFlowEvent =
   /** From a failed status, back to the amount. */
   | { type: "retry" }
 
+/**
+ * Why the figures fall short: `no-swaps`, the coin picked is one this network can't swap to, so
+ * the flow withdraws DAI; `quote-failed`, the route's quote could not be read; `fee-moved`, past
+ * the amount step the fee grew over a typed From.
+ */
+export type WithdrawNotice = "no-swaps" | "quote-failed" | "fee-moved"
+
 /** What the flow's figures come to. Amounts are DAI base units as decimal text. */
 export interface WithdrawView {
   /** The route the flow resolved: a coin the chain does not land falls back to its first. */
@@ -67,6 +75,23 @@ export interface WithdrawView {
   limit?: "public" | "protocol" | "valuation"
   /** The burn is over the balance. */
   overspent: boolean
+  /**
+   * The whole fee, which comes out of From. While `pricing`, the last fee the route priced. Absent
+   * until the route is priced.
+   */
+  feeAtomic?: string
+  /** A new amount, gas share or tip is being priced, so the figures can still move. */
+  pricing: boolean
+  /** What lands, in To's decimals: From less the fee for DAI, a swap's estimate for another coin. */
+  receivedAtomic?: string
+  notice?: WithdrawNotice
+  /** The fee moved since the review opened: the review shows the new figures. */
+  feeChanged: boolean
+  /**
+   * What `withdraw` can't send yet, so the review can't be confirmed: `swap`, any route but DAI
+   * straight to Ethereum.
+   */
+  unsendable?: "swap"
   /** The review can be confirmed. */
   valid: boolean
 }
@@ -84,7 +109,15 @@ export interface WithdrawFlowState {
   step: WithdrawStep
   /** The steps `back` goes through, `step` last. */
   history: WithdrawStep[]
-  recipient?: { address: string; name?: string }
+  recipient?: {
+    address: string
+    name?: string
+    /**
+     * Its screening, on the chain the withdrawal lands on. Only `compliant` lets the review be
+     * confirmed, and the burn screens it again.
+     */
+    screening: ScreenVerdict | { status: "screening" }
+  }
   amount: { text: string; side: "from" | "to"; maxed: boolean }
   /** The chain and coin the user picked. */
   route: { chainId: number; coin: WithdrawCoin }

@@ -24,6 +24,7 @@ import {
   amountProblem,
   amountText,
   checkAmount,
+  confirmRequest,
   payRequest,
   shownAmount,
   spendable,
@@ -32,6 +33,7 @@ import {
 } from "../../logic/pay/pay"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
+import { useVoucherAvailable } from "./useVoucherAvailable"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
 export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
@@ -45,13 +47,15 @@ interface Props {
   account: EngineAccount
   /** The page holds no account any more: iOS ended its process. */
   signedOut: boolean
+  /** Network fees are above what the ClaimFPC sponsors, so it would refuse the payment. */
+  feesAboveCap: boolean
   onClose(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
 
 /** The web wallet's pay sheet: amount, review, the passkey, and what the payment made. */
-export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
+export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose }: Props) {
   const [step, setStep] = useState<Step>("amount")
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
@@ -73,11 +77,14 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     { amount, note, target: to.kind, tag: toTag ? to.tag : "" },
     tag,
     balance,
+    feesAboveCap,
   )
   const figure = shownAmount(amount)
+  // Read on the review, so its row promises exactly what the create will do.
+  const voucher = useVoucherAvailable(engine, !toTag && step === "review")
+  const confirmed = confirmRequest(request, voucher)
 
-  const onConfirm = async () => {
-    if (!request) return
+  const onConfirm = async (request: NonNullable<typeof confirmed>) => {
     setStep("working")
     setFailure(undefined)
     // Only a payment may ask the passkey, and only from this tap.
@@ -138,7 +145,13 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
         ]
     if (note.trim()) rows.push([copy.rows.note, note.trim()])
     if (!toTag && account.tag) rows.push([copy.rows.from, `@${account.tag}`])
-    if (!toTag) rows.push([copy.rows.recipient, copy.needsAccount])
+    if (!toTag) {
+      const { checking, anyone, account: needsAccount } = copy.recipient
+      rows.push([
+        copy.rows.recipient,
+        voucher === undefined ? checking : voucher ? anyone : needsAccount,
+      ])
+    }
     // The balance can drop under the amount while the review is open.
     const over = checkAmount(amount, balance) === "over"
     return (
@@ -159,8 +172,17 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
             {copy.overspent}
           </Announced>
         )}
+        {feesAboveCap && (
+          <Announced variant="caption" tone="bad">
+            {copy.feesAboveCap}
+          </Announced>
+        )}
         {failure && <FailureMessage failure={failure} />}
-        <Button label={words.confirm} disabled={!request} onPress={() => void onConfirm()} />
+        <Button
+          label={words.confirm}
+          disabled={!confirmed}
+          onPress={() => confirmed && void onConfirm(confirmed)}
+        />
       </Sheet>
     )
   }
@@ -206,6 +228,11 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
         autoCorrect
       />
       {!toTag && <DetailRows rows={[[copy.rows.fee, copy.free]]} />}
+      {feesAboveCap && (
+        <Announced variant="caption" tone="bad">
+          {copy.feesAboveCap}
+        </Announced>
+      )}
       <Button
         label={balance ? words.submit : copy.checking}
         disabled={!request}

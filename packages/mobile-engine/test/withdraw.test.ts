@@ -4,7 +4,7 @@
  */
 import { parseServedFeatures, type Features } from "@obsidion/config-client"
 import { createPace } from "@obsidion/core/cadence"
-import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -15,6 +15,8 @@ import {
   memoryStore,
   openDatabase,
   queries,
+  type AddressScreener,
+  type SwapQuote,
   type WithdrawalRecord,
   type WithdrawPlan,
 } from "@obsidion/front-core"
@@ -23,17 +25,16 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { createEngine, type OpenedAccount } from "../src/app/engine"
 import { serve, type PageEntry } from "../src/app/serve"
 import { passkeySigner } from "../src/app/signer"
-import {
-  NO_WITHDRAW_QUOTE,
-  NO_WITHDRAW_SCREENER,
-  withdrawFacts,
-  type WithdrawQuote,
-} from "../src/app/withdraw"
+import { withdrawFacts } from "../src/app/withdraw"
 import type { EngineState, Sent, WithdrawFlowState } from "../src/protocol"
+import { recipientsOf } from "./support/recipients"
+import { quotesOf } from "./support/withdrawQuotes"
 import { account as heldAccount } from "./harness"
 
 const DAI = 10n ** 18n
 const RECIPIENT = "0x00000000000000000000000000000000000000aa"
+const BLOCKED = { code: "sanctioned", message: "This address is on a sanctions list" }
+const ADDRESS = `0x${"1f".repeat(32)}`
 const FACTORY = `0x${"fa".repeat(20)}`
 const BASE = {
   chainId: 8453,
@@ -121,7 +122,17 @@ const account = (
   read: OpenedAccount["readWithdrawFacts"],
   over: Partial<OpenedAccount> = {},
 ): OpenedAccount =>
-  heldAccount({ readWithdrawFacts: read, ...over }, { read: () => Promise.resolve(10_000n * DAI) })
+  heldAccount(
+    {
+      address: ADDRESS,
+      readWithdrawFacts: read,
+      send: () => Promise.reject(new Error("no payment")),
+      createPaylink: () => Promise.reject(new Error("no payment")),
+      createRequestLink: () => Promise.reject(new Error("no payment")),
+      ...over,
+    },
+    { read: () => Promise.resolve(10_000n * DAI) },
+  )
 
 let close: (() => void) | undefined
 afterEach(() => {
@@ -146,6 +157,7 @@ async function signedIn(held: OpenedAccount, routes = true) {
         rollupAddress: "0x01",
         identity: "l1",
         blockNumber: () => Promise.resolve(1),
+        feesAboveCap: () => Promise.resolve(false),
         find: () => Promise.resolve({ stale: false, open: () => Promise.resolve(held) }),
         stop: () => Promise.resolve(),
       }),
@@ -252,7 +264,13 @@ describe("the withdraw flow over the bridge", () => {
       step: "amount",
       recipient: { address: "0x00000000000000000000000000000000000000AA", name: "Ada" },
       amount: { text: "12.5", side: "from", maxed: false },
-      view: { fundsAtomic: ((125n * DAI) / 10n).toString(), overspent: false, valid: false },
+      view: {
+        fundsAtomic: ((125n * DAI) / 10n).toString(),
+        feeAtomic: WITHDRAW_RELAYER_TIP.toString(),
+        receivedAtomic: ((125n * DAI) / 10n - WITHDRAW_RELAYER_TIP).toString(),
+        overspent: false,
+        valid: true,
+      },
     })
     const over = await page.request("withdrawEvent", {
       flowId,
@@ -333,6 +351,51 @@ describe("the withdraw flow over the bridge", () => {
     expect((await page.request("withdrawClose", second)).ok).toBe(true)
   })
 
+  it.each([
+    ["compliant on Ethereum", undefined, { status: "compliant" }],
+    [
+      "blocked on the bridge chain, with the policy's reason",
+      { type: "route", chainId: 8453, coin: "USDC" },
+      { status: "blocked", reason: BLOCKED },
+    ],
+  ])(
+    "screens the recipient on the chain the withdrawal lands on: %s",
+    async (_case, route, screening) => {
+      const blocksOnBase: AddressScreener = {
+        screen: (_address, chainId) =>
+          Promise.resolve(
+            chainId === 8453 ? { compliant: false, reason: BLOCKED } : { compliant: true },
+          ),
+      }
+      const page = await signedIn(
+        account(() => Promise.resolve(facts(Network.MAINNET, PROD)), {
+          recipients: recipientsOf({ screener: blocksOnBase }),
+        }),
+      )
+      const { flowId } = (
+        await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+      ).value as unknown as { flowId: string }
+      if (route) await page.request("withdrawEvent", { flowId, event: route })
+      await vi.waitFor(() => expect(page.withdraw()?.flow?.recipient?.screening).toEqual(screening))
+    },
+  )
+
+  it("shows a screen that gave no verdict as an error", async () => {
+    const offline: AddressScreener = { screen: () => Promise.reject(new WalletError("timeout")) }
+    const page = await signedIn(
+      account(() => Promise.resolve(facts(Network.SANDBOX, {})), {
+        recipients: recipientsOf({ screener: offline }),
+      }),
+    )
+    await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+    await vi.waitFor(() =>
+      expect(page.withdraw()?.flow?.recipient?.screening).toEqual({
+        status: "error",
+        failure: expect.objectContaining({ code: "timeout" }),
+      }),
+    )
+  })
+
   it("refuses to open before the page knows the network's routes", async () => {
     const page = await signedIn(
       account(() => Promise.reject(new Error("no L1"))),
@@ -355,22 +418,8 @@ function later<T = void>() {
 }
 
 const FEE = DAI / 2n
-/** The burn's quote on Ethereum, priced: DAI straight to the recipient, less `FEE`. */
-const PRICED: WithdrawQuote = {
-  swap: {
-    status: "ready",
-    fee: {
-      withdrawalFee: FEE,
-      withdrawalRelayerTip: 0n,
-      swapRelayerTip: 0n,
-      proverTip: 0n,
-      floorAtomic: FEE,
-    },
-    estimate: { amountOut: 0n, decimals: 18 },
-  },
-  gasless: { status: "unavailable" },
-}
-const CLEARED = { cleared: () => true, screen: () => Promise.resolve({ compliant: true }) }
+/** The executor the burn pays takes `FEE`. */
+const PRICED = quotesOf({ executor: () => Promise.resolve({ fee: FEE, beneficiary: undefined }) })
 const BURN = `0x${"0b".repeat(32)}`
 
 /**
@@ -393,8 +442,7 @@ function burning(over: Partial<OpenedAccount> = {}) {
     return signed ? Promise.reject(new Error("signed")) : undefined
   }, new Uint8Array(64))
   const held = account(() => Promise.resolve(facts(Network.SANDBOX, {})), {
-    withdrawQuote: () => PRICED,
-    withdrawScreener: CLEARED,
+    withdrawQuotes: PRICED,
     prompting: prompting.readonly,
     // A payment's settle reads its receipt.
     node: { getTxReceipt: () => Promise.resolve({ blockNumber: 1 }) } as never,
@@ -461,10 +509,19 @@ describe("confirming a withdrawal", () => {
   })
 
   it.each([
-    { refusal: "a review with no quote", over: { withdrawQuote: () => NO_WITHDRAW_QUOTE } },
+    {
+      refusal: "a review whose fee can't be read",
+      over: {
+        withdrawQuotes: quotesOf({ executor: () => Promise.reject(new WalletError("timeout")) }),
+      },
+    },
     {
       refusal: "a recipient the screening has not cleared",
-      over: { withdrawScreener: NO_WITHDRAW_SCREENER },
+      over: {
+        recipients: recipientsOf({
+          screener: { screen: () => Promise.resolve({ compliant: false }) },
+        }),
+      },
     },
   ])("refuses $refusal, and burns nothing", async ({ over }) => {
     const burn = burning(over)
@@ -590,5 +647,273 @@ describe("confirming a withdrawal", () => {
     })
     paying.settle({ txHash: "0x01" })
     expect((await paid).ok).toBe(true)
+  })
+})
+
+/** A swap that lands `amountOut` USDC base units for 100 DAI, less `fee` and the relayer's tip. */
+const swapQuote = (amountOut: bigint, fee = FEE): SwapQuote => ({
+  fee: {
+    withdrawalFee: fee,
+    withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
+    swapRelayerTip: 0n,
+    proverTip: 0n,
+    floorAtomic: fee + WITHDRAW_RELAYER_TIP,
+  },
+  estimate: { amountOut, decimals: 6 },
+})
+const USDC_ON_ETHEREUM = {
+  type: "route",
+  chainId: l1ChainIdForNetwork(Network.SANDBOX),
+  coin: "USDC",
+}
+
+/** A flow opened on `page` at `text` DAI to RECIPIENT, after `route`. */
+async function atAmount(page: Awaited<ReturnType<typeof signedIn>>, route?: object, text = "100") {
+  const { flowId } = (
+    await page.request("withdrawOpen", { entry: { recipient: RECIPIENT, atAmount: true } })
+  ).value as unknown as { flowId: string }
+  await vi.waitFor(() => expect(page.withdraw()?.flow?.view.canMax).toBe(true))
+  if (route) await page.request("withdrawEvent", { flowId, event: route })
+  await page.request("withdrawEvent", {
+    flowId,
+    event: { type: "typed", text, side: "from" },
+  })
+  return flowId
+}
+
+describe("the flow's live quote", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each([
+    {
+      case: "DAI straight to Ethereum, priced from the executor's fee",
+      network: Network.SANDBOX,
+      quotes: PRICED,
+      route: undefined,
+      shown: {
+        coin: "DAI",
+        feeAtomic: (FEE + WITHDRAW_RELAYER_TIP).toString(),
+        receivedAtomic: (100n * DAI - FEE - WITHDRAW_RELAYER_TIP).toString(),
+        valid: true,
+      },
+    },
+    {
+      case: "an executor whose fee can't be read",
+      network: Network.SANDBOX,
+      quotes: quotesOf({ executor: () => Promise.reject(new WalletError("timeout")) }),
+      route: undefined,
+      shown: { coin: "DAI", notice: "quote-failed", valid: false },
+    },
+    {
+      case: "a coin testnet can't swap to, withdrawn as DAI",
+      network: Network.TESTNET,
+      quotes: PRICED,
+      route: { type: "route", chainId: l1ChainIdForNetwork(Network.TESTNET), coin: "USDC" },
+      shown: {
+        coin: "DAI",
+        feeAtomic: (FEE + WITHDRAW_RELAYER_TIP).toString(),
+        receivedAtomic: (100n * DAI - FEE - WITHDRAW_RELAYER_TIP).toString(),
+        notice: "no-swaps",
+        valid: true,
+      },
+    },
+  ])("shows $case", async ({ network, quotes, route, shown }) => {
+    const features = network === Network.TESTNET ? STAGING : {}
+    const page = await signedIn(
+      account(() => Promise.resolve(facts(network, features)), { withdrawQuotes: quotes }),
+    )
+    await atAmount(page, route)
+    await vi.waitFor(() => {
+      const view = page.withdraw()!.flow!.view
+      expect({
+        coin: view.coin,
+        feeAtomic: view.feeAtomic,
+        receivedAtomic: view.receivedAtomic,
+        notice: view.notice,
+        valid: view.valid,
+      }).toEqual({ feeAtomic: undefined, receivedAtomic: undefined, notice: undefined, ...shown })
+    })
+  })
+
+  it("carries a swap's estimate, and keeps its review unconfirmable until withdraw sends swaps", async () => {
+    const burn = burning({
+      withdrawQuotes: quotesOf({
+        executor: () => Promise.resolve({ fee: FEE, beneficiary: undefined }),
+        simulate: () => Promise.resolve(swapQuote(99_000_000n)),
+      }),
+    })
+    const page = await signedIn(burn.held)
+    const flowId = await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.view.receivedAtomic).toBe("99000000"))
+    await page.request("withdrawEvent", { flowId, event: { type: "review" } })
+    const { step, view } = page.withdraw()!.flow!
+    const refused = await page.request("withdraw", { flowId })
+    expect({
+      step,
+      fee: view.feeAtomic,
+      unsendable: view.unsendable,
+      valid: view.valid,
+      refused: refused.failure?.code,
+      burned: burn.burned.length,
+    }).toEqual({
+      step: "review",
+      fee: (FEE + WITHDRAW_RELAYER_TIP).toString(),
+      unsendable: "swap",
+      valid: false,
+      refused: "invariant",
+      burned: 0,
+    })
+  })
+
+  it("lets a mainnet DAI review be confirmed, since the ClaimFPC pays the burn's fee there", async () => {
+    const burn = burning({ readWithdrawFacts: () => Promise.resolve(facts(Network.MAINNET, PROD)) })
+    const page = await signedIn(burn.held)
+    await reviewed(page)
+    await vi.waitFor(() =>
+      expect(page.withdraw()?.flow?.recipient?.screening.status).toBe("compliant"),
+    )
+    const { view } = page.withdraw()!.flow!
+    expect({
+      coin: view.coin,
+      priced: view.feeAtomic !== undefined,
+      unsendable: view.unsendable,
+      valid: view.valid,
+    }).toEqual({ coin: "DAI", priced: true, unsendable: undefined, valid: true })
+  })
+
+  it.each([
+    { verdict: "blocked", screen: () => Promise.resolve({ compliant: false }), valid: false },
+    { verdict: "error", screen: () => Promise.reject(new WalletError("timeout")), valid: false },
+    { verdict: "compliant", screen: () => Promise.resolve({ compliant: true }), valid: true },
+  ])(
+    "lets a priced review be confirmed only when the screening clears the recipient: $verdict",
+    async ({ verdict, screen, valid }) => {
+      const burn = burning({ recipients: recipientsOf({ screener: { screen } }) })
+      const page = await signedIn(burn.held)
+      const flowId = await reviewed(page)
+      await vi.waitFor(() =>
+        expect(page.withdraw()?.flow?.recipient?.screening.status).toBe(verdict),
+      )
+      const { view } = page.withdraw()!.flow!
+      expect({ priced: view.feeAtomic !== undefined, valid: view.valid }).toEqual({
+        priced: true,
+        valid,
+      })
+      if (valid) return
+      const refused = await page.request("withdraw", { flowId })
+      expect({ refused: refused.failure?.code, burned: burn.burned.length }).toEqual({
+        refused: "invariant",
+        burned: 0,
+      })
+    },
+  )
+
+  /** A sandbox page whose swaps price at `market` USDC base units, its app shown while `visible`. */
+  async function swapping() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+    const visible = memoryStore(true)
+    const market = { amountOut: 99_000_000n, fee: FEE }
+    const page = await signedIn(
+      account(() => Promise.resolve(facts(Network.SANDBOX, {})), {
+        withdrawQuotes: quotesOf({
+          simulate: () => Promise.resolve(swapQuote(market.amountOut, market.fee)),
+          page: { pace: createPace(), visible, now: () => Date.now() },
+        }),
+      }),
+    )
+    const shown = () => page.withdraw()?.flow?.view.receivedAtomic
+    return { page, visible, market, shown }
+  }
+
+  it("reads a swap's quote again every 30 s while the flow shows it, and not while the app is hidden", async () => {
+    const { page, visible, market, shown } = await swapping()
+    await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.waitFor(() => expect(shown()).toBe("99000000"))
+    market.amountOut = 98_000_000n
+    await vi.advanceTimersByTimeAsync(29_000)
+    const before = shown()
+    await vi.advanceTimersByTimeAsync(1_000)
+    const after = shown()
+    visible.set(false)
+    market.amountOut = 97_000_000n
+    await vi.advanceTimersByTimeAsync(90_000)
+    const hidden = shown()
+    visible.set(true)
+    await vi.waitFor(() => expect(shown()).toBe("97000000"))
+    expect({ before, after, hidden }).toEqual({
+      before: "99000000",
+      after: "98000000",
+      hidden: "98000000",
+    })
+  })
+
+  it("reads a quote over 60 s old again when a flow shows it, even while the app is hidden", async () => {
+    const { page, visible, market, shown } = await swapping()
+    const flowId = await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.waitFor(() => expect(shown()).toBe("99000000"))
+    await page.request("withdrawClose", { flowId })
+    visible.set(false)
+    market.amountOut = 98_000_000n
+    await vi.advanceTimersByTimeAsync(20_000)
+    const young = await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.advanceTimersByTimeAsync(0)
+    const cached = shown()
+    await page.request("withdrawClose", { flowId: young })
+    await vi.advanceTimersByTimeAsync(41_000)
+    await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.waitFor(() => expect(shown()).toBe("98000000"))
+    expect(cached).toBe("99000000")
+  })
+
+  it("says the fee changed when a refresh re-prices the review, with the new figures", async () => {
+    const { page, market } = await swapping()
+    const flowId = await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.view.receivedAtomic).toBe("99000000"))
+    await page.request("withdrawEvent", { flowId, event: { type: "review" } })
+    const opened = page.withdraw()!.flow!.view.feeChanged
+    market.fee = 2n * FEE
+    await vi.advanceTimersByTimeAsync(30_000)
+    const { view } = page.withdraw()!.flow!
+    expect({ opened, changed: view.feeChanged, fee: view.feeAtomic }).toEqual({
+      opened: false,
+      changed: true,
+      fee: (2n * FEE + WITHDRAW_RELAYER_TIP).toString(),
+    })
+  })
+
+  it("says the fee moved past the amount step when it grows over From", async () => {
+    const { page, market } = await swapping()
+    const flowId = await atAmount(page, USDC_ON_ETHEREUM, "1")
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.view.feeAtomic).toBeDefined())
+    await page.request("withdrawEvent", { flowId, event: { type: "review" } })
+    market.fee = 2n * DAI
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(page.withdraw()!.flow!.view.notice).toBe("fee-moved")
+  })
+
+  it("shows the last fee, as pricing, while a new amount is priced", async () => {
+    const quoted = later<SwapQuote>()
+    const quotes = quotesOf({
+      simulate: ({ amountAtomic }) =>
+        amountAtomic === 100n * DAI ? Promise.resolve(swapQuote(99_000_000n)) : quoted.promise,
+    })
+    const page = await signedIn(
+      account(() => Promise.resolve(facts(Network.SANDBOX, {})), { withdrawQuotes: quotes }),
+    )
+    const flowId = await atAmount(page, USDC_ON_ETHEREUM)
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.view.pricing).toBe(false))
+    const typed = await page.request("withdrawEvent", {
+      flowId,
+      event: { type: "typed", text: "101", side: "from" },
+    })
+    const { view } = typed.value as unknown as WithdrawFlowState
+    quoted.settle(swapQuote(98_000_000n))
+    expect({ fee: view.feeAtomic, pricing: view.pricing, received: view.receivedAtomic }).toEqual({
+      fee: (FEE + WITHDRAW_RELAYER_TIP).toString(),
+      pricing: true,
+      received: undefined,
+    })
   })
 })
