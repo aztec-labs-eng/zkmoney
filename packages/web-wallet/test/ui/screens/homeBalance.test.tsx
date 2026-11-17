@@ -16,7 +16,11 @@ import { balancesOf } from "../../support/balances"
 import { openTestSession } from "../../support/session"
 
 const WAD = 10n ** 18n
-const LINE = { id: "fea-sky", exitOnly: false } as HoldingLine
+const LINE = {
+  id: "fea-sky",
+  holdingIds: ["fea-sky"] as readonly string[],
+  exitOnly: false,
+} as HoldingLine
 const LEDGER = { basis: 0n, counted: 0, shares: 0n, excluded: [] }
 
 /** One Sky line holding `value` dollars of shares, or with its shares unread. */

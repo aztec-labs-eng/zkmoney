@@ -442,7 +442,9 @@ describe("MoveFundsSheet", () => {
           priced(C, 30n * 10n ** 15n),
         ],
         hydrated: true,
+        linesRead: "ready",
         sharesReadAt: NO_READS,
+        sharesAnchor: NO_READS,
       })
       open([A, B, C])
     })

@@ -966,9 +966,10 @@ export function arrivingFunds(input: {
     const burn = local === undefined ? undefined : burnById.get(local)
     if (local !== undefined && !left(burn)) continue
     // The source's figure holds the burned funds until it is read at or past the burn's block.
-    const source = into
-      ? balanceReadAt.mainAnchor
-      : balanceReadAt.holdingAnchors?.get(move.holdingId)
+    const source =
+      move.direction === "in"
+        ? balanceReadAt.mainAnchor
+        : balanceReadAt.holdingAnchors?.get(move.holdingId)
     if (burn?.blockNumber !== undefined && source !== undefined && source < burn.blockNumber)
       continue
     const landed = move.deposit?.amount
