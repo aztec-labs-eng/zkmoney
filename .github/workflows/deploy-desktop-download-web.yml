@@ -51,7 +51,7 @@ on:
     paths:
       - "packages/desktop-download-web/**"
       # src/main.tsx bundles the design-system CSS + Sen font via relative imports.
-      - "packages/design-system/**"
+      - "packages/design/web/**"
       # src/docs.ts bundles the desktop user docs; editing them must redeploy the page.
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -137,7 +137,7 @@ jobs:
             // filter above and with CI — Vercel Pages' (wider, shared) one.
             const RELEVANT = [
               'packages/desktop-download-web/',
-              'packages/design-system/',
+              'packages/design/web/',
               'pnpm-lock.yaml',
               'pnpm-workspace.yaml',
               'package.json',
