@@ -48,11 +48,12 @@ import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
-import { openPayments, paylinkUrl, sponsoredFee } from "./payments"
+import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 import { NO_WITHDRAW_QUOTE, NO_WITHDRAW_SCREENER, withdrawFacts } from "./withdraw"
 import { openWithdrawBurn } from "./withdrawBurn"
+import { sponsoredFee } from "./withdrawFee"
 import { openWithdrawals } from "./withdrawals"
 
 /** The booted wallet and what named its chain. */
