@@ -11,19 +11,44 @@ import type {
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
 export const PROTOCOL: ProtocolVersion = 1
 
-type WithdrawFlow = NonNullable<
-  NonNullable<NonNullable<EngineState["account"]>["withdraw"]>["flow"]
->
+type Account = NonNullable<EngineState["account"]>
+type WithdrawFlow = NonNullable<NonNullable<Account["withdraw"]>["flow"]>
+type MoveFlow = NonNullable<NonNullable<Account["savings"]>["move"]>["flow"]
+
+/** Where a flow sits in the state, and the state with another copy of it there. */
+interface FlowSlot<F> {
+  of(state: EngineState | undefined): F | undefined
+  put(state: EngineState, flow: F): EngineState
+}
+
+const WITHDRAW: FlowSlot<WithdrawFlow> = {
+  of: (state) => state?.account?.withdraw?.flow,
+  put: (state, flow) => ({
+    ...state,
+    account: { ...state.account!, withdraw: { ...state.account!.withdraw!, flow } },
+  }),
+}
+
+const MOVE: FlowSlot<MoveFlow> = {
+  of: (state) => state?.account?.savings?.move?.flow,
+  put: (state, flow) => ({
+    ...state,
+    account: { ...state.account!, savings: { ...state.account!.savings!, move: { flow } } },
+  }),
+}
 
 /**
- * `next` with the withdraw flow at its higher revision of `next`'s and `held`'s. An event's reply
+ * `next` with the slot's flow at its higher revision of `next`'s and `held`'s. An event's reply
  * and a state post reach the app by different routes, so either can arrive after a newer one.
  */
-function newerFlow(next: EngineState, held: WithdrawFlow | undefined): EngineState {
-  const withdraw = next.account?.withdraw
-  const flow = withdraw?.flow
+function newerFlow<F extends { flowId: string; revision: number }>(
+  slot: FlowSlot<F>,
+  next: EngineState,
+  held: F | undefined,
+): EngineState {
+  const flow = slot.of(next)
   if (!flow || !held || held.flowId !== flow.flowId || held.revision <= flow.revision) return next
-  return { ...next, account: { ...next.account!, withdraw: { ...withdraw, flow: held } } }
+  return slot.put(next, held)
 }
 
 /** What the client needs of the native module, so a test can stand in for it. */
@@ -69,7 +94,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
   const listeners = new Set<() => void>()
   const take = (next: EngineState | undefined) => {
-    state = next && newerFlow(next, state?.account?.withdraw?.flow)
+    state = next && newerFlow(MOVE, newerFlow(WITHDRAW, next, WITHDRAW.of(state)), MOVE.of(state))
     for (const listener of listeners) listener()
   }
   const post = (json: string | null) => take(json === null ? undefined : JSON.parse(json))
@@ -95,9 +120,14 @@ export function createEngineClient(native: EngineNative): EngineClient {
     },
     async request(method, params) {
       const reply = await ask("request", method, params)
-      // Screens read the flow from the state alone, so an event's reply lands there when newer.
-      if (method === "withdrawEvent" && reply.ok && state) {
-        const replied = newerFlow(state, reply.value as WithdrawFlow)
+      // Screens read a flow from the state alone, so an event's reply lands there when newer.
+      if (reply.ok && state) {
+        const replied =
+          method === "withdrawEvent"
+            ? newerFlow(WITHDRAW, state, reply.value as WithdrawFlow)
+            : method === "moveEvent"
+            ? newerFlow(MOVE, state, reply.value as MoveFlow)
+            : state
         if (replied !== state) take(replied)
       }
       return reply

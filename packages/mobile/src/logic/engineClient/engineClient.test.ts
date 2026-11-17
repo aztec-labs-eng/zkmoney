@@ -130,3 +130,41 @@ test("the withdraw flow keeps its newest revision, whether a reply or a post bri
   await event()
   assert.deepEqual(shown(), flow("b", 1), "a reply for a replaced flow is dropped")
 })
+
+test("the move flow keeps its newest revision, and leaves the withdraw flow to its own", async () => {
+  const flow = (flowId: string, revision: number) => ({ flowId, revision, step: "amount" })
+  const savings = { available: true, hydrated: true, decimals: 18, lines: [] }
+  const withFlows = (move: object, withdraw = flow("w", 2)) => ({
+    ...READY,
+    account: {
+      address: "0x1",
+      savings: { ...savings, move: { flow: move } },
+      withdraw: { methods: { fresh: false, bridge: [] }, flow: withdraw },
+    },
+  })
+  let reply = flow("a", 3)
+  const { native, post } = fakeNative(null, null)
+  native.request = () => Promise.resolve(JSON.stringify({ ok: true, value: reply }))
+  const client = createEngineClient(native)
+  const shown = () => client.getState()?.account?.savings?.move?.flow
+  const event = () => client.request("moveEvent", { flowId: "a", event: { type: "max" } })
+
+  post(withFlows(flow("a", 4)))
+  await event()
+  assert.deepEqual(shown(), flow("a", 4), "an older reply leaves the newer post")
+  reply = flow("a", 6)
+  await event()
+  assert.deepEqual(shown(), flow("a", 6), "a newer reply replaces the post")
+  post(withFlows(flow("a", 5), flow("w", 3)))
+  assert.deepEqual(shown(), flow("a", 6), "an older post keeps the newer reply")
+  assert.deepEqual(
+    client.getState()?.account?.withdraw?.flow,
+    flow("w", 3),
+    "and takes the withdraw flow",
+  )
+  post(withFlows(flow("b", 1)))
+  assert.deepEqual(shown(), flow("b", 1), "another flow's post replaces it")
+  reply = flow("a", 9)
+  await event()
+  assert.deepEqual(shown(), flow("b", 1), "a reply for a replaced flow is dropped")
+})
