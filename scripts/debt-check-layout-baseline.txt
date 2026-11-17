@@ -65,7 +65,6 @@ cycle features/savings -> features/limits  # ZKM-1881
 cycle features/savings -> features/migration  # ZKM-1881
 cycle features/savings -> features/operations  # ZKM-1881
 cycle features/savings -> features/withdraw  # ZKM-1881
-cycle features/withdraw -> features/allowance  # ZKM-1881
 cycle features/withdraw -> features/cutover  # ZKM-1881
 cycle features/withdraw -> features/deposit  # ZKM-1881
 cycle features/withdraw -> features/limits  # ZKM-1881

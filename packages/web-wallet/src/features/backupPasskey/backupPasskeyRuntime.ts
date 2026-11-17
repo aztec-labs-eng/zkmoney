@@ -80,13 +80,9 @@ import {
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
 import { l2TokenService } from "../token/l2TokenService"
-import {
-  currentDeployment,
-  noteSponsoredMine,
-  runBurn,
-  withdrawalOptions,
-} from "../withdraw/withdrawGateway"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
+import { noteSponsoredMine } from "../withdraw/withdrawGateway"
+import { currentDeployment, runBurn, withdrawalOptions } from "@obsidion/front-core"
+import { withdrawalExecutorFee } from "@obsidion/front-core"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
@@ -754,13 +750,13 @@ export async function buildBackupFlowDeps(input: {
                 {
                   userAccount: keys.account,
                   useRawAmount: true,
-                  withdrawal: withdrawalOptions(config, envTuple),
+                  withdrawal: withdrawalOptions(l1PublicClient(config), envTuple),
                   proverTip,
                   operationId: op.operationId,
                   onTxHash,
                 },
               ),
-            reportContext: "backup:fund",
+            ownAllowance: false,
           }),
       )
       if (!result) return

@@ -22,6 +22,7 @@ import {
   type SwapKey,
   type SwapQuote,
   type WithdrawalQuoteState,
+  withdrawalExecutor,
 } from "@obsidion/front-core"
 import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -31,7 +32,6 @@ import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import { withdrawalExecutor } from "./withdrawalFee"
 
 /** {@link simulateSwapRoute} over the page's swap simulators and executor reads. */
 export const simulateSwapForTuple = (

@@ -62,6 +62,31 @@ export {
   isWithdrawalDelayed,
 } from "./withdrawalPhases"
 
+export {
+  burnContext,
+  currentDeployment,
+  runBurn,
+  runSponsoredBurn,
+  swapRecordFields,
+  withdrawalOptions,
+} from "./withdrawalBurn"
+export type {
+  BurnContext,
+  BurnInput,
+  BurnSession,
+  SponsoredBurnInput,
+  SwapCommit,
+  SwapOnWithdrawLeg,
+  WithdrawKit,
+  WithdrawStage,
+} from "./withdrawalBurn"
+export {
+  activeWithdrawalFee,
+  withdrawalExecutor,
+  withdrawalExecutorFee,
+} from "./withdrawalExecutor"
+export type { ExecutorReads } from "./withdrawalExecutor"
+
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"
 

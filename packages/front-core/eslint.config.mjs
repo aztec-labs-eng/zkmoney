@@ -68,6 +68,7 @@ export default migrated({
     "test/services/pendingPaylinkMigration.test.ts",
     "test/services/crossChain/acrossFill.test.ts",
     "test/services/limits/limitNotice.test.ts",
+    "test/services/bridge/withdrawalBurn.test.ts",
     "test/oxide/pipeline/*.ts",
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideTupleField.test.ts",

@@ -24,19 +24,14 @@ import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import {
-  burnContext,
-  runSponsoredBurn,
   sessionSwapRecoverer,
+  withdrawKit,
   type SwapRecoverer,
   type WithdrawDeps,
-  type WithdrawStage,
 } from "./withdrawGateway"
-import { withdrawalExecutor } from "./withdrawalFee"
-import {
-  readAcrossExit,
-  requireAcrossEscrowFactory,
-  type BridgeOutPriced,
-} from "./bridgeOutQuote"
+import { burnContext, runSponsoredBurn, type WithdrawStage } from "@obsidion/front-core"
+import { withdrawalExecutor } from "@obsidion/front-core"
+import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
 import { accountKitOf, type Chain } from "../../session/session"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */
@@ -163,13 +158,14 @@ export function submitBridgeOut(
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")
-      const kit = { ...deps, ...(await accountKitOf(deps.session)) }
+      const account = await accountKitOf(deps.session)
+      const kit = withdrawKit(deps, account)
       const { page } = deps.session
       assertWithinWithdrawalLimit(amount, await page.chain.currentTxAmountCap.read())
       const ctx = await burnContext(kit, args.recipient, args.chain.chainId)
-      const leg = await planBridgeLeg(page, kit, ctx.tuple, {
+      const leg = await planBridgeLeg(page, account, ctx.tuple, {
         ...args,
-        from: kit.account.getAddress(),
+        from: account.account.getAddress(),
         amount,
         recoverer: await sessionSwapRecoverer(deps.session, ctx.tuple),
       })
