@@ -37,7 +37,7 @@ import "../shell.css"
 import styles from "./AppShell.module.css"
 import copy from "./AppShell.copy"
 import { fmt } from "../../lib/fmt"
-import { useDomEffect } from "../useDomEffect"
+import { useDomLayoutEffect } from "../useDomEffect"
 import { activePath } from "./activePath"
 
 /**
@@ -95,6 +95,8 @@ const NAV_TABS: NavItem[] = NAV_PHONE.filter(
 /** Savings shows only once its deployment is known. */
 const navItems = (items: NavItem[], savings: boolean) =>
   items.filter((item) => item.path !== "/savings" || savings)
+/** How far the page slides under the phone header before its glass is whole. */
+const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
@@ -148,6 +150,7 @@ export function SidebarLayout({
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const main = useRef<HTMLElement>(null)
+  const header = useRef<HTMLDivElement>(null)
   const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
@@ -244,16 +247,27 @@ export function SidebarLayout({
     setOpen(false)
   }
   if (open && notificationsOpen) setOpen(false)
-  // The phone header sticks once the page scrolls past its top padding.
-  const [stuck, setStuck] = useState(false)
-  useDomEffect(() => {
+  // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
+  // few pixels past the screen never flashes it. The page starts one content gap below the pinned
+  // header. While the notifications sheet is open, the header has no glass.
+  useDomLayoutEffect(() => {
     const scroller = main.current
-    if (!phone || !scroller) return
-    const update = () => setStuck(scroller.scrollTop > 8)
+    const bar = header.current
+    if (!phone || notificationsOpen || !scroller || !bar?.parentElement) return
+    const start =
+      parseFloat(getComputedStyle(bar.parentElement).rowGap) +
+      parseFloat(getComputedStyle(bar).marginBottom)
+    const update = () => {
+      const under = scroller.scrollTop - start
+      bar.style.setProperty("--ww-header-glass", `${Math.min(Math.max(under / GLASS_RAMP, 0), 1)}`)
+    }
     update()
     scroller.addEventListener("scroll", update, { passive: true })
-    return () => scroller.removeEventListener("scroll", update)
-  }, [phone])
+    return () => {
+      scroller.removeEventListener("scroll", update)
+      bar.style.removeProperty("--ww-header-glass")
+    }
+  }, [phone, pageHeader, notificationsOpen, location.pathname])
 
   const go = (item: NavItem) => {
     setOpen(false)
@@ -454,10 +468,7 @@ export function SidebarLayout({
         <main ref={main} className="ww-main">
           <div className="ww-content">
             {!pageHeader && (
-              <div
-                className="ww-shell-header"
-                data-stuck={(phone && stuck && !notificationsOpen) || undefined}
-              >
+              <div ref={header} className="ww-shell-header">
                 <div className="ww-topbar">
                   {(!phone || unlocked) && (
                     <TagSearchBar placeholder={phone ? copy.search : undefined} />

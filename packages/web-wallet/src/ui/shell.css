@@ -1766,7 +1766,7 @@ dialog.ww-modal-overlay[data-closing] {
     box-shadow: var(--shadow-tabbar);
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
-     Once scrolled, only the glass fades in. */
+     The glass follows the page sliding under it (SidebarLayout sets --ww-header-glass). */
   .ww-shell-header {
     position: sticky;
     top: 0;
@@ -1784,11 +1784,11 @@ dialog.ww-modal-overlay[data-closing] {
     background: rgba(29, 10, 58, 0.6);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
-    opacity: 0;
-    transition: opacity 200ms ease;
+    opacity: var(--ww-header-glass, 0);
   }
-  .ww-shell-header[data-stuck]::before {
-    opacity: 1;
+  /* Light frosts the page in its own color, as the modal scrim does. */
+  :root[data-theme="light"] .ww-shell-header::before {
+    background: rgba(var(--canvas-rgb), 0.65);
   }
   .ww-topbar {
     position: relative;
