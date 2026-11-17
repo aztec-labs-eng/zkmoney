@@ -12,19 +12,26 @@ import type { Address } from "viem"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
-import { runOperation } from "@obsidion/front-core"
+import { runOperation } from "../operations/operations"
 import { usdBalance } from "../../ui/format"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import { sessionSwapRecoverer, withdrawKit, type WithdrawDeps } from "./withdrawGateway"
 import {
   burnContext,
-  freshDaiForGas,
+  sessionSwapRecoverer,
   planSwapLeg,
   runSponsoredBurn,
-  type FreshQuote,
+  type SwapCommit,
+  type WithdrawDeps,
   type WithdrawStage,
-} from "@obsidion/front-core"
+} from "./withdrawGateway"
 import { accountKitOf } from "../../session/session"
+
+/** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
+export interface FreshQuote extends SwapCommit {
+  floorAtomic: bigint
+  /** The burn's prover tip, inside `floorAtomic`. */
+  proverTip?: bigint
+}
 
 export interface FreshWithdrawalInput {
   recipient: Address
@@ -40,6 +47,11 @@ export interface FreshWithdrawalInput {
   quote: FreshQuote
 }
 
+/** The DAI the escrow swaps to ETH for gas. The ETH route already pays ETH, so its gas share rides the route. */
+export function freshDaiForGas(fundsAsset: WithdrawalReceiveAsset, gasAtomic: bigint): bigint {
+  return fundsAsset === "ETH" ? 0n : gasAtomic
+}
+
 /** The burn as one operation, checked against the limit before it is screened or signed. */
 export async function submitFreshAddressWithdrawal(
   deps: WithdrawDeps,
@@ -47,7 +59,7 @@ export async function submitFreshAddressWithdrawal(
   onStage: (stage: WithdrawStage) => void,
 ): Promise<WithdrawalRecord> {
   const { recipient, recipientAlias, fundsAsset, quote } = input
-  const kit = withdrawKit(deps, await accountKitOf(deps.session))
+  const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   const amount = input.burnAtomic
   const daiForGas = freshDaiForGas(fundsAsset, input.gasAtomic)
   const funds = usdBalance(formatUnits(input.amountAtomic, DEFAULT_DECIMALS))

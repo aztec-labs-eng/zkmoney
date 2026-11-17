@@ -3,19 +3,10 @@ import type { ReactNode } from "react"
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import type { Address } from "viem"
 import {
-  claimTerms,
   isRegistrationEscalated,
   normalizeTag,
   pendingRecordState,
-  quotedRegistrationKind,
-  registrationAddressPublished,
-  registrationQuote,
-  reservedUntil,
-  scheduleForRecord,
   selectPendingEntry,
-  signedSchedule,
-  signedWithoutSchedule,
-  termsUnpriced,
   useStore,
 } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -23,7 +14,7 @@ import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useHoldEndpoints } from "../../../session/endpointsHold"
 import { useNextRoute } from "../../../ui/hooks"
-import { useDepositAdmission, useDepositShown } from "../../registration/useDepositAdmission"
+import { useDepositAdmission, useDepositShown } from "../../registration/admission"
 import { openCreationProbe, useCeremonyGate } from "../../identity/ceremonyGate"
 import { IosFloorNotice } from "../../identity/IosFloorNotice"
 import { PasskeyRefusal, leadsWithPhone, refusalFor } from "../../identity/PasskeyRefusal"
@@ -48,6 +39,7 @@ import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
 import type { SignupStage } from "../oxideOnboarding"
+import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
@@ -84,10 +76,18 @@ import {
   depositChainLabel,
   PAYLINK_TICKET_PAUSED_MESSAGE,
   PAYLINK_TICKET_REFUSED_MESSAGE,
-} from "../../registration/registrationTerms.copy"
-import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
-import { registrationAsks } from "../../../config/registrationAsks"
-import { useRegistrationPricing } from "../../registration/useRegistrationPricing"
+  askedTotal,
+  claimTerms,
+  quotedRegistrationKind,
+  registrationQuote,
+  reservedUntil,
+  scheduleForRecord,
+  signedSchedule,
+  signedWithoutSchedule,
+  termsUnpriced,
+  useRegistrationTerms,
+} from "../../registration/registrationTerms"
+import { useRegistrationPricing } from "../../registration/registrationPricing"
 import { pendingEntry } from "../../registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
@@ -370,7 +370,7 @@ export function OnboardingScreen({
       : undefined
   const chainLabel = depositChainLabel(config)
   const earnedAskLabel = formatDepositDue(
-    registrationAsks.earned_tag,
+    askedTotal("earned_tag"),
     tokenDecimalsForNetwork(config.network),
   )
   // The deposit shows as received the moment it lands. A funded record is watched too, while
@@ -407,12 +407,12 @@ export function OnboardingScreen({
     signedQuote: claimQuote ?? signedSchedule(terms),
     claimDeadline,
     registrationsPaused,
-    earnedAsk: registrationAsks.earned_tag,
+    earnedAsk: askedTotal("earned_tag"),
     nowMs,
   })
   // `quoteMismatch` below is what tells the user when a waived tag ends up quoted as standard.
-  const quotedKind = quotedRegistrationKind(feeWaived, amounts, registrationAsks)
-  const pendingQuote = registrationQuote(amounts, quotedKind, registrationAsks)
+  const quotedKind = quotedRegistrationKind(feeWaived, amounts)
+  const pendingQuote = registrationQuote(amounts, quotedKind)
   // Celebration is reserved for a deposit the chain would accept; a shorter one keeps the panel,
   // which prices the top-up to the asked figure. An unread floor is no verdict, so the panel holds.
   const depositReceived =
@@ -524,7 +524,7 @@ export function OnboardingScreen({
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)
   // `termsFree` steers copy only; the kind the total is quoted at comes from the signature.
   const termsKind = quotedKind
-  const termsQuote = registrationQuote(amounts, termsKind, registrationAsks)
+  const termsQuote = registrationQuote(amounts, termsKind)
   const termsTotalLabel = formatDepositDue(
     termsQuote.total,
     tokenDecimalsForNetwork(config.network),

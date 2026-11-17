@@ -1,12 +1,16 @@
 /**
- * The words for why an in-flight withdrawal is still waiting, and for a cash-out visitor's wait.
- * front-core's `withdrawalWait` and `releaseWait` decide which wait it is; the note says which one
- * and whether the amount is already gone.
+ * Why an in-flight withdrawal is still waiting. Each post-mine phase waits on a different thing —
+ * the Aztec tx, Ethereum accepting the withdrawal, a relayer's release, or the user's own release
+ * tx — and only the first of those leaves the balance untouched, so the note says which one it is
+ * and whether the amount is already gone. `finalizing_l1` splits on `finalizeTxHash`, and
+ * `swapping` on `swapExecuteTxHash`: a transaction already in flight waits on itself, not on a
+ * relayer.
  */
 import {
-  releaseWait,
-  withdrawalFailureText,
-  withdrawalWait,
+  canSelfExecuteSwap,
+  canSelfFinalizeWithdrawal,
+  isWithdrawalDelayed,
+  WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
 } from "@obsidion/front-core"
@@ -15,6 +19,7 @@ import chainsCopy from "../../ui/chains.copy"
 import copy from "./waitingNote.copy"
 import { unswappableCopy } from "./unswappableCopy"
 import { etaLabel } from "./WithdrawalSpeedPicker"
+import { withdrawalFailureText } from "./withdrawalFailure"
 
 const PROVING =
   "Your device is proving this withdrawal privately. The amount is still in your balance."
@@ -43,35 +48,36 @@ const AWAITING_OWN_SWAP =
 
 /** Undefined where there is no wait left to explain: a released withdrawal, or one with no error to show. */
 export function waitingNote(record: WithdrawalRecord): string | undefined {
-  const wait = withdrawalWait(record, Date.now())
-  if (!wait) return undefined
-  switch (wait.kind) {
-    case "proving":
-      return PROVING
+  switch (record.phase) {
     case "submitting":
-      return SUBMITTING
-    case "releasing":
+      return record.l2TxHash ? SUBMITTING : PROVING
+    case "l2_mined":
+    case "awaiting_proven":
+      // A bridge-out names its destination; every other withdrawal lands on Ethereum.
       return withSwapLeg(
-        fmt(RELEASING, { chain: wait.chainName ?? chainsCopy.ethereum }),
-        wait.swappedTo,
+        fmt(RELEASING, { chain: record.bridgeOut?.chainName ?? chainsCopy.ethereum }),
+        record,
       )
-    case "awaiting-own-finalization":
-      return withSwapLeg(AWAITING_OWN_FINALIZATION, wait.swappedTo)
-    case "awaiting-relayer":
+    case "finalizing_l1":
+      if (record.finalizeTxHash) return withSwapLeg(AWAITING_OWN_FINALIZATION, record)
       return withSwapLeg(
-        wait.selfFinalize ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}` : AWAITING_RELAYER,
-        wait.swappedTo,
+        canSelfFinalizeWithdrawal(record)
+          ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
+          : AWAITING_RELAYER,
+        record,
       )
-    case "awaiting-own-swap":
-      return AWAITING_OWN_SWAP
-    case "awaiting-swap":
-      return wait.selfExecute ? `${AWAITING_SWAP} ${RUN_IT_YOURSELF}` : AWAITING_SWAP
+    case "swapping":
+      if (record.swapExecuteTxHash) return AWAITING_OWN_SWAP
+      return canSelfExecuteSwap(record) ? `${AWAITING_SWAP} ${RUN_IT_YOURSELF}` : AWAITING_SWAP
     case "bridging":
       return copy.awaitingBridge
     case "recoverable":
       return unswappableCopy(record)
     case "failed":
       return withdrawalFailureText(record)
+    case "done":
+    case "recovered":
+      return undefined
   }
 }
 
@@ -87,32 +93,27 @@ const RELEASE_DELAYED = "This is taking longer than usual."
 const RELEASE_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has released it, so you can send the Ethereum transaction that does it yourself.`
 const SWAP_IT_YOURSELF = `${RELEASE_DELAYED} No relayer has run the swap, so you can run it yourself.`
 
-/** A cash-out visitor's wait once the burn is sent, until it ends. */
+/**
+ * A cash-out visitor's wait once the burn is sent, until it ends. The page has no activity list, so
+ * this note is where a late release names the exit the page offers.
+ */
 export function releaseNote(
   record: WithdrawalRecord,
   now: number = Date.now(),
   /** The release's timing where the page has it; the note names no wait without one. */
   eta?: WithdrawalReleaseEta,
 ): string | undefined {
-  const wait = releaseWait(record, now, eta)
-  if (!wait) return undefined
-  switch (wait.kind) {
-    case "recoverable":
-      return unswappableCopy(record)
-    case "release-it-yourself":
-      return withSwapLeg(RELEASE_IT_YOURSELF, wait.swappedTo)
-    case "swap-it-yourself":
-      return SWAP_IT_YOURSELF
-    case "delayed":
-      return RELEASE_DELAYED
-    case "releases-on-its-own":
-      return withSwapLeg(wait.eta ? releasesIn(wait.eta) : RELEASES_ON_ITS_OWN, wait.swappedTo)
-  }
+  if (record.phase === "recoverable") return unswappableCopy(record)
+  if (!record.l2TxHash || WITHDRAWAL_TERMINAL_PHASES.has(record.phase)) return
+  if (canSelfFinalizeWithdrawal(record, now)) return withSwapLeg(RELEASE_IT_YOURSELF, record)
+  if (canSelfExecuteSwap(record, now)) return SWAP_IT_YOURSELF
+  if (isWithdrawalDelayed(record, now)) return RELEASE_DELAYED
+  return withSwapLeg(eta ? releasesIn(eta) : RELEASES_ON_ITS_OWN, record)
 }
 
 // The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
-function withSwapLeg(note: string, swappedTo: string | undefined): string {
-  return swappedTo
-    ? `${note} The released funds are swapped to ${swappedTo} before they reach the recipient.`
+function withSwapLeg(note: string, record: Pick<WithdrawalRecord, "swapOutput">): string {
+  return record.swapOutput
+    ? `${note} The released funds are swapped to ${record.swapOutput} before they reach the recipient.`
     : note
 }

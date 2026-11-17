@@ -6,8 +6,7 @@ import {
   serviceStatus,
   useStore,
 } from "@obsidion/front-core"
-import { errorCopy } from "@obsidion/front-core"
-import { errorMessage } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
@@ -19,9 +18,9 @@ import type { OnboardingKeys } from "../../../session/account"
 import { reusePasskeyAccount } from "../../identity/passkeyAccount"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
+import { askedTotal } from "../../registration/registrationAsk"
 import { formatDepositDue } from "../../registration/depositAmounts"
 import { useSession, signedInAccount } from "../../../session/session"
-import { registrationAsks } from "../../../config/registrationAsks"
 import copy from "./RegistrationRefundAction.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -48,7 +47,7 @@ export function RegistrationRefundAction({
   const recovered = useRegistrationRefunded(record)
   const restart = !holdsFunds && (recovered || unfunded)
   const earnedAsk = formatDepositDue(
-    registrationAsks.earned_tag,
+    askedTotal("earned_tag"),
     tokenDecimalsForNetwork(session.page.config.network),
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1806

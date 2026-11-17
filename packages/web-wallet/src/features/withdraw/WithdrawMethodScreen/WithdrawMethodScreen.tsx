@@ -1,13 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import {
-  useStore,
-  type BridgeOutChain,
-  type WithdrawFlowEntry,
-  type WithdrawStart,
-  connectedRecipient,
-} from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -23,6 +17,7 @@ import { PrivacyBadge, PrivacyPopover, PrivacyRatedModal } from "../PrivacyBadge
 import { useWalletPrivacy } from "../useWalletPrivacy"
 import { isEtherfiContact, useSavedL1WalletList } from "../../../session/savedL1Wallets"
 import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
+import type { BridgeOutChain } from "../bridgeOutQuote"
 import { UNREAD } from "../../fees/highFees"
 import { preferredBridgeChain } from "../../deposit/bridgeChains"
 import { useOxideTuple } from "../useOxideTuple"
@@ -30,7 +25,9 @@ import { useFreshAddressAvailable } from "../freshAddressAvailability"
 import { useEtherfiAvailable } from "../etherfi"
 import etherfiCopy from "../etherfi.copy"
 import { WithdrawFlow } from "../WithdrawFlow/WithdrawFlow"
-import type { WithdrawLocationState } from "../../../session/routeStates"
+import type { WithdrawFlowEntry, WithdrawLocationState } from "../../../session/routeStates"
+import type { WithdrawStart } from "../WithdrawFlow/withdrawStart"
+import { connectedRecipient } from "../WithdrawFlow/walletRecipient"
 import copy from "./WithdrawMethodScreen.copy"
 import chainsCopy from "../../../ui/chains.copy"
 

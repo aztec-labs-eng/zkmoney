@@ -1,7 +1,7 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { color, QuickAction, space, Text, type } from "../../ds"
-import { dollars } from "../../logic/amount/amount"
+import { color, QuickAction, space, Text, type } from "@obsidion/mobile-ds"
+import { heroBalance } from "../../logic/balance/balance"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 
@@ -15,9 +15,7 @@ interface Props {
 
 /** The home page: the balance, the quick actions the app has, and the newest activity. */
 export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Props) {
-  const { balance } = account
-  const figure = balance && dollars(balance.atomic, balance.decimals)
-  const incomplete = balance && !balance.complete
+  const { figure, incomplete } = heroBalance(account.balance)
   return (
     <>
       <View
@@ -30,7 +28,7 @@ export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Pr
         ]
           .filter(Boolean)
           .join(", ")}
-        accessibilityState={{ busy: !balance?.complete }}
+        accessibilityState={{ busy: !figure || incomplete }}
       >
         <Text variant="label" tone="secondary">
           {copy.balance}
