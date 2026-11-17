@@ -7,7 +7,6 @@ import {
   BroadcastDeferred,
   TransferEventScanner,
   WalletSyncCoordinator,
-  accountKeys,
   balanceScope,
   bestEffort,
   bridgeInRebuild,
@@ -74,7 +73,7 @@ import {
 } from "@obsidion/sdk"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
-import { accountKeyPorts, readKeysOnDone } from "../features/backupPasskey/accountKeys"
+import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"
 import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
@@ -835,16 +834,13 @@ export function sessionTasks(session: Core) {
     page.now,
   )
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => session.page)
-  const keys = accountKeys(
-    page.query,
-    accountKeyPorts({
-      page: deps.page,
-      auth: deps.auth,
-      device: deps.device,
-      wallet,
-      contractService,
-    }),
-  )
+  const keys = accountKeys(page.query, {
+    page: deps.page,
+    auth: deps.auth,
+    device: deps.device,
+    wallet,
+    contractService,
+  })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
   return {
     tasks: [...tasks, ...writers],

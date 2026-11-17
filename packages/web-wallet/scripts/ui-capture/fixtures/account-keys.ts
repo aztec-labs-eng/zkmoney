@@ -21,15 +21,12 @@ const built = <T>(service: Service<T>): Service<T> =>
  * The Passkeys sheet's key read. Under a backup fixture its wallet and contract services answer
  * `ready()`, as the capture already shows them built.
  */
-export const accountKeyPorts: typeof actual.accountKeyPorts = (own) => {
-  const real = actual.accountKeyPorts(own)
-  const shown = actual.accountKeyPorts({
+export const accountKeys: typeof actual.accountKeys = (query, own) => {
+  const real = actual.accountKeys(query, own)
+  const shown = actual.accountKeys(query, {
     ...own,
     wallet: built(own.wallet),
     contractService: built(own.contractService),
   })
-  return {
-    ...real,
-    identity: (address, signal) => (backupFixture() ? shown : real).identity(address, signal),
-  }
+  return (address) => (backupFixture() ? shown : real)(address)
 }
