@@ -49,6 +49,7 @@ import type {
   PasskeyAssertion,
   ProtocolVersion,
 } from "../protocol"
+import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
 import type { ClaimTag } from "./claim"
 import type { AccountContacts } from "./contacts"
@@ -333,6 +334,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = ofAccount((held) => held.contacts.list)
   const name = ofAccount((held) => held.name)
   const registration = ofAccount((held) => held.registration.state)
+  const actions = ofAccount(accountActions)
   const deposit = openDeposit({
     reads: () => signedIn().deposits,
     address: () => signedIn().sipa.address,
@@ -353,6 +355,7 @@ export function createEngine(deps: EngineDeps): Engine {
       deposit.state,
       deps.lifecycle.busy,
       feeCap(),
+      actions,
       signup.state,
       name,
       registration,
@@ -369,6 +372,7 @@ export function createEngine(deps: EngineDeps): Engine {
       funding,
       busy,
       cap,
+      verdicts,
       signingUp,
       named,
       registering,
@@ -401,6 +405,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(funding && { deposit: funding }),
+          ...(verdicts && { actions: verdicts }),
         },
       }),
       ...(waiting && {

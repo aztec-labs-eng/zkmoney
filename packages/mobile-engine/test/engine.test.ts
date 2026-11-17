@@ -158,6 +158,7 @@ describe("engine account", () => {
       balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
+      actions: expect.objectContaining({ send: "open", withdraw: "open" }),
     })
     replay.set({ stored: true })
     await vi.advanceTimersByTimeAsync(0)
@@ -227,6 +228,7 @@ describe("engine account", () => {
       registration: {
         tasks: [entry],
         state: registering.readonly,
+        gates: memoryStore({ claimPending: false, depositOwed: false }).readonly,
         act: async (_action, wake) => (await wake(entry), null),
       },
     })

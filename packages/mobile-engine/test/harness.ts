@@ -187,6 +187,7 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
     registration: {
       tasks: [],
       state: memoryStore<EngineRegistration | undefined>(undefined).readonly,
+      gates: memoryStore({ claimPending: false, depositOwed: false }).readonly,
       act: () => Promise.resolve(null),
     },
     ...over,
