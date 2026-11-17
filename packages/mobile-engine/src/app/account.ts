@@ -7,6 +7,7 @@ import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
   capacityRegistry,
   claimSipaDeposits,
+  createBalanceStore,
   createCatchUp,
   createChainFacts,
   createOxideL1Reader,
@@ -46,6 +47,7 @@ import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
+import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
 import { openDepositReads } from "./deposit"
 import { openPayments, paylinkUrl } from "./payments"
@@ -188,14 +190,23 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
 
     // One scope per account, as a web wallet Session's namespace is.
     const db = ctx.saved.scoped(`obsidion.${recipient.toString()}.`)
+    // First, so its open queues before the other Stores': the stored figure shows first.
+    const balances = createBalanceStore({ db, now: page.now })
+    // The scan's: a scan that rebuilds history before the first balance opens the boot sync.
+    const catchUp = createCatchUp()
     const core = openSessionCore({
       db,
       now: page.now,
       sinceLoad: page.sinceLoad,
-      // Not the scan's: its boot sync would hold the activity's catch-up for minutes.
-      catchUp: createCatchUp(),
+      catchUp,
       account: true,
     })
+    const figure = mainFigure(
+      balances,
+      { network, completeAddress: account.getCompleteAddress().toString(), mainAddress },
+      core.milestones.sync,
+      page.now,
+    )
     const store = core.sipaDeposits
     const masterNullifierHidingKey = await sipaNullifierHidingKey(account)
     const stealthPublicKey = deriveStealthKey(found.msk).publicKey
@@ -271,6 +282,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       now: page.now,
       transfers: core.transfers,
       links: core.paylinks,
+      catchUp,
+      balance: { store: balances, scope: figure.scope },
+      milestones: core.milestones,
       wallet,
       account,
       token: main,
@@ -297,6 +311,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
+      balance: {
+        view: figure.view,
+        symbol,
+        decimals,
+        refresh: activity.refreshBalance,
+      },
       operations,
       milestones: core.milestones,
       deposits,
@@ -335,11 +355,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           node: wallet.node as never,
           tokenServiceFor: tokenFor,
           refreshBalance: reread,
+          onProgress: (done, total) => core.milestones.progress("deposits", done, total),
         })
         if (!scanned.complete || !claimed.complete) return "short"
         return claimed.pendingSettlement > 0 ? "settling" : "stored"
       },
-      balance: async () => ({ atomic: await main.getBalance(account), symbol, decimals }),
     }
   }
 

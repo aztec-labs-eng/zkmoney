@@ -31,7 +31,7 @@ export interface EngineFailure {
 }
 
 export interface EngineAccount extends SignedInAccount {
-  /** Absent until the first read. */
+  /** Absent until a figure may show: the first read, or the one an earlier launch stored. */
   balance?: EngineBalance
   /** Absent until the page lists it. */
   activity?: EngineActivity
