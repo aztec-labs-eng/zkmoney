@@ -56,7 +56,8 @@ internal class PaymentSigner {
     }
     return PasskeyPrompt(activity).sign(bytes, credential, request) ?: "null"
   }
-
-  private fun inFront(activity: Activity?): Boolean =
-    (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
 }
+
+/** Whether `activity` is in front, which is where a passkey sheet the user asked for comes up. */
+internal fun inFront(activity: Activity?): Boolean =
+  (activity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
