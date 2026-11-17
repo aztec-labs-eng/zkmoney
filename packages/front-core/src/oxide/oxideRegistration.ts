@@ -240,9 +240,8 @@ export interface RegistrationBroadcastPayload {
 /**
  * Publishes a registration SIPA to relayers so one can sweep it (D3a). Registration rides the same
  * `SIPA` event plus L1-operation broadcast as a deposit — it is just one more intent, the registration
- * record plus its consent/domain/terms proofs packed as the intent payload. Platform-specific (the send
- * rides a sponsored L2 tx): web's impl is `createWebRegistrationBroadcaster`, over `buildSipaBroadcast`
- * in the sdk.
+ * record plus its consent/domain/terms proofs packed as the intent payload.
+ * `createRegistrationBroadcaster` sends it in a sponsored L2 tx, over the sdk's `buildSipaBroadcast`.
  */
 export type RegistrationBroadcaster = (
   payload: RegistrationBroadcastPayload,
