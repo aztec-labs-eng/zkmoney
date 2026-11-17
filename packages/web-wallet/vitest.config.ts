@@ -19,5 +19,4 @@ export default defineConfig({
       ),
     },
   },
-  ssr: { resolve: { conditions: ["source"] } },
 })

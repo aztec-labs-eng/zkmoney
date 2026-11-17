@@ -26,7 +26,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
     await importOriginal<typeof import("@obsidion/front-core")>(),
   ),
   createMetadataMigrationSession: h.session,
-  portalContract: () => ({ getUnderlying: async () => ({ toString: () => "0xdai" }) }),
   pubkeyToR1KeyArg: () => "r1",
   UpgradeActivity: { get: () => ({}) },
   savingsValue: h.savingsValue,
@@ -56,6 +55,9 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   claimSponsorContext: vi.fn(),
 }))
 vi.mock("../../../src/features/registration/rails", () => ({ RAIL_REGISTERED: "registered" }))
+vi.mock("../../../src/features/token/oxideToken", () => ({
+  portalContract: () => ({ getUnderlying: async () => ({ toString: () => "0xdai" }) }),
+}))
 vi.mock("../../../src/features/migration/historicTokenContext", () => ({
   sourceChain: h.sourceChain,
   historicTokenContext: h.historicTokenContext,
