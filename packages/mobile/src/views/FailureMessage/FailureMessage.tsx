@@ -1,6 +1,6 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native"
-import { Announced, space, Text } from "../../ds"
+import { Announced, space, Text } from "@obsidion/mobile-ds"
 import { debugText, failureWords } from "../../logic/failure/failure"
 import { copy } from "./FailureMessage.copy"
 
