@@ -1,0 +1,58 @@
+/** `{amount}` is dollars and `{tag}` a tag with its @. */
+export const copy = {
+  tag: {
+    title: "Send",
+    subtitle: "@{tag}.zk.money",
+    submit: "Send funds",
+    confirm: "Confirm & send",
+  },
+  link: { title: "Send via paylink", submit: "Next", confirm: "Create paylink" },
+  amount: "Amount",
+  available: "Available:",
+  checking: "Checking balance…",
+  max: "MAX",
+  note: "Add note (optional)",
+  notePlaceholder: "e.g. dinner",
+  overspent: "Balance not enough",
+  amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
+  rows: {
+    type: "Type",
+    amount: "Amount",
+    fee: "Fee",
+    expiry: "Expiry",
+    note: "Note",
+    from: "From",
+    recipient: "Recipient",
+  },
+  send: "Send",
+  free: "Free",
+  /** How long a paylink can be claimed: the engine's `CLAIM_WINDOW_SECONDS` (mobile-engine payments.ts). */
+  expiry: "30 days",
+  /** A paylink with no sponsored cash-out to Ethereum. */
+  needsAccount: "Needs a zk.money account",
+  working: {
+    stage: "Preparing transaction…",
+    hint: "Confirm with your passkey when asked.",
+    warn: [
+      "Keep the app open until it's sent.",
+      "Closing it stops the transaction. Your funds stay where they are.",
+    ],
+  },
+  sent: { title: "On its way", lead: "To {tag}" },
+  ready: {
+    title: "Your paylink is ready",
+    keep: "Share it now. The app doesn't keep your paylinks.",
+    share: "Share",
+    shareText: "I sent you {amount} on zk.money",
+    copy: "Copy paylink",
+    copied: "Copied!",
+    /** Asked before leaving a paylink that was never shared. */
+    leave: {
+      title: "Leave without sharing?",
+      body: "The app won't show this paylink again.",
+      stay: "Stay",
+      leave: "Leave",
+    },
+  },
+  done: "Done",
+}
