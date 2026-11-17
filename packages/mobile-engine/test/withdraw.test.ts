@@ -281,6 +281,33 @@ describe("the withdraw flow over the bridge", () => {
     expect((gas.value as unknown as WithdrawFlowState).gasAtomic).toBe(DAI.toString())
   })
 
+  it("raises the revision on each change to the flow, and only then", async () => {
+    const page = await sandbox()
+    const { flowId } = (await page.request("withdrawOpen", { entry: {} })).value as unknown as {
+      flowId: string
+    }
+    await vi.waitFor(() => expect(page.withdraw()?.flow?.view.canMax).toBe(true))
+    const read = page.withdraw()!.flow!.revision
+    const typed = async (text: string) =>
+      (
+        (
+          await page.request("withdrawEvent", {
+            flowId,
+            event: { type: "typed", text, side: "from" },
+          })
+        ).value as unknown as WithdrawFlowState
+      ).revision
+    const first = await typed("12.5")
+    const same = await typed("12.5")
+    const other = await typed("13")
+    expect({
+      first: first - read,
+      same: same - first,
+      other: other - same,
+      posted: page.withdraw()?.flow?.revision,
+    }).toEqual({ first: 1, same: 0, other: 1, posted: other })
+  })
+
   it("moves through the steps and back", async () => {
     const page = await sandbox()
     const { flowId } = (await page.request("withdrawOpen", { entry: {} })).value as unknown as {

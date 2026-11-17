@@ -11,6 +11,21 @@ import type {
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
 export const PROTOCOL: ProtocolVersion = 1
 
+type WithdrawFlow = NonNullable<
+  NonNullable<NonNullable<EngineState["account"]>["withdraw"]>["flow"]
+>
+
+/**
+ * `next` with the withdraw flow at its higher revision of `next`'s and `held`'s. An event's reply
+ * and a state post reach the app by different routes, so either can arrive after a newer one.
+ */
+function newerFlow(next: EngineState, held: WithdrawFlow | undefined): EngineState {
+  const withdraw = next.account?.withdraw
+  const flow = withdraw?.flow
+  if (!flow || !held || held.flowId !== flow.flowId || held.revision <= flow.revision) return next
+  return { ...next, account: { ...next.account!, withdraw: { ...withdraw, flow: held } } }
+}
+
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
   start(): Promise<string | null>
@@ -53,11 +68,12 @@ export interface EngineClient {
 export function createEngineClient(native: EngineNative): EngineClient {
   let state: EngineState | undefined
   const listeners = new Set<() => void>()
-  const take = (json: string | null) => {
-    state = json === null ? undefined : (JSON.parse(json) as EngineState)
+  const take = (next: EngineState | undefined) => {
+    state = next && newerFlow(next, state?.account?.withdraw?.flow)
     for (const listener of listeners) listener()
   }
-  native.addListener("onState", (event) => take(event.state))
+  const post = (json: string | null) => take(json === null ? undefined : JSON.parse(json))
+  native.addListener("onState", (event) => post(event.state))
   const ask = async (via: "request" | "requestSigned", method: string, params: unknown) => {
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
@@ -75,9 +91,17 @@ export function createEngineClient(native: EngineNative): EngineClient {
     async start() {
       const last = await native.start()
       // Reloading the app's JavaScript leaves the page running, so its last state arrives here.
-      if (last && !state) take(last)
+      if (last && !state) post(last)
     },
-    request: (method, params) => ask("request", method, params),
+    async request(method, params) {
+      const reply = await ask("request", method, params)
+      // Screens read the flow from the state alone, so an event's reply lands there when newer.
+      if (method === "withdrawEvent" && reply.ok && state) {
+        const replied = newerFlow(state, reply.value as WithdrawFlow)
+        if (replied !== state) take(replied)
+      }
+      return reply
+    },
     requestSigned: (method, params) => ask("requestSigned", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     async signInWithPasskey() {
