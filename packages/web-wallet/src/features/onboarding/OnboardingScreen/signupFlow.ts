@@ -4,28 +4,20 @@ import type { Hex } from "viem"
 import {
   broadcastJob,
   broadcastSettled,
-  commitRegistrationProverTip,
   createAccount,
   currentRegistration as latestOpenRegistration,
-  expectsEarned,
-  feeField,
-  hasDepositAdmission,
   latestRegistration,
-  loadRegistrationTerms,
   memoryStore,
   normalizeTag,
-  rememberReissuedClaim,
   selectPendingExit,
   TxInFlightError,
   valueOf,
   WalletError,
-  wireTermsFundTicket,
   within,
   type PendingRegistrationRecord,
   type RegistrationRoute,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
-import { registrationAsks, reportShortAsk } from "../../../config/registrationAsks"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { AUTH_TYPE, DEFAULT_CONTRACTS } from "@obsidion/sdk"
@@ -101,9 +93,17 @@ import {
   saveTicketSignupAccount,
 } from "../../paylink/ticketSignupAccount"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
+import { expectsEarned, hasDepositAdmission } from "../../registration/admission"
 import { drawTag, routeGrantIsCurrent, tagField } from "../../registration/nameAvailability"
 import { grantPastUser, PastUserAlreadyUsedError } from "../../registration/pastUserClaim"
 import { buildRetrySignDeps } from "../../registration/registrationDeps"
+import {
+  commitRegistrationProverTip,
+  feeField,
+  loadRegistrationTerms,
+  rememberReissuedClaim,
+  wireTermsFundTicket,
+} from "../../registration/registrationTerms"
 import type { ChosenTag } from "../../registration/signupStash"
 import {
   abandonPendingRegistration,
@@ -481,7 +481,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const { route } = s()
     return (
       terms?.earnedExpected === true ||
-      (rec !== null && hasDepositAdmission(session.sipaDeposits, rec, registrationAsks)) ||
+      (rec !== null && hasDepositAdmission(session.sipaDeposits, rec)) ||
       route === "random" ||
       route === "past_user"
     )
@@ -1166,10 +1166,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
           accountService: {
             signDomain: async (...args: Parameters<typeof accountService.signDomain>) => {
               const claim = await accountService.signDomain(...args)
-              if (
-                rememberReissuedClaim(session.registrations, rec, claim, reportShortAsk)
-                  .ticketRefused
-              )
+              if (rememberReissuedClaim(session.registrations, rec, claim).ticketRefused)
                 renewalRefused = true
               return claim
             },
@@ -1554,7 +1551,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
       record: rec,
       identityTag: identity.value?.handle,
       entered: !!enteredIdentity(identity, device.passkeyMap, config.rpId),
-      admitted: hasDepositAdmission(session.sipaDeposits, rec, registrationAsks),
+      admitted: hasDepositAdmission(session.sipaDeposits, rec),
       refunded: rec.replaced?.refunded === true,
       keysHeld: !!keys && !recovered,
       signedIn: device.storageId === session.namespace.id && device.msk !== null,
