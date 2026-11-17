@@ -32,6 +32,8 @@ export interface EngineFailure {
   detail?: string
   /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
   refusal?: { name: string; message: string }
+  /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
+  passkeyWritten?: true
 }
 
 export interface EngineAccount extends SignedInAccount {
