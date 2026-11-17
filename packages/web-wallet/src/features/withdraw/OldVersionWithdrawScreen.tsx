@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { isAddress, type Address, type Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { savingsValue, useStore, isFlowCancelled, runOperation } from "@obsidion/front-core"
+import { savingsValue, useStore } from "@obsidion/front-core"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -32,6 +32,7 @@ import {
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
+import { isFlowCancelled, runOperation } from "../operations/operations"
 import {
   frozenExitSummary,
   runFrozenExit,

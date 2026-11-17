@@ -11,7 +11,7 @@ import {
 import { WalletError } from "@obsidion/core/errors"
 import type { DrawnNameResponse } from "@obsidion/core/types"
 import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import type { SignupStash } from "./signupStash"
 
