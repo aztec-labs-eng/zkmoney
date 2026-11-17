@@ -3,6 +3,8 @@ export type ErrorCode =
   | "tx.interrupted"
   | "tx.failed"
   | "tx.overGasLimit"
+  /** A send over the published limit per send (`PUBLIC_TX_LIMIT_USD`). Nothing was signed. */
+  | "send.overLimit"
   | "balance.unread"
   | "scan.incomplete"
   | "refund.unchecked"
