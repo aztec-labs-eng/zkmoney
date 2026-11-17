@@ -33,6 +33,7 @@ import {
   type OperationHandle,
 } from "@obsidion/front-core"
 import {
+  chooseClaimRail,
   createdLink,
   createLinkClaimer,
   linkSummary,
@@ -40,6 +41,7 @@ import {
   markLinkClaimed,
   payout,
   writing,
+  type ClaimRail,
   type ClaimRider,
   type LinkStores,
   type Payout,
@@ -944,31 +946,26 @@ function burnArgs({ l1Recipient, amount, proverTip, withdrawal }: RegistrationSl
 }
 
 /**
- * Who pays for the claim. A registered account rides its own rail, as every sponsored flow does.
- * The voucher the creator gifted the link is for an account that has no rail yet: the one fresh
- * from signup, whose claim it also funds (`fundRegistration`), or one whose name has not reached
- * L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay. A
- * voucher that could not be read decides nothing: the read's {@link VoucherReadError} comes back
- * to retry on, and only a read that succeeded can call the voucher spent.
+ * Who pays for the claim, as front-core's `chooseClaimRail` decides, over this wallet's reads: the
+ * registered rail from `claimSponsorContext`, and the link's voucher, whose failed read is a
+ * {@link VoucherReadError}. A claim that funds the registration waits longer on the voucher.
  */
-export async function claimRail(
+export function claimRail(
   deps: ReadyPaylinkDeps,
   params: ReturnType<typeof decodePaylinkInline>,
   fundRegistration: boolean,
-): Promise<{ sponsor: ClaimSponsorContext; voucherRail: ClaimSponsorContext | undefined }> {
-  if (fundRegistration) {
-    const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
-    if (!voucherRail)
-      throw new Error("this link's voucher is spent, so it cannot pay for the account")
-    return { sponsor: voucherRail, voucherRail }
-  }
-  try {
-    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
-  } catch (err) {
-    const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS)
-    if (!voucherRail) throw err
-    return { sponsor: voucherRail, voucherRail }
-  }
+): Promise<ClaimRail> {
+  const timeoutMs = fundRegistration
+    ? REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS
+    : VOUCHER_CHECK_TIMEOUT_MS
+  return chooseClaimRail(
+    {
+      registered: () => claimSponsorContext(deps, RAIL_REGISTERED),
+      voucher: (link) => linkVoucher(deps, link, timeoutMs),
+    },
+    params,
+    fundRegistration,
+  )
 }
 
 /**

@@ -56,6 +56,48 @@ export interface ClaimRail {
   voucherRail: ClaimSponsorContext | undefined
 }
 
+/** The front's reads a claim's rail is chosen from. */
+export interface ClaimRailReads {
+  /** The account's own `registered` rail; rejects when the account cannot ride it. */
+  registered(): Promise<ClaimSponsorContext>
+  /**
+   * The link's own voucher rail, while its escrow still holds the voucher. Undefined only when a
+   * read that succeeded found none; a read that failed rejects.
+   */
+  voucher(params: PaylinkParams): Promise<ClaimSponsorContext | undefined>
+}
+
+/**
+ * Who pays for the claim of `params`. A registered account rides its own rail, as every sponsored
+ * flow does. The voucher the creator gifted the link is for an account that has no rail yet: the one
+ * fresh from signup, whose claim it also funds (`fundRegistration`), or one whose name has not
+ * reached L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay.
+ * A voucher that could not be read decides nothing: the read's error comes back to retry on, and
+ * only a read that succeeded can call the voucher spent.
+ */
+export async function chooseClaimRail(
+  reads: ClaimRailReads,
+  params: PaylinkParams,
+  fundRegistration: boolean,
+): Promise<ClaimRail> {
+  if (fundRegistration) {
+    const voucherRail = await reads.voucher(params)
+    if (!voucherRail)
+      throw new WalletError(
+        "paylink.voucherSpent",
+        "this link's voucher is spent, so it cannot pay for the account",
+      )
+    return { sponsor: voucherRail, voucherRail }
+  }
+  try {
+    return { sponsor: await reads.registered(), voucherRail: undefined }
+  } catch (err) {
+    const voucherRail = await reads.voucher(params)
+    if (!voucherRail) throw err
+    return { sponsor: voucherRail, voucherRail }
+  }
+}
+
 /**
  * What a claim's batch carries besides the claim, which the front that asks for it prepares: the
  * web wallet's registration burn, and the broadcast of the address that burn pays.

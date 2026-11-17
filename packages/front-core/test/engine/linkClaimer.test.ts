@@ -10,10 +10,16 @@ import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { DEFAULT_CONTRACTS, Network } from "@obsidion/core/constants"
-import { encodePaylinkInline, type PaylinkParams, type TxHashCallback } from "@obsidion/sdk"
+import {
+  encodePaylinkInline,
+  type ClaimSponsorContext,
+  type PaylinkParams,
+  type TxHashCallback,
+} from "@obsidion/sdk"
 import { openDatabase } from "../../src/engine/database"
 import { WalletError } from "../../src/engine/errors"
 import {
+  chooseClaimRail,
   claimFailure,
   createLinkClaimer,
   type ClaimOperation,
@@ -277,5 +283,59 @@ describe("createLinkClaimer", () => {
 
     await expect(claimer.claim(op, email)).rejects.toBeInstanceOf(WalletError)
     expect(syncNote).not.toHaveBeenCalled()
+  })
+})
+
+describe("chooseClaimRail", () => {
+  const REGISTERED = SPONSOR as unknown as ClaimSponsorContext
+  const VOUCHER = { fpcAddress: "0xvoucher", railId: "voucher" } as unknown as ClaimSponsorContext
+
+  it("rides the registered rail first, and the link's voucher only when the account cannot ride it", async () => {
+    const refused = new WalletError("sponsorship.paused")
+    const cannotRide = async (): Promise<ClaimSponsorContext> => {
+      throw refused
+    }
+    const voucher = vi.fn(async () => VOUCHER)
+
+    expect(
+      await chooseClaimRail({ registered: async () => REGISTERED, voucher }, params, false),
+    ).toEqual({ sponsor: REGISTERED, voucherRail: undefined })
+    expect(voucher).not.toHaveBeenCalled()
+    expect(await chooseClaimRail({ registered: cannotRide, voucher }, params, false)).toEqual({
+      sponsor: VOUCHER,
+      voucherRail: VOUCHER,
+    })
+    expect(voucher).toHaveBeenCalledWith(params)
+    await expect(
+      chooseClaimRail({ registered: cannotRide, voucher: async () => undefined }, params, false),
+    ).rejects.toBe(refused)
+  })
+
+  it("pays a claim that funds the registration with the voucher alone, and refuses once it is spent", async () => {
+    const registered = vi.fn(async () => REGISTERED)
+    const unreadable = new WalletError("paylink.voucherUnread")
+
+    expect(
+      await chooseClaimRail({ registered, voucher: async () => VOUCHER }, params, true),
+    ).toEqual({
+      sponsor: VOUCHER,
+      voucherRail: VOUCHER,
+    })
+    await expect(
+      chooseClaimRail({ registered, voucher: async () => undefined }, params, true),
+    ).rejects.toMatchObject({ code: "paylink.voucherSpent" })
+    await expect(
+      chooseClaimRail(
+        {
+          registered,
+          voucher: async () => {
+            throw unreadable
+          },
+        },
+        params,
+        true,
+      ),
+    ).rejects.toBe(unreadable)
+    expect(registered).not.toHaveBeenCalled()
   })
 })

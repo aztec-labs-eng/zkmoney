@@ -139,6 +139,8 @@ export type ErrorCode =
   | "refund.incomplete"
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
+  /** A claim that funds the account's registration found the link's voucher spent: nothing else pays for it. */
+  | "paylink.voucherSpent"
   | "paylink.termsMismatch"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
