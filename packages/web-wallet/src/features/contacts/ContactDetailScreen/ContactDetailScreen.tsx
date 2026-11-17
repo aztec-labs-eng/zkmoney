@@ -7,6 +7,7 @@ import {
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
+  peerRows,
   resolveAssetConstants,
   sameChat,
   selectContactChat,
@@ -38,7 +39,6 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { peerRows } from "../../../ui/activity/feedSources"
 import { useFeed } from "../../../ui/activity/useFeed"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import {
