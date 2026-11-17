@@ -3,7 +3,7 @@ import { useStore } from "@obsidion/front-core"
 import { useSession } from "../../../session/session"
 import { useActivityHost } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import { COIN, HoldingLineRow } from "../HoldingLineRow/HoldingLineRow"
-import { selectHoldingRows } from "@obsidion/front-core"
+import { selectHoldingRows } from "../holdingRows"
 import copy from "./SavingsHoldings.copy"
 import styles from "./SavingsHoldings.module.css"
 
