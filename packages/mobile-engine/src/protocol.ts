@@ -8,12 +8,16 @@ import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { DepositRequests, EngineDeposit } from "./protocol/deposit"
+import type { EngineBusy } from "./protocol/lifecycle"
+import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 
 export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/deposit"
+export type * from "./protocol/lifecycle"
+export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 
 /**
@@ -62,6 +66,8 @@ export interface EngineState {
   identity?: "l1" | "node"
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
+  /** Absent while nothing runs that iOS would pause with the app. */
+  busy?: EngineBusy
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
@@ -69,7 +75,8 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
-    DepositRequests {}
+    DepositRequests,
+    PasskeyCreationRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
@@ -88,6 +95,9 @@ export type SignedMethod = keyof SignedRequests
 export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends string
   ? Extract<EngineRequests[M]["params"], { action: SignedRequests[M] }>
   : EngineRequests[M]["params"]
+
+/** The requests that ask the app to create a passkey. */
+export type CreatingMethod = "createPasskey"
 
 export type EngineReply<M extends EngineMethod> =
   | { ok: true; value: EngineRequests[M]["result"] }
