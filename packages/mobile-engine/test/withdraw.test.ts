@@ -48,16 +48,18 @@ const featuresOf = (profileId: string, network: string, features: object): Featu
     { expected: { profileId, network: network as never } },
   ).features
 
-/** prod-v6's Across entry, with Base alone of its chains. */
-const PROD = featuresOf("prod-v6", "mainnet", {
-  across: {
-    apiUrl: "https://app.across.to/api",
-    multicallHandler: "0x0F7Ae28dE1C8532170AD4ee566B5801485c13a0E",
-    spokePool: "0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5",
-    oxide: { exit: "fea-across-v6" },
-    chains: [BASE],
-  },
-})
+/** prod-v6's Across entry, with `chains` in place of its own. */
+const prodWith = (chains: object[]) =>
+  featuresOf("prod-v6", "mainnet", {
+    across: {
+      apiUrl: "https://app.across.to/api",
+      multicallHandler: "0x0F7Ae28dE1C8532170AD4ee566B5801485c13a0E",
+      spokePool: "0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5",
+      oxide: { exit: "fea-across-v6" },
+      chains,
+    },
+  })
+const PROD = prodWith([BASE])
 /** staging-v6's document names no feature. */
 const STAGING = featuresOf("staging-v6", "testnet", {})
 
@@ -232,6 +234,14 @@ describe("withdraw methods by network profile", () => {
   ])("offers no route through %s", (_, tuple, fresh, chains) => {
     const read = facts(Network.MAINNET, PROD, tuple as unknown as OxideEnvTuple)
     expect({ fresh: read.fresh, chains: read.routes.length }).toEqual({ fresh, chains })
+  })
+
+  it("leaves out a chain Oxide delivers none of the features document's coins to", () => {
+    const read = facts(
+      Network.MAINNET,
+      prodWith([BASE, { ...BASE, chainId: 4242, name: "Elsewhere" }]),
+    )
+    expect(read.routes.map((route) => route.chain.name)).toEqual(["Base"])
   })
 })
 
