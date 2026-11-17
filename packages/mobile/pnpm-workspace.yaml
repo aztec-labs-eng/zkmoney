@@ -1,0 +1,3 @@
+# A pnpm root of its own. The monorepo's pnpm-workspace.yaml says why.
+packages:
+  - "."
