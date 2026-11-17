@@ -31,8 +31,7 @@ import {
 } from "@obsidion/front-core"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { Session } from "../../session/session"
-import type { SavingsPrice, SavingsPriceRead } from "@obsidion/front-core"
-import type { PageChain } from "../../session/pageChain"
+import type { PageChain, SavingsPrice, SavingsPriceRead } from "../../session/pageChain"
 
 /** The shares held, valued at the vault's price. */
 export interface SavingsPosition {

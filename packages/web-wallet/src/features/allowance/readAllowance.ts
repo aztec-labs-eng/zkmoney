@@ -17,9 +17,12 @@ import {
   type Service,
   RegistrationPendingError,
   RAIL_REGISTERED,
-  claimSponsorRail,
 } from "@obsidion/front-core"
-import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
+import {
+  claimSponsorContext,
+  claimSponsorRail,
+  type ClaimSponsorDeps,
+} from "../registration/claimSponsorship"
 import { signerKitOf } from "../../session/session"
 
 /** The services an account session's allowance reads over. */
