@@ -40,8 +40,8 @@ The domain-owner signer:
 The service exits at boot unless all of these hold:
 
 1. The profile at `CONFIG_PROFILE_URL` has id `CONFIG_EXPECTED_PROFILE_ID` on `NETWORK`, and its Oxide manifest has the same chain id.
-2. The manifest has a non-zero `Registry`.
-3. If the manifest has a `RegistrationController`, `ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN` and `ACCOUNT_REGISTRATION_EARNED_MIN` are set.
+2. The manifest has a non-zero `Registry` and a non-zero `RegistrationController`.
+3. `ACCOUNT_REGISTRATION_FEE`, `ACCOUNT_REGISTRATION_MIN` and `ACCOUNT_REGISTRATION_EARNED_MIN` are set.
 4. Every signed fee is at least the registration sweep fee (`ACCOUNT_REGISTRATION_SWEEP_FEE`, default `0.5e18`).
 
 Check what it resolved after a roll:

@@ -15,93 +15,16 @@ const env = (overrides: Record<string, string | undefined> = {}) => ({
 const bothDocuments = (profile = configProfile(), manifest = oxideManifest()) =>
   routedFetch({ "config.example": profile, "manifest.example": manifest })
 
-// The registry fallback never dials in tests; each case says what the registry would answer.
-const registryAnswers =
-  (controller: `0x${string}` | undefined) => async (): Promise<`0x${string}` | undefined> =>
-    controller
-const noController = registryAnswers(undefined)
 const WITHDRAWAL_FEE = 10n ** 17n
-// Nor does the executor fee read: each case boots on this answer unless it names its own.
+// The fee read never dials in tests: each case boots on this answer unless it names its own.
 const resolveProfileConfig = (...[bootEnv, deps]: Parameters<typeof resolveWith>) =>
   resolveWith(bootEnv, { readWithdrawalFee: async () => WITHDRAWAL_FEE, ...deps })
-const ONCHAIN_CONTROLLER = "0x5E10F73e7a4E7c319C5916249Fa0dD3152EE508B" as const
 const PINNED_DIRECT_CLASS_ID = `0x${"1".repeat(64)}`
 const PINNED_EMAIL_CLASS_ID = `0x${"2".repeat(64)}`
 const PINNED_PORTAL = "0x7777777777777777777777777777777777777777"
 const PINNED_L2_TOKEN = `0x${"3".repeat(64)}`
 
 describe("resolveProfileConfig", () => {
-  it.each([
-    ["absent", undefined],
-    ["oxide's zero placeholder", `0x${"0".repeat(40)}`],
-  ])(
-    "leaves the controller unset when the manifest's is %s and the registry has none",
-    async (_label, value) => {
-      const config = await resolveProfileConfig(env(), {
-        fetchImpl: bothDocuments(
-          configProfile(),
-          oxideManifest({ entry: { registrationController: value } }),
-        ),
-        readRegistrationController: noController,
-      })
-
-      expect(config.registrationController).toBeUndefined()
-      expect(config.provenance.registrationControllerSource).toBe("none")
-    },
-  )
-
-  it("reads the controller from the registry when the manifest omits it", async () => {
-    const readRegistrationController = vi.fn(registryAnswers(ONCHAIN_CONTROLLER))
-    const config = await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: " " }), {
-      fetchImpl: bothDocuments(
-        configProfile(),
-        oxideManifest({ entry: { registrationController: undefined } }),
-      ),
-      readRegistrationController,
-    })
-
-    expect(config.registrationController).toBe(ONCHAIN_CONTROLLER)
-    expect(config.provenance.registrationControllerSource).toBe("registry")
-    // A blank env endpoint counts as unset: the profile's node is dialed.
-    expect(readRegistrationController).toHaveBeenCalledWith(
-      MANIFEST_ENTRY.nameRegistry,
-      "https://sepolia.staging.example/rpc",
-      11155111n,
-    )
-  })
-
-  it("dials the env endpoint for the registry read when one is set", async () => {
-    const readRegistrationController = vi.fn(registryAnswers(ONCHAIN_CONTROLLER))
-    await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: "https://keyed.example/rpc" }), {
-      fetchImpl: bothDocuments(
-        configProfile(),
-        oxideManifest({ entry: { registrationController: undefined } }),
-      ),
-      readRegistrationController,
-    })
-
-    expect(readRegistrationController).toHaveBeenCalledWith(
-      MANIFEST_ENTRY.nameRegistry,
-      "https://keyed.example/rpc",
-      11155111n,
-    )
-  })
-
-  it("boots without terms when the registry read fails", async () => {
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(
-        configProfile(),
-        oxideManifest({ entry: { registrationController: undefined } }),
-      ),
-      readRegistrationController: async () => {
-        throw new Error("rpc down")
-      },
-    })
-
-    expect(config.registrationController).toBeUndefined()
-    expect(config.provenance.registrationControllerSource).toBe("none")
-  })
-
   it("pins a version through CONFIG_VERSION while current points elsewhere", async () => {
     const profile = configProfile()
     const current = profile.versions["0.0.2"]
@@ -142,10 +65,7 @@ describe("resolveProfileConfig", () => {
       version: { contracts: { oidcKeyRegistry: { classId: `0x${"b".repeat(64)}` } } },
     })
 
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(profile),
-      readRegistrationController: noController,
-    })
+    const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments(profile) })
 
     expect(config.paylinkDirectClassId).toBeUndefined()
     expect(config.paylinkEmailClassId).toBeUndefined()
@@ -156,10 +76,7 @@ describe("resolveProfileConfig", () => {
     const profile = configProfile({ version: { artifactManifestSha256: sha } })
     const fetchImpl = vi.fn(bothDocuments(profile))
 
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl,
-      readRegistrationController: noController,
-    })
+    const config = await resolveProfileConfig(env(), { fetchImpl })
 
     expect(config.artifactManifest).toEqual({
       profileUrl: PROFILE_URL,
@@ -185,6 +102,23 @@ describe("resolveProfileConfig — withdrawal fee", () => {
       "https://sepolia.staging.example/rpc",
       11155111n,
     )
+  })
+
+  it.each([
+    ["the env endpoint when one is set", "https://keyed.example/rpc", "https://keyed.example/rpc"],
+    ["the version's L1 when the env endpoint is blank", " ", "https://sepolia.staging.example/rpc"],
+  ])("reads the fee through %s", async (_label, envUrl, dialed) => {
+    // Each endpoint answers its own fee.
+    const fees: Record<string, bigint> = {
+      "https://keyed.example/rpc": 3n,
+      "https://sepolia.staging.example/rpc": 5n,
+    }
+    const config = await resolveProfileConfig(env({ OXIDE_ACCOUNT_L1_RPC_URL: envUrl }), {
+      fetchImpl: bothDocuments(),
+      readWithdrawalFee: async (_executor, rpcUrl) => fees[rpcUrl],
+    })
+
+    expect(config.withdrawalFee).toBe(fees[dialed])
   })
 
   it("boots without a fee when the read fails or the deployment names no executor", async () => {
@@ -247,6 +181,17 @@ describe("resolveProfileConfig — refusals", () => {
   it.each([
     ["registry", { nameRegistry: undefined }, /registry/],
     ["a zero registry", { nameRegistry: `0x${"0".repeat(40)}` }, /registry/],
+    ["registrationController", { registrationController: undefined }, /registrationController/],
+    [
+      "a zero registrationController, oxide's placeholder",
+      { registrationController: `0x${"0".repeat(40)}` },
+      /registrationController is the zero address/,
+    ],
+    [
+      "a malformed registrationController",
+      { registrationController: "0xnot-an-address" },
+      /registrationController is missing or malformed/,
+    ],
     ["l2Token", { l2Token: undefined }, /l2Token is missing or malformed/],
     ["a malformed l2Token", { l2Token: "0x1234" }, /l2Token is missing or malformed/],
   ])("refuses a manifest missing %s, naming the field", async (_label, entry, pattern) => {
@@ -265,22 +210,8 @@ describe("resolveProfileConfig — refusals", () => {
     ).rejects.toThrow(/disagrees with oxide manifest chainId/)
   })
 
-  it("refuses a malformed non-zero controller rather than carrying it into typed-data signing", async () => {
-    await expect(
-      resolveProfileConfig(env(), {
-        fetchImpl: bothDocuments(
-          configProfile(),
-          oxideManifest({ entry: { registrationController: "0xnot-an-address" } }),
-        ),
-      }),
-    ).rejects.toThrow(/registrationController/)
-  })
-
   it("carries the manifest's accountFactory, the factory the wallet predicts its OxideAccount against", async () => {
-    const config = await resolveProfileConfig(env(), {
-      fetchImpl: bothDocuments(),
-      readRegistrationController: noController,
-    })
+    const config = await resolveProfileConfig(env(), { fetchImpl: bothDocuments() })
     expect(config.accountFactory).toBe(MANIFEST_ENTRY.accountFactory)
   })
 
@@ -293,7 +224,6 @@ describe("resolveProfileConfig — refusals", () => {
         configProfile(),
         oxideManifest({ entry: { accountFactory: value } }),
       ),
-      readRegistrationController: noController,
     })
     expect(config.accountFactory).toBeUndefined()
   })
@@ -305,7 +235,6 @@ describe("resolveProfileConfig — refusals", () => {
           configProfile(),
           oxideManifest({ entry: { accountFactory: "0xnot-an-address" } }),
         ),
-        readRegistrationController: noController,
       }),
     ).rejects.toThrow(/accountFactory/)
   })

@@ -19,8 +19,8 @@ the registration fee and minimum deposit for that name.
 - ✅ **signed registration terms** (`src/services/domain/registrationTerms.ts`) — an EIP-712
   `SignedTerms(nameHash, owner, fee, minDeposit, nonce, deadline)` under the
   `Oxide RegistrationController` domain, pinned byte-for-byte against the RegistrationController
-  contract (`test/registrationTerms.test.ts`), attached beside the NameClaim whenever the resolved
-  oxide manifest carries a controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
+  contract (`test/registrationTerms.test.ts`), attached beside the NameClaim and signed against the
+  resolved oxide manifest's controller. The reduced schedule (`ACCOUNT_REGISTRATION_EARNED_MIN`
   mandatory alongside the standard one; `ACCOUNT_REGISTRATION_EARNED_FEE` optional, defaulting to
   the registration sweep fee) is quoted while `ACCOUNT_FREE_WAIVER_MAX` (0 by default) still has
   room, the standard one (`ACCOUNT_REGISTRATION_FEE` and `_MIN`) after. A redeemed golden ticket
@@ -48,13 +48,14 @@ tables.
 
 The chain-bound half of the config comes from the config profile `CONFIG_PROFILE_URL` names — the
 only source, on every tier: the chain id from the document's `shared` block, then the `Registry` and
-(when present) `RegistrationController` from the oxide manifest the resolved version points at, and,
+`RegistrationController` from the oxide manifest the resolved version points at, and,
 for golden tickets, the token (that manifest entry's `l2Token`), the Aztec node (the resolved
 version's `nodeUrl`), the current paylink class ids (its `paylinkDirect` and `paylinkEmail`
 entries) and the older paylink classes its reviewed artifact manifest lists, fetched on the first
 ticket that names one.
 `src/profileBoot.ts` refuses a document whose `network` or `profileId` disagrees with `NETWORK` /
-`CONFIG_EXPECTED_PROFILE_ID`, and a manifest whose chain id disagrees with the profile's. The L1 RPC
+`CONFIG_EXPECTED_PROFILE_ID`, a manifest whose chain id disagrees with the profile's, and a pinned
+manifest entry that names no `Registry` or no `RegistrationController`. The L1 RPC
 is the one value the env wins on: a non-blank `OXIDE_ACCOUNT_L1_RPC_URL` overrides the profile's
 public node, because a keyed endpoint is a credential the public document cannot carry. The golden
 ticket's node credential is `AZTEC_NODE_API_KEY`, sent as a request header; the profile never

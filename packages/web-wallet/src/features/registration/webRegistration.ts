@@ -162,8 +162,7 @@ export async function buildWebDetectionDeps(
       publicClient,
       registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
-      // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
-      // fall back to the registry, whose controller-era build has no schedule immutables.
+      // Resolved from the registry, not the manifest, whose pin can be stale.
       registrationController: await scheduleSource(session.page, publicClient as never),
       store: sipaDeposits,
       // The record holds no bearer material; the saved terms carry the signed amounts. The record

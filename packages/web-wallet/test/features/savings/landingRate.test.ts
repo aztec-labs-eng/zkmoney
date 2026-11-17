@@ -43,6 +43,7 @@ const manifest = (sky: boolean) => ({
       chainId: "31337",
       rollupVersion: "1821665230",
       enclaveUrl: "http://localhost:5071/rpc",
+      registrationController: `0x${"c7".repeat(20)}`,
       ...(sky
         ? {
             features: {

@@ -59,6 +59,7 @@ const manifest = (bridges: ReturnType<typeof bridge>[], extra: Record<string, un
       enclaveUrl: "https://enclave.example/rpc",
       forwardingTable: TABLE,
       feeToken: TEST,
+      registrationController: `0x${"c7".repeat(20)}`,
       ...extra,
       bridges,
     },
