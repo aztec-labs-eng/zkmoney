@@ -23,6 +23,7 @@ function openPage() {
   const lifecycle = createLifecycle(pace, nativeHold(window))
   const { visible } = lifecycle
   const now = Date.now
+  const sinceLoad = () => performance.now()
   // In memory: the runtime's backoffs. What the web wallet keeps on disk opens with the PXE's data.
   const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
@@ -34,11 +35,12 @@ function openPage() {
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    boot: () => bootWallet(config, { query, now, prover, sign: nativeSign(window) }, prove),
+    boot: () =>
+      bootWallet(config, { query, now, sinceLoad, prover, sign: nativeSign(window) }, prove),
     gate: prover,
     query,
     lifecycle,
-    runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
+    runtime: { db, visible, pace, now, sinceLoad },
     removeData: removePageData,
     reload: () => setTimeout(() => location.reload()),
     ceremony: nativeCeremony(window),

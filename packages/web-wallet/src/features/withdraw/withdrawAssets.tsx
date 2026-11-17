@@ -1,5 +1,10 @@
-import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import {
+  offeredWithdrawalAssets,
+  WITHDRAWAL_ASSETS,
+  withdrawalAsset,
+  type WithdrawalAsset,
+} from "@obsidion/front-core"
 import type { SwapEscrowOutput } from "@obsidion/sdk"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
@@ -12,38 +17,37 @@ import { tokenName } from "../token/tokenName"
 
 export type WithdrawalReceiveAsset = SwapEscrowOutput
 
-export interface WithdrawalReceiveAssetOption {
-  id: WithdrawalReceiveAsset
+export interface WithdrawalReceiveAssetOption extends WithdrawalAsset {
   symbol: WithdrawalReceiveAsset
   name: string
   icon: string
-  direct: boolean
 }
 
-/** Output choices for the web withdrawal; the swap ones route through oxide's SwapEscrow. */
-export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
-  { id: "DAI", symbol: "DAI", name: tokenName("DAI"), icon: daiIcon, direct: true },
-  { id: "USDC", symbol: "USDC", name: tokenName("USDC"), icon: usdcIcon, direct: false },
-  { id: "USDT", symbol: "USDT", name: tokenName("USDT"), icon: usdtIcon, direct: false },
-  { id: "ETH", symbol: "ETH", name: tokenName("ETH"), icon: ethIcon, direct: false },
-]
+const ICONS: Record<WithdrawalReceiveAsset, string> = {
+  DAI: daiIcon,
+  USDC: usdcIcon,
+  USDT: usdtIcon,
+  ETH: ethIcon,
+}
 
-/**
- * The choices to actually offer. A swap route needs the factory whose counterfactual escrow the
- * burn pays; without it there is nowhere to burn to, so offering the route would strand the DAI.
- * Fail closed instead — DAI always works.
- */
+/** Output choices for the web withdrawal, each with its name and icon. */
+export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] =
+  WITHDRAWAL_ASSETS.map((asset) => ({
+    ...asset,
+    symbol: asset.id,
+    name: tokenName(asset.id),
+    icon: ICONS[asset.id],
+  }))
+
+/** The choices to actually offer on `tuple`'s deployment. */
 export function withdrawalReceiveAssets(
   tuple: Pick<OxideEnvTuple, "swapEscrowFactoryV2">,
 ): readonly WithdrawalReceiveAssetOption[] {
-  const swapReady = tuple.swapEscrowFactoryV2 != null
-  return swapReady ? WITHDRAWAL_RECEIVE_ASSETS : WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct)
+  return offeredWithdrawalAssets(tuple, WITHDRAWAL_RECEIVE_ASSETS)
 }
 
 export function withdrawalReceiveAsset(id: WithdrawalReceiveAsset): WithdrawalReceiveAssetOption {
-  const option = WITHDRAWAL_RECEIVE_ASSETS.find((candidate) => candidate.id === id)
-  if (!option) throw new WalletError("invariant", `Unknown withdrawal receive asset: ${id}`)
-  return option
+  return withdrawalAsset(id, WITHDRAWAL_RECEIVE_ASSETS)
 }
 
 /** Main Account's DAI as a side of the transfer widget. */

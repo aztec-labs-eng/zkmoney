@@ -10,12 +10,17 @@ import {
   currentRegistration,
   depositOwed,
   fundsIn,
+  quoteExpired,
+  railStage,
   registrationRecoveryNeeded,
+  reservedUntil,
   selectSipaDeposit,
+  signedWithoutSchedule,
+  termsUnpriced,
   useStore,
+  type RailStage,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
@@ -38,21 +43,15 @@ import {
 import { useActionVerdict } from "../../actionGate"
 import { openTicketClaimReview, ticketActivation } from "../../paylink/ticketContinuation"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositAdmission, useDepositShown } from "../../registration/admission"
+import { useDepositAdmission, useDepositShown } from "../../registration/useDepositAdmission"
 import {
   loadedRegistrations,
   useRegistrationEscalated,
   useRegistrationPublishStalled,
 } from "../../registration/webRegistration"
 import { useOpenRegistration } from "../../registration/openRegistration"
-import {
-  quoteExpired,
-  reservedUntil,
-  signedWithoutSchedule,
-  termsUnpriced,
-  useRegistrationTerms,
-} from "../../registration/registrationTerms"
-import { useRegistrationPricing } from "../../registration/registrationPricing"
+import { useRegistrationTerms } from "../../registration/useRegistrationTerms"
+import { useRegistrationPricing } from "../../registration/useRegistrationPricing"
 import { REGISTRATIONS_PAUSED_NOTICE } from "../onboardingErrorCopy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"

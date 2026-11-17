@@ -6,6 +6,8 @@ import UIKit
 final class AppLifecycle {
   /// Hears what to tell the page: "foreground", "background" or "expired".
   var tell: (String) -> Void = { _ in }
+  /// Posted when the app leaves while the page's operation would pause with it.
+  let notice = LeaveNotice()
   /// The page's work, from its "start" to its "end".
   private var pageWork: Hold?
   /// Whether the page that loaded last has heard where the app is.
@@ -17,7 +19,10 @@ final class AppLifecycle {
     center.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.tell("background") }
+      MainActor.assumeIsolated {
+        self?.notice.appLeft()
+        self?.tell("background")
+      }
     }
     center.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
@@ -29,6 +34,7 @@ final class AppLifecycle {
   private func returned() {
     // Work that outlived its background time gets more for the next time the app leaves.
     if pageWork?.ended == true { pageWork = hold("zk.money page work") }
+    notice.withdraw()
     tell("foreground")
   }
 
@@ -44,14 +50,17 @@ final class AppLifecycle {
     if pageWork == nil { pageWork = hold("zk.money page work") }
   }
 
+  /// The page needs no more time, so leaving loses nothing: a notice that went out is withdrawn.
   func pageWorkEnded() {
     pageWork?.end()
     pageWork = nil
+    notice.withdraw()
   }
 
   /// The page loaded again, or its process ended: its work went with it.
   func pageReplaced() {
     pageWorkEnded()
+    notice.disarm()
     told = false
   }
 

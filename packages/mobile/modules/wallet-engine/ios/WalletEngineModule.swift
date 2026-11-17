@@ -67,6 +67,13 @@ public final class WalletEngineModule: Module {
       return reply
     }
 
+    /// The words of the notification the app posts if it leaves now, while the page's operation
+    /// would pause with it. Nil words disarm it, once leaving loses nothing.
+    AsyncFunction("setLeaveNotice") { @MainActor (title: String?, body: String?) async in
+      guard let notice = Self.host?.lifecycle.notice else { return }
+      if let title, let body { notice.arm(title: title, body: body) } else { notice.disarm() }
+    }
+
     /// The bundled page's passkey domain, nil when it names none.
     Function("passkeyDomain") { () -> String? in
       PasskeyRequest.bundled?.rpId

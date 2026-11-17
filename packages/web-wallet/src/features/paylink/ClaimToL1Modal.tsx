@@ -4,7 +4,14 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, useLookup, useStore, type AddressScreener } from "@obsidion/front-core"
+import {
+  memoryStore,
+  useLookup,
+  useStore,
+  type AddressScreener,
+  type BridgeOutChoice,
+  type BridgeOutChain,
+} from "@obsidion/front-core"
 import type { PaylinkL1Proof } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -22,20 +29,23 @@ import { useSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import type { SavedL1Wallet } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
-import type { FasterWithdrawal } from "../withdraw/useFasterWithdrawal"
+import {
+  swapFloorAtomic,
+  withdrawalLimitProblem,
+  type FasterWithdrawal,
+  type WithdrawalQuoteState,
+} from "@obsidion/front-core"
 import { SpeedRow, useSpeedChoice, useSpeedOutcome } from "../withdraw/speedChoice"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
-import type { SwapCommit, SwapLeg, WithdrawStage } from "../withdraw/withdrawGateway"
+import type { SwapCommit, SwapOnWithdrawLeg, WithdrawStage } from "@obsidion/front-core"
 import {
   FEE_UNAVAILABLE_COPY,
-  swapFloorAtomic,
   useSwapSimulation,
   WithdrawalEstimate,
   withdrawalFeeDisplay,
-  type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import { claimWindowRevertCopy } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { closedLinkMessage } from "./claimWindow"
@@ -45,7 +55,7 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
-import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
+import { withdrawalLimitRefusal } from "../limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"
@@ -54,8 +64,6 @@ import claimCopy from "./ClaimToL1Modal.copy"
 import withdrawCopy from "../withdraw/WithdrawFlow/WithdrawFlow.copy"
 import chainsCopy from "../../ui/chains.copy"
 import { fmt } from "../../lib/fmt"
-import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { BridgeOutChain } from "../withdraw/bridgeOutQuote"
 import { openClaimRouteFlow } from "./claimRouteFlow"
 import { claimBridgeChoice, claimBridgeCovers, selectClaimBridge } from "./claimBridgeView"
 
@@ -73,7 +81,7 @@ export interface ClaimToL1Choice {
   quote?: SwapCommit
   zkProof?: PaylinkL1Proof
   /** Email swap route: the leg the proof was bound to, planned before verification. */
-  swap?: SwapLeg
+  swap?: SwapOnWithdrawLeg
   /** Another chain: the burn pays an Across escrow for the recipient there. */
   bridge?: BridgeOutChoice
   /** Paid to the first prover of the burn's checkpoint, out of the burn. */
@@ -121,7 +129,7 @@ export function ClaimToL1Modal({
     quote: SwapCommit,
     amount: bigint,
     proverTip: bigint,
-  ) => Promise<SwapLeg | undefined>
+  ) => Promise<SwapOnWithdrawLeg | undefined>
   /** The fee-free route: claim into a zk.money account instead. */
   onClaimInstead?: () => void
   /** Prices the faster option; without it the review offers no speed choice. */
@@ -158,7 +166,7 @@ export function ClaimToL1Modal({
   // Editing the form cancels email verification, but an unchanged destination can retain its plan.
   const planningAttempt = useRef(0)
   const [swapLeg, setSwapLeg] = useState<{
-    leg: SwapLeg
+    leg: SwapOnWithdrawLeg
     quote: SwapCommit
     display: WithdrawalQuoteState
     proverTip: bigint

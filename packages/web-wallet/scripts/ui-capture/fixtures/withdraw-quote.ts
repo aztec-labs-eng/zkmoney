@@ -1,15 +1,17 @@
-import { memoryStore, type QueryState } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type ExecutorTerms,
+  type QueryState,
+  type SwapArgs,
+  type SwapQuote,
+} from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
 import * as actual from "../../../src/features/withdraw/withdrawQuote"
 import { fixtureState, pause } from "./control"
 export * from "../../../src/features/withdraw/withdrawQuote"
 const RELAYER_TIP = 3n * 10n ** 18n
-const simulate = async ({
-  output,
-  amountAtomic,
-  proverTip = 0n,
-}: actual.SwapArgs): Promise<actual.SwapQuote> => {
+const simulate = async ({ output, amountAtomic, proverTip = 0n }: SwapArgs): Promise<SwapQuote> => {
   const state = new URLSearchParams(location.search).get("quoteFixture") ?? "ready"
   if (!["ready", "loading", "unavailable", "amount-unavailable"].includes(state))
     throw new Error(`Unknown quote fixture: ${state}`)
@@ -36,7 +38,7 @@ const simulate = async ({
         : { amountOut: swapInput / 10n ** 12n, decimals: 6 },
   }
 }
-const executor = memoryStore<QueryState<actual.ExecutorTerms>>({
+const executor = memoryStore<QueryState<ExecutorTerms>>({
   status: "ready",
   value: { fee: DEMO_WITHDRAWAL_FEE, beneficiary: DEMO_WITHDRAWAL_FEE_BENEFICIARY },
   refreshing: false,

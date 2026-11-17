@@ -2,9 +2,9 @@
 import { vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { createRegistrationRecovery } from "@obsidion/front-core"
+import { admissionFloor, createRegistrationRecovery, refundedEntry } from "@obsidion/front-core"
+import { registrationAsks } from "../../src/config/registrationAsks"
 import type { ClaimDeps } from "../../src/features/onboarding/oxideOnboarding"
-import { admissionFloor, refundedEntry } from "../../src/features/registration/admission"
 import { makeRegistrationDepositSeeder } from "../../src/features/registration/registrationDepositSeed"
 import type { Session } from "../../src/session/session"
 
@@ -90,8 +90,8 @@ export function claimHarness(session: Session, tag = "demo") {
     l1: () => ({ readContract: h.balance, getTransactionReceipt: h.receipt } as never),
     fundingTokens: async (fee) => [fee],
     decimalsOf: async () => 18,
-    admissionFloor,
-    entryFor: refundedEntry,
+    admissionFloor: (record) => admissionFloor(record, registrationAsks),
+    entryFor: (record, refund) => refundedEntry(record, refund, registrationAsks),
     heal: async () => 0,
   })
   const deps: ClaimDeps = {

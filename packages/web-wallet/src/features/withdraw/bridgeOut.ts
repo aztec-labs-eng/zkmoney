@@ -1,10 +1,10 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AcrossChain } from "@obsidion/config-client"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   WalletError,
   deriveSwapEscrowRecoverySalt,
+  type BridgeOutChoice,
   type WithdrawalRecord,
   runOperation,
 } from "@obsidion/front-core"
@@ -14,37 +14,24 @@ import {
   nextOperationId,
   registerBroadcaster,
   type BridgeOutBroadcaster,
-  type BridgeOutToken,
   type WithdrawalOptions,
 } from "@obsidion/sdk"
 import { formatUnits, type Address, type Hex } from "viem"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import { requireTupleField } from "../../config/oxideTuple"
+import { requireTupleField } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { sessionSwapRecoverer, withdrawKit, type WithdrawDeps } from "./withdrawGateway"
 import {
   burnContext,
   runSponsoredBurn,
-  sessionSwapRecoverer,
   type SwapRecoverer,
-  type WithdrawDeps,
   type WithdrawStage,
-} from "./withdrawGateway"
-import { withdrawalExecutor } from "./withdrawalFee"
-import {
-  readAcrossExit,
-  requireAcrossEscrowFactory,
-  type BridgeOutPriced,
-} from "./bridgeOutQuote"
+} from "@obsidion/front-core"
+import { withdrawalExecutor } from "@obsidion/front-core"
+import { readAcrossExit, requireAcrossEscrowFactory } from "./bridgeOutQuote"
 import { accountKitOf, type Chain } from "../../session/session"
-
-/** What a bridge-out pays and lands, chosen and priced before the burn. */
-export interface BridgeOutChoice {
-  chain: AcrossChain
-  token: BridgeOutToken
-  quote: BridgeOutPriced
-}
 
 type BridgeLegArgs = BridgeOutChoice & {
   from: AztecAddress
@@ -163,13 +150,14 @@ export function submitBridgeOut(
     { operationId: nextOperationId("withdraw"), flow: "withdraw", summary },
     async (op) => {
       onStage("building")
-      const kit = { ...deps, ...(await accountKitOf(deps.session)) }
+      const account = await accountKitOf(deps.session)
+      const kit = withdrawKit(deps, account)
       const { page } = deps.session
       assertWithinWithdrawalLimit(amount, await page.chain.currentTxAmountCap.read())
       const ctx = await burnContext(kit, args.recipient, args.chain.chainId)
-      const leg = await planBridgeLeg(page, kit, ctx.tuple, {
+      const leg = await planBridgeLeg(page, account, ctx.tuple, {
         ...args,
-        from: kit.account.getAddress(),
+        from: account.account.getAddress(),
         amount,
         recoverer: await sessionSwapRecoverer(deps.session, ctx.tuple),
       })

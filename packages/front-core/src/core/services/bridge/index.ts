@@ -31,6 +31,22 @@ export {
 export type { BridgeLeg, EscrowLeg, SkyLeg, SwapLeg } from "./escrowLeg"
 export { skyRoute } from "./skyEscrowLeg"
 export type { BridgeOutProvider, BridgeOutTracking } from "./bridgeOutProvider"
+export {
+  ACROSS_INPUT_TO_DAI,
+  BRIDGE_OUT_REPRICE_PERCENT,
+  answerFloor,
+  bridgeFloor,
+  bridgeOutDecimals,
+  bridgeOutSendable,
+} from "./bridgeOutQuote"
+export type {
+  BridgeOutAnswer,
+  BridgeOutAsk,
+  BridgeOutChain,
+  BridgeOutChoice,
+  BridgeOutDestination,
+  BridgeOutPriced,
+} from "./bridgeOutQuote"
 
 export { isMoveBurn, rebuildWithdrawals } from "./withdrawalRescan"
 export type { WithdrawalRescanDeps } from "./withdrawalRescan"
@@ -60,6 +76,33 @@ export {
   isEscrowBurn,
   isWithdrawalDelayed,
 } from "./withdrawalPhases"
+
+export {
+  burnContext,
+  currentDeployment,
+  planSwapLeg,
+  runBurn,
+  runSponsoredBurn,
+  swapRecordFields,
+  withdrawalOptions,
+} from "./withdrawalBurn"
+export type {
+  BurnContext,
+  BurnInput,
+  BurnSession,
+  SponsoredBurnInput,
+  SwapCommit,
+  SwapOnWithdrawLeg,
+  SwapRecoverer,
+  WithdrawKit,
+  WithdrawStage,
+} from "./withdrawalBurn"
+export {
+  activeWithdrawalFee,
+  withdrawalExecutor,
+  withdrawalExecutorFee,
+} from "./withdrawalExecutor"
+export type { ExecutorReads } from "./withdrawalExecutor"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"
 export type { WithdrawalWiring } from "./withdrawalWiring"

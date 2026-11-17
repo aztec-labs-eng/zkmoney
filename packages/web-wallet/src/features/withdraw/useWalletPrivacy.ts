@@ -2,42 +2,20 @@ import { useMemo } from "react"
 import type { Address } from "viem"
 import {
   derived,
+  localVerdict,
   memoryStore,
+  ratePrivacy,
   useStore,
+  withdrawalsTo,
+  type L1AddressActivity,
   type QueryState,
   type ReadonlyStore,
+  type WalletPrivacy,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
-import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
-import type { AddressFacts, L1AddressActivity } from "./addressFacts"
-import { privacyLevel, privacyRing } from "./privacyRing"
-import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
+import { useDepositFunders } from "./addressFacts"
 import { useWithdrawals } from "./useWithdrawals"
-
-/** One wallet's ring, its level, and the public name behind its identity segment. */
-export interface WalletPrivacy {
-  ring: PrivacyRing
-  level: PrivacyLevel
-  /** ether.fi Cash: the app names it. */
-  etherfi: boolean
-  /** Its ENS name. */
-  ensName?: string
-  /** How many times this wallet withdrew to it. */
-  withdrawals: number
-  /** Its ETH on L1; undefined when the read did not answer. */
-  balance?: bigint
-}
-
-/** Rates one address from its facts; an ether.fi address is named by the app. */
-export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivacy {
-  const { local, nonce, balance, withdrawals } = facts
-  const activity =
-    nonce === undefined || balance === undefined ? undefined : nonce > 0 || balance > 0n
-  const ensName = facts.ensName || undefined
-  const ring = privacyRing({ local, activity, named: etherfi || !!ensName })
-  return { ring, level: privacyLevel(ring), etherfi, ensName, withdrawals, balance }
-}
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
@@ -55,7 +33,10 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
       .map((key) => {
         const [address, etherfi] = key.split(":") as [Address, string]
         return derived(
-          [page.l1AddressActivity(address), etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address)],
+          [
+            page.l1AddressActivity(address),
+            etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address),
+          ],
           (activity, name) => ({ activity, name }),
         )
       })

@@ -1,8 +1,7 @@
 import { toFailure, WalletError } from "@obsidion/core/errors"
 import {
-  createCatchUp,
-  createMilestones,
   derived,
+  interruptedSweep,
   liveStore,
   memoryStore,
   operationsSettle,
@@ -17,11 +16,14 @@ import {
   valueOf,
   within,
   type Backoff,
+  type Milestones,
   type Operations,
   type Prover,
   type QueryFactory,
   type ReadonlyStore,
+  type Runtime,
   type RuntimeDeps,
+  type Withdrawals,
 } from "@obsidion/front-core"
 import {
   PasskeyPolicyError,
@@ -44,9 +46,11 @@ import type {
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import { keepOpen } from "./keepOpen"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
+import type { WithdrawalTasks } from "./withdrawals"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -77,6 +81,11 @@ export interface OpenedAccount extends Payments {
   contacts: AccountContacts
   /** The account's payments, each from its request until the chain settles it. */
   operations: Operations
+  milestones: Milestones
+  /** The account's withdrawals: a relaunch fails one whose burn an earlier launch never sent. */
+  withdrawals: Withdrawals
+  /** Its withdrawals' tracker, reorg pass and rescan, which run beside the page's Tasks. */
+  withdrawalTasks: WithdrawalTasks
   /** Where a sent payment's receipt is read. */
   node: ObsidionWallet["node"]
 }
@@ -183,7 +192,12 @@ export function createEngine(deps: EngineDeps): Engine {
   /** The last pass stored every deposit, and the balance was read since the last one stored. */
   const replayed = memoryStore(false)
   const balance = deps.query<[], AccountBalance>("balance", {
-    load: async (signal) => (await account.ready(signal)).balance(),
+    load: async (signal) => {
+      const held = await account.ready(signal)
+      const read = await held.balance()
+      held.milestones.mark("firstBalance")
+      return read
+    },
     poll: BALANCE_MS,
     stale: BALANCE_MS,
     retry: BALANCE_RETRY,
@@ -206,6 +220,7 @@ export function createEngine(deps: EngineDeps): Engine {
         replayed.set(pass === "stored")
       }
       if (pass === "short") throw new WalletError("scan.incomplete")
+      held.milestones.mark("depositsReplayed")
       if (pass === "settling") return { nextMs: SETTLING_MS }
     },
   })
@@ -226,22 +241,13 @@ export function createEngine(deps: EngineDeps): Engine {
   })
   /** The page's payments all begin after this, so an earlier one left unsent was cut off. */
   const loadedAt = deps.runtime.now()
-  const sweep = task("operationsSweep", {
-    needs: { account },
-    every: "once",
-    run: ({ account: held }) => held.operations.sweep(loadedAt, deps.runtime.now()),
-  })
   const marks = provingMarks(deps.gate.progress, {
     apply: async (operationId, event) => opened.get()?.operations.apply(operationId, event),
   })
-  const milestones = createMilestones({
-    catchUp: createCatchUp(),
-    sinceLoad: deps.runtime.sinceLoad,
-  })
-  const runtime = startRuntime([deposits, transfers, links, settle, sweep, marks], {
-    ...deps.runtime,
-    milestones,
-  })
+  /** Starts at sign-in, over the account's Milestones. */
+  let runtime: Runtime | undefined
+  /** A sign-in that lands after `close` starts nothing. */
+  let closed = false
 
   /** A list of the signed-in account's, from its sign-in on. */
   const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
@@ -265,10 +271,15 @@ export function createEngine(deps: EngineDeps): Engine {
     })
   const activity = listOf((held) => held.activity.list)
   const contacts = listOf((held) => held.contacts.list)
+  const operation = keepOpen(derived([opened], (held) => held?.operations))
+  // Whatever flow runs the operation, leaving the app would pause it while its line is `keep`.
+  const stopHolding = deps.lifecycle.holdWhile(
+    derived([operation], (shown) => shown?.line === "keep"),
+  )
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy],
-    (booted, held, read, complete, list, people, busy): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy, operation],
+    (booted, held, read, complete, list, people, busy, proving): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -296,6 +307,7 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(proving && { operation: proving }),
         },
       }),
       ...(busy && { busy }),
@@ -330,7 +342,8 @@ export function createEngine(deps: EngineDeps): Engine {
    * sdk holds a send until the one before it is in a block, and the app allows a signature for two
    * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
    * would outlast it. The app holds background time around the operation's run, while the payment
-   * proves and until the node has it: from then the chain needs nothing more of the page.
+   * proves and until the node has it: from then the chain needs nothing more of the page. The
+   * operation's `keep` line holds the same time, so the two overlap and the app holds it once.
    */
   const pay = async <T extends { txHash: string }>(
     reason: BusyWork,
@@ -360,10 +373,10 @@ export function createEngine(deps: EngineDeps): Engine {
     )
     void included.finally(() => {
       // The operation, the figure and the activity move only now.
-      void runtime.wake(settle)
+      void runtime?.wake(settle)
       balance().refresh()
-      void runtime.wake(transfers)
-      void runtime.wake(links)
+      void runtime?.wake(transfers)
+      void runtime?.wake(links)
     })
     return made as unknown as T
   }
@@ -386,7 +399,27 @@ export function createEngine(deps: EngineDeps): Engine {
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
         const held = await found.open()
+        if (closed) {
+          held.milestones.stop()
+          throw new WalletError("aborted", "the engine closed")
+        }
         opened.set(held)
+        const withdrawals = held.withdrawalTasks(
+          (task) => void runtime?.wake(task),
+          // A burn a reorg reopens or fails moves the balance.
+          () => balance().refresh(),
+        )
+        const sweep = interruptedSweep({
+          wallet: account,
+          operations: held.operations,
+          withdrawals: held.withdrawals,
+          activeSince: () => loadedAt,
+          now: deps.runtime.now,
+        })
+        runtime = startRuntime([deposits, transfers, links, settle, sweep, marks, ...withdrawals], {
+          ...deps.runtime,
+          milestones: held.milestones,
+        })
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
@@ -394,7 +427,7 @@ export function createEngine(deps: EngineDeps): Engine {
       }
     },
     async signOut() {
-      runtime.stop()
+      runtime?.stop()
       try {
         await wipe()
       } finally {
@@ -438,8 +471,10 @@ export function createEngine(deps: EngineDeps): Engine {
     },
     lifecycle: deps.lifecycle.hear,
     close() {
-      runtime.stop()
-      milestones.stop()
+      closed = true
+      stopHolding()
+      runtime?.stop()
+      opened.get()?.milestones.stop()
       account.close()
       wallet.close()
     },
