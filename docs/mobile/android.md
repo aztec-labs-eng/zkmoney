@@ -6,7 +6,7 @@ title: The Android app
 
 The Android app is the same Expo app as the iOS one, built for Android. It runs the same engine page, the same bridge and the same screens ([the mobile app](./README.md)). Only the native module differs: `modules/wallet-engine/android` is the Kotlin side of the module whose Swift side is in `ios/`. It follows the iOS module's rules, and this page says how each one holds on Android and where Android differs.
 
-The app's Android package is `money.zk.mobile`. It needs Android 9 (API 28), the first that Credential Manager serves passkeys on.
+The app's Android package follows its build, as the iOS bundle ID does (`APP_VARIANT` in `app.config.ts`): `money.zk.mobile.staging` for the staging build, the default, and `money.zk.mobile` for the store build. It needs Android 9 (API 28), the first that Credential Manager serves passkeys on.
 
 ## The web view
 
@@ -40,7 +40,7 @@ Turning it on is one profile call and one header, once a phone with WebView 153 
 The module signs in as the iOS module does ([signing in](./README.md#signing-in)). Kotlin picks a random challenge, asks for a passkey of the build's domain with the wallet's two PRF salts from `passkey.json`, and hands the answer to the page's `signIn` itself, so the PRF outputs never enter the app's JavaScript (`PasskeyPrompt.kt`). It asks through Android's Credential Manager (androidx.credentials 1.6). From Android 14 the passkey provider the phone's owner chose answers. Before Android 14, Google Play services does.
 
 - **Android shows a domain's passkeys only to an app the domain names.** The domain's Digital Asset Links file, `https://<domain>/.well-known/assetlinks.json`, must list the app's package and the SHA-256 fingerprint of the key that signed it, under the relation `delegate_permission/common.get_login_creds`. Like the iOS file, it gives that app full passkey authority over every account on the domain.
-- **Staging's file** is generated from `iac/apex/environment.tf` on `main` (`android_apps`). For this app it names the staging build's id, `money.zk.mobile.staging`, with the fingerprint of the team's staging signing key. `app.config.ts` still builds `money.zk.mobile`, so a build signs in on staging only once the app has an id per build. A build signed with the debug key that `expo prebuild` writes never can: every React Native project shares that key, so no domain should name it.
+- **Staging's file** is generated from `iac/apex/environment.tf` on `main` (`android_apps`). For this app it names the staging build's id, `money.zk.mobile.staging`, with the fingerprint of the team's staging signing key. The staging build has that id, so it signs in on staging once it is signed with the team's staging key. A build signed with the debug key that `expo prebuild` writes never can: every React Native project shares that key, so no domain should name it.
 - **Production's file**, `auth.zk.money`'s, names no Android app. Its entry needs the fingerprint of the key Google Play signs the store build with.
 - **The PRF outputs depend on the provider.** Credential Manager hands the `prf` extension to the provider, and Google Password Manager answers it. An answer with no PRF output is one the page's passkey-web gates refuse.
 - **The client data names the app, not a web origin.** Android writes `android:apk-key-hash:` and the signing key's hash as the client data's origin. As far as the page's code and the account contract show, neither reads the origin. The contract reads the challenge at byte 36 of the client data and takes at most 319 bytes of it. The challenge sits at byte 36 when the client data starts with its type and then its challenge, as browsers write it. No Android answer has been checked for that yet.
@@ -68,13 +68,22 @@ A failed creation leaves the passkey on the phone, where the person deletes it i
 
 ## Signing a payment
 
-The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and the sheet comes up only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+
+The page can ask while the app's activity is not in front: behind the notification shade, or with the app in the background. Kotlin then waits instead of refusing:
+
+- **It takes the payment's one signature at once,** before it waits, so a second request is refused at once.
+- **It shows the sheet when the app's current activity is resumed again.** It follows that activity's lifecycle, and when Android destroys the activity to make it again, it follows the new one. The page's request stays pending while it waits, and nothing shows.
+- **Waiting does not extend the window.** A signature still waiting when the two minutes run out is refused, and no sheet comes up when the app returns.
+- **The wait belongs to its payment.** A signature whose confirmed request ended while it waited is refused, even when another payment was confirmed since. That payment's own signature still gets its sheet.
+
+Each refusal says "no confirmed payment is waiting for a signature", as a request outside the window does. The rule sits in `SigningWindow` (`PaymentSigner.kt`), which has no Android types.
 
 `requestSigned` takes only the requests the page's signing policy names, as on iOS ([a flow on the bridge](./README.md#a-flow-on-the-bridge)). `SigningPolicy.kt` reads the same `signing.json` that the page's build writes beside the page, once, from the bundled page in the app's assets. A request whose entry is `true` signs. An action request signs only when its params are a JSON object whose `action` is the entry's string. Kotlin refuses any other request with "`<method>` takes no signature." When the file is missing, isn't a JSON object, or has an entry that is neither `true` nor a string, the app has no policy and no request signs. A debug build logs the reason to logcat under the tag `WalletEngine`. `pnpm engine:sync` refuses a built page that has no `signing.json`, before it copies the page to either side.
 
 The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). No payment has been signed on Android yet.
 
-The policy has JVM unit tests, which need no phone or emulator. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
+The policy and the signing window have JVM unit tests, which need no phone or emulator. The window's tests run its eight cases on virtual time. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
 
 ```sh
 ./gradlew :wallet-engine:testDebugUnitTest
