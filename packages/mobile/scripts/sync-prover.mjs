@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Copies the built native prover into the native module, where the app's build links it.
+import { getConfig } from "expo/config"
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -60,13 +61,22 @@ function older(a, b) {
 
 // An app that links a framework built for a later iOS than its own minimum fails at launch there.
 const { slices } = JSON.parse(readFileSync(resolve(built, `${NAME}.json`), "utf8"))
+for (const slice of Object.keys(slices)) {
+  if (!existsSync(resolve(framework, slice, `${NAME}.framework/PrivacyInfo.xcprivacy`))) {
+    console.error(
+      `The prover's ${slice} slice has no privacy manifest. Build it again: ` +
+        "pnpm --filter @obsidion/mobile-prover build:xcframework v6",
+    )
+    process.exit(1)
+  }
+}
 const needs = Object.values(slices)
   .map((slice) => slice.minimumOs)
   .reduce((a, b) => (older(a, b) ? b : a))
-const { plugins = [] } = JSON.parse(readFileSync(resolve(app, "app.json"), "utf8")).expo
+const { plugins = [] } = getConfig(app).exp
 const podspec = readFileSync(resolve(app, "modules/wallet-engine/ios/WalletEngine.podspec"), "utf8")
 const minimums = {
-  "app.json (ios.deploymentTarget under expo-build-properties)": plugins.find(
+  "app.config.ts (ios.deploymentTarget under expo-build-properties)": plugins.find(
     (plugin) => plugin[0] === "expo-build-properties",
   )?.[1]?.ios?.deploymentTarget,
   "the module's podspec (s.platforms)": /:ios => '([\d.]+)'/.exec(podspec)?.[1],
