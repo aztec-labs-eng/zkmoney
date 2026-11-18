@@ -212,13 +212,12 @@ export function analyticsEnabled(): boolean {
 }
 
 /**
- * Consent disclosure. Paylink events carry amount ranges and a hashed link identifier (derived from
- * the link's tagging public key), so it may not promise that amounts are never sent — "anonymized
- * link identifier" is the honest phrasing. It names the onboarding counts and the daily wallet count,
- * which no answer turns off.
+ * Consent prompt. What a yes shares and what no answer turns off (the onboarding counts and the daily
+ * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
+ * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup and login steps are always counted, and so is one wallet visit a day, both with no ID. You can update this anytime in settings."
+  "Help us to improve this product by sharing anonymous usage data."
 
 const BASE_ID_KEY = "zkm_bid"
 
