@@ -379,7 +379,12 @@ describe("contracts publish: the target's portals and holdings", () => {
   const BRIDGES = [
     bridge("dai", DAI_PORTAL, DAI),
     bridge("susds", savings(SKY).portal, SUSDS),
-    bridge("steakusdc", vault.portal, "0xbeef088055857739C12CD3765F20b7679Def0f51"),
+    // The live manifest's portal, not the target's, so a mistyped target portal fails the compose.
+    bridge(
+      "steakusdc",
+      "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+      "0xbeef088055857739C12CD3765F20b7679Def0f51",
+    ),
   ]
   const FEATURES = {
     [SKY]: SKY_FEATURE,
