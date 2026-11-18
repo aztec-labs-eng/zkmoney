@@ -1,5 +1,5 @@
 import { createLogger } from "@aztec-labs/foundation/log"
-import { AztecSQLiteOPFSStore, deleteStore, listStores } from "@aztec-labs/kv-store/sqlite-opfs"
+import { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 
 export interface PxeStore {
   store: AztecSQLiteOPFSStore
@@ -18,10 +18,11 @@ export async function opfsAvailable(): Promise<boolean> {
 }
 
 /**
- * The PXE's data: sqlite over OPFS, named by rollup so a new chain opens a new database. It is in
- * memory only where the web view has no OPFS. A failed open rejects, so the app sees it.
+ * The PXE's data: sqlite over OPFS, named by rollup so a new chain opens a new database, and
+ * encrypted with `key` when there is one. The store takes the key's buffer, which detaches. It is
+ * in memory only where the web view has no OPFS. A failed open rejects, so the app sees it.
  */
-export async function openPxeStore(rollupAddress: string): Promise<PxeStore> {
+export async function openPxeStore(rollupAddress: string, key?: Uint8Array): Promise<PxeStore> {
   const log = createLogger("mobile-engine:pxe:data")
   if (!(await opfsAvailable())) {
     log.warn("no OPFS: the PXE's data is in memory and lost when the page closes")
@@ -32,19 +33,7 @@ export async function openPxeStore(rollupAddress: string): Promise<PxeStore> {
     `pxe_data_${rollupAddress}`,
     false,
     `.aztec-kv-pxe-${rollupAddress}`,
+    key,
   )
   return { store, kind: "opfs" }
-}
-
-/**
- * Deletes everything the page keeps on disk: the PXE's store and the wallet's of every rollup
- * it ever synced, and anything else left in its OPFS, such as a pool the store library set aside.
- * An open store holds its files, so it rejects until the wallet that uses one has stopped.
- */
-export async function removePageData(): Promise<void> {
-  if (!(await opfsAvailable())) return
-  for (const name of await listStores()) await deleteStore(name)
-  const root = await navigator.storage.getDirectory()
-  // The page's OPFS holds nothing but the PXE's data and the wallet's.
-  for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })
 }

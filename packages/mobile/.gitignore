@@ -26,3 +26,6 @@ expo-env.d.ts
 # The native prover, copied in by `pnpm prover:sync`
 /modules/wallet-engine/ios/ZkmProverV*.xcframework
 /modules/wallet-engine/android/src/main/jniLibs
+
+# The native module's Android resources, which the root's `res` rule would ignore
+!/modules/wallet-engine/android/src/main/res/

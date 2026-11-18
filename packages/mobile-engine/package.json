@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit && eslint --max-warnings 0",
     "test": "vitest run",
-    "test:page": "playwright test"
+    "test:page": "playwright test",
+    "test:browser": "node --test 'test/browser/*.browser.mjs'",
+    "test:browser:webkit": "BROWSERS=chromium,webkit node --test 'test/browser/*.browser.mjs'"
   },
   "dependencies": {
     "@aztec-labs/bb-prover": "v6.0.0",
