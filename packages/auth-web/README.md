@@ -12,6 +12,12 @@ Publish this document before deploying the production wallet, campaign and deskt
 
 `public/.well-known/apple-app-site-association` lets the iOS apps it lists under `webcredentials` (`<team ID>.<bundle ID>`) use passkeys for `auth.zk.money`: the keyboard prototype, `YL5MS3Z639.keyboard-app.proto.zk.money`, the mobile app prototype, `YL5MS3Z639.money.zk.mobile-proto`, and the mobile app's store build, `YL5MS3Z639.money.zk.mobile`. iOS fetches it through Apple's CDN, which needs HTTP 200 and `Content-Type: application/json` without redirects; `vercel.json` pins the header because the file has no extension. The CDN caches it for up to a day. Staging's list is served by the staging apex (`iac/apex`).
 
+## `.well-known/assetlinks.json`
+
+`public/.well-known/assetlinks.json` lets the Android apps it lists use passkeys for `auth.zk.money`. Android's Credential Manager shows a domain's passkeys only to an app that the domain's Digital Asset Links file names under the relation `delegate_permission/common.get_login_creds`, by package name and the SHA-256 fingerprint of the key that signed the installed app. The file lists one app: the mobile app's store build, `money.zk.mobile`, with the fingerprint of the key Google Play signs it with (Play Console, App integrity, App signing). That is not the upload key: a store install is signed with Play's key. Like the iOS file, an entry gives that app full passkey authority over every account on `auth.zk.money`, so list no other key without a reason. The file holds passkey statements only; app links (`handle_all_urls`) are served by the hosts they open, not here.
+
+Android fetches it over public HTTPS and needs HTTP 200 and `Content-Type: application/json` without redirects; `vercel.json` pins the header. Check the live file with Google's verifier, which should list the statement with no errors: `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://auth.zk.money&relation=delegate_permission/common.get_login_creds`. Staging's list is served by the staging apex (`iac/apex`).
+
 ## Hosting
 
 Its own Vercel project (kept separate from `@obsidion/paylink-web` so the RP host and its
