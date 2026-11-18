@@ -124,6 +124,7 @@ internal class EngineHost(activity: Activity) {
   private val context = MutableContextWrapper(activity)
   private val debug = WalletEngineModule.debuggable(activity)
   private val page = EnginePage(activity.assets)
+  private val storeKey = StoreKey(activity.applicationContext)
   private val prover = ChonkProver.available
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   /** The app's requests the page has not answered yet, by id. */
@@ -246,7 +247,7 @@ internal class EngineHost(activity: Activity) {
         answer(null, null)
       }
       kind == "sign" && text != null -> respond(answer) {
-        signer.sign(text, activity, activity.applicationContext)
+        signer.sign(text, { activity }, activity.applicationContext)
       }
       kind == "create" && text != null -> respond(answer) {
         creator.create(text, activity, activity.applicationContext)
@@ -254,6 +255,12 @@ internal class EngineHost(activity: Activity) {
       kind == "read" && text != null -> respond(answer) {
         creator.read(text, activity, activity.applicationContext)
       }
+      kind == "storeKey" -> runCatching { storeKey.read() }
+        .onSuccess { answer(it, null) }
+        .onFailure { answer(null, it.message ?: "the store key could not be read") }
+      kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
+        .onSuccess { answer(null, null) }
+        .onFailure { answer(null, it.message ?: "the store key could not be deleted") }
       else -> answer(null, "unknown message")
     }
   }

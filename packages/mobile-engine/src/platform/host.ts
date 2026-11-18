@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { EngineState, PasskeySignature } from "../protocol"
 
 /** The handlers the app's web view installs for the page. */
@@ -51,5 +51,31 @@ export function nativeSign(scope: WebKitScope): NativeSign | undefined {
     const reply = await handler.postMessage({ kind: "sign", body })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     return (JSON.parse(String(reply)) as PasskeySignature | null) ?? undefined
+  }
+}
+
+/** The key the page encrypts its stores with, which the app keeps on the phone. */
+export interface StoreKey {
+  /** The key's 32 bytes. The app makes it on the first read. */
+  read(): Promise<Uint8Array>
+  /** Deletes the key, so nothing can read what the stores held under it. */
+  forget(): Promise<void>
+}
+
+/** The app's store key (docs/mobile/README.md, "Where keys rest"). A plain browser has none. */
+export function nativeStoreKey(scope: WebKitScope): StoreKey | undefined {
+  const handler = scope.webkit?.messageHandlers?.zkmEngine
+  if (!handler) return undefined
+  return {
+    async read() {
+      // The app replies with the key as hex text, as it takes the page's bytes.
+      const reply = await handler.postMessage({ kind: "storeKey" })
+      if (typeof reply !== "string" || !/^[0-9a-f]{64}$/i.test(reply))
+        throw new WalletError("invariant", "the app's store key is not 32 bytes of hex")
+      return Uint8Array.from(reply.match(/../g)!, (byte) => parseInt(byte, 16))
+    },
+    async forget() {
+      await handler.postMessage({ kind: "forgetStoreKey" })
+    },
   }
 }
