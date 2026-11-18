@@ -25,6 +25,14 @@ export const OldLinks: Story = {
   },
 }
 
+/** B6: a hint with no title, under the keys it names. */
+export const Untitled: Story = {
+  args: {
+    children:
+      "When your browser asks, pick your iCloud Keychain passkey, not the new security key.",
+  },
+}
+
 export const QuickCleanup: Story = {
   args: {
     title: "Quick cleanup",
