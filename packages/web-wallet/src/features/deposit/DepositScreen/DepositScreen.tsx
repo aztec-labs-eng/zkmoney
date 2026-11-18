@@ -819,11 +819,21 @@ function DepositScreenBody({
           token.decimals,
         )
       : undefined
+  // Spotted funds show in the coin that reached the address, which need not be the one picked. The
+  // rail reads them in the picked coin's units, and any stablecoin funds the row one to one.
+  const sentCoin =
+    (funded != null && coins.find((c) => c.symbol === addressRecord?.fundingTokenSymbol)) || token
+  const sentFunded =
+    funded == null
+      ? undefined
+      : (funded * 10n ** BigInt(sentCoin.decimals)) / 10n ** BigInt(token.decimals)
   const arriving =
-    !swap && funded != null && depositFee != null
+    !sentCoin.swapped && sentFunded != null && depositFee != null
       ? tokenFigure(
-          String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
-          token.symbol,
+          String(
+            Math.max(0, Number(formatUnits(sentFunded, sentCoin.decimals)) - Number(depositFee)),
+          ),
+          sentCoin.symbol,
         )
       : undefined
   const bridgeRecipient = async () =>
@@ -950,7 +960,7 @@ function DepositScreenBody({
   }
   const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
-      token={token}
+      token={sentCoin}
       chainId={l1ChainId}
       chainName={chainName}
       phase={phase}
@@ -966,9 +976,9 @@ function DepositScreenBody({
       lastReadAt={lastReadAt}
       checking={refreshing}
       onCheck={refresh}
-      funded={funded}
+      funded={sentFunded}
       arriving={arriving}
-      swapInto={swap ? settlement : undefined}
+      swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
       limitNow={limitNow}
       limits={limitsDrawer}
       capacityNote={capacityNote}
