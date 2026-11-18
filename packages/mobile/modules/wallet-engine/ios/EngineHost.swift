@@ -8,6 +8,8 @@ import WebKit
 final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
   /// The page's name for this handler, and for its own entry on `window`.
   private static let bridge = "zkmEngine"
+  /// The page's own data store. It never changes: a new identifier would open an empty store.
+  private static let dataStore = UUID(uuidString: "6F1C2A47-3B9E-4D58-9A0C-5E2B7F14D8C3")!
 
   /// Hears each state the page posts, and nil when the page's process ends.
   var onState: (String?) -> Void = { _ in }
@@ -26,6 +28,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     let content = WKUserContentController()
     let config = WKWebViewConfiguration()
     config.userContentController = content
+    // A store of its own keeps the page's data away from any other web view's, and from the
+    // tracking prevention another view's taps would turn on for it.
+    config.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.dataStore)
     config.setURLSchemeHandler(EnginePageScheme(root: page), forURLScheme: EnginePageScheme.scheme)
     // bb.js sizes its memory by the user agent, and a desktop one gets a Mac's sizes.
     config.defaultWebpagePreferences.preferredContentMode = .mobile
@@ -51,6 +56,24 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     web.accessibilityElementsHidden = true
     attach(to: window)
     web.load(URLRequest(url: EnginePageScheme.start))
+    Self.removeOldStore()
+  }
+
+  /// Builds before the page's own store kept its data, in the clear, in the default one, which no
+  /// other web view uses. The module deletes that once, and each launch tries until it has.
+  private static func removeOldStore() {
+    let removed = "money.zk.wallet.old-store-removed"
+    guard !UserDefaults.standard.bool(forKey: removed) else { return }
+    let store = WKWebsiteDataStore.default()
+    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+    store.fetchDataRecords(ofTypes: types) { records in
+      #if DEBUG
+      NSLog("[wallet page] deleting %d records of the default data store", records.count)
+      #endif
+      store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+        UserDefaults.standard.set(true, forKey: removed)
+      }
+    }
   }
 
   /// Moves the web view when the app has a new window, as after its scene reconnects.
@@ -128,11 +151,20 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       lifecycle.pageWorkEnded()
       replyHandler(nil, nil)
     case ("sign", let hash?):
-      answer(replyHandler) { [web, signer] in try await signer.sign(hash, in: web.window) }
+      answer(replyHandler) { [web, signer] in try await signer.sign(hash, in: { web.window }) }
     case ("create", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
+    case ("storeKey", _):
+      answer(replyHandler) { try await StoreKey.read() }
+    case ("forgetStoreKey", _):
+      do {
+        try StoreKey.forget()
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
     #if DEBUG
     case ("log", let text?):
       NSLog("[wallet page] %@", text)

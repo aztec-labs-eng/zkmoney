@@ -32,7 +32,7 @@ cd packages/mobile
 pnpm install --frozen-lockfile
 pnpm engine:sync
 if $PROVER; then pnpm prover:sync; fi
-# expo run:ios takes an existing ios/ as it is, so regenerate it from app.json. This also installs the pods.
+# expo run:ios takes an existing ios/ as it is, so regenerate it from app.config.ts. This also installs the pods.
 # Without EXPO_NO_GIT_STATUS, prebuild stops to ask about uncommitted changes in the checkout.
 EXPO_NO_GIT_STATUS=1 pnpm exec expo prebuild --platform ios
 pnpm exec expo run:ios --configuration Release --device
