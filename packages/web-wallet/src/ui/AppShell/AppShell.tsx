@@ -121,7 +121,10 @@ const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PA
 const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 const ACTIVATION_GATED: ReadonlySet<string> = new Set([REQUESTS_PATH])
-/** Nav items that start an action. */
+/**
+ * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
+ * way out of the Send picker, waits for the check.
+ */
 const NAV_ACTIONS: Record<string, WalletAction> = { [REQUESTS_PATH]: "requests" }
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
@@ -332,10 +335,14 @@ export function SidebarLayout({
       return true
     }
     let went = false
-    guard(action, () => {
-      went = true
-      navigate(path, { replace })
-    })
+    guard(
+      action,
+      () => {
+        went = true
+        navigate(path, { replace })
+      },
+      { hold: false },
+    )
     return went
   }
 
