@@ -164,6 +164,7 @@ import {
   mergedRows,
 } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
+import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
@@ -542,6 +543,7 @@ export function sessionTasks(session: Core) {
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
         : []),
+      walletOpenedReport({ account, database: deps.database, now: deps.page.now }),
     ]
     const previous = signIn.previousAccount
     if (previous) {
