@@ -245,3 +245,4 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
 - `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
+- `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.
