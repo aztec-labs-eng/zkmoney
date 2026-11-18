@@ -18,6 +18,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
@@ -112,6 +115,8 @@ internal class EngineHost(activity: Activity) {
   val signer = PaymentSigner()
   /** Creates the passkey a sign-up asks for. */
   val creator = PasskeyCreator()
+  /** Tells the page about the app's lifecycle, and keeps its work running while the app is away. */
+  private val lifecycle: AppLifecycle
 
   /** The activity whose window holds the web view: a web view in no window is throttled. */
   private var activity: Activity = activity
@@ -131,6 +136,23 @@ internal class EngineHost(activity: Activity) {
     WebView.setWebContentsDebuggingEnabled(debug)
     web = makeWebView()
     attach(activity)
+    // The app's process, not the activity: a passkey sheet pauses the activity.
+    val app = activity.applicationContext
+    val process = ProcessLifecycleOwner.get().lifecycle
+    lifecycle = AppLifecycle(
+      keepAlive = { WorkService.start(app) },
+      release = WorkService::stop,
+      inForeground = { process.currentState.isAtLeast(Lifecycle.State.STARTED) },
+    )
+    lifecycle.tell = { event -> web.evaluateJavascript("window.$BRIDGE?.lifecycle(${JSONObject.quote(event)})", null) }
+    WorkService.timedOut = lifecycle::expired
+    process.addObserver(LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> lifecycle.returned()
+        Lifecycle.Event.ON_STOP -> lifecycle.left()
+        else -> {}
+      }
+    })
   }
 
   /** Moves the web view to `activity`, as after the app's activity is made again. */
@@ -213,6 +235,15 @@ internal class EngineHost(activity: Activity) {
       kind == "state" && text != null -> {
         state = text
         onState(text)
+        lifecycle.pagePosted()
+        answer(null, null)
+      }
+      kind == "work" && text == "start" -> {
+        lifecycle.pageWorkStarted()
+        answer(null, null)
+      }
+      kind == "work" && text == "end" -> {
+        lifecycle.pageWorkEnded()
         answer(null, null)
       }
       kind == "sign" && text != null -> respond(answer) {
@@ -245,10 +276,14 @@ internal class EngineHost(activity: Activity) {
     }
   }
 
-  /** Proves the steps the page sent and replies with the proof's two forms, all as base64. */
+  /**
+   * Proves the steps the page sent and replies with the proof's two forms, all as base64. The app
+   * keeps running while it proves.
+   */
   private fun prove(body: Any?, answer: (Any?, String?) -> Unit) {
     val steps = (body as? String)?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
       ?: return answer(null, "the steps are not base64")
+    val hold = lifecycle.hold()
     scope.launch {
       try {
         val proof = ChonkProver.prove(activity.applicationContext, activity.intent, steps)
@@ -261,6 +296,8 @@ internal class EngineHost(activity: Activity) {
         )
       } catch (e: Exception) {
         answer(null, e.message ?: e.toString())
+      } finally {
+        hold.end()
       }
     }
   }
@@ -277,9 +314,13 @@ internal class EngineHost(activity: Activity) {
     }
   }
 
-  /** A page that loads holds no account: after a sign-out, or after the last page's process died. */
+  /**
+   * A page that loads holds no account and runs no work: after a sign-out, or after the last page's
+   * process died.
+   */
   private fun loaded() {
     signer.credential = null
+    lifecycle.pageReplaced()
     for (reply in replies.values) reply.completeExceptionally(notLoaded())
   }
 

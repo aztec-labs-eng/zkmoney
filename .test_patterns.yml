@@ -36,3 +36,8 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2174: failed on CI3 for #4046 with no web-wallet change, and passes locally; the error is unknown. Remove this
+  # entry once the deflake finds the cause.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/errors/shareErrorReport\.test\.ts'
+    retry: true
+    channel: *ci_channel

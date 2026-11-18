@@ -1,11 +1,12 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryBackend, memoryStore, openDatabase, queries } from "@obsidion/front-core"
+import { memoryBackend, openDatabase, queries } from "@obsidion/front-core"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
+import { createLifecycle } from "./app/lifecycle"
 import { createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
-import { nativeHost, nativeSign, nativeStoreKey } from "./platform/host"
+import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "./platform/host"
 import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
 import { removePageData } from "./platform/pageStores"
@@ -18,8 +19,9 @@ declare const __PASSKEY_RP_ID__: string
 function openPage() {
   const config = readEngineConfig(import.meta.env)
   const pace = createPace()
-  // The web view sits in the app's window, and iOS suspends it with the app.
-  const visible = memoryStore(true)
+  // The app says when it leaves the foreground: iOS suspends the web view with it.
+  const lifecycle = createLifecycle(pace, nativeHold(window))
+  const { visible } = lifecycle
   const now = Date.now
   // In memory: the runtime's backoffs. What the web wallet keeps on disk opens with the PXE's data.
   const db = openDatabase(memoryBackend())
@@ -33,6 +35,7 @@ function openPage() {
     prover: prove ? "native" : "wasm",
     boot: () => bootWallet(config, { query, now, sign: nativeSign(window) }, { prove, storeKey }),
     query,
+    lifecycle,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
     removeData: () => removePageData(storeKey),
     reload: () => setTimeout(() => location.reload()),
