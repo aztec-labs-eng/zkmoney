@@ -164,6 +164,7 @@ import {
   mergedRows,
 } from "../ui/activity/feedSources"
 import { payDetailsRebuild } from "../features/requests/payDetailsReads"
+import { splitsRebuild } from "../features/requests/splits/splitReads"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
@@ -501,6 +502,22 @@ export function sessionTasks(session: Core) {
               contractService,
               payDetails: session.payDetails,
               secretKey: () => deps.auth.getSecretKey(),
+            }),
+          ]
+        : []),
+      ...(session.splits
+        ? [
+            splitsRebuild({
+              wallet,
+              contractService,
+              session: {
+                auth: deps.auth,
+                identity: session.identity,
+                page,
+                db,
+                requests: open().requests,
+                splits: session.splits,
+              },
             }),
           ]
         : []),

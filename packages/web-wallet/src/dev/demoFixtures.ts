@@ -10,7 +10,13 @@
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr, Point } from "@aztec-labs/aztec.js/fields"
 import { deriveRecoveryAddress, encodePaylinkInline } from "@obsidion/sdk"
-import { deriveStealthKey, isSettledSipaPhase } from "@obsidion/front-core"
+import {
+  deriveStealthKey,
+  isSettledSipaPhase,
+  splitLinkKey,
+  splitShareRows,
+  type SplitRecord,
+} from "@obsidion/front-core"
 import type {
   BridgeInRecord,
   Contact,
@@ -707,6 +713,31 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
  * every row: the announce (and the receiver's ingest on the incoming one) carries them alongside the
  * display amount.
  */
+/** Dinner split with Ada, Bo and Alex Smith, who has no tag: Bo was marked paid outside zk.money. */
+export function demoSplit(now: number, networkId: string) {
+  const record: SplitRecord = {
+    index: 0,
+    version: 1,
+    createdAt: Math.floor((now - 2 * HOUR) / 1000) * 1000,
+    note: "Dinner at Lisa's",
+    mineAtomic: parseUnits("30", 18),
+    shares: [
+      { payer: { tag: "ada" }, amountAtomic: parseUnits("30", 18), paidOutside: false },
+      { payer: { tag: "bo" }, amountAtomic: parseUnits("30", 18), paidOutside: true },
+      { payer: { name: "Alex Smith" }, amountAtomic: parseUnits("30", 18), paidOutside: false },
+    ],
+    ways: [1, 2],
+    token: { address: hash("1b"), decimals: 18, symbol: WALLET_TOKEN_SYMBOL },
+  }
+  const rows = splitShareRows(record, splitLinkKey(new Fr(0x5917n), 0), {
+    requesterTag: "demo",
+    requesterAddress: hash("2c"),
+    networkId,
+    payDetailsSeed: `0x${"7c".repeat(16)}`,
+  })
+  return { record, rows }
+}
+
 export function demoRequests(now: number, networkId: string): StoredRequest[] {
   const token = { tokenAddress: DEMO_L2_TOKEN, tokenDecimals: 18, networkId }
   return [

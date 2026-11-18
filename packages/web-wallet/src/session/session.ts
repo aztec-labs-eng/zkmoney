@@ -31,6 +31,7 @@ import {
   createTransfers,
   createOperations,
   createPayDetails,
+  createSplits,
   createPaylinks,
   createBalances,
   createBridgeIns,
@@ -328,6 +329,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const payDetails = signIn ? createPayDetails({ db }) : null
+  const splits = signIn ? createSplits({ db }) : null
   const account: AccountService | null =
     signIn && accountRecord
       ? openAccount({
@@ -385,6 +387,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     xmtpCursors,
     xmtpInbox,
     payDetails,
+    splits,
     owedClaims: createOwedClaims({ db }),
     withdrawFunnel: createWithdrawFunnel({ db }),
     burnDurations: createBurnDurations({ db }),
@@ -538,6 +541,8 @@ export function openSession(deps: SessionDeps): Session {
     xmtpInbox: core.xmtpInbox,
     /** The account's ways to get paid outside zk.money; a visitor has none. */
     payDetails: core.payDetails,
+    /** The account's split bills; a visitor has none. */
+    splits: core.splits,
     /** Link claims' `claimed` events still to send. */
     owedClaims: core.owedClaims,
     /** The withdraw funnel phases already reported. */

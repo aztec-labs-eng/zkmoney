@@ -54,6 +54,7 @@ import {
   demoClaimFragments,
   demoContacts,
   demoRequests,
+  demoSplit,
   demoTransactions,
   demoWithdrawals,
   recoveryDeposits,
@@ -325,6 +326,9 @@ export async function seedDemo(
     await seedDeposits(session, activityDeposits(now))
     await seedBridgeIns(session, now)
     await session.payDetails?.apply({ type: "found", ...PAY_DETAILS })
+    const split = demoSplit(now, config.network)
+    await session.splits?.apply({ type: "found", ...split.record })
+    for (const row of split.rows) await session.requests.add(row)
     const claims = demoClaimFragments()
     console.info(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,

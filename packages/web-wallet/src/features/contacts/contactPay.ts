@@ -57,7 +57,8 @@ export async function recipientUpgraded(
   }
 }
 
-async function resolveContact(session: Pick<Session, "page">, tag: string) {
+/** The tag's account as the registry has it; throws for a tag with none or one not yet upgraded. */
+export async function resolveContact(session: Pick<Session, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
   if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
   if (resolved.status !== "resolved")
@@ -225,35 +226,58 @@ async function sendResolved(
 }
 
 /** Announce a payment request over XMTP and persist the outgoing row on delivery. */
-export async function requestFromContact(
-  session: Session,
-  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
+/** A request as its contact gets it over XMTP. */
+export interface ContactRequest {
+  tag: string
+  /** A field: the fulfilling send carries it in the on-chain `Transfer.meta`. */
+  requestId: string
+  requesterTag: string
+  amountAtomic: string
+  token: { address: string; symbol: string; decimals: number }
+  /** The wire value a receiver compares: another network's packet is dropped. */
+  networkId: string
+  note?: string
+}
+
+/** Sends a request to its contact over XMTP; throws when it did not reach them. */
+export async function announceRequest(
+  session: Pick<Session, "page">,
+  request: ContactRequest,
 ): Promise<void> {
   const xmtp = getXmtpSender()
   if (!xmtp) {
     throw new WalletError(xmtpUnavailableCode(getXmtpUiState()))
   }
-  const resolved = await resolveContact(session, args.tag)
-  const { tokenService, wallet } = await accountKitOf(session)
-  const token = await tokenService.fetchTokenInformation()
-  // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
-  const requestId = Fr.random().toString()
-  const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
-
+  const resolved = await resolveContact(session, request.tag)
+  const { tag: _tag, ...packet } = request
   const status = await new RequestBroadcaster(xmtp).announce({
     recipientXmtpAddress: resolved.xmtpAddress,
-    requestId,
-    requesterTag: args.requesterTag,
-    amountAtomic,
-    token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-    // The wire value a receiver compares: another network's packet is dropped.
-    networkId: wallet.networkId,
-    note: args.note,
+    ...packet,
   })
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
   if (status.status === "failed") {
     throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
   }
+}
+
+export async function requestFromContact(
+  session: Session,
+  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
+): Promise<void> {
+  const { tokenService, wallet } = await accountKitOf(session)
+  const token = await tokenService.fetchTokenInformation()
+  const requestId = Fr.random().toString()
+  const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
+
+  await announceRequest(session, {
+    tag: args.tag,
+    requestId,
+    requesterTag: args.requesterTag,
+    amountAtomic,
+    token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+    networkId: wallet.networkId,
+    note: args.note,
+  })
 
   await session.requests.add({
     id: requestId,

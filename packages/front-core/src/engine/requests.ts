@@ -65,6 +65,12 @@ export interface StoredRequest {
   shortLink?: string
   /** The ways to get paid outside zk.money its link shows. */
   payDetails?: PayDetailsRef
+  /** The split bill it is a share of: the split's index, and the share's place in it. */
+  split?: { index: number; share: number }
+  /** Who owes a share sent as a link, by the name the requester gave. */
+  payerName?: string
+  /** The requester marked it paid outside zk.money: it reads paid with no payment to show. */
+  paidOutside?: boolean
 }
 
 /** A request as screens read it: its status with the payment folded in. */
@@ -97,6 +103,8 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
+  /** The requester was paid some other way: an outgoing request that reads pending reads paid. */
+  markPaidOutside(id: string): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -161,12 +169,13 @@ export type RequestEvent =
   | { type: "remind"; at: number }
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
+  | { type: "paidOutside" }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded.
+ * is reminded or marked paid outside zk.money.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -187,6 +196,10 @@ export function requestTransition(
       return { ...row, status: "cancelled" }
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
+    case "paidOutside":
+      return row.direction === "outgoing" && !row.paidOutside
+        ? { ...row, paidOutside: true }
+        : undefined
   }
 }
 
@@ -250,6 +263,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
+    markPaidOutside: (id) => apply(id, { type: "paidOutside" }),
     remove: store.remove,
   }
 }
@@ -266,7 +280,8 @@ export const FUNDING_SKEW_MS = 2 * 60_000
  * Each request with its status as the chain has it, whatever the user did to it since. A migrated
  * `paid` request is paid. An incoming request is paid while a send carrying its id in
  * `Transfer.meta` has not failed. An outgoing one is paid by a receive carrying its id, from its
- * contact when it names one, that covers the token and amount. A claimed deposit to a request
+ * contact when it names one, that covers the token and amount; with none, one its requester marked
+ * paid outside zk.money is paid. A claimed deposit to a request
  * link's address pays one request there: the oldest live one, else the newest cancelled one, and no
  * request whose payment another already counts. An edit mints another request at the same address
  * and cancels the one it replaces, which a paid request refuses, so two live requests there mean the
@@ -304,6 +319,7 @@ export function resolveRequests(
         fulfillmentSatisfiesRequest(request, tx as TokenTransaction),
     )
     if (receive) paid.set(request.id, receive.txHash)
+    else if (request.paidOutside) paid.set(request.id, undefined)
   }
 
   const used = new Set([...paid.values()].flatMap((hash) => (hash ? [hash.toLowerCase()] : [])))

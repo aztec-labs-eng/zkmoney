@@ -98,12 +98,15 @@ export function HowTheyCanPayRow({
 export function HowTheyCanPay({
   store,
   shown,
+  ethereum = true,
   save,
   onShow,
   onBack,
 }: {
   store: PayDetailsStore
   shown: readonly number[] | undefined
+  /** The request takes payments from any Ethereum wallet: it holds a deposit address. */
+  ethereum?: boolean
   save: (details: PayDetails) => Promise<void>
   onShow: (ways: readonly number[]) => void
   onBack: () => void
@@ -194,12 +197,14 @@ export function HowTheyCanPay({
           description={copy.zkMoneyNote}
           trailing={<StatusPill label={copy.alwaysOn} />}
         />
-        <SettingsRow
-          icon="link"
-          label={copy.ethereumLabel}
-          description={copy.ethereumNote}
-          trailing={<StatusPill label={copy.alwaysOn} />}
-        />
+        {ethereum && (
+          <SettingsRow
+            icon="link"
+            label={copy.ethereumLabel}
+            description={copy.ethereumNote}
+            trailing={<StatusPill label={copy.alwaysOn} />}
+          />
+        )}
       </GlassRowCard>
       <TitledGlassRowCard title={copy.otherWays}>
         {methods.map((method) => {

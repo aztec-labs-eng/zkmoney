@@ -12,4 +12,6 @@ export default {
   notInContacts: "Not in your contacts",
   emptyReceived: "No requests to you.",
   emptySent: "No requests waiting to be paid.",
+  splitBill: "Split bill",
+  splitPaid: "{paid} of {count} paid",
 } as const

@@ -27,10 +27,15 @@ import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
 import { useSession } from "../../session/session"
 import { useDomEffect } from "../../ui/useDomEffect"
+import { SplitBill } from "../requests/splits/SplitBill/SplitBill"
+import { splitPath, type SplitScreenState } from "../requests/splits/splitPath"
+import { splitActions, type CreatedSplit } from "../requests/splits/splitSave"
+import receiveCopy from "./ReceiveScreen.copy"
 
 /**
- * New request, routed at /receive: the amount and note, then who from. A contact gets it in their
- * Received list; anyone else scans the code or opens the link. Full screen shows the live code and
+ * New request, routed at /receive: the amount and note, then who from. One person scans the code or
+ * opens the link, and a contact named under it gets it in their Received list; Split bill asks
+ * several people for their share. Full screen shows the live code and
  * saves or prints the permanent one.
  */
 export function ReceiveScreen() {
@@ -98,12 +103,13 @@ export function ReceiveScreen() {
   const session = useSession()
   const tokenBuilt = useStore(session.token ?? NO_SERVICE, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const [who, setWho] = useState<"contact" | "anyone">("anyone")
+  const [who, setWho] = useState<"one" | "split">("one")
   const [sending, setSending] = useState<string>()
   const [sendError, setSendError] = useState("")
   const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
-  const [choosingWays, setChoosingWays] = useState(false)
+  const [choosingWays, setChoosingWays] = useState<"code" | "split">()
+  const [splitWays, setSplitWays] = useState<readonly number[]>()
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
 
@@ -143,6 +149,13 @@ export function ReceiveScreen() {
       }
       setSending(undefined)
     }
+  }
+
+  const splitCreated = async (created: CreatedSplit) => {
+    // The split's requests are the rows; the code holding the same amount would be another.
+    await clearAmount().catch((err) => console.warn("[receive] code not cleared:", err))
+    const state: SplitScreenState = { ready: true, unsent: created.unsent.map((u) => u.share) }
+    navigate(splitPath(created.index), { state })
   }
 
   const tab = (value: typeof who, label: string, icon: string) => (
@@ -213,11 +226,16 @@ export function ReceiveScreen() {
         {form.error && <span className="ww-receive__error">{form.error}</span>}
       </section>
       <span className="ww-receive__who">Who from?</span>
-      <div className="ww-request-who" role="tablist" aria-label="Who from" data-who={who}>
-        {tab("contact", "A contact", "person")}
-        {tab("anyone", "Anyone", "link")}
+      <div
+        className="ww-request-who"
+        role="tablist"
+        aria-label={receiveCopy.whoFrom}
+        data-who={who}
+      >
+        {tab("one", receiveCopy.onePerson, "person")}
+        {tab("split", receiveCopy.splitBill, "calculator")}
       </div>
-      {who === "anyone" ? (
+      {who === "one" ? (
         <div role="tabpanel" className="ww-request-anyone">
           <div className="ww-request-anyone__code">
             <button
@@ -257,22 +275,31 @@ export function ReceiveScreen() {
             <HowTheyCanPayRow
               store={session.payDetails}
               shown={code?.ways}
-              onClick={() => setChoosingWays(true)}
+              onClick={() => setChoosingWays("code")}
             />
           )}
         </div>
       ) : (
-        <div role="tabpanel">
-          <RequestContactPicker
-            sending={sending}
-            dimmed={!amount}
-            onRequest={(tag) => void requestContact(tag)}
-          />
-          {sendError && <span className="ww-receive__error">{sendError}</span>}
-          {sendHint && <span className="ww-receive__hint">{sendHint}</span>}
-        </div>
+        session.payDetails &&
+        session.splits && (
+          <div role="tabpanel" className="ww-request-split">
+            <SplitBill
+              total={amount}
+              note={form.note}
+              payDetails={session.payDetails}
+              ways={splitWays}
+              onChooseWays={() => setChoosingWays("split")}
+              onNeedAmount={() => {
+                setShake(true)
+                amountInput.current?.focus()
+              }}
+              create={splitActions(session, session.splits).create}
+              onCreated={(created) => void splitCreated(created)}
+            />
+          </div>
+        )
       )}
-      {who === "anyone" && (
+      {who === "one" && (
         <section className="ww-receive__rows">
           <PrimaryGradientButton
             title={phone ? "Share link" : copied ? "Copied" : "Copy link"}
@@ -291,6 +318,18 @@ export function ReceiveScreen() {
           )}
         </section>
       )}
+      {who === "one" && (
+        <div className="ww-request-split">
+          <span className="ww-contacts__label">{receiveCopy.orContact}</span>
+          <RequestContactPicker
+            sending={sending}
+            dimmed={!amount}
+            onRequest={(tag) => void requestContact(tag)}
+          />
+          {sendError && <span className="ww-receive__error">{sendError}</span>}
+          {sendHint && <span className="ww-receive__hint">{sendHint}</span>}
+        </div>
+      )}
     </>
   )
 
@@ -298,10 +337,13 @@ export function ReceiveScreen() {
     return (
       <HowTheyCanPay
         store={session.payDetails}
-        shown={code?.ways}
+        shown={choosingWays === "split" ? splitWays : code?.ways}
+        ethereum={choosingWays === "code"}
         save={(details) => saveWaysToGetPaid(session, details)}
-        onShow={(ways) => void bestEffort("unknown", setWays(ways))}
-        onBack={() => setChoosingWays(false)}
+        onShow={(ways) =>
+          choosingWays === "split" ? setSplitWays(ways) : void bestEffort("unknown", setWays(ways))
+        }
+        onBack={() => setChoosingWays(undefined)}
       />
     )
 

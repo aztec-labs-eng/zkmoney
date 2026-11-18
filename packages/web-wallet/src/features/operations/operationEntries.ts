@@ -21,6 +21,7 @@ const REPORT_CONTEXT: Partial<Record<string, string>> = {
   "deposit": "deposit:resolve",
   "request-link": "request-link:create",
   "pay-details": "pay-details:save",
+  "split": "split:save",
 }
 
 function failureText(record: OperationRecord, copy: ReturnType<typeof flowCopy>): string {

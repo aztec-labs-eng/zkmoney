@@ -32,6 +32,7 @@ export type OperationFlow =
   | "deposit"
   | "request-link"
   | "pay-details"
+  | "split"
   | "migration"
   | "migration-arrival"
   | "savings"

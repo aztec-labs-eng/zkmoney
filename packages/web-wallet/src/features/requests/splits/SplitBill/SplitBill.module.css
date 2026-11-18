@@ -1,0 +1,53 @@
+.amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.mine {
+  color: var(--text-secondary);
+}
+
+.trailing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mini {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 72px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), 0.06);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.12);
+  color: var(--text-secondary);
+}
+
+.mini input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+}
+
+.addButton {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.owed {
+  color: var(--accent-green);
+}

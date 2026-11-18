@@ -134,6 +134,18 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     },
     thrown: "They didn't go through. Save them again.",
   },
+  "split": {
+    live: "Saving",
+    failed: "Split bill not saved",
+    busy: "Waiting for your split bill to save",
+    icon: "calculator",
+    outcome: "operation",
+    causes: {
+      interrupted: "The tab closed before it was sent. Open the split bill to save it again.",
+      dropped: "The network turned it down. Open the split bill to save it again.",
+    },
+    thrown: "It didn't go through. Open the split bill to save it again.",
+  },
   "migration": {
     live: "Upgrading",
     failed: "Upgrade failed",

@@ -7918,7 +7918,8 @@ details[open] .ww-withdraw__warning-chevron {
   transition: transform 0.2s ease;
   will-change: transform;
 }
-.ww-request-who[data-who="anyone"]::before,
+.ww-request-who[data-who="split"]::before,
+.ww-request-who[data-who="custom"]::before,
 .ww-request-who[data-who="received"]::before {
   transform: translateX(100%);
 }
@@ -7968,6 +7969,12 @@ details[open] .ww-withdraw__warning-chevron {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
+}
+/* Split bill's form, and One person's contact picker under its link. */
+.ww-request-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
 }
 .ww-request-anyone__code {
   display: flex;

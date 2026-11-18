@@ -417,8 +417,9 @@ const directoryOf = (contacts: readonly ContactRow[]): TxContactDirectory => ({
   lookup: (idOrTag) => contacts.find((c) => c.id === idOrTag || c.tag === idOrTag),
 })
 
+/** A link paid in zk.money or by deposit; one paid outside it moved no funds here. */
 const isPaidLink = (r: PaymentRequest) =>
-  r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
+  r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled" && !r.paidOutside
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778

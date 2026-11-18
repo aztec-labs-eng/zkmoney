@@ -1,8 +1,11 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { selectRequests } from "@obsidion/front-core"
-import { GradientText, Icon } from "@obsidion/web-ds"
+import { ActivityListRow, GradientText, Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
+import { usdAtomic } from "../../../ui/format"
+import { splitPath } from "../splits/splitPath"
+import { useOpenSplits } from "../splits/useSplits"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -37,7 +40,12 @@ function Requests() {
   const [box, setBox] = useState<Box>("sent")
   const others = useNonContactRequests().requests.length
   const { sent, received, receivedCount } = selectRequests(feed, others)
-  const visible = box === "received" ? received : sent
+  // A split's shares show under their split.
+  const visible =
+    box === "received"
+      ? received
+      : sent.filter((item) => !(item.kind === "request" && item.request.split))
+  const splits = useOpenSplits()
   const { hydrated } = feed
 
   const tab = (value: Box, label: string, icon: string) => (
@@ -96,11 +104,26 @@ function Requests() {
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && (
           <div className={`${styles.requestsList}${phone ? "" : ` ${styles.requestsListHover}`}`}>
+            {box === "sent" &&
+              splits.map((view) => (
+                <ActivityListRow
+                  key={view.split.index}
+                  avatarIcon="calculator"
+                  counterparty={view.split.note || copy.splitBill}
+                  timestamp={fmt(copy.splitPaid, {
+                    paid: view.shares.filter((s) => s.status !== "waiting").length,
+                    count: view.shares.length,
+                  })}
+                  amount={usdAtomic(view.owedAtomic - view.paidAtomic, view.split.token.decimals)}
+                  statusLabel="Owes you"
+                  onClick={() => navigate(splitPath(view.split.index))}
+                />
+              ))}
             {visible.map((item) => (
               <ActivityRow key={item.id} item={item} compact={phone} />
             ))}
             {box === "received" && <NonContactRequestsEntry title={copy.notInContacts} />}
-            {visible.length === 0 && (box === "sent" || others === 0) && (
+            {visible.length === 0 && (box === "sent" ? splits.length === 0 : others === 0) && (
               <span className={styles.requestsEmpty}>
                 {box === "received" ? copy.emptyReceived : copy.emptySent}
               </span>

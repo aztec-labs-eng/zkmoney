@@ -37,6 +37,8 @@ export enum LinkKind {
   Request = 2,
   /** An account's ways to get paid outside zk.money; a request link carries its seed. */
   PayDetails = 3,
+  /** A split bill: who owes the requester what. Only the requester's own devices read it. */
+  Split = 4,
 }
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.

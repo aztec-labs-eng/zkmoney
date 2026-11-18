@@ -39,6 +39,8 @@ import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
+import { SplitScreen } from "./features/requests/splits/SplitScreen/SplitScreen"
+import { SPLIT_ROUTE } from "./features/requests/splits/splitPath"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
@@ -440,6 +442,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       <Route path="contacts" element={<ContactsScreen />} />
                                       <Route element={<ActionGate action="requests" />}>
                                         <Route path={REQUESTS_PATH} element={<RequestsScreen />} />
+                                        <Route path={SPLIT_ROUTE} element={<SplitScreen />} />
                                         <Route
                                           path={NON_CONTACT_REQUESTS_PATH}
                                           element={<NonContactRequestsScreen />}
