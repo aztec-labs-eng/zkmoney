@@ -130,7 +130,7 @@ After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstrap
 
 ## Build the store version
 
-The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet until the app's keys at rest allow it ([why](../../docs/mobile/README.md#what-the-app-does)).
+The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet while the page cannot pay mainnet's fees ([why](../../docs/mobile/README.md#where-keys-rest)). On Android, the store build also needs `auth.zk.money` to name it, which #4284, a draft on `main`, does once the Play App Signing key's fingerprint is in ([why](../../docs/mobile/android.md#signing-in)).
 
 1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment, and the node's key from its `WEB_WALLET_NODE_API_KEY` secret:
 

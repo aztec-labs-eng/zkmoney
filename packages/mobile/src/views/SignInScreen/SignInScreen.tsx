@@ -1,5 +1,5 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { StyleSheet, View } from "react-native"
+import { Linking, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Announced,
@@ -9,6 +9,7 @@ import {
   Card,
   color,
   GradientSpinner,
+  LinkRow,
   size,
   space,
   Text,
@@ -17,6 +18,9 @@ import { debugText } from "../../logic/failure/failure"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./SignInScreen.copy"
+
+const TERMS_URL = "https://docs.zk.money/terms"
+const PRIVACY_URL = "https://docs.zk.money/privacy-policy"
 
 interface Props {
   /** Absent when this build cannot sign in. */
@@ -51,7 +55,7 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
   return (
     <View style={styles.screen}>
       <Backdrop kind="landing" />
-      <View style={[styles.center, { paddingBottom: insets.bottom }]}>
+      <View style={[styles.center, { paddingBottom: insets.bottom + space[40] }]}>
         <View style={styles.hero}>
           <BrandLockup />
           <Text variant="landing" align="center" style={styles.title} accessibilityRole="header">
@@ -82,6 +86,14 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
           )}
         </View>
       </View>
+      <View style={[styles.legal, { bottom: insets.bottom + space[24] }]}>
+        <LinkRow
+          links={[
+            { label: copy.terms, onPress: () => void Linking.openURL(TERMS_URL) },
+            { label: copy.privacy, onPress: () => void Linking.openURL(PRIVACY_URL) },
+          ]}
+        />
+      </View>
     </View>
   )
 }
@@ -89,7 +101,14 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   corner: { position: "absolute", left: space[16] },
-  center: { flex: 1, justifyContent: "center", paddingHorizontal: space[16], gap: space[32] },
+  center: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: space[16],
+    paddingTop: space[40],
+    gap: space[32],
+  },
+  legal: { position: "absolute", left: 0, right: 0 },
   hero: { alignItems: "center", gap: space[12] },
   title: { marginTop: space[20] },
   actions: { gap: space[16] },

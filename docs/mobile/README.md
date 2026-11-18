@@ -72,7 +72,7 @@ The state carries the bridge's version, `protocol`. The app compares it with its
 
 The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. Beside it, a second sqlite database named the same way holds what the web wallet keeps on disk of each account: its transfers, links and deposits, how far each of their scans got, and its contact book. Each account's records sit under one prefix, `obsidion.<address>.`, shaped like a web wallet Session's namespace with the address for its id, and open through front-core's `openSessionCore` as the web wallet's do. A relaunch reads them back and scans only what is new, so a contact someone deleted stays deleted. Both databases are encrypted with a key the app keeps on the phone ([Where keys rest](#where-keys-rest)). A web view without OPFS keeps both databases in memory, and the state says so. Signing out deletes both.
 
-The app is built for iPhone only. Nobody has run it on an iPad.
+On iOS, the app is built for iPhone only. Nobody has run it on an iPad.
 
 ## The boot checks
 
@@ -104,7 +104,7 @@ The page runs the web wallet's rule for a device that has never held the account
 2. The signature recovers to two possible public keys. The account a candidate predicts on Ethereum lists the keys installed on it. That list picks the passkey's key and gives the account's whole key set.
 3. The Registry's record must name the address a candidate derives with that set. The account's name is the one the passkey carries, when it hashes to the name that record registered.
 
-Only the passkey an account was created with derives its master key, so a backup passkey finds no account. An account registered only on a retired rollup finds none either. A refusal is passkey-web's own error, such as `NoWalletForPasskeyError`, worded for an iPhone.
+The page derives a master key from the passkey's PRF output alone. A backup passkey's PRF opens an envelope that holds the master key, and the page opens no envelope, so a backup passkey finds no account. An account registered only on a retired rollup finds none either. A refusal is passkey-web's own error, such as `NoWalletForPasskeyError`, worded for an iPhone.
 
 The page then registers the account in the PXE. Its signer asks the app ([Signing a payment](#signing-a-payment)). A PXE holds one account. When it lists another account, from a sign-in on an earlier launch, the page has the app forget the store key, deletes its data and boots the wallet again under a new key before it registers this one. The PXE lists an account once its registration finished. A page killed halfway through one leaves that account's keys unlisted, which this check cannot see: the PXE has no call that lists the keys it holds.
 
@@ -139,10 +139,10 @@ A signed-in account can send to a name, make a paylink and make a request link (
 - **The TEE signer.** A send needs the token's co-signer, which a balance does not. The first payment connects it, through front-core's `openTeeSigner`.
 - **Each payment is an operation.** A send and a paylink run through front-core's `runOperation`, as the web wallet's do, and the account's operations store keeps their records in the wallet database. The reply comes when the node has the transaction, and its record stays `sent` until a task reads its receipt and settles it. The activity reads a link's funding from its record.
 - **One payment at a time.** The page refuses the next payment while a payment proves or waits for its block, then reads the balance again. The sdk holds a send until the one before it is in a block, and a payment that waited there could outlast the two minutes the app allows its signature ([Signing a payment](#signing-a-payment)). Sent records hold the next payment across a reload too, until the chain settles them. At sign-in, a record an earlier launch left before its hash ends, because nothing will send it now: it fails when its proof had begun, and is dropped when nothing was proven.
-- **A paylink's address exists only in the reply.** The record holds no address, so the screen says to share the link before leaving.
+- **The wallet database keeps each payment.** The page's scan stores the account's transfers, and front-core's `rebuildPaylinks` recovers each link the account made, address included, from the chain with the master key, in the links pass front-core's `chainPass` runs (`src/app/activity.ts`). Activity lists both. A payment's record holds no address, so until that pass finds the link its address is only in the reply, and the screen says to share the link before leaving.
 - **`<wallet>` is the network's web wallet** (front-core's `walletBaseUrl`). `VITE_LINK_ORIGIN` names another, such as a local one for the sandbox.
 
-On the sandbox, a scripted run in a browser has the page send to another account's name, make a paylink that the web wallet claims and make a request link that the web wallet opens, with a virtual passkey standing in for iOS. No phone has paid.
+On the sandbox, a scripted run in a browser has the page send to another account's name, make a paylink that the web wallet claims and make a request link that the web wallet opens, with a virtual passkey standing in for iOS. On staging, an iPhone has signed in, paid and made paylinks with the app, and a Pixel 7a has signed in and paid ([the Android app](./android.md#signing-in)).
 
 ## Creating a passkey
 
@@ -156,7 +156,7 @@ On the sandbox, a scripted run in a browser has the page send to another account
 - **iOS creates a passkey on this phone alone**, through `ASAuthorizationPlatformPublicKeyCredentialProvider`. The app offers no security key, and passkey-web's phone route refuses a passkey another device made. If iOS gives no PRF output at creation, the read asks for Face ID a second time.
 - **A sandbox build replays a recording.** iOS cannot ask under `localhost`, so `createPasskeyFromRecord` takes a `RecordedCreation`: the handle, iOS's answer and the read. Like a recorded sign-in, it must come from a passkey to throw away. A release build refuses it.
 
-Nobody has created a passkey through the app on a phone yet. A failed creation leaves the passkey on the phone, where the person deletes it in the Passwords app: the page's call that asks a browser to forget one does not reach iOS.
+No screen creates a passkey yet. A test build on an iPhone, with a button added for the test, and a debug build on a Pixel 7a, called through its debugger, have each created one. Both phones gave the PRF outputs at creation, so the second read has not run on a phone. A failed creation leaves the passkey on the phone, where the person deletes it in the Passwords app: the page's call that asks a browser to forget one does not reach iOS.
 
 ## Signing a payment
 
@@ -187,7 +187,7 @@ In the app, `ChonkProver.swift` writes the steps to a file and calls the framewo
 - **The app carries one Aztec version's prover.** `scripts/sync-prover.mjs`, the module's podspec, `ChonkProver.swift` and `EngineHost.swift` name version 6. An app that carries a second version, as during a migration, needs each of them once more.
 - **The app's minimum is iOS 18.4.** The app links the framework, which loads on no earlier iOS. Signing in also needs iOS 18.0, the first iOS that gives an app a passkey's PRF outputs. `app.config.ts` and the module's podspec set it, and `pnpm prover:sync` refuses a framework that needs a later iOS than either.
 
-No transaction of the wallet's own has gone through the native prover: a simulator holds no passkey that could sign one. No phone has run it either.
+A simulator cannot prove one of the wallet's own transactions natively: it holds no passkey that could sign one. An iPhone 16 Pro has proved them natively with a staging build since 2026-11-15. One proof there took about 4 seconds, read from the app's file dates, because that build came before the proof log above.
 
 ## Where keys rest
 
@@ -203,7 +203,9 @@ A sign-out, and another account's sign-in, has the app forget the key before the
 
 `pnpm test:browser` in `packages/mobile-engine` runs the databases in Chromium: ciphertext on disk, a typed failure under the wrong key, the delete and fresh start, and the sign-out. `pnpm test:browser:webkit` adds WebKit, which needs `npx playwright install --with-deps webkit` first.
 
-The app still refuses to sign in on mainnet: the encryption has not run on a phone yet, and the page cannot pay mainnet's fees ([What the app does](#what-the-app-does)).
+On 2026-11-18 the encryption passed its checks on Théo's iPhone 16 Pro and Pixel 7a, with staging builds. On each phone, a fresh install signed in and paid, and neither store's files on disk had a SQLite header or held the name of a contact added for the check. A log out and back in left none of the old data. An update over a build that kept the databases in the clear deleted them, and the page opened encrypted ones. A restore or transfer onto another phone, and an update from one encrypted build over another, have not run, at Théo's word. [The Android app](./android.md#where-keys-rest) has the Pixel's details.
+
+The app still refuses to sign in on mainnet (`src/logic/passkey/passkey.ts`), because the page cannot pay mainnet's fees ([What the app does](#what-the-app-does)).
 
 ## Leaving the app
 
@@ -213,11 +215,13 @@ iOS suspends an app soon after it leaves the foreground, and the web view with i
 - **The page asks for time.** `backgroundWork`, in `src/app/lifecycle.ts`, runs the page's long work. It posts `{ kind: "work", body: "start" }` when the first piece starts and `"end"` when the last settles, and Swift holds a `UIApplication` background task in between. A payment holds it from the request until the node has the transaction, not until the block. A native proof holds a task of its own in Swift. No background mode is needed, so `app.config.ts` does not change.
 - **The time is short.** iOS gives about 30 seconds once the app leaves the foreground. That covers a short trip out of the app, not a bb.js proof or a slow node, so the person still needs to keep the app open.
 - **When the time runs out**, iOS calls the task's expiration handler. Swift ends the task and calls `lifecycle` with `expired`, which the page hears when it next runs. The page marks the work that was running as interrupted and aborts the `expired` signal `backgroundWork` gave it, so a record of that work can say so. The work goes on if the app returns.
-- **The state says what runs.** `EngineState.busy` lists the work that needs the app open, `send` or `createPaylink`, and says whether iOS ended its time. A screen that shows it asks the person to keep the app open. None draws it yet.
+- **The state says what runs.** `EngineState.busy` lists the work that needs the app open, `send` or `createPaylink`, and says whether iOS ended its time. A screen that shows it asks the person to keep the app open. None draws it: the leave notice that would, #4146 on iPhone and #4149 on Android, is parked until the core works on both platforms.
 - **The page listens to the app, not to `visibilitychange`.** By WebKit's source, a web view in a window is visible only while its app is out of the background, so the page's own `visibilitychange` should follow the app. Nobody has watched it on a phone, and the event can come after iOS has suspended the page, so the app tells the page instead.
 - **The web view's process is WebKit's to run.** A native proof runs in the app's process, which the background task keeps running. Proving with bb.js, and sending, run in the web view's process. By WebKit's source, WebKit keeps that process running while a request from the app is in flight, which a payment is, and asks iOS for the app's background time itself. Nobody has watched either on a phone.
 
-Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves ([the Android app](./android.md#leaving-the-app)).
+On 2026-11-17, a release build on Théo's iPhone 16 Pro passed three trips out of the app: a payment with 5 to 10 seconds away, a payment with about a minute away, past the 30 seconds, and an idle minute away. Only the outcomes were seen: the page's `busy` state and the prover's log lines were not.
+
+Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves, and a Pixel 7a has run it ([the Android app](./android.md#leaving-the-app)).
 
 ## The store build's settings
 
@@ -237,30 +241,31 @@ Android does the same in `AppLifecycle.kt`, with a foreground service in place o
 
 ## What the app does
 
-The app boots the PXE against the node its config profile names. Its screens copy the web wallet's phone layout, with its font, colors, icons and words, and show only what the page can do. Deposits, withdrawals and notifications have no place on screen. The page's state picks the screen (`src/logic/screen/screen.ts`):
+The app boots the PXE against the node its config profile names. Its screens copy the web wallet's phone layout, with its font, colors, icons and words, and show only what the page can do. Withdrawals and notifications have no place on screen, and a deposit shows only as a row of activity. The page's state picks the screen (`src/logic/screen/screen.ts`):
 
 - **The boot screen**, while the wallet starts or after it failed to: the web wallet's spinner and "Loading zk.money…", with the failure's words while the page tries again.
-- **The landing**, once the wallet is ready: the web wallet's landing, with Log in in place of Create Account. Log in asks iOS for a passkey and signs in the account the page finds. Dismissing the sheet returns to the landing with no message. The button is disabled in a build that cannot sign in.
-- **The shell**, once an account is signed in: the web wallet's phone header, page and tab bar (`src/views/Shell/Shell.tsx`). The header's search looks a name up as the user types, and a name that can be paid opens the pay sheet. The menu holds the pages and Log out, which asks first, as the web wallet does, and keeps the menu up until the page has signed out. The page's last state shows the account until its reload, so the shell waits for that. When the delete failed, the landing says the data stayed.
+- **The landing**, once the wallet is ready: the web wallet's landing, with Log in in place of Create Account. Log in asks the phone for a passkey and signs in the account the page finds. Dismissing the sheet returns to the landing with no message. The button is disabled in a build that cannot sign in.
+- **The shell**, once an account is signed in: the web wallet's phone header, page and tab bar (`src/views/Shell/Shell.tsx`). The header's search looks a name up as the user types, and a name that can be paid opens the pay sheet. The menu holds the pages and Log out, which asks first and keeps the menu up until the page has signed out. It asks the web wallet's question, without the web wallet's warning that a transaction is still being sent. The page's last state shows the account until its reload, so the shell waits for that. When the delete failed, the landing says the data stayed.
 
-The shell has the three pages of the web wallet's tab bar that the app can fill:
+The tab bar holds the three of the web wallet's pages that the app can fill, and the menu adds Activity:
 
-- **Home**: the balance, with Receive and Send. The balance is in dollars, floored to the cent, as the web wallet shows it. The page says so while a deposit may be missing from the figure.
+- **Home**: the balance, with Receive and Send, and the three newest rows of activity, or of what is pending, with View all. The balance is in dollars, floored to the cent, as the web wallet shows it. The page says so while a deposit may be missing from the figure.
 - **Requests**: the web wallet's New request page. It makes a request link for the amount, or none for any amount, and the note as the user types, and shows it as the web wallet's code with Share link. An account whose passkey carries no name cannot ask.
-- **Send**: Send via paylink, the web wallet's "What is a paylink?" explainer, and the recent contacts, with View all contacts.
+- **Send**: Send via paylink, the web wallet's "What is a paylink?" explainer, and the recent contacts, with View all contacts. That opens Contacts, with its own search. A contact's page shows the transfers with them as a chat, with Send. It adds someone new to the book, and renames or deletes a saved contact.
+- **Activity**: the account's transfers, the links it made and its deposits, filtered by kind and grouped by day. A row opens the transaction's detail sheet, which shares and copies a link the account made.
 
-A send to a name and a paylink open the web wallet's pay sheet (`src/views/PaySheet/PaySheet.tsx`): an amount within the balance and a note, a review, then the passkey while the page proves. A send ends on what was sent. A paylink ends on the link, with Share and Copy paylink. Leaving a paylink that was never shared or copied asks first, because the app shows it nowhere else.
+A send to a name and a paylink open the web wallet's pay sheet (`src/views/PaySheet/PaySheet.tsx`): an amount within the balance and a note, a review, then the passkey while the page proves. A send ends on what was sent. A paylink ends on the link, with Share and Copy paylink. Leaving a paylink that was never shared or copied asks first. Its words still say the app won't show the link again, though Activity lists it once the page has rebuilt it from the chain.
 
 A sandbox build cannot ask for a passkey, so a development build of one signs in with a test passkey's recorded answer, which it reads from `EXPO_PUBLIC_TEST_PASSKEY` ([how to set it](../../packages/mobile/README.md#sign-in-on-a-sandbox-build)). The page takes a recorded answer as it takes a fresh one, because it never picks the challenge. The answer holds the PRF outputs that derive the account's master key, so it must come from an account to throw away. The app uses it only when iOS cannot be asked (`src/logic/passkey/passkey.ts`). A release build never reads the variable, so a release build of a sandbox page cannot sign in. No build signs in on mainnet yet ([Where keys rest](#where-keys-rest)).
 
 These are not built:
 
 - **Creating an account.** The app can create a passkey ([Creating a passkey](#creating-a-passkey)), but no screen asks for one, and nothing opens an account with it yet.
-- **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts and deposits) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them, apart from the paylink sweep, which it runs from front-core as the web wallet does. The web wallet's other Tasks and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
-- **A request sent to a name.** The web wallet delivers one to the other wallet over XMTP. The page has no XMTP client: the web wallet's sits in `web-wallet/src`, and each page that started one would add an installation to the account's XMTP inbox, which holds ten. A request from the app is a link.
-- **The links an account made.** The app lists none and takes none back. The account's master key finds its paylinks again (`PaylinkService.recoverPaylinks`), which no screen uses.
+- **Sessions.** The web wallet builds its **Page** and most of its **Session** in `web-wallet/src`, which no package may import. The **Stores** both fronts keep (transfers, links, operations, contacts and deposits) and the **Milestones** open through front-core's `openSessionCore`, which the page calls at sign-in. The page composes its own **Tasks** over them, apart from the paylink sweep, which it runs from front-core as the web wallet does, and builds Activity's feed of transfers, links and deposits from those stores (`src/app/activity.ts`). Requests, withdrawals, Savings moves, upgrades, the web wallet's other **Tasks** and the rest of its **Session** stay in `web-wallet/src` until they move down to front-core.
+- **A request sent to a name.** The web wallet delivers one to the other wallet over XMTP. The page has no XMTP client: the web wallet's sits in `web-wallet/src`. That client registers a new installation in the account's XMTP inbox whenever it starts without its local database, and revokes the inbox's oldest once the inbox holds ten. The page deletes its data at every sign-out, so each sign-in would register one. A request from the app is a link.
+- **Taking a link back.** Activity lists the links an account made, but the app takes none back.
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
-- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
+- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme. Links that open the app, #4053 on iPhone and #4174 on Android, are parked until the core works on both platforms.
 
 ## What the page repeats from the web wallet
 
