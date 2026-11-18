@@ -1,22 +1,18 @@
+import { signupDemoEnabled } from "../../../demo/enabled"
+import { ActivationSteps, StepHero, WithPastUser, DepositHero } from "./ActivationCard"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"
 import { formatUnits } from "viem"
 import { depositOwed, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { GradientHeroCard, GradientSpinner, Icon, TopNavIconButton } from "@obsidion/web-ds"
+import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fireOnboardingEvent } from "../../../lib/analytics"
 import pastUserArt from "../../../assets/onboarding/past-user-banner.webp"
 import pastUserVerifiedArt from "../../../assets/onboarding/past-user-banner-verified.webp"
 import { usdFigure, shortL1Addr } from "../../../ui/format"
-import {
-  ACTIVATION_STEP_COUNT,
-  activationStepNumber,
-  activationSteps,
-  activationStepsLeft,
-  type ActivationStep,
-} from "../activationSteps"
+import { activationSteps, type ActivationStep } from "../activationSteps"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
 import { claimChosenName } from "../oxideOnboarding"
@@ -41,101 +37,8 @@ import copy from "./ActivationHome.copy"
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))
 const PAID_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("standard"), 18))
 const TITLES: Record<ActivationStep["id"], string> = copy.titles
-const tagPitch = (steps: ActivationStep[]) =>
-  activationStepsLeft(steps) === 1 ? copy.tagPitchOne : copy.tagPitch
 const PASSKEY_PITCH = copy.passkeyPitch
 const depositPitch = (amount: string) => fmt(copy.depositPitch, { amount })
-
-/**
- * The welcome card: done steps and the ones after it as rows, the current step as `current`.
- * `detail` is each row's second line.
- */
-function ActivationSteps(props: {
-  testId: string
-  tag: string
-  /** Beside the tag while it can still change. */
-  tagActions?: ReactNode
-  /** Replaces the lede under the tag. */
-  subtitle?: string
-  steps: ActivationStep[]
-  detail: Record<ActivationStep["id"], string>
-  /** Shown beside a row. */
-  beside?: Partial<Record<ActivationStep["id"], ReactNode>>
-  current: ReactNode
-  children?: ReactNode
-  onBack?: () => void
-}) {
-  const at = props.steps.findIndex((step) => !step.done)
-  return (
-    <section className="ww-activation" data-testid={props.testId}>
-      {props.onBack && (
-        <span className="ww-activation__back">
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={props.onBack} />
-        </span>
-      )}
-      <header className="ww-activation__head">
-        <div className="ww-activation__title">
-          <h2 className="ww-activation__welcome">
-            {copy.welcome}
-            <br />
-            <span key={props.tag} className="ww-tag-swap">
-              {fmt(copy.tag, { tag: props.tag })}
-            </span>
-          </h2>
-          {props.tagActions}
-        </div>
-        <p className="ww-activation__lede">{props.subtitle ?? tagPitch(props.steps)}</p>
-      </header>
-      <div className="ww-activation__list">
-        {props.steps.map((step, i) =>
-          i === at ? (
-            <div key={step.id}>{props.current}</div>
-          ) : (
-            <WithPastUser key={step.id} banner={props.beside?.[step.id]}>
-              <div className="ww-activation__step" data-step-done={step.done}>
-                <Icon
-                  name="check-circle"
-                  size={24}
-                  color={step.done ? "var(--accent-green)" : "var(--text-secondary)"}
-                />
-                <span>
-                  <b>{TITLES[step.id]}</b>
-                  <span>{props.detail[step.id]}</span>
-                </span>
-              </div>
-            </WithPastUser>
-          ),
-        )}
-      </div>
-      {props.children}
-    </section>
-  )
-}
-
-function StepHero(props: {
-  step: ActivationStep["id"]
-  title: string
-  body: ReactNode
-  cta: ReactNode
-}) {
-  return (
-    <div className="ww-activation__hero">
-      <GradientHeroCard
-        avatar={
-          <span className="ww-activation__eyebrow">
-            {fmt(copy.stepOf, {
-              step: activationStepNumber(props.step),
-              count: ACTIVATION_STEP_COUNT,
-            })}
-          </span>
-        }
-        title={props.title}
-        subtitle={props.body}
-        footer={props.cta}
-      />
-    </div>
-  )
-}
 
 /** Shuffle and own-tag chips beside the drawn tag. */
 function TagActions(props: {
@@ -227,16 +130,6 @@ function PastUserBanner(props: { verified: boolean }) {
           {checking ? <GradientSpinner size={12} /> : <Icon name="wallet" size={14} />}
         </button>
       )}
-    </div>
-  )
-}
-
-/** A step with the past-user banner beside it. */
-function WithPastUser(props: { banner: ReactNode; children: ReactNode }) {
-  return (
-    <div className="ww-activation__pair">
-      {props.children}
-      {props.banner}
     </div>
   )
 }
@@ -380,40 +273,27 @@ export function ActivationHome() {
       current={
         <SecureNameNoticeCard
           ask={(note) => (
-            <StepHero
-              step="deposit"
-              title={TITLES.deposit}
+            <DepositHero
               body={
-                <>
-                  {ask?.total !== undefined && ask.remaining !== undefined
-                    ? fmt(copy.depositProgress, {
-                        seen: formatDepositSeen(ask.seen, decimals),
-                        total,
-                        remaining: formatDepositDue(ask.remaining, decimals),
-                      })
-                    : depositPitch(total)}
-                  {note && <span className="ww-activation__note">{note}</span>}
-                </>
+                ask?.total !== undefined && ask.remaining !== undefined
+                  ? fmt(copy.depositProgress, {
+                      seen: formatDepositSeen(ask.seen, decimals),
+                      total,
+                      remaining: formatDepositDue(ask.remaining, decimals),
+                    })
+                  : depositPitch(total)
               }
-              cta={
-                <button
-                  type="button"
-                  className="zkm-btn-reset ww-activation__cta"
-                  data-testid="activation-deposit"
-                  onClick={() => {
-                    if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
-                    setDepositing(true)
-                  }}
-                >
-                  {fmt(copy.deposit, {
-                    amount:
-                      ask?.total !== undefined && ask.remaining !== undefined
-                        ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
-                        : total,
-                  })}
-                  <Icon name="arrow-right" size={14} />
-                </button>
+              note={note}
+              amount={
+                ask?.total !== undefined && ask.remaining !== undefined
+                  ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
+                  : total
               }
+              onDeposit={() => {
+                if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
+                setDepositing(true)
+              }}
+              explore={signupDemoEnabled && total === "$1" && !ask?.seen}
             />
           )}
         />

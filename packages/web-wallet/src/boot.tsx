@@ -5,7 +5,18 @@
 // through a dynamic import that only runs once the patching is done. Any build without
 // VITE_PROFILER folds the comparison to a literal false and drops the zone.js load out of the
 // bundle — which is why the flag is spelled inline rather than imported (src/profiling/README.md).
+import { signupDemoEnabled } from "./demo/enabled"
+
 async function boot() {
+  if (
+    signupDemoEnabled &&
+    ((location.pathname === "/" && location.search === "?=demo") ||
+      location.pathname === "/demo-signup")
+  ) {
+    const { mountDemo } = await import("./demo/mountDemo")
+    mountDemo()
+    return
+  }
   console.info(`[boot] commit ${__BUILD_COMMIT__}`)
   if (import.meta.env.VITE_PROFILER === "true") {
     await import("zone.js")

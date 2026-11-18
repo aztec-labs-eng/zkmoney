@@ -29,6 +29,7 @@ export default {
   depositProgress:
     "{seen} of {total} received. Deposit at least {remaining} more to activate your account.",
   deposit: "Deposit {amount}",
+  explore: "Explore demo wallet",
   claimFree: "Claim for free",
   makeDeposit: "Make my deposit {price}",
 } as const
