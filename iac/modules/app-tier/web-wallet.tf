@@ -18,6 +18,7 @@ module "web_wallet" {
   proxy_lambda_zip_path  = var.web_wallet_proxy_lambda_zip_path
   basic_auth_required    = var.web_wallet_basic_auth_required
   ios_link_apps          = var.web_wallet_ios_link_apps
+  android_link_apps      = var.web_wallet_android_link_apps
   web_acl_arn            = one(module.waf_web_wallet[*].web_acl_arn)
 
   svc_proxy_subnet_ids         = local.core.private_subnet_ids
