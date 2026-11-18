@@ -92,7 +92,7 @@ export function BackupPickStep({
             <span data-testid="signup-backup-refused">{copy.backup.refusedBody}</span>
           </InfoBox>
         ) : (
-          <p className={styles.done}>
+          <p className={`zkm-type-body-sm ${styles.done}`}>
             <Icon name="check-circle-fill" size={14} />
             {created(root, manager)}
           </p>
@@ -114,7 +114,7 @@ export function BackupPickStep({
             ))}
           </div>
         )}
-        <p className={styles.later}>{copy.backup.later}</p>
+        <p className={`zkm-type-caption ${styles.later}`}>{copy.backup.later}</p>
       </SheetShell>
     </OnboardingCard>
   )

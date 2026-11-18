@@ -17,6 +17,8 @@ export interface ProtectionCardProps {
   defaultOpen?: boolean
   /** The level as a tinted pill, as on the passkey-ready card; plain text by default. */
   pill?: boolean
+  /** A section of an enclosing card: no border, corners or tint of its own. */
+  flush?: boolean
   testId?: string
 }
 
@@ -31,12 +33,13 @@ export function ProtectionCard({
   children,
   defaultOpen = false,
   pill = false,
+  flush = false,
   testId,
 }: ProtectionCardProps) {
   const [open, setOpen] = useState(defaultOpen)
   return (
     <section
-      className={`zkm-protection zkm-protection--${level}`}
+      className={`zkm-protection zkm-protection--${level}${flush ? " zkm-protection--flush" : ""}`}
       aria-label={title}
       data-testid={testId}
       data-level={level}

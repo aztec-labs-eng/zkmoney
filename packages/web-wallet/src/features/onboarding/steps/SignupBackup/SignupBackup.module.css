@@ -12,14 +12,6 @@
 .passkey {
   padding: var(--space-12) var(--space-16);
 }
-/* The protection row sits flush inside the card. */
-.card :global(.zkm-protection) {
-  border-width: 0;
-  border-top-width: 1px;
-  border-color: var(--border-hairline);
-  border-radius: 0;
-  background: none;
-}
 /* Two classes, to win over the button reset. */
 .card .add {
   display: flex;
@@ -28,8 +20,6 @@
   width: 100%;
   padding: var(--space-16);
   border-top: 1px solid var(--border-hairline);
-  font-size: 14px;
-  font-weight: 600;
   color: var(--purple-400);
 }
 .choices {
@@ -41,7 +31,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  font-size: 13px;
   color: var(--text-secondary);
 }
 .done > svg {
@@ -50,8 +39,6 @@
 }
 .later {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
   text-align: center;
   color: var(--text-secondary);
 }

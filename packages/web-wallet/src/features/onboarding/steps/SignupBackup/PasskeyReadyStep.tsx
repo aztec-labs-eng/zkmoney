@@ -58,25 +58,28 @@ export function PasskeyReadyStep({
           <div className={styles.passkey}>
             <KeyStatusRow name={row.name} detail={row.detail} />
           </div>
-          <ProtectionCard
-            level={level}
-            title={copy.ready.protection}
-            levelLabel={protectionCopy.levels[level]}
-            defaultOpen={level === "poor"}
-            pill
-            testId="signup-protection"
-          >
-            {protectionSentence({
-              level,
-              passkeys: 1,
-              manager: signupPasskeyManager(passkey),
-              securityKey: passkey.securityKey,
-            })}
-          </ProtectionCard>
+          <div>
+            <ProtectionCard
+              level={level}
+              title={copy.ready.protection}
+              levelLabel={protectionCopy.levels[level]}
+              defaultOpen={level === "poor"}
+              pill
+              flush
+              testId="signup-protection"
+            >
+              {protectionSentence({
+                level,
+                passkeys: 1,
+                manager: signupPasskeyManager(passkey),
+                securityKey: passkey.securityKey,
+              })}
+            </ProtectionCard>
+          </div>
           {offered && !leadsWithBackup && (
             <button
               type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.add}`}
+              className={`zkm-btn-reset zkm-pressable zkm-type-body-semi ${styles.add}`}
               onClick={onAdd}
               disabled={busy}
               data-testid="signup-ready-add"
