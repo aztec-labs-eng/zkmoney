@@ -30,7 +30,7 @@ const config: ExpoConfig = {
     buildNumber: new Date().toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
     associatedDomains: ["webcredentials:staging.zk.money"],
-    config: { usesNonExemptEncryption: true },
+    config: { usesNonExemptEncryption: false },
     infoPlist: { CFBundleURLTypes: [] },
     privacyManifests: {
       NSPrivacyTracking: false,
