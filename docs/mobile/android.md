@@ -129,7 +129,13 @@ The module tells the page where the app is, and keeps the page's work running wh
 
 ## Where keys rest
 
-The app sets `allowBackup` to false, so Android does not back its data up to the cloud. That data includes the web view's storage, where the PXE's data and the wallet database live. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer unless the app's data extraction rules exclude it, and the app has no such rules yet. The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.
+The PXE's data and the wallet database sit in the web view's storage, under `app_webview/` in the app's data. The page encrypts both with a key the app keeps on the phone, as on iOS ([Where keys rest](./README.md#where-keys-rest)), and asks for it over the same channel as its other messages, so only the page's own main frame gets it.
+
+- **The key** is 32 random bytes that the module saves in the app's `no_backup/` folder, encrypted with an AES key of the Android Keystore (`StoreKey.kt`). The Keystore key cannot leave the phone, and Android deletes it with the app. Unlike the iOS key, it opens while the phone is locked, so a page that boots then does not wait.
+- **Backups and transfers.** The app sets `allowBackup` to false, so Android backs nothing up to the cloud. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer. The module's data extraction rules leave `app_webview/` out of both, and its full-backup rules do the same on Android 11 and earlier (`res/xml/`, merged into the app's manifest). Android never copies `no_backup/`, so a copy of the databases that got through anyway would be ciphertext without its key.
+- **A new key.** When the saved key is gone, or the Keystore no longer opens it, the module makes a new one, and the page deletes the databases it cannot open with it and syncs again. Builds of the Android host before this one kept the databases in the clear, and the page deletes those the same way at its first boot.
+
+The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.
 
 ## What was measured
 
