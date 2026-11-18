@@ -700,6 +700,9 @@ describe("metadata migration through the real relayer", () => {
             waiting: 0,
             waitingAmount: "0",
           })
+          // The snapshot answered every node read of the recovery but the predicted fees, which
+          // fall back to the current fees.
+          expect(Object.keys(v5Source.bundle.nodeErrors())).toEqual(["aztec_getPredictedMinFees"])
         }
         if (frozenSource) {
           for (const id of ids)
