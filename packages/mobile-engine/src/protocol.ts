@@ -9,6 +9,7 @@ import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
+import type { LinkRequests } from "./protocol/links"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 import type { signedRequests } from "./protocol/signing"
@@ -17,6 +18,7 @@ export type * from "./protocol/account"
 export type * from "./protocol/activity"
 export type * from "./protocol/contacts"
 export type * from "./protocol/lifecycle"
+export type * from "./protocol/links"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 
@@ -75,7 +77,8 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
-    PasskeyCreationRequests {}
+    PasskeyCreationRequests,
+    LinkRequests {}
 
 export type EngineMethod = keyof EngineRequests
 

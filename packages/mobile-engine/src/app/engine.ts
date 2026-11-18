@@ -39,6 +39,7 @@ import type {
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
+import { classifyLink } from "./links"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
 
@@ -377,6 +378,7 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) => pay("send", (held) => held.send(payment)),
     createPaylink: (payment) => pay("createPaylink", (held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    openLink: async ({ url }) => classifyLink(url),
   }
   return {
     state,
