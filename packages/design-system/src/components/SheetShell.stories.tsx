@@ -9,6 +9,7 @@ import {
   InfoBox,
   KeyStatusRow,
   NextSteps,
+  ProtectionCard,
   SheetCard,
   SheetLink,
   SheetShell,
@@ -96,6 +97,24 @@ export const Keys: Story = {
       <SheetCard label="On this account">
         <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
         <KeyStatusRow name="Backup passkey" detail="Not added" status="missing" />
+      </SheetCard>
+    ),
+  },
+}
+
+/** A3s: the passkey sign-up just made, and how well it protects the account. */
+export const Ready: Story = {
+  args: {
+    hero: "ready",
+    title: "Your passkey is ready",
+    primary: { label: "Add a backup passkey", onClick: noop },
+    secondary: { label: "Continue without a backup", onClick: noop },
+    children: (
+      <SheetCard>
+        <KeyStatusRow name="Security key" detail="This key only" />
+        <ProtectionCard level="poor" title="Protection" levelLabel="Poor" defaultOpen pill flush>
+          Your only passkey is on this security key. Lose it and you lose your account.
+        </ProtectionCard>
       </SheetCard>
     ),
   },
