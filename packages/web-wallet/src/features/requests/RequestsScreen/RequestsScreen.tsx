@@ -111,7 +111,7 @@ function Requests() {
                   avatarIcon="calculator"
                   counterparty={view.split.note || copy.splitBill}
                   timestamp={fmt(copy.splitPaid, {
-                    paid: view.shares.filter((s) => s.status !== "waiting").length,
+                    paid: view.paidCount,
                     count: view.shares.length,
                   })}
                   amount={usdAtomic(view.owedAtomic - view.paidAtomic, view.split.token.decimals)}

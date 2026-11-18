@@ -94,6 +94,14 @@ describe("splitView", () => {
     expect(view.paidAtomic).toBe(40_000_000n)
     expect(view.done).toBe(true)
   })
+
+  it("does not count a declined share as paid back", () => {
+    const view = splitView(split, [read(rows[0]!, "fulfilled"), read(rows[1]!, "declined")])
+    expect(view.shares[1]?.status).toBe("declined")
+    expect(view.paidCount).toBe(1)
+    expect(view.paidAtomic).toBe(20_000_000n)
+    expect(view.done).toBe(true)
+  })
 })
 
 describe("rebuildSplits", () => {

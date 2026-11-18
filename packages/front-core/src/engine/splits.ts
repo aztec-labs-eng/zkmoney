@@ -97,6 +97,8 @@ export interface SplitView {
   owedAtomic: bigint
   /** What of it is paid back, in zk.money or outside it. */
   paidAtomic: bigint
+  /** How many shares are paid back; a declined or cancelled one is not. */
+  paidCount: number
   /** No share is still owed. */
   done: boolean
 }
@@ -116,11 +118,13 @@ export function splitView(split: SplitRecord, requests: readonly PaymentRequest[
   })
   const sum = (list: readonly SplitShareView[]) =>
     list.reduce((total, s) => total + s.amountAtomic, 0n)
+  const paid = shares.filter((s) => s.status === "paid" || s.status === "paidOutside")
   return {
     split,
     shares,
     owedAtomic: sum(shares),
-    paidAtomic: sum(shares.filter((s) => s.status === "paid" || s.status === "paidOutside")),
+    paidAtomic: sum(paid),
+    paidCount: paid.length,
     done: shares.every((s) => s.status !== "waiting"),
   }
 }
