@@ -2,6 +2,7 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { bestEffort } from "@obsidion/core/errors"
 import { NO_SERVICE, serviceStatus, useStore } from "@obsidion/front-core"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
@@ -14,6 +15,7 @@ import { useShortRequestLink } from "../requests/shortRequestLink"
 import { useRegistrationDepositOwed } from "../registration/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
+import { HowTheyCanPay, HowTheyCanPayRow } from "../requests/HowTheyCanPay/HowTheyCanPay"
 import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
@@ -35,7 +37,7 @@ export function ReceiveScreen() {
   const back = useBack(REQUESTS_PATH)
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed()
-  const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
+  const { tag, code, payment, setAmount, clearAmount, setWays, showCode } = useReceiveCode(
     !awaitingActivation,
   )
   const shortLink = useShortRequestLink(code)
@@ -100,6 +102,7 @@ export function ReceiveScreen() {
   const [sendError, setSendError] = useState("")
   const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
+  const [choosingWays, setChoosingWays] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
 
@@ -249,6 +252,13 @@ export function ReceiveScreen() {
               </button>
             </span>
           </div>
+          {session.payDetails && (
+            <HowTheyCanPayRow
+              store={session.payDetails}
+              shown={code?.ways}
+              onClick={() => setChoosingWays(true)}
+            />
+          )}
         </div>
       ) : (
         <div role="tabpanel">
@@ -282,6 +292,16 @@ export function ReceiveScreen() {
       )}
     </>
   )
+
+  if (choosingWays && session.payDetails)
+    return (
+      <HowTheyCanPay
+        store={session.payDetails}
+        shown={code?.ways}
+        onShow={(ways) => void bestEffort("unknown", setWays(ways))}
+        onBack={() => setChoosingWays(false)}
+      />
+    )
 
   return (
     <div className="ww-panel ww-receive">

@@ -51,39 +51,6 @@
   border-top: 1px solid var(--border-hairline);
 }
 
-.tile {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  font-size: 17px;
-  font-weight: 800;
-}
-
-/* Each app's own brand color, which no theme changes. */
-.revolut {
-  background: #0b0b0b;
-  color: #fff;
-}
-
-.venmo {
-  border-color: transparent;
-  background: #008cff;
-  color: #fff;
-}
-
-.paypal {
-  border-color: transparent;
-  background: #003087;
-  color: #fff;
-}
-
 .text {
   display: flex;
   flex: 1;

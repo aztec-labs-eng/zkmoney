@@ -17,6 +17,8 @@ export interface ReceiveCode {
   expiresAt: number
   /** The L2 address the code pins. */
   requester?: string
+  /** The ways to get paid outside zk.money the requester picked; unset shows every saved one. */
+  ways?: readonly number[]
 }
 
 /** A code as saved, by `<networkId>.<tag>`. */

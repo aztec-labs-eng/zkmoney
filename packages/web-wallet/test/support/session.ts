@@ -38,6 +38,7 @@ export interface SessionValues {
   sweepFee?: unknown
   registrationSchedule?: unknown
   receiveCodes?: unknown
+  payDetails?: unknown
   railPending?: unknown
   sponsoredAllowance?: unknown
   fasterOffer?: unknown
@@ -62,6 +63,7 @@ const PLAIN = new Set([
   "backupRotations",
   "backupNudges",
   "receiveCodes",
+  "payDetails",
   "railPending",
   "sponsoredAllowance",
   "fasterOffer",

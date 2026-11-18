@@ -4,11 +4,10 @@ import { GlassCircleButton, Icon } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
 import { writeClipboard } from "../../../ui/hooks"
 import { fmt } from "../../../lib/fmt"
-import { payMethodRow, type PayMethodRow } from "./payMethodRow"
+import { payMethodRow, type PayMethodRow } from "../payMethodRow"
+import { PayMethodMark } from "../PayMethodMark/PayMethodMark"
 import copy from "./PayDirectly.copy"
 import styles from "./PayDirectly.module.css"
-
-const BRAND_LETTERS = { revolut: "R", venmo: "V", paypal: "P" } as const
 
 /**
  * The requester's ways to get paid outside zk.money that the request names, read from their
@@ -42,15 +41,7 @@ function MethodRow({ row }: { row: PayMethodRow }) {
   const [copied, setCopied] = useState(false)
   return (
     <li className={styles.row}>
-      {row.brand ? (
-        <span className={`${styles.tile} ${styles[row.brand]}`} aria-hidden>
-          {BRAND_LETTERS[row.brand]}
-        </span>
-      ) : (
-        <span className={styles.tile} aria-hidden>
-          <Icon name={row.icon} size={18} />
-        </span>
-      )}
+      <PayMethodMark brand={row.brand} icon={row.icon} />
       <div className={styles.text}>
         <span className={styles.label}>{row.label}</span>
         {row.account && <span className={styles.account}>{row.account}</span>}

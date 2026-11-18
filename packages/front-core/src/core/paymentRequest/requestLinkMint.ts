@@ -7,6 +7,7 @@ import { encodePacked, keccak256, type Address } from "viem"
 import { parseEscrowAmount } from "../../utils/escrowAmount"
 import type { StoredRequest } from "../../engine/requests"
 import type { SipaOrigin } from "../../engine/sipaDeposits"
+import type { PayDetailsRef } from "../payDetails/payDetailsCodec"
 import { encodeRequestInline, type SipaLinkPreimage } from "./requestInlineCodec"
 
 /** The payee's pay page carrying this request: `<wallet origin>/pay/<tag>#<fragment>`. */
@@ -41,6 +42,8 @@ export interface MintRequestLinkArgs {
   compact?: boolean
   /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
   sipaDeployment?: string
+  /** The requester's ways to get paid outside zk.money that this request shows. */
+  payDetails?: PayDetailsRef
 }
 
 /** What a link carries so a payer can re-predict the SIPA that `origin` records. */
@@ -112,6 +115,7 @@ export function buildRequestShareUrl(
       ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
       ...(request.sipaAddress !== undefined &&
         request.sipaPreimage !== undefined && { sipaPreimage: request.sipaPreimage }),
+      ...(request.payDetails !== undefined && { payDetails: request.payDetails }),
     })
     return requestLinkUrl(baseUrl, requesterTag, fragment)
   } catch {
@@ -152,6 +156,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     sipaPreimage: args.sipaPreimage,
     compact: args.compact,
     sipaDeployment: args.sipaDeployment,
+    payDetails: args.payDetails,
   })
 
   const row: StoredRequest = {
@@ -173,6 +178,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     requesterAddress: args.requesterAddress,
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
+    payDetails: args.payDetails,
     ...(args.compact && human === 0 ? { unlisted: true } : {}),
   }
 

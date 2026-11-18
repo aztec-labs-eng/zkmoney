@@ -1,0 +1,53 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lead {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* A saved way: the row opens it, and the check beside it, outside the row's button, shows it. */
+.saved {
+  position: relative;
+}
+
+.saved > :first-child {
+  padding-right: 40px;
+}
+
+.check {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid rgba(var(--ink-rgb), 0.4);
+  border-radius: 50%;
+  color: #fff;
+  transform: translateY(-50%);
+}
+
+.check[aria-checked="true"] {
+  border-color: transparent;
+  background: var(--gradient-brand);
+}
+
+.check:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.summary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

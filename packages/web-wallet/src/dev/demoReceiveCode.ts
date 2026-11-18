@@ -28,6 +28,7 @@ export function demoCodeDeps(tag: string, codes: ReceiveCodes): CodeDeps {
         baseUrl: location.origin,
         ...args,
       }),
+    payDetails: async () => undefined,
     cancel: async () => {},
     paid: async () => false,
   }

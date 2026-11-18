@@ -2,7 +2,8 @@
  * Short links end to end: a sponsored create announces the paylink's locator log in the same batch
  * as its deposit, a wallet holding only the 16-byte seed finds the link on chain and spends it, the
  * creator's master-secret scan still finds the escrow, a self-paid create announces in its own tx,
- * and a payload signed by any other key never opens a link.
+ * a payload signed by any other key never opens a link, and a record split into parts publishes in
+ * one tx and reads back at its newest complete version.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
@@ -36,6 +37,7 @@ import {
   LinkKind,
   randomLinkKey,
 } from "../../src/services/paylink/link/linkLocator.js"
+import { latestLinkRecord, linkRecordPayloads } from "../../src/services/paylink/link/linkRecord.js"
 import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/escrow/paylinkNoteData.js"
 import { encodePaylinkInline } from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { scanPaylinkEscrows } from "../../src/services/paylink/escrow/paylinkRecovery.js"
@@ -85,13 +87,19 @@ describe("short links (e2e)", () => {
     policy: rail.policy,
   })
 
-  /** The user's own sponsored announce, as the wallet sends it for a request link. */
-  async function announce(kind: LinkKind, key: LinkKey, bytes: Uint8Array) {
-    const innerCalls = (
-      await (
-        await linkAnnounceInteraction(sandbox.wallet, sandbox.contractService, kind, key, bytes)
-      ).request()
-    ).calls
+  /** The user's own sponsored announce of each payload in one tx, as the wallet sends a link. */
+  async function announce(kind: LinkKind, key: LinkKey, ...payloads: Uint8Array[]) {
+    const innerCalls = []
+    for (const bytes of payloads) {
+      const interaction = await linkAnnounceInteraction(
+        sandbox.wallet,
+        sandbox.contractService,
+        kind,
+        key,
+        bytes,
+      )
+      innerCalls.push(...(await interaction.request()).calls)
+    }
     const payload = await buildClaimSponsorPayload({
       fpcAddress: fpc.fpcAddress,
       fpcArtifact: fpc.fpcArtifact,
@@ -129,7 +137,7 @@ describe("short links (e2e)", () => {
       wallet,
       sandbox.accounts[0]!,
       sandbox.sponsoredFeePaymentMethod,
-      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 8 }), voucherRailSpec()]),
+      await makeTestClaimFpcConfig([openRailSpec({ maxTx: 12 }), voucherRailSpec()]),
     )
     openRail = fixtureRail(fpc, TEST_RAIL_REGISTERED)
     voucherRail = fixtureRail(fpc, TEST_RAIL_VOUCHER)
@@ -317,6 +325,36 @@ describe("short links (e2e)", () => {
         params.seed!,
       )
       expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(params))
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "publishes a pay-details record's parts in one tx, and reads back its newest complete version",
+    async () => {
+      const key = randomLinkKey()
+      const read = async () =>
+        latestLinkRecord(
+          await findLinkPayloads(
+            sandbox.node,
+            sandbox.contractService,
+            LinkKind.PayDetails,
+            key.seed,
+          ),
+        )
+      const first = { version: 1, bytes: new Uint8Array(400).fill(7) }
+      const parts = linkRecordPayloads(first)
+      expect(parts.length).toBeGreaterThan(1)
+      await announce(LinkKind.PayDetails, key, ...parts)
+      expect(await read()).toEqual(first)
+
+      const second = { version: 2, bytes: new TextEncoder().encode("the edited record") }
+      await announce(LinkKind.PayDetails, key, ...linkRecordPayloads(second))
+      expect(await read()).toEqual(second)
+
+      // Announcing an older version again never rolls the record back.
+      await announce(LinkKind.PayDetails, key, ...parts)
+      expect(await read()).toEqual(second)
     },
     TIMEOUT,
   )

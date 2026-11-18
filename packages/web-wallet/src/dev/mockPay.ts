@@ -29,7 +29,8 @@ const BRIDGED = { input: "26.03", output: "26", fee: "0.03" }
 const PAYEE = "brave-otter-42"
 const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
 /** The payee's pay-details record: the request shows every method but the Venmo handle. */
-const PAY_DETAILS: FoundPayDetails = {
+/** The payee's saved ways to get paid, which the demo's own account holds too. */
+export const PAY_DETAILS: FoundPayDetails = {
   version: 2,
   lastId: 5,
   methods: [

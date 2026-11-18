@@ -9,8 +9,10 @@ import {
 import {
   CODE_LIFETIME_MS,
   currentCode,
+  nextCode,
   openCode,
   setCodeAmount,
+  setCodeWays,
   type CodeDeps,
   type ReadyAddress,
 } from "../../../src/features/receive/receiveCode"
@@ -20,19 +22,30 @@ const NOW = 1_800_000_000_000
 const TODAY = Math.floor(NOW / DAY_MS)
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
 
+const SAVED_WAYS = [1, 2, 3]
+const WAYS_SEED = `0x${"7b".repeat(16)}`
+
 let seq = 0
 /** With `requester`, each code is minted for the account's address then. */
 function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
   ++seq
   const db = openDatabase(memoryBackend())
   const cancelled: string[] = []
-  const minted: Array<{ amountInput: string; sipaAddress?: Address }> = []
+  const minted: Array<{
+    amountInput: string
+    sipaAddress?: Address
+    payDetails?: { seed: string; methods: readonly number[] }
+  }> = []
   const paidIds = new Set<string>()
   const deps: CodeDeps = {
     codes: createReceiveCodes({ db, legacy: db }),
     id: "test.river",
     requester,
     readyAddress: async () => ready.shift() ?? null,
+    payDetails: async (ways) => {
+      const methods = SAVED_WAYS.filter((id) => !ways || ways.includes(id))
+      return methods.length > 0 ? { seed: WAYS_SEED, methods } : undefined
+    },
     mint: async (args) => {
       minted.push(args)
       const id = `0x${seq}${minted.length}`
@@ -51,10 +64,34 @@ function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
     cancel: async (id: string) => cancelled.push(id),
     paid: async (code) => paidIds.has(code.requestId),
   }
-  return { deps, cancelled, paidIds }
+  return { deps, cancelled, paidIds, minted }
 }
 
 describe("receive code", () => {
+  it("shows every saved way until some are picked, then keeps the pick on each code after", async () => {
+    const { deps, minted, cancelled } = harness([{ address: addr(2), day: TODAY }])
+    const plain = await currentCode(deps, NOW)
+    expect(minted[0].payDetails?.methods).toEqual([1, 2, 3])
+    const picked = await setCodeWays(deps, [3, 1], NOW)
+    expect(picked.ways).toEqual([3, 1])
+    expect(picked.address).toBe(addr(2))
+    expect(minted[1].payDetails).toEqual({ seed: WAYS_SEED, methods: [1, 3] })
+    expect(cancelled).toEqual([plain.requestId])
+    await setCodeAmount(deps, { amountInput: "12", noteInput: "" }, NOW)
+    expect(minted[2]).toMatchObject({ amountInput: "12", payDetails: { methods: [1, 3] } })
+    const next = await nextCode(deps, await currentCode(deps, NOW), NOW)
+    expect(next.ways).toEqual([3, 1])
+    expect(minted.at(-1)?.payDetails?.methods).toEqual([1, 3])
+  })
+
+  it("keeps the amount and note when the ways change, and carries none once none are picked", async () => {
+    const { deps, minted } = harness([{ address: addr(2), day: TODAY }])
+    await setCodeAmount(deps, { amountInput: "5", noteInput: "Pizza" }, NOW)
+    const none = await setCodeWays(deps, [], NOW)
+    expect(none).toMatchObject({ amount: 5, note: "Pizza", ways: [] })
+    expect(minted.at(-1)?.payDetails).toBeUndefined()
+  })
+
   it("carries no address while none is ready, and takes one once it is", async () => {
     const { deps, cancelled } = harness([null, null, { address: addr(2), day: TODAY }])
     const plain = await currentCode(deps, NOW)

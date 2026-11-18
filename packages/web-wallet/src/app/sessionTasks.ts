@@ -163,6 +163,7 @@ import {
   feedSources,
   mergedRows,
 } from "../ui/activity/feedSources"
+import { payDetailsRebuild } from "../features/requests/payDetailsReads"
 import { backupReports } from "./backupReports"
 import { withdrawReports } from "./withdrawReports"
 
@@ -493,6 +494,16 @@ export function sessionTasks(session: Core) {
     const replay = replayMoves({ ...movesDeps, milestones, settle })
     const tasks = [
       scan.task,
+      ...(session.payDetails
+        ? [
+            payDetailsRebuild({
+              wallet,
+              contractService,
+              payDetails: session.payDetails,
+              secretKey: () => deps.auth.getSecretKey(),
+            }),
+          ]
+        : []),
       withdrawalRescan({ wallet, account, token }, rescan, (account) =>
         shareRescanTokens(page, account),
       ),

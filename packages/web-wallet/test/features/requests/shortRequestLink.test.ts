@@ -1,12 +1,23 @@
 // @vitest-environment node
-/** A request's short link goes out as one sponsored announce, which the bell lists. */
+/**
+ * A link's announces go out in one sponsored tx, which the bell lists: a request's short link, and
+ * every part of the account's pay-details record.
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError } from "@obsidion/front-core"
+import {
+  createPayDetails,
+  memoryBackend,
+  openDatabase,
+  PAY_FIELD_MAX,
+  TxInFlightError,
+  type PayDetails,
+  type PayMethod,
+} from "@obsidion/front-core"
 import {
   bundledLinkLocator,
   bytesToBase64Url,
@@ -22,10 +33,11 @@ import type { OperationHandle } from "../../../src/features/operations/operation
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import {
-  announceCode,
+  announceLink,
   codePayload,
   publishCode,
 } from "../../../src/features/requests/shortRequestLink"
+import { savePayDetails } from "../../../src/features/requests/payDetailsSave"
 import { closeSession, type Session } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
@@ -70,6 +82,7 @@ const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.allo
 const auth = {
   accountRecord: async () => undefined,
   sessionKeys: async () => ({ secretKey: new Fr(123n), authProvider }),
+  getSecretKey: async () => new Fr(123n),
 }
 const account = { getAddress: () => USER, getAuthProvider: () => authProvider }
 
@@ -81,7 +94,11 @@ function fakeWallet(send: (options: WalletSendOptions) => Promise<void> = async 
       getContractArtifact: async () => ({}),
       getContractInstance: async () => ({ originalContractClassId: Fr.ONE }),
     },
-    node: { getTxReceipt: async () => Promise.reject(new Error("no receipt")) },
+    node: {
+      getTxReceipt: async () => Promise.reject(new Error("no receipt")),
+      // The chain holds no pay-details record yet.
+      getPrivateLogsByTags: async () => [],
+    },
     registerSender: async () => {},
     sendTx: async (payload: never, options: WalletSendOptions & Record<string, unknown>) => {
       sent.push({ payload, options })
@@ -137,7 +154,7 @@ describe("codePayload", () => {
   })
 })
 
-describe("announceCode", () => {
+describe("announceLink", () => {
   beforeEach(() => {
     session = openTestSession({ auth, primed })
   })
@@ -147,7 +164,7 @@ describe("announceCode", () => {
     const { wallet, sent } = fakeWallet()
     const op = handle()
     const key = randomLinkKey()
-    await announceCode(depsOver(wallet), key, bytes, op)
+    await announceLink(depsOver(wallet), LinkKind.Request, key, [bytes], op)
 
     const { rail } = await loadClaimFpcPolicy(contractService as never, RAIL_REGISTERED)
     const announce = await linkAnnounceInteraction(
@@ -180,7 +197,7 @@ describe("announceCode", () => {
       deadline: "2",
     })
     const { wallet, sent } = fakeWallet()
-    await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())
+    await announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle())
     expect(sent.map(({ payload }) => payload.calls[0]!.name)).toEqual(["subscribe"])
     expect(
       await session.subscriptionChecks
@@ -197,9 +214,13 @@ describe("announceCode", () => {
         throw refused
       }),
     )
-    const thrown = await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle()).catch(
-      (e: unknown) => e,
-    )
+    const thrown = await announceLink(
+      depsOver(wallet),
+      LinkKind.Request,
+      randomLinkKey(),
+      [bytes],
+      handle(),
+    ).catch((e: unknown) => e)
     expect(thrown).toBeInstanceOf(TxInFlightError)
     expect(thrown).toMatchObject({ txHash: TX, cause: refused })
   })
@@ -208,9 +229,9 @@ describe("announceCode", () => {
     session.subscriptionChecks = checksHolding(true)
     const refused = new Error("rejected")
     const { wallet } = fakeWallet(() => Promise.reject(refused))
-    await expect(announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())).rejects.toBe(
-      refused,
-    )
+    await expect(
+      announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle()),
+    ).rejects.toBe(refused)
   })
 })
 
@@ -300,5 +321,73 @@ describe("publishCode", () => {
       expect(settled).not.toHaveBeenCalled()
       expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "reverted"))
     })
+  })
+})
+
+describe("savePayDetails", () => {
+  beforeEach(() => {
+    const payDetails = createPayDetails({ db: openDatabase(memoryBackend()) })
+    session = openTestSession({ auth, primed, payDetails })
+    session.subscriptionChecks = checksHolding(true)
+  })
+
+  /** Methods long enough that the record takes two parts. */
+  const details: PayDetails = {
+    lastId: 3,
+    methods: [1, 2, 3].map(
+      (id): PayMethod => ({
+        id,
+        kind: "other",
+        label: "Bank",
+        details: "x".repeat(PAY_FIELD_MAX.details),
+      }),
+    ),
+  }
+
+  it("announces every part in one tx, one version past the newest the device holds", async () => {
+    await session.payDetails!.apply({ type: "found", version: 3, lastId: 1, methods: [] })
+    const { wallet, sent } = fakeWallet(landing())
+    await savePayDetails(session, depsOver(wallet), details)
+    const [saved] = session.payDetails!.view.get().records
+    expect(saved).toMatchObject({ version: 4, ...details })
+    await vi.waitFor(() =>
+      expect(operationRecord(saved!.operationId!)).toMatchObject({ state: "settled" }),
+    )
+
+    const { rail } = await loadClaimFpcPolicy(contractService as never, RAIL_REGISTERED)
+    const announce = async () =>
+      (
+        await (
+          await linkAnnounceInteraction(
+            wallet as never,
+            contractService as never,
+            LinkKind.PayDetails,
+            randomLinkKey(),
+            bytes,
+          )
+        ).request()
+      ).calls
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.options.fee).toEqual(
+      claimFpcSponsoredFee(rail.policy, [...(await announce()), ...(await announce())]),
+    )
+    const [record] = session.payDetails!.view.get().records
+    expect(record).toMatchObject({ version: 4, ...details })
+    expect(operationRecord(record!.operationId!)).toMatchObject({
+      flow: "pay-details",
+      state: "settled",
+    })
+  })
+
+  it("resolves once the details are held, keeps them when the send fails, and the bell reports it", async () => {
+    const { wallet } = fakeWallet(() => Promise.reject(new Error("rejected")))
+    await savePayDetails(session, depsOver(wallet), details)
+    const [record] = session.payDetails!.view.get().records
+    expect(record).toMatchObject({ version: 1, ...details })
+    await vi.waitFor(() =>
+      expect(operationEntry(operationRecord(record!.operationId!)!)).toMatchObject({
+        severity: "error",
+      }),
+    )
   })
 })

@@ -17,6 +17,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { useSession, type Session } from "../../session/session"
 import { useDepositWatch } from "../sipa/useDepositWatch"
 import { createAndStoreRequestLink, requestLinkOrigin } from "../requests/requestLinkCreation"
+import { payDetailsRef } from "../requests/payDetailsSave"
 import {
   CODE_ADDRESS_MAX_AGE_MS,
   clearCode,
@@ -26,6 +27,7 @@ import {
   openCode,
   receiveCodeId,
   setCodeAmount,
+  setCodeWays,
   type CodeDeps,
   type CodeForm,
 } from "./receiveCode"
@@ -167,6 +169,7 @@ export function useReceiveCode(enabled: boolean) {
           async (sipa) => (await sipaDeposits.get(sipa))?.origin,
         )
       },
+      payDetails: (ways) => payDetailsRef(session, ways),
       cancel: (requestId) => requests.cancel(requestId),
       paid: async (code) => {
         const saved = (await requests.all()).find((r) => r.id === code.requestId)
@@ -187,6 +190,7 @@ export function useReceiveCode(enabled: boolean) {
     sipaDeposits,
     sipaAddresses,
     receiveCodes,
+    session,
   ])
   // Dev demo has no wallet; a production build drops this body and the import with it.
   const [demoDeps, setDemoDeps] = useState<CodeDeps>()
@@ -301,6 +305,13 @@ export function useReceiveCode(enabled: boolean) {
     if (!deps) return
     setCode(await run(() => clearCode(deps)))
   }, [deps, run])
+  const setWays = useCallback(
+    async (ways: readonly number[]) => {
+      if (!deps) throw new Error("wallet not ready")
+      setCode(await run(() => setCodeWays(deps, ways)))
+    },
+    [deps, run],
+  )
 
   return {
     tag,
@@ -310,6 +321,7 @@ export function useReceiveCode(enabled: boolean) {
     ready: !!deps,
     setAmount,
     clearAmount,
+    setWays,
     showCode: () => setPayment(undefined),
   }
 }

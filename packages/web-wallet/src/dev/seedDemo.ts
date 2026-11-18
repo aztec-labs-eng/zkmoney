@@ -79,7 +79,7 @@ import { demoDepositAddress } from "./demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
 import { depositMock } from "./mockDeposit"
-import { payMock } from "./mockPay"
+import { PAY_DETAILS, payMock } from "./mockPay"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 
@@ -324,6 +324,7 @@ export async function seedDemo(
     await seedWithdrawals(session, demoWithdrawals(now))
     await seedDeposits(session, activityDeposits(now))
     await seedBridgeIns(session, now)
+    await session.payDetails?.apply({ type: "found", ...PAY_DETAILS })
     const claims = demoClaimFragments()
     console.info(
       `[demo] claimable paylinks:\n  direct: /link#${claims.direct}\n  email:  /link#${claims.email}`,

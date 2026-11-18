@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { PayMethod } from "@obsidion/front-core"
-import { payMethodRow } from "../../../src/features/requests/PayDirectly/payMethodRow"
+import { payMethodRow } from "../../../src/features/requests/payMethodRow"
 
 describe("payMethodRow", () => {
   it.each<[string, PayMethod, string | undefined]>([

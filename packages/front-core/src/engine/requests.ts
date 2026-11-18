@@ -1,3 +1,4 @@
+import type { PayDetailsRef } from "../core/payDetails/payDetailsCodec"
 import type { SipaLinkPreimage } from "../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../core/services/deposits/sipaCredits"
@@ -62,6 +63,8 @@ export interface StoredRequest {
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */
   shortLink?: string
+  /** The ways to get paid outside zk.money its link shows. */
+  payDetails?: PayDetailsRef
 }
 
 /** A request as screens read it: its status with the payment folded in. */

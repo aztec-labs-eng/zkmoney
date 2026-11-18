@@ -1,6 +1,22 @@
 import type { AppKind, PayMethod } from "@obsidion/front-core"
-import { fmt } from "../../../lib/fmt"
-import copy from "./PayDirectly.copy"
+import { fmt } from "../../lib/fmt"
+import copy from "./payMethods.copy"
+
+/** The icon that leads each kind of way that has no brand tile of its own. */
+export const PAY_KIND_ICON: Record<PayMethod["kind"], string> = {
+  iban: "bank",
+  usBank: "bank",
+  bank: "bank",
+  revolut: "wallet",
+  venmo: "wallet",
+  paypal: "wallet",
+  crypto: "coins",
+  other: "payments-arrows",
+}
+
+/** The app whose brand tile leads a kind of way, if it is one. */
+export const payKindBrand = (kind: PayMethod["kind"]): AppKind | undefined =>
+  kind === "revolut" || kind === "venmo" || kind === "paypal" ? kind : undefined
 
 export interface PayMethodRow {
   id: number
@@ -37,7 +53,7 @@ export function payMethodRow(method: PayMethod): PayMethodRow {
     case "iban":
       return {
         id,
-        icon: "bank",
+        icon: PAY_KIND_ICON[method.kind],
         label: copy.bankIban,
         account: grouped(method.iban),
         lines: [
@@ -48,7 +64,7 @@ export function payMethodRow(method: PayMethod): PayMethodRow {
     case "usBank":
       return {
         id,
-        icon: "bank",
+        icon: PAY_KIND_ICON[method.kind],
         label: copy.bankUs,
         account: fmt(copy.usAccount, { routing: method.routing, account: method.account }),
         lines: [method.name],
@@ -57,7 +73,7 @@ export function payMethodRow(method: PayMethod): PayMethodRow {
     case "bank":
       return {
         id,
-        icon: "bank",
+        icon: PAY_KIND_ICON[method.kind],
         label: fmt(copy.bank, { country: method.country }),
         account: method.details,
         lines: [method.name],
@@ -69,7 +85,7 @@ export function payMethodRow(method: PayMethod): PayMethodRow {
       return {
         id,
         brand: method.kind,
-        icon: "wallet",
+        icon: PAY_KIND_ICON[method.kind],
         label: copy[method.kind],
         lines: [method.handle],
         value: method.handle,
@@ -78,7 +94,7 @@ export function payMethodRow(method: PayMethod): PayMethodRow {
     case "crypto":
       return {
         id,
-        icon: "coins",
+        icon: PAY_KIND_ICON[method.kind],
         label: copy[method.network],
         account: method.address,
         lines: [],
@@ -87,7 +103,7 @@ export function payMethodRow(method: PayMethod): PayMethodRow {
     case "other":
       return {
         id,
-        icon: "payments-arrows",
+        icon: PAY_KIND_ICON[method.kind],
         label: method.label,
         account: method.details,
         lines: [],

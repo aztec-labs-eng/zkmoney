@@ -122,6 +122,18 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     },
     thrown: "It didn't go through. Share again for a new link.",
   },
+  "pay-details": {
+    live: "Saving",
+    failed: "Ways to get paid not saved",
+    busy: "Waiting for your ways to get paid to save",
+    icon: "wallet",
+    outcome: "operation",
+    causes: {
+      interrupted: "The tab closed before they were sent. Save them again.",
+      dropped: "The network turned them down. Save them again.",
+    },
+    thrown: "They didn't go through. Save them again.",
+  },
   "migration": {
     live: "Upgrading",
     failed: "Upgrade failed",

@@ -3,7 +3,12 @@
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
 import type { Address } from "viem"
-import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core"
+import type {
+  MintedRequestLink,
+  PayDetailsRef,
+  ReceiveCode,
+  ReceiveCodes,
+} from "@obsidion/front-core"
 
 const DAY_MS = 86_400_000
 
@@ -33,8 +38,15 @@ export interface CodeDeps {
   readyAddress(): Promise<ReadyAddress | null>
   /** Mints and stores the request for the code. */
   mint(
-    args: CodeForm & { sipaAddress?: Address; durationMs: number; now: number },
+    args: CodeForm & {
+      sipaAddress?: Address
+      payDetails?: PayDetailsRef
+      durationMs: number
+      now: number
+    },
   ): Promise<MintedRequestLink>
+  /** What a code showing `ways` carries; unset shows every saved way, and none shows nothing. */
+  payDetails(ways: readonly number[] | undefined): Promise<PayDetailsRef | undefined>
   cancel(requestId: string): Promise<unknown>
   /** The code's request is fulfilled or its address took a deposit. */
   paid(code: ReceiveCode): Promise<boolean>
@@ -64,12 +76,20 @@ export function codeIsStale(code: ReceiveCode, now: number, requester?: string):
 export async function replaceCode(
   deps: CodeDeps,
   previous: ReceiveCode | null,
-  next: { ready: ReadyAddress | null; form: CodeForm; previousPaid?: boolean },
+  next: {
+    ready: ReadyAddress | null
+    form: CodeForm
+    /** The ways it shows; the code it replaces keeps its own when unset. */
+    ways?: readonly number[]
+    previousPaid?: boolean
+  },
   now: number = Date.now(),
 ): Promise<ReceiveCode> {
+  const ways = next.ways ?? previous?.ways
   const minted = await deps.mint({
     ...next.form,
     sipaAddress: next.ready?.address,
+    payDetails: await deps.payDetails(ways),
     durationMs: CODE_LIFETIME_MS,
     now,
   })
@@ -82,6 +102,7 @@ export async function replaceCode(
     day: next.ready?.day,
     expiresAt: minted.row.expiresAt ?? now + CODE_LIFETIME_MS,
     requester: minted.row.requesterAddress,
+    ...(ways && { ways }),
   }
   await deps.codes.put(deps.id, code)
   if (previous && !next.previousPaid) await deps.cancel(previous.requestId)
@@ -125,17 +146,40 @@ export function clearCode(deps: CodeDeps, now: number = Date.now()): Promise<Rec
 }
 
 /** Puts an amount and note on the code, keeping its address while it is still the account's. */
-export async function setCodeAmount(
+export function setCodeAmount(
   deps: CodeDeps,
   form: CodeForm,
   now: number = Date.now(),
+): Promise<ReceiveCode> {
+  return remint(deps, { form }, now)
+}
+
+/** Shows `ways` on the code, keeping its amount, note and address. */
+export function setCodeWays(
+  deps: CodeDeps,
+  ways: readonly number[],
+  now: number = Date.now(),
+): Promise<ReceiveCode> {
+  return remint(deps, { ways }, now)
+}
+
+/** Mints the code again with `change`, keeping its address while it is still the account's. */
+async function remint(
+  deps: CodeDeps,
+  change: { form?: CodeForm; ways?: readonly number[] },
+  now: number,
 ): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
   const ready =
     code?.address && code.day !== undefined && !mintedForOtherAccount(code, deps.requester)
       ? { address: code.address, day: code.day }
       : await deps.readyAddress()
-  return replaceCode(deps, code, { ready, form }, now)
+  return replaceCode(
+    deps,
+    code,
+    { ready, form: change.form ?? formOf(code), ways: change.ways },
+    now,
+  )
 }
 
 /** After a payment: the paid code's address is spent, so the next code takes a new one and no amount. */
