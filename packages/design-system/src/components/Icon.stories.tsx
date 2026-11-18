@@ -26,6 +26,7 @@ const NAMES = [
   "lock",
   "key",
   "passkey",
+  "security-key",
   "person",
   "chat-bubble",
   "check-circle",
