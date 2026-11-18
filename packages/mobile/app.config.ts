@@ -49,7 +49,7 @@ const config: ExpoConfig = {
     buildNumber: new Date().toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
     associatedDomains: [`webcredentials:${passkeyDomain}`],
-    config: { usesNonExemptEncryption: true },
+    config: { usesNonExemptEncryption: false },
     infoPlist: { CFBundleDisplayName: displayName, CFBundleURLTypes: [] },
     privacyManifests: {
       NSPrivacyTracking: false,
