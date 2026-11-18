@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { UNREAD, useStore } from "@obsidion/front-core"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
-import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
-import { voucherAvailable } from "../../paylink/sponsoredPaylink"
+import { PaylinkInfoModal } from "../../paylink/PaylinkInfoModal"
 import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
 import { StableCopy } from "../../../ui/StableCopy"
 import { holdOrder, recentPeople } from "../recentPeople"
@@ -22,7 +21,7 @@ export function SendScreen() {
   const navigate = useNavigate()
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
-  const { contactActivity, device } = session
+  const { contactActivity, device, newLinkVoucher } = session
   const sources = useStore(contactActivity)
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   const ready = (hydrated || failed) && !!sources.hydrated
@@ -38,18 +37,12 @@ export function SendScreen() {
   const [info, setInfo] = useState<"first-use" | "explain">()
   const newLink = () => navigate("/links/new")
   const deps = usePaylinkDeps()
-  // Undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
-  useEffect(() => {
-    setVoucher(undefined)
-    if (!deps) return
-    let stale = false
-    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
-    return () => {
-      stale = true
-    }
-  }, [deps])
+  // Read once its services are up, so its timeout never counts their boot. Assumed until a read
+  // says otherwise: an allowance spent for the day is the rarer case.
+  const voucher = useStore(
+    deps && newLinkVoucher ? newLinkVoucher : UNREAD,
+    (s) => s.status !== "ready" || s.value,
+  )
 
   return (
     <div className={`ww-panel ${styles.panelEntry}`}>
@@ -71,7 +64,7 @@ export function SendScreen() {
               </span>
               <span className="ww-send-option__text">
                 <span>{copy.paylink}</span>
-                <StableCopy variants={SEND_LINE} shown={shownVariant(voucher)} />
+                <StableCopy variants={SEND_LINE} shown={Number(voucher)} />
               </span>
             </span>
             <Icon name="chevron-right" size={16} color="var(--text-secondary)" />

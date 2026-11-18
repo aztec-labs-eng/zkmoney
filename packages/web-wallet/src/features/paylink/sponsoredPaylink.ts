@@ -98,7 +98,7 @@ import {
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { chainOf } from "../../session/session"
+import { accountKitOf, chainOf } from "../../session/session"
 import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "../../lib/withTimeout"
@@ -662,6 +662,9 @@ async function linkVoucher(
   return uses > 0 ? sponsor : undefined
 }
 
+/** The account session's services a voucher check reads over. */
+export type VoucherSession = ChainSession & Pick<Session, "account" | "token" | "teeSigner">
+
 /**
  * Whether a link created now can carry a voucher: the deployment offers the voucher rail and the
  * creator's allowance covers both the create and the gift it pops. A creator not yet subscribed on
@@ -669,11 +672,11 @@ async function linkVoucher(
  * none, since the read cannot say whether the create renews it. Never throws — a link without a
  * voucher is still a link.
  */
-export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boolean> {
+export async function voucherAvailable({ session }: { session: VoucherSession }): Promise<boolean> {
   try {
     return await withTimeout(
       (async () => {
-        const deps = await readyPaylinkDeps(input)
+        const [deps] = await Promise.all([accountKitOf(session), session.teeSigner.ready()])
         // The deployment has to offer the rail at all — an older one has no voucher slot.
         await claimSponsorRail(deps, RAIL_VOUCHER)
         const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)

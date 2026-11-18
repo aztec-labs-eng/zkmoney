@@ -1,6 +1,7 @@
 import { fixed, memoryStore, type Balances } from "@obsidion/front-core"
 import { accountKeys, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
 import { rotationView } from "../../src/features/backupPasskey/backupRotations"
+import { newLinkVoucher } from "../../src/features/paylink/newLinkVoucher"
 import { activeNamespace, switchSession, type Session } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
@@ -119,5 +120,9 @@ export function openTestSession(values: SessionValues = {}): Session {
   const keys = accountKeys(session.page.query, session)
   Object.defineProperty(session, "accountKeys", { configurable: true, value: keys })
   readKeysOnDone(keys, rotationView(session), session.identity)
+  Object.defineProperty(session, "newLinkVoucher", {
+    configurable: true,
+    value: newLinkVoucher(session.page.query, session),
+  })
   return session
 }
