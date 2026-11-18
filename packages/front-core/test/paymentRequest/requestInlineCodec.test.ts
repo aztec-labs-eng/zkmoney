@@ -322,7 +322,7 @@ describe("requestInlineCodec", () => {
     })
   })
 
-  describe("v3 pay details slot", () => {
+  describe("pay details slot", () => {
     const SEED = `0x${"7b".repeat(16)}`
     const payDetails = { seed: SEED, methods: [3, 1, 200] }
 
@@ -345,9 +345,16 @@ describe("requestInlineCodec", () => {
       }
     })
 
-    it("refuses pay details on a compact code", () => {
-      const code = { ...minimalPacket(), requestId: randomCodeRequestId(), compact: true }
-      expect(() => encodeRequestInline({ ...code, payDetails })).toThrow(RequestEncodeError)
+    it("round-trips on a compact Receive code", () => {
+      const code = {
+        requestId: randomCodeRequestId(),
+        requesterTag: "joe",
+        amountAtomic: 0n,
+        networkId: "",
+        compact: true,
+        payDetails,
+      }
+      expect(decodeRequestInline(encodeRequestInline(code))).toEqual(code)
     })
 
     it("rejects a seed with no ids, an id of zero, a repeated id or a value that is not bytes", () => {

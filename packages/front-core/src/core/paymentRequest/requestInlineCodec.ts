@@ -88,7 +88,7 @@ export interface RequestInlinePacket {
   requesterPin?: string
   /** A code's stand-in for the preimage: `sipaDeploymentTag` of the deployment `sipaAddress` is from. */
   sipaDeployment?: string
-  /** The requester's pay-details record and the methods this request shows from it. v3 only. */
+  /** The requester's pay-details record and the methods this request shows from it. */
   payDetails?: PayDetailsRef
 }
 
@@ -167,6 +167,7 @@ const KNOWN_KEYS_CODE = new Set<number>([
   KEY_DECIMALS,
   KEY_SIPA_ADDRESS,
   KEY_SIPA_DEPLOYMENT,
+  KEY_PAY_DETAILS,
 ])
 
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode.
@@ -256,7 +257,6 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
 function encodeCode(packet: RequestInlinePacket): string {
   if (!packet.requestId) throw new RequestEncodeError("Missing requestId")
   if (!packet.requesterTag) throw new RequestEncodeError("Missing requesterTag")
-  if (packet.payDetails !== undefined) throw new RequestEncodeError("A code carries no pay details")
   const id = BigInt(packet.requestId)
   if (id === 0n || id >= 1n << 128n) throw new RequestEncodeError("requestId does not fit a code")
 
@@ -282,6 +282,9 @@ function encodeCode(packet: RequestInlinePacket): string {
       throw new RequestEncodeError("A code's address needs its deployment")
     map.set(KEY_SIPA_ADDRESS, hexToAddressBytes(packet.sipaAddress))
     map.set(KEY_SIPA_DEPLOYMENT, hexToBytes(packet.sipaDeployment, DEPLOYMENT_TAG_BYTES))
+  }
+  if (packet.payDetails !== undefined) {
+    map.set(KEY_PAY_DETAILS, payDetailsToBytes(packet.payDetails))
   }
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
@@ -414,6 +417,8 @@ function decodeCode(decoded: unknown): RequestInlinePacket {
     packet.sipaAddress = addressBytesToHex(sipaAddress)
     packet.sipaDeployment = bytesToHex(deployment, DEPLOYMENT_TAG_BYTES)
   }
+  const payDetails = readField(decoded, KEY_PAY_DETAILS)
+  if (payDetails !== undefined) packet.payDetails = bytesToPayDetails(payDetails)
   const note = readOptional(decoded, KEY_NOTE)
   if (note !== undefined) packet.note = plainText(asString(note))
   const expiresAt = readOptional(decoded, KEY_EXPIRES_AT)
