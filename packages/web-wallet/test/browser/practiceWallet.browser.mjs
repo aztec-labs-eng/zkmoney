@@ -37,6 +37,24 @@ for (const width of [390, 1280]) {
     })
     try {
       const unexpected = []
+      await context.exposeBinding("unexpectedPracticeAccess", (_, key) => unexpected.push(key))
+      await context.addInitScript(() => {
+        if (location.pathname !== "/" || location.search !== "?=demo") return
+        for (const [host, keys] of [
+          [window, ["ethereum", "indexedDB", "localStorage", "sessionStorage", "caches", "open"]],
+          [navigator, ["credentials", "storage", "clipboard", "mediaDevices", "serviceWorker"]],
+        ]) {
+          for (const key of keys) {
+            Object.defineProperty(host, key, {
+              configurable: false,
+              get() {
+                window.unexpectedPracticeAccess(key)
+                throw new DOMException("Disabled by this browser", "SecurityError")
+              },
+            })
+          }
+        }
+      })
       await context.route("**/*", (route) => {
         const request = route.request()
         if (
@@ -58,16 +76,6 @@ for (const width of [390, 1280]) {
       const signup = await page.getByTestId("activation-home").innerText()
       await page.getByRole("link", { name: "Explore demo wallet" }).click()
       await expect(page.getByText("$100.00", { exact: true }).first()).toBeVisible()
-      assert.deepEqual(
-        await page.evaluate(() => [
-          localStorage.getItem("practice-isolation-test"),
-          sessionStorage.getItem("practice-isolation-test"),
-          typeof navigator.credentials,
-          typeof window.ethereum,
-          typeof window.indexedDB,
-        ]),
-        [null, null, "undefined", "undefined", "undefined"],
-      )
       const nav = async (name) => {
         if (width === 390) await page.getByRole("button", { name: "Open menu" }).click()
         await page

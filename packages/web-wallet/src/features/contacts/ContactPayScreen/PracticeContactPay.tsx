@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { practiceRecordId } from "../../../demo/practiceRecordId"
 import { useLocation, useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
@@ -61,7 +62,7 @@ export function PracticeContactPay({ id, mode }: { id: string; mode: "send" | "r
       return
     }
     sending.current = true
-    const id = "practice-" + crypto.randomUUID()
+    const id = practiceRecordId()
     const now = session.page.now()
     const networkId = session.page.networkId.get() ?? session.network
     try {

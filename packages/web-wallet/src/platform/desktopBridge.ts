@@ -9,6 +9,7 @@
  * MetaMask lives), and the app polls until the helper reports the tx hash.
  */
 import type { Hex } from "viem"
+import { isPracticeWallet } from "../demo/enabled"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
 export const DESKTOP_SETTINGS_PATH = "/desktop-settings"
@@ -87,6 +88,7 @@ const APPROVAL_MIN_WATCH_MS = 2 * POLL_INTERVAL_MS
 const DEFAULT_TIMEOUT_MS = 5 * 60_000
 
 export function getDesktopL1Bridge(): DesktopL1Bridge | null {
+  if (isPracticeWallet) return null
   const raw = (globalThis as { __ZKMONEY_DESKTOP_BRIDGE__?: unknown }).__ZKMONEY_DESKTOP_BRIDGE__
   if (!raw || typeof raw !== "object") return null
   const { l1SubmitPath, settingsPath, capabilities } = raw as Record<string, unknown>

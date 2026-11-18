@@ -1,4 +1,5 @@
 import { zeroAddress, zeroHash } from "viem"
+import { practiceRecordId } from "./practiceRecordId"
 import type { Session } from "../session/session"
 import type { SavingsLineFigures } from "../features/savings/savingsLine"
 
@@ -26,7 +27,7 @@ export async function recordPracticeMove(
   if (!main || !vault || shares <= 0n || (into ? main.atomic < assets : vault.atomic < shares))
     throw new Error("Practice balance unavailable")
   const at = session.page.now()
-  const id = "practice-" + crypto.randomUUID()
+  const id = practiceRecordId()
   await session.moves.apply(id, {
     type: "migrated",
     at,

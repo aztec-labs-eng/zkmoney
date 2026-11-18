@@ -35,7 +35,7 @@ function isScenario(value: string | null): value is DemoScenario {
 /** The tab's stash; none where the browser refuses it. */
 function session(): typeof tabStash | undefined {
   try {
-    return window.sessionStorage ? tabStash : undefined
+    return isPracticeWallet || window.sessionStorage ? tabStash : undefined
   } catch {
     return undefined
   }

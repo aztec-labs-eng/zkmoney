@@ -313,6 +313,16 @@ function BrowserAppRouter({ preBoot, children }: { preBoot: PreBoot; children: R
 const failure = (state: ServiceState<unknown>) =>
   state.status === "failed" ? state.error : undefined
 
+function WalletModals({ children }: { children: ReactNode }) {
+  if (isPracticeWallet) return children
+  return (
+    <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
+      <style>{rainbowkitLightCss}</style>
+      <RainbowKitModalLayer>{children}</RainbowKitModalLayer>
+    </RainbowKitProvider>
+  )
+}
+
 export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabBoot }) {
   const { contractService, device, page } = useSession()
   const [services] = useState(() => createAppServices(activeTab.node, device, page))
@@ -327,9 +337,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
     // No reconnect on load: a session reads no wallet until the user connects.
     <WagmiProvider config={boot.page.wagmi} reconnectOnMount={false}>
       <QueryClientProvider client={queryClient}>
-        <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
-          <style>{rainbowkitLightCss}</style>
-          <RainbowKitModalLayer>
+        <WalletModals>
             <LeaveGuardMount />
             <KeepOpenNotice />
             {ProfilePanel && (
@@ -520,8 +528,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
               {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
               <ErrorModalHost network={page.config.network} />
             </PxeBootProvider>
-          </RainbowKitModalLayer>
-        </RainbowKitProvider>
+        </WalletModals>
       </QueryClientProvider>
     </WagmiProvider>
   )
