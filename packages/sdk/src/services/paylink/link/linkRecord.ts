@@ -34,7 +34,10 @@ export function linkRecordPayloads(
   }
   const count = Math.max(1, Math.ceil(bytes.length / LINK_RECORD_PART_BYTES))
   return Array.from({ length: count }, (_, index) => {
-    const chunk = bytes.subarray(index * LINK_RECORD_PART_BYTES, (index + 1) * LINK_RECORD_PART_BYTES)
+    const chunk = bytes.subarray(
+      index * LINK_RECORD_PART_BYTES,
+      (index + 1) * LINK_RECORD_PART_BYTES,
+    )
     const part = new Uint8Array(HEADER_BYTES + chunk.length)
     const header = new DataView(part.buffer)
     header.setUint32(0, version)

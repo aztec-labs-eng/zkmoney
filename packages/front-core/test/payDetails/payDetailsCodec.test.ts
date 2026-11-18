@@ -15,7 +15,13 @@ const methods: PayMethod[] = [
   { id: 1, kind: "iban", name: "Joe Andrews", iban: "GB29NWBK60161331926819", bic: "NWBKGB2L" },
   { id: 2, kind: "iban", name: "Jan Benes", iban: "CZ6508000000192000145399" },
   { id: 3, kind: "usBank", name: "Joe Andrews", routing: "021000021", account: "000123456789" },
-  { id: 4, kind: "bank", name: "Joe Andrews", country: "GB", details: "Sort code 60-16-13, account 31926819" },
+  {
+    id: 4,
+    kind: "bank",
+    name: "Joe Andrews",
+    country: "GB",
+    details: "Sort code 60-16-13, account 31926819",
+  },
   { id: 5, kind: "revolut", handle: "@joeandrews" },
   { id: 6, kind: "venmo", handle: "@joe-andrews" },
   { id: 7, kind: "paypal", handle: "paypal.me/joeandrews" },
@@ -43,17 +49,28 @@ describe("payDetailsCodec", () => {
   })
 
   it("refuses a record that would not fit the link record", () => {
-    const long = Array.from({ length: 8 }, (_, i): PayMethod => ({
-      id: i + 1,
-      kind: "other",
-      label: "Bank",
-      details: "x".repeat(PAY_FIELD_MAX.details),
-    }))
+    const long = Array.from(
+      { length: 8 },
+      (_, i): PayMethod => ({
+        id: i + 1,
+        kind: "other",
+        label: "Bank",
+        details: "x".repeat(PAY_FIELD_MAX.details),
+      }),
+    )
     expect(() => encodePayDetails({ methods: long })).toThrow(PayDetailsEncodeError)
   })
 
   it("skips a method of a kind only a newer build knows", () => {
-    const bytes = new Uint8Array(cborEncode([1, [[1, 5, "@joe"], [2, 99, "later"]]]))
+    const bytes = new Uint8Array(
+      cborEncode([
+        1,
+        [
+          [1, 5, "@joe"],
+          [2, 99, "later"],
+        ],
+      ]),
+    )
     expect(decodePayDetails(bytes)).toEqual({ methods: [{ id: 1, kind: "venmo", handle: "@joe" }] })
   })
 
@@ -63,7 +80,13 @@ describe("payDetailsCodec", () => {
       [1, [[1, 5]]],
       [1, [[1, 5, ""]]],
       [1, [[1, 7, 9, "0xabc"]]],
-      [1, [[1, 5, "@a"], [1, 6, "@b"]]],
+      [
+        1,
+        [
+          [1, 5, "@a"],
+          [1, 6, "@b"],
+        ],
+      ],
       [1, [[0, 5, "@a"]]],
       { 1: 1 },
     ]) {

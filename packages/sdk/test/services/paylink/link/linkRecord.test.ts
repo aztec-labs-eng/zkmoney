@@ -7,13 +7,19 @@ import {
 } from "../../../../src/services/paylink/link/linkRecord.js"
 import { MAX_LINK_PAYLOAD_BYTES } from "../../../../src/services/paylink/link/linkLocator.js"
 
-const bytesOf = (length: number, salt = 0) => Uint8Array.from({ length }, (_, i) => (i * 7 + salt) % 256)
+const bytesOf = (length: number, salt = 0) =>
+  Uint8Array.from({ length }, (_, i) => (i * 7 + salt) % 256)
 const at = (payloads: Uint8Array[], blockNumber: number) =>
   payloads.map((bytes) => ({ bytes, blockNumber }))
 
 describe("link records", () => {
   it("splits a record into parts that each fit one log and joins them back", () => {
-    for (const length of [0, LINK_RECORD_PART_BYTES, LINK_RECORD_PART_BYTES + 1, MAX_LINK_RECORD_BYTES]) {
+    for (const length of [
+      0,
+      LINK_RECORD_PART_BYTES,
+      LINK_RECORD_PART_BYTES + 1,
+      MAX_LINK_RECORD_BYTES,
+    ]) {
       const record = { version: 3, bytes: bytesOf(length) }
       const payloads = linkRecordPayloads(record, 9)
       expect(payloads.every((p) => p.length <= MAX_LINK_PAYLOAD_BYTES)).toBe(true)
@@ -22,7 +28,9 @@ describe("link records", () => {
   })
 
   it("refuses a record over four parts and a version outside a u32", () => {
-    expect(() => linkRecordPayloads({ version: 1, bytes: bytesOf(MAX_LINK_RECORD_BYTES + 1) })).toThrow()
+    expect(() =>
+      linkRecordPayloads({ version: 1, bytes: bytesOf(MAX_LINK_RECORD_BYTES + 1) }),
+    ).toThrow()
     expect(() => linkRecordPayloads({ version: 0, bytes: bytesOf(1) })).toThrow()
     expect(() => linkRecordPayloads({ version: 2 ** 32, bytes: bytesOf(1) })).toThrow()
   })
@@ -40,9 +48,19 @@ describe("link records", () => {
 
   it("skips a version with a part missing and never mixes parts of two publishes", () => {
     const whole = { version: 1, bytes: bytesOf(10) }
-    const torn = linkRecordPayloads({ version: 2, bytes: bytesOf(LINK_RECORD_PART_BYTES + 5, 3) }, 7)
-    const rival = linkRecordPayloads({ version: 2, bytes: bytesOf(LINK_RECORD_PART_BYTES + 5, 4) }, 8)
-    const found = [...at(linkRecordPayloads(whole, 1), 1), ...at([torn[0]!], 2), ...at([rival[1]!], 2)]
+    const torn = linkRecordPayloads(
+      { version: 2, bytes: bytesOf(LINK_RECORD_PART_BYTES + 5, 3) },
+      7,
+    )
+    const rival = linkRecordPayloads(
+      { version: 2, bytes: bytesOf(LINK_RECORD_PART_BYTES + 5, 4) },
+      8,
+    )
+    const found = [
+      ...at(linkRecordPayloads(whole, 1), 1),
+      ...at([torn[0]!], 2),
+      ...at([rival[1]!], 2),
+    ]
     expect(latestLinkRecord(found)).toEqual(whole)
   })
 

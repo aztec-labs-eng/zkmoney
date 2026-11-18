@@ -554,7 +554,8 @@ function bytesToPayDetails(value: unknown): PayDetailsRef {
   )
     throw new RequestDecodeError()
   const methods = [...value.subarray(PAY_DETAILS_SEED_BYTES)]
-  if (methods.includes(0) || new Set(methods).size !== methods.length) throw new RequestDecodeError()
+  if (methods.includes(0) || new Set(methods).size !== methods.length)
+    throw new RequestDecodeError()
   return {
     seed: bytesToHex(value.subarray(0, PAY_DETAILS_SEED_BYTES), PAY_DETAILS_SEED_BYTES),
     methods,
