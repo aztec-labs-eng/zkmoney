@@ -7,6 +7,6 @@
       "@obsidion/mobile-engine/protocol": ["../mobile-engine/src/protocol.ts"]
     }
   },
-  "include": ["App.tsx", "index.ts", ".rnstorybook", "src", "modules/wallet-engine/index.ts"],
+  "include": ["App.tsx", "app.config.ts", "index.ts", ".rnstorybook", "src", "modules/wallet-engine/index.ts"],
   "exclude": ["node_modules", "**/*.test.ts"]
 }
