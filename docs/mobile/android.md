@@ -68,13 +68,22 @@ A failed creation leaves the passkey on the phone, where the person deletes it i
 
 ## Signing a payment
 
-The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and the sheet comes up only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+
+The page can ask while the app's activity is not in front: behind the notification shade, or with the app in the background. Kotlin then waits instead of refusing:
+
+- **It takes the payment's one signature at once,** before it waits, so a second request is refused at once.
+- **It shows the sheet when the app's current activity is resumed again.** It follows that activity's lifecycle, and when Android destroys the activity to make it again, it follows the new one. The page's request stays pending while it waits, and nothing shows.
+- **Waiting does not extend the window.** A signature still waiting when the two minutes run out is refused, and no sheet comes up when the app returns.
+- **The wait belongs to its payment.** A signature whose confirmed request ended while it waited is refused, even when another payment was confirmed since. That payment's own signature still gets its sheet.
+
+Each refusal says "no confirmed payment is waiting for a signature", as a request outside the window does. The rule sits in `SigningWindow` (`PaymentSigner.kt`), which has no Android types.
 
 `requestSigned` takes only the requests the page's signing policy names, as on iOS ([a flow on the bridge](./README.md#a-flow-on-the-bridge)). `SigningPolicy.kt` reads the same `signing.json` that the page's build writes beside the page, once, from the bundled page in the app's assets. A request whose entry is `true` signs. An action request signs only when its params are a JSON object whose `action` is the entry's string. Kotlin refuses any other request with "`<method>` takes no signature." When the file is missing, isn't a JSON object, or has an entry that is neither `true` nor a string, the app has no policy and no request signs. A debug build logs the reason to logcat under the tag `WalletEngine`. `pnpm engine:sync` refuses a built page that has no `signing.json`, before it copies the page to either side.
 
 The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). No payment has been signed on Android yet.
 
-The policy has JVM unit tests, which need no phone or emulator. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
+The policy and the signing window have JVM unit tests, which need no phone or emulator. The window's tests run its eight cases on virtual time. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
 
 ```sh
 ./gradlew :wallet-engine:testDebugUnitTest
@@ -120,7 +129,13 @@ The module tells the page where the app is, and keeps the page's work running wh
 
 ## Where keys rest
 
-The app sets `allowBackup` to false, so Android does not back its data up to the cloud. That data includes the web view's storage, where the PXE's data and the wallet database live. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer unless the app's data extraction rules exclude it, and the app has no such rules yet. The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.
+The PXE's data and the wallet database sit in the web view's storage, under `app_webview/` in the app's data. The page encrypts both with a key the app keeps on the phone, as on iOS ([Where keys rest](./README.md#where-keys-rest)), and asks for it over the same channel as its other messages, so only the page's own main frame gets it.
+
+- **The key** is 32 random bytes that the module saves in the app's `no_backup/` folder, encrypted with an AES key of the Android Keystore (`StoreKey.kt`). The Keystore key cannot leave the phone, and Android deletes it with the app. Unlike the iOS key, it opens while the phone is locked, so a page that boots then does not wait.
+- **Backups and transfers.** The app sets `allowBackup` to false, so Android backs nothing up to the cloud. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer. The module's data extraction rules leave `app_webview/` out of both, and its full-backup rules do the same on Android 11 and earlier (`res/xml/`, merged into the app's manifest). Android never copies `no_backup/`, so a copy of the databases that got through anyway would be ciphertext without its key.
+- **A new key.** When the saved key is gone, or the Keystore no longer opens it, the module makes a new one, and the page deletes the databases it cannot open with it and syncs again. Builds of the Android host before this one kept the databases in the clear, and the page deletes those the same way at its first boot.
+
+The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.
 
 ## What was measured
 
