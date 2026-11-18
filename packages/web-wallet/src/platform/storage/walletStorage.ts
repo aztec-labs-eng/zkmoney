@@ -229,6 +229,24 @@ export function walletStoreIsPersistent(): boolean {
   return store.db?.persistent ?? false
 }
 
+export function openPracticeWalletStore(): Promise<void> {
+  return inLifecycle(async () => {
+    if (store.db) {
+      if (store.version === "signup-practice" && !store.db.persistent) return
+      throw new Error("Practice wallet cannot replace an open database")
+    }
+    const { memoryBackend } = await import("@obsidion/front-core")
+    const backend = memoryBackend()
+    store.db = {
+      ...backend,
+      persistent: false,
+      load: async () => ({ state: backend.entries }),
+      close: async () => backend.entries.clear(),
+    }
+    store.version = "signup-practice"
+  })
+}
+
 function view(): Map<string, string | null> {
   const merged = new Map<string, string | null>(store.committed)
   for (const { ops } of store.pending) {

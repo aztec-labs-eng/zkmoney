@@ -5,14 +5,23 @@
 // through a dynamic import that only runs once the patching is done. Any build without
 // VITE_PROFILER folds the comparison to a literal false and drops the zone.js load out of the
 // bundle — which is why the flag is spelled inline rather than imported (src/profiling/README.md).
-import { signupDemoEnabled } from "./demo/enabled"
+import { isPracticeWallet } from "./demo/enabled"
 
 async function boot() {
   if (
-    signupDemoEnabled &&
-    ((location.pathname === "/" && location.search === "?=demo") ||
-      location.pathname === "/demo-signup")
+    import.meta.env.VITE_SIGNUP_DEMO === "true" &&
+    (isPracticeWallet || location.pathname === "/demo-signup")
   ) {
+    if (isPracticeWallet) {
+      const { isolatePracticeDocument } = await import("./demo/isolatePracticeDocument")
+      try {
+        isolatePracticeDocument()
+      } catch {
+        document.getElementById("root")!.textContent =
+          "This browser cannot isolate the practice wallet."
+        return
+      }
+    }
     const { mountDemo } = await import("./demo/mountDemo")
     mountDemo()
     return

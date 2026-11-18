@@ -1,4 +1,5 @@
 import { writeClipboard } from "../ui/hooks"
+import { blockPracticeAction } from "../demo/blockPracticeAction"
 import type { Network } from "@obsidion/core/constants"
 import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
 import { isDemoMode } from "../dev/demoFlag"
@@ -42,6 +43,7 @@ function reportedMessage(error: Error): string {
  * should still read "Sent" on a demo walkthrough.
  */
 export async function sendErrorReport(payload: ErrorModalPayload): Promise<boolean> {
+  if (blockPracticeAction()) return false
   if (isDemoMode()) return true
   if (!analyticsUrl) return false
   const { error } = payload

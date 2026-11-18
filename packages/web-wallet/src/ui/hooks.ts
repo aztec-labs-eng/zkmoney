@@ -1,3 +1,5 @@
+import { isPracticeWallet } from "../demo/enabled"
+import { blockPracticeAction } from "../demo/blockPracticeAction"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"
@@ -66,6 +68,7 @@ export function useAsyncAction() {
  * selection-based copy, which still works inside a click, is the fallback.
  */
 export async function writeClipboard(text: string): Promise<boolean> {
+  if (blockPracticeAction()) return false
   const asyncCopy = async () => {
     if (!navigator.clipboard?.writeText) return false
     await navigator.clipboard.writeText(text)
@@ -145,6 +148,7 @@ export function useProvingOutcome(flow: string) {
 export function useSubmit(send: () => Promise<boolean>) {
   const [status, setStatus] = useState<"idle" | "sending" | "failed" | "sent">("idle")
   const submit = async () => {
+    if (blockPracticeAction()) return
     setStatus("sending")
     setStatus((await send()) ? "sent" : "failed")
   }
@@ -184,7 +188,7 @@ export function useLinkSharing(url?: string, title = "Payment request", text?: s
   }, [copyText, url])
 
   const share = useCallback(async () => {
-    if (!url) return
+    if (!url || blockPracticeAction()) return
     if (typeof navigator.share === "function") {
       try {
         await navigator.share({ title, ...(text ? { text } : {}), url })
@@ -202,7 +206,13 @@ export function useLinkSharing(url?: string, title = "Payment request", text?: s
 /** Keeps the screen on while `active`. The browser drops the lock when the page hides, so it is taken again on return. */
 export function useWakeLock(active: boolean): void {
   useDomEffect(() => {
-    if (!active || typeof navigator === "undefined" || !("wakeLock" in navigator)) return
+    if (
+      isPracticeWallet ||
+      !active ||
+      typeof navigator === "undefined" ||
+      !("wakeLock" in navigator)
+    )
+      return
     let lock: WakeLockSentinel | undefined
     let done = false
     const take = () => {

@@ -12,6 +12,7 @@ import {
 } from "@obsidion/front-core"
 
 import { isDemoMode } from "../../dev/demoFlag"
+import { isPracticeWallet } from "../../demo/enabled"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 
@@ -21,6 +22,7 @@ async function resolve(
   cached: boolean,
   signIn = false,
 ): Promise<RegistryTagResolution> {
+  if (isPracticeWallet) return { status: "notFound" }
   if (import.meta.env.DEV && isDemoMode()) {
     return (await import("../../dev/contactDemo")).demoContactResolution(tag, !cached)
   }

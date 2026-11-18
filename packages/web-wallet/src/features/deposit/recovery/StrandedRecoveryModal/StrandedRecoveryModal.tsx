@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../../../demo/blockPracticeAction"
 import { useState } from "react"
 import { isAddress, type Address } from "viem"
 import {
@@ -46,7 +47,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
 
   const valid = isAddress(sipa) && isAddress(token) && !!networkId
   const check = async () => {
-    if (!networkId) return
+    if (!networkId || blockPracticeAction()) return
     setChecking(true)
     setError(undefined)
     try {

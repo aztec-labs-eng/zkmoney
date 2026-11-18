@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../../demo/blockPracticeAction"
 import { useSession } from "../../../session/session"
 import { LogoutBlockedModal } from "../../../ui/LogoutBlockedModal"
 import { LogoutModal } from "../../../ui/LogoutModal"
@@ -9,7 +10,8 @@ export type LogoutKind = "confirm" | "blocked"
 /** Asks before signing out. The opener picks the kind as it opens. */
 export function LogoutPrompt({ kind, onClose }: { kind: LogoutKind; onClose: () => void }) {
   const session = useSession()
-  const confirm = () => void logout(session.page, () => stopPageWallet(session.page))
+  const confirm = () =>
+    !blockPracticeAction() && void logout(session.page, () => stopPageWallet(session.page))
   return kind === "blocked" ? (
     <LogoutBlockedModal onClose={onClose} onConfirm={confirm} />
   ) : (

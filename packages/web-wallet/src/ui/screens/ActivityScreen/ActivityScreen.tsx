@@ -19,6 +19,8 @@ import { useSession } from "../../../session/session"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { isDemoMode } from "../../../dev/demoFlag"
+import { isPracticeWallet } from "../../../demo/enabled"
+import { blockPracticeAction } from "../../../demo/blockPracticeAction"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../../features/requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../../features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
@@ -92,7 +94,8 @@ function Activity({ pages }: { pages: TransferPages }) {
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
-    useWalletToken() ?? (import.meta.env.DEV && isDemoMode() ? DEMO_WALLET_TOKEN : undefined)
+    useWalletToken() ??
+    (isPracticeWallet || (import.meta.env.DEV && isDemoMode()) ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
   const savings = useSearchParams()[0].get("account") === "savings"
   const [filter, setFilter] = useState<ActivityFilter>("All")
@@ -178,6 +181,7 @@ function Activity({ pages }: { pages: TransferPages }) {
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
+              if (blockPracticeAction()) return
               const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
               // Every row, read once for the file, and every transfer this device made.

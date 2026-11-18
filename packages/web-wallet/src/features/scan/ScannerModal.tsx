@@ -1,3 +1,5 @@
+import { isPracticeWallet } from "../../demo/enabled"
+import { blockPracticeAction } from "../../demo/blockPracticeAction"
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { Modal } from "../../ui/Modal"
@@ -32,7 +34,7 @@ export function ScannerModal(props: ScannerModalProps) {
   const [torchBusy, setTorchBusy] = useState(false)
   const fieldId = useId()
   const messageId = useId()
-  const camera = useQrCamera(!departing, (payload) => {
+  const camera = useQrCamera(!isPracticeWallet && !departing, (payload) => {
     submittedSource.current = "camera"
     void handoff.current?.submit(payload)
   })
@@ -88,6 +90,7 @@ export function ScannerModal(props: ScannerModalProps) {
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (blockPracticeAction()) return
     if (!leaving.current) {
       submittedSource.current = "manual"
       void handoff.current?.submit(text)
@@ -108,16 +111,9 @@ export function ScannerModal(props: ScannerModalProps) {
     camera.state.kind === "active" && !error && !busy && !departing ? camera.state : null
   // eslint-disable-next-line local/message-in-state -- ZKM-1895
   const recovery = error?.message ?? ("message" in camera.state ? camera.state.message : null)
-  const message =
-    recovery ??
-    (departing
-      ? "Opening your code…"
-      : busy
-      ? "Checking your code…"
-      : paused
-      ? "Camera paused while you were away."
-      : camera.state.kind === "requesting"
-      ? "Allow camera access to scan, or paste a code below."
+  const message = isPracticeWallet ? "The demo does not use your camera." : recovery ?? (departing ? "Opening your code…" : busy ? "Checking your code…" : paused
+    ? "Camera paused while you were away."
+    : camera.state.kind === "requesting" ? "Allow camera access to scan, or paste a code below."
       : "Point your camera at a wallet QR code.")
 
   return (

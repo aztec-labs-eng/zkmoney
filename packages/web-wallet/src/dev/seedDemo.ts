@@ -8,6 +8,7 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
+import { practiceReads, practiceShares } from "../demo/practiceSavings"
 import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
@@ -29,7 +30,7 @@ import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
-import { walletStorage } from "../platform/storage/walletStorage"
+import { openPracticeWalletStore, walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import type { PrimedReads } from "../app/pageChain"
@@ -109,19 +110,89 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   const scope = { auth: page.auth, device: page.device, page }
   const committed = await commitSecret(scope, unlocked, () => true)
   if (!committed) throw new WalletError("wallet.notReady", "the demo commit did not land")
+  await seedIdentityRecords(page, committed.session, rpId, DEMO_HANDLE)
+  return committed.session
+}
+
+async function seedIdentityRecords(page: Page, session: Session, rpId: string, handle: string) {
   await new WebPasskeyIdentityMap(page.database, rpId).upsert({
     credentialId: DEMO_CREDENTIAL_ID,
     l2Address: DEMO_L2_ADDRESS,
     pubkey: DEMO_PASSKEY_PUBKEY_HEX,
     isMskRoot: true,
   })
-  await signedInAccount(committed.session).apply({
+  await signedInAccount(session).apply({
     type: "saved",
     completeAddress: DEMO_COMPLETE_ADDRESS,
     signer: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
   })
-  await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
-  return committed.session
+  await saveIdentity(page, { handle, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+}
+
+export async function seedPracticeWallet(boot: WebBootConfig, pace: Pace): Promise<Page> {
+  await openPracticeWalletStore()
+  const scope = `${boot.config.network}:${DEMO_COMPLETE_ADDRESS}`
+  const page = openPage(
+    { ...boot, config: { ...boot.config, holdings: ["fea-practice-savings"] } },
+    {
+      primed: practiceReads(Date.now()),
+      fixtureBalanceScope: scope,
+      pace,
+      demoDepositAddress,
+      l1Wallet: (deps) => fakeL1Wallet(deps, { chainId: boot.config.l1ChainId }),
+    },
+  )
+  installL1RpcStub(boot.config.l1RpcUrl, createL1RpcHandler(boot.config.l1ChainId))
+  await page.device.load()
+  await writeDeviceKeys(page.database, {
+    storageId: "practice",
+    credentialId: DEMO_CREDENTIAL_ID,
+    hideBalances: "false",
+  })
+  const session = page.switchTo(activeNamespace(page.device))
+  await seedIdentityRecords(page, session, page.config.rpId, "river-demo")
+  await sessionLoaded(session)
+  await seedBalance(session, page.config.network, 100n * 10n ** 18n)
+  await session.balanceStore!.write(
+    scope,
+    practiceShares.l2Token,
+    25n * 10n ** 18n,
+    undefined,
+    undefined,
+    "sDAI",
+  )
+  session.milestones.mark("firstBalance")
+  await page.chain.savingsPrices.read()
+  const mira = { name: "Mira", tag: "mira-demo", address: `0x${"12".repeat(32)}`, verified: true }
+  await session.contacts!.addEntries([mira, ...demoContacts()])
+  const now = page.now()
+  await seedTransactions(
+    session,
+    demoTransactions(now)
+      .filter(
+        (row) => row.status === "success" && (row.action === "send" || row.action === "receive"),
+      )
+      .map((row) =>
+        row.action === "receive" && row.from === "bo"
+          ? { ...row, from: mira.tag, senderL2Address: mira.address, to: "river-demo" }
+          : row,
+      ),
+  )
+  for (const row of demoRequests(now, session.network)) {
+    if (row.id === "req_demo_in")
+      await session.requests.add({
+        ...row,
+        contactTag: mira.tag,
+        requesterTag: mira.tag,
+        requesterAddress: mira.address,
+      })
+    else if (row.id === "req_demo_out") await session.requests.add(row)
+  }
+  await seedWithdrawals(
+    session,
+    demoWithdrawals(now).filter((row) => row.localId === "wdraw_demo_5"),
+  )
+  return page
 }
 
 /** The scoped balance record, named, that the balances store reads the home figure from. */

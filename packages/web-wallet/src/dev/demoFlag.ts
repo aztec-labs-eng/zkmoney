@@ -9,6 +9,7 @@
  */
 
 import { tabStash } from "../platform/storage/tabStash"
+import { isPracticeWallet } from "../demo/enabled"
 import scenarios from "./demoScenarios.json"
 
 export type DemoScenario = keyof typeof scenarios
@@ -66,7 +67,7 @@ export function demoScenario(): DemoScenario | null {
 }
 
 export function isDemoMode(): boolean {
-  return demoScenario() !== null
+  return isPracticeWallet || demoScenario() !== null
 }
 
 /** Seeding refusal seam: this origin holds a real wallet — boot the real app instead. */

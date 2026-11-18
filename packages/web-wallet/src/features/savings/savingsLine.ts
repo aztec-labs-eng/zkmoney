@@ -423,7 +423,7 @@ export function savingsLine(
         balances,
         owner.status === "ready"
           ? balanceScope(page.config.network, owner.value.getCompleteAddress().toString())
-          : undefined,
+          : page.fixtureBalanceScope,
         moves.records,
         burns.records,
       ),

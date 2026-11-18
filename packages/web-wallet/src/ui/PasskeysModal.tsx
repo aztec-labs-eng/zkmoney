@@ -1,3 +1,4 @@
+import { isPracticeWallet } from "../demo/enabled"
 import { useEffect, useState } from "react"
 import {
   GlassCircleButton,
@@ -151,7 +152,7 @@ export function PasskeysModal({
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const address = useStore(identity, (s) => s.value?.address)
   const entry =
-    contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
+    !isPracticeWallet && contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
   // The state a read the user asked for waits to see replaced.
@@ -202,7 +203,7 @@ export function PasskeysModal({
   // The modal's title stays over its own list and its key-read lines. With the flag on, the
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
-  const own = list || keys === undefined || unreadLine
+  const own = isPracticeWallet || list || keys === undefined || unreadLine
   const drive = useRotationDrive(record?.owner ?? "")
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
@@ -230,7 +231,8 @@ export function PasskeysModal({
         {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
         <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
           {keys === undefined && <p className="ww-sheet__note">{copy.loading}</p>}
-          {unreadLine && (
+          {isPracticeWallet && <p className="ww-sheet__note">The demo does not use or change your passkeys.</p>}
+          {!isPracticeWallet && unreadLine && (
             <p className="ww-sheet__note">
               {copy.unreadable}{" "}
               <button
@@ -264,7 +266,7 @@ export function PasskeysModal({
               )}
             </section>
           )}
-          <BackupPasskeyHost
+          {!isPracticeWallet && <BackupPasskeyHost
             keys={read}
             {...(typeof keys === "object" && { owner: keys.owner })}
             {...(refreshing && { refreshing })}
@@ -272,7 +274,7 @@ export function PasskeysModal({
             onReadKeys={readAgain}
             onClose={onClose}
             {...(from && { from })}
-          />
+          />}
         </div>
       </Modal>
       {/* A sibling: nested, it would be copied open into this sheet's closing animation. */}

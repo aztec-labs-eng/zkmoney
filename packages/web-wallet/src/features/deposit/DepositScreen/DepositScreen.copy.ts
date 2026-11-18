@@ -16,6 +16,8 @@ export default {
   feeUnavailableNote: "Use Retry to load the fee and continue.",
   titleActivate: "Deposit to activate your account",
   title: "Deposit funds",
+  practiceToken: "Preview a deposit with a demo wallet. No deposit address is issued.",
+  practiceNetwork: "Choose a network and coin",
   limits: {
     minimum: "Minimum deposit",
     aboutLimit: "About the deposit limit",

@@ -1,0 +1,59 @@
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { ScannerModal } from "../../src/features/scan/ScannerModal"
+import { PreWalletEndpointsModal } from "../../src/ui/EndpointsModal"
+import { StyledQr } from "../../src/ui/StyledQr"
+import { writeClipboard } from "../../src/ui/hooks"
+
+vi.mock("../../src/demo/enabled", () => ({ isPracticeWallet: true }))
+
+let root: Root
+let host: HTMLDivElement
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  })
+  host = document.body.appendChild(document.createElement("div"))
+  root = createRoot(host)
+})
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+it("shows the scanner without requesting the camera or resolving a pasted code", async () => {
+  const getUserMedia = vi.fn()
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } })
+  const resolvePayload = vi.fn()
+  await act(async () => root.render(
+    <ScannerModal onClose={vi.fn()} onDestination={vi.fn()} resolvePayload={resolvePayload} />,
+  ))
+  expect(host.textContent).toContain("The demo does not use your camera.")
+  act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+  expect(getUserMedia).not.toHaveBeenCalled()
+  expect(resolvePayload).not.toHaveBeenCalled()
+})
+
+it("does not read saved endpoint credentials or allow editing them", () => {
+  localStorage.setItem("webwallet.endpoints", JSON.stringify({ node: "https://unit.invalid", nodeApiKey: "fixture-key" }))
+  const config = { endpoints: { node: {}, l1Rpc: {}, enclave: {} } } as never
+  act(() => root.render(<PreWalletEndpointsModal config={config} onClose={vi.fn()} />))
+  const inputs = [...host.querySelectorAll("input")]
+  expect(inputs.length).toBeGreaterThan(0)
+  expect(inputs.every((input) => input.disabled && input.value === "")).toBe(true)
+  expect(host.textContent).toContain("Endpoints are read-only in the demo.")
+})
+
+it("renders an inert QR and does not copy an address using the clipboard or its fallback", async () => {
+  const writeText = vi.fn()
+  vi.stubGlobal("navigator", { clipboard: { writeText } })
+  act(() => root.render(<StyledQr value="https://example.invalid/pay" label="Your pay code" />))
+  expect(host.querySelector('[aria-label="Your pay code"]')?.getAttribute("data-uri")).toBe("Practice code only")
+  expect(await writeClipboard("fixture address")).toBe(false)
+  expect(writeText).not.toHaveBeenCalled()
+})

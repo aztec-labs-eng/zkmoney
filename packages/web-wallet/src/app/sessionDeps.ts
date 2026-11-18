@@ -207,6 +207,7 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   onboardingMock?: () => OnboardingMock | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
+  fixtureBalanceScope?: string
   /** A demo page's screens, each opening where its start says on its first showing. */
   screens?: PageScreens
   /** Every session of the page reads these. */
@@ -250,7 +251,7 @@ export function openPage(
     bridgeInProvider,
     loaders,
     ...dev
-  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
+  }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens" | "fixtureBalanceScope"> & {
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace

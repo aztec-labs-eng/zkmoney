@@ -1,4 +1,5 @@
 import { Modal } from "../../../ui/Modal"
+import { isPracticeWallet } from "../../../demo/enabled"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -93,7 +94,7 @@ export function NewLinkScreen() {
   const [stage, setStage] = useState<CreateStage>("building")
   const [failedOnce, setFailedOnce] = useState(false)
   // Whether the link will carry a cash-out voucher; undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
+  const [voucher, setVoucher] = useState<boolean | undefined>(isPracticeWallet ? false : undefined)
   // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
   const cancelled = useRef(false)
   const left = useRef(false)
@@ -138,7 +139,7 @@ export function NewLinkScreen() {
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
-    if (phase !== "confirm" || !deps) return
+    if (isPracticeWallet || phase !== "confirm" || !deps) return
     let stale = false
     setVoucher(undefined)
     void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
@@ -164,6 +165,7 @@ export function NewLinkScreen() {
   }
 
   const create = async () => {
+    if (isPracticeWallet) return
     fireEvent("paylink_create_submitted", { email_locked: emailLocked })
     if (failedOnce) fireEvent("retry_clicked", { flow: "paylink-create" })
     outcome.start("building")
@@ -424,13 +426,30 @@ export function NewLinkScreen() {
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
                 {overspent && <span className="ww-pay__error">{copy.overspent}</span>}
-                <SponsoredActionNotice reason={unsponsored} />
-                <LocalPasskeyHint />
+                {isPracticeWallet ? (
+                  <p className="zkm-type-body-sm">{copy.practice}</p>
+                ) : (
+                  <>
+                    <SponsoredActionNotice reason={unsponsored} />
+                    <LocalPasskeyHint />
+                  </>
+                )}
                 <PrimaryGradientButton
                   testId="paylink-create"
-                  title={busy ? busyLabel : ready && voucherKnown ? copy.create : copy.connecting}
-                  isDisabled={!ready || !voucherKnown || overspent || busy || !!unsponsored}
-                  onClick={create}
+                  title={
+                    isPracticeWallet
+                      ? copy.finish
+                      : busy
+                      ? busyLabel
+                      : ready && voucherKnown
+                      ? copy.create
+                      : copy.connecting
+                  }
+                  isDisabled={
+                    !isPracticeWallet &&
+                    (!ready || !voucherKnown || overspent || busy || !!unsponsored)
+                  }
+                  onClick={isPracticeWallet ? back : create}
                 />
               </div>
             )}

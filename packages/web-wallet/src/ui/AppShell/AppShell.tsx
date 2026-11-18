@@ -39,6 +39,9 @@ import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { NO_SERVICE, serviceStatus, WalletError } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
+import { isPracticeWallet } from "../../demo/enabled"
+import { practiceSignupReturn } from "../../demo/practiceNavigation"
+import demoCopy from "../../demo/DemoWallet.copy"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
@@ -480,6 +483,21 @@ export function SidebarLayout({
         )}
         <main ref={main} className="ww-main">
           <div className="ww-content">
+            {isPracticeWallet && (
+              <aside className={styles.practiceBanner}>
+                <strong>{demoCopy.banner}</strong>
+                <a
+                  href="/demo-signup"
+                  onClick={(event) => {
+                    if (practiceSignupReturn()) {
+                      event.preventDefault()
+                    }
+                  }}
+                >
+                  {demoCopy.exit}
+                </a>
+              </aside>
+            )}
             {!pageHeader && (
               <div ref={header} className="ww-shell-header">
                 <div className="ww-topbar">

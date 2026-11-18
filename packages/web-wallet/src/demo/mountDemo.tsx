@@ -1,17 +1,18 @@
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ActivationSteps, DepositHero } from "../features/onboarding/ActivationHome/ActivationCard"
 import copy from "../features/onboarding/ActivationHome/ActivationHome.copy"
 import { activationSteps } from "../features/onboarding/activationSteps"
 import { fmt } from "../lib/fmt"
-import DemoWallet, { DemoShell } from "./DemoWallet"
+import { SignupFixtureShell } from "./SignupFixtureShell"
+import { isPracticeWallet } from "./enabled"
 import demoCopy from "./DemoWallet.copy"
 
 function SignupFixture() {
   const [notice, setNotice] = useState(false)
   const deposit = fmt(copy.depositPitch, { amount: "$1" })
   return (
-    <DemoShell owner="@system-port">
+    <SignupFixtureShell owner="@system-port">
       <ActivationSteps
         testId="activation-home"
         tag="system-port"
@@ -28,28 +29,22 @@ function SignupFixture() {
         }
       />
       {notice && <p role="status">{demoCopy.noDeposits}</p>}
-    </DemoShell>
+    </SignupFixtureShell>
   )
 }
 
-function DemoEntry() {
-  const [signup, setSignup] = useState(location.pathname === "/demo-signup")
-  return signup ? (
-    <SignupFixture />
-  ) : (
-    <DemoWallet
-      onExit={() => {
-        if (location.hash === "#from-signup" && history.length > 1) {
-          history.back()
-        } else {
-          history.replaceState(null, "", "/demo-signup")
-          setSignup(true)
-        }
-      }}
-    />
-  )
-}
+const PracticeWallet = lazy(() =>
+  import("./PracticeWallet").then(({ PracticeWallet }) => ({ default: PracticeWallet })),
+)
 
 export function mountDemo() {
-  createRoot(document.getElementById("root")!).render(<DemoEntry />)
+  createRoot(document.getElementById("root")!).render(
+    isPracticeWallet ? (
+      <Suspense fallback={demoCopy.loading}>
+        <PracticeWallet />
+      </Suspense>
+    ) : (
+      <SignupFixture />
+    ),
+  )
 }

@@ -7,6 +7,7 @@ import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
 import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
 import { voucherAvailable } from "../../paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "../../paylink/usePaylinkDeps"
+import { isPracticeWallet } from "../../../demo/enabled"
 import { StableCopy } from "../../../ui/StableCopy"
 import { holdOrder, recentPeople } from "../recentPeople"
 import { useSession } from "../../../session/session"
@@ -39,9 +40,10 @@ export function SendScreen() {
   const newLink = () => navigate("/links/new")
   const deps = usePaylinkDeps()
   // Undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
+  const [voucher, setVoucher] = useState<boolean | undefined>(isPracticeWallet ? false : undefined)
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
+    if (isPracticeWallet) return
     setVoucher(undefined)
     if (!deps) return
     let stale = false

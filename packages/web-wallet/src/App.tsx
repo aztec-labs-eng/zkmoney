@@ -5,6 +5,7 @@ import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/
 import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
+  HashRouter,
   Navigate,
   Outlet,
   Route,
@@ -16,6 +17,7 @@ import { ScanNavigationProvider } from "./features/scan/ScanNavigation"
 import type { PageBoot } from "./app/sessionDeps"
 import { proveTxPerfLogsEnabled } from "./config/features"
 import { isDemoMode } from "./dev/demoFlag"
+import { isPracticeWallet } from "./demo/enabled"
 import { ErrorModalHost } from "./errors/ErrorModalHost"
 import { bindAnalyticsConsent } from "./lib/analytics"
 import { wireTxTimingAnalytics } from "./lib/txTimingAnalytics"
@@ -294,6 +296,11 @@ export function ContactRoute() {
 
 /** The wallet's router, opening on any route the pre-boot screen went to. */
 function AppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNode }) {
+  if (isPracticeWallet) return <HashRouter>{children}</HashRouter>
+  return <BrowserAppRouter preBoot={preBoot}>{children}</BrowserAppRouter>
+}
+
+function BrowserAppRouter({ preBoot, children }: { preBoot: PreBoot; children: ReactNode }) {
   useState(() => preBoot.applyNavigation())
   return (
     <BrowserRouter>
@@ -446,6 +453,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           path="send"
                                           element={<ContactPayScreen mode="send" />}
                                         />
+                                        {isPracticeWallet && (
+                                          <Route
+                                            path="request"
+                                            element={<ContactPayScreen mode="request" />}
+                                          />
+                                        )}
                                       </Route>
                                     </Route>
                                     <Route element={<ActionGate action="deposit" />}>

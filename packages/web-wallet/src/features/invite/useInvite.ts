@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react"
+import { isPracticeWallet } from "../../demo/enabled"
 import { accountServiceFor } from "../registration/registrationDeps"
 import { useSession, type Session } from "../../session/session"
 
 /** The invite host beside this wallet's: `wallet.<zone>` invites at `invite.<zone>`. Anywhere
  * else (a preview, a dev server) names production's. */
 export const inviteLink = (code: string) => {
+  if (isPracticeWallet) return "invite.example.invalid/practice"
   const zone = /^wallet\.(.+)$/.exec(location.hostname)?.[1] ?? "zk.money"
   return `invite.${zone}/${code}`
 }
@@ -15,6 +17,7 @@ export interface Invite {
 }
 
 export async function loadInvite(session: Pick<Session, "auth" | "page">): Promise<Invite> {
+  if (isPracticeWallet) return { code: "practice", credited: false }
   const secretKey = await session.auth.getSecretKey()
   if (!secretKey) return { credited: false }
   const client = accountServiceFor(session.page.config, { secretKey })

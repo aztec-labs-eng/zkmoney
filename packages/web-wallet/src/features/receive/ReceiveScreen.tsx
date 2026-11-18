@@ -1,3 +1,5 @@
+import { isPracticeWallet } from "../../demo/enabled"
+import { blockPracticeAction } from "../../demo/blockPracticeAction"
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
@@ -36,10 +38,15 @@ export function ReceiveScreen() {
   const back = useBack(REQUESTS_PATH)
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed()
-  const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
-    !awaitingActivation,
+  const { tag, code: liveCode, payment, setAmount, clearAmount, showCode } = useReceiveCode(
+    !isPracticeWallet && !awaitingActivation,
   )
-  const shortLink = useShortRequestLink(code)
+  const form = useCodeForm(liveCode, setAmount)
+  const amount = parseRequestAmount(form.amount)
+  const code = isPracticeWallet
+    ? { requestId: "practice", expiresAt: 0, url: "Practice code only", amount: amount ?? 0, note: form.note }
+    : liveCode
+  const shortLink = useShortRequestLink(liveCode)
   const publishing = shortLink.status === "publishing"
   const { copied, copy, share } = useLinkSharing(
     shortLink.url,
@@ -65,7 +72,7 @@ export function ReceiveScreen() {
     handOut()
     setFull(true)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    document.documentElement.requestFullscreen?.().catch(() => {})
+    if (!isPracticeWallet) document.documentElement.requestFullscreen?.().catch(() => {})
   }
   const exitFull = () => {
     setFull(false)
@@ -92,7 +99,6 @@ export function ReceiveScreen() {
     }
   }, [full])
 
-  const form = useCodeForm(code, setAmount)
   const phone = usePhoneLayout()
   const card = useSaveCard(tag ?? "")
   const session = useSession()
@@ -104,13 +110,18 @@ export function ReceiveScreen() {
   const [sendHint, setSendHint] = useState("")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
-  const amount = parseRequestAmount(form.amount)
 
   const requestContact = async (contact: string) => {
     const requesterTag = session.identity.get().value?.handle
     if (!amount) {
       setShake(true)
       amountInput.current?.focus()
+      return
+    }
+    if (isPracticeWallet) {
+      navigate(`/contacts/${encodeURIComponent(contact)}/request`, {
+        state: { practiceAmount: String(amount), practiceNote: form.note },
+      })
       return
     }
     if (!tokenBuilt || !walletBuilt || !requesterTag) return
@@ -240,7 +251,7 @@ export function ReceiveScreen() {
             </button>
             <span className="ww-request-anyone__text">
               <b>Scan or share</b>
-              <span>Pay from zk.money or any Ethereum wallet</span>
+              <span>{isPracticeWallet ? "Practice code only. It cannot accept funds." : "Pay from zk.money or any Ethereum wallet"}</span>
               <button
                 type="button"
                 className="zkm-btn-reset ww-receive__full"
@@ -271,6 +282,7 @@ export function ReceiveScreen() {
             leadingIcon={phone ? "share" : copied ? "check" : "copy"}
             isDisabled={!code}
             onClick={() => {
+              if (blockPracticeAction()) return
               handOut()
               shortLink.publish()
               void (phone ? share() : copy())
@@ -325,14 +337,14 @@ export function ReceiveScreen() {
                   title="Print"
                   buttonStyle="secondary"
                   leadingIcon="print"
-                  onClick={() => window.print()}
+                  onClick={() => !blockPracticeAction() && window.print()}
                 />
               </div>
               <span className="ww-receive-full__note">
-                Save and Print use {printedCodeHost(tag)}, which never expires.
+                {isPracticeWallet ? "Practice codes cannot be saved or printed." : `Save and Print use ${printedCodeHost(tag)}, which never expires.`}
               </span>
             </div>
-            <PrintedCard tag={tag} />
+            {!isPracticeWallet && <PrintedCard tag={tag} />}
           </div>,
           document.body,
         )}

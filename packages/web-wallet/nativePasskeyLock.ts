@@ -9,7 +9,7 @@ const CHARSET_META = /<meta\b[^>]*\bcharset\s*=[^>]*>/i
  * charset meta (so the charset stays inside the browser's prescan window) or first in head. It
  * runs before any module and before an extension's deferred page script.
  */
-export function nativePasskeyLock(): Plugin {
+export function nativePasskeyLock(signupDemo = false): Plugin {
   return {
     name: "native-passkey-lock",
     transformIndexHtml: {
@@ -22,7 +22,11 @@ export function nativePasskeyLock(): Plugin {
         const at = charset
           ? head.index + charset.index + charset[0].length
           : head.index + head[0].length
-        return `${html.slice(0, at)}<script>${nativeLockScript()}</script>${html.slice(at)}`
+        const script = nativeLockScript()
+        const guarded = signupDemo
+          ? `if (!(location.pathname === "/" && location.search === "?=demo") && location.pathname !== "/demo-signup") { ${script} }`
+          : script
+        return `${html.slice(0, at)}<script>${guarded}</script>${html.slice(at)}`
       },
     },
   }

@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../../demo/blockPracticeAction"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -436,7 +437,7 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
       statusLabel={record.phase === "done" ? undefined : copy.status.releasing}
       avatar={<EthereumAvatar />}
       avatarIcon="arrow.up.right"
-      onClick={() => url && window.open(url, "_blank", "noopener")}
+      onClick={() => url && !blockPracticeAction() && window.open(url, "_blank", "noopener")}
       ariaLabel={copy.aria.oldVersionWithdrawal}
       actions={
         stuck
