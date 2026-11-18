@@ -6,10 +6,10 @@ import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
 import { createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
-import { nativeHold, nativeHost, nativeSign } from "./platform/host"
+import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "./platform/host"
 import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
-import { removePageData } from "./platform/pxeStore"
+import { removePageData } from "./platform/pageStores"
 
 declare const __PAGE_BUILD__: string
 declare const __AZTEC_MAJOR__: string
@@ -30,6 +30,7 @@ function openPage() {
   // The wallet's sends take their turns on it, and each payment runs as its user flow.
   const prover = createProver({ now })
   const prove = nativeProve(window, __AZTEC_MAJOR__)
+  const storeKey = nativeStoreKey(window)
   const engine = createEngine({
     build: __PAGE_BUILD__,
     network: config.network,
@@ -39,13 +40,13 @@ function openPage() {
       bootWallet(
         config,
         { query, now, visible, sinceLoad, prover, sign: nativeSign(window) },
-        prove,
+        { prove, storeKey },
       ),
     gate: prover,
     query,
     lifecycle,
     runtime: { db, visible, pace, now, sinceLoad },
-    removeData: removePageData,
+    removeData: () => removePageData(storeKey),
     reload: () => setTimeout(() => location.reload()),
     ceremony: nativeCeremony(window),
     createPasskey: (ceremony, name) =>
