@@ -8,7 +8,7 @@ import {
 
 const iban = (fields: Partial<Extract<PayMethodInput, { kind: "iban" }>>): PayMethodInput => ({
   kind: "iban",
-  name: "Joe Andrews",
+  name: "Alex Smith",
   iban: "GB29NWBK60161331926819",
   bic: "",
   ...fields,
@@ -18,24 +18,29 @@ describe("parsePayMethod", () => {
   it.each<[string, PayMethodInput, object]>([
     [
       "an IBAN typed in lower case with spaces, and its BIC",
-      iban({ name: " Joe Andrews ", iban: "gb29 nwbk 6016 1331 9268 19", bic: "nwbk gb2l" }),
-      { kind: "iban", name: "Joe Andrews", iban: "GB29NWBK60161331926819", bic: "NWBKGB2L" },
+      iban({ name: " Alex Smith ", iban: "gb29 nwbk 6016 1331 9268 19", bic: "nwbk gb2l" }),
+      { kind: "iban", name: "Alex Smith", iban: "GB29NWBK60161331926819", bic: "NWBKGB2L" },
     ],
     ["an IBAN with no BIC", iban({}), { kind: "iban", iban: "GB29NWBK60161331926819" }],
     [
       "a US routing and account number",
-      { kind: "usBank", name: "Joe", routing: "021 000 021", account: "000123456789" },
+      { kind: "usBank", name: "Alex", routing: "021 000 021", account: "000123456789" },
       { kind: "usBank", routing: "021000021", account: "000123456789" },
     ],
     [
       "other bank details, such as a UK sort code and account number",
-      { kind: "bank", name: "Joe", country: "gb", details: "Sort code 60-16-13\nAccount 31926819" },
+      {
+        kind: "bank",
+        name: "Alex",
+        country: "gb",
+        details: "Sort code 60-16-13\nAccount 31926819",
+      },
       { kind: "bank", country: "GB", details: "Sort code 60-16-13\nAccount 31926819" },
     ],
     [
       "a PayPal email",
-      { kind: "paypal", handle: "joe@example.com" },
-      { handle: "joe@example.com" },
+      { kind: "paypal", handle: "alex@example.com" },
+      { handle: "alex@example.com" },
     ],
     [
       "an Ethereum address in lower case, stored checksummed",
@@ -71,15 +76,15 @@ describe("parsePayMethod", () => {
     ["an empty name", iban({ name: "  " }), { name: "required" }],
     [
       "a routing number whose checksum is wrong",
-      { kind: "usBank", name: "Joe", routing: "021000022", account: "12ab" },
+      { kind: "usBank", name: "Alex", routing: "021000022", account: "12ab" },
       { routing: "invalid", account: "invalid" },
     ],
     [
       "a country that is not a two-letter code",
-      { kind: "bank", name: "Joe", country: "G1", details: "x" },
+      { kind: "bank", name: "Alex", country: "G1", details: "x" },
       { country: "invalid" },
     ],
-    ["a handle with a space", { kind: "revolut", handle: "joe andrews" }, { handle: "invalid" }],
+    ["a handle with a space", { kind: "revolut", handle: "alex smith" }, { handle: "invalid" }],
     [
       "an Ethereum address with a wrong checksum",
       { kind: "crypto", network: "evm", address: "0x8ba1f109551bD432803012645Ac136ddd64dba72" },

@@ -28,25 +28,30 @@ import copy from "./HowTheyCanPay.copy"
 import styles from "./HowTheyCanPay.module.css"
 
 type PayKind = PayMethod["kind"]
+type BankKind = "iban" | "bank" | "usBank"
+/** A way to add as the list and the picker offer it: every bank format is one Bank account. */
+type Pick = Exclude<PayKind, BankKind> | "bankAccount"
 
-/** The ways most people add, offered on the list until each is saved. */
-const POPULAR: readonly PayKind[] = ["iban", "revolut", "venmo", "paypal"]
-const KINDS: readonly PayKind[] = [
-  "iban",
-  "bank",
-  "usBank",
-  "revolut",
-  "venmo",
-  "paypal",
-  "crypto",
-  "other",
-]
+const BANK_KINDS: readonly BankKind[] = ["iban", "bank", "usBank"]
+const pickOf = (kind: PayKind): Pick =>
+  (BANK_KINDS as readonly PayKind[]).includes(kind) ? "bankAccount" : (kind as Pick)
+
+/** The ways most people add, offered on the list until one of each is saved. */
+const POPULAR: readonly Pick[] = ["bankAccount", "revolut", "venmo", "paypal"]
+const PICKS: readonly Pick[] = ["bankAccount", "revolut", "venmo", "paypal", "crypto", "other"]
+const NOTES: Partial<Record<Pick, string>> = copy.kindNotes
 const NONE: readonly PayMethod[] = []
 
 type Step =
   | { name: "list" }
   | { name: "kinds" }
-  | { name: "form"; kind: PayKind; method?: PayMethod }
+  | { name: "bankFormats"; back: Step }
+  | { name: "form"; kind: PayKind; method?: PayMethod; back: Step }
+
+function PickMark({ pick }: { pick: Pick }) {
+  const kind = pick === "bankAccount" ? "iban" : pick
+  return <PayMethodMark brand={payKindBrand(kind)} icon={PAY_KIND_ICON[kind]} />
+}
 
 /** The ids of the saved ways a request shows: every one while `shown` is unset. */
 const pickedOf = (methods: readonly PayMethod[], shown: readonly number[] | undefined) =>
@@ -117,6 +122,11 @@ export function HowTheyCanPay({
     setStep(next)
   }
 
+  const choose = (pick: Pick, back: Step) =>
+    open(
+      pick === "bankAccount" ? { name: "bankFormats", back } : { name: "form", kind: pick, back },
+    )
+
   const publish = async (next: readonly PayMethod[], lastId: number) => {
     setSaving(true)
     setFailure(undefined)
@@ -165,16 +175,13 @@ export function HowTheyCanPay({
       ? copy.title
       : step.name === "kinds"
       ? copy.pickKind
-      : copy.kinds[step.kind]
+      : step.name === "bankFormats"
+      ? copy.kinds.bankAccount
+      : copy.kinds[pickOf(step.kind)]
 
   const back = () => {
     if (step.name === "list") onBack()
-    else
-      open(
-        step.name === "form" && !step.method && !POPULAR.includes(step.kind)
-          ? { name: "kinds" }
-          : { name: "list" },
-      )
+    else open(step.name === "kinds" ? { name: "list" } : step.back)
   }
 
   const list = (
@@ -204,7 +211,9 @@ export function HowTheyCanPay({
                 leading={<PayMethodMark brand={row.brand} icon={row.icon} />}
                 label={row.label}
                 description={<span className={styles.summary}>{summary(method)}</span>}
-                onClick={() => open({ name: "form", kind: method.kind, method })}
+                onClick={() =>
+                  open({ name: "form", kind: method.kind, method, back: { name: "list" } })
+                }
               />
               <button
                 type="button"
@@ -220,13 +229,13 @@ export function HowTheyCanPay({
           )
         })}
         {canAdd &&
-          POPULAR.filter((kind) => !methods.some((m) => m.kind === kind)).map((kind) => (
+          POPULAR.filter((pick) => !methods.some((m) => pickOf(m.kind) === pick)).map((pick) => (
             <SettingsRow
-              key={kind}
-              leading={<PayMethodMark brand={payKindBrand(kind)} icon={PAY_KIND_ICON[kind]} />}
-              label={copy.kinds[kind]}
-              description={copy.kindNotes[kind]}
-              onClick={() => open({ name: "form", kind })}
+              key={pick}
+              leading={<PickMark pick={pick} />}
+              label={copy.kinds[pick]}
+              description={NOTES[pick]}
+              onClick={() => choose(pick, { name: "list" })}
               trailing={<StatusPill label={copy.add} icon="plus" />}
             />
           ))}
@@ -247,13 +256,27 @@ export function HowTheyCanPay({
 
   const kinds = (
     <GlassRowCard>
-      {KINDS.map((kind) => (
+      {PICKS.map((pick) => (
+        <SettingsRow
+          key={pick}
+          leading={<PickMark pick={pick} />}
+          label={copy.kinds[pick]}
+          description={NOTES[pick]}
+          onClick={() => choose(pick, step)}
+          trailing={<RowChevron />}
+        />
+      ))}
+    </GlassRowCard>
+  )
+
+  const bankFormats = (
+    <GlassRowCard>
+      {BANK_KINDS.map((kind) => (
         <SettingsRow
           key={kind}
-          leading={<PayMethodMark brand={payKindBrand(kind)} icon={PAY_KIND_ICON[kind]} />}
-          label={copy.kinds[kind]}
-          description={copy.kindNotes[kind]}
-          onClick={() => open({ name: "form", kind })}
+          label={copy.bankFormats[kind]}
+          description={copy.bankFormatNotes[kind]}
+          onClick={() => open({ name: "form", kind, back: step })}
           trailing={<RowChevron />}
         />
       ))}
@@ -279,6 +302,8 @@ export function HowTheyCanPay({
             list
           ) : step.name === "kinds" ? (
             kinds
+          ) : step.name === "bankFormats" ? (
+            bankFormats
           ) : (
             <PayMethodForm
               key={step.method?.id ?? step.kind}

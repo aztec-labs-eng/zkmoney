@@ -62,6 +62,7 @@ export function SettingsRow({
   const classes = [
     "zkm-settings-row",
     description ? "zkm-settings-row--described" : undefined,
+    description && !leadingNode ? "zkm-settings-row--no-leading" : undefined,
     className,
   ]
   if (onClick && !disabled) {

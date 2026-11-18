@@ -14,6 +14,7 @@ import {
 } from "@obsidion/front-core"
 
 import { HowTheyCanPay } from "../../../src/features/requests/HowTheyCanPay/HowTheyCanPay"
+import copy from "../../../src/features/requests/HowTheyCanPay/HowTheyCanPay.copy"
 import formCopy from "../../../src/features/requests/PayMethodForm/PayMethodForm.copy"
 
 const DETAILS: PayDetails = {
@@ -66,6 +67,12 @@ const checks = () =>
     c.getAttribute("aria-checked"),
   ])
 
+const rows = () =>
+  Array.from(container.querySelectorAll(".zkm-settings-row__label")).map((l) => l.textContent)
+
+const fields = () =>
+  Array.from(container.querySelectorAll(".zkm-field__label")).map((l) => l.textContent)
+
 function button(text: string) {
   const found = Array.from(container.querySelectorAll("button")).find((b) =>
     b.textContent?.includes(text),
@@ -113,7 +120,7 @@ describe("HowTheyCanPay", () => {
     expect(button("Venmo").textContent).toContain("Add")
     expect(button("PayPal").textContent).toContain("Add")
     await click(button("PayPal"))
-    typeInto(container.querySelector("input")!, "joe andrews")
+    typeInto(container.querySelector("input")!, "alex smith")
     await click(button("Save"))
     expect(container.textContent).toContain(formCopy.invalid.handle)
     expect(saved).toEqual([])
@@ -121,16 +128,43 @@ describe("HowTheyCanPay", () => {
 
   it("saves a new way under the next id and shows it on the request", async () => {
     await click(button("Venmo"))
-    await act(async () => typeInto(container.querySelector("input")!, "@joe-andrews"))
+    await act(async () => typeInto(container.querySelector("input")!, "@alex-smith"))
     await click(button("Save"))
     expect(saved).toEqual([
       {
         lastId: 6,
-        methods: [...DETAILS.methods, { id: 6, kind: "venmo", handle: "@joe-andrews" }],
+        methods: [...DETAILS.methods, { id: 6, kind: "venmo", handle: "@alex-smith" }],
       },
     ])
     expect(onShow).toHaveBeenLastCalledWith([1, 2, 5, 6])
     expect(checks().at(-1)).toEqual(["Show Venmo", "true"])
+  })
+
+  it("offers every bank format as one Bank account, and asks for the format next", async () => {
+    expect(rows()).not.toContain(copy.kinds.bankAccount)
+    await click(button(copy.addAnother))
+    expect(rows()).toEqual(Object.values(copy.kinds))
+    await click(button(copy.kinds.bankAccount))
+    expect(rows()).toEqual([copy.bankFormats.iban, copy.bankFormats.bank, copy.bankFormats.usBank])
+    await click(button(copy.bankFormats.usBank))
+    expect(fields()).toEqual([formCopy.name, formCopy.routing, formCopy.account])
+    await click(container.querySelector<HTMLButtonElement>(`[aria-label='${copy.back}']`)!)
+    expect(rows()).toContain(copy.bankFormats.usBank)
+    await click(button(copy.bankFormats.usBank))
+    const [name, routing, account] = Array.from(container.querySelectorAll("input"))
+    await act(async () => {
+      typeInto(name, "Alex Smith")
+      typeInto(routing, "021000021")
+      typeInto(account, "000123456789")
+    })
+    await click(button(formCopy.save))
+    expect(saved.at(-1)?.methods.at(-1)).toEqual({
+      id: 6,
+      kind: "usBank",
+      name: "Alex Smith",
+      routing: "021000021",
+      account: "000123456789",
+    })
   })
 
   it("removes a saved way from the record and from the request, keeping its id spent", async () => {

@@ -1,6 +1,6 @@
 export default {
   name: "Account name",
-  namePlaceholder: "Joe Andrews",
+  namePlaceholder: "Alex Smith",
   iban: "IBAN",
   ibanPlaceholder: "GB29 NWBK 6016 1331 9268 19",
   bic: "BIC (optional)",
@@ -19,9 +19,9 @@ export default {
     paypal: "paypal.me link or email",
   },
   handlePlaceholder: {
-    revolut: "@joeandrews",
-    venmo: "@joe-andrews",
-    paypal: "paypal.me/joeandrews",
+    revolut: "@alexsmith",
+    venmo: "@alex-smith",
+    paypal: "paypal.me/alexsmith",
   },
   network: "Network",
   networks: {
