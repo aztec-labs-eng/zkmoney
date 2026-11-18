@@ -202,6 +202,31 @@ export const Approve: Story = {
   },
 }
 
+/** B6: step 2 approves the backup, on a security key here; the eyebrow names the step. */
+export const ApproveKey: Story = {
+  args: {
+    eyebrow: "Step 2 of 4",
+    hero: "key",
+    title: "Approve adding your backup security key",
+    lead: "Your account only accepts a new passkey when your current one approves it.",
+    primary: { label: "Approve adding security key", onClick: noop },
+    secondary: { label: "Cancel", onClick: noop },
+    children: (
+      <>
+        <SheetCard label="Adding">
+          <KeyStatusRow name="Backup security key" detail="Saved just now" icon="security-key" />
+        </SheetCard>
+        <SheetCard label="Approve with">
+          <KeyStatusRow name="Sign-up passkey" detail="iCloud Keychain" status="added" />
+        </SheetCard>
+        <InfoBox>
+          When your browser asks, pick your iCloud Keychain passkey, not the new security key.
+        </InfoBox>
+      </>
+    ),
+  },
+}
+
 /** A5 */
 export const Adding: Story = {
   args: {
