@@ -36,24 +36,8 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-<<<<<<< HEAD
   # ZKM-2155: the desktop launcher's test failed in CI on a PR that does not touch it, and passes locally. Add an
   # error_regex once the CI log is read; remove this entry when ZKM-2155 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
     retry: true
     channel: *ci_channel
-  # ZKM-2176: shellHeader.browser.mjs still fails on some runs after #4240 fixed the cold Vite cache (ZKM-2170), and
-  # passes on others at the same code. Remove this entry once the cause is fixed and the check passes on main without
-  # a retry.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/shellHeader\.browser\.mjs'
-    retry: true
-    channel: *ci_channel
-||||||| f90e7aa4a5
-  # ZKM-2176: shellHeader.browser.mjs still fails on some runs after #4240 fixed the cold Vite cache (ZKM-2170), and
-  # passes on others at the same code. Remove this entry once the cause is fixed and the check passes on main without
-  # a retry.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/shellHeader\.browser\.mjs'
-    retry: true
-    channel: *ci_channel
-=======
->>>>>>> origin/main
