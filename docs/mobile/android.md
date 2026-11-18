@@ -128,7 +128,7 @@ The module tells the page where the app is, and keeps the page's work running wh
 
 `AppLifecycle` has JVM unit tests beside the signing policy's, run the same way ([signing a payment](#signing-a-payment)).
 
-On 2026-11-17, Théo's Pixel 7a ran the service in a staging release build of #4174, which also holds two parked PRs: #4149's leave notice and #4174's links. A payment with the app open started no service. On a trip of about 20 seconds out of the app, and on one of 4 minutes, the service ran as a `shortService` from the moment the app left. The proof finished while the app was away, in about 12 seconds, the service stopped before the app came back, and the payment went through. So a payment's background work is its proof alone. The 3-minute limit, `onTimeout` and the service before Android 14 have not run.
+On 2026-11-17, Théo's Pixel 7a ran the service in a staging release build of #4174, which also holds two parked PRs: #4149's leave notice and #4174's links. A payment with the app open started no service. On a trip of about 20 seconds out of the app, and on one of 4 minutes, the service ran as a `shortService` from the moment the app left. The proof finished while the app was away, in about 12 seconds. The service stopped within 5 seconds of it, once the node had the transaction and the payment's hold ended, before the app came back, and the payment went through. A payment holds the service until the node has its transaction, apart from the proof's own hold, so a slow node keeps the service running after the proof. The 3-minute limit, `onTimeout` and the service before Android 14 have not run.
 
 ## Where keys rest
 
