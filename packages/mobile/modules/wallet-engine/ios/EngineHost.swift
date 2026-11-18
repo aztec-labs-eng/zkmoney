@@ -128,7 +128,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       lifecycle.pageWorkEnded()
       replyHandler(nil, nil)
     case ("sign", let hash?):
-      answer(replyHandler) { [web, signer] in try await signer.sign(hash, in: web.window) }
+      answer(replyHandler) { [web, signer] in try await signer.sign(hash, in: { web.window }) }
     case ("create", let ask?):
       answer(replyHandler) { [web, creator] in try await creator.create(ask, in: web.window) }
     case ("read", let ask?):
