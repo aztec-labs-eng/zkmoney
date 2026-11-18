@@ -2,13 +2,11 @@ import type { ExpoConfig } from "expo/config"
 
 const VARIANTS = {
   staging: {
-    displayName: "zk staging",
     bundleIdentifier: "money.zk.mobile.staging",
     passkeyDomain: "staging.zk.money",
     linkDomains: ["staging.zk.money", "wallet.staging.zk.money"],
   },
   store: {
-    displayName: "zk.money",
     bundleIdentifier: "money.zk.mobile",
     passkeyDomain: "auth.zk.money",
     linkDomains: ["zk.money", "wallet.zk.money"],
@@ -19,8 +17,7 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { displayName, bundleIdentifier, passkeyDomain, linkDomains } =
-  VARIANTS[variant as keyof typeof VARIANTS]
+const { bundleIdentifier, passkeyDomain, linkDomains } = VARIANTS[variant as keyof typeof VARIANTS]
 
 // The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
 // name them (iac): the apex's short links, then the wallet's link pages, each with `/pay/<tag>`.
@@ -49,7 +46,7 @@ const config: ExpoConfig = {
       ...linkDomains.map((domain) => `applinks:${domain}`),
     ],
     config: { usesNonExemptEncryption: false },
-    infoPlist: { CFBundleDisplayName: displayName, CFBundleURLTypes: [] },
+    infoPlist: { CFBundleURLTypes: [] },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],
