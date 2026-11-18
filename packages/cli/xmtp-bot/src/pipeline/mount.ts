@@ -224,6 +224,9 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
     decline: (requestId) => requests.decline(requestId),
+    findById: async (requestId) => (await requests.get(requestId)) ?? null,
+    claimPaidAnotherWay: (requestId, payerTag, sentAt) =>
+      requests.claimPaidAnotherWay(requestId, payerTag, Math.min(sentAt ?? Date.now(), Date.now())),
   }
 
   const driver = XmtpInboxReceiverDriver.getOrCreate({

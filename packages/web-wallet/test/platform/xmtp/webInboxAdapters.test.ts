@@ -229,6 +229,30 @@ describe("createRequestStoreWrites", () => {
     const [row] = requests.view.get()
     expect(row.status).toBe("declined")
   })
+
+  it("records a payer's claim on a request link, dated no later than now", async () => {
+    const now = 1_700_000_000_000
+    const requests = memRequests()
+    await requests.add({
+      id: "req-link",
+      contactTag: "",
+      amount: 5,
+      asset: "DAI",
+      direction: "outgoing",
+      status: "pending",
+      createdAt: 0,
+      kind: "link",
+    })
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const claim = {
+      kind: "request-paid-another-way" as const,
+      requestId: "req-link",
+      networkId: "aztec-dev",
+      payerTag: "bob",
+    }
+    expect((await receiver.process({ content: claim, sentAt: now + 1 })).status).toBe("accepted")
+    expect((await requests.get("req-link"))?.claimedPaid).toEqual({ by: "bob", at: now })
+  })
 })
 
 describe("createRequestSenderPolicy", () => {

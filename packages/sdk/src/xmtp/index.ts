@@ -32,6 +32,8 @@ export {
 export {
   buildPaymentRequest,
   buildPaymentRequestDeclined,
+  buildPaymentRequestPaidAnotherWay,
   type BuildPaymentRequestArgs,
   type BuildPaymentRequestDeclinedArgs,
+  type BuildPaymentRequestPaidAnotherWayArgs,
 } from "./buildPaymentRequest.js"

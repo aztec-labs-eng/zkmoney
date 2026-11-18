@@ -33,6 +33,17 @@ class FakeStore implements RequestStoreWrites {
     this.declined.push(requestId)
     return { applied: this.applyResult }
   }
+
+  claimed: { requestId: string; by: string; at: number | undefined }[] = []
+
+  async claimPaidAnotherWay(
+    requestId: string,
+    by: string,
+    at: number | undefined,
+  ): Promise<{ applied: boolean }> {
+    this.claimed.push({ requestId, by, at })
+    return { applied: this.applyResult }
+  }
 }
 
 const TOKEN = "0x" + "aa".repeat(32)
@@ -193,6 +204,66 @@ describe("RequestReceiver", () => {
       expect(result).toEqual({ status: "ignored", reason: "no-matching-request" })
       expect(resolved).toBe(0)
       expect(store.declined).toHaveLength(0)
+    })
+  })
+
+  describe("paid another way", () => {
+    const claim: AztecPaymentRequestContent = {
+      kind: "request-paid-another-way",
+      requestId: "req-1",
+      networkId: "aztec-sandbox",
+      payerTag: "bob",
+    }
+    const binding: RequestTagBindingResolver = {
+      resolveXmtpBinding: async (tag) => ({ alice: "0xalice", bob: "0xbob" }[tag] ?? null),
+    }
+
+    it.each([
+      {
+        name: "credits a contact request's claim to its contact, whatever tag it names",
+        row: { contactTag: "alice", direction: "outgoing" as const },
+        peer: "0xalice",
+        result: { status: "accepted", kind: "request-paid-another-way" },
+        by: "alice",
+      },
+      {
+        name: "credits a link's claim to the tag it names, from that tag's peer",
+        row: { contactTag: "", direction: "outgoing" as const },
+        peer: "0xbob",
+        result: { status: "accepted", kind: "request-paid-another-way" },
+        by: "bob",
+      },
+      {
+        name: "skips a link's claim from a peer the named tag is not bound to",
+        row: { contactTag: "", direction: "outgoing" as const },
+        peer: "0xmallory",
+        result: { status: "ignored", reason: "sender-binding-mismatch" },
+      },
+      {
+        name: "skips a contact request's claim from a peer its contact is not bound to",
+        row: { contactTag: "alice", direction: "outgoing" as const },
+        peer: "0xbob",
+        result: { status: "ignored", reason: "sender-binding-mismatch" },
+      },
+      {
+        name: "ignores a claim on a request made to this account",
+        row: { contactTag: "alice", direction: "incoming" as const },
+        peer: "0xalice",
+        result: { status: "ignored", reason: "no-matching-request" },
+      },
+      {
+        name: "ignores a claim with no matching row",
+        row: undefined,
+        peer: "0xbob",
+        result: { status: "ignored", reason: "no-matching-request" },
+      },
+    ])("$name", async ({ row, peer, result, by }) => {
+      const store = new FakeStore()
+      if (row) store.rows["req-1"] = row
+      const receiver = new RequestReceiver(store, { warn: () => undefined }, binding)
+      const got = await receiver.process({ content: claim, senderXmtpAddresses: [peer], sentAt: 7 })
+      expect(got).toEqual(result)
+      expect(store.claimed).toEqual(by ? [{ requestId: "req-1", by, at: 7 }] : [])
     })
   })
 

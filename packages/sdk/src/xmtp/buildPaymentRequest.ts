@@ -1,6 +1,6 @@
 /**
  * Builders for the `AztecPaymentRequestContent` payloads — one per lifecycle
- * kind (announce / declined). Fulfillment has no payload: it rides the on-chain
+ * kind (announce / declined / paid another way). Fulfillment has no payload: it rides the on-chain
  * `Transfer.meta`.
  *
  * Pure functions — no side effects, no I/O — so they can be unit-tested in Node
@@ -71,6 +71,24 @@ export function buildPaymentRequestDeclined(
     kind: "request-declined",
     requestId: args.requestId,
     networkId: args.networkId,
+  })
+}
+
+export interface BuildPaymentRequestPaidAnotherWayArgs {
+  requestId: string
+  networkId: string
+  payerTag: string
+}
+
+/** Build the `request-paid-another-way` signal payload. */
+export function buildPaymentRequestPaidAnotherWay(
+  args: BuildPaymentRequestPaidAnotherWayArgs,
+): AztecPaymentRequestContent {
+  return AztecPaymentRequestContentSchema.parse({
+    kind: "request-paid-another-way",
+    requestId: args.requestId,
+    networkId: args.networkId,
+    payerTag: args.payerTag,
   })
 }
 

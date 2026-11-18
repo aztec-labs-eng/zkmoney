@@ -71,6 +71,8 @@ export interface StoredRequest {
   payerName?: string
   /** The requester marked it paid outside zk.money: it reads paid with no payment to show. */
   paidOutside?: boolean
+  /** Its payer, by tag, said they paid another way, and when; the requester has not confirmed. */
+  claimedPaid?: { by: string; at: number }
 }
 
 /** A request as screens read it: its status with the payment folded in. */
@@ -105,6 +107,8 @@ export interface Requests {
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   /** The requester was paid some other way: an outgoing request that reads pending reads paid. */
   markPaidOutside(id: string): Promise<{ applied: boolean }>
+  /** The payer `by` said they paid another way: recorded once, on a request that reads pending. */
+  claimPaidAnotherWay(id: string, by: string, at: number): Promise<{ applied: boolean }>
   remove(id: string, w?: Write): Promise<void>
 }
 
@@ -170,12 +174,14 @@ export type RequestEvent =
   | { type: "payerApproved" }
   | { type: "shortLink"; shortLink: string }
   | { type: "paidOutside" }
+  | { type: "claimPaid"; by: string; at: number }
 
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded or marked paid outside zk.money.
+ * is reminded or marked paid outside zk.money. A claim that it was paid another way is recorded
+ * once, and not on one already marked paid.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -199,6 +205,10 @@ export function requestTransition(
     case "paidOutside":
       return row.direction === "outgoing" && !row.paidOutside
         ? { ...row, paidOutside: true }
+        : undefined
+    case "claimPaid":
+      return !row.paidOutside && !row.claimedPaid
+        ? { ...row, claimedPaid: { by: event.by, at: event.at } }
         : undefined
   }
 }
@@ -264,6 +274,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
     markPaidOutside: (id) => apply(id, { type: "paidOutside" }),
+    claimPaidAnotherWay: (id, by, at) => apply(id, { type: "claimPaid", by, at }),
     remove: store.remove,
   }
 }

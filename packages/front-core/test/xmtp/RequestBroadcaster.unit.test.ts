@@ -116,3 +116,22 @@ describe("RequestBroadcaster.signalDeclined", () => {
     expect(fake.sendRequestCalls[0].content.kind).toBe("request-declined")
   })
 })
+
+describe("RequestBroadcaster.signalPaidAnotherWay", () => {
+  it("sends a claim carrying the payer's tag", async () => {
+    const fake = new FakeXmtpSender()
+    const result = await new RequestBroadcaster(fake).signalPaidAnotherWay({
+      recipientXmtpAddress: PEER,
+      requestId: REQ,
+      networkId: "aztec-sandbox",
+      payerTag: "bob",
+    })
+    expect(result.status).toBe("sent")
+    expect(fake.sendRequestCalls[0].content).toEqual({
+      kind: "request-paid-another-way",
+      requestId: REQ,
+      networkId: "aztec-sandbox",
+      payerTag: "bob",
+    })
+  })
+})

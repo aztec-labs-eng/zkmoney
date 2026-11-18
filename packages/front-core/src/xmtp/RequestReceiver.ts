@@ -1,5 +1,6 @@
 /**
- * Routes one decoded payment-request message (`request` / `request-declined`) into
+ * Routes one decoded payment-request message (`request` / `request-declined` /
+ * `request-paid-another-way`) into
  * `RequestStoreWrites`. The optional sender policy skips refused requesters; the optional
  * tag-binding gate skips peer mismatches and defers transport failures. Fulfillment never arrives
  * here — `resolveRequests` reads it from the on-chain `Transfer.meta`. `process` never
@@ -107,6 +108,21 @@ export class RequestReceiver {
         const { applied } = await this.store.decline(content.requestId)
         return applied
           ? { status: "accepted", kind: "request-declined" }
+          : { status: "ignored", reason: "no-matching-request" }
+      }
+      case "request-paid-another-way": {
+        const row = await this.store.findById?.(content.requestId)
+        if (row?.direction !== "outgoing")
+          return { status: "ignored", reason: "no-matching-request" }
+        // The claimant is the request's contact; a link names none, so the claim names them.
+        const by = row.contactTag || content.payerTag
+        if (this.binding) {
+          const gate = await this.bindingGate(by, senderXmtpAddresses)
+          if (gate) return gate
+        }
+        const { applied } = await this.store.claimPaidAnotherWay(content.requestId, by, sentAt)
+        return applied
+          ? { status: "accepted", kind: "request-paid-another-way" }
           : { status: "ignored", reason: "no-matching-request" }
       }
     }

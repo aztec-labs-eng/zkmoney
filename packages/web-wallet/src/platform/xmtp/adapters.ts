@@ -113,5 +113,8 @@ export function createRequestStoreWrites(
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
+    // Dated by its send time, never ahead of this device's clock.
+    claimPaidAnotherWay: (requestId, payerTag, sentAt) =>
+      store.claimPaidAnotherWay(requestId, payerTag, Math.min(sentAt ?? now(), now())),
   }
 }

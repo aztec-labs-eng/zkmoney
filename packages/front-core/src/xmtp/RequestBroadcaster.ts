@@ -1,9 +1,9 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfillment rides the
- * on-chain `Transfer.meta`, not XMTP.)
+ * to a contact, and signal a decline or a payment made another way back to the requester.
+ * (Fulfillment rides the on-chain `Transfer.meta`, not XMTP.)
  *
- * Two entry points — `announce`, `signalDeclined`. Each
+ * Three entry points — `announce`, `signalDeclined`, `signalPaidAnotherWay`. Each
  * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
@@ -14,7 +14,11 @@
  * adapter; tests use a hand-rolled fake.
  */
 
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import {
+  buildPaymentRequest,
+  buildPaymentRequestDeclined,
+  buildPaymentRequestPaidAnotherWay,
+} from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
@@ -49,6 +53,12 @@ export interface SignalDeclinedInput {
   networkId: string
 }
 
+/** Inputs to `signalPaidAnotherWay` — sent by the payer back to the requester. */
+export interface SignalPaidAnotherWayInput extends SignalDeclinedInput {
+  /** The payer's normalized Aztec tag. */
+  payerTag: string
+}
+
 export class RequestBroadcaster {
   constructor(private readonly xmtp: IXmtpSender) {}
 
@@ -71,6 +81,16 @@ export class RequestBroadcaster {
       buildPaymentRequestDeclined({
         requestId: input.requestId,
         networkId: input.networkId,
+      }),
+    )
+  }
+
+  async signalPaidAnotherWay(input: SignalPaidAnotherWayInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestPaidAnotherWay({
+        requestId: input.requestId,
+        networkId: input.networkId,
+        payerTag: input.payerTag,
       }),
     )
   }

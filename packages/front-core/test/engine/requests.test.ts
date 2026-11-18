@@ -208,6 +208,22 @@ describe("requestTransition", () => {
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
+
+  it("records a claim it was paid another way once, while it reads pending and is not marked paid", () => {
+    const claim = { type: "claimPaid", by: "bob", at: 7 } as const
+    for (const direction of ["outgoing", "incoming"] as const) {
+      for (const [status, resolved] of STATES) {
+        for (const paidOutside of [false, true]) {
+          const row = request({ direction, status, paidOutside })
+          const next = requestTransition(row, claim, resolved)
+          expect(next?.claimedPaid, `${direction} ${status}/${resolved} ${paidOutside}`).toEqual(
+            resolved === "pending" && !paidOutside ? { by: "bob", at: 7 } : undefined,
+          )
+          if (next) expect(requestTransition(next, claim, resolved)).toBeUndefined()
+        }
+      }
+    }
+  })
 })
 
 describe("a payment racing a cancel", () => {

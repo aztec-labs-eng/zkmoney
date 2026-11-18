@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 
+import { AztecPaymentRequestCodec } from "../../src/xmtp/AztecPaymentRequestCodec.js"
+import { buildPaymentRequestPaidAnotherWay } from "../../src/xmtp/buildPaymentRequest.js"
 import { AztecPaymentRequestContentSchema } from "../../src/xmtp/types.js"
 
 const request = (requestId: string) => ({
@@ -17,5 +19,19 @@ describe("AztecPaymentRequestContentSchema", () => {
     expect(
       AztecPaymentRequestContentSchema.safeParse(request(`0x${"ff".repeat(32)}`)).success,
     ).toBe(false)
+  })
+})
+
+describe("AztecPaymentRequestCodec", () => {
+  it("carries a paid-another-way claim and keeps the payer out of the fallback text", () => {
+    const codec = new AztecPaymentRequestCodec()
+    const claim = buildPaymentRequestPaidAnotherWay({
+      requestId: "0x2a",
+      networkId: "sandbox",
+      payerTag: "bob",
+    })
+    const encoded = codec.encode(claim)
+    expect(codec.decode(encoded)).toEqual(claim)
+    expect(encoded.fallback).not.toContain("bob")
   })
 })
