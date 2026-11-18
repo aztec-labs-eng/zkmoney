@@ -32,20 +32,24 @@ function SignupFixture() {
   )
 }
 
-export function mountDemo() {
-  createRoot(document.getElementById("root")!).render(
-    location.pathname === "/demo-signup" ? (
-      <SignupFixture />
-    ) : (
-      <DemoWallet
-        onExit={() => {
-          if (location.hash === "#from-signup" && history.length > 1) {
-            history.back()
-          } else {
-            location.replace("/demo-signup")
-          }
-        }}
-      />
-    ),
+function DemoEntry() {
+  const [signup, setSignup] = useState(location.pathname === "/demo-signup")
+  return signup ? (
+    <SignupFixture />
+  ) : (
+    <DemoWallet
+      onExit={() => {
+        if (location.hash === "#from-signup" && history.length > 1) {
+          history.back()
+        } else {
+          history.replaceState(null, "", "/demo-signup")
+          setSignup(true)
+        }
+      }}
+    />
   )
+}
+
+export function mountDemo() {
+  createRoot(document.getElementById("root")!).render(<DemoEntry />)
 }
