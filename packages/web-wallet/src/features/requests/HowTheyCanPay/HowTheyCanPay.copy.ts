@@ -33,12 +33,12 @@ export default {
   },
   bankFormats: {
     iban: "IBAN",
-    bank: "Sort code or another format",
     usBank: "US routing number",
+    bank: "Other format",
   },
   bankFormatNotes: {
-    iban: "Europe and most other countries",
-    bank: "A UK sort code, or any country's local account number",
+    iban: "Europe, the Middle East and more",
     usBank: "Routing and account number for a US bank",
+    bank: "A UK sort code or any other local format",
   },
 } as const

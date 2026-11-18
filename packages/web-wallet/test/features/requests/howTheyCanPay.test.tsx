@@ -145,7 +145,7 @@ describe("HowTheyCanPay", () => {
     await click(button(copy.addAnother))
     expect(rows()).toEqual(Object.values(copy.kinds))
     await click(button(copy.kinds.bankAccount))
-    expect(rows()).toEqual([copy.bankFormats.iban, copy.bankFormats.bank, copy.bankFormats.usBank])
+    expect(rows()).toEqual([copy.bankFormats.iban, copy.bankFormats.usBank, copy.bankFormats.bank])
     await click(button(copy.bankFormats.usBank))
     expect(fields()).toEqual([formCopy.name, formCopy.routing, formCopy.account])
     await click(container.querySelector<HTMLButtonElement>(`[aria-label='${copy.back}']`)!)

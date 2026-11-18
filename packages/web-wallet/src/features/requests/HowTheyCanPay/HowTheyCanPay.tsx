@@ -32,7 +32,7 @@ type BankKind = "iban" | "bank" | "usBank"
 /** A way to add as the list and the picker offer it: every bank format is one Bank account. */
 type Pick = Exclude<PayKind, BankKind> | "bankAccount"
 
-const BANK_KINDS: readonly BankKind[] = ["iban", "bank", "usBank"]
+const BANK_KINDS: readonly BankKind[] = ["iban", "usBank", "bank"]
 const pickOf = (kind: PayKind): Pick =>
   (BANK_KINDS as readonly PayKind[]).includes(kind) ? "bankAccount" : (kind as Pick)
 
