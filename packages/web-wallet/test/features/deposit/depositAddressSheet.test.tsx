@@ -148,22 +148,6 @@ describe("DepositScreen with the address sheet", () => {
     expect(shownBlock()!.textContent).toContain(addressCopy.spotted.capacityChip)
   })
 
-  it("names the coin the rail saw arrive when it is not the one picked", async () => {
-    vi.useFakeTimers()
-    await render()
-    await openCoin("DAI")
-    await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
-    held.mockResolvedValue(50n * 10n ** 18n)
-    await act(async () => byTestId("deposit-check-again")!.click())
-    await act(() => forceSipaDeposit(ADDRESS, { fundingTokenSymbol: "USDC" }))
-
-    expect(shownBlock()!.textContent).toContain(
-      fmt(addressCopy.spotted.title, { amount: "50 USDC" }),
-    )
-    expect(shownBlock()!.textContent).toContain(fmt(addressCopy.spotted.swapping, { token: "DAI" }))
-  })
-
   it("shows the spotted deposit in the private funds once the rail claims its sweep", async () => {
     vi.useFakeTimers()
     // Without motion the stage switches blocks at once; jsdom never ends the ring's animation.

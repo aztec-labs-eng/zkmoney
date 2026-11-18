@@ -130,6 +130,7 @@ import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
+import { spottedFunds } from "./spottedFunds"
 import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
@@ -819,14 +820,12 @@ function DepositScreenBody({
           token.decimals,
         )
       : undefined
-  // Spotted funds show in the coin that reached the address, which need not be the one picked. The
-  // rail reads them in the picked coin's units, and any stablecoin funds the row one to one.
-  const sentCoin =
-    (funded != null && coins.find((c) => c.symbol === addressRecord?.fundingTokenSymbol)) || token
-  const sentFunded =
+  const spotted =
     funded == null
       ? undefined
-      : (funded * 10n ** BigInt(sentCoin.decimals)) / 10n ** BigInt(token.decimals)
+      : spottedFunds(coins, token, funded, addressRecord?.fundingTokenSymbol)
+  const sentCoin = spotted?.coin ?? token
+  const sentFunded = spotted?.funded
   const arriving =
     !sentCoin.swapped && sentFunded != null && depositFee != null
       ? tokenFigure(
