@@ -5,4 +5,6 @@ export default {
   copied: "Copied",
   open: "Open",
   openLabel: "Open {label}",
+  // Proposed copy, pending review.
+  paidAnotherWay: "I've paid another way",
 } as const

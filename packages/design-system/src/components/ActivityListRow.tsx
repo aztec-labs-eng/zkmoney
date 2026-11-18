@@ -79,6 +79,8 @@ export const STATUS_STYLE = {
   // Money has arrived but is not credited yet — the same in-flight orange a deposit row wears,
   // since that is the deposit this row stands in for.
   "Payment detected": "pending",
+  // A request its payer says they paid another way, until the requester confirms it.
+  "To confirm": "pending",
   "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
   "Unpaid": "awaitingClaim",

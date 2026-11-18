@@ -1,0 +1,10 @@
+.body > :global(.ww-invite-modal-badge) {
+  align-self: center;
+}
+
+.waiting {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-align: center;
+}

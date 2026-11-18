@@ -102,6 +102,22 @@ describe("splitView", () => {
     expect(view.paidAtomic).toBe(20_000_000n)
     expect(view.done).toBe(true)
   })
+
+  it("keeps a share its payer says they paid another way to confirm until it reads paid", () => {
+    const claimed = { ...read(rows[1]!, "pending"), claimedPaid: { by: "alex", at: 1 } }
+    const view = splitView(split, [read(rows[0]!, "fulfilled"), claimed])
+    expect(view.shares[1]?.status).toBe("toConfirm")
+    expect(view.toConfirmCount).toBe(1)
+    expect(view.paidCount).toBe(1)
+    expect(view.done).toBe(false)
+    const confirmed = splitView(split, [
+      read(rows[0]!, "fulfilled"),
+      { ...claimed, status: "fulfilled", paidOutside: true },
+    ])
+    expect(confirmed.shares[1]?.status).toBe("paidOutside")
+    expect(confirmed.toConfirmCount).toBe(0)
+    expect(confirmed.done).toBe(true)
+  })
 })
 
 describe("rebuildSplits", () => {

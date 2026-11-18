@@ -251,6 +251,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "claim_tag",
     "contact:request",
     "contact:request-cancel",
+    // Confirm a payment the payer says they made another way (RequestDetailModal).
+    "contact:request-confirm",
     "contact:send",
     "create_account",
     "deposit:facts",

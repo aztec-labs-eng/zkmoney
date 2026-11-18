@@ -51,6 +51,7 @@ import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accou
 import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
 import { PayDirectly } from "./PayDirectly/PayDirectly"
+import { asksPaidAnotherWay, PAID_ANOTHER_WAY_PATH, paidAnotherWayReturn } from "./paidAnotherWay"
 import { loadDepositTokens } from "../sipa/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
@@ -171,7 +172,10 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
     [node, contracts, contractService, seed],
   )
   useShortLinkLookup(resolve, (fragment) =>
-    navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
+    navigate(`${location.pathname}${location.search}#${fragment}`, {
+      replace: true,
+      state: location.state,
+    }),
   )
   return <BootSplash />
 }
@@ -190,6 +194,8 @@ function FullRequestLanding({
   const fragment = location.hash.replace(/^#/, "")
   // A signed-in payer who chose the Ethereum route on the send sheet comes back here for it.
   const forceExternal = (location.state as { external?: boolean } | null)?.external === true
+  // Back from sign-in, the payer who said they paid another way tells the requester.
+  const paidElsewhere = asksPaidAnotherWay(location.search)
   const session = useSession()
   const entered = enteredIdentity(
     useStore(session.identity),
@@ -237,6 +243,7 @@ function FullRequestLanding({
     <SignedInRequest
       packet={packet}
       standing={standing}
+      paidElsewhere={paidElsewhere && !standing}
       node={node}
       chainIdentity={chainIdentity}
     />
@@ -256,15 +263,18 @@ function FullRequestLanding({
 }
 
 /** Validate, then hand off to the existing contact send flow with the request in router state.
- *  `standing`: the packet was built here, not read from a link, so only its payee is checked. */
+ *  `standing`: the packet was built here, not read from a link, so only its payee is checked.
+ *  `paidElsewhere`: hand off instead to telling the requester it was paid another way. */
 function SignedInRequest({
   packet,
   standing,
+  paidElsewhere,
   node,
   chainIdentity,
 }: {
   packet: RequestInlinePacket
   standing: boolean
+  paidElsewhere: boolean
   node: AztecNode
   chainIdentity?: ChainIdentity
 }) {
@@ -300,6 +310,10 @@ function SignedInRequest({
           setProblem(found)
           return
         }
+        if (paidElsewhere) {
+          navigate(`${PAID_ANOTHER_WAY_PATH}${hash}`, { replace: true })
+          return
+        }
         const amountDisplay = requestAmountDisplay(packet)
         navigate(`/contacts/${encodeURIComponent(packet.requesterTag)}/send`, {
           replace: true,
@@ -324,7 +338,7 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
-  }, [packet, standing, navigate, config, chain])
+  }, [packet, standing, paidElsewhere, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
   if (!problem && !error) return <BootSplash />
@@ -344,7 +358,7 @@ function SignedInRequest({
 }
 
 /** The payee and amount a pay page opens with. */
-function PaySummary({ packet }: { packet: RequestInlinePacket }) {
+export function PaySummary({ packet }: { packet: RequestInlinePacket }) {
   const amountDisplay = requestAmountDisplay(packet)
   return (
     <>
@@ -638,7 +652,21 @@ function AccountlessRequest({
             </div>
 
             {packet.payDetails && (
-              <PayDirectly tag={packet.requesterTag} reference={packet.payDetails} />
+              <PayDirectly
+                tag={packet.requesterTag}
+                reference={packet.payDetails}
+                // A request link names one payment to claim; a pay page does not.
+                onPaidAnotherWay={
+                  standing || own
+                    ? undefined
+                    : () =>
+                        signedIn
+                          ? navigate(`${PAID_ANOTHER_WAY_PATH}${hash}`)
+                          : navigate("/enter", {
+                              state: { next: paidAnotherWayReturn(pathname, hash) },
+                            })
+                }
+              />
             )}
 
             {state.kind === "error" &&

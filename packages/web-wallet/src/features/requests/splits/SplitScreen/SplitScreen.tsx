@@ -43,6 +43,7 @@ const STATUS_LABEL: Record<SplitShareView["status"], StatusLabel> = {
   paid: "Paid",
   paidOutside: "Paid",
   waiting: "Owes you",
+  toConfirm: "To confirm",
   declined: "Cancelled",
   cancelled: "Cancelled",
 }
@@ -116,6 +117,12 @@ function SplitPage({ splits }: { splits: Splits }) {
   const { decimals } = view.split.token
   const owed = usdAtomic(view.owedAtomic, decimals)
   const waiting = view.shares.filter((s) => s.status === "waiting").length
+  const confirm = view.toConfirmCount
+  const sub = confirm
+    ? fmt(waiting ? copy.toConfirmToGo : copy.toConfirm, { owed, confirm, count: waiting })
+    : waiting
+    ? fmt(copy.toGo, { owed, count: waiting })
+    : fmt(copy.settled, { owed })
 
   const rows = (
     <div className={styles.people}>
@@ -175,9 +182,7 @@ function SplitPage({ splits }: { splits: Splits }) {
               <GradientText size={40} weight={700}>
                 {usdAtomic(view.paidAtomic, decimals)}
               </GradientText>
-              <span className={styles.label}>
-                {waiting ? fmt(copy.toGo, { owed, count: waiting }) : fmt(copy.settled, { owed })}
-              </span>
+              <span className={styles.label}>{sub}</span>
             </div>
             <progress
               className={styles.progress}
@@ -253,6 +258,8 @@ function ShareRow({
           ? copy.shares.notSent
           : copy.shares.inZkMoney
         : copy.shares.ownLink
+      : status === "toConfirm"
+      ? fmt(copy.shares.toConfirm, { tag: request?.claimedPaid?.by ?? "" })
       : copy.shares[status]
   const rowActions: TransactionRowAction[] = []
   if (status === "waiting" && confirming) {
@@ -279,6 +286,14 @@ function ShareRow({
     if (isTag && unsent)
       rowActions.push({ title: copy.sendAgain, isLoading: busy === "send", onClick: onSendAgain })
     if (!ready) rowActions.push({ title: copy.markPaid, onClick: onMark })
+  } else if (status === "toConfirm") {
+    // The payer's claim is the prompt, so Confirm marks it paid with no second step.
+    rowActions.push({
+      title: copy.confirm,
+      actionStyle: "gradient",
+      isLoading: busy === "mark",
+      onClick: onConfirmMark,
+    })
   }
 
   return (

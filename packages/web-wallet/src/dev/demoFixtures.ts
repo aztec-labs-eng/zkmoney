@@ -713,7 +713,10 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
  * every row: the announce (and the receiver's ingest on the incoming one) carries them alongside the
  * display amount.
  */
-/** Dinner split with Ada, Bo and Alex Smith, who has no tag: Bo was marked paid outside zk.money. */
+/**
+ * Dinner split with Ada, Bo and Alex Smith, who has no tag: Bo was marked paid outside zk.money, and
+ * Alex, signed up as @alexsmith, says they paid another way.
+ */
 export function demoSplit(now: number, networkId: string) {
   const record: SplitRecord = {
     index: 0,
@@ -734,7 +737,11 @@ export function demoSplit(now: number, networkId: string) {
     requesterAddress: hash("2c"),
     networkId,
     payDetailsSeed: `0x${"7c".repeat(16)}`,
-  })
+  }).map((row) =>
+    row.split?.share === 2
+      ? { ...row, claimedPaid: { by: "alexsmith", at: now - 30 * MINUTE } }
+      : row,
+  )
   return { record, rows }
 }
 

@@ -1,11 +1,12 @@
 import { parseAmount } from "../../ui/format"
 /**
  * Pure logic for the contact payment-request flow (U12): outgoing-row construction, best-effort
- * XMTP announce, and the decline transition. Deps are injected so vitest covers it without a
+ * XMTP announce, the decline transition, and the claim that a request was paid another way. Deps are injected so vitest covers it without a
  * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { parseUnits } from "viem"
 import type { RequestBroadcaster, Requests, StoredRequest } from "@obsidion/front-core"
 
@@ -106,4 +107,42 @@ export async function declineIncomingRequest(id: string, deps: DeclineDeps): Pro
     console.warn("[requestFlow] declined signal failed", err)
   }
   return true
+}
+
+/** What a payer's claim names: the request, its requester, and the network it is on. */
+export interface PaidAnotherWayTarget {
+  id: string
+  requesterTag: string
+  networkId: string
+}
+
+export interface PaidAnotherWayDeps {
+  store: Pick<Requests, "claimPaidAnotherWay">
+  broadcaster: Pick<RequestBroadcaster, "signalPaidAnotherWay">
+  resolveXmtpAddress(tag: string): Promise<string | null>
+  /** The payer's own normalized tag. */
+  payerTag: string
+  now: number
+}
+
+/**
+ * Tells the requester the payer paid another way, then records the claim on the payer's own row,
+ * when one is saved. Throws when the claim did not reach them, so nothing reads "to confirm" that
+ * the requester never got.
+ */
+export async function tellPaidAnotherWay(
+  target: PaidAnotherWayTarget,
+  deps: PaidAnotherWayDeps,
+): Promise<void> {
+  const recipientXmtpAddress = await deps.resolveXmtpAddress(target.requesterTag)
+  if (!recipientXmtpAddress) throw new WalletError("contact.cannotReceive", target.requesterTag)
+  const status = await deps.broadcaster.signalPaidAnotherWay({
+    recipientXmtpAddress,
+    requestId: target.id,
+    networkId: target.networkId,
+    payerTag: deps.payerTag,
+  })
+  if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
+  if (status.status === "failed") throw new WalletError("request.undelivered", status.reason)
+  await deps.store.claimPaidAnotherWay(target.id, deps.payerTag, deps.now)
 }

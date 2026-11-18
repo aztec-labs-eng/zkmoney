@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, useState } from "react"
 import { buildRequestShareUrl, type PaymentRequest } from "@obsidion/front-core"
 import {
   ConfirmationSheetDetailRow,
@@ -15,11 +15,15 @@ import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { requestLinkOrigin } from "./requestLinkCreation"
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "./shortRequestLink"
+import { showReportableError } from "../../errors/errorModal"
+import { fmt } from "../../lib/fmt"
 import paylinkCopy from "./SharePaylinkModal.copy"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
  * link row: share/copy or cancel the link while it's unpaid, and see who paid once it's fulfilled.
+ * One its payer says they paid another way offers Confirm, which marks it paid outside zk.money; a
+ * split's share is confirmed on its split's page.
  */
 export function SharePaylinkModal({
   request,
@@ -38,7 +42,8 @@ export function SharePaylinkModal({
   onCancel?: () => void
   onClose: () => void
 }) {
-  const { network } = useSession()
+  const { network, requests } = useSession()
+  const [confirming, setConfirming] = useState(false)
   const full = buildRequestShareUrl(request, requesterTag, requestLinkOrigin(network)) ?? undefined
   // A request with no short link yet publishes one on its first share, as Receive does.
   const unpublished = useMemo(
@@ -61,7 +66,21 @@ export function SharePaylinkModal({
     return sharing.share()
   }
   const phone = usePhoneLayout()
-  const status = requestShareStatus(request, Date.now())
+  const shared = requestShareStatus(request, Date.now())
+  const claim = shared.active ? request.claimedPaid : undefined
+  const status = claim
+    ? { ...shared, label: paylinkCopy.toConfirm, badgeStyle: "pending" as const }
+    : shared
+  const confirmPaid = async () => {
+    setConfirming(true)
+    try {
+      await requests.markPaidOutside(request.id)
+    } catch (cause) {
+      showReportableError(cause, "request:confirm-paid")
+    } finally {
+      setConfirming(false)
+    }
+  }
   const expiry = linkExpiryLabel(request.expiresAt, Date.now())
   const amountLabel = requestAmountLabel(request.amount)
   const heading = justCreated ? "Your request link is ready" : "Request link"
@@ -89,7 +108,30 @@ export function SharePaylinkModal({
           </div>
         </div>
 
-        {status.active &&
+        {claim && (
+          <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
+            {fmt(paylinkCopy.claimed, { tag: claim.by })}
+          </span>
+        )}
+
+        {claim && !request.split ? (
+          <div className="ww-share-modal__buttons">
+            {onCancel && (
+              <PrimaryGradientButton
+                title={paylinkCopy.cancelRequest}
+                buttonStyle="secondary"
+                isDisabled={confirming}
+                onClick={onCancel}
+              />
+            )}
+            <PrimaryGradientButton
+              title={paylinkCopy.confirmPaid}
+              isLoading={confirming}
+              onClick={() => void confirmPaid()}
+            />
+          </div>
+        ) : (
+          status.active &&
           (url && onCancel ? (
             <div className="ww-share-modal__buttons">
               <PrimaryGradientButton
@@ -124,7 +166,8 @@ export function SharePaylinkModal({
                 />
               )}
             </>
-          ))}
+          ))
+        )}
 
         <div className="ww-review-card">
           <ConfirmationSheetDetailRow

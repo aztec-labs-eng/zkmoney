@@ -110,12 +110,13 @@ function Requests() {
                   key={view.split.index}
                   avatarIcon="calculator"
                   counterparty={view.split.note || copy.splitBill}
-                  timestamp={fmt(copy.splitPaid, {
+                  timestamp={fmt(view.toConfirmCount ? copy.splitToConfirm : copy.splitPaid, {
                     paid: view.paidCount,
                     count: view.shares.length,
+                    confirm: view.toConfirmCount,
                   })}
                   amount={usdAtomic(view.owedAtomic - view.paidAtomic, view.split.token.decimals)}
-                  statusLabel="Owes you"
+                  statusLabel={view.toConfirmCount ? "To confirm" : "Owes you"}
                   onClick={() => navigate(splitPath(view.split.index))}
                 />
               ))}

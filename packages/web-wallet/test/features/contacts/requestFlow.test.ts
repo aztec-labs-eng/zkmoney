@@ -10,6 +10,7 @@ import {
   announceOutgoingRequest,
   declineIncomingRequest,
   newOutgoingRequest,
+  tellPaidAnotherWay,
 } from "../../../src/features/contacts/requestFlow"
 
 const memRequests = () =>
@@ -181,5 +182,44 @@ describe("declineIncomingRequest", () => {
     })
     expect(applied).toBe(true)
     expect((await store.get("req-1"))!.status).toBe("declined")
+  })
+})
+
+describe("tellPaidAnotherWay", () => {
+  const target = { id: "req-1", requesterTag: "alice", networkId: "testnet" }
+
+  it.each([
+    { name: "a claim that reached them", address: "0xabc", sent: { status: "sent" }, code: null },
+    {
+      name: "a requester with no binding",
+      address: null,
+      sent: { status: "sent" },
+      code: "contact.cannotReceive",
+    },
+    {
+      name: "a requester who can't be messaged",
+      address: "0xabc",
+      sent: { status: "skipped", reason: "recipient-not-reachable" },
+      code: "contact.cannotReceive",
+    },
+    {
+      name: "a send that failed",
+      address: "0xabc",
+      sent: { status: "failed", reason: "offline" },
+      code: "request.undelivered",
+    },
+  ])("records the claim on the payer's row only for $name", async ({ address, sent, code }) => {
+    const store = memRequests()
+    await store.add(incomingRow())
+    const told = tellPaidAnotherWay(target, {
+      store,
+      broadcaster: { signalPaidAnotherWay: vi.fn().mockResolvedValue(sent) },
+      resolveXmtpAddress: async () => address,
+      payerTag: "bob",
+      now: 7,
+    })
+    if (code) await expect(told).rejects.toMatchObject({ code })
+    else await told
+    expect((await store.get("req-1"))!.claimedPaid).toEqual(code ? undefined : { by: "bob", at: 7 })
   })
 })

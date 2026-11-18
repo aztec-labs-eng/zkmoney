@@ -41,6 +41,8 @@ import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { SplitScreen } from "./features/requests/splits/SplitScreen/SplitScreen"
 import { SPLIT_ROUTE } from "./features/requests/splits/splitPath"
+import { PAID_ANOTHER_WAY_PATH } from "./features/requests/paidAnotherWay"
+import { PaidAnotherWayScreen } from "./features/requests/PaidAnotherWayScreen/PaidAnotherWayScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
@@ -436,6 +438,12 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ActionGate action="receive" />}>
                                       <Route path="receive" element={<ReceiveScreen />} />
                                     </Route>
+                                    {/* Waits on the tag claim itself: a payer who signed up to
+                                        tell the requester lands here before the claim does. */}
+                                    <Route
+                                      path={PAID_ANOTHER_WAY_PATH}
+                                      element={<PaidAnotherWayScreen />}
+                                    />
                                     <Route element={<ClaimPendingGate />}>
                                       {/* A picker: each way out is gated on its own. */}
                                       <Route path="send" element={<SendScreen />} />

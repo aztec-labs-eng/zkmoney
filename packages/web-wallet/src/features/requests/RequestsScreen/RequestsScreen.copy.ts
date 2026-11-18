@@ -14,4 +14,6 @@ export default {
   emptySent: "No requests waiting to be paid.",
   splitBill: "Split bill",
   splitPaid: "{paid} of {count} paid",
+  // Proposed copy, pending review.
+  splitToConfirm: "{paid} of {count} paid · {confirm} to confirm",
 } as const

@@ -111,14 +111,15 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
           },
           { title: copy.action.share, actionStyle: gradient, onClick: open },
         ]
-  const status =
-    role === "incoming"
-      ? copy.status.youOwe
-      : role === "outgoingContact"
-      ? copy.status.owesYou
-      : item.detected
-      ? copy.status.paymentDetected
-      : copy.status.unpaid
+  const status = request.claimedPaid
+    ? copy.status.toConfirm
+    : role === "incoming"
+    ? copy.status.youOwe
+    : role === "outgoingContact"
+    ? copy.status.owesYou
+    : item.detected
+    ? copy.status.paymentDetected
+    : copy.status.unpaid
   return (
     <ActivityListRow
       counterparty={

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { methodsFor, useStore, type PayDetailsRef } from "@obsidion/front-core"
-import { GlassCircleButton, Icon } from "@obsidion/web-ds"
+import { GlassCircleButton, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
 import { writeClipboard } from "../../../ui/hooks"
 import { fmt } from "../../../lib/fmt"
@@ -12,9 +12,17 @@ import styles from "./PayDirectly.module.css"
 /**
  * The requester's ways to get paid outside zk.money that the request names, read from their
  * pay-details record. Shows nothing while it loads, when it can't be read, or when the requester has
- * since removed every one.
+ * since removed every one. `onPaidAnotherWay` offers telling the requester it was paid one of them.
  */
-export function PayDirectly({ tag, reference }: { tag: string; reference: PayDetailsRef }) {
+export function PayDirectly({
+  tag,
+  reference,
+  onPaidAnotherWay,
+}: {
+  tag: string
+  reference: PayDetailsRef
+  onPaidAnotherWay?: () => void
+}) {
   const { page } = useSession()
   const rows = useStore(page.payDetails(reference.seed), (state) =>
     state.status === "ready" && state.value
@@ -33,6 +41,13 @@ export function PayDirectly({ tag, reference }: { tag: string; reference: PayDet
           <MethodRow key={row.id} row={row} />
         ))}
       </ul>
+      {onPaidAnotherWay && (
+        <PrimaryGradientButton
+          title={copy.paidAnotherWay}
+          buttonStyle="secondary"
+          onClick={onPaidAnotherWay}
+        />
+      )}
     </section>
   )
 }

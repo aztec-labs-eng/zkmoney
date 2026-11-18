@@ -8,7 +8,13 @@ export default {
   paidBack: "Paid back",
   toGo: "of {owed} · {count} to go",
   settled: "of {owed} · all settled",
+  // Proposed copy, pending review.
+  toConfirm: "of {owed} · {confirm} to confirm",
+  toConfirmToGo: "of {owed} · {confirm} to confirm · {count} to go",
+  confirm: "Confirm",
   shares: {
+    // Proposed copy, pending review.
+    toConfirm: "@{tag} says they paid another way",
     paid: "Paid in zk.money",
     paidOutside: "Marked as paid",
     inZkMoney: "Sees it in zk.money",

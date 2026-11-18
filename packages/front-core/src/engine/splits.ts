@@ -79,8 +79,17 @@ export function withSharePaidOutside(split: Split, share: number): Split {
   }
 }
 
-/** How a share stands: paid in zk.money or outside it, still owed, or no longer asked for. */
-export type ShareStatus = "paid" | "paidOutside" | "waiting" | "declined" | "cancelled"
+/**
+ * How a share stands: paid in zk.money or outside it, still owed, owed but its payer says they paid
+ * another way, or no longer asked for.
+ */
+export type ShareStatus =
+  | "paid"
+  | "paidOutside"
+  | "waiting"
+  | "toConfirm"
+  | "declined"
+  | "cancelled"
 
 export interface SplitShareView extends SplitShare {
   /** Its place in the split. */
@@ -99,7 +108,9 @@ export interface SplitView {
   paidAtomic: bigint
   /** How many shares are paid back; a declined or cancelled one is not. */
   paidCount: number
-  /** No share is still owed. */
+  /** How many shares their payer says they paid another way, for the requester to confirm. */
+  toConfirmCount: number
+  /** No share is still owed or to confirm. */
   done: boolean
 }
 
@@ -107,7 +118,7 @@ function shareStatus(share: SplitShare, request: PaymentRequest | undefined): Sh
   if (request?.status === "fulfilled") return request.paidOutside ? "paidOutside" : "paid"
   if (share.paidOutside) return "paidOutside"
   if (request?.status === "declined" || request?.status === "cancelled") return request.status
-  return "waiting"
+  return request?.claimedPaid ? "toConfirm" : "waiting"
 }
 
 /** A split with each share's status read from its request. */
@@ -125,7 +136,8 @@ export function splitView(split: SplitRecord, requests: readonly PaymentRequest[
     owedAtomic: sum(shares),
     paidAtomic: sum(paid),
     paidCount: paid.length,
-    done: shares.every((s) => s.status !== "waiting"),
+    toConfirmCount: shares.filter((s) => s.status === "toConfirm").length,
+    done: shares.every((s) => s.status !== "waiting" && s.status !== "toConfirm"),
   }
 }
 

@@ -55,7 +55,7 @@ import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
-import { declineRequestById } from "../../../features/contacts/requestActions"
+import { declineRequestById, paidAnotherWayById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
@@ -748,6 +748,7 @@ export function ActivityDetailHost({
               close()
               send(request)
             }}
+            onPaidAnotherWay={() => paidAnotherWayById(session, request.id)}
           />
         ) : null
       }

@@ -30,6 +30,9 @@ const STATUS_VIEW: Record<
   cancelled: { label: copy.status.cancelled, icon: "x", color: "var(--accent-pink)" },
 }
 
+/** A pending request its payer says they paid another way. */
+const CLAIMED_VIEW = { label: copy.status.toConfirm, icon: "clock", color: "var(--accent-gold)" }
+
 /** The one confirm sheet every request-cancel path goes through. */
 export function CancelRequestConfirmModal({
   busy,
@@ -78,7 +81,8 @@ export function RequestCancelledModal() {
  * Detail sheet for a payment request in the contact chat (ULT-671 page 5): the stored row's
  * fields plus, for an open outgoing request, a cancel chain (confirm → local flip → "Request
  * cancelled"). Cancelling only flips the local row — the peer's copy stays until an XMTP cancel
- * signal exists. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
+ * signal exists. One its payer says they paid another way offers Confirm, which marks it paid
+ * outside zk.money; a split's share is confirmed on its split's page. `initialStep="confirm"` enters at the confirm sheet (the bubble's and the
  * activity rows' inline Cancel). `tag` falls back to the stored row's contact tag when the caller
  * doesn't know the counterparty (a feed row).
  */
@@ -151,6 +155,21 @@ export function RequestDetailModal({
     }
   }
 
+  const confirmPaid = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await requests.markPaidOutside(requestId)
+      const fresh = (await requests.all()).find((r) => r.id === requestId)
+      if (fresh) setRow(fresh)
+    } catch (cause) {
+      fireEvent("action_failed", { action: "contact:request-confirm", code: failureCode(cause) })
+      showReportableError(cause, "contact:request-confirm")
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (!row) return null
 
   if (step === "cancelled") return <RequestCancelledModal />
@@ -162,7 +181,9 @@ export function RequestDetailModal({
   }
 
   const { config } = session.page
-  const status = STATUS_VIEW[row.status]
+  const open = row.direction === "outgoing" && row.status === "pending"
+  const claim = open ? row.claimedPaid : undefined
+  const status = claim ? CLAIMED_VIEW : STATUS_VIEW[row.status]
   const txHash = row.fulfillmentTxHash
   const handle = tag ?? row.contactTag
   return (
@@ -221,7 +242,23 @@ export function RequestDetailModal({
           />
         </div>
 
-        {row.direction === "outgoing" && row.status === "pending" && onRemind && (
+        {claim && <p className={styles.claim}>{fmt(copy.claimed, { tag: claim.by })}</p>}
+
+        {claim && !row.split ? (
+          <div className="ww-share-modal__buttons">
+            <PrimaryGradientButton
+              title={copy.cancel.action}
+              buttonStyle="secondary"
+              isDisabled={busy}
+              onClick={() => setStep("confirm")}
+            />
+            <PrimaryGradientButton
+              title={copy.confirmPaid}
+              isLoading={busy}
+              onClick={() => void confirmPaid()}
+            />
+          </div>
+        ) : open && onRemind ? (
           <div className="ww-share-modal__buttons">
             <PrimaryGradientButton
               title={copy.cancel.action}
@@ -235,15 +272,16 @@ export function RequestDetailModal({
               onClick={onRemind}
             />
           </div>
-        )}
-        {row.direction === "outgoing" && row.status === "pending" && !onRemind && (
-          <button
-            type="button"
-            className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
-            onClick={() => setStep("confirm")}
-          >
-            {copy.cancel.action}
-          </button>
+        ) : (
+          open && (
+            <button
+              type="button"
+              className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
+              onClick={() => setStep("confirm")}
+            >
+              {copy.cancel.action}
+            </button>
+          )
         )}
       </div>
     </Modal>

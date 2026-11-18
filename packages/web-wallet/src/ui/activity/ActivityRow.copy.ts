@@ -36,6 +36,8 @@ export default {
     youOwe: "You owe",
     owesYou: "Owes you",
     unpaid: "Unpaid",
+    // Proposed: a request its payer says they paid another way.
+    toConfirm: "To confirm",
     paymentDetected: "Payment detected",
     releasing: "Releasing",
     // Proposed: a backup passkey add's fee row until its add runs.

@@ -4,7 +4,12 @@ export default {
     fulfilled: "Completed",
     declined: "Declined",
     cancelled: "Cancelled",
+    // Proposed copy, pending review.
+    toConfirm: "To confirm",
   },
+  // Proposed copy, pending review.
+  claimed: "@{tag} says they paid another way",
+  confirmPaid: "Confirm",
   cancel: {
     title: "Cancel request?",
     cancelling: "Cancelling…",
