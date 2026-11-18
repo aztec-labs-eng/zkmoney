@@ -1,4 +1,5 @@
 import { bytesToHex, concat, hexToBytes, keccak256, toBytes, type Hex } from "viem"
+import { WalletError } from "@obsidion/core/errors"
 import { linkKeyFromSecret, type LinkKey } from "@obsidion/sdk"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 
@@ -10,7 +11,9 @@ const PAY_DETAILS_KEY_LABEL = "zk.money:pay-details"
  */
 export function payDetailsLinkKey(masterSecret: FieldLike): LinkKey {
   const secretHex = masterSecret.toString()
-  if (!/^0x[0-9a-fA-F]+$/.test(secretHex)) throw new Error("the master secret must be 0x-hex")
+  // Any other stringification, such as a bigint's digits, would derive a different key.
+  if (!/^0x[0-9a-fA-F]+$/.test(secretHex))
+    throw new WalletError("unknown", "the master secret must be 0x-hex")
   const secret = keccak256(concat([secretHex as Hex, bytesToHex(toBytes(PAY_DETAILS_KEY_LABEL))]))
   return linkKeyFromSecret(hexToBytes(secret))
 }

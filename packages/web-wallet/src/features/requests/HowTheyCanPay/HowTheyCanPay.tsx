@@ -3,6 +3,7 @@ import {
   MAX_PAY_METHODS,
   nextPayMethodId,
   useStore,
+  type PayDetails,
   type PayDetailsStore,
   type PayMethod,
 } from "@obsidion/front-core"
@@ -20,8 +21,6 @@ import {
 } from "@obsidion/web-ds"
 import { errorCopy } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
-import { signerKitOf, useSession } from "../../../session/session"
-import { savePayDetails } from "../payDetailsSave"
 import { PAY_KIND_ICON, payKindBrand, payMethodRow } from "../payMethodRow"
 import { PayMethodForm } from "../PayMethodForm/PayMethodForm"
 import { PayMethodMark } from "../PayMethodMark/PayMethodMark"
@@ -89,20 +88,21 @@ export function HowTheyCanPayRow({
 
 /**
  * The ways a request can be paid, and the account's saved ways outside zk.money to pick from, add
- * to and edit. A save publishes the account's whole record; `onShow` gets the ways the request shows.
+ * to and edit. `save` publishes the account's whole record; `onShow` gets the ways the request shows.
  */
 export function HowTheyCanPay({
   store,
   shown,
+  save,
   onShow,
   onBack,
 }: {
   store: PayDetailsStore
   shown: readonly number[] | undefined
+  save: (details: PayDetails) => Promise<void>
   onShow: (ways: readonly number[]) => void
   onBack: () => void
 }) {
-  const session = useSession()
   const record = useStore(store.view, (set) => set.records[0])
   const methods = record?.methods ?? NONE
   const picked = pickedOf(methods, shown)
@@ -121,8 +121,7 @@ export function HowTheyCanPay({
     setSaving(true)
     setFailure(undefined)
     try {
-      const kit = await signerKitOf(session)
-      await savePayDetails(session, { session, ...kit }, { lastId, methods: next })
+      await save({ lastId, methods: next })
       return true
     } catch (e) {
       setFailure(e)
@@ -132,7 +131,7 @@ export function HowTheyCanPay({
     }
   }
 
-  const save = async (method: PayMethod) => {
+  const keep = async (method: PayMethod) => {
     const known = methods.some((m) => m.id === method.id)
     const next = known
       ? methods.map((m) => (m.id === method.id ? method : m))
@@ -288,7 +287,7 @@ export function HowTheyCanPay({
               id={step.method?.id ?? nextId ?? 0}
               saving={saving}
               error={failure === undefined ? undefined : errorCopy(failure) ?? copy.notSaved}
-              onSave={(method) => void save(method)}
+              onSave={(method) => void keep(method)}
               onRemove={step.method && ((id) => void remove(id))}
             />
           )}

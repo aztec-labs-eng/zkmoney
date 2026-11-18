@@ -16,6 +16,7 @@ import { useRegistrationDepositOwed } from "../registration/openRegistration"
 import { REQUESTS_PATH } from "../requests/nonContactView"
 import { RecipientNotUpgradedError, requestFromContact } from "../contacts/contactPay"
 import { HowTheyCanPay, HowTheyCanPayRow } from "../requests/HowTheyCanPay/HowTheyCanPay"
+import { saveWaysToGetPaid } from "../requests/payDetailsSave"
 import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
@@ -298,6 +299,7 @@ export function ReceiveScreen() {
       <HowTheyCanPay
         store={session.payDetails}
         shown={code?.ways}
+        save={(details) => saveWaysToGetPaid(session, details)}
         onShow={(ways) => void bestEffort("unknown", setWays(ways))}
         onBack={() => setChoosingWays(false)}
       />

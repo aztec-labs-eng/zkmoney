@@ -13,26 +13,8 @@ import {
   type PayDetailsStore,
 } from "@obsidion/front-core"
 
-const h = vi.hoisted(() => ({ saved: [] as PayDetails[], version: 10 }))
-vi.mock("../../../src/features/requests/payDetailsSave", () => ({
-  savePayDetails: async (
-    session: { payDetails: PayDetailsStore },
-    _deps: unknown,
-    details: PayDetails,
-  ) => {
-    h.saved.push(details)
-    await session.payDetails.apply({
-      type: "saved",
-      version: ++h.version,
-      operationId: "op",
-      ...details,
-    })
-  },
-}))
-
-const { HowTheyCanPay } = await import("../../../src/features/requests/HowTheyCanPay/HowTheyCanPay")
-const { closeSession } = await import("../../../src/session/session")
-const { openTestSession } = await import("../../support/session")
+import { HowTheyCanPay } from "../../../src/features/requests/HowTheyCanPay/HowTheyCanPay"
+import formCopy from "../../../src/features/requests/PayMethodForm/PayMethodForm.copy"
 
 const DETAILS: PayDetails = {
   lastId: 5,
@@ -54,6 +36,14 @@ function typeInto(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }))
 }
 
+/** Every save, held as the account's Store would hold it. */
+const saved: PayDetails[] = []
+let version = 10
+const save = async (details: PayDetails) => {
+  saved.push(details)
+  await store.apply({ type: "saved", version: ++version, operationId: "op", ...details })
+}
+
 let root: Root
 let container: HTMLDivElement
 let store: PayDetailsStore
@@ -64,7 +54,9 @@ const onShow = vi.fn((ways: readonly number[]) => {
 
 async function render() {
   await act(async () =>
-    root.render(<HowTheyCanPay store={store} shown={shown} onShow={onShow} onBack={() => {}} />),
+    root.render(
+      <HowTheyCanPay store={store} shown={shown} save={save} onShow={onShow} onBack={() => {}} />,
+    ),
   )
 }
 
@@ -89,12 +81,11 @@ async function click(el: HTMLElement) {
 
 describe("HowTheyCanPay", () => {
   beforeEach(async () => {
-    h.saved.length = 0
+    saved.length = 0
     shown = undefined
     onShow.mockClear()
     store = createPayDetails({ db: openDatabase(memoryBackend()) })
     await store.apply({ type: "found", version: 3, ...DETAILS })
-    openTestSession({ wallet: {}, account: {}, contractService: {}, payDetails: store })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -103,7 +94,6 @@ describe("HowTheyCanPay", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-    closeSession()
   })
 
   it("shows every saved way until some are picked, and a check drops or adds one", async () => {
@@ -125,15 +115,15 @@ describe("HowTheyCanPay", () => {
     await click(button("PayPal"))
     typeInto(container.querySelector("input")!, "joe andrews")
     await click(button("Save"))
-    expect(container.textContent).toContain("Check the username")
-    expect(h.saved).toEqual([])
+    expect(container.textContent).toContain(formCopy.invalid.handle)
+    expect(saved).toEqual([])
   })
 
   it("saves a new way under the next id and shows it on the request", async () => {
     await click(button("Venmo"))
     await act(async () => typeInto(container.querySelector("input")!, "@joe-andrews"))
     await click(button("Save"))
-    expect(h.saved).toEqual([
+    expect(saved).toEqual([
       {
         lastId: 6,
         methods: [...DETAILS.methods, { id: 6, kind: "venmo", handle: "@joe-andrews" }],
@@ -146,7 +136,7 @@ describe("HowTheyCanPay", () => {
   it("removes a saved way from the record and from the request, keeping its id spent", async () => {
     await click(button("Bank transfer · IBAN"))
     await click(button("Remove"))
-    expect(h.saved).toEqual([{ lastId: 5, methods: DETAILS.methods.slice(1) }])
+    expect(saved).toEqual([{ lastId: 5, methods: DETAILS.methods.slice(1) }])
     expect(onShow).toHaveBeenLastCalledWith([2, 5])
     expect(checks().map(([label]) => label)).toEqual(["Show Revolut", "Show Bitcoin"])
   })

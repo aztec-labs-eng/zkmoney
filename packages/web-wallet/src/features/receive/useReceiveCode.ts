@@ -11,6 +11,7 @@ import {
   NO_SERVICE,
   serviceStatus,
 } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
@@ -307,7 +308,7 @@ export function useReceiveCode(enabled: boolean) {
   }, [deps, run])
   const setWays = useCallback(
     async (ways: readonly number[]) => {
-      if (!deps) throw new Error("wallet not ready")
+      if (!deps) throw new WalletError("wallet.notReady", "no code deps")
       setCode(await run(() => setCodeWays(deps, ways)))
     },
     [deps, run],

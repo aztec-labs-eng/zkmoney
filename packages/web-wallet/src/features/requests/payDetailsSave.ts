@@ -15,7 +15,7 @@ import {
 import { linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
 import { runOperation } from "../operations/operations"
 import type { ClaimSponsorDeps } from "../registration/claimSponsorship"
-import type { Session } from "../../session/session"
+import { signerKitOf, type Session } from "../../session/session"
 import { announceLink } from "./shortRequestLink"
 import copy from "./payDetailsSave.copy"
 
@@ -76,4 +76,10 @@ export async function savePayDetails(
       },
     ),
   )
+}
+
+/** Saves `details` from a screen: the account's signer, once ready, sends them. */
+export async function saveWaysToGetPaid(session: Session, details: PayDetails): Promise<void> {
+  const kit = await signerKitOf(session)
+  await savePayDetails(session, { session, ...kit }, details)
 }
