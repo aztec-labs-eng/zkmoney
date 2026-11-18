@@ -1,4 +1,4 @@
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { blockPracticeAction } from "../demo/blockPracticeAction"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"

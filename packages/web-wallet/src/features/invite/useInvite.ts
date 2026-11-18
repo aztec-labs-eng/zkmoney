@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { accountServiceFor } from "../registration/registrationDeps"
 import { useSession, type Session } from "../../session/session"
 

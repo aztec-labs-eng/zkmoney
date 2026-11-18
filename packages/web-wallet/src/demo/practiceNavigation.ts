@@ -24,14 +24,16 @@ export function practiceSignupReturn() {
   const current = navigation?.currentEntry.index ?? 0
   const index = current - (history.state?.idx ?? 0) - 1
   const entry = entries.find((entry) => entry.index === index)
-  if (!entry?.url) return false
-  const source = new URL(entry.url)
+  const sourceUrl = entry?.url || document.referrer
+  if (!sourceUrl) return false
+  const source = new URL(sourceUrl)
   if (
     source.origin !== location.origin ||
     (source.pathname !== "/" && source.pathname !== "/demo-signup") ||
     source.search === "?=demo"
   )
     return false
-  history.go(index - current)
+  if (entry?.url) history.go(index - current)
+  else location.assign(source.href)
   return true
 }

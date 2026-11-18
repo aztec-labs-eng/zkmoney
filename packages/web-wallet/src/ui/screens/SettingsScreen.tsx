@@ -1,4 +1,4 @@
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { blockPracticeAction } from "../../demo/blockPracticeAction"
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useState, type ReactNode } from "react"

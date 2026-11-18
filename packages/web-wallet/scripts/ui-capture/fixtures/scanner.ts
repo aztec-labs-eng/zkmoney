@@ -6,7 +6,7 @@ import {
 } from "@obsidion/front-core"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { captureSession } from "./control"
-import { demoClaimFragments } from "../../../src/dev/demoFixtures"
+import { demoClaimFragments } from "../../../src/demo/demoFixtures"
 import { entryPath } from "./data"
 
 /** Test-only corpus through production encoders. It does not register contacts or submit funds. */

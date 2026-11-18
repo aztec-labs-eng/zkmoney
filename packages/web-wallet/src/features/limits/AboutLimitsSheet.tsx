@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"

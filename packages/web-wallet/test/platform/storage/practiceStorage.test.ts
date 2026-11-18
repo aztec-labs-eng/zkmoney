@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"http://localhost/?=demo"}
 import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import { expect, it, vi } from "vitest"
 import { deviceState } from "../../../src/platform/storage/deviceKeys"
@@ -6,7 +7,7 @@ import { removeOlderAnalyticsIds } from "../../../src/platform/storage/storageMi
 import { removeOldWalletKeys } from "../../../src/platform/storage/storageMigrations/oldLocalStorage"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 
-vi.mock("../../../src/demo/enabled", () => ({ isPracticeWallet: true }))
+vi.hoisted(() => vi.stubEnv("VITE_SIGNUP_DEMO", "true"))
 
 it("keeps practice state in the document without reading or migrating this browser's data", async () => {
   localStorage.setItem("webwallet.theme", "light")

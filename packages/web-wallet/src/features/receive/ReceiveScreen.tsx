@@ -1,4 +1,5 @@
-import { isPracticeWallet } from "../../demo/enabled"
+import practiceCopy from "../../demo/DemoWallet.copy"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { blockPracticeAction } from "../../demo/blockPracticeAction"
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
@@ -44,7 +45,7 @@ export function ReceiveScreen() {
   const form = useCodeForm(liveCode, setAmount)
   const amount = parseRequestAmount(form.amount)
   const code = isPracticeWallet
-    ? { requestId: "practice", expiresAt: 0, url: "Practice code only", amount: amount ?? 0, note: form.note }
+    ? { requestId: "practice", expiresAt: 0, url: practiceCopy.inertCode, amount: amount ?? 0, note: form.note }
     : liveCode
   const shortLink = useShortRequestLink(liveCode)
   const publishing = shortLink.status === "publishing"

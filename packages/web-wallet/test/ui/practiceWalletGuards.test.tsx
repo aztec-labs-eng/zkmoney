@@ -1,3 +1,5 @@
+// @vitest-environment-options {"url":"http://localhost/?=demo"}
+import practiceCopy from "../../src/demo/DemoWallet.copy"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -6,7 +8,7 @@ import { PreWalletEndpointsModal } from "../../src/ui/EndpointsModal"
 import { StyledQr } from "../../src/ui/StyledQr"
 import { writeClipboard } from "../../src/ui/hooks"
 
-vi.mock("../../src/demo/enabled", () => ({ isPracticeWallet: true }))
+vi.hoisted(() => vi.stubEnv("VITE_SIGNUP_DEMO", "true"))
 
 let root: Root
 let host: HTMLDivElement
@@ -33,7 +35,7 @@ it("shows the scanner without requesting the camera or resolving a pasted code",
   await act(async () => root.render(
     <ScannerModal onClose={vi.fn()} onDestination={vi.fn()} resolvePayload={resolvePayload} />,
   ))
-  expect(host.textContent).toContain("The demo does not use your camera.")
+  expect(host.textContent).toContain(practiceCopy.camera)
   act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
   expect(getUserMedia).not.toHaveBeenCalled()
   expect(resolvePayload).not.toHaveBeenCalled()
@@ -46,14 +48,14 @@ it("does not read saved endpoint credentials or allow editing them", () => {
   const inputs = [...host.querySelectorAll("input")]
   expect(inputs.length).toBeGreaterThan(0)
   expect(inputs.every((input) => input.disabled && input.value === "")).toBe(true)
-  expect(host.textContent).toContain("Endpoints are read-only in the demo.")
+  expect(host.textContent).toContain(practiceCopy.endpoints)
 })
 
 it("renders an inert QR and does not copy an address using the clipboard or its fallback", async () => {
   const writeText = vi.fn()
   vi.stubGlobal("navigator", { clipboard: { writeText } })
   act(() => root.render(<StyledQr value="https://example.invalid/pay" label="Your pay code" />))
-  expect(host.querySelector('[aria-label="Your pay code"]')?.getAttribute("data-uri")).toBe("Practice code only")
+  expect(host.querySelector('[aria-label="Your pay code"]')?.getAttribute("data-uri")).toBe(practiceCopy.inertCode)
   expect(await writeClipboard("fixture address")).toBe(false)
   expect(writeText).not.toHaveBeenCalled()
 })

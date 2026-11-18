@@ -18,7 +18,7 @@ import {
   DEMO_ACROSS_EXIT,
   DEMO_OXIDE_DEPLOYMENT,
   DEMO_OXIDE_TUPLE,
-} from "../../../src/dev/demoFixtures"
+} from "../../../src/demo/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testQuery } from "../../support/query"
 

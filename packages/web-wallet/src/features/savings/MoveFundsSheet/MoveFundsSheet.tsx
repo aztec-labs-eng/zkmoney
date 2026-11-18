@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { PracticeMovePreview } from "../../../demo/PracticeMovePreview"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"

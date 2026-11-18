@@ -1,4 +1,5 @@
-import { isPracticeWallet } from "../demo/enabled"
+import practiceCopy from "../demo/DemoWallet.copy"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { WebWalletConfig } from "../config/env"
@@ -70,7 +71,7 @@ function EndpointsDialog({
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         Endpoints
       </GradientText>
-      <p className="ww-endpoints__intro">{isPracticeWallet ? "Endpoints are read-only in the demo." : "Leave a field empty to use the default."}</p>
+      <p className="ww-endpoints__intro">{isPracticeWallet ? practiceCopy.endpoints : "Leave a field empty to use the default."}</p>
       <div className="ww-feedback__body">
         <EndpointFields editor={editor} defaults={defaults} disabled={saving || isPracticeWallet} />
         {losesTransaction && (

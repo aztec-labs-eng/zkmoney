@@ -1,5 +1,5 @@
 import { GradientText } from "@obsidion/web-ds"
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { serviceStatus, UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { errorMessage } from "../errors/catalog"

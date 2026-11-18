@@ -1,7 +1,7 @@
 import { useCallback } from "react"
 import { WalletError, type ReadonlyStore } from "@obsidion/front-core"
 import * as actual from "@obsidion/front-core/react"
-import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
+import { DEMO_L2_ADDRESS } from "../../../src/demo/demoFixtures"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"
 export * from "@obsidion/front-core/react"

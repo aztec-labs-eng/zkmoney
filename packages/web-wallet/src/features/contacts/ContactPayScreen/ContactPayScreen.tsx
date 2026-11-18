@@ -1,5 +1,5 @@
 import { parseUnits } from "viem"
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { PracticeContactPay } from "./PracticeContactPay"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { fixedCents, floorToCents, parseAmount } from "../../../ui/format"

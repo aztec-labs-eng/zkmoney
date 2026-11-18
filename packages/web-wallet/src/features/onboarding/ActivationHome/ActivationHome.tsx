@@ -1,4 +1,4 @@
-import { signupDemoEnabled } from "../../../demo/enabled"
+import { signupDemoEnabled } from "../../../platform/practiceMode"
 import { ActivationSteps, StepHero, WithPastUser, DepositHero } from "./ActivationCard"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState } from "react"
@@ -293,7 +293,7 @@ export function ActivationHome() {
                 if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
                 setDepositing(true)
               }}
-              explore={signupDemoEnabled && total === "$1" && !ask?.seen}
+              explore={signupDemoEnabled && ask?.total === 10n ** BigInt(decimals) && !ask.seen}
             />
           )}
         />

@@ -1,4 +1,4 @@
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../practiceMode"
 import { volatileStorage } from "./volatileStorage"
 
 /**

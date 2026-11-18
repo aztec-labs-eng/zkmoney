@@ -1,17 +1,18 @@
+// @vitest-environment-options {"url":"http://localhost/?=demo"}
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { createPace } from "@obsidion/core/cadence"
 import { expect, it, vi } from "vitest"
 import { resolveBootConfig } from "../../src/config/env"
-import { demoBootInput } from "../../src/dev/demoProfile"
-import { seedPracticeWallet } from "../../src/dev/seedDemo"
+import { demoBootInput } from "../../src/demo/demoProfile"
+import { seedPracticeWallet } from "../../src/demo/seedPracticeWallet"
 import { ContactPayScreen } from "../../src/features/contacts/ContactPayScreen/ContactPayScreen"
 import { recordPracticeMove } from "../../src/demo/recordPracticeMove"
 import { closeWalletStore } from "../../src/platform/storage/walletStorage"
 import { closeSession, openedSession } from "../../src/session/session"
 
-vi.mock("../../src/demo/enabled", () => ({ signupDemoEnabled: true, isPracticeWallet: true }))
+vi.hoisted(() => vi.stubEnv("VITE_SIGNUP_DEMO", "true"))
 
 it("records only confirmed demo payments and requests, and starts a fresh visit at $100", async () => {
   const boot = await resolveBootConfig(demoBootInput({}))

@@ -5,7 +5,7 @@
 // through a dynamic import that only runs once the patching is done. Any build without
 // VITE_PROFILER folds the comparison to a literal false and drops the zone.js load out of the
 // bundle — which is why the flag is spelled inline rather than imported (src/profiling/README.md).
-import { isPracticeWallet } from "./demo/enabled"
+import { isPracticeWallet } from "./platform/practiceMode"
 
 async function boot() {
   if (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-core"
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
 import { accountContacts } from "../../session/contacts"

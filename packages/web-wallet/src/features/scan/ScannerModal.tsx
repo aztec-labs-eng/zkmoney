@@ -1,4 +1,5 @@
-import { isPracticeWallet } from "../../demo/enabled"
+import practiceCopy from "../../demo/DemoWallet.copy"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { blockPracticeAction } from "../../demo/blockPracticeAction"
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../ui/PhoneIcon"
@@ -111,7 +112,7 @@ export function ScannerModal(props: ScannerModalProps) {
     camera.state.kind === "active" && !error && !busy && !departing ? camera.state : null
   // eslint-disable-next-line local/message-in-state -- ZKM-1895
   const recovery = error?.message ?? ("message" in camera.state ? camera.state.message : null)
-  const message = isPracticeWallet ? "The demo does not use your camera." : recovery ?? (departing ? "Opening your code…" : busy ? "Checking your code…" : paused
+  const message = isPracticeWallet ? practiceCopy.camera : recovery ?? (departing ? "Opening your code…" : busy ? "Checking your code…" : paused
     ? "Camera paused while you were away."
     : camera.state.kind === "requesting" ? "Allow camera access to scan, or paste a code below."
       : "Point your camera at a wallet QR code.")

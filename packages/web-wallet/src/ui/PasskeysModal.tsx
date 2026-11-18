@@ -1,4 +1,5 @@
-import { isPracticeWallet } from "../demo/enabled"
+import practiceCopy from "../demo/DemoWallet.copy"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { useEffect, useState } from "react"
 import {
   GlassCircleButton,
@@ -231,7 +232,7 @@ export function PasskeysModal({
         {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
         <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
           {keys === undefined && <p className="ww-sheet__note">{copy.loading}</p>}
-          {isPracticeWallet && <p className="ww-sheet__note">The demo does not use or change your passkeys.</p>}
+          {isPracticeWallet && <p className="ww-sheet__note">{practiceCopy.passkeys}</p>}
           {!isPracticeWallet && unreadLine && (
             <p className="ww-sheet__note">
               {copy.unreadable}{" "}

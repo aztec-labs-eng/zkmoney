@@ -254,7 +254,7 @@ test("phone claim notification opens the stored claim transaction, including no-
         const prompt = page.getByRole("dialog", { name: "Claim your payment", exact: true })
         await prompt.waitFor()
         const fundingHash = await page.evaluate(async () => {
-          const { demoClaimFragments } = await import("/src/dev/demoFixtures.ts")
+          const { demoClaimFragments } = await import("/src/demo/demoFixtures.ts")
           const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
           const { captureSession } = await import("/scripts/ui-capture/fixtures/control.ts")
           return decodeLink(captureSession().page.config, demoClaimFragments().direct).txHash

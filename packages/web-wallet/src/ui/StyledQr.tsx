@@ -1,5 +1,6 @@
+import practiceCopy from "../demo/DemoWallet.copy"
 import { useMemo } from "react"
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { Spinner } from "@obsidion/web-ds"
 import { encode } from "uqr"
 
@@ -52,7 +53,7 @@ export function StyledQr({
   size?: number
   label?: string
 }) {
-  const value = isPracticeWallet ? "Practice code only" : payload
+  const value = isPracticeWallet ? practiceCopy.inertCode : payload
   const svg = useMemo(() => {
     const { data, size: n } = encode(value, { ecc: icon ? "H" : "M", border: 0 })
     const logo = icon ? Math.round(n * LOGO_SHARE) : 0

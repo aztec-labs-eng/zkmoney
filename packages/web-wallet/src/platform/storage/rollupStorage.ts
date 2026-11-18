@@ -2,7 +2,7 @@
  * The `localStorage` side of the wallet: device keys, this browser's rather than a rollup's. They
  * no-op without `localStorage`.
  */
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../practiceMode"
 import { volatileStorage } from "./volatileStorage"
 
 /** The demo boot's rollup: no profile can carry it, so its database is no real rollup's. */

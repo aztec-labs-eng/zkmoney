@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { zeroAddress, zeroHash } from "viem"
 import { practiceRecordId } from "./practiceRecordId"
 import type { Session } from "../session/session"
@@ -18,14 +19,14 @@ export async function recordPracticeMove(
     assets <= 0n ||
     price.sharePrice <= 0n
   )
-    throw new Error("Practice balance unavailable")
+    throw new WalletError("wallet.notReady", "Practice balance unavailable")
   const balances = store.view.get().records
   const main = balances.find((b) => b.token === session.balances.view.get().token)
   const vault = balances.find((b) => b.token === holding.line.l2Token && b.scope === main?.scope)
   const shares = (assets * 10n ** BigInt(price.shareDecimals)) / price.sharePrice
   const into = direction === "in"
   if (!main || !vault || shares <= 0n || (into ? main.atomic < assets : vault.atomic < shares))
-    throw new Error("Practice balance unavailable")
+    throw new WalletError("wallet.notReady", "Practice balance unavailable")
   const at = session.page.now()
   const id = practiceRecordId()
   await session.moves.apply(id, {

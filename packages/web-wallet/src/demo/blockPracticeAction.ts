@@ -1,5 +1,5 @@
 import { showErrorModal } from "../errors/errorModal"
-import { isPracticeWallet } from "./enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 
 export function blockPracticeAction(): boolean {
   if (!isPracticeWallet) return false

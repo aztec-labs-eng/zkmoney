@@ -16,7 +16,7 @@ import {
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../practiceMode"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import {
   WebAlphaAuthService,

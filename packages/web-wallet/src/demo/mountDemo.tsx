@@ -5,7 +5,7 @@ import copy from "../features/onboarding/ActivationHome/ActivationHome.copy"
 import { activationSteps } from "../features/onboarding/activationSteps"
 import { fmt } from "../lib/fmt"
 import { SignupFixtureShell } from "./SignupFixtureShell"
-import { isPracticeWallet } from "./enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 import demoCopy from "./DemoWallet.copy"
 
 function SignupFixture() {

@@ -1,10 +1,11 @@
+// @vitest-environment-options {"url":"http://localhost/?=demo"}
 import { createPace } from "@obsidion/core/cadence"
 import { selectEntry } from "@obsidion/front-core"
 import { afterEach, expect, it, vi } from "vitest"
 import { resolveBootConfig } from "../../src/config/env"
-import { demoBootInput } from "../../src/dev/demoProfile"
-import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../src/dev/demoFixtures"
-import { seedPracticeWallet } from "../../src/dev/seedDemo"
+import { demoBootInput } from "../../src/demo/demoProfile"
+import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../src/demo/demoFixtures"
+import { seedPracticeWallet } from "../../src/demo/seedPracticeWallet"
 import { closeSession, openedSession } from "../../src/session/session"
 import {
   closeWalletStore,
@@ -12,7 +13,7 @@ import {
   walletStorage,
 } from "../../src/platform/storage/walletStorage"
 
-vi.mock("../../src/demo/enabled", () => ({ isPracticeWallet: true }))
+vi.hoisted(() => vi.stubEnv("VITE_SIGNUP_DEMO", "true"))
 
 const originalFetch = globalThis.fetch
 afterEach(() => {

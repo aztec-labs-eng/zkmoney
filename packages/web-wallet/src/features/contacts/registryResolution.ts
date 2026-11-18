@@ -12,7 +12,7 @@ import {
 } from "@obsidion/front-core"
 
 import { isDemoMode } from "../../dev/demoFlag"
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 

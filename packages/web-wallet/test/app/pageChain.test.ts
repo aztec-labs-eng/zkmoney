@@ -11,7 +11,7 @@ import {
   slotGrids,
 } from "../../src/app/pageChain"
 import { ASSET_TUPLE_TIMEOUT_MS } from "../../src/config/oxideTuple"
-import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/demo/demoFixtures"
 import { createPageWallet } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"

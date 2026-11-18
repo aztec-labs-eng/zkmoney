@@ -1,8 +1,8 @@
 import { seedDemo as actual } from "../../../src/dev/seedDemo"
-import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/demo/demoFixtures"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
-import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
+import { installL1RpcStub } from "../../../src/demo/fakeL1Rpc"
 import { captureOn, captureSession, fixtureState } from "./control"
 import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
@@ -16,7 +16,7 @@ import {
   DEMO_CREDENTIAL_ID,
   DEMO_L2_ADDRESS,
   DEMO_L2_TOKEN,
-} from "../../../src/dev/demoFixtures"
+} from "../../../src/demo/demoFixtures"
 import { saveIdentity } from "../../../src/session/account"
 import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"

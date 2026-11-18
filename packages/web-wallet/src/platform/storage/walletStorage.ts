@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 /**
  * Wallet state for the active rollup, in its own SQLite database (`wallet_<rollupVersion>`) on
  * OPFS. Reads are synchronous, served from an in-memory copy loaded when the store opens; the copy
@@ -233,7 +234,7 @@ export function openPracticeWalletStore(): Promise<void> {
   return inLifecycle(async () => {
     if (store.db) {
       if (store.version === "signup-practice" && !store.db.persistent) return
-      throw new Error("Practice wallet cannot replace an open database")
+      throw new WalletError("wallet.notReady", "Practice wallet cannot replace an open database")
     }
     const { memoryBackend } = await import("@obsidion/front-core")
     const backend = memoryBackend()

@@ -7,7 +7,7 @@ const { captureSipaPortalTerms, ORIGIN_PORTAL } = await import(
   "../../scripts/ui-capture/fixtures/processing-origin"
 )
 
-const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
+const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/demo/demoFixtures")
 
 /** The demo deployment's deposit row. */
 const ROUTE = {

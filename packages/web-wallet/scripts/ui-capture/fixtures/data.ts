@@ -1,6 +1,6 @@
 import { parseUnits } from "viem"
 import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
-import { demoClaimFragments, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
+import { demoClaimFragments, DEMO_L2_ADDRESS } from "../../../src/demo/demoFixtures"
 
 export const field = (byte: string) => `0x${byte.repeat(32)}`
 export const TOKEN = field("1b")

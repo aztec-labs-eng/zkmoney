@@ -10,7 +10,7 @@ const config = await (await import("../../support/seedBootConfig")).sandboxConfi
 const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await import(
   "../../../src/features/paylink/sponsoredPaylink"
 )
-const { demoClaimFragments } = await import("../../../src/dev/demoFixtures")
+const { demoClaimFragments } = await import("../../../src/demo/demoFixtures")
 
 describe("email-locked links", () => {
   it("decodeLink refuses an email link by its paylink type and decodes a direct one", () => {

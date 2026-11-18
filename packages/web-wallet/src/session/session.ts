@@ -81,7 +81,7 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"

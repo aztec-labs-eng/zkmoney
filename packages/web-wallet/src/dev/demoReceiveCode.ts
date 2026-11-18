@@ -5,7 +5,7 @@
 import { mintRequestLink, randomCodeRequestId, type ReceiveCodes } from "@obsidion/front-core"
 import { receiveCodeId, type CodeDeps } from "../features/receive/receiveCode"
 import type { CodePayment } from "../features/receive/useReceiveCode"
-import { demoDepositAddress } from "./demoDeposit"
+import { demoDepositAddress } from "../demo/demoDeposit"
 
 export function demoCodeDeps(tag: string, codes: ReceiveCodes): CodeDeps {
   return {

@@ -9,7 +9,7 @@
  * MetaMask lives), and the app polls until the helper reports the tx hash.
  */
 import type { Hex } from "viem"
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "./practiceMode"
 
 /** Where the launcher serves its settings page, which a desktop build renders from its own code. */
 export const DESKTOP_SETTINGS_PATH = "/desktop-settings"

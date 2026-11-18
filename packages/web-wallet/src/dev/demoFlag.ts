@@ -9,7 +9,7 @@
  */
 
 import { tabStash } from "../platform/storage/tabStash"
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 import scenarios from "./demoScenarios.json"
 
 export type DemoScenario = keyof typeof scenarios

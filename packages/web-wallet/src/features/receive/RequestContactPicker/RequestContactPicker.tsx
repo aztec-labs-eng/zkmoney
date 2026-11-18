@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"

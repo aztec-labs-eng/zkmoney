@@ -1,6 +1,6 @@
 import * as actual from "../../../src/features/allowance/readAllowance"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
+import { DEMO_L2_ADDRESS } from "../../../src/demo/demoFixtures"
 import { fixtureState } from "./control"
 import { field } from "./data"
 

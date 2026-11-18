@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { PracticeMovePreview } from "../../../demo/PracticeMovePreview"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"

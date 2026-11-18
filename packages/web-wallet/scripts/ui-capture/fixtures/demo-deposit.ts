@@ -1,6 +1,6 @@
-import * as actual from "../../../src/dev/demoDeposit"
+import * as actual from "../../../src/demo/demoDeposit"
 import { desktopState, nextPooledAddress } from "./desktop"
-export * from "../../../src/dev/demoDeposit"
+export * from "../../../src/demo/demoDeposit"
 
 // Demo mode shows this address instead of a pooled one; the desktop fixture keeps the pool's order.
 export const demoDepositAddress: typeof actual.demoDepositAddress = (tag) => {

@@ -3,7 +3,7 @@
  * build writes wallet keys to `localStorage` outside `DEVICE_STORAGE_KEYS`.
  */
 import { DEVICE_KEYS, PREF_KEYS } from "../deviceKeys"
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../practiceMode"
 import { DEVICE_STORAGE_KEYS } from "../rollupStorage"
 
 /** Older builds' `rollup.<version>.` partitions. */

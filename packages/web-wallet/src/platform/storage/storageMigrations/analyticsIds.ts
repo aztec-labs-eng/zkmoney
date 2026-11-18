@@ -2,7 +2,7 @@
  * Storage migration: the independent random analytics ids older builds kept before the base id,
  * removed when the base id is minted. Remove when no supported build keeps `zkm_sid` or `zkm_rid`.
  */
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../practiceMode"
 
 export function removeOlderAnalyticsIds(): void {
   if (isPracticeWallet) return

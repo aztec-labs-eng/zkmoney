@@ -13,7 +13,7 @@ import {
 import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../practiceMode"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { walletStoreIsPersistent } from "./walletStorage"

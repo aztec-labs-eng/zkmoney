@@ -1,3 +1,4 @@
+import copy from "./PracticeContactPay.copy"
 import { useRef, useState } from "react"
 import { practiceRecordId } from "../../../demo/practiceRecordId"
 import { useLocation, useNavigate } from "react-router-dom"
@@ -43,7 +44,7 @@ export function PracticeContactPay({ id, mode }: { id: string; mode: "send" | "r
   const value = parseAmount(amount)
   const atomic = value > 0 ? parseUnits(amount, DEFAULT_DECIMALS) : 0n
   const overspent = send && atomic > (balance.main?.atomic ?? 0n)
-  const title = send ? "Practice send" : "Practice request"
+  const title = send ? copy.send : copy.request
   const close = () => navigate(send ? "/send" : "/requests", { replace: true })
   const submit = async () => {
     if (
@@ -58,7 +59,7 @@ export function PracticeContactPay({ id, mode }: { id: string; mode: "send" | "r
     const store = session.balanceStore
     const row = store?.view.get().records.find((r) => r.token === balance.token)
     if (!store || !row || (send && row.atomic < atomic)) {
-      setError("The practice balance is unavailable.")
+      setError(copy.balanceUnavailable)
       return
     }
     sending.current = true
@@ -110,7 +111,7 @@ export function PracticeContactPay({ id, mode }: { id: string; mode: "send" | "r
       navigate(send ? "/activity" : "/requests", { replace: true })
     } catch {
       setError(
-        "The practice wallet could not save this entry. Exit and reopen the demo to reset it.",
+        copy.saveFailed,
       )
     }
   }
@@ -118,15 +119,15 @@ export function PracticeContactPay({ id, mode }: { id: string; mode: "send" | "r
     <Modal variant="bare" label={title} className="ww-pay" onClose={close}>
       <PayModalChrome
         title={title}
-        subtitle={tag ? "@" + tag : "Practice contacts only"}
+        subtitle={tag ? "@" + tag : copy.practiceContacts}
         name={tag}
         onClose={close}
         onBack={review && !request ? () => setReview(false) : undefined}
       />
       {requestId && (!request || request.contactTag !== tag) ? (
-        <p className="ww-pay__hint">This demo request is no longer available.</p>
+        <p className="ww-pay__hint">{copy.requestUnavailable}</p>
       ) : !tag ? (
-        <p className="ww-pay__hint">Choose a saved demo contact to try this action.</p>
+        <p className="ww-pay__hint">{copy.chooseContact}</p>
       ) : !review ? (
         <PayAmountForm
           amount={amount}
@@ -146,18 +147,18 @@ export function PracticeContactPay({ id, mode }: { id: string; mode: "send" | "r
       ) : (
         <div className="ww-pay__form">
           <div className="ww-pay__summary">
-            <ConfirmationSheetDetailRow label={send ? "To" : "Request from"} value={"@" + tag} />
-            <ConfirmationSheetDetailRow label="Amount" value={usd(value)} />
-            {note && <ConfirmationSheetDetailRow label="Note" value={note} />}
+            <ConfirmationSheetDetailRow label={send ? copy.to : copy.requestFrom} value={"@" + tag} />
+            <ConfirmationSheetDetailRow label={copy.amount} value={usd(value)} />
+            {note && <ConfirmationSheetDetailRow label={copy.note} value={note} />}
           </div>
           <p className="ww-pay__hint">
             {send
-              ? "Only your demo balance and activity will change. No funds will move."
-              : "This request stays in your demo wallet. No message will be sent."}
+              ? copy.sendHint
+              : copy.requestHint}
           </p>
           {error && <p role="alert">{error}</p>}
           <PrimaryGradientButton
-            title={send ? "Confirm practice send" : "Create practice request"}
+            title={send ? copy.confirm : copy.create}
             isDisabled={overspent || !!error}
             onClick={() => void submit()}
           />

@@ -1,4 +1,4 @@
-import { isPracticeWallet } from "../demo/enabled"
+import { isPracticeWallet } from "../platform/practiceMode"
 /**
  * The endpoint editor both hosts share: the wallet's Endpoints sheet and the desktop launcher's
  * settings page, which runs without a booted wallet. So nothing here may read the wallet's config

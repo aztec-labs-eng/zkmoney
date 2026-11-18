@@ -1,4 +1,4 @@
-import { isPracticeWallet } from "../../demo/enabled"
+import { isPracticeWallet } from "../../platform/practiceMode"
 /**
  * Google sign-in for email-locked paylink claims: OIDC implicit flow in a popup, returning an
  * `id_token` whose `nonce` claim is the poseidon2 binding to the claimer's address (what the zkJWT

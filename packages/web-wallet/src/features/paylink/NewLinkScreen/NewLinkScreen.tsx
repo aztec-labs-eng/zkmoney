@@ -1,5 +1,5 @@
 import { Modal } from "../../../ui/Modal"
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"

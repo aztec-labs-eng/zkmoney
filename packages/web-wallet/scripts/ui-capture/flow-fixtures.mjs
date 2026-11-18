@@ -5,7 +5,7 @@ export function flowFixturePlugin(walletDir) {
   const fixtures = path.join(walletDir, "scripts/ui-capture/fixtures")
   const modules = new Map([
     ["dev/seedDemo.ts", "seed.ts"],
-    ["dev/demoDeposit.ts", "demo-deposit.ts"],
+    ["demo/demoDeposit.ts", "demo-deposit.ts"],
     ["features/contacts/contactPay.ts", "contact-pay.ts"],
     ["features/paylink/sponsoredPaylink.ts", "paylinks.ts"],
     ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],

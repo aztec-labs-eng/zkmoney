@@ -786,4 +786,4 @@ function ContactDetail() {
     </div>
   )
 }
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"

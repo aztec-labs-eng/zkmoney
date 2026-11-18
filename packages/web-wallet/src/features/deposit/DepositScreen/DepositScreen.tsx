@@ -1,8 +1,8 @@
-import { isPracticeWallet } from "../../../demo/enabled"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { PracticeMovePreview } from "../../../demo/PracticeMovePreview"
 import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { withdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
+import daiIcon from "../../../assets/deposit/dai.svg"
 import { useCallback, useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits, type Address } from "viem"
@@ -219,7 +219,7 @@ function PracticeDeposit({ onClose }: { onClose?: () => void }) {
     settlesIn: address,
     symbol: "DAI",
     decimals: 18,
-    icon: withdrawalReceiveAsset("DAI").icon,
+    icon: daiIcon,
     swapped: false,
   }
   return (
