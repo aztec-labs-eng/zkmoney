@@ -178,7 +178,7 @@ In the app, `ChonkProver.swift` writes the steps to a file and calls the framewo
 - **The app carries one Aztec version's prover.** `scripts/sync-prover.mjs`, the module's podspec, `ChonkProver.swift` and `EngineHost.swift` name version 6. An app that carries a second version, as during a migration, needs each of them once more.
 - **The app's minimum is iOS 18.4.** The app links the framework, which loads on no earlier iOS. Signing in also needs iOS 18.0, the first iOS that gives an app a passkey's PRF outputs. `app.config.ts` and the module's podspec set it, and `pnpm prover:sync` refuses a framework that needs a later iOS than either.
 
-A simulator cannot prove one of the wallet's own transactions natively: it holds no passkey that could sign one. An iPhone 16 Pro has proved them natively with a staging build since 2026-11-15. One proof there took about 4 seconds, read from the app's file dates, because `ChonkProver.swift` logs nothing.
+A simulator cannot prove one of the wallet's own transactions natively: it holds no passkey that could sign one. An iPhone 16 Pro has proved them natively with a staging build since 2026-11-15. One proof there took about 4 seconds, read from the app's file dates, because that build came before the proof log above.
 
 ## Leaving the app
 
