@@ -39,12 +39,17 @@ module "apex_tier" {
   comment     = var.environment == "prod" ? "zk.money + www: short links and the site" : "${local.domain}: short links and the site"
   # The tier's *.<zone> certificate (iac/zkmoney-app) publishes the apex's validation record.
   skip_validation_names = [local.domain]
-  # Android shells that may use staging's passkeys (Digital Asset Links on the RP apex): the
-  # Android POC's debug signing key.
+  # Android apps that may use staging's passkeys (Digital Asset Links on the RP apex): the
+  # Android POC, signed with its debug key, and the mobile app's staging build, signed with the
+  # team's staging key.
   android_apps = var.environment == "staging" ? [
     {
       package_name             = "money.zk.android.poc"
       sha256_cert_fingerprints = ["DB:18:96:84:F2:5A:52:F5:CB:42:C9:E7:9F:01:EB:5D:64:D2:D9:F4:72:66:DC:46:4D:2D:35:B7:7A:EF:C9:51"]
+    },
+    {
+      package_name             = "money.zk.mobile.staging"
+      sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"]
     },
   ] : []
   # iOS apps that may use staging's passkeys (web credentials on the RP apex): the keyboard
@@ -60,4 +65,12 @@ module "apex_tier" {
   # The mobile app build that opens the tier's short links: the store build on prod, the staging
   # build on staging.
   ios_link_apps = [var.environment == "prod" ? "YL5MS3Z639.money.zk.mobile" : "YL5MS3Z639.money.zk.mobile.staging"]
+  # The staging build on Android, with the team's staging key that signs it. The store build joins
+  # on prod once Google Play's app signing key is known.
+  android_link_apps = var.environment == "staging" ? [
+    {
+      package_name             = "money.zk.mobile.staging"
+      sha256_cert_fingerprints = ["FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6"]
+    },
+  ] : []
 }
