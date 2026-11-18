@@ -39,6 +39,15 @@ variable "ios_apps" {
   default     = []
 }
 
+variable "android_link_apps" {
+  description = "Android apps that open the apex's short links as verified app links (Digital Asset Links handle_all_urls)."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
+}
+
 variable "ios_link_apps" {
   description = "iOS app IDs (<team ID>.<bundle ID>) that open the apex's short links as universal links (AASA applinks)."
   type        = list(string)
