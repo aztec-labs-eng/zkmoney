@@ -122,7 +122,10 @@ export interface EngineDeps {
   /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
   lifecycle: Lifecycle
   runtime: Omit<RuntimeDeps, "milestones">
-  /** Deletes what the page keeps on disk. It rejects while a store is open. */
+  /**
+   * Deletes what the page keeps on disk, and the key it was encrypted with. It rejects while a
+   * store is open.
+   */
   removeData(): Promise<void>
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void

@@ -5,7 +5,7 @@ import {
   parseNetwork,
   resolveWalletProfile,
 } from "@obsidion/config-client"
-import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   contractServiceFactory,
@@ -21,9 +21,9 @@ import {
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
+import type { StoreKey } from "../platform/host"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
-import { openPxeStore } from "../platform/pxeStore"
-import { openWalletStore } from "../platform/walletStore"
+import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
@@ -38,21 +38,32 @@ const L1_RETRIES = 1
 /** For log scans, which a public RPC answers slowly. */
 const L1_SCAN_TIMEOUT_MS = 15_000
 
+/** What the app that hosts the page gives it. A plain browser gives nothing. */
+export interface NativeDeps {
+  /** The app's prover. Without it the page proves with bb.js. */
+  prove?: NativeProve
+  /** The key the page's stores are encrypted with. */
+  storeKey?: StoreKey
+}
+
 /**
- * The wallet's PXE over the node the config profile names. It proves with `prove`, the app's
- * native prover, or with bb.js in the page when the app has none. The profile passes the wallet's
- * policy and the node agrees with L1 before the PXE's data opens.
+ * The wallet's PXE over the node the config profile names. It proves with the app's native prover,
+ * or with bb.js in the page when the app has none. The profile passes the wallet's policy and the
+ * node agrees with L1 before the PXE's data opens, encrypted with the app's store key.
  */
 export async function bootWallet(
   config: EngineConfig,
   page: PageDeps,
-  prove?: NativeProve,
+  { prove, storeKey }: NativeDeps,
 ): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
   const l1ChainId = l1ChainIdForNetwork(network)
   const { profileUrl } = config
   if (!profileUrl) throw new WalletError("config.invalid", "the build names no config profile")
+  // A host that gives no key fails closed: only a sandbox page may keep its data in the clear.
+  if (!storeKey && network !== Network.SANDBOX)
+    throw new WalletError("config.invalid", "the app gave the page no store key")
   const profile = await resolveWalletProfile({
     profileUrl,
     expectedProfileId: config.expectedProfileId,
@@ -92,11 +103,10 @@ export async function bootWallet(
       oxideEnvProfile: oxide,
     },
   })
-  const { store, kind } = await openPxeStore(identity.rollupAddress)
-  const saved = await openWalletStore(identity.rollupAddress).catch(async (e: unknown) => {
-    await bestEffort("unknown", store.close())
-    throw e
-  })
+  const {
+    pxe: { store, kind },
+    saved,
+  } = await openPageStores(identity.rollupAddress, await storeKey?.read())
   const proverLog = createLogger("pxe:prover")
   try {
     const wallet = await ObsidionWallet.create(
