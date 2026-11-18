@@ -2,12 +2,10 @@ import type { ExpoConfig } from "expo/config"
 
 const VARIANTS = {
   staging: {
-    displayName: "zk staging",
     bundleIdentifier: "money.zk.mobile.staging",
     passkeyDomain: "staging.zk.money",
   },
   store: {
-    displayName: "zk.money",
     bundleIdentifier: "money.zk.mobile",
     passkeyDomain: "auth.zk.money",
   },
@@ -17,7 +15,7 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { displayName, bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
 
 const config: ExpoConfig = {
   name: "zk.money",
@@ -34,7 +32,7 @@ const config: ExpoConfig = {
     appleTeamId: "YL5MS3Z639",
     associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
-    infoPlist: { CFBundleDisplayName: displayName, CFBundleURLTypes: [] },
+    infoPlist: { CFBundleURLTypes: [] },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],
