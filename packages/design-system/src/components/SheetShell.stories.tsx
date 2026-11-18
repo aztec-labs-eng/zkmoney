@@ -102,6 +102,13 @@ export const Keys: Story = {
   },
 }
 
+// The wallet's passkey-ready card: the passkey, then its protection as a flush section.
+const readyCard: CSSProperties = {
+  border: "1px solid var(--border-hairline)",
+  borderRadius: "var(--radius-16)",
+  background: "var(--surface-card)",
+}
+
 /** A3s: the passkey sign-up just made, and how well it protects the account. */
 export const Ready: Story = {
   args: {
@@ -110,12 +117,16 @@ export const Ready: Story = {
     primary: { label: "Add a backup passkey", onClick: noop },
     secondary: { label: "Continue without a backup", onClick: noop },
     children: (
-      <SheetCard>
-        <KeyStatusRow name="Security key" detail="This key only" />
-        <ProtectionCard level="poor" title="Protection" levelLabel="Poor" defaultOpen pill flush>
-          Your only passkey is on this security key. Lose it and you lose your account.
-        </ProtectionCard>
-      </SheetCard>
+      <div style={readyCard}>
+        <div style={{ padding: "var(--space-12) var(--space-16)" }}>
+          <KeyStatusRow name="Security key" detail="This key only" />
+        </div>
+        <div style={{ borderTop: "1px solid var(--border-hairline)" }}>
+          <ProtectionCard level="poor" title="Protection" levelLabel="Poor" defaultOpen pill flush>
+            Your only passkey is on this security key. Lose it and you lose your account.
+          </ProtectionCard>
+        </div>
+      </div>
     ),
   },
 }
@@ -566,7 +577,7 @@ export const FeesHigh: Story = {
   },
 }
 
-const onPhone = { phone: true }
+const onPhone = { phone: true, layout: "fullscreen" }
 
 /** D5: on a phone the wallet's dialog docks the same sheet at the bottom. */
 export const IntroOnPhone: Story = { ...Intro, parameters: onPhone }
@@ -574,3 +585,11 @@ export const IntroOnPhone: Story = { ...Intro, parameters: onPhone }
 export const DelayedOnPhone: Story = { ...Delayed, parameters: onPhone }
 
 export const BlockedOnPhone: Story = { ...Blocked, parameters: onPhone }
+
+export const ReadyOnPhone: Story = { ...Ready, parameters: onPhone }
+
+export const ApproveKeyOnPhone: Story = { ...ApproveKey, parameters: onPhone }
+
+export const MoveFundsOnPhone: Story = { ...MoveFunds, parameters: onPhone }
+
+export const ProtectedOnPhone: Story = { ...Protected, parameters: onPhone }
