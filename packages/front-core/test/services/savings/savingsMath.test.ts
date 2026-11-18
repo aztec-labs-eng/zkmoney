@@ -4,7 +4,6 @@ import {
   projectSavings,
   projectSavingsMonthly,
   projectValueAtomic,
-  savingsPaybackYears,
   savingsVaultSwapGain,
   savingsValue,
 } from "../../../src/core/services/savings/savingsMath"
@@ -61,28 +60,12 @@ describe("projectSavingsMonthly", () => {
   })
 })
 
-describe("savingsPaybackYears", () => {
-  it("solves the years until the net earns the fee back at the rate", () => {
-    // $100 earning back $5.10 at 4.5%: a shade over a year.
-    const years = savingsPaybackYears(100n * SHARE, (510n * SHARE) / 100n, LOW_RATE)
-    expect(100 * ((1 + 0.045) ** years - 1)).toBeCloseTo(5.1, 9)
-    expect(years).toBeGreaterThan(1)
-    expect(years * 12).toBeCloseTo(13.6, 0)
-    expect(savingsPaybackYears(1000n * SHARE, 3n * SHARE, RATE)).toBeLessThan(0.1)
-    expect(savingsPaybackYears(100n * SHARE, 0n, LOW_RATE)).toBe(0)
-    expect(savingsPaybackYears(100n * SHARE, SHARE, 0n)).toBe(Infinity)
-    expect(savingsPaybackYears(0n, SHARE, LOW_RATE)).toBe(Infinity)
-  })
-})
-
 describe("savingsVaultSwapGain", () => {
-  it("earns the rate difference on the net, and earns back the fee on that difference alone", () => {
-    // $1,000 from 4.5% to 5.5%: $10 more a year, so a $1 fee takes about a tenth of a year.
-    const gain = savingsVaultSwapGain(1000n * SHARE, SHARE, LOW_RATE, RATE)
-    expect(gain?.yearly).toBe(10n * SHARE)
-    expect(gain?.paybackYears).toBe(savingsPaybackYears(1000n * SHARE, SHARE, RATE - LOW_RATE))
-    expect(savingsVaultSwapGain(1000n * SHARE, SHARE, RATE, LOW_RATE)).toBeUndefined()
-    expect(savingsVaultSwapGain(1000n * SHARE, SHARE, RATE, RATE)).toBeUndefined()
+  it("earns the rate difference on the net, and nothing into a vault that earns no more", () => {
+    // $1,000 from 4.5% to 5.5%: $10 more a year.
+    expect(savingsVaultSwapGain(1000n * SHARE, LOW_RATE, RATE)).toBe(10n * SHARE)
+    expect(savingsVaultSwapGain(1000n * SHARE, RATE, LOW_RATE)).toBeUndefined()
+    expect(savingsVaultSwapGain(1000n * SHARE, RATE, RATE)).toBeUndefined()
   })
 })
 
