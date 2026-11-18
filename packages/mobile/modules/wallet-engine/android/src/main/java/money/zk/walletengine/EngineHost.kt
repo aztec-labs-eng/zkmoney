@@ -246,7 +246,7 @@ internal class EngineHost(activity: Activity) {
         answer(null, null)
       }
       kind == "sign" && text != null -> respond(answer) {
-        signer.sign(text, activity, activity.applicationContext)
+        signer.sign(text, { activity }, activity.applicationContext)
       }
       kind == "create" && text != null -> respond(answer) {
         creator.create(text, activity, activity.applicationContext)
