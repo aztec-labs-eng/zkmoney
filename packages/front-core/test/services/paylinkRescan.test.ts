@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { ScannedTransferEvent } from "@obsidion/sdk"
+import { PaylinkService, type ScannedTransferEvent } from "@obsidion/sdk"
 import { rebuildPaylinks } from "../../src/core/services/paylink/paylinkRescan"
 
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
@@ -11,6 +11,7 @@ import { isOld, NOTIFICATION_WINDOW_MS } from "../../src/engine/notifications"
 import { createOperations } from "../../src/engine/operations"
 import { linkedActivity } from "../../src/engine/paylinks"
 import { loadRecords } from "../../src/engine/persistentStore"
+import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
 import type { PaylinkTransaction, Transaction } from "../../src/types/transactions"
 import { seededActivity } from "../utils/transferFixture"
 
@@ -74,6 +75,9 @@ function makeDeps(
       e.to === "0xescrow" ? params(e.txHash) : null,
     ),
     paylinkClaimBlock: vi.fn(async (): Promise<number | undefined> => undefined),
+    getContractAddress: vi.fn(async (p: { secret: Fr }) =>
+      p.secret.equals(secret) ? "0xescrow" : "0xelse",
+    ),
     sync_note: vi.fn(async () => ({
       claimableFrom: 100,
       claimableUntil: 200,
@@ -86,7 +90,9 @@ function makeDeps(
     deps: {
       source: {
         headBlock: vi.fn(async () => 40),
-        listIncoming: vi.fn(async () => events),
+        listIncoming: vi.fn(async (from: number, to: number) =>
+          events.filter((e) => e.blockNumber >= from && e.blockNumber < to),
+        ),
         blockTimestampMs: vi.fn(async (b: number) =>
           b === 10 ? 1_000 : b === 12 ? 5_000 : undefined,
         ),
@@ -107,6 +113,14 @@ function makeDeps(
     paylinkService,
     linkFor,
   }
+}
+
+/** Reads each link's params back from its URL, as the escrow lookup does; the codec has its own tests. */
+function parsedLinks() {
+  const parse = vi
+    .spyOn(PaylinkService, "parsePaylinkUrl")
+    .mockImplementation(async (url) => params(url.slice(url.lastIndexOf("/") + 1)) as never)
+  onTestFinished(() => parse.mockRestore())
 }
 
 /** The payouts the rescan recorded, which replace a receive. */
@@ -513,27 +527,34 @@ describe("paylink rescan ownership", () => {
   })
 
   it("settles a PAY row that read claimed once its refund payout lands", async () => {
-    const funding = event({})
-    const payout = event({
-      txHash: "0x2",
-      from: "0xescrow",
-      to: ME,
-      blockNumber: 12,
-      paylinkCreated: undefined,
-      memo: undefined,
-    })
-    const { deps } = makeDeps([funding], { paylinkClaimBlock: vi.fn(async () => 12) })
+    const chain = [event({})]
+    const { deps } = makeDeps(chain, { paylinkClaimBlock: vi.fn(async () => 150) })
+    deps.source.headBlock.mockResolvedValue(200)
     const storage = seededActivity()
+    parsedLinks()
+    const pass = () =>
+      rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
 
     // The funding event is decrypted before the payout: the link reads claimed by someone else.
-    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
+    await pass()
     expect(await rowsOf(storage)).toEqual([
       expect.objectContaining({ txHash: "0x1", isClaimed: true, paylink: "https://link/0x1" }),
     ])
 
-    deps.source.listIncoming.mockResolvedValue([funding, payout])
-    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db })
-    await rebuildPaylinks({ ...deps, store: storage, links: storage.paylinks, db: storage.db }) // idempotent
+    // A refund from another device lands after the cursor passed the funding transfer.
+    chain.push(
+      event({
+        txHash: "0x2",
+        from: "0xescrow",
+        to: ME,
+        blockNumber: 150,
+        paylinkCreated: undefined,
+        memo: undefined,
+      }),
+    )
+    await pass()
+    expect(deps.source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
+    await pass() // idempotent
     const rows = await rowsOf(storage)
     expect(rows).toEqual([
       expect.objectContaining({
@@ -545,6 +566,86 @@ describe("paylink rescan ownership", () => {
       expect.objectContaining({ txHash: "0x2", action: PaylinkActionEnum.CLAIM_BACK }),
     ])
     expect((rows[0] as { paylink?: string }).paylink).toBeUndefined()
+  })
+
+  it.each([
+    ["a same-amount receive from another sender", "0xstranger", async () => "0xescrow"],
+    [
+      "an escrow it cannot derive",
+      "0xescrow",
+      async () => {
+        throw new Error("artifact fetch failed")
+      },
+    ],
+  ])("leaves a link read claimed alone for %s", async (_, from, derive) => {
+    const chain = [event({})]
+    const { deps, backend, store } = makeDeps(chain, {
+      paylinkClaimBlock: vi.fn(async () => 150),
+      getContractAddress: vi.fn(derive),
+    })
+    deps.source.headBlock.mockResolvedValue(200)
+    parsedLinks()
+    await rebuildPaylinks(deps)
+    chain.push(
+      event({
+        txHash: "0x2",
+        from,
+        to: ME,
+        blockNumber: 150,
+        paylinkCreated: undefined,
+        memo: undefined,
+      }),
+    )
+
+    expect((await rebuildPaylinks(deps)).complete).toBe(true)
+    expect(backend.entries.get(`acct/paylinkRescanCursor/network-A/${ME}`)).toBe("200")
+    expect(await filed(store)).toEqual([
+      expect.objectContaining({ txHash: "0x1", isClaimed: true, claimedBy: "chain" }),
+    ])
+  })
+
+  it.each<[string, Partial<PaylinkRecord>, string?]>([
+    ["a payout of another amount", {}, "1"],
+    ["a link already refunded", { isRefunded: true }],
+    ["a link it claimed itself", { claimedBy: "self" }],
+    ["a migrated link", { isMigrated: true }],
+    ["a zk link", { flavor: "zk" }],
+    ["a link made on another network", { networkId: "network-B" }],
+  ])("never derives an escrow for %s", async (_, patch, amount) => {
+    const chain = [event({})]
+    const { deps, store, paylinkService } = makeDeps(chain, {
+      paylinkClaimBlock: vi.fn(async () => 150),
+    })
+    deps.source.headBlock.mockResolvedValue(200)
+    parsedLinks()
+    await rebuildPaylinks(deps)
+    // A link is filed once, so the variant is filed on a fresh store, its scan past the funding.
+    const cursor = `acct/paylinkRescanCursor/network-A/${ME}`
+    const fresh = seededActivity([], { backend: memoryBackend(new Map([[cursor, "200"]])) })
+    await fresh.paylinks.put({ ...(await store.paylinks.byHash("0x1"))!, ...patch })
+    const before = await fresh.paylinks.byHash("0x1")
+    chain.push(
+      event({
+        txHash: "0x2",
+        from: "0xescrow",
+        to: ME,
+        blockNumber: 150,
+        paylinkCreated: undefined,
+        memo: undefined,
+        ...(amount ? { amount } : {}),
+      }),
+    )
+
+    const pass = await rebuildPaylinks({
+      ...deps,
+      store: fresh,
+      links: fresh.paylinks,
+      db: fresh.db,
+    })
+    expect(pass.complete).toBe(true)
+    expect(deps.source.listIncoming).toHaveBeenLastCalledWith(200 - 64, 201)
+    expect(paylinkService.getContractAddress).not.toHaveBeenCalled()
+    expect(await fresh.paylinks.byHash("0x1")).toEqual(before)
   })
 
   it("persists the source network", async () => {
