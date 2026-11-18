@@ -67,6 +67,7 @@ export const components = {
   IdentityChip: { native: "IdentityChip" },
   InfoBox: { web: "InfoBox" },
   KeyStatusRow: { web: "KeyStatusRow" },
+  LinkRow: { native: "LinkRow", note: "the web wallet's CreateWalletStep .legal links" },
   LiquidGlassPill: { web: "LiquidGlassPill" },
   ListRow: { web: "ListRow", native: "ListRow" },
   MenuItem: { native: "MenuItem" },
