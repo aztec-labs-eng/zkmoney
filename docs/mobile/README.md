@@ -72,7 +72,7 @@ The state carries the bridge's version, `protocol`. The app compares it with its
 
 The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. Beside it, a second sqlite database named the same way holds what the web wallet keeps on disk of each account: its transfers, links and deposits, how far each of their scans got, and its contact book. A relaunch reads them back and scans only what is new, so a contact someone deleted stays deleted. Both databases are encrypted with a key the app keeps on the phone ([Where keys rest](#where-keys-rest)). A web view without OPFS keeps both databases in memory, and the state says so. Signing out deletes both.
 
-The app is built for iPhone only. Nobody has run it on an iPad.
+On iOS, the app is built for iPhone only. Nobody has run it on an iPad.
 
 ## The boot checks
 
@@ -135,7 +135,7 @@ A signed-in account can send to a name, make a paylink and make a request link (
 - **The wallet database keeps each payment.** The page's scan stores the account's transfers, and front-core's `rebuildPaylinks` recovers each link the account made, address included, from the chain with the master key (`src/app/activity.ts`). Activity lists both.
 - **`<wallet>` is the network's web wallet** (front-core's `walletBaseUrl`). `VITE_LINK_ORIGIN` names another, such as a local one for the sandbox.
 
-On the sandbox, a scripted run in a browser has the page send to another account's name, make a paylink that the web wallet claims and make a request link that the web wallet opens, with a virtual passkey standing in for iOS. On staging, an iPhone has signed in, paid and made paylinks with the app.
+On the sandbox, a scripted run in a browser has the page send to another account's name, make a paylink that the web wallet claims and make a request link that the web wallet opens, with a virtual passkey standing in for iOS. On staging, an iPhone has signed in, paid and made paylinks with the app, and a Pixel 7a has signed in and paid ([the Android app](./android.md#signing-in)).
 
 ## Creating a passkey
 
@@ -196,7 +196,9 @@ A sign-out, and another account's sign-in, has the app forget the key before the
 
 `pnpm test:browser` in `packages/mobile-engine` runs the databases in Chromium: ciphertext on disk, a typed failure under the wrong key, the delete and fresh start, and the sign-out. `pnpm test:browser:webkit` adds WebKit, which needs `npx playwright install --with-deps webkit` first.
 
-The app still refuses to sign in on mainnet: the encryption has not run on a phone yet, and the page cannot pay mainnet's fees ([What the app does](#what-the-app-does)).
+On 2026-11-18 the encryption passed its checks on Théo's iPhone 16 Pro and Pixel 7a, with staging builds. On each phone, a fresh install signed in and paid, and neither store's files on disk had a SQLite header or held the name of a contact added for the check. A log out and back in left none of the old data. An update over a build that kept the databases in the clear deleted them, and the page opened encrypted ones. A restore or transfer onto another phone, and an update from one encrypted build over another, have not run, at Théo's word. [The Android app](./android.md#where-keys-rest) has the Pixel's details.
+
+The app still refuses to sign in on mainnet (`src/logic/passkey/passkey.ts`), because the page cannot pay mainnet's fees ([What the app does](#what-the-app-does)).
 
 ## Leaving the app
 
@@ -206,11 +208,13 @@ iOS suspends an app soon after it leaves the foreground, and the web view with i
 - **The page asks for time.** `backgroundWork`, in `src/app/lifecycle.ts`, runs the page's long work. It posts `{ kind: "work", body: "start" }` when the first piece starts and `"end"` when the last settles, and Swift holds a `UIApplication` background task in between. A payment holds it from the request until the node has the transaction, not until the block. A native proof holds a task of its own in Swift. No background mode is needed, so `app.config.ts` does not change.
 - **The time is short.** iOS gives about 30 seconds once the app leaves the foreground. That covers a short trip out of the app, not a bb.js proof or a slow node, so the person still needs to keep the app open.
 - **When the time runs out**, iOS calls the task's expiration handler. Swift ends the task and calls `lifecycle` with `expired`, which the page hears when it next runs. The page marks the work that was running as interrupted and aborts the `expired` signal `backgroundWork` gave it, so a record of that work can say so. The work goes on if the app returns.
-- **The state says what runs.** `EngineState.busy` lists the work that needs the app open, `send` or `createPaylink`, and says whether iOS ended its time. A screen that shows it asks the person to keep the app open. None draws it yet.
+- **The state says what runs.** `EngineState.busy` lists the work that needs the app open, `send` or `createPaylink`, and says whether iOS ended its time. A screen that shows it asks the person to keep the app open. None draws it: the leave notice that would, #4146 on iPhone and #4149 on Android, is parked until the core works on both platforms.
 - **The page listens to the app, not to `visibilitychange`.** By WebKit's source, a web view in a window is visible only while its app is out of the background, so the page's own `visibilitychange` should follow the app. Nobody has watched it on a phone, and the event can come after iOS has suspended the page, so the app tells the page instead.
 - **The web view's process is WebKit's to run.** A native proof runs in the app's process, which the background task keeps running. Proving with bb.js, and sending, run in the web view's process. By WebKit's source, WebKit keeps that process running while a request from the app is in flight, which a payment is, and asks iOS for the app's background time itself. Nobody has watched either on a phone.
 
-Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves ([the Android app](./android.md#leaving-the-app)).
+On 2026-11-17, a release build on Théo's iPhone 16 Pro passed three trips out of the app: a payment with 5 to 10 seconds away, a payment with about a minute away, past the 30 seconds, and an idle minute away. Only the outcomes were seen: the page's `busy` state and the prover's log lines were not.
+
+Android does the same in `AppLifecycle.kt`, with a foreground service in place of the background task. Android gives that service about 3 minutes once the app leaves, and a Pixel 7a has run it ([the Android app](./android.md#leaving-the-app)).
 
 ## The store build's settings
 
@@ -233,7 +237,7 @@ Android does the same in `AppLifecycle.kt`, with a foreground service in place o
 The app boots the PXE against the node its config profile names. Its screens copy the web wallet's phone layout, with its font, colors, icons and words, and show only what the page can do. Withdrawals and notifications have no place on screen, and a deposit shows only as a row of activity. The page's state picks the screen (`src/logic/screen/screen.ts`):
 
 - **The boot screen**, while the wallet starts or after it failed to: the web wallet's spinner and "Loading zk.money…", with the failure's words while the page tries again.
-- **The landing**, once the wallet is ready: the web wallet's landing, with Log in in place of Create Account. Log in asks iOS for a passkey and signs in the account the page finds. Dismissing the sheet returns to the landing with no message. The button is disabled in a build that cannot sign in.
+- **The landing**, once the wallet is ready: the web wallet's landing, with Log in in place of Create Account. Log in asks the phone for a passkey and signs in the account the page finds. Dismissing the sheet returns to the landing with no message. The button is disabled in a build that cannot sign in.
 - **The shell**, once an account is signed in: the web wallet's phone header, page and tab bar (`src/views/Shell/Shell.tsx`). The header's search looks a name up as the user types, and a name that can be paid opens the pay sheet. The menu holds the pages and Log out, which asks first and keeps the menu up until the page has signed out. It asks the web wallet's question, without the web wallet's warning that a transaction is still being sent. The page's last state shows the account until its reload, so the shell waits for that. When the delete failed, the landing says the data stayed.
 
 The tab bar holds the three of the web wallet's pages that the app can fill, and the menu adds Activity:
@@ -255,7 +259,7 @@ These are not built:
 - **Taking a link back.** Activity lists the links an account made, but the app takes none back.
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
 - **Mainnet fees.** Mainnet's SponsorFPC holds no funds. The web wallet pays through the ClaimFPC's rails, and the code that picks a rail lives in `web-wallet/src`.
-- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
+- **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme. Links that open the app, #4053 on iPhone and #4174 on Android, are parked until the core works on both platforms.
 
 ## What the page repeats from the web wallet
 
