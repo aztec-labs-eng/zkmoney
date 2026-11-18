@@ -168,7 +168,6 @@ export function SettingsScreen() {
           <SettingsRow
             icon="database"
             label={usageDataCopy.label}
-            description={copy.usageData}
             trailing={<GradientToggle isOn={consent} onChange={setConsent} />}
           />
           <SettingsRow
