@@ -71,7 +71,7 @@ The app makes a transaction's proof natively when its build holds the native pro
 The phone's memory picks the proving mode. A debug build takes a launch argument instead, to try a mode on a simulator. The app must start anew, because it picks the mode once:
 
 ```sh
-xcrun simctl launch --terminate-running-process booted money.zk.mobile-proto -ZKMProverLowMemory YES
+xcrun simctl launch --terminate-running-process booted money.zk.mobile.staging -ZKMProverLowMemory YES
 ```
 
 A release build, such as the one [Run it on an iPhone](#run-it-on-an-iphone) installs, ignores the argument and proves in the mode the phone's memory picks.
@@ -80,7 +80,7 @@ The framework sets the app's minimum iOS, which `app.config.ts` (`ios.deployment
 
 ## Sign in with a passkey
 
-Staging's passkey domain, `staging.zk.money`, names the app, so a page built for it asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
+The app has two builds, and `APP_VARIANT` picks one when `ios/` or `android/` is generated. `staging`, the default, is `money.zk.mobile.staging` and asks for passkeys of `staging.zk.money`. `store` is `money.zk.mobile`, the App Store build, and asks for passkeys of `auth.zk.money` ([Build the store version](#build-the-store-version)). A page built for the build's domain asks iOS for a passkey. [The mobile app](../../docs/mobile/README.md#signing-in) explains how.
 
 1. Give the page staging's settings, in `packages/mobile-engine/.env.staging.local`. They are the ones the web wallet's staging previews build with (`.github/workflows/ci-web-wallet-preview.yml`). The node's key is the `Preview` environment's `WEB_WALLET_PREVIEW_NODE_API_KEY` variable. The L1 RPC is the `WEB_WALLET_L1_RPC_URL` secret, or the `Preview` environment's `WEB_WALLET_PREVIEW_L1_RPC_URL` variable when the secret is unset:
 
@@ -107,7 +107,7 @@ Staging's passkey domain, `staging.zk.money`, names the app, so a page built for
 
 iOS shows the passkey sheet only when two things name each other:
 
-- **The domain names the app.** `https://<domain>/.well-known/apple-app-site-association` lists the app's ID, `YL5MS3Z639.money.zk.mobile-proto` (the Apple team, then the bundle ID), under `webcredentials`. [The hosting doc](../../iac/docs/web-wallet-hosting.md) says how each domain serves that file.
+- **The domain names the app.** `https://<domain>/.well-known/apple-app-site-association` lists the build's ID, such as `YL5MS3Z639.money.zk.mobile.staging` (the Apple team, then the bundle ID), under `webcredentials`. [The hosting doc](../../iac/docs/web-wallet-hosting.md) says how each domain serves that file.
 - **The app names the domain.** `ios.associatedDomains` in `app.config.ts` lists `webcredentials:<domain>`.
 
 The app creates no passkey: one must already exist for the domain, on the phone or in its password manager.
@@ -127,6 +127,35 @@ A simulator holds none of your passkeys, so signing in to an account of yours ta
    A release build carries its own JavaScript, so it needs no Metro. On a checkout without `ios/`, the command generates it from `app.config.ts` first.
 
 After step 1, `pnpm bootstrap:mobile:staging` from the repository root bootstraps the checkout and runs steps 2 and 3. Add `--prover` to also build the [native prover](#prove-natively).
+
+## Build the store version
+
+The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It runs a mainnet page and asks for passkeys of `auth.zk.money`. It cannot sign in yet: no build signs in on mainnet until the app's keys at rest allow it ([why](../../docs/mobile/README.md#what-the-app-does)).
+
+1. Give the page mainnet's settings, in `packages/mobile-engine/.env.mainnet.local`. They are the web wallet's production settings. The `prod` target (`targets/prod.json`, as `packages/tooling/deployctl` resolves it) gives the network, the profile and the profile's ID. The deploy workflow (`.github/workflows/deploy-new-version.yml`) gives the passkey environment, and the node's key from its `WEB_WALLET_NODE_API_KEY` secret:
+
+   ```sh
+   VITE_NETWORK=mainnet
+   VITE_CONFIG_PROFILE_URL=https://cdn.zk.money/profiles/v6/current.json
+   VITE_CONFIG_EXPECTED_PROFILE_ID=prod-v6
+   VITE_PASSKEY_ENVIRONMENT=production
+   VITE_NODE_API_KEY=…
+   ```
+
+   Git ignores the file. The key ships in the page, as it ships in the web wallet. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
+
+2. Build the page in that mode, copy it into the store build, and generate `ios/` for that build:
+
+   ```sh
+   cd packages/mobile-engine && pnpm build --mode mainnet
+   cd ../mobile
+   APP_VARIANT=store pnpm engine:sync
+   APP_VARIANT=store pnpm exec expo prebuild --platform ios --clean
+   ```
+
+   `engine:sync` refuses a page whose passkey domain the build does not name, so a staging page cannot enter the store build.
+
+3. Archive `ios/zkmoney.xcworkspace` in Xcode, signed for distribution by the team. No pipeline does this yet.
 
 ## Run it on Android
 
@@ -173,7 +202,7 @@ To inspect the page, open `chrome://inspect` in Chrome on the computer the phone
 A debug build takes the proving mode from its launch intent. The app must start anew, because it picks the mode once:
 
 ```sh
-adb shell am start -S -n money.zk.mobile/.MainActivity --ez ZKMProverLowMemory true
+adb shell am start -S -n money.zk.mobile.staging/.MainActivity --ez ZKMProverLowMemory true
 ```
 
 The native module's JVM unit tests, such as the signing policy's, need no phone. Run them from `android/`:

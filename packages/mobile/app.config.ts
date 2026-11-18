@@ -1,5 +1,22 @@
 import type { ExpoConfig } from "expo/config"
 
+const VARIANTS = {
+  staging: {
+    bundleIdentifier: "money.zk.mobile.staging",
+    passkeyDomain: "staging.zk.money",
+  },
+  store: {
+    bundleIdentifier: "money.zk.mobile",
+    passkeyDomain: "auth.zk.money",
+  },
+}
+
+const variant = process.env.APP_VARIANT || "staging"
+if (!Object.hasOwn(VARIANTS, variant)) {
+  throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
+}
+const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
@@ -10,10 +27,10 @@ const config: ExpoConfig = {
   platforms: ["ios", "android"],
   ios: {
     supportsTablet: false,
-    bundleIdentifier: "money.zk.mobile-proto",
+    bundleIdentifier,
     buildNumber: new Date().toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
-    associatedDomains: ["webcredentials:staging.zk.money"],
+    associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
     infoPlist: { CFBundleURLTypes: [] },
     privacyManifests: {
@@ -29,7 +46,7 @@ const config: ExpoConfig = {
     },
   },
   android: {
-    package: "money.zk.mobile",
+    package: bundleIdentifier,
     allowBackup: false,
   },
   plugins: [
