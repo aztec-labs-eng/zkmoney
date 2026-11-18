@@ -36,9 +36,3 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2176: shellHeader.browser.mjs still fails on some runs after #4240 fixed the cold Vite cache (ZKM-2170), and
-  # passes on others at the same code. Remove this entry once the cause is fixed and the check passes on main without
-  # a retry.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/shellHeader\.browser\.mjs'
-    retry: true
-    channel: *ci_channel
