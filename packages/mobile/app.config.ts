@@ -1,30 +1,12 @@
-import { copyFileSync } from "node:fs"
-import { join } from "node:path"
 import type { ExpoConfig } from "expo/config"
-import { type ConfigPlugin, withDangerousMod } from "expo/config-plugins"
-
-const withLaunchScreen: ConfigPlugin = (config) =>
-  withDangerousMod(config, [
-    "ios",
-    async (config) => {
-      const { projectRoot, platformProjectRoot, projectName = "" } = config.modRequest
-      copyFileSync(
-        join(projectRoot, "assets/LaunchScreen.storyboard"),
-        join(platformProjectRoot, projectName, "SplashScreen.storyboard"),
-      )
-      return config
-    },
-  ])
 
 const VARIANTS = {
   staging: {
-    displayName: "zk staging",
     bundleIdentifier: "money.zk.mobile.staging",
     passkeyDomain: "staging.zk.money",
     linkDomains: ["staging.zk.money", "wallet.staging.zk.money"],
   },
   store: {
-    displayName: "zk.money",
     bundleIdentifier: "money.zk.mobile",
     passkeyDomain: "auth.zk.money",
     linkDomains: ["zk.money", "wallet.zk.money"],
@@ -35,8 +17,7 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { displayName, bundleIdentifier, passkeyDomain, linkDomains } =
-  VARIANTS[variant as keyof typeof VARIANTS]
+const { bundleIdentifier, passkeyDomain, linkDomains } = VARIANTS[variant as keyof typeof VARIANTS]
 
 const config: ExpoConfig = {
   name: "zk.money",
@@ -55,8 +36,8 @@ const config: ExpoConfig = {
       `webcredentials:${passkeyDomain}`,
       ...linkDomains.map((domain) => `applinks:${domain}`),
     ],
-    config: { usesNonExemptEncryption: true },
-    infoPlist: { CFBundleDisplayName: displayName, CFBundleURLTypes: [] },
+    config: { usesNonExemptEncryption: false },
+    infoPlist: { CFBundleURLTypes: [] },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],
@@ -89,7 +70,8 @@ const config: ExpoConfig = {
         ],
       },
     ],
+    "./plugins/withLaunchScreen",
   ],
 }
 
-export default withLaunchScreen(config)
+export default config
