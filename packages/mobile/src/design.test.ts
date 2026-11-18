@@ -4,14 +4,15 @@ import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { staticFonts } from "../../design/core/src/fonts.ts"
+import config from "../app.config.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const design = resolve(app, "../design")
 
 test("the app embeds the static Sen fonts that design-core names", () => {
-  const config = JSON.parse(readFileSync(resolve(app, "app.json"), "utf8"))
-  const plugin = config.expo.plugins.find((entry: unknown) => Array.isArray(entry) && entry[0] === "expo-font")
-  const embedded = plugin[1].fonts.map((font: string) => resolve(app, font))
+  const plugins: unknown[] = config.plugins ?? []
+  const plugin = plugins.find((entry) => Array.isArray(entry) && entry[0] === "expo-font") as [string, { fonts: string[] }]
+  const embedded = plugin[1].fonts.map((font) => resolve(app, font))
   const named = Object.values(staticFonts).map(({ file }) => resolve(design, "core/fonts", file))
   assert.deepEqual(embedded.sort(), named.sort())
 })

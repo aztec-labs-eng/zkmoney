@@ -3,7 +3,15 @@
 // the Aztec major version, so the frameworks of two versions link into one app.
 //
 // Usage: pnpm build:xcframework <pin>
-import { cpSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import path from "node:path"
 import {
   host,
@@ -47,6 +55,23 @@ const plist = (platform, minOs) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
+const privacy = path.join(pkg, "src/PrivacyInfo.xcprivacy")
+const declared = readFileSync(privacy, "utf8")
+const REQUIRED_REASON = {
+  NSPrivacyAccessedAPICategoryFileTimestamp: [
+    "_stat",
+    "_fstat",
+    "_fstatat",
+    "_lstat",
+    "_getattrlist",
+    "_getattrlistbulk",
+    "_fgetattrlist",
+    "_getattrlistat",
+  ],
+  NSPrivacyAccessedAPICategorySystemBootTime: ["_mach_absolute_time"],
+  NSPrivacyAccessedAPICategoryDiskSpace: ["_statfs", "_statvfs", "_fstatfs", "_fstatvfs"],
+}
+
 const dist = path.join(pkg, "dist")
 const xcframework = path.join(dist, `${name}.xcframework`)
 const record = path.join(dist, `${name}.json`)
@@ -69,6 +94,15 @@ const built = IOS_SLICES.map((slice) => {
     `framework module ${name} {\n  umbrella header "${name}.h"\n  export *\n}\n`,
   )
   writeFileSync(path.join(framework, "Info.plist"), plist(platformOf(slice), minOs))
+  cpSync(privacy, path.join(framework, "PrivacyInfo.xcprivacy"))
+  const imported = read("xcrun", ["nm", "-u", binary]).split("\n")
+  for (const [category, symbols] of Object.entries(REQUIRED_REASON)) {
+    const symbol = imported.find((entry) => symbols.includes(entry.split("$")[0]))
+    if (symbol && !declared.includes(category))
+      throw new Error(
+        `${binary} imports ${symbol}, so src/PrivacyInfo.xcprivacy must declare ${category}`,
+      )
+  }
   return { slice, framework, sha256: sha256(binary), bytes: statSync(binary).size, minOs }
 })
 

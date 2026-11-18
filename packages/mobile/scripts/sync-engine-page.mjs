@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Copies the built wallet page into the native module, where the app's build bundles it.
+import { getConfig } from "expo/config"
 import { cpSync, existsSync, readFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -24,12 +25,13 @@ if (
 }
 // iOS asks for a passkey only under a domain the app names, so no other page could sign in.
 const { rpId } = JSON.parse(readFileSync(request, "utf8"))
-const { associatedDomains = [] } = JSON.parse(readFileSync(resolve(app, "app.json"), "utf8")).expo
-  .ios
+const { associatedDomains = [] } = getConfig(app).exp.ios ?? {}
 if (rpId !== "localhost" && !associatedDomains.includes(`webcredentials:${rpId}`)) {
   console.error(
-    `The page was built for the passkey domain ${rpId}, which app.json does not name.\n` +
-      `Add "webcredentials:${rpId}" to ios.associatedDomains, or build the page for another domain.`,
+    `The page was built for the passkey domain ${rpId}, and this build of the app names ${associatedDomains.join(
+      ", ",
+    )}.\n` +
+      "Set APP_VARIANT to the build that names the page's domain (app.config.ts), or build the page for this one.",
   )
   process.exit(1)
 }
