@@ -36,6 +36,7 @@ The page and the app exchange JSON text, so neither side converts a value on the
 - **State, from the page.** The page posts its whole `EngineState` each time it changes: whether the wallet is loading, ready or failed, which rollup it syncs and whether L1 confirmed it, where the PXE keeps its data, and whether the page can prove on several threads. Once an account signs in, the state adds its address, its name and its balance. The balance is whole base units as decimal text, because the amount can exceed what a JSON number holds. While the page runs work that iOS would pause with the app, the state adds `busy` ([Leaving the app](#leaving-the-app)). The native module keeps the last state, for an app that starts listening after the page posted it.
 - **Requests, from the app.** `EngineRequests` lists them, each with its params and its result: `blockNumber`, `signIn`, `signOut`, `createPasskey` ([Creating a passkey](#creating-a-passkey)), the four an account pays and asks with, `findTag`, `send`, `createPaylink` and `createRequestLink` ([Paying and requesting](#paying-and-requesting)), and the three that keep its contact book, `addContact`, `renameContact` and `removeContact`. A request never rejects: the reply is `{ ok: true, value }` or `{ ok: false, failure }`, where `failure` holds a `WalletError` code. A page that cannot answer, because it has not loaded or iOS ended its process, gives `wallet.notReady`.
 - **Signatures, from the page.** To send a transaction the page asks the app for the signed-in passkey's signature over the transaction's hash, and the app decides whether to ask iOS ([Signing a payment](#signing-a-payment)).
+- **The store key, from the app.** The page asks the app for the key its databases are encrypted with as it boots, and has the app forget it when the account signs out ([Where keys rest](#where-keys-rest)). The key crosses as hex.
 - **New passkeys, from the page.** During a sign-up the user confirmed, the page asks the app to create a passkey, and to read its PRF once when the creation gave none ([Creating a passkey](#creating-a-passkey)).
 - **The app's lifecycle, from the app.** Swift calls the page's `zkmEngine.lifecycle` when the app leaves or returns to the foreground, and when iOS ends the background time it held. The page tells Swift when its work that needs that time starts and ends ([Leaving the app](#leaving-the-app)).
 - **Proofs, from the page.** An app built with the native prover installs a second handler, named for the prover's Aztec major: `zkmProverV6`. The page asks for the handler of its own Aztec version, sends it a transaction's steps and gets the proof back ([Proving](#proving)). Both cross as base64, because a web view's messages carry no bytes.
@@ -61,6 +62,7 @@ The state carries the bridge's version, `protocol`. The app compares it with its
 
 `modules/wallet-engine` owns one `WKWebView` for the life of the process. Reloading the app's JavaScript makes a new native module, which takes over the same web view: a second page could not open the PXE's data while the first holds it. The rules below are iOS's; [the Android app](./android.md#the-web-view) says how each holds there.
 
+- It keeps the page's data in a data store of its own, `WKWebsiteDataStore(forIdentifier:)`, which no other web view shares. The default store's tracking prevention could delete the page's data an hour after a tap in another web view, since the page itself is never tapped. Earlier builds kept the page's data in the clear in the default store, which no other web view uses, so the module deletes everything in it once, retrying at each launch until the delete completes.
 - It serves the page from the app bundle at `zkm-engine://app/`, through a URL scheme handler. A page loaded from a file URL gets no response headers, and the page needs the cross-origin isolation headers to share memory between its proving threads. WebKit treats the scheme as a secure context, so the page has OPFS.
 - It sits in the app's window, one point wide and almost transparent. WebKit suspends a web view that is in no window.
 - It refuses every navigation away from its own origin, and hears messages only from the page's own main frame. WebKit gives a message handler to every frame.
@@ -68,7 +70,7 @@ The state carries the bridge's version, `protocol`. The app compares it with its
 - Safari can inspect it only in a debug build. A debug build also writes the page's uncaught errors to the device log, marked `[wallet page]`, because a hidden web view has no console.
 - When iOS kills the web view's process to free memory, the module tells the app the page has no state, and loads the page again. The PXE opens the data it saved.
 
-The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. Beside it, a second sqlite database named the same way holds what the web wallet keeps on disk of each account: its transfers, links and deposits, how far each of their scans got, and its contact book. A relaunch reads them back and scans only what is new, so a contact someone deleted stays deleted. A web view without OPFS keeps both databases in memory, and the state says so. Signing out deletes both.
+The PXE's data is sqlite over OPFS, in the web view's own storage, named by the rollup the boot checks settle on. Beside it, a second sqlite database named the same way holds what the web wallet keeps on disk of each account: its transfers, links and deposits, how far each of their scans got, and its contact book. A relaunch reads them back and scans only what is new, so a contact someone deleted stays deleted. Both databases are encrypted with a key the app keeps on the phone ([Where keys rest](#where-keys-rest)). A web view without OPFS keeps both databases in memory, and the state says so. Signing out deletes both.
 
 The app is built for iPhone only. Nobody has run it on an iPad.
 
@@ -104,9 +106,9 @@ The page runs the web wallet's rule for a device that has never held the account
 
 Only the passkey an account was created with derives its master key, so a backup passkey finds no account. An account registered only on a retired rollup finds none either. A refusal is passkey-web's own error, such as `NoWalletForPasskeyError`, worded for an iPhone.
 
-The page then registers the account in the PXE. Its signer asks the app ([Signing a payment](#signing-a-payment)). A PXE holds one account. When it lists another account, from a sign-in on an earlier launch, the page deletes its data and boots the wallet again before it registers this one. The PXE lists an account once its registration finished. A page killed halfway through one leaves that account's keys unlisted, which this check cannot see: the PXE has no call that lists the keys it holds.
+The page then registers the account in the PXE. Its signer asks the app ([Signing a payment](#signing-a-payment)). A PXE holds one account. When it lists another account, from a sign-in on an earlier launch, the page has the app forget the store key, deletes its data and boots the wallet again under a new key before it registers this one. The PXE lists an account once its registration finished. A page killed halfway through one leaves that account's keys unlisted, which this check cannot see: the PXE has no call that lists the keys it holds.
 
-The master key stays in the page's memory, and nothing saves it between launches. A reload therefore signs the account out, though the PXE and the wallet database keep their data until the same account signs in again or another replaces it. `signOut` stops the PXE, deletes everything the page keeps on disk, every rollup's store included, and reloads the page. It needs no booted wallet. It reloads even when the delete fails, and its reply says which happened.
+The master key stays in the page's memory, and nothing saves it between launches. A reload therefore signs the account out, though the PXE and the wallet database keep their data until the same account signs in again or another replaces it. `signOut` stops the PXE, has the app forget the store key, deletes everything the page keeps on disk, every rollup's store included, and reloads the page. It needs no booted wallet. It reloads even when the delete fails, and its reply says whether the data stayed readable.
 
 ## The balance
 
@@ -180,6 +182,22 @@ In the app, `ChonkProver.swift` writes the steps to a file and calls the framewo
 
 No transaction of the wallet's own has gone through the native prover: a simulator holds no passkey that could sign one. No phone has run it either.
 
+## Where keys rest
+
+The page's two databases hold what an account must keep from anyone else. From a sign-in until `signOut` or another account's sign-in deletes it, the PXE's data holds the account's viewing keys, which read its whole history and balance. The wallet database holds the secret of each link the account made, which claims the link's funds. Both sit in the web view's storage, which iOS puts in device backups: WebKit keeps a site's storage out of backups for its first 24 hours only.
+
+So the page encrypts both with a key the app keeps on the phone. The kv-store's sqlite encrypts the databases' files with ChaCha20, block by block, under that key (`src/platform/pageStores.ts`). The app keeps the key in the Keychain as a `WhenUnlockedThisDeviceOnly` item (`modules/wallet-engine/ios/StoreKey.swift`), which iOS wraps with the phone's own key in every backup. A backup restored onto the same phone opens as before. On another phone, whether from a backup or a transfer, the databases are ciphertext that no key there reads.
+
+The page asks for the key each time it boots, and the app makes one on the first ask. A locked phone neither gives nor saves the key, so a page that boots while the phone is locked waits for the user to unlock it; the app asks the Keychain again each second. The Keychain keeps the item when the app is deleted, so a reinstall finds the old key and no data.
+
+When either database does not open with the key, the page deletes all its data and opens both empty. That happens after a restore or a transfer onto another phone, and after a sign-out whose delete failed. The PXE then syncs from the chain again at sign-in, the page finds the account's links again from its master key, and it scans the transfers again. What the user added by hand is lost: the contacts, as in a new browser.
+
+A sign-out, and another account's sign-in, has the app forget the key before the page deletes the data. A delete that fails or stops halfway then leaves only ciphertext, which the next boot deletes, so the sign-out reports a failure only when the delete failed and the key stayed. A page with no app to give it a key keeps its data in the clear on the sandbox, and refuses to boot on any other network (`config.invalid`).
+
+`pnpm test:browser` in `packages/mobile-engine` runs the databases in Chromium: ciphertext on disk, a typed failure under the wrong key, the delete and fresh start, and the sign-out. `pnpm test:browser:webkit` adds WebKit, which needs `npx playwright install --with-deps webkit` first.
+
+The app still refuses to sign in on mainnet: the encryption has not run on a phone yet, and the page cannot pay mainnet's fees ([What the app does](#what-the-app-does)).
+
 ## Leaving the app
 
 iOS suspends an app soon after it leaves the foreground, and the web view with it. Work in the page stops there and goes on when the app returns, unless iOS ends the app first, which loses it. A payment is safe once the node has its transaction: the chain finishes it with no app running.
@@ -226,7 +244,7 @@ The shell has the three pages of the web wallet's tab bar that the app can fill:
 
 A send to a name and a paylink open the web wallet's pay sheet (`src/views/PaySheet/PaySheet.tsx`): an amount within the balance and a note, a review, then the passkey while the page proves. A send ends on what was sent. A paylink ends on the link, with Share and Copy paylink. Leaving a paylink that was never shared or copied asks first, because the app shows it nowhere else.
 
-A sandbox build cannot ask for a passkey, so a development build of one signs in with a test passkey's recorded answer, which it reads from `EXPO_PUBLIC_TEST_PASSKEY` ([how to set it](../../packages/mobile/README.md#sign-in-on-a-sandbox-build)). The page takes a recorded answer as it takes a fresh one, because it never picks the challenge. The answer holds the PRF outputs that derive the account's master key, so it must come from an account to throw away. The app uses it only when iOS cannot be asked (`src/logic/passkey/passkey.ts`). A release build never reads the variable, so a release build of a sandbox page cannot sign in. No build signs in on mainnet, because of where keys rest (below).
+A sandbox build cannot ask for a passkey, so a development build of one signs in with a test passkey's recorded answer, which it reads from `EXPO_PUBLIC_TEST_PASSKEY` ([how to set it](../../packages/mobile/README.md#sign-in-on-a-sandbox-build)). The page takes a recorded answer as it takes a fresh one, because it never picks the challenge. The answer holds the PRF outputs that derive the account's master key, so it must come from an account to throw away. The app uses it only when iOS cannot be asked (`src/logic/passkey/passkey.ts`). A release build never reads the variable, so a release build of a sandbox page cannot sign in. No build signs in on mainnet yet ([Where keys rest](#where-keys-rest)).
 
 These are not built:
 
@@ -236,7 +254,6 @@ These are not built:
 - **The links an account made.** The app lists none and takes none back. The account's master key finds its paylinks again (`PaylinkService.recoverPaylinks`), which no screen uses.
 - **Vouchers and short request links.** The web wallet's paylinks carry a voucher, with which someone who has no account can claim. A paylink from the app carries none. A request link from the app is the whole code, where the web wallet can announce a short one.
 - **Mainnet fees.** Mainnet's SponsorFPC holds no funds. The web wallet pays through the ClaimFPC's rails, and the code that picks a rail lives in `web-wallet/src`.
-- **Where keys rest.** The PXE's data sits in the web view's default data store, which iOS includes in device backups. Once an account signs in, that data holds its viewing keys until `signOut` or another account's sign-in deletes it. The wallet database beside it holds the secret of each link the account made, which can claim the link, in the same backups. That needs a decision before the app signs in on a network with real funds, so the app refuses to sign in on mainnet. Android keeps the data out of cloud backups, but not out of a transfer to a new phone ([Android](./android.md#where-keys-rest)).
 - **Paylink deep links.** A paylink's fragment is a bearer secret, and iOS does not reserve a custom URL scheme for one app. Expo registers the bundle id as such a scheme in every build, so the app's config drops it ([The store build's settings](#the-store-builds-settings)). Paylinks must open the app through universal links only, and the app must ignore a URL that arrives on a custom scheme.
 
 ## What the page repeats from the web wallet
