@@ -7,7 +7,7 @@ export interface LinkRowProps {
   links: { label: string; onPress(): void }[]
 }
 
-/** Small links side by side, such as the landing's terms and privacy policy. */
+/** Small links side by side, such as the landing's terms and privacy policy. They wrap onto more lines when larger text no longer fits one. */
 export function LinkRow({ links }: LinkRowProps) {
   return (
     <View style={styles.row}>
@@ -29,5 +29,11 @@ export function LinkRow({ links }: LinkRowProps) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", justifyContent: "center", gap: space[24] },
+  row: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    columnGap: space[24],
+    rowGap: space[8],
+  },
 })
