@@ -1,20 +1,4 @@
-import { copyFileSync } from "node:fs"
-import { join } from "node:path"
 import type { ExpoConfig } from "expo/config"
-import { type ConfigPlugin, withDangerousMod } from "expo/config-plugins"
-
-const withLaunchScreen: ConfigPlugin = (config) =>
-  withDangerousMod(config, [
-    "ios",
-    async (config) => {
-      const { projectRoot, platformProjectRoot, projectName = "" } = config.modRequest
-      copyFileSync(
-        join(projectRoot, "assets/LaunchScreen.storyboard"),
-        join(platformProjectRoot, projectName, "SplashScreen.storyboard"),
-      )
-      return config
-    },
-  ])
 
 const config: ExpoConfig = {
   name: "zk.money",
@@ -64,7 +48,8 @@ const config: ExpoConfig = {
         ],
       },
     ],
+    "./plugins/withLaunchScreen",
   ],
 }
 
-export default withLaunchScreen(config)
+export default config
