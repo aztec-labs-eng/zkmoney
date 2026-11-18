@@ -50,20 +50,23 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*vezenovm]
-  # ZKM-2163: the account-service Postgres suite failed on #3973, which changes no backend code, and passed locally at
-  # the same head. The CI log is unreadable to us, so the test is unknown. Remove this entry once the deflake fixes it.
+  # ZKM-2163: on #3973 the suite's disposable Postgres container exited (1) at start, before any test ran. Retry only
+  # that start failure. Remove this entry once the deflake fixes it.
   - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg'
+    error_regex: "dependency failed to start: container pg_[^ ]+-postgres-1 exited"
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
-  # ZKM-2151: the two-rollup-frozen settlement case fails now and then with no related change, after ZKM-2006 closed.
-  # Remove this entry once the deflake fixes its cause.
+  # ZKM-2151: the two-rollup-frozen settlement case fails now and then with no related change, after ZKM-2006 closed,
+  # by running past its 120s limit. Retry only that timeout. Remove this entry once the deflake fixes its cause.
   - regex: 'metadataSettlement\.e2e\.ts -t two-rollup-frozen'
+    error_regex: "Test timed out in 120000ms"
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
-  # ZKM-2155: the desktop launcher's test failed in CI on a PR that does not touch it, and passes locally. Add an
-  # error_regex once the CI log is read; remove this entry when ZKM-2155 is fixed.
+  # ZKM-2155: the desktop smoke test binds a loopback port another process can hold on a shared CI host, and then hangs
+  # until the job's timeout. Retry only that bind failure; remove this entry when ZKM-2155 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test$'
+    error_regex: 'EADDRINUSE: address already in use 127\.0\.0\.1'
     retry: true
     channel: *ci_channel
