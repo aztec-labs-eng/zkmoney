@@ -58,7 +58,7 @@ import {
   CLAIM_FPC_FUNDING,
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
-  TESTNET_NODE_URL,
+  TESTNET_V6_NODE_URL,
   ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
@@ -107,7 +107,7 @@ const NETWORK_DEFAULTS = {
     l1ChainId: L1_CHAIN_ID.LOCAL,
   },
   testnet: {
-    nodeUrl: process.env.NODE_URL_TESTNET || TESTNET_NODE_URL,
+    nodeUrl: process.env.NODE_URL_TESTNET || TESTNET_V6_NODE_URL,
     l1RpcUrl: process.env.L1_RPC_URL_TESTNET || L1_RPC_URL.SEPOLIA,
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },

@@ -10,7 +10,7 @@ import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
 import {
   AZTEC_API_KEY_HEADER,
   AZTEC_NODE_API_KEY,
-  TESTNET_NODE_URL,
+  TESTNET_V6_NODE_URL,
 } from "@obsidion/core/constants"
 
 type OxideField = "l2Token" | "l2Broadcaster"
@@ -30,7 +30,7 @@ export async function liveInstanceClassId(
   const address = extractPinnedOxideEnvTuple(manifest, { portal }).tuple[field]
   if (!address) throw new Error(`deployment ${portal} in ${manifestUrl} carries no ${field}`)
 
-  const response = await fetch(TESTNET_NODE_URL, {
+  const response = await fetch(TESTNET_V6_NODE_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
