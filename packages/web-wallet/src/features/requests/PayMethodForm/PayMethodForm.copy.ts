@@ -39,12 +39,12 @@ export default {
   required: "Fill this in",
   tooLong: "That's too long",
   invalid: {
-    iban: "Check the IBAN",
-    bic: "Check the BIC",
-    routing: "Check the routing number",
-    account: "Check the account number",
+    iban: "Invalid IBAN",
+    bic: "Invalid BIC",
+    routing: "Invalid routing number",
+    account: "Invalid account number",
     country: "Pick a country",
-    handle: "Check the username",
-    address: "Check the address",
+    handle: "Invalid username",
+    address: "Invalid address",
   },
 } as const
