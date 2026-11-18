@@ -44,6 +44,7 @@ import {
   type BridgeInProvider,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type FoundPayDetails,
   type RequestInlinePacket,
   type ScreeningVerdict,
   type Database,
@@ -528,6 +529,8 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** A requester's pay-details record, by the seed its request link carries. */
+  payDetails: (seed: string) => Promise<FoundPayDetails | null>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

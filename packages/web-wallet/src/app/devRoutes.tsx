@@ -203,6 +203,10 @@ const PAY_MOCKS = {
     about: "The pay flow: network and coin, then the address or a wallet",
   },
   "pay-unresolved": { group: PAY, about: "A payment may already be on its way: Pay again" },
+  "pay-directly": {
+    group: PAY,
+    about: "Close the sheet: the requester's IBAN, UK bank, Revolut and Ethereum address",
+  },
   "pay-bridge-amount": { group: PAY, about: "Bridge amount: $26 from Base" },
   "pay-bridge-review": { group: PAY, about: "Review before approving" },
   "pay-bridge-approving": { group: PAY, about: "Approve the bridge in your wallet" },

@@ -4,7 +4,7 @@
  * wallet, the bridge quotes and the bridge's status.
  */
 import { parseUnits, type Hex } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core"
+import type { FoundPayDetails, RequestInlinePacket } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import { buildErc20TransferUri } from "../features/requests/eip681"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
@@ -28,17 +28,51 @@ const LANDING = { symbol: "DAI", decimals: 18 }
 const BRIDGED = { input: "26.03", output: "26", fee: "0.03" }
 const PAYEE = "brave-otter-42"
 const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
+/** The payee's pay-details record: the request shows every method but the Venmo handle. */
+const PAY_DETAILS: FoundPayDetails = {
+  version: 2,
+  methods: [
+    {
+      id: 1,
+      kind: "iban",
+      name: "Ada Lovelace",
+      iban: "DE89370400440532013000",
+      bic: "COBADEFFXXX",
+    },
+    {
+      id: 2,
+      kind: "bank",
+      name: "Ada Lovelace",
+      country: "GB",
+      details: "Sort code 20-00-00, account 55779911",
+    },
+    { id: 3, kind: "revolut", handle: "@adalovelace" },
+    { id: 4, kind: "venmo", handle: "ada-lovelace" },
+    {
+      id: 5,
+      kind: "crypto",
+      network: "evm",
+      address: "0x8ba1f109551bD432803012645Ac136ddd64DBA72",
+    },
+  ],
+}
+const PAY_DETAILS_SEED = `0x${"7c".repeat(16)}`
 
 interface MockDef {
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
   /** A payment from this browser may still land. */
   unresolved?: boolean
+  /** The request names the payee's other ways to get paid. */
+  payDetails?: boolean
 }
 
 export const PAY_MOCKS: Record<PayMockName, MockDef> = {
   "pay-sheet": {},
   "pay-unresolved": {
     unresolved: true,
+  },
+  "pay-directly": {
+    payDetails: true,
   },
   "pay-bridge-amount": {
     bridge: { step: "amount" },
@@ -82,6 +116,7 @@ export function payMock(
     tokenSymbol: "DAI",
     tokenDecimals: 18,
     networkId: "",
+    payDetails: def.payDetails ? { seed: PAY_DETAILS_SEED, methods: [1, 2, 3, 5] } : undefined,
   }
   const resolved: AccountlessResolveResult = {
     sipaAddress: SIPA,
@@ -106,7 +141,11 @@ export function payMock(
       ...mockBridgeIn(config, Date.now),
       status: async () => ({ status: "pending" }),
     },
-    loaders: { ...originLoaders(config), accountlessRequest: async () => resolved },
+    loaders: {
+      ...originLoaders(config),
+      accountlessRequest: async () => resolved,
+      payDetails: async () => PAY_DETAILS,
+    },
     async seed(session) {
       const { page } = session
       if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock")

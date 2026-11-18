@@ -35,6 +35,8 @@ export const LINK_SEED_BYTES = 16
 export enum LinkKind {
   Paylink = 1,
   Request = 2,
+  /** An account's ways to get paid outside zk.money; a request link carries its seed. */
+  PayDetails = 3,
 }
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.

@@ -50,6 +50,7 @@ import type { AccountlessResolveResult, TagWarning } from "./accountlessRequest"
 import { RequestDecimalsMismatchError, RequesterNotUpgradedError } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
 import { ExternalWalletPayModal } from "./ExternalWalletPayModal"
+import { PayDirectly } from "./PayDirectly/PayDirectly"
 import { loadDepositTokens } from "../sipa/loadDepositFacts"
 import { requestAmountDisplay, validateRequestPacket, type RequestLinkProblem } from "./requestLink"
 import { fireRequestOpened } from "./requestOpened"
@@ -635,6 +636,10 @@ function AccountlessRequest({
                 ) : null}
               </button>
             </div>
+
+            {packet.payDetails && (
+              <PayDirectly tag={packet.requesterTag} reference={packet.payDetails} />
+            )}
 
             {state.kind === "error" &&
               (state.final ? (

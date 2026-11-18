@@ -22,6 +22,7 @@ import {
   type ReadonlyStore,
   type Store,
   type PortalCapacityRegistry,
+  type FoundPayDetails,
   type QueryEntry,
   type QueryFactory,
   type Screenings,
@@ -120,6 +121,7 @@ import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "../features/deposit/depositStart"
 import type { WithdrawStart } from "../features/withdraw/WithdrawFlow/withdrawStart"
 import type { PayStart } from "../features/requests/payStart"
+import { payDetailsReads } from "../features/requests/payDetailsReads"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 
 /** Whether the tab is shown: the page's polls pause while it is not. */
@@ -177,6 +179,8 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   chainClock: ChainClock
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
+  /** A requester's pay-details record, by the seed its request link carries. */
+  payDetails: (seed: string) => QueryEntry<FoundPayDetails | null>
   /** What a SIPA of the pinned table accepts for each intent. */
   depositTokens: (intent: SipaIntentName) => QueryEntry<DepositTokens>
   /** This browser's claims, probed when a view first reads them. */
@@ -352,6 +356,13 @@ export function openPage(
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+    payDetails: loaders?.payDetails
+      ? query<[string], FoundPayDetails | null>("payDetails", { load: loaders.payDetails })
+      : payDetailsReads(
+          query,
+          () => (node ??= createNode(config.nodeUrl, config.nodeApiKey)),
+          contractService,
+        ),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),

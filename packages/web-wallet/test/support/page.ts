@@ -191,6 +191,7 @@ export function testPage(
     chainClock: chainClock(query, wallet.wallet),
     // A suite's page reads no slot grid.
     slotGrid: slotGrids(query, () => ({ getL1Constants: () => new Promise<never>(() => {}) })),
+    payDetails: query<[string], null>("payDetails", { load: () => new Promise(() => {}) }),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, pageAuth),
