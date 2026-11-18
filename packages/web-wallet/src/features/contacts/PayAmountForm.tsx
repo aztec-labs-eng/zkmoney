@@ -12,6 +12,7 @@ export function PayAmountForm({
   overspent,
   balanceUnconfirmed,
   limitError,
+  decimals,
   validAmount,
   onAmount,
   onNote,
@@ -27,6 +28,7 @@ export function PayAmountForm({
   maxAmount?: string
   overspent: boolean
   balanceUnconfirmed: boolean
+  decimals?: number
   limitError?: string
   validAmount: boolean
   onAmount: (value: string) => void
@@ -55,7 +57,7 @@ export function PayAmountForm({
           value={amount}
           onChange={(v) => onAmount(decimalInput(v))}
           onSubmit={go}
-          error={overspent ? "Balance not enough" : limitError ?? amountError(amount)}
+          error={overspent ? "Balance not enough" : limitError ?? amountError(amount, decimals)}
           trailing={
             isSend && (
               <button

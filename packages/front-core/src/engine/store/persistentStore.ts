@@ -74,11 +74,11 @@ export type Load<I extends string> =
  * Records at `<prefix>/<id>`, each index entry at `<prefix>.i/<index>/<value>/<id>`, and the
  * version at `<scope>/meta/<name>` for a prefix `<scope>/<name>`.
  */
-export interface PersistentStoreSpec<R, I extends string = never> {
+export interface PersistentStoreSpec<R, I extends string = never, Input = R> {
   prefix: string
   version: number
-  id(record: R): string
-  encode?(record: R): string
+  id(record: R | Input): string
+  encode?(record: R | Input): string
   /** `id` is the key the record is stored under. */
   decode?(raw: string, id: string): R
   /**
@@ -89,7 +89,7 @@ export interface PersistentStoreSpec<R, I extends string = never> {
   /** Another store's open that writes this one's records: this open waits for it, and fails with it. */
   after?: Promise<unknown>
   /** Each record's values per index. Values and ids hold no `/`. */
-  indexes?: Record<I, (record: R) => readonly string[]>
+  indexes?: Record<I, (record: R | Input) => readonly string[]>
   load: Load<I>
 }
 
@@ -98,13 +98,13 @@ export interface PersistentStoreSpec<R, I extends string = never> {
  * and change once a commit lands. A write without `w` opens its own `db.write`; with one, it joins
  * the caller's transaction.
  */
-export interface PersistentStore<R, I extends string = never> {
+export interface PersistentStore<R, I extends string = never, Input = R> {
   /** Resolves once the open's migration and index build are saved; rejects if either failed. */
   readonly ready: Promise<void>
   /** The records `load` declares. */
   readonly view: ReadonlyStore<RecordSet<R>>
   get(id: string, w?: Write): Promise<R | undefined>
-  put(record: R, w?: Write): Promise<void>
+  put(record: Input, w?: Write): Promise<void>
   remove(id: string, w?: Write): Promise<void>
   /** Writes what `change` returns; undefined leaves the record as it is. */
   apply(
@@ -149,10 +149,10 @@ interface LiveSet<R> extends ReadonlyStore<RecordSet<R>> {
   stop(): void
 }
 
-export function persistentStore<R, I extends string = never>(
+export function persistentStore<R, I extends string = never, Input = R>(
   db: Database,
-  spec: PersistentStoreSpec<R, I>,
-): PersistentStore<R, I> {
+  spec: PersistentStoreSpec<R, I, Input>,
+): PersistentStore<R, I, Input> {
   const encode = spec.encode ?? encodeRecord
   const decode = spec.decode ?? ((raw: string) => decodeRecord(raw) as R)
   const records = `${spec.prefix}/`
@@ -160,14 +160,17 @@ export function persistentStore<R, I extends string = never>(
   const slash = spec.prefix.lastIndexOf("/")
   const versionKey = `${spec.prefix.slice(0, slash + 1)}meta/${spec.prefix.slice(slash + 1)}`
   const buildKey = `${versionKey}.build`
-  const indexes = Object.entries(spec.indexes ?? {}) as [I, (record: R) => readonly string[]][]
+  const indexes = Object.entries(spec.indexes ?? {}) as [
+    I,
+    (record: R | Input) => readonly string[],
+  ][]
 
   const segment = (value: string) => {
     if (value.includes("/"))
       throw new WalletError("invariant", `${spec.prefix}: "${value}" holds a "/"`)
     return value
   }
-  const entriesOf = (id: string, record: R | undefined): Set<string> =>
+  const entriesOf = (id: string, record: R | Input | undefined): Set<string> =>
     new Set(
       record === undefined
         ? []
@@ -176,7 +179,7 @@ export function persistentStore<R, I extends string = never>(
           ),
     )
   /** Stages a record's change and moves the index entries whose values changed. */
-  const stage = (w: Write, id: string, before: R | undefined, after?: [R, string]) => {
+  const stage = (w: Write, id: string, before: R | undefined, after?: [R | Input, string]) => {
     if (after) w.put(records + id, after[1])
     else w.remove(records + id)
     const old = entriesOf(id, before)

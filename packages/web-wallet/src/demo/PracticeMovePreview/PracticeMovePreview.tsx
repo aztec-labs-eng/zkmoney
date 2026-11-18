@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { parseUnits, formatUnits } from "viem"
-import { recordPracticeMove } from "../recordPracticeMove"
+import { practiceMoveShares, recordPracticeMove } from "../recordPracticeMove"
 import { moveLine } from "../../features/savings/savingsLine"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
@@ -50,21 +50,17 @@ export function PracticeMovePreview({
   const coin = withdrawalReceiveAsset("DAI")
   const mainAsset = mainTransferAsset()
   const symbol = origin?.symbol ?? price?.shareSymbol ?? coin.symbol
-  const shares = price
-    ? formatUnits(
-        (atomic * 10n ** BigInt(price.shareDecimals)) / price.sharePrice,
-        price.shareDecimals,
-      )
-    : amount
+  const shares =
+    price && price.sharePrice > 0n
+      ? formatUnits(practiceMoveShares(atomic, price, direction), price.shareDecimals)
+      : amount
   const asset = {
     symbol,
     icon: <OriginTokenIcon symbol={origin?.symbol ?? coin.symbol} coins={[]} />,
     detail: savingsMove ? copy.vault : origin?.name ?? copy.ethereum,
   }
   const inbound = kind === "deposit" || kind === "savingsOut"
-  const caption = savingsMove
-    ? copy.practice
-    : copy.preview
+  const caption = savingsMove ? copy.practice : copy.preview
   const finish = async () => {
     if (!savingsMove) return onClose()
     if (!holding || locked.current) return
@@ -98,7 +94,10 @@ export function PracticeMovePreview({
             token={
               symbol === coin.symbol
                 ? coin.symbol
-                : fmt(copy.swap, { from: inbound ? symbol : coin.symbol, to: inbound ? coin.symbol : symbol })
+                : fmt(copy.swap, {
+                    from: inbound ? symbol : coin.symbol,
+                    to: inbound ? coin.symbol : symbol,
+                  })
             }
             send={
               kind === "savingsOut"
