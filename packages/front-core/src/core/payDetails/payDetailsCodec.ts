@@ -1,8 +1,9 @@
 /**
  * payDetailsCodec — the account's ways to get paid outside zk.money, as the bytes of its pay-details
- * link record. The record is a CBOR array `[format, [method, …]]`, and each method is
+ * link record. The record is a CBOR array `[format, lastId, [method, …]]`, and each method is
  * `[id, kind, …fields]`. A method keeps its id (1–255) across edits, so a request link names the
- * methods it shows by id.
+ * methods it shows by id. `lastId` is the highest id the account ever gave, so a removed method's id
+ * never names a new one in a link sent before.
  *
  * Decode is fail-closed for the kinds this build knows: a wrong-typed, empty or oversized field
  * rejects the whole record. A method of a kind only a newer build knows is skipped.
@@ -25,6 +26,8 @@ export type PayMethod =
   | { id: number; kind: "other"; label: string; details: string }
 
 export interface PayDetails {
+  /** The highest id any method of the account was given, removed ones included. */
+  lastId: number
   methods: readonly PayMethod[]
 }
 
@@ -124,6 +127,12 @@ function checkText(value: unknown, field: Field): string {
   return value
 }
 
+function checkLastId(lastId: number): void {
+  if (!Number.isInteger(lastId) || lastId < 0 || lastId > MAX_METHOD_ID) {
+    throw new PayDetailsEncodeError("Invalid last id")
+  }
+}
+
 function checkId(id: number): void {
   if (!Number.isInteger(id) || id < 1 || id > MAX_METHOD_ID) {
     throw new PayDetailsEncodeError("Invalid method id")
@@ -132,9 +141,11 @@ function checkId(id: number): void {
 
 export function encodePayDetails(details: PayDetails): Uint8Array {
   if (details.methods.length > MAX_PAY_METHODS) throw new PayDetailsEncodeError("Too many methods")
+  checkLastId(details.lastId)
   const ids = new Set<number>()
   const methods = details.methods.map((method) => {
     checkId(method.id)
+    if (method.id > details.lastId) throw new PayDetailsEncodeError("Method id past the last id")
     if (ids.has(method.id)) throw new PayDetailsEncodeError("Duplicate method id")
     ids.add(method.id)
     for (const field of TEXT_FIELDS[method.kind]) {
@@ -144,7 +155,7 @@ export function encodePayDetails(details: PayDetails): Uint8Array {
     }
     return [method.id, KIND_CODES[method.kind], ...fieldsOf(method)]
   })
-  const bytes = new Uint8Array(cborEncode([FORMAT, methods]))
+  const bytes = new Uint8Array(cborEncode([FORMAT, details.lastId, methods]))
   if (bytes.length > MAX_LINK_RECORD_BYTES) throw new PayDetailsEncodeError("Too long")
   return bytes
 }
@@ -227,17 +238,26 @@ export function decodePayDetails(bytes: Uint8Array): PayDetails {
   } catch {
     throw new PayDetailsDecodeError()
   }
-  if (!Array.isArray(decoded) || decoded.length !== 2 || decoded[0] !== FORMAT) {
+  if (!Array.isArray(decoded) || decoded.length !== 3 || decoded[0] !== FORMAT) {
     throw new PayDetailsDecodeError()
   }
-  const entries: unknown = decoded[1]
+  const lastId: unknown = decoded[1]
+  if (
+    typeof lastId !== "number" ||
+    !Number.isInteger(lastId) ||
+    lastId < 0 ||
+    lastId > MAX_METHOD_ID
+  ) {
+    throw new PayDetailsDecodeError()
+  }
+  const entries: unknown = decoded[2]
   if (!Array.isArray(entries) || entries.length > MAX_PAY_METHODS) throw new PayDetailsDecodeError()
   const ids = new Set<number>()
   const methods: PayMethod[] = []
   for (const entry of entries) {
     if (!Array.isArray(entry) || entry.length < 2) throw new PayDetailsDecodeError()
     const [id, code, ...fields] = entry as unknown[]
-    if (typeof id !== "number" || !Number.isInteger(id) || id < 1 || id > MAX_METHOD_ID) {
+    if (typeof id !== "number" || !Number.isInteger(id) || id < 1 || id > lastId) {
       throw new PayDetailsDecodeError()
     }
     if (typeof code !== "number" || !Number.isInteger(code)) throw new PayDetailsDecodeError()
@@ -246,7 +266,7 @@ export function decodePayDetails(bytes: Uint8Array): PayDetails {
     const kind = KINDS[code]
     if (kind) methods.push(decodeMethod(id, kind, fields))
   }
-  return { methods }
+  return { lastId, methods }
 }
 
 /** The methods a request shows, in the order it names them; one the record no longer holds is left out. */

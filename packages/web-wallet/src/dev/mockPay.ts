@@ -31,6 +31,7 @@ const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
 /** The payee's pay-details record: the request shows every method but the Venmo handle. */
 const PAY_DETAILS: FoundPayDetails = {
   version: 2,
+  lastId: 5,
   methods: [
     {
       id: 1,
