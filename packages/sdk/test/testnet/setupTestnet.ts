@@ -34,7 +34,11 @@ import { Fr, type Fq } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec-labs/stdlib/keys"
-import { TESTNET_V6_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  TESTNET_V6_NODE_URL,
+  AZTEC_NODE_API_KEY,
+  DEFAULT_CONTRACTS,
+} from "@obsidion/core/constants"
 
 import {
   ContractService,
