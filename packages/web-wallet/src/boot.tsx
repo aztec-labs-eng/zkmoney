@@ -23,7 +23,7 @@ async function boot() {
       }
     }
     const { mountDemo } = await import("./demo/mountDemo")
-    mountDemo()
+    await mountDemo()
     return
   }
   console.info(`[boot] commit ${__BUILD_COMMIT__}`)

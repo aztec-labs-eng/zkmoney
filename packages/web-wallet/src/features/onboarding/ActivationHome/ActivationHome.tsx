@@ -293,7 +293,11 @@ export function ActivationHome() {
                 if (!confirmed) void bestEffort("unknown", session.confirmTag(record))
                 setDepositing(true)
               }}
-              explore={signupDemoEnabled && ask?.total === 10n ** BigInt(decimals) && !ask.seen}
+              explore={
+                signupDemoEnabled && ask?.total === 10n ** BigInt(decimals) && !ask.seen
+                  ? "signup"
+                  : undefined
+              }
             />
           )}
         />

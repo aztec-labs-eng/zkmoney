@@ -118,7 +118,7 @@ export function DepositHero(props: {
   note?: ReactNode
   amount: string
   onDeposit: () => void
-  explore: boolean
+  explore?: "signup" | "fixture"
 }) {
   return (
     <StepHero
@@ -142,7 +142,7 @@ export function DepositHero(props: {
             <Icon name="arrow-right" size={14} />
           </button>
           {props.explore && (
-            <a className="ww-activation__explore" href="/?=demo#from-signup">
+            <a className="ww-activation__explore" href={`/?=demo#from-${props.explore}`}>
               {copy.explore}
             </a>
           )}

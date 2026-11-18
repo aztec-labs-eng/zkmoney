@@ -1,23 +1,18 @@
 import { useRef, useState } from "react"
 import { parseUnits, formatUnits } from "viem"
-import { recordPracticeMove } from "./recordPracticeMove"
-import { moveLine } from "../features/savings/savingsLine"
+import { recordPracticeMove } from "../recordPracticeMove"
+import { moveLine } from "../../features/savings/savingsLine"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core"
-import { useSession } from "../session/session"
-import { AmountStep } from "../ui/flow/AmountStep/AmountStep"
-import { Modal } from "../ui/Modal"
-import { MoveReview } from "../ui/MoveReview/MoveReview"
-import { parseAmount, usd } from "../ui/format"
-import { mainTransferAsset, withdrawalReceiveAsset } from "../features/withdraw/withdrawAssets"
-import { OriginTokenIcon } from "../ui/CoinIcon/CoinIcon"
-
-const routes = {
-  deposit: ["Deposit funds", "Demo Ethereum wallet", "Main account", "Ethereum", "Aztec"],
-  withdraw: ["Withdraw funds", "Main account", "Demo Ethereum wallet", "Aztec", "Ethereum"],
-  savingsIn: ["Move to Savings", "Main account", "Savings account", "Aztec", "Savings vault"],
-  savingsOut: ["Move to Main", "Savings account", "Main account", "Savings vault", "Aztec"],
-} as const
+import { useSession } from "../../session/session"
+import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
+import { Modal } from "../../ui/Modal"
+import { MoveReview } from "../../ui/MoveReview/MoveReview"
+import { parseAmount, usd } from "../../ui/format"
+import { mainTransferAsset, withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
+import { OriginTokenIcon } from "../../ui/CoinIcon/CoinIcon"
+import { fmt } from "../../lib/fmt"
+import copy from "./PracticeMovePreview.copy"
 
 export function PracticeMovePreview({
   kind,
@@ -27,7 +22,7 @@ export function PracticeMovePreview({
   origin,
   holdingId,
 }: {
-  kind: keyof typeof routes
+  kind: keyof typeof copy.routes
   onClose: () => void
   initialAmount?: string
   recipient?: string
@@ -36,7 +31,7 @@ export function PracticeMovePreview({
 }) {
   const [amount, setAmount] = useState(initialAmount)
   const [review, setReview] = useState(false)
-  const [title, from, target, defaultSource, destination] = routes[kind]
+  const [title, from, target, defaultSource, destination] = copy.routes[kind]
   const source = origin?.name ?? defaultSource
   const to = recipient || target
   const value = parseAmount(amount)
@@ -64,12 +59,12 @@ export function PracticeMovePreview({
   const asset = {
     symbol,
     icon: <OriginTokenIcon symbol={origin?.symbol ?? coin.symbol} coins={[]} />,
-    detail: savingsMove ? "Savings vault" : origin?.name ?? "Ethereum",
+    detail: savingsMove ? copy.vault : origin?.name ?? copy.ethereum,
   }
   const inbound = kind === "deposit" || kind === "savingsOut"
   const caption = savingsMove
-    ? "Practice move. Only your demo balances and activity will change."
-    : "Preview only. No wallet will be connected and no funds will move."
+    ? copy.practice
+    : copy.preview
   const finish = async () => {
     if (!savingsMove) return onClose()
     if (!holding || locked.current) return
@@ -78,7 +73,7 @@ export function PracticeMovePreview({
       await recordPracticeMove(session, holding, direction, atomic)
       onClose()
     } catch {
-      setError("The demo could not record this move. Exit and reopen the demo to reset it.")
+      setError(copy.error)
     }
   }
   return (
@@ -89,13 +84,13 @@ export function PracticeMovePreview({
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       {review ? (
         <>
           <div className="ww-deposit-sheet__head">
             <GradientText size={24} weight={700}>
-              Review {title.toLowerCase()}
+              {fmt(copy.reviewTitle, { title: title.toLowerCase() })}
             </GradientText>
           </div>
           <MoveReview
@@ -103,29 +98,27 @@ export function PracticeMovePreview({
             token={
               symbol === coin.symbol
                 ? coin.symbol
-                : inbound
-                ? symbol + " → " + coin.symbol
-                : coin.symbol + " → " + symbol
+                : fmt(copy.swap, { from: inbound ? symbol : coin.symbol, to: inbound ? coin.symbol : symbol })
             }
             send={
               kind === "savingsOut"
-                ? shares + " " + symbol
-                : amount + " " + (inbound ? symbol : coin.symbol)
+                ? fmt(copy.quantity, { amount: shares, symbol })
+                : fmt(copy.quantity, { amount, symbol: inbound ? symbol : coin.symbol })
             }
             receive={
               kind === "savingsIn"
-                ? shares + " " + symbol
-                : amount + " " + (inbound ? coin.symbol : symbol)
+                ? fmt(copy.quantity, { amount: shares, symbol })
+                : fmt(copy.quantity, { amount, symbol: inbound ? coin.symbol : symbol })
             }
             total={usd(value)}
-            feeLabel="Practice fee"
-            fee="$0.00"
+            feeLabel={copy.feeLabel}
+            fee={copy.fee}
             network={{ hops: [source, destination] }}
             note={caption}
           />
           {error && <p role="alert">{error}</p>}
           <PrimaryGradientButton
-            title={savingsMove ? "Confirm practice move" : "Finish preview"}
+            title={savingsMove ? copy.confirm : copy.finish}
             isDisabled={!!error}
             onClick={() => void finish()}
           />
@@ -143,12 +136,12 @@ export function PracticeMovePreview({
           receive={{
             who: to,
             value: kind === "savingsIn" ? shares : amount,
-            fee: { figure: "$0.00" },
+            fee: { figure: copy.fee },
             asset: inbound ? mainAsset : asset,
           }}
-          errors={overspent ? ["Balance not enough"] : []}
+          errors={overspent ? [copy.insufficient] : []}
           button={{
-            title: savingsMove ? "Review move" : "Review preview",
+            title: savingsMove ? copy.reviewMove : copy.reviewPreview,
             disabled: !Number.isFinite(value) || value <= 0 || overspent || (savingsMove && !price),
             onClick: () => setReview(true),
           }}

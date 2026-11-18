@@ -1,10 +1,10 @@
-import { lazy, Suspense, useState } from "react"
+import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { ActivationSteps, DepositHero } from "../features/onboarding/ActivationHome/ActivationCard"
 import copy from "../features/onboarding/ActivationHome/ActivationHome.copy"
 import { activationSteps } from "../features/onboarding/activationSteps"
 import { fmt } from "../lib/fmt"
-import { SignupFixtureShell } from "./SignupFixtureShell"
+import { SignupFixtureShell } from "./SignupFixtureShell/SignupFixtureShell"
 import { isPracticeWallet } from "../platform/practiceMode"
 import demoCopy from "./DemoWallet.copy"
 
@@ -23,7 +23,7 @@ function SignupFixture() {
             body={deposit}
             amount="$1"
             note={demoCopy.reservation}
-            explore
+            explore="fixture"
             onDeposit={() => setNotice(true)}
           />
         }
@@ -33,18 +33,10 @@ function SignupFixture() {
   )
 }
 
-const PracticeWallet = lazy(() =>
-  import("./PracticeWallet").then(({ PracticeWallet }) => ({ default: PracticeWallet })),
-)
-
-export function mountDemo() {
-  createRoot(document.getElementById("root")!).render(
-    isPracticeWallet ? (
-      <Suspense fallback={demoCopy.loading}>
-        <PracticeWallet />
-      </Suspense>
-    ) : (
-      <SignupFixture />
-    ),
-  )
+export async function mountDemo() {
+  const root = createRoot(document.getElementById("root")!)
+  if (!isPracticeWallet) return root.render(<SignupFixture />)
+  root.render(demoCopy.loading)
+  const { mountPracticeWallet } = await import("./PracticeWallet")
+  await mountPracticeWallet(root)
 }

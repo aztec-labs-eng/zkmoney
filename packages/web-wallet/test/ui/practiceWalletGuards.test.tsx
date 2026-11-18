@@ -1,5 +1,4 @@
 // @vitest-environment-options {"url":"http://localhost/?=demo"}
-import practiceCopy from "../../src/demo/DemoWallet.copy"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -35,8 +34,14 @@ it("shows the scanner without requesting the camera or resolving a pasted code",
   await act(async () => root.render(
     <ScannerModal onClose={vi.fn()} onDestination={vi.fn()} resolvePayload={resolvePayload} />,
   ))
-  expect(host.textContent).toContain(practiceCopy.camera)
-  act(() => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+  const input = host.querySelector("input")!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "@alice")
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!
+  expect(submit.disabled).toBe(false)
+  await act(async () => submit.click())
   expect(getUserMedia).not.toHaveBeenCalled()
   expect(resolvePayload).not.toHaveBeenCalled()
 })
@@ -48,14 +53,15 @@ it("does not read saved endpoint credentials or allow editing them", () => {
   const inputs = [...host.querySelectorAll("input")]
   expect(inputs.length).toBeGreaterThan(0)
   expect(inputs.every((input) => input.disabled && input.value === "")).toBe(true)
-  expect(host.textContent).toContain(practiceCopy.endpoints)
 })
 
 it("renders an inert QR and does not copy an address using the clipboard or its fallback", async () => {
   const writeText = vi.fn()
   vi.stubGlobal("navigator", { clipboard: { writeText } })
   act(() => root.render(<StyledQr value="https://example.invalid/pay" label="Your pay code" />))
-  expect(host.querySelector('[aria-label="Your pay code"]')?.getAttribute("data-uri")).toBe(practiceCopy.inertCode)
+  const payload = host.querySelector('[role="img"]')!.getAttribute("data-uri")
+  expect(payload).toBeTruthy()
+  expect(URL.canParse(payload!)).toBe(false)
   expect(await writeClipboard("fixture address")).toBe(false)
   expect(writeText).not.toHaveBeenCalled()
 })

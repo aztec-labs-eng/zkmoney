@@ -1,5 +1,5 @@
 import { isPracticeWallet } from "../../../platform/practiceMode"
-import { PracticeMovePreview } from "../../../demo/PracticeMovePreview"
+import { PracticeMovePreview } from "../../../demo/PracticeMovePreview/PracticeMovePreview"
 import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"

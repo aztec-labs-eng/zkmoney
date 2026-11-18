@@ -8,5 +8,4 @@ export default {
   banner: "Demo wallet · Practice funds only",
   exit: "Exit demo",
   loading: "Opening practice wallet…",
-  search: "Search @tag",
 } as const

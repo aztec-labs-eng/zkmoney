@@ -29,6 +29,54 @@ after(async () => {
   if (dir) await rm(dir, { recursive: true, force: true })
 })
 
+test("retry after a failed seed starts a fresh practice wallet and preserves its exit", async () => {
+  const context = await browser.newContext()
+  try {
+    await context.addInitScript(() => {
+      if (performance.getEntriesByType("navigation")[0]?.type === "reload") return
+      const fetch = window.fetch
+      Object.defineProperty(window, "fetch", {
+        configurable: true,
+        get: () => fetch,
+        set: () => {
+          throw new Error("Cannot install practice RPC")
+        },
+      })
+    })
+    const page = await context.newPage()
+    await page.goto(origin + "?=demo#from-signup")
+    await expect(page.getByRole("alert")).toContainText("Cannot install practice RPC")
+    await page.getByRole("button", { name: "Retry" }).click()
+    await expect(page.getByText("$100.00", { exact: true }).first()).toBeVisible()
+    await expect(page.getByRole("link", { name: "Exit demo" })).toHaveAttribute("href", "/")
+  } finally {
+    await context.close()
+  }
+})
+
+test("Exit preserves the signup destination without Navigation API or referrer", async () => {
+  const context = await browser.newContext()
+  try {
+    await context.addInitScript(() =>
+      Object.defineProperty(window, "navigation", { value: undefined }),
+    )
+    const page = await context.newPage()
+    for (const [hash, path] of [
+      ["#from-signup", "/"],
+      ["#from-fixture", "/demo-signup"],
+      ["", "/demo-signup"],
+    ]) {
+      await page.goto(origin + "?=demo" + hash)
+      const exit = page.getByRole("link", { name: "Exit demo" })
+      await expect(exit).toHaveAttribute("href", path)
+      await exit.click()
+      await expect(page).toHaveURL(new URL(path, origin).href)
+    }
+  } finally {
+    await context.close()
+  }
+})
+
 for (const width of [390, 1280]) {
   test(`the practice wallet at ${width}px stays isolated through navigation, a send and exit`, async () => {
     const context = await browser.newContext({
