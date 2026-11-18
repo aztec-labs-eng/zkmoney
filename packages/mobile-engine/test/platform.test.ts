@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest"
+import { bootWallet } from "../src/app/boot"
 import { readEngineConfig } from "../src/app/config"
-import { nativeHold, nativeHost, nativeSign } from "../src/platform/host"
+import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
 describe("engine config", () => {
   it("names the sandbox when the build names no network, and drops empty settings", () => {
     const empty = { VITE_NETWORK: "", VITE_L1_RPC_URL: "", VITE_NODE_API_KEY: "" }
     expect(readEngineConfig(empty)).toEqual({ network: "sandbox" })
+  })
+})
+
+describe("wallet boot", () => {
+  it("refuses to open the page's data without the app's store key, off the sandbox", async () => {
+    const config = { network: "testnet", profileUrl: "https://config.test/profile.json" }
+    const page = { query: () => undefined, now: Date.now } as never
+    await expect(bootWallet(config, page, {})).rejects.toMatchObject({ code: "config.invalid" })
   })
 })
 
@@ -70,5 +79,40 @@ describe("native signer", () => {
     const { posted, sign } = asked(reply)
     expect(await sign(new Uint8Array([0, 255, 16]))).toEqual(answer)
     expect(posted).toEqual([{ kind: "sign", body: "00ff10" }])
+  })
+})
+
+describe("native store key", () => {
+  const KEY = "00".repeat(31) + "ff"
+  const asked = (reply: unknown) => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (posted.push(message), Promise.resolve(reply)),
+    }
+    return { posted, key: nativeStoreKey({ webkit: { messageHandlers: { zkmEngine } } })! }
+  }
+
+  it("is absent in a plain browser", () => {
+    expect(nativeStoreKey({})).toBeUndefined()
+  })
+
+  it("reads the app's key as 32 bytes", async () => {
+    const { posted, key } = asked(KEY)
+    expect(Buffer.from(await key.read()).toString("hex")).toBe(KEY)
+    expect(posted).toEqual([{ kind: "storeKey" }])
+  })
+
+  it.each([
+    { name: "a short key", reply: "ff".repeat(31) },
+    { name: "text that is not hex", reply: "zz".repeat(32) },
+    { name: "no text", reply: null },
+  ])("refuses $name", async ({ reply }) => {
+    await expect(asked(reply).key.read()).rejects.toMatchObject({ code: "invariant" })
+  })
+
+  it("asks the app to forget its key", async () => {
+    const { posted, key } = asked(null)
+    await key.forget()
+    expect(posted).toEqual([{ kind: "forgetStoreKey" }])
   })
 })
