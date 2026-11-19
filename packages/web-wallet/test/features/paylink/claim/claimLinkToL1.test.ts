@@ -135,7 +135,9 @@ vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) =
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("../../../../src/features/paylink/sponsoredPaylink")
 const { TxInFlightError, fixed } = await import("@obsidion/front-core")
-const { activeNamespace, closeSession, switchSession } = await import("../../../../src/session/session")
+const { activeNamespace, closeSession, switchSession } = await import(
+  "../../../../src/session/session"
+)
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
@@ -392,6 +394,32 @@ describe("claimLinkToL1", () => {
     expect(stored?.swapEstimatedOut).toBe(parseUnits("119", 6).toString())
     expect(stored?.swapOutputDecimals).toBe(6)
     expect(stored?.phase).toBe("l2_mined")
+  })
+
+  it("burns a USDC claim to a swap escrow Activity can recover, though the executor could swap it", async () => {
+    const tuple = {
+      ...SWAP_TUPLE,
+      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+      stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+      stablecoinWithdrawalSubsidy: `0x${"e6".repeat(20)}`,
+    }
+    mockTuple.mockReturnValue(tuple)
+    const record = await claimLinkToL1(
+      deps(),
+      "frag-swap",
+      RECIPIENT,
+      screener,
+      vi.fn(),
+      undefined,
+      "USDC",
+      { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
+    )
+    expect(record.stablecoinPayout).toBeUndefined()
+    expect(record.swapOutput).toBe("USDC")
+    expect(record.swapEscrow?.toLowerCase()).toBe(burnArgs().recipient)
+    expect(burnArgs().opts.withdrawal).toMatchObject({
+      swap: expect.objectContaining({ recovery: expect.objectContaining({ account: ACCOUNT }) }),
+    })
   })
 
   it("burns to a pre-planned leg's escrow without planning again", async () => {

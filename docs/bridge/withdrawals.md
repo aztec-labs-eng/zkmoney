@@ -129,9 +129,17 @@ The wallet refuses to self-finalize a link's `claim_to_l1` burn (`isEscrowBurn`:
 
 The sandbox relayer runs with `--allow-unprofitable`: its EOA pays the gas, and the deployment's plain withdrawal and prover subsidies are deployed unfunded. The stablecoin withdrawal subsidy is priced from a zero start price and funded, so a sandbox release through it is paid. This is sandbox configuration, not production behavior.
 
+## USDC and USDT
+
+A withdrawal that receives USDC or USDT pays its recipient through the stablecoin withdrawal executor, which swaps the DAI in the release transaction: USDC through Sky's LitePSM, USDT through Curve's 3pool. The executor swaps only when it pays mainnet DAI, so the sandbox and staging offer neither (sdk `stablecoinSwapsOffered`). A paylink claim to L1 swaps through a [swap escrow](#swap-on-withdraw) instead, since only the link escrow's keys can read a link burn's recovery data.
+
+The quote simulates the executor's release (oxide-client `quoteStablecoinWithdrawal`). Its fee is the direct route's; there is no escrow and no swap relayer tip. The burn commits to a minimum output 0.5% under the confirmed quote, and a swap that would pay less reverts the release, which then waits.
+
+A payout that waits can be taken back as DAI. Its payload commits to a recovery account the wallet derives from its secret, as a swap escrow's does, and the nonce rides the burn's memo so a rebuilt record keeps it. Past the delay threshold the withdrawal's exit is the Recover sheet: the account signs the executor's `recover`, which releases the withdrawal and pays its DAI, less the tips and the fee, to an address the user names (front-core `runStablecoinPayoutRecovery`).
+
 ## Swap-on-withdraw
 
-A withdrawal that receives USDC, USDT, or ETH, or DAI with ETH for gas (see [Fresh-address withdrawal](#fresh-address-withdrawal)), names a counterfactual `SwapEscrow` as the user payload's recipient instead of the user's address, so the executor pays the escrow.
+A withdrawal that receives ETH, or DAI with ETH for gas (see [Fresh-address withdrawal](#fresh-address-withdrawal)), names a counterfactual `SwapEscrow` as the user payload's recipient instead of the user's address, so the executor pays the escrow.
 The same L2 transaction broadcasts the finalization request and a `SwapEscrowFactory.deployAndExecute(args)` L1 operation under a `Balance` condition, which waits for the escrow's DAI. oxide-client's `buildSwapOnWithdraw` builds the escrow's operation; the wallet supplies the escrow nonce.
 Once the executor pays the escrow, `deployAndExecute` swaps and pays `relayerTip` to whoever called and sends funds to the recipient.
 

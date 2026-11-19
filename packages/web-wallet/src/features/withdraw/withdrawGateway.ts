@@ -21,12 +21,14 @@ import {
   nextOperationId,
   planSwapOnWithdraw,
   predictAccountAddress,
+  stablecoinPayoutMinOut,
   type ObsidionAccount,
   type ObsidionWallet,
   type SwapEscrowArgs,
   type SwapEscrowOutput,
   type SwapOnWithdrawPlan,
   type SwapSimulation,
+  type SwappedStablecoinPayout,
   type TokenService,
   type WithdrawalExecutor,
   type WithdrawalOptions,
@@ -34,6 +36,7 @@ import {
 import {
   conflictingPendingTx,
   deriveBootstrapKey,
+  deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   newWithdrawalLocalId,
   PendingTxConflictError,
@@ -518,10 +521,110 @@ export function payoutOptions(
   config: WebWalletConfig,
   tuple: OxideEnvTuple,
   swap?: SwapLeg,
+  stablecoin?: StablecoinLeg,
 ): WithdrawalOptions {
   return swap
     ? withdrawalOptions(config, tuple, swap)
-    : { ...withdrawalOptions(config, tuple), stablecoin: { route: "DAI" } }
+    : { ...withdrawalOptions(config, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
+}
+
+/** A USDC or USDT payout's terms, fixed before the burn signs. */
+export interface StablecoinLeg {
+  payout: SwappedStablecoinPayout
+  /** What the confirmed quote expected the recipient to get, in the output's units. */
+  estimatedOut: bigint
+}
+
+/** Whether `asset` comes out of the stablecoin withdrawal executor's swap at release. */
+export const isStablecoinOutput = (asset: WithdrawalReceiveAsset): asset is "USDC" | "USDT" =>
+  asset === "USDC" || asset === "USDT"
+
+/**
+ * Plan a USDC or USDT payout off the quote the user confirmed: its `minOut` sits a buffer under the quote's output,
+ * and its recovery opens to `recoverer`'s account under a salt from a fresh nonce the burn's memo carries.
+ */
+export async function planStablecoinLeg(
+  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
+  output: "USDC" | "USDT",
+  commit: SwapCommit | undefined,
+  tuple: OxideEnvTuple,
+): Promise<StablecoinLeg> {
+  if (!commit) throw new WalletError("withdraw.swapFeeUnavailable", output)
+  const nonce = Fr.random().toString() as Hex
+  const { account, secret } = await recoverer(tuple)
+  return {
+    payout: {
+      route: output,
+      minOut: stablecoinPayoutMinOut(commit.amountOut),
+      recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
+      nonce,
+    },
+    estimatedOut: commit.amountOut,
+  }
+}
+
+/** A burn's leg: a swap escrow's, or a USDC or USDT payout's. */
+export type PlannedLeg = SwapLeg | StablecoinLeg
+
+const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
+
+/**
+ * Plan a burn's leg: a USDC or USDT payout through the stablecoin withdrawal executor, a swap escrow for ETH or a gas
+ * share, and nothing for DAI. Call it before the record exists, as {@link planSwapLeg}.
+ */
+export async function planPayoutLeg(
+  reads: Pick<PageChain, "oxideTuple" | "withdrawalExecutorAt">,
+  recoverer: (tuple: OxideEnvTuple) => Promise<SwapRecoverer>,
+  receiveAsset: WithdrawalReceiveAsset,
+  recipient: Address,
+  amount: bigint,
+  commit?: SwapCommit,
+  source?: OxideEnvTuple,
+  proverTip = 0n,
+  daiForGas = 0n,
+): Promise<PlannedLeg | undefined> {
+  if (isStablecoinOutput(receiveAsset) && daiForGas === 0n) {
+    return planStablecoinLeg(
+      recoverer,
+      receiveAsset,
+      commit,
+      source ?? (await reads.oxideTuple.read()),
+    )
+  }
+  return planSwapLeg(
+    reads,
+    recoverer,
+    receiveAsset,
+    recipient,
+    amount,
+    commit,
+    source,
+    proverTip,
+    daiForGas,
+  )
+}
+
+/** A planned leg as the burn's settlement and record take it. */
+export function splitLeg(leg: PlannedLeg | undefined): {
+  swap?: SwapLeg
+  stablecoin?: StablecoinLeg
+} {
+  if (!leg) return {}
+  return isStablecoinLeg(leg) ? { stablecoin: leg } : { swap: leg }
+}
+
+/** What a stablecoin leg writes on the record before its burn is sent. */
+export function stablecoinRecordFields(leg: StablecoinLeg | undefined): Partial<WithdrawalRecord> {
+  if (!leg) return {}
+  const { route, minOut, nonce } = leg.payout
+  return {
+    stablecoinPayout: {
+      output: route,
+      minOut: minOut.toString(),
+      nonce,
+      estimatedOut: leg.estimatedOut.toString(),
+    },
+  }
 }
 
 /** What a swap leg writes on the record before its burn is sent, plus the confirm-time quote for the detail sheet. */
@@ -574,7 +677,7 @@ async function submitSponsoredWithdrawalFlow(
   const kit = { ...deps, ...(await accountKitOf(deps.session)) }
   assertWithinWithdrawalLimit(amount, await deps.session.page.chain.currentTxAmountCap.read())
   const ctx = await burnContext(kit, recipient)
-  const swap = await planSwapLeg(
+  const leg = await planPayoutLeg(
     deps.session.page.chain,
     (tuple) => sessionSwapRecoverer(deps.session, tuple),
     receiveAsset,
@@ -584,7 +687,7 @@ async function submitSponsoredWithdrawalFlow(
     ctx.tuple,
     proverTip,
   )
-  const burn = { recipient, recipientAlias, amount, swap, swapCommit, proverTip }
+  const burn = { recipient, recipientAlias, amount, ...splitLeg(leg), swapCommit, proverTip }
   return (await runSponsoredBurn(op, kit, ctx, burn, onStage)).record
 }
 
@@ -622,6 +725,8 @@ export interface SponsoredBurnInput {
   /** The planned swap leg and the quote it was confirmed on; both absent for a direct DAI burn. */
   swap?: SwapLeg
   swapCommit?: SwapCommit
+  /** A USDC or USDT payout through the stablecoin withdrawal executor, in place of a swap leg. */
+  stablecoin?: StablecoinLeg
   /** Laid over the record and the sdk options every sponsored burn shares. */
   record?: Partial<WithdrawalRecord>
   options?: Partial<WithdrawalOptions>
@@ -639,7 +744,7 @@ async function sponsoredExit(
   const seed = { recipient, ...swapRecordFields(swap), ...input.record }
   const settles = input.options?.escrow
     ? withdrawalOptions(config, tuple)
-    : payoutOptions(config, tuple, swap)
+    : payoutOptions(config, tuple, swap, input.stablecoin)
   return {
     l1Recipient: EthAddress.fromString(withdrawalRecipients(seed).release),
     amount: seed.rawAmount ?? amount.toString(),
@@ -685,6 +790,7 @@ export async function runSponsoredBurn(
       startTime: Date.now(),
       deployment,
       ...swapRecordFields(swap, swapCommit),
+      ...stablecoinRecordFields(input.stablecoin),
       ...input.record,
     },
     burn: (_record, onTxHash) => {

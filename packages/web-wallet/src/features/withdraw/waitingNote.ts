@@ -7,9 +7,11 @@
  * relayer.
  */
 import {
+  canRecoverStablecoinPayout,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isWithdrawalDelayed,
+  withdrawalOutput,
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalRecord,
   type WithdrawalReleaseEta,
@@ -34,6 +36,8 @@ const AWAITING_RELAYER =
   "The amount has been deducted from your balance and Ethereum has accepted this withdrawal. Waiting for a relayer to send the transaction that pays the recipient."
 
 const SEND_IT_YOURSELF = "It's taking longer than usual, so you can send that transaction yourself."
+
+const TAKE_IT_AS_DAI = "It's taking longer than usual, so you can take it as DAI instead."
 
 const AWAITING_OWN_FINALIZATION =
   "Your finalization transaction has been sent. Waiting for it to confirm and for the funds to reach the recipient."
@@ -63,6 +67,8 @@ export function waitingNote(record: WithdrawalRecord): string | undefined {
       return withSwapLeg(
         canSelfFinalizeWithdrawal(record)
           ? `${AWAITING_RELAYER} ${SEND_IT_YOURSELF}`
+          : canRecoverStablecoinPayout(record)
+          ? `${AWAITING_RELAYER} ${TAKE_IT_AS_DAI}`
           : AWAITING_RELAYER,
         record,
       )
@@ -111,9 +117,13 @@ export function releaseNote(
   return withSwapLeg(eta ? releasesIn(eta) : RELEASES_ON_ITS_OWN, record)
 }
 
-// The release pays a swap escrow, not the recipient — say so wherever a note promises the release.
-function withSwapLeg(note: string, record: Pick<WithdrawalRecord, "swapOutput">): string {
-  return record.swapOutput
-    ? `${note} The released funds are swapped to ${record.swapOutput} before they reach the recipient.`
+// The released DAI is swapped before it reaches the recipient — say so wherever a note promises the release.
+function withSwapLeg(
+  note: string,
+  record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
+): string {
+  const output = withdrawalOutput(record)
+  return output
+    ? `${note} The released funds are swapped to ${output} before they reach the recipient.`
     : note
 }

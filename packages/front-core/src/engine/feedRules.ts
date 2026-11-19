@@ -8,6 +8,7 @@ import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { withdrawalAmounts } from "../core/services/bridge/withdrawalAmounts"
 import {
+  canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
@@ -315,7 +316,7 @@ export function depositDetailOffer(
 export type SwapExitReason = "unswappable" | "stuck"
 
 export function swapExitReasonFor(record: WithdrawalRecord, now: number): SwapExitReason | null {
-  if (canRecoverSwap(record)) return "unswappable"
+  if (canRecoverSwap(record) || canRecoverStablecoinPayout(record, now)) return "unswappable"
   return canSelfExecuteSwap(record, now) ? "stuck" : null
 }
 

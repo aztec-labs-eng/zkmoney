@@ -60,6 +60,12 @@ export type ErrorCode =
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   | "withdraw.escrowRan"
+  /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
+  | "withdraw.recoveryAccountMismatch"
+  /** A swapped payout has no fee quote, so nothing prices its swap. */
+  | "withdraw.swapFeeUnavailable"
+  /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
+  | "withdraw.detailsUnstored"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"

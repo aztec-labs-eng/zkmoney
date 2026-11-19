@@ -156,11 +156,15 @@ export default {
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
+  "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
   "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
   "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
   "withdraw.escrowRan": "This escrow has already run. The record will update shortly.",
+  "withdraw.recoveryAccountMismatch": "This wallet can't recover this withdrawal.",
+  "withdraw.detailsUnstored":
+    "This withdrawal's details weren't stored, so this wallet can't act on it.",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",

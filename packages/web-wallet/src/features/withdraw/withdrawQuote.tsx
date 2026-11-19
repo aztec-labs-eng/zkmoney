@@ -9,7 +9,9 @@ import {
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  STABLECOIN_PAYOUT_DECIMALS,
   SwapTipExceedsInputError,
+  quoteStablecoinPayout,
   type RelayerTipEstimate,
   type SwapEscrowOutput,
   type WithdrawalExecutor,
@@ -17,6 +19,7 @@ import {
 import { formatUnits, type Address } from "viem"
 import { Warning } from "../../ui/Warning"
 import type { PageFacts } from "../../session/pageChain"
+import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
@@ -87,6 +90,8 @@ export type SwapArgs = {
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
+  /** The swap runs in a swap escrow, as a link claim's does, never in the stablecoin withdrawal executor. */
+  escrow?: boolean
 }
 /** A new input holds this long first, so typing simulates only the amount it settles on. */
 export const SWAP_DEBOUNCE_MS = 300
@@ -147,6 +152,10 @@ export async function simulateSwapForTuple(
   tuple: OxideEnvTuple,
   page: PageFacts,
 ): Promise<SwapQuote> {
+  const { output } = args
+  if ((output === "USDC" || output === "USDT") && (args.daiForGas ?? 0n) === 0n && !args.escrow) {
+    return quoteStablecoinRoute({ ...args, output }, tuple, page)
+  }
   const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
   const daiForGas = args.daiForGas ?? 0n
@@ -186,6 +195,35 @@ export async function simulateSwapForTuple(
 }
 
 /**
+ * A USDC or USDT payout through the stablecoin withdrawal executor: the fee is its fee and the fixed tips, as on the
+ * direct route, and the estimate is what the executor's swap pays the recipient now.
+ */
+async function quoteStablecoinRoute(
+  args: SwapArgs & { output: "USDC" | "USDT" },
+  tuple: OxideEnvTuple,
+  page: PageFacts,
+): Promise<SwapQuote> {
+  const proverTip = args.proverTip ?? 0n
+  const executor = await withdrawalExecutor(page.chain, tuple, "stablecoin")
+  const fee = routeFee(proverTip, executor)
+  const exact =
+    args.amountAtomic !== undefined && args.amountAtomic > fee.floorAtomic
+      ? args.amountAtomic
+      : undefined
+  if (exact === undefined) return { fee }
+  const amountOut = await quoteStablecoinPayout(l1PublicClient(page.config), {
+    executor: executor.address,
+    token: requireTupleField(tuple, "token") as Address,
+    output: args.output,
+    amount: exact,
+    proverTip,
+    relayerTip: WITHDRAW_RELAYER_TIP,
+    recipient: args.recipient ?? REFERENCE_RECIPIENT,
+  })
+  return { fee, estimate: { amountOut, decimals: STABLECOIN_PAYOUT_DECIMALS } }
+}
+
+/**
  * The direct route: the typed amount lands, and the fee is the executor's fee plus the fixed tips.
  * Unavailable without an executor or once its read failed.
  */
@@ -218,6 +256,7 @@ export function useSwapSimulation({
   executor,
   proverTip = 0n,
   daiForGas = 0n,
+  escrow = false,
   quotes,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -233,6 +272,8 @@ export function useSwapSimulation({
   proverTip?: bigint
   /** DAI the escrow swaps to ETH for the recipient; the route then always rides an escrow. */
   daiForGas?: bigint
+  /** Price a USDC or USDT route on a swap escrow, as a link claim pays it. */
+  escrow?: boolean
   /** Where a swap key's quote is read: the page's when absent. */
   quotes?: (key: SwapKey) => ReadonlyStore<QueryState<SwapQuote>>
 }): WithdrawalQuoteState {
@@ -247,8 +288,9 @@ export function useSwapSimulation({
       recipient,
       proverTip,
       daiForGas,
+      ...(escrow ? { escrow } : {}),
     }),
-    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas],
+    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas, escrow],
   )
   const { key, before } = useDebouncedKey(typed, SWAP_DEBOUNCE_MS)
   // Testnet has no swap stack; sandbox and mainnet both deploy one.

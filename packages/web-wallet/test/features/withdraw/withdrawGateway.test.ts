@@ -10,9 +10,10 @@ import { openTestSession } from "../../support/session"
 import type { AccountKit } from "../../../src/session/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import type { ScannedWithdrawEvent } from "@obsidion/sdk"
+import { stablecoinPayoutMinOut, type ScannedWithdrawEvent } from "@obsidion/sdk"
 import {
   deriveBootstrapKey,
+  deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   withdrawalAmounts,
 } from "@obsidion/front-core"
@@ -320,7 +321,8 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
   })
 
-  it("burns to the planned escrow with the broadcast riding the same tx", async () => {
+  it("pays USDC through the stablecoin executor: a buffered minimum, and a recovery only its secret rebuilds", async () => {
+    mockTuple.mockReturnValue({ ...SWAP_TUPLE, ...WIRED_TUPLE })
     const d = deps()
     const record = await submitSponsoredWithdrawal(
       d,
@@ -329,6 +331,44 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       vi.fn(),
       undefined,
       "USDC",
+      SWAP_COMMIT,
+    )
+    const exitCall = (d.tokenService.exitToL1PrivateSponsored as ReturnType<typeof vi.fn>).mock
+      .calls[0]!
+    // The burn pays the recipient itself: no escrow stands between.
+    expect((exitCall[0] as { toString(): string }).toString().toLowerCase()).toBe(
+      RECIPIENT.toLowerCase(),
+    )
+    expect(record.swapEscrow).toBeUndefined()
+    const nonce = record.stablecoinPayout!.nonce
+    expect(record.stablecoinPayout).toEqual({
+      output: "USDC",
+      minOut: stablecoinPayoutMinOut(SWAP_COMMIT.amountOut).toString(),
+      nonce,
+      estimatedOut: SWAP_COMMIT.amountOut.toString(),
+    })
+    expect(
+      (exitCall[3] as { withdrawal?: { stablecoin?: unknown } }).withdrawal?.stablecoin,
+    ).toEqual({
+      route: "USDC",
+      minOut: stablecoinPayoutMinOut(SWAP_COMMIT.amountOut),
+      recovery: {
+        account: ACCOUNT,
+        salt: deriveStablecoinPayoutRecoverySalt(MASTER_SECRET, nonce),
+      },
+      nonce,
+    })
+  })
+
+  it("burns to the planned escrow with the broadcast riding the same tx", async () => {
+    const d = deps()
+    const record = await submitSponsoredWithdrawal(
+      d,
+      RECIPIENT,
+      D120,
+      vi.fn(),
+      undefined,
+      "ETH",
       SWAP_COMMIT,
     )
 
@@ -340,7 +380,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
     expect(record.swapEscrow?.toLowerCase()).toBe(burnRecipient.toString().toLowerCase())
     expect(record.swapEscrow?.toLowerCase()).not.toBe(RECIPIENT.toLowerCase())
 
-    expect(record.swapOutput).toBe("USDC")
+    expect(record.swapOutput).toBe("ETH")
     expect(record.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(record.swapRelayerTip).toBe(RELAYER_TIP.toString())
     expect(record.phase).toBe("l2_mined")
@@ -393,7 +433,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
       D120,
       vi.fn(),
       undefined,
-      "USDC",
+      "ETH",
       SWAP_COMMIT,
       tip,
     )
@@ -412,7 +452,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
         D120,
         vi.fn(),
         undefined,
-        "USDC",
+        "ETH",
         SWAP_COMMIT,
         eaten,
       ),
@@ -569,7 +609,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
 
   it("refuses a swap without a simulated tip, before any record exists", async () => {
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "USDC"),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH"),
     ).rejects.toThrow(/Swap fee unavailable/)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
@@ -579,7 +619,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("fails before any record exists while the wallet is locked — no recoverer, no escrow", async () => {
     mockSecretKey.mockResolvedValueOnce(undefined as never)
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "USDC", SWAP_COMMIT),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH", SWAP_COMMIT),
     ).rejects.toThrow(/Unlock your wallet/)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
@@ -589,7 +629,7 @@ describe("submitSponsoredWithdrawal — swap-on-withdraw", () => {
   it("fails before any record exists when the manifest names no account factory", async () => {
     mockTuple.mockReturnValue({ ...SWAP_TUPLE, accountFactory: "" })
     await expect(
-      submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "USDC", SWAP_COMMIT),
+      submitSponsoredWithdrawal(deps(), RECIPIENT, D120, vi.fn(), undefined, "ETH", SWAP_COMMIT),
     ).rejects.toThrow(/accountFactory/)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
@@ -606,7 +646,7 @@ describe("planSwapLeg", () => {
     const leg = await planSwapLeg(
       reads as never,
       async () => ({ account: RECIPIENT, secret }),
-      "USDC",
+      "ETH",
       RECIPIENT,
       parseUnits("120", 18),
       SWAP_COMMIT,

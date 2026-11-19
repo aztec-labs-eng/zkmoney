@@ -1,3 +1,4 @@
+import { STABLECOIN_PAYOUT_DECIMALS } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
 
@@ -93,6 +94,8 @@ export interface SwapWithdrawalAmounts {
 type SwapWithdrawalAmountFields = WithdrawalAmountFields &
   Pick<
     WithdrawalRecord,
+    | "stablecoinPayout"
+    | "receivedAmount"
     | "swapOutput"
     | "swapRelayerTip"
     | "swapEstimatedOut"
@@ -105,11 +108,22 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
 /** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
 export const ACROSS_INPUT_DECIMALS = 6
 
-/** Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. */
+/** What the recipient gets when it is not the burned token: a swap's or a USDC or USDT payout's output. */
+export function withdrawalOutput(
+  record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
+): WithdrawalRecord["swapOutput"] {
+  return record.swapOutput ?? record.stablecoinPayout?.output
+}
+
+/**
+ * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. A USDC or USDT payout has no
+ * escrow: its swap input is what the executor routes, and its output what arrived, else its quote.
+ */
 export function swapWithdrawalAmounts(
   record: SwapWithdrawalAmountFields,
 ): SwapWithdrawalAmounts | undefined {
-  if (record.swapOutput == null) return undefined
+  const payout = record.stablecoinPayout
+  if (record.swapOutput == null && !payout) return undefined
   const { grossAtomic, feeAtomic: directFeeAtomic } = withdrawalAmounts(record)
 
   // A bridge-out keeps its escrow tip and Across's cut on `bridgeOut`.
@@ -136,9 +150,10 @@ export function swapWithdrawalAmounts(
 
   let estimate: SwapWithdrawalAmounts["estimate"]
   // A filled bridge-out's paid amount, else the quote: the swap's estimate or the bridge's floor.
-  const estimatedOut =
-    bridgeOut?.filledAmount ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
-  const outDecimals = record.swapOutputDecimals
+  const estimatedOut = payout
+    ? record.receivedAmount ?? payout.estimatedOut
+    : bridgeOut?.filledAmount ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
+  const outDecimals = payout ? STABLECOIN_PAYOUT_DECIMALS : record.swapOutputDecimals
   if (feeKnown && swapInputAtomic > 0n && estimatedOut != null && outDecimals != null) {
     const outAtomic = BigInt(estimatedOut)
     const outDisplay = formatUnits(outAtomic, outDecimals)

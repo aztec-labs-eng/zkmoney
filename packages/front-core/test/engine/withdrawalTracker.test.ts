@@ -525,6 +525,20 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 
   describe("delayed presentation (derived, non-terminal)", () => {
+    it("offers a delayed USDC payout's recovery, not its finalize", () => {
+      const now = 10_000_000_000
+      const payout = {
+        ...submittingRecord("w1"),
+        phase: "finalizing_l1" as const,
+        l2TxHash: L2TX_1,
+        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+        stablecoinPayout: { output: "USDC" as const, minOut: "1", nonce: WID_1 },
+      }
+      expect(withdrawalExit(payout, now)).toEqual({ kind: "swap", reason: "unswappable" })
+      expect(canSelfFinalizeWithdrawal(payout, now)).toBe(false)
+      expect(withdrawalExit({ ...payout, phaseEnteredAt: now }, now)).toBeUndefined()
+    })
+
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {
       const now = 10_000_000_000
       const past = now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1

@@ -162,6 +162,27 @@ describe("swapWithdrawalAmounts", () => {
     ).toBeUndefined()
   })
 
+  it("prices a USDC payout off its quote, then off what arrived, in USDC's decimals", () => {
+    const payout = {
+      tokenDecimals: 18,
+      amount: "100.1",
+      rawAmount: parseUnits("100.1", 18).toString(),
+      relayerTip: TIP,
+      stablecoinPayout: {
+        output: "USDC" as const,
+        minOut: "99000000",
+        nonce: `0x${"9c".repeat(32)}` as const,
+        estimatedOut: "99800000",
+      },
+    }
+    const quoted = swapWithdrawalAmounts(payout)!
+    expect(quoted.swapInputAtomic).toBe(parseUnits("100", 18))
+    expect(quoted.estimate?.outDisplay).toBe("99.8")
+    expect(
+      swapWithdrawalAmounts({ ...payout, receivedAmount: "99750000" })?.estimate?.outDisplay,
+    ).toBe("99.75")
+  })
+
   it("sums every pre-swap deduction into the fee and swaps the rest", () => {
     const s = swapWithdrawalAmounts(swapRecord)!
 

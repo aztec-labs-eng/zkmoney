@@ -6,6 +6,10 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import {
+  StablecoinWithdrawalRoute,
+  decodeStablecoinWithdrawalPayload,
+} from "@oxide/oxide-lib/stablecoin_withdrawal_executor.js"
 import { BroadcasterContract, getBroadcasterArtifact } from "@obsidion/contracts"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { getAddress, type Address, type Hex } from "viem"
@@ -22,7 +26,12 @@ import {
   type PlannedPayout,
   type WithdrawalOptions,
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
-import { encodeWithdrawalMemo } from "../../../src/services/withdrawal/withdrawalMemo.js"
+import {
+  decodeWithdrawalMemo,
+  encodeWithdrawalMemo,
+} from "../../../src/services/withdrawal/withdrawalMemo.js"
+import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { MAINNET_DAI } from "@oxide/l1-contracts/deposit_tokens.js"
 import {
   EXECUTOR,
   MULTI_STEP,
@@ -296,6 +305,45 @@ describe("planPayout of a stablecoin payout", () => {
       EthAddress.fromString(SUBSIDY),
     )
   })
+
+  it.each([
+    ["USDC", StablecoinWithdrawalRoute.USDC],
+    ["USDT", StablecoinWithdrawalRoute.USDT],
+  ] as const)(
+    "pays %s out of the executor's swap, with its minimum and a recovery its memo's nonce rebuilds",
+    async (output, route) => {
+      const payout = {
+        route: output,
+        minOut: 990_000_000n,
+        recovery,
+        nonce: `0x${"9a".repeat(32)}` as Hex,
+      }
+      // Only an executor paying mainnet DAI swaps.
+      const mainnetL1 = {
+        readContract: async ({ functionName }: { functionName: string }) =>
+          functionName === "FEE" ? FEE : MAINNET_DAI.toString(),
+      } as never
+      const burn = { from, recipient, amount }
+      const planned = await planPayout(
+        wallet,
+        service,
+        token,
+        burn,
+        options({ l1: mainnetL1, stablecoin: payout }),
+      )
+      expect(decodeStablecoinWithdrawalPayload(planned.userPayload)).toMatchObject({
+        route,
+        recipient,
+        minOut: 990_000_000n,
+        recoveryCommitment: deriveRecoveryCommitment(
+          recovery.salt,
+          EthAddress.fromString(recovery.account),
+        ).toString(),
+      })
+      expect(planned.userPayload).toEqual(stablecoinUserPayload(recipient, payout))
+      expect(decodeWithdrawalMemo(planned.memo)).toEqual({ stablecoin: { nonce: payout.nonce } })
+    },
+  )
 
   it("refuses a deployment without the executor or its subsidy, and an escrow beside it", async () => {
     const burn = { from, recipient, amount }

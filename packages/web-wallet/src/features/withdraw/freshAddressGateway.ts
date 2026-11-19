@@ -18,7 +18,8 @@ import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
   burnContext,
   sessionSwapRecoverer,
-  planSwapLeg,
+  planPayoutLeg,
+  splitLeg,
   runSponsoredBurn,
   type SwapCommit,
   type WithdrawDeps,
@@ -71,7 +72,7 @@ export async function submitFreshAddressWithdrawal(
     const ctx = await burnContext(kit, recipient)
     const { proverTip = 0n } = quote
     const recoverer = await sessionSwapRecoverer(deps.session, ctx.tuple)
-    const swap = await planSwapLeg(
+    const leg = await planPayoutLeg(
       deps.session.page.chain,
       async () => recoverer,
       fundsAsset,
@@ -82,7 +83,16 @@ export async function submitFreshAddressWithdrawal(
       proverTip,
       daiForGas,
     )
-    const burn = { recipient, recipientAlias, amount, swap, swapCommit: swap && quote, proverTip }
+    const { swap, stablecoin } = splitLeg(leg)
+    const burn = {
+      recipient,
+      recipientAlias,
+      amount,
+      swap,
+      stablecoin,
+      swapCommit: swap && quote,
+      proverTip,
+    }
     return runSponsoredBurn(op, kit, ctx, burn, onStage)
   })
   return record

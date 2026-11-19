@@ -300,6 +300,7 @@ export function ClaimToL1Modal({
     sourceKey: link.tokenAddress ?? null,
     executor: link.tokenAddress ? chain.paylinkExecutor(link.tokenAddress) : null,
     proverTip: speedChoice.pricedTip,
+    escrow: true,
   })
   // A planned leg fixes the escrow the proof binds to, so the sheet keeps showing the quote that
   // leg was planned on; a fresher simulation would show figures the burn does not commit to.

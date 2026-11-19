@@ -77,6 +77,8 @@ export function canSelfFinalizeWithdrawal(
 ): boolean {
   return (
     !isEscrowBurn(record) &&
+    // A delayed USDC or USDT payout's exit is its recovery as DAI.
+    !record.stablecoinPayout &&
     record.phase === "finalizing_l1" &&
     isWithdrawalDelayed(record, now) &&
     // `l2TxHash` exists means the burn is done on the L2 side.
@@ -109,4 +111,21 @@ export function canSelfExecuteSwap(
 /** Whether the escrow's DAI can be signed back out: parked `recoverable`, with a rebuildable leg. */
 export function canRecoverSwap(record: WithdrawalRecord): boolean {
   return record.phase === "recoverable" && escrowLeg(record) !== undefined
+}
+
+/**
+ * Whether a USDC or USDT payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
+ * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert.
+ */
+export function canRecoverStablecoinPayout(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+): boolean {
+  return (
+    record.stablecoinPayout !== undefined &&
+    record.phase === "finalizing_l1" &&
+    !!record.l2TxHash &&
+    !record.recoveryTxHash &&
+    isWithdrawalDelayed(record, now)
+  )
 }

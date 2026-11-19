@@ -119,6 +119,26 @@ export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce:
 }
 
 /**
+ * The salt hiding the recovery account in a USDC or USDT payout's `recoveryCommitment`, from `secret` and the nonce
+ * the burn's memo carries, as {@link deriveSwapEscrowRecoverySalt}'s.
+ */
+export function deriveStablecoinPayoutRecoverySalt(secret: FieldLike, nonce: Hex): Fr {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(nonce)) {
+    throw new WalletError(
+      "invariant",
+      "a stablecoin payout's nonce must be 0x-prefixed 32-byte hex",
+    )
+  }
+  return new Fr(
+    deriveScalar(
+      secret,
+      `oxide:stablecoin-payout-recovery-salt:${nonce.toLowerCase()}`,
+      Fr.MODULUS,
+    ),
+  )
+}
+
+/**
  * The two salts a Sky savings escrow commits to. The recipient salt is the secret of the deposit the
  * escrow makes into the destination portal, which this account claims; the recovery salt hides the
  * recovery account. Both come from the master secret and the escrow nonce, so a wallet restored from
