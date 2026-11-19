@@ -1,6 +1,7 @@
 /**
- * The shell's Log out refuses while a registration claim is in flight, and its theme control writes
- * the page theme. The view decides both, so they are pinned here.
+ * The shell's Log out refuses while a registration claim is in flight, its theme control writes the
+ * page theme, and its tab bar switches tabs through the press guard, even while the upgrade check
+ * runs. The view decides all three, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore } from "../support/page"
@@ -22,18 +23,30 @@ const state = vi.hoisted(() => ({
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
+  /** Presses go through the real press guard, which reads the session's upgrade check. */
+  realGuard: false,
+  /** How many times the upgrade sheet was asked for, as of the last render. */
+  sheets: 0,
   /** The tab bar's change handler from the last render. */
   onTabChange: null as ((name: string, change: { replace: boolean }) => boolean | void) | null,
   /** The router's path from the last render, and a Back press. */
   path: "",
   back: null as (() => void) | null,
 }))
-vi.mock("../../src/features/actionGate", () => ({
-  useActionGuard: () => (action: string, run: () => void) => {
-    state.asked.push(action)
-    if (!state.upgrade.has(action)) run()
-  },
-}))
+vi.mock("../../src/features/actionGate", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+  return {
+    ...real,
+    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
+      const guard = real.useActionGuard()
+      return (action, run, options) => {
+        state.asked.push(action)
+        if (state.realGuard) guard(action, run, options)
+        else if (!state.upgrade.has(action)) run()
+      }
+    },
+  }
+})
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
   openRegistration: () => null,
@@ -121,6 +134,8 @@ import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
+import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
+import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
@@ -148,6 +163,7 @@ function Location() {
   const navigate = useNavigate()
   state.path = useLocation().pathname
   state.back = () => navigate(-1)
+  state.sheets = useMigrationDialogRequest()
   return null
 }
 const render = () =>
@@ -169,6 +185,7 @@ beforeEach(async () => {
   await saveSetting(deviceDb, "analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
+  state.realGuard = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
@@ -329,6 +346,19 @@ describe("tab bar", () => {
     expect(state.asked).toEqual(["send", "requests"])
     back()
     expect(state.path).toBe("/")
+  })
+
+  it("switches tabs before the upgrade check answers, while a Receive press waits in the sheet", () => {
+    state.realGuard = true
+    render()
+    const before = state.sheets
+    click(shellCopy.openMenu)
+    click(shellCopy.receiveCode)
+    expect(state.path).toBe("/")
+    expect(state.sheets).toBe(before + 1)
+    expect(change(REQUESTS_PATH)).toBe(true)
+    expect(state.path).toBe(REQUESTS_PATH)
+    expect(state.sheets).toBe(before + 1)
   })
 
   it("leaves one history entry per drag that the activation gate redirects", () => {

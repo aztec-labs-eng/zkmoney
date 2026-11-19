@@ -37,6 +37,7 @@
     "test:ticket-layout": "node --test test/browser/ticketTagStep.browser.mjs",
     "test:active-tab": "node --test --test-concurrency=1 test/browser/activeTab.browser.mjs",
     "test:shell-header": "node --test --test-concurrency=1 test/browser/shellHeader.browser.mjs",
+    "test:sheet-scroll-lock": "node --test --test-concurrency=1 test/browser/sheetScrollLock.browser.mjs",
     "test:reports": "vitest run --config vitest.reports.config.ts",
     "test:passkey-rp-browser": "node test/browser/passkeyRp.browser.mjs"
   },
