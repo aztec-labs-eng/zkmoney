@@ -5,6 +5,7 @@ import { formatUnits, getAddress, isAddress } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
+import { stablecoinSwapsOffered } from "@obsidion/sdk"
 import {
   ACROSS_INPUT_DECIMALS,
   NO_SERVICE,
@@ -55,7 +56,6 @@ import {
   type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
-import daiIcon from "../../../assets/deposit/dai.svg"
 import { ModalSteps } from "../../../ui/Modal"
 import { Hops, MoveReview } from "../../../ui/MoveReview/MoveReview"
 import { useProvingOutcome } from "../../../ui/hooks"
@@ -92,7 +92,11 @@ import {
 import etherfiCopy from "../etherfi.copy"
 import { isEtherfiCash, useEtherfiAddressVerdict } from "../etherfiCheck"
 import type { EtherfiAddressVerdict } from "../etherfiCheck"
-import { networkHasSwapStack, useFreshAddressAvailable } from "../freshAddressAvailability"
+import {
+  networkHasSwapStack,
+  useFreshAddressAvailable,
+  useSwapEscrowAvailable,
+} from "../freshAddressAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
 import privacyCopy from "../PrivacyBadge/PrivacyBadge.copy"
 import type { PrivacyRing } from "../privacyRing"
@@ -105,16 +109,22 @@ import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wal
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "../../token/tokenName"
-import { WITHDRAWAL_RECEIVE_ASSETS, withdrawalReceiveAsset } from "../withdrawAssets"
+import {
+  mainTransferAsset,
+  WITHDRAWAL_RECEIVE_ASSETS,
+  withdrawalReceiveAsset,
+} from "../withdrawAssets"
+import { useOxideTuple } from "../useOxideTuple"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
-import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawFlow"
-import type { WithdrawInputs } from "./withdrawFlow"
+import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawScreenFlow"
+import type { WithdrawInputs } from "./withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
 import copy from "./WithdrawFlow.copy"
+import brandCopy from "../../../ui/brand/brand.copy"
 import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
@@ -210,7 +220,10 @@ export function WithdrawFlow({
   const wallet = useStore(session.balances.view)
   const txAmountCap = useTxAmountCap()
   const saved = useSavedL1Wallets(Infinity)
-  const swapReady = useFreshAddressAvailable() === true
+  const swapReady = useSwapEscrowAvailable() === true
+  const gasReady = useFreshAddressAvailable() === true
+  const tuple = useOxideTuple()
+  const stablecoinSwaps = !!tuple && stablecoinSwapsOffered(tuple)
   const identity = useStore(session.identity).value
   const handle = identity?.handle
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
@@ -329,16 +342,16 @@ export function WithdrawFlow({
   // Cash credits only its own assets, from its top-up chains.
   const ethCoins: readonly WithdrawalReceiveAsset[] = etherfiCash
     ? ETHERFI_RECEIVE_ASSETS
-    : swapReady
-    ? WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id)
-    : ["DAI"]
+    : WITHDRAWAL_RECEIVE_ASSETS.map((a) => a.id).filter((id) =>
+        id === "DAI" ? true : id === "ETH" ? swapReady : stablecoinSwaps,
+      )
   const ctx: WithdrawContext = {
     l1ChainId,
     l1Name: chainsCopy.ethereum,
     routes: etherfiCash ? etherfiRoutes(routes) : routes,
     ethCoins,
-    // Gas lands as a plain ETH transfer, on Ethereum, through the swap stack.
-    gasOffered: swapReady && !etherfiCash && !contract,
+    // The subsidy pays no gas share to an address with code, so a failed code read offers none.
+    gasOffered: gasReady && !etherfiCash && facts?.code === false,
     contract,
     hasEth: (privacy?.balance ?? 0n) > 0n,
     fresh: freshRead === "fresh",
@@ -387,7 +400,7 @@ export function WithdrawFlow({
     v.offered(id).map((symbol) => ({
       symbol,
       name: tokenName(symbol),
-      icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} badge={false} />,
+      icon: <CoinIcon token={withdrawalReceiveAsset(symbol)} size={32} />,
       // Only the connected wallet's balances: a typed or saved address is not read.
       trailing: recipient && same(recipient, connected) && (
         <RecipientCoinBalance
@@ -400,7 +413,7 @@ export function WithdrawFlow({
       ),
     }))
   const network = networks.find((n) => n.chainId === v.chainId) ?? networks[0]!
-  const chainBadge = onL1 ? undefined : { chainId: network.chainId, name: network.name }
+  const coinBadge = { id: network.chainId, name: network.name }
 
   inputs = {
     view: v,
@@ -543,8 +556,17 @@ export function WithdrawFlow({
           }
         />
       )}
+      {/* A saved contract is one the user already knows: its card opens on tap. */}
       {v.ethOnContract && (
-        <Warning title={copy.amount.contract.title}>{copy.amount.contract.body}</Warning>
+        <Warning title={copy.amount.contract.title} expanded={!match}>
+          {copy.amount.contract.body}
+        </Warning>
+      )}
+      {/* ether.fi Cash takes funds at its address on its top-up chains; ETH's own card explains. */}
+      {v.onContract && !v.ethOnContract && !etherfiCash && (
+        <Warning title={copy.amount.contractRisk.title} expanded={!match}>
+          {fmt(copy.amount.contractRisk.body, { token: coin, network: network.name })}
+        </Warning>
       )}
       {/* Past the amount step a typed From cannot move; a typed To re-solves From instead. */}
       {v.belowFee && s.amount.side === "from" && step !== "amount" && (
@@ -907,11 +929,7 @@ export function WithdrawFlow({
             loading: !wallet.readThisSession,
           },
           max: { disabled: !v.canMax, onClick: flow.max },
-          asset: {
-            icon: <CoinIcon token={withdrawalReceiveAsset("DAI")} size={32} />,
-            symbol: "DAI",
-            chain: chainsCopy.ethereum,
-          },
+          asset: mainTransferAsset(),
         }}
         receive={{
           who,
@@ -941,9 +959,9 @@ export function WithdrawFlow({
             ? { error: copy.amount.quoteFailed }
             : "unknown",
           asset: {
-            icon: <CoinIcon token={asset} size={32} chain={chainBadge} />,
+            icon: <CoinIcon token={asset} size={32} badge={coinBadge} />,
             symbol: coin,
-            chain: network.name,
+            detail: network.name,
             onPick: openPicker,
           },
         }}
@@ -974,10 +992,11 @@ export function WithdrawFlow({
     const noEth = privacy?.balance === 0n
     const { hasEth } = ctx
     const body = hasEth ? copy.gas.hasEthBody : noEth ? copy.gas.noEthBody : copy.gas.other
+    // A gas share through the stablecoin withdrawal executor adds no fee.
     const extraFee =
       v.gasTopUp === undefined ? (
         copy.gas.quoting
-      ) : v.topUpPending ? (
+      ) : v.gasTopUp === 0n ? undefined : v.topUpPending ? (
         <span className={styles.stale}>{fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })}</span>
       ) : (
         fmt(copy.gas.extraFee, { fee: dollars(v.gasTopUp) })
@@ -1036,7 +1055,7 @@ export function WithdrawFlow({
                   ...lands,
                 })}
           </small>
-          <small className={styles.gasNote}>{extraFee}</small>
+          {extraFee && <small className={styles.gasNote}>{extraFee}</small>}
         </div>
         {blockers}
         <PrimaryGradientButton
@@ -1080,12 +1099,12 @@ export function WithdrawFlow({
       )
     }
     const speedName = v.fast ? copy.review.fast : copy.review.standard
-    const eta = v.etaSeconds
+    const eta = v.etaMinutes
     return card(
       copy.title,
       <>
         <div className="ww-deposit-sheet__head ww-deposit-sheet__head--tight">
-          <CoinIcon token={asset} chain={chainBadge} />
+          <CoinIcon token={asset} badge={coinBadge} />
           <GradientText size={24} weight={700}>
             {copy.title}
           </GradientText>
@@ -1122,7 +1141,7 @@ export function WithdrawFlow({
               <b>
                 {eta === undefined
                   ? speedName
-                  : fmt(copy.review.speed, { speed: speedName, eta: etaLabel(eta) })}
+                  : fmt(copy.review.speed, { speed: speedName, eta: etaLabel(eta * 60) })}
               </b>
             </DepositFact>
           }
@@ -1138,7 +1157,7 @@ export function WithdrawFlow({
           }
           total={dollars(v.burnAtomic)}
           network={{
-            hops: onL1 ? [copy.review.network] : [copy.review.network, network.name],
+            hops: [brandCopy.name, network.name],
             arrivesInMinutes: v.arrivesIn,
           }}
         />
@@ -1211,6 +1230,11 @@ export function WithdrawFlow({
         ? "burning"
         : "releasing"
     const failed = phase === "failed"
+    // Released, a bridge-out's leg is what is left; its pill counts that leg alone.
+    const bridging = phase === "bridging"
+    const legMinutes =
+      p.route.kind === "bridge" && bridging ? p.route.choice.chain.etaMinutes : p.etaMinutes
+    const legChip = bridging ? copy.status.bridgeChip : copy.status.chip
     const sentDai = fmt(copy.review.send, {
       amount: shownAmount(p.amountAtomic, DEFAULT_DECIMALS, "DAI"),
     })
@@ -1233,6 +1257,25 @@ export function WithdrawFlow({
       p.route.kind === "direct" ? quoted : fmt(sendCopy.arrived.approx, { amount: quoted })
     const gasFigure =
       p.gasAtomic > 0n ? usdFigure(formatUnits(p.gasAtomic, DEFAULT_DECIMALS)) : undefined
+    const delivered = record?.stablecoinPayout?.gasDelivered
+    // A skipped gas share arrived on the route, so the quote undercounts it.
+    const arrived =
+      delivered === "0" && record?.receivedAmount !== undefined
+        ? landed(BigInt(record.receivedAmount), p.receivedDecimals)
+        : undefined
+    const doneLine = (amount: string) =>
+      !gasFigure
+        ? fmt(copy.done.body, { amount, name: to, chain })
+        : delivered === undefined
+        ? fmt(copy.done.bodyGas, { amount, name: to, chain, gas: gasFigure })
+        : delivered === "0"
+        ? fmt(copy.done.bodyGasSkipped, { amount, name: to, chain, coin: p.coin })
+        : fmt(copy.done.bodyGasDelivered, {
+            amount,
+            name: to,
+            chain,
+            gas: shownAmount(BigInt(delivered), 18, "ETH"),
+          })
     const blocks: RingStageBlock[] = [
       {
         // The passkey's note turns to the keep-open banner in place.
@@ -1246,12 +1289,12 @@ export function WithdrawFlow({
         key: "releasing",
         chip: {
           text:
-            p.etaMinutes === undefined
-              ? copy.status.chip
-              : fmt(copy.status.chipAbout, { chip: copy.status.chip, minutes: p.etaMinutes }),
+            legMinutes === undefined
+              ? legChip
+              : fmt(copy.status.chipAbout, { chip: legChip, minutes: legMinutes }),
           tone: "live",
         },
-        title: fmt(copy.status.releasing, { chain }),
+        title: fmt(bridging ? copy.status.bridging : copy.status.releasing, { chain }),
         line: gasFigure
           ? fmt(copy.status.onItsWayGas, { amount: estimate, name: to, gas: gasFigure })
           : fmt(copy.status.onItsWay, { amount: estimate, name: to }),
@@ -1261,9 +1304,7 @@ export function WithdrawFlow({
       {
         key: "done",
         title: fmt(sendCopy.arrived.sentTitle, { amount: sentDai }),
-        line: gasFigure
-          ? fmt(copy.done.bodyGas, { amount: exact ?? estimate, name: to, chain, gas: gasFigure })
-          : fmt(copy.done.body, { amount: exact ?? estimate, name: to, chain }),
+        line: doneLine(arrived ?? exact ?? estimate),
         // Linked only while shown; a hidden block only reserves space.
         note: fmtNodes(copy.done.note, {
           activity:
@@ -1316,7 +1357,7 @@ export function WithdrawFlow({
           ring={RING_PHASE[view]}
           // The flip lands on the network, the landing icon.
           front={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
-          back={<img src={daiIcon} alt="" width={RING_TOKEN_SIZE} height={RING_TOKEN_SIZE} />}
+          back={<CoinIcon token={withdrawalReceiveAsset(p.coin)} size={RING_TOKEN_SIZE} />}
           landing={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
           blocks={blocks}
         />

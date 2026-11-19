@@ -117,6 +117,8 @@ async function clickReport() {
   try {
     await act(async () => {
       report.click()
+      // The request follows the stack parser, which loads on the click.
+      await vi.dynamicImportSettled()
       await request
     })
     requests = observe.mock.calls.length
@@ -155,13 +157,15 @@ describe("Report button through real ingest and Postgres", () => {
     expect(stored.session_id).not.toBe(analytics.sessionId())
     expect(stored).toMatchObject({
       title: "Unexpected error",
-      message: "Failed to fetch alice@private.example",
+      message: "Failed to fetch [email]",
       context: "deposit:send",
       platform: "web",
       app_version: "1.2.3",
       report_environment: environment,
     })
-    expect(stored.detail).toContain("TypeError: Failed to fetch alice@private.example")
+    // The stack arrives as frames, with no message in it.
+    expect(stored.detail).toMatch(/^TypeError\n {4}at /)
+    expect(JSON.stringify(stored)).not.toContain("private.example")
     expect(stored.user_agent).toEqual(expect.any(String))
     expect(stored.env).toEqual(iphoneEnv)
     // The reader sees only the contract columns; the stored env is not among them.

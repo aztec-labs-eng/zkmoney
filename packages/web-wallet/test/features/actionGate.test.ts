@@ -190,7 +190,7 @@ describe("starting an action from a press", () => {
     const { checkUpgradeLock } = await import("../../src/features/migration/upgradeLock")
     await checkUpgradeLock(own(), "0xabc")
   })
-  function press(action: Action) {
+  function press(action: Action, options?: { hold?: boolean }) {
     let guard!: ReturnType<typeof useActionGuard>
     function Probe() {
       guard = useActionGuard()
@@ -199,7 +199,7 @@ describe("starting an action from a press", () => {
     const root = createRoot(document.createElement("div"))
     act(() => root.render(createElement(Probe)))
     const run = vi.fn()
-    act(() => guard(action, run))
+    act(() => guard(action, run, options))
     return Object.assign(run, { leave: () => act(() => root.unmount()) })
   }
 
@@ -221,5 +221,13 @@ describe("starting an action from a press", () => {
     run.leave()
     reason.then!()
     expect(run).not.toHaveBeenCalled()
+  })
+
+  it("still asks a navigation press to upgrade first once an upgrade is known", () => {
+    setUpgradeStatus({ state: "offered", registration: false })
+    const run = press("requests", { hold: false })
+    expect(run).not.toHaveBeenCalled()
+    expect(migrationDialogReason()).toEqual({ action: "requests" })
+    run.leave()
   })
 })

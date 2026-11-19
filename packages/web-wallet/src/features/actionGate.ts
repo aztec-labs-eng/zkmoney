@@ -197,10 +197,16 @@ export function useActionVerdict(action: WalletAction): ActionVerdict {
 /**
  * Starts an action from a press. An upgrade the account must make opens first, titled for the
  * action; while that is not known the sheet holds the action and starts it if no upgrade is needed,
- * unless the screen that pressed it is gone. A balance move, or an add that has yet to switch the
- * account, says why the action waits. Anything else the action's own route answers.
+ * unless the screen that pressed it is gone. A navigation press passes `hold: false` and never
+ * waits in the sheet: it goes at once, and its route, or each way out of the Send picker, waits for
+ * the check. A balance move, or an add that has yet to switch the account, says why the action
+ * waits. Anything else the action's own route answers.
  */
-export function useActionGuard(): (action: WalletAction, run: () => void) => void {
+export function useActionGuard(): (
+  action: WalletAction,
+  run: () => void,
+  options?: { hold?: boolean },
+) => void {
   const state = useRef<ActionState>(undefined as never)
   state.current = useActionState()
   const mounted = useRef(false)
@@ -213,10 +219,10 @@ export function useActionGuard(): (action: WalletAction, run: () => void) => voi
     }
   }, [])
   return useCallback(
-    (action, run) => {
+    (action, run, { hold = true } = {}) => {
       const verdict = actionVerdict(action, state.current)
       if (verdict === "upgrade") openMigrationDialog(dialog, { action })
-      else if (verdict === "holding")
+      else if (verdict === "holding" && hold)
         openMigrationDialog(dialog, { action, then: () => mounted.current && run() })
       else if (verdict === "moving") showErrorModal(balanceMovingCopy)
       else if (verdict === "backup")

@@ -10,7 +10,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 
 | Tier | What deploys it | Gate |
 | --- | --- | --- |
-| staging | Dispatch `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
+| staging | A merge to `main` publishes the wallet. Other layers deploy on dispatch of `Deploy zkMoney` or a layer-specific workflow. | `staging` GitHub environment branch policy |
 | dev | Dispatch `Deploy zkMoney` from a branch | `dev` environment branch policy |
 | prod | A `v<semver>` or `v<semver>-bootstrap` tag created by `Release Prod`, or a code-only `Deploy zkMoney` dispatch from `main` | `release-production` reviewers for tags; `production` environment |
 
@@ -18,6 +18,7 @@ How code gets from a pull request to running in AWS: the checks, the deploy pipe
 flowchart LR
   pr["Pull request"] --> ci["CI checks<br/>ci3.yml"]
   ci --> merge["Merge to main"]
+  merge --> stg["Deploy Staging Wallet<br/>deploy-web-wallet.yml"]
   branch["Deployment branch"] -.->|"dispatch"| stgfull["Deploy zkMoney<br/>target staging"]
   branch -.->|"dispatch"| dev["Deploy zkMoney<br/>target dev"]
   merge --> rel["Release Prod<br/>dispatch on main"]
@@ -39,7 +40,7 @@ Prod is never planned on a pull request. Its only PR coverage is CI3's `tf-check
 
 ## Staging deployments
 
-AWS staging deployments are manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
+A merge to `main` that changes the wallet's sources or the svc proxy Lambda code runs `Deploy Staging Wallet`, which calls `Deploy zkMoney` with only `web_wallet`. Every other staging deployment is manual. Dispatch `Deploy zkMoney` and tick the layers to ship: only `backend` builds and rolls the backend images (optionally only the `services` named), only `web_wallet` builds and publishes the wallet. AWS staging workflows require a source ref allowed by the `staging` GitHub environment.
 
 | Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
@@ -133,14 +134,14 @@ sequenceDiagram
   participant B as CI build, PR code
   participant G as Deploy preview, main code
   participant S3 as Preview bucket
-  participant C as PR comment
+  participant C as PR comment and deployment
 
   PR->>B: pull_request event
   B->>B: Build the bundle with no AWS credentials
   B-->>G: workflow_run with the built artifact
   G->>G: Check labels, fork, staleness
   G->>S3: Publish to previews/label-pr-n
-  G->>C: Post the preview URL
+  G->>C: Post the preview URL and record a deployment linking to it
 ```
 
 | Label | Backend | Host |
@@ -149,6 +150,8 @@ sequenceDiagram
 | `preview-full` | staging | Same as `preview-wallet` |
 | `preview-prod` | prod | `wallet-pr-<n>.preview.zk.money`, hosted in the staging account |
 | `preview-keep` | | Stops the nightly cleanup from deleting the preview |
+
+The PR's deployment is `Preview - web-wallet`, or `Preview Prod - web-wallet` for `preview-prod`, and links to the host.
 
 `cleanup-previews.yml` runs nightly and deletes previews with no upload for three days. Buckets also expire previews after 14 days. Detail: [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#pr-previews).
 

@@ -53,7 +53,6 @@ export interface RunFacts {
   followingRun: boolean
   /** The saved run's phase. */
   phase?: MetadataMigrationPhase
-  losesTransaction: boolean
 }
 
 /** Only a complete inventory with nothing to move or resume asks about the registration. */
@@ -139,7 +138,6 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
       state,
       phase,
       registration: f.metadataFlow && (offered || finishing),
-      keepOpen: (f.metadataFlow && f.runActive && f.losesTransaction) || undefined,
     },
   }
 }

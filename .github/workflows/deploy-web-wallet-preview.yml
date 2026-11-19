@@ -21,6 +21,8 @@ permissions:
   id-token: write
   contents: read
   pull-requests: write
+  # The PR's preview deployment, linking to its host.
+  deployments: write
   # download-artifact needs actions:read to pull from the triggering build run.
   actions: read
 
@@ -41,7 +43,9 @@ jobs:
       run_id: ${{ steps.decide.outputs.run_id }}
       staging_host_zone: ${{ steps.decide.outputs.staging_host_zone }}
     # Holds the staging host zone only; the target below comes from the PR's labels.
-    environment: Preview
+    environment:
+      name: Preview
+      deployment: false
     steps:
       - name: Decide + authorize
         id: decide
@@ -173,7 +177,7 @@ jobs:
             zone="$(packages/tooling/deployctl/bash/shared/read_ssm_facts.sh staging web-wallet/prod-preview/host-zone)"
             [ "$zone" != NONE ] || { echo "::error::web-wallet/prod-preview/host-zone fact is NONE — apply iac/zkmoney-app as staging"; exit 1; }
           fi
-          echo "host_zone=$zone" >> "$GITHUB_OUTPUT"
+          echo "url=https://$HANDLE.$zone" >> "$GITHUB_OUTPUT"
 
       - name: Assert the bundle was built for this target
         run: |
@@ -193,11 +197,11 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          HOST_ZONE: ${{ steps.zone.outputs.host_zone }}
+          PREVIEW_URL: ${{ steps.zone.outputs.url }}
         with:
           script: |
             const marker = '<!-- web-wallet-preview -->';
-            const url = `https://${process.env.HANDLE}.${process.env.HOST_ZONE}`;
+            const url = process.env.PREVIEW_URL;
             const sha = process.env.HEAD_SHA.slice(0, 7);
             const prod = process.env.TARGET === 'prod-preview';
             const body = [
@@ -236,3 +240,31 @@ jobs:
                 owner: context.repo.owner, repo: context.repo.repo, issue_number: number, body,
               });
             }
+
+      # Transient: each PR has its own host, so auto_inactive must not retire other PRs' previews.
+      - name: Record GitHub deployment
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PREVIEW_URL: ${{ steps.zone.outputs.url }}
+        with:
+          script: |
+            const { data: deployment } = await github.rest.repos.createDeployment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: process.env.HEAD_SHA,
+              environment:
+                process.env.TARGET === 'prod-preview' ? 'Preview Prod - web-wallet' : 'Preview - web-wallet',
+              auto_merge: false,
+              required_contexts: [],
+              transient_environment: true,
+              production_environment: false,
+            });
+            await github.rest.repos.createDeploymentStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              deployment_id: deployment.id,
+              state: 'success',
+              environment_url: process.env.PREVIEW_URL,
+              log_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });

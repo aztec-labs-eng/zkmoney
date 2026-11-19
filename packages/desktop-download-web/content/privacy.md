@@ -62,8 +62,11 @@ The account service that signs your tag claim keeps a hash of the name, the acco
 issued to, a nonce, the signature it issued, and timestamps. It also keeps rate-limit counters keyed
 by a hashed client identifier, which expire with their window.
 
-The web wallet is a static site with no server of its own. It sends usage events to zk.money's
-analytics only if you turn them on, and the deposit and screening events never carry an address.
+The web wallet is a static site with no server of its own. If you turn analytics on, it sends usage
+events to zk.money's analytics: timings, and paylink activity in amount ranges linked to an
+anonymized ID, never exact amounts, addresses, or tags. The deposit and screening events never carry
+an address. Whatever your answer, it counts signup and login steps and one wallet visit a day, with
+no ID.
 
 An error report is different. You choose to send one, and it goes whether or not analytics is on. A
 report can quote your tag or an address in its free text, and it travels under its own identifier,
