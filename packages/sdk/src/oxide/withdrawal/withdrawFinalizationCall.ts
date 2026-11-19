@@ -18,10 +18,11 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
-import { resolveTxCheckpointArchive } from "@oxide/oxide-client/archive_ref.js"
+import { OxidePortalContract, type WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
+import { resolveWithdrawalArchive } from "@oxide/oxide-client/archive_ref.js"
 import { buildWithdrawalFinalizationCalldata } from "@oxide/oxide-client/atlatl/withdrawal_finalization.js"
 import { EnclaveUnavailable } from "@oxide/oxide-client/errors.js"
+import { portalInboxMessageLog } from "@oxide/oxide-client/l1_to_l2_history.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import { encodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
@@ -63,7 +64,7 @@ export interface WithdrawFinalizationDeps {
   portal: PortalDomain
   /** The executor the burn's record names; a burn through any other executor is refused. */
   executor: Hex
-  /** L1 client for the already-finalized pre-flight. */
+  /** L1 client for the already-finalized pre-flight, the portal's freeze state and the Inbox's messages. */
   l1: PublicClient
 }
 
@@ -141,6 +142,9 @@ export async function buildWithdrawFinalizationCall(
     tipRecipient: EthAddress.fromString(args.tipRecipient),
   })
 
+  // A node keeps the world state of recent checkpoints only, so the finalization anchors at the
+  // latest proven checkpoint, and rebuilds the burn block's L1->L2 witness from the Inbox's messages.
+  const l1PortalContract = new OxidePortalContract(deps.l1, portal.l1Portal)
   let data: Hex
   try {
     data = await buildWithdrawalFinalizationCalldata(
@@ -153,10 +157,11 @@ export async function buildWithdrawFinalizationCall(
           getRollupVersion: () => Promise.resolve(portal.rollupVersion),
           getChainId: () => portal.l1ChainId,
         },
+        l1ToL2Messages: portalInboxMessageLog(l1PortalContract),
       },
       {
         withdrawal,
-        archiveRoot: await resolveTxCheckpointArchive(node, txHash),
+        archiveRoot: await resolveWithdrawalArchive(l1PortalContract, node, txHash),
         relayerPayload,
       },
     )
