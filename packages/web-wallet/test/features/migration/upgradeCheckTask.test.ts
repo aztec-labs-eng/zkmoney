@@ -100,22 +100,28 @@ describe("the upgrade check", () => {
     expect(readNothing(checks.view.get())).toBe(false)
   })
 
-  it("keeps checking quietly while the manifest is unread, until the run's bound (case 4)", async () => {
-    let load = async (): Promise<ResidualScan> => {
-      throw new ManifestUnavailableError(new Error("fetch failed"))
-    }
-    const { check, status } = boot(() => load())
-    await vi.advanceTimersByTimeAsync(CHECK_RUN_MS - 1)
-    expect(check()).toMatchObject({ state: "checking", failure: { code: expect.any(String) } })
-    expect(status.get().state).toBe("checking")
-    // The backoff's retries land at 5, 15, 35, 65, 95 and 125 s.
-    await vi.advanceTimersByTimeAsync(125_000 - CHECK_RUN_MS + 1)
-    expect(check()?.state).toBe("failed")
-    load = async () => scan()
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(check()?.state).toBe("answered")
-    expect(status.get().state).toBe("none")
-  })
+  it.each([
+    ["its error", () => new ManifestUnavailableError(new Error("fetch failed"))],
+    ["its code", () => new WalletError("migration.manifestUnavailable")],
+  ])(
+    "keeps checking quietly while the manifest is unread by %s, until the run's bound (case 4)",
+    async (_case, unread) => {
+      let load = async (): Promise<ResidualScan> => {
+        throw unread()
+      }
+      const { check, status } = boot(() => load())
+      await vi.advanceTimersByTimeAsync(CHECK_RUN_MS - 1)
+      expect(check()).toMatchObject({ state: "checking", failure: { code: expect.any(String) } })
+      expect(status.get().state).toBe("checking")
+      // The backoff's retries land at 5, 15, 35, 65, 95 and 125 s.
+      await vi.advanceTimersByTimeAsync(125_000 - CHECK_RUN_MS + 1)
+      expect(check()?.state).toBe("failed")
+      load = async () => scan()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(check()?.state).toBe("answered")
+      expect(status.get().state).toBe("none")
+    },
+  )
 
   it("joins the slow load on a retry, which answers", async () => {
     const answers: ((s: ResidualScan) => void)[] = []
@@ -418,6 +424,38 @@ describe("the old versions' reads", () => {
     expect(oldHoldingsRead(session.page.config, ACCOUNT)).toBe(false)
   })
 
+  it("logs a failed holdings write under its code, leaving the holdings unread", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { check, run } = boot(async () => onFlow([old("0a")]), {
+      quote: async () => quoted(7n),
+      writeHoldings: async () => {
+        throw new Error("write failed")
+      },
+    })
+    run.set(FLOW)
+    await flush()
+    expect(check()).toMatchObject({ state: "answered", answer: { holdingsMissing: true } })
+    expect(warn).toHaveBeenCalledWith("[balance.unread]", expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it("logs an old version read that fails under its code, leaving its quote failed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { check, run } = boot(async () => onFlow([old("0a")]), {
+      quote: async () => {
+        throw new Error("read failed")
+      },
+    })
+    run.set(FLOW)
+    await flush()
+    expect(check()).toMatchObject({ state: "answered", answer: { quoteFailed: true } })
+    expect(warn).toHaveBeenCalledWith(
+      "[balance.unread]",
+      expect.objectContaining({ code: "balance.unread" }),
+    )
+    warn.mockRestore()
+  })
+
   it("misses no holdings a check read once before, when this one leaves one unread", async () => {
     const { session, check, run } = boot(async () => onFlow([old("0a")]), {
       quote: async () => ({ ...quoted(7n), unread: true }),
@@ -506,6 +544,19 @@ describe("boot's choice", () => {
     answer("other")
     await flush()
     expect(choice(booted)).toBe(false)
+  })
+
+  it("logs a record read that fails under its code, choosing Home", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const booted = boot(never, {
+      record: async () => {
+        throw new Error("read failed")
+      },
+    })
+    await flush()
+    expect(choice(booted)).toBe(false)
+    expect(warn).toHaveBeenCalledWith("[unknown]", expect.any(Error))
+    warn.mockRestore()
   })
 
   it("writes no choice for a read the account's leaving ends", async () => {

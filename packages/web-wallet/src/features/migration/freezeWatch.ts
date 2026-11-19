@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
@@ -40,9 +41,9 @@ export function watchForFreeze(
  * The manifest could not be read now: a network error that the user can do nothing about. It never
  * shows as an error. The previous state stays, and a later read tries again.
  */
-export class ManifestUnavailableError extends Error {
+export class ManifestUnavailableError extends WalletError {
   constructor(cause: unknown) {
-    super("The oxide manifest could not be read", { cause })
+    super("migration.manifestUnavailable", "The oxide manifest could not be read", { cause })
     this.name = "ManifestUnavailableError"
   }
 }
