@@ -4,7 +4,7 @@ import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
 import { Text } from "./Text"
-import { layer, space } from "./tokens"
+import { size, space } from "./tokens"
 
 export interface SheetHeadProps {
   title: string
@@ -17,48 +17,63 @@ export interface SheetHeadProps {
   onClose?(): void
 }
 
-/** A sheet's head: back and close in its corners, a mark, a title and the line under it. */
+/** A sheet's head: back and close on a row of their own, then a mark, the title and the line under it. */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   return (
     <View style={styles.head}>
-      <View style={styles.corners} pointerEvents="box-none">
-        {onBack ? <RoundButton icon="chevron-left" label={copy.back} onPress={onBack} /> : <View />}
-        {onClose && <RoundButton icon="close" label={copy.close} onPress={onClose} />}
-      </View>
-      {markAction ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={markAction.label}
-          onPress={markAction.onPress}
-          style={({ pressed }) => pressed && pressable.pressed}
-        >
-          {mark}
-        </Pressable>
-      ) : (
-        mark
+      {(onBack || onClose) && (
+        <View style={styles.corners}>
+          {onBack ? (
+            <RoundButton
+              icon="chevron-left"
+              iconSize={18}
+              size={size.sheetButton}
+              label={copy.back}
+              onPress={onBack}
+            />
+          ) : (
+            <View />
+          )}
+          {onClose && (
+            <RoundButton
+              icon="close"
+              iconSize={18}
+              size={size.sheetButton}
+              label={copy.close}
+              onPress={onClose}
+            />
+          )}
+        </View>
       )}
-      <Text variant="title" align="center" style={styles.title} accessibilityRole="header">
-        {title}
-      </Text>
-      {subtitle && (
-        <Text variant="caption" tone="secondary" align="center">
-          {subtitle}
+      <View style={styles.words}>
+        {markAction ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={markAction.label}
+            onPress={markAction.onPress}
+            style={({ pressed }) => [styles.mark, pressed && pressable.pressed]}
+          >
+            {mark}
+          </Pressable>
+        ) : (
+          mark && <View style={styles.mark}>{mark}</View>
+        )}
+        <Text variant="title" align="center" accessibilityRole="header">
+          {title}
         </Text>
-      )}
+        {subtitle && (
+          <Text tone="secondary" align="center">
+            {subtitle}
+          </Text>
+        )}
+      </View>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  head: { alignItems: "center", gap: space[4] },
-  corners: {
-    position: "absolute",
-    top: -12,
-    left: -4,
-    right: -6,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    zIndex: layer.raised,
-  },
-  title: { marginTop: space[16] },
+  head: { gap: space[24] },
+  corners: { flexDirection: "row", justifyContent: "space-between" },
+  words: { alignItems: "center", gap: space[4] },
+  mark: { marginBottom: space[12] },
 })

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Animated, Easing, Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { color, layer, radius, space } from "./tokens"
+import { layer, radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. */
 export function Sheet({ children, onClose }: { children: ReactNode; onClose?(): void }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardHeight()
   const rise = useRef(new Animated.Value(0)).current
@@ -70,7 +72,7 @@ function useKeyboardHeight() {
   return height
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   /** Over the shell's top bar, which floats over its page. */
   modal: { zIndex: layer.overlay },
   overlay: { backgroundColor: color.overlay },
@@ -78,10 +80,12 @@ const styles = StyleSheet.create({
   sheet: {
     flexShrink: 1,
     overflow: "hidden",
-    borderTopLeftRadius: radius[32],
-    borderTopRightRadius: radius[32],
+    borderTopLeftRadius: radius[24],
+    borderTopRightRadius: radius[24],
+    borderTopWidth: 1,
+    borderTopColor: color.sheetRim,
     backgroundColor: color.sheet,
   },
   scroll: { flexGrow: 0 },
-  body: { gap: space[20], paddingTop: space[32], paddingHorizontal: space[24] },
-})
+  body: { gap: space[24], paddingTop: space[24], paddingHorizontal: space[16] },
+}))

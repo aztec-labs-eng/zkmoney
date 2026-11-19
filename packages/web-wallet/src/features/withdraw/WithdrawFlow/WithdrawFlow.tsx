@@ -55,7 +55,6 @@ import {
   type RingPhase,
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
-import daiIcon from "../../../assets/deposit/dai.svg"
 import { ModalSteps } from "../../../ui/Modal"
 import { Hops, MoveReview } from "../../../ui/MoveReview/MoveReview"
 import { useProvingOutcome } from "../../../ui/hooks"
@@ -1331,7 +1330,7 @@ export function WithdrawFlow({
           ring={RING_PHASE[view]}
           // The flip lands on the network, the landing icon.
           front={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
-          back={<img src={daiIcon} alt="" width={RING_TOKEN_SIZE} height={RING_TOKEN_SIZE} />}
+          back={<CoinIcon token={withdrawalReceiveAsset(p.coin)} size={RING_TOKEN_SIZE} />}
           landing={<ChainIcon chainId={p.chainId} name={chain} size={RING_TOKEN_SIZE} />}
           blocks={blocks}
         />

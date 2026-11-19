@@ -5,7 +5,6 @@ import {
   assetUsd,
   bestEffort,
   holdingUsd,
-  savingsPaybackYears,
   savingsVaultSwapGain,
   UNREAD,
   useStore,
@@ -69,18 +68,6 @@ import copy from "./MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
 
 const QUOTE_DEBOUNCE_MS = 400
-
-/** A payback time in the unit that fits: days under two months, months under two years, else years. */
-function paybackLabel(years: number): string {
-  const unit = (count: number, word: "day" | "month" | "year") =>
-    fmt(copy.payback[count === 1 ? word : (`${word}s` as const)], { count })
-  if (years * 12 < 2) return unit(Math.max(1, Math.round(years * 365)), "day")
-  if (years < 2) return unit(Math.round(years * 12), "month")
-  return unit(Math.round(years), "year")
-}
-
-/** The sheet says how long a move in takes to earn back its fee, and warns past a year. */
-const PAYBACK_WARNING_YEARS = 1
 
 /** What the confirm step says a move takes while the live timing has not loaded. */
 const FALLBACK_ESTIMATE = copy.fallbackEstimate
@@ -416,41 +403,23 @@ export function MoveFundsSheet({
     ? { text: shown }
     : undefined
   const rate = row?.rate
-  const payback =
-    direction === "in" && quoted && rate !== undefined
-      ? savingsPaybackYears(quoted.net, quoted.fee, rate)
-      : undefined
-  const slowPayback = payback !== undefined && payback > PAYBACK_WARNING_YEARS
   const intoRate = intoRow?.rate
   const gain =
     quoted && rate !== undefined && intoRate !== undefined
-      ? savingsVaultSwapGain(quoted.net, quoted.fee, rate, intoRate)
+      ? savingsVaultSwapGain(quoted.net, rate, intoRate)
       : undefined
   // A swap names both rates: what it gains, or that the vault it lands in earns less.
   const rateNote =
     !quoted || rate === undefined || intoRate === undefined
       ? undefined
-      : !gain
+      : gain === undefined
       ? fmt(copy.switchNote.lower, { from: apyPercent(rate), to: apyPercent(intoRate) })
-      : Number.isFinite(gain.paybackYears)
-      ? fmt(copy.switchNote.higher, {
+      : fmt(copy.switchNote.higher, {
           from: apyPercent(rate),
           to: apyPercent(intoRate),
           amount: usdAtomicFloor(quoted.net),
-          gain: usdAtomic(gain.yearly),
-          fee: usdAtomic(quoted.fee),
-          time: paybackLabel(gain.paybackYears),
+          gain: usdAtomic(gain),
         })
-      : undefined
-  const paybackLine =
-    payback !== undefined && Number.isFinite(payback) && rate !== undefined && quoted?.fee
-      ? fmt(slowPayback ? copy.payback.slow : copy.payback.line, {
-          apy: apyPercent(rate),
-          amount: usdAtomic(quoted.net),
-          time: paybackLabel(payback),
-          fee: usdAtomic(quoted.fee),
-        })
-      : undefined
   // Names a vault under Savings' side of the review; a swap heads each side with its vault.
   const vaultFact = (vault: typeof row) => {
     const vaultSwapping = intoRow !== undefined
@@ -687,7 +656,9 @@ export function MoveFundsSheet({
             <>
               {limitLine}
               {protocolFee}
-              {rateNote && <Warning tone={gain ? "info" : "warning"} title={rateNote} />}
+              {rateNote && (
+                <Warning tone={gain === undefined ? "warning" : "info"} title={rateNote} />
+              )}
             </>
           }
           button={{
@@ -773,13 +744,9 @@ export function MoveFundsSheet({
                 <Spinner size={12} color="currentColor" /> {copy.gettingFee}
               </p>
             )}
-            {rateNote && <Warning tone={gain ? "info" : "warning"} title={rateNote} />}
-            {paybackLine &&
-              (slowPayback ? (
-                <Warning tone="warning" title={paybackLine} />
-              ) : (
-                <p className="ww-sheet__note">{paybackLine}</p>
-              ))}
+            {rateNote && (
+              <Warning tone={gain === undefined ? "warning" : "info"} title={rateNote} />
+            )}
           </div>
           <PrimaryGradientButton
             title={copy.review}

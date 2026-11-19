@@ -1,6 +1,7 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { Card, color, QuickAction, space, Text, type } from "@obsidion/mobile-ds"
+import { Button, Card, space, Text, type, usePalette } from "@obsidion/mobile-ds"
+import { splitCents } from "../../logic/amount/amount"
 import { heroBalance } from "../../logic/balance/balance"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
@@ -15,9 +16,11 @@ interface Props {
   onViewAll(): void
 }
 
-/** The home page: the balance, the quick actions the app has, and the newest activity. */
+/** The home page: the balance, Receive and Send, and the newest activity. */
 export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, onViewAll }: Props) {
+  const { color } = usePalette()
   const { figure, incomplete } = heroBalance(account.balance)
+  const parts = figure && splitCents(figure)
   return (
     <>
       <View
@@ -32,14 +35,20 @@ export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, o
           .join(", ")}
         accessibilityState={{ busy: !figure || incomplete }}
       >
-        <Text variant="label" tone="secondary">
-          {copy.balance}
-        </Text>
+        <View style={styles.label}>
+          <Text variant="stage">{copy.wallet}</Text>
+          <Text variant="stage" tone="secondary">
+            {copy.currency}
+          </Text>
+        </View>
         {/* One height for the spinner and the figure, so the page keeps it when the figure arrives. */}
         <View style={styles.figureBox}>
-          {figure ? (
+          {parts ? (
             <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
-              {figure}
+              {parts.whole}
+              <Text variant="cents" tone="secondary">
+                {parts.cents}
+              </Text>
             </Text>
           ) : (
             <ActivityIndicator color={color.textPrimary} />
@@ -48,14 +57,14 @@ export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, o
         {incomplete && (
           <View style={styles.incomplete}>
             <ActivityIndicator size="small" color={color.textSecondary} />
-            <Text tone="secondary" style={styles.incompleteLabel}>
+            <Text variant="caption" tone="secondary" style={styles.incompleteLabel}>
               {copy.incomplete}
             </Text>
           </View>
         )}
       </View>
       {feesAboveCap && (
-        <Card tone="surface" style={styles.notice} accessible accessibilityRole="alert">
+        <Card style={styles.notice} accessible accessibilityRole="alert">
           <Text variant="bodyBold" tone="warn">
             {copy.feesAboveCap.title}
           </Text>
@@ -65,8 +74,17 @@ export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, o
         </Card>
       )}
       <View style={styles.actions}>
-        <QuickAction icon="arrow-down" label={copy.receive} onPress={onReceive} />
-        <QuickAction icon="send" label={copy.send} onPress={onSend} />
+        <View style={styles.action}>
+          <Button icon="arrow-down-left-bold" title={copy.receive} onPress={onReceive} />
+        </View>
+        <View style={styles.action}>
+          <Button
+            buttonStyle="secondary"
+            icon="arrow-up-right-bold"
+            title={copy.send}
+            onPress={onSend}
+          />
+        </View>
       </View>
       <HomeTransactions activity={account.activity} onOpen={onOpen} onViewAll={onViewAll} />
     </>
@@ -74,14 +92,16 @@ export function HomeScreen({ account, feesAboveCap, onReceive, onSend, onOpen, o
 }
 
 const styles = StyleSheet.create({
-  balance: { gap: space[8], marginTop: space[16] },
+  balance: { alignItems: "center", gap: space[12], paddingTop: space[8] },
+  label: { flexDirection: "row", gap: space[6] },
   figureBox: {
     minHeight: type.hero.lineHeight,
     justifyContent: "center",
-    alignItems: "flex-start",
+    alignItems: "center",
   },
   incomplete: { flexDirection: "row", alignItems: "center", gap: space[8] },
   incompleteLabel: { flexShrink: 1 },
   notice: { gap: space[4], padding: space[16] },
-  actions: { flexDirection: "row", gap: space[24] },
+  actions: { flexDirection: "row", gap: space[16] },
+  action: { flex: 1 },
 })

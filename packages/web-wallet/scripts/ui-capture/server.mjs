@@ -8,6 +8,8 @@ export const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url
 
 export const profile = captureFixtures("http://oxide.ui-capture.invalid/sandbox.json").profile
 
+const ENTRIES = ["src/boot.tsx", "src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"]
+
 export async function startCaptureServer(port) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
   for (const key of Object.keys(process.env)) {
@@ -28,10 +30,12 @@ export async function startCaptureServer(port) {
     mode: "ui-capture",
     cacheDir: path.join(walletDir, "node_modules/.vite-ui-capture"),
     logLevel: "warn",
-    optimizeDeps: { entries: ["src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"] },
+    // The entries start at the page's own, so the scan finds every dependency. Vite bundles them all again
+    // for one it finds later, and reloads the page when that bundle differs.
+    optimizeDeps: { entries: ENTRIES },
     server: {
       host: "127.0.0.1", port, strictPort: true, open: false,
-      warmup: { clientFiles: ["./src/main.tsx", "./src/walletBoot.tsx", "./src/dev/seedDemo.ts"] },
+      warmup: { clientFiles: ENTRIES.map((entry) => `./${entry}`) },
     },
     plugins: [flowFixturePlugin(walletDir), {
       name: "wallet-ui-capture",

@@ -19,7 +19,14 @@ function Bar({ scrolled }: { scrolled: boolean }) {
         placeholder="tag"
         suffix=".zk.money"
       />
-      <RoundButton big icon="menu" iconSize={30} label="Open menu" onPress={action("menu")} />
+      <RoundButton
+        big
+        tone="brand"
+        icon="person"
+        iconSize={24}
+        label="Open menu"
+        onPress={action("menu")}
+      />
     </TopBar>
   )
 }

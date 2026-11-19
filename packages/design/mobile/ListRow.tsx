@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { StableText, type Variants } from "./StableText"
 import { Text } from "./Text"
-import { color, size, space } from "./tokens"
+import { radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface ListRowProps {
   /** Before the text: a disc, a spinner. */
@@ -13,7 +14,7 @@ export interface ListRowProps {
   title?: string
   /** Wordings that wait on a read keep the line's height until one shows. */
   subtitle?: string | Variants
-  /** `large` is a search result's row; `regular` is an option on a page. */
+  /** `regular` is an option on a page, on its own tile; `large` is a person in a list or what a search found. */
   size?: "regular" | "large"
   /** VoiceOver reads the title out as it appears, such as a search result's. */
   announce?: boolean
@@ -40,18 +41,18 @@ export function ListRow({
   accessibilityHint,
   children,
 }: ListRowProps) {
-  const large = rowSize === "large"
-  const titleVariant = large ? "label" : "bodyBold"
+  const styles = useStyles()
+  const { color } = usePalette()
   const body = (
     <>
       {leading}
       {children ?? (
-        <View style={[styles.text, large && styles.textLarge]}>
+        <View style={styles.text}>
           {title &&
             (announce ? (
-              <Announced variant={titleVariant}>{title}</Announced>
+              <Announced variant="label">{title}</Announced>
             ) : (
-              <Text variant={titleVariant}>{title}</Text>
+              <Text variant="label">{title}</Text>
             ))}
           {typeof subtitle === "string" ? (
             <Text variant="caption" tone="secondary">
@@ -67,10 +68,10 @@ export function ListRow({
           {aside}
         </Text>
       )}
-      {onPress && <Icon name="chevron-right" size={16} color={color.textSecondary} />}
+      {onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />}
     </>
   )
-  const style = [styles.row, large && styles.large]
+  const style = [styles.row, rowSize === "large" ? styles.large : styles.regular]
   if (!onPress) {
     return (
       <View
@@ -95,9 +96,14 @@ export function ListRow({
   )
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  large: { gap: space[16], minHeight: size.row },
+const useStyles = themedStyles(({ color }) => ({
+  row: { flexDirection: "row", alignItems: "center", gap: space[16] },
+  regular: { padding: space[16], borderRadius: radius[16], backgroundColor: color.tile },
+  large: {
+    minHeight: size.row,
+    paddingVertical: space[12],
+    paddingHorizontal: space[8],
+    borderRadius: radius[12],
+  },
   text: { flex: 1, gap: space[4] },
-  textLarge: { gap: space[2] },
-})
+}))

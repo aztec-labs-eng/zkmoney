@@ -20,10 +20,10 @@ const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VAR
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
-  version: "1.0.0",
+  version: "0.0.1",
   orientation: "portrait",
   icon: "./assets/icon.png",
-  userInterfaceStyle: "dark",
+  userInterfaceStyle: "automatic",
   platforms: ["ios", "android"],
   ios: {
     supportsTablet: false,

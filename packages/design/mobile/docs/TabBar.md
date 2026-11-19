@@ -1,6 +1,6 @@
 ---
 category: Navigation
 ---
-The phone shell's tab bar at the foot of the screen: an icon and a label per page, the selected one at full strength and the others faded. It sits on the sheet fill with a shadow over the page, and grows by the safe area under it.
+The phone shell's tab bar: a capsule on the tile fill floating over the foot of the screen, with a shadow over the page. Each tab is an icon; the one that is on sits on the action gradient and shows its name beside the icon.
 
-`useTabBarHeight()` gives its height, so a page can keep its last line clear of it.
+`useTabBarHeight()` gives its height with the space under it, so a page can keep its last line clear of it.
