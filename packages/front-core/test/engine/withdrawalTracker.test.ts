@@ -581,6 +581,14 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(canSelfFinalizeWithdrawal(payout, now)).toBe(false)
       expect(withdrawalExit({ ...payout, phaseEnteredAt: now }, now)).toBeUndefined()
       expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
+      const rebuilt = {
+        ...payout,
+        rebuilt: true,
+        startTime: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+        phaseEnteredAt: now,
+      }
+      expect(withdrawalExit(rebuilt, now)).toEqual({ kind: "swap", reason: "unswappable" })
+      expect(withdrawalExit({ ...rebuilt, startTime: now - 60_000 }, now)).toBeUndefined()
       expect(
         withdrawalExit(
           { ...payout, source: "paylink", finalizationRequest: `0x${"ab".repeat(80)}` },
@@ -604,6 +612,20 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(isWithdrawalDelayed({ ...base, phase: "failed", phaseEnteredAt: past }, now)).toBe(
         false,
       )
+    })
+
+    it("times a rebuilt record's wait from its burn, unless a reorg restarted it", () => {
+      const now = 10_000_000_000
+      const rebuilt: WithdrawalRecord = {
+        ...submittingRecord("w1"),
+        phase: "finalizing_l1",
+        rebuilt: true,
+        startTime: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+        phaseEnteredAt: now - 60_000,
+      }
+      expect(isWithdrawalDelayed(rebuilt, now)).toBe(true)
+      expect(isWithdrawalDelayed({ ...rebuilt, rebuilt: undefined }, now)).toBe(false)
+      expect(isWithdrawalDelayed({ ...rebuilt, reorgEpoch: 1 }, now)).toBe(false)
     })
 
     it("offers the manual finalize only to a delayed finalizing_l1 burn nothing has been sent for", () => {
