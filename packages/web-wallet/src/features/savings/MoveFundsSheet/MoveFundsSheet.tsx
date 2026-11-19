@@ -23,7 +23,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import {
@@ -563,8 +563,7 @@ export function MoveFundsSheet({
     testId: `move-change-${side}`,
     onPick: () => setMenu((open) => (open === side ? undefined : side)),
     onDismiss: () => setMenu(undefined),
-    menu:
-      menu === side ? <PickerList selected={selected} onPick={onPick} items={items} /> : undefined,
+    menu: menu === side ? { label: copy[side], items, selected, onPick } : undefined,
   })
   const toItems: PickerItem[] = [
     {

@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
-import { PickerMenu } from "../PickerMenu/PickerMenu"
+import { PickerMenu, type PickerChoices } from "../PickerMenu/PickerMenu"
 import copy from "./TransferWidget.copy"
 import styles from "./TransferWidget.module.css"
 
@@ -11,7 +11,7 @@ export interface TransferAsset {
   detail: string
   onPick?: () => void
   /** The choices, under the chip while they are open. */
-  menu?: ReactNode
+  menu?: PickerChoices
   /** Closes `menu` from a press outside the chip, or Escape. */
   onDismiss?: () => void
   /** Replaces the chip's `transfer-asset` test id. */
@@ -70,10 +70,8 @@ function AssetChip({ asset }: { asset: TransferAsset }) {
           {body}
         </span>
       )}
-      {open && (
-        <PickerMenu anchor={slot} trigger={trigger} onDismiss={asset.onDismiss}>
-          {asset.menu}
-        </PickerMenu>
+      {asset.menu && (
+        <PickerMenu anchor={slot} trigger={trigger} onDismiss={asset.onDismiss} {...asset.menu} />
       )}
     </div>
   )
