@@ -1,6 +1,7 @@
 import { DEFAULT_DECIMALS, tokenDecimalsForNetwork, type Network } from "@obsidion/sdk"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { daiLogo, unknownLogo } from "../assets"
+import daiLogo from "./dai.png"
+import unknownLogo from "./unknown.png"
 
 // Token decimals are a flat 18 on every network; `tokenDecimalsForNetwork`
 // keeps the asset table network-parameterized so a future per-network token is

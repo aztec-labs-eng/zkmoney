@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react"
-import type { RegistryTagResolution } from "../core"
+import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
 import type { Contact } from "../engine/contacts"
-import { normalizeTag } from "../utils"
+import { normalizeTag } from "../utils/normalizeTag"
 
 interface AddContactResponse {
   success: boolean

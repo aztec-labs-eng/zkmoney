@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Network } from "@obsidion/sdk"
-import { resolveAssetConstants } from "../../src/utils"
+import { resolveAssetConstants } from "../../src/assets"
 
 describe("resolveAssetConstants", () => {
   it("returns 18-decimal DAI on sandbox", () => {
