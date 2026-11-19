@@ -3,8 +3,8 @@ import { decodeRequestInline } from "@obsidion/front-core"
 import { bestEffortSync } from "@obsidion/core/errors"
 
 /**
- * In-app route for pasted link text — a full URL from any host (`…/claim#…`, `…/request#…`,
- * `…/link#…`, `…/p#…`, `…/pay/<tag>#…`) or a bare fragment. Paylinks route to `/link`, payment
+ * In-app route for pasted link text — a full URL from any host (`…/link#…`, `…/request#…`,
+ * `…/p#…`, `…/pay/<tag>#…`) or a bare fragment. Paylinks route to `/link`, payment
  * requests to `/request`; null when the text decodes as neither, so a stray paste never
  * navigates. Client-side routing here is what keeps the PXE warm — pasting into the address bar
  * costs a full reload.
