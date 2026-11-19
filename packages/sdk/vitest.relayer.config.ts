@@ -8,7 +8,7 @@ export default defineConfig({
     ...base.test,
     include: [
       "test/sandbox/paylinkSwap.relayer.test.ts",
-      "test/sandbox/paylinkEmailSwap.relayer.test.ts",
+      "test/sandbox/paylinkEmail.relayer.test.ts",
       "test/sandbox/skySavings.relayer.test.ts",
       "test/sandbox/forwardingTable.relayer.test.ts",
       "test/sandbox/vaultMoves.relayer.test.ts",

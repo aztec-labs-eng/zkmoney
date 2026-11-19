@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 import { RowChevron } from "./GlassCircle"
 import { Icon } from "./Icon"
 
@@ -94,6 +94,10 @@ export interface HoldingSelectProps {
   changeLabel?: string
   /** Shows that control. */
   onChange?: () => void
+  /** Whether the choice `onChange` opens in place is showing; its chevron then points up. */
+  expanded?: boolean
+  /** The control, so focus can go back to it when that choice closes. */
+  changeRef?: Ref<HTMLButtonElement>
 }
 
 /** The holding a flow moves through, in a ringed card, with a control to pick another. */
@@ -104,6 +108,8 @@ export function HoldingSelect({
   subtitle,
   changeLabel,
   onChange,
+  expanded,
+  changeRef,
 }: HoldingSelectProps) {
   return (
     <div className="zkm-holding-select">
@@ -117,12 +123,15 @@ export function HoldingSelect({
       </span>
       {onChange && changeLabel && (
         <button
+          ref={changeRef}
           type="button"
           className="zkm-btn-reset zkm-pressable zkm-holding-select__change"
+          aria-haspopup={expanded === undefined ? undefined : "listbox"}
+          aria-expanded={expanded}
           onClick={onChange}
         >
           {changeLabel}
-          <Icon name="chevron-down" size={14} />
+          <Icon name={expanded ? "chevron-up" : "chevron-down"} size={14} />
         </button>
       )}
     </div>
