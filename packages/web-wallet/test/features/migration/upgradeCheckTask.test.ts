@@ -603,6 +603,38 @@ describe("the old versions' reads", () => {
     expect(oldHoldingsRead(session.page.config, ACCOUNT)).toBe(false)
   })
 
+  it("logs a failed holdings write under its code, leaving the holdings unread", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { check, run } = boot(async () => onFlow([old("0a")]), {
+      quote: async () => quoted(7n),
+      writeHoldings: async () => {
+        throw new Error("write failed")
+      },
+    })
+    run.set(FLOW)
+    await flush()
+    expect(check()).toMatchObject({ state: "answered", answer: { holdingsMissing: true } })
+    expect(warn).toHaveBeenCalledWith("[balance.unread]", expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it("logs an old version read that fails under its code, leaving its quote failed", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { check, run } = boot(async () => onFlow([old("0a")]), {
+      quote: async () => {
+        throw new Error("read failed")
+      },
+    })
+    run.set(FLOW)
+    await flush()
+    expect(check()).toMatchObject({ state: "answered", answer: { quoteFailed: true } })
+    expect(warn).toHaveBeenCalledWith(
+      "[balance.unread]",
+      expect.objectContaining({ code: "balance.unread" }),
+    )
+    warn.mockRestore()
+  })
+
   it("misses no holdings a check read once before, when this one leaves one unread", async () => {
     const { session, check, run } = boot(async () => onFlow([old("0a")]), {
       quote: async () => ({ ...quoted(7n), unread: true }),
