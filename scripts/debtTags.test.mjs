@@ -116,3 +116,20 @@ test("a tag over a line the base had untagged adds nothing to the total", () => 
   const added = [tag("local/new"), "export const c = 3"]
   assert.equal(totalOf(CODE, `${CODE}${added.join("\n")}\n`, diff(hunk(3, added))), 1)
 })
+
+test("a tag added beside a kept tag over an old line adds nothing", () => {
+  const base = `${tag("local/a")}\n${CODE}`
+  const head = `${tag("local/a")}\n${tag("local/b", "ZKM-2")}\n${CODE}`
+  const changes = diff(hunk(2, [tag("local/b", "ZKM-2")]))
+  assert.deepEqual(ratchet(base, head, changes), [])
+  assert.equal(totalOf(base, head, changes), 1)
+})
+
+test("a tag in a layout-only hunk keeps its base count when the hunk's line count changes", () => {
+  const base = `if (x) f(a, b)\n${tag("local/a")}\n${CODE}`
+  const added = ["if (x)", "  f(a, b)", `  ${tag("local/a")}`, "  export const a = 1"]
+  const head = `${added.join("\n")}\nexport const b = 2\n`
+  const changes = diff(hunk(1, added, ["if (x) f(a, b)", tag("local/a"), "export const a = 1"]))
+  const { before, after, total } = ratchetCounts(new Map([[F, base]]), new Map([[F, head]]), changesIn(changes))
+  assert.deepEqual([before.get("ZKM-1"), after.get("ZKM-1"), total], [1, 1, 1])
+})
