@@ -129,8 +129,7 @@ export default {
     other: "Add a little ETH so {name} can move the funds.",
     none: "None",
     chip: "${amount}",
-    share:
-      "≈ {gas} of ETH lands with {received} {coin}. The ETH isn't guaranteed: if it can't be bought near its market price, that share arrives as {coin}.",
+    share: "≈ {gas} of ETH lands with {received} {coin}.",
     noShare: "{received} {coin} lands without ETH for gas.",
     extraFee: "+{fee} fee",
     quoting: "Quoting the fee…",
@@ -179,7 +178,7 @@ export default {
     bodyGas: "{amount} reaches {name} on {chain}, with {gas} of ETH for gas.",
     bodyGasDelivered: "{amount} reaches {name} on {chain}, with {gas} ETH for gas.",
     bodyGasSkipped:
-      "{amount} reaches {name} on {chain}. ETH for gas couldn't be bought near its market price, so that share arrives as {coin}.",
+      "{amount} reaches {name} on {chain}. The ETH for gas swap failed, so that share arrived as {coin}.",
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",
