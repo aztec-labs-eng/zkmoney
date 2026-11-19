@@ -36,16 +36,18 @@ export function PickerMenu({
   })
   usePickerDismiss(true, close.current, anchor, trigger)
   return (
-    <div className={styles.menu}>
-      <PickerList
-        label={label}
-        items={items}
-        selected={selected}
-        onPick={(id) => {
-          trigger.current?.focus()
-          onPick(id)
-        }}
-      />
+    <div className={styles.hang}>
+      <div className={styles.menu}>
+        <PickerList
+          label={label}
+          items={items}
+          selected={selected}
+          onPick={(id) => {
+            trigger.current?.focus()
+            onPick(id)
+          }}
+        />
+      </div>
     </div>
   )
 }
