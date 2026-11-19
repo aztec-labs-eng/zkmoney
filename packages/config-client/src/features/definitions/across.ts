@@ -47,10 +47,13 @@ const acrossSchema = z.strictObject({
   spokePool: l1Address.optional(),
   chains: z.array(
     z.strictObject({
+      /** A chain the document's `chains` lists. */
       chainId: z.int().positive(),
-      name: nonEmpty,
+      /** The listed chain's, which a build that reads no list takes from here. */
+      name: nonEmpty.optional(),
       etaMinutes: z.int().positive(),
-      rpcUrl: httpUrl,
+      /** The listed chain's, which a build that reads no list takes from here. */
+      rpcUrl: httpUrl.optional(),
       /** Tokens a wallet on this chain can bridge in. */
       in: z.array(inToken),
       /** Tokens a withdrawal can land here. Needs the `exit` role. */
@@ -66,14 +69,21 @@ const acrossSchema = z.strictObject({
 
 function checkChains(
   { chains }: z.infer<typeof acrossSchema>,
-  { l1ChainId }: FeatureContext,
+  context: FeatureContext,
 ): FeatureIssue[] {
   const issues: FeatureIssue[] = []
   const chainIds = new Set<number>()
   chains.forEach((chain, index) => {
     const at = ["chains", index]
-    if (chain.chainId === l1ChainId)
-      issues.push({ message: `lists the L1 chain ${chain.chainId}`, path: [...at, "chainId"] })
+    const listed = context.chains.find((c) => c.chainId === chain.chainId)
+    if (!listed)
+      issues.push({
+        message: `names chain ${chain.chainId}, which the document's chains do not list`,
+        path: [...at, "chainId"],
+      })
+    for (const key of ["name", "rpcUrl"] as const)
+      if (listed && chain[key] !== undefined && chain[key] !== listed[key])
+        issues.push({ message: `differs from the listed chain's ${key}`, path: [...at, key] })
     if (chainIds.has(chain.chainId))
       issues.push({ message: `lists chain ${chain.chainId} twice`, path: [...at, "chainId"] })
     chainIds.add(chain.chainId)
@@ -105,6 +115,13 @@ export const acrossFeature = defineFeature({
   schema: acrossSchema,
   oxide: { exit: EXIT_ROLE },
   check: checkChains,
+  resolve: (payload, { chains }) => ({
+    ...payload,
+    chains: payload.chains.map((chain) => {
+      const { name, rpcUrl } = chains.find((c) => c.chainId === chain.chainId)!
+      return { ...chain, name, rpcUrl }
+    }),
+  }),
   onChain: ({ multicallHandler, spokePool, chains }) => ({
     l1Contracts: [
       ...(multicallHandler ? [{ path: ["multicallHandler"], address: multicallHandler }] : []),

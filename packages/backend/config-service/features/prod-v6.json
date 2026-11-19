@@ -2,6 +2,58 @@
   "schemaVersion": "1",
   "profileId": "prod-v6",
   "network": "mainnet",
+  "chains": [
+    {
+      "chainId": 8453,
+      "name": "Base",
+      "rpcUrl": "https://base-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 42161,
+      "name": "Arbitrum",
+      "rpcUrl": "https://arb-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 999,
+      "name": "HyperEVM",
+      "rpcUrl": "https://hyperliquid-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 480,
+      "name": "World Chain",
+      "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 43114,
+      "name": "Avalanche",
+      "rpcUrl": "https://avax-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 143,
+      "name": "Monad",
+      "rpcUrl": "https://monad-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 9745,
+      "name": "Plasma",
+      "rpcUrl": "https://plasma-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 4326,
+      "name": "MegaETH",
+      "rpcUrl": "https://megaeth-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 56,
+      "name": "BNB Smart Chain",
+      "rpcUrl": "https://bnb-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    },
+    {
+      "chainId": 5042,
+      "name": "ARC",
+      "rpcUrl": "https://arc-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX"
+    }
+  ],
   "features": {
     "across": {
       "apiUrl": "https://app.across.to/api",
@@ -15,7 +67,7 @@
           "chainId": 8453,
           "name": "Base",
           "etaMinutes": 2,
-          "rpcUrl": "https://mainnet.base.org",
+          "rpcUrl": "https://base-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -53,7 +105,7 @@
           "chainId": 42161,
           "name": "Arbitrum",
           "etaMinutes": 2,
-          "rpcUrl": "https://arb1.arbitrum.io/rpc",
+          "rpcUrl": "https://arb-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -91,7 +143,7 @@
           "chainId": 999,
           "name": "HyperEVM",
           "etaMinutes": 2,
-          "rpcUrl": "https://rpc.hyperliquid.xyz/evm",
+          "rpcUrl": "https://hyperliquid-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -121,7 +173,7 @@
           "chainId": 480,
           "name": "World Chain",
           "etaMinutes": 7,
-          "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/public",
+          "rpcUrl": "https://worldchain-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -147,7 +199,7 @@
           "chainId": 43114,
           "name": "Avalanche",
           "etaMinutes": 7,
-          "rpcUrl": "https://api.avax.network/ext/bc/C/rpc",
+          "rpcUrl": "https://avax-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -185,7 +237,7 @@
           "chainId": 143,
           "name": "Monad",
           "etaMinutes": 7,
-          "rpcUrl": "https://rpc-mainnet.monadinfra.com",
+          "rpcUrl": "https://monad-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -219,7 +271,7 @@
           "chainId": 9745,
           "name": "Plasma",
           "etaMinutes": 7,
-          "rpcUrl": "https://rpc.plasma.to",
+          "rpcUrl": "https://plasma-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDT",
@@ -241,7 +293,7 @@
           "chainId": 4326,
           "name": "MegaETH",
           "etaMinutes": 7,
-          "rpcUrl": "https://mainnet.megaeth.com/rpc",
+          "rpcUrl": "https://megaeth-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDT",
@@ -258,7 +310,7 @@
           "chainId": 56,
           "name": "BNB Smart Chain",
           "etaMinutes": 7,
-          "rpcUrl": "https://bsc-dataseed1.binance.org",
+          "rpcUrl": "https://bnb-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",
@@ -292,7 +344,7 @@
           "chainId": 5042,
           "name": "ARC",
           "etaMinutes": 7,
-          "rpcUrl": "https://rpc.mainnet.arc.io",
+          "rpcUrl": "https://arc-mainnet.g.alchemy.com/v2/VmTdJcS8mIxdOgFQsTfmX",
           "in": [
             {
               "symbol": "USDC",

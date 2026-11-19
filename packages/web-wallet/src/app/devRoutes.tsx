@@ -107,6 +107,10 @@ const WITHDRAW_MOCKS = {
   "address-fresh": { group: "Address", about: "Resolved, High privacy" },
   "address-used": { group: "Address", about: "Has transactions, Medium privacy" },
   "address-exposed": { group: "Address", about: "Linked deposit, Exposed" },
+  "address-other-chain": {
+    group: "Address",
+    about: "Has transactions on Base only, Medium privacy",
+  },
   "address-ens": { group: "Address", about: "rainbow.eth resolved" },
   "address-screened": {
     group: "Address",

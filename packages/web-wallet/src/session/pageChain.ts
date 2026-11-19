@@ -105,9 +105,9 @@ export interface PageChain {
   executorPortalAt(address: Address): QueryEntry<Address>
   /** The withdrawal subsidy the executor at `address` created. */
   executorSubsidyAt(address: Address): QueryEntry<Address>
-  /** The public client of a bridge chain the profile lists, one per chain; another throws. */
-  bridgeChainClient(chainId: number): PublicClient<Transport, Chain>
-  /** Reads on the bridge chains over {@link bridgeChainClient}. */
+  /** The public client of a chain the features document lists, one per chain; another throws. */
+  listedChainClient(chainId: number): PublicClient<Transport, Chain>
+  /** Reads on the bridge chains over {@link listedChainClient}. */
   originChain: OriginChain
   /** The bridge-out `provider`, one per page; null where the profile does not configure it. */
   bridgeOut(provider: BridgeOutProviderId): BridgeOutTracking | null

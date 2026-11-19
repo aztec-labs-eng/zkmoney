@@ -135,6 +135,8 @@ export type ErrorCode =
   | "paylink.termsMismatch"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
+  /** An endpoint the user typed did not answer; `detail` says how it failed. */
+  | "config.unreachable"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */
   | "holding.missingRole"
   /** A holding feature binds a bridge its deployment does not list. */

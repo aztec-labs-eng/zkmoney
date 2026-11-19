@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import {
   featuresUrlOf,
   parseFeaturesDocument,
@@ -14,6 +14,12 @@ import { reloadPage } from "../platform/storage/walletStorage"
 import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
+import {
+  assembleFeaturesDocument,
+  routeIssues,
+  splitFeaturesDocument,
+  type SplitFeaturesDocument,
+} from "./featuresSections"
 import { useDomEffect } from "../ui/useDomEffect"
 import { WalletError } from "@obsidion/core/errors"
 import { fmt } from "../lib/fmt"
@@ -24,10 +30,15 @@ const PROFILE_URL = import.meta.env.VITE_CONFIG_PROFILE_URL as string | undefine
 const EXPECTED_PROFILE_ID = import.meta.env.VITE_CONFIG_EXPECTED_PROFILE_ID
 const NETWORK = import.meta.env.VITE_NETWORK ?? "sandbox"
 
+type Row = [label: string, value: string]
+
 /** What the summary shows of a valid document. */
 interface DocumentSummary {
-  identity: [label: string, value: string][]
-  rows: [label: string, value: string][]
+  identity: Row[]
+  /** `section` is the featuresSections key the row's Edit opens. */
+  rows: [label: string, value: string, section?: string][]
+  /** One table per section, titled by its id; no rows means the document does not set it. */
+  tables?: { key: string; title: string; rows?: Row[] }[]
   /** Fields the build overrides. */
   overridden: string[]
 }
@@ -39,6 +50,8 @@ interface DocumentSpec {
   url: string | undefined
   /** Throws what is wrong with `text`; returns its summary. */
   validate(text: string): DocumentSummary
+  /** The issue lines of a `validate` error. */
+  issues(message: string): string[]
   words: typeof copy.profile | typeof copy.features
 }
 
@@ -82,12 +95,20 @@ const PROFILE: DocumentSpec = {
       ].filter((field): field is string => !!field),
     }
   },
+  issues: errorMessages,
   words: copy.profile,
 }
 
-function featuresSummary(document: FeaturesDocument): DocumentSummary {
+function featuresSummary(document: FeaturesDocument, data: unknown): DocumentSummary {
   const { across } = document.features
   const row = copy.features.row
+  const featureRows: Partial<Record<string, Row[]>> = {
+    across: across && [
+      [row.chains, across.chains.map((chain) => chain.name).join(", ") || row.none],
+      [row.exit, across.oxide.exit ?? row.notBound],
+    ],
+  }
+  const [chains, ...features] = splitFeaturesDocument(data).sections
   return {
     identity: [
       [row.name, document.profileId],
@@ -95,14 +116,13 @@ function featuresSummary(document: FeaturesDocument): DocumentSummary {
     ],
     rows: [
       [row.network, document.network],
-      [row.features, Object.keys(document.features).join(", ") || row.none],
-      ...(across
-        ? ([
-            [row.acrossChains, across.chains.map((chain) => chain.name).join(", ") || row.none],
-            [row.acrossExit, across.oxide.exit ?? row.notBound],
-          ] as [string, string][])
-        : []),
+      [row.chains, document.chains.map((chain) => chain.name).join(", ") || row.none, chains.key],
     ],
+    tables: features.map(({ key, label = key, text }) => ({
+      key,
+      title: label,
+      rows: text.trim() ? featureRows[label] ?? [] : undefined,
+    })),
     overridden: [],
   }
 }
@@ -116,9 +136,18 @@ const FEATURES: DocumentSpec = {
     parseServedFeatures(data, {
       expected: { profileId: EXPECTED_PROFILE_ID, network: parseNetwork(NETWORK) },
     })
-    return featuresSummary(parseFeaturesDocument(data))
+    return featuresSummary(parseFeaturesDocument(data), data)
   },
+  issues: (message) => message.split("\n").filter(Boolean),
   words: copy.features,
+}
+
+function splitText(text: string): SplitFeaturesDocument {
+  try {
+    return splitFeaturesDocument(JSON.parse(text))
+  } catch {
+    return splitFeaturesDocument(undefined)
+  }
 }
 
 function errorMessages(message: string): string[] {
@@ -128,12 +157,36 @@ function errorMessages(message: string): string[] {
     : [message]
 }
 
-function SummaryRow({ label, value }: { label: string; value: string }) {
+function SummaryRow({
+  label,
+  value,
+  onEdit,
+}: {
+  label: string
+  value: string
+  onEdit?: () => void
+}) {
   return (
     <div className="ww-config-profile__row">
-      <span>{label}</span>
+      <span className="ww-config-profile__label">
+        {label}
+        {onEdit && <EditButton onClick={onEdit} />}
+      </span>
       <span>{value}</span>
     </div>
+  )
+}
+
+function EditButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-config-profile__edit"
+      aria-label={copy.features.edit}
+      onClick={onClick}
+    >
+      <Icon name="pencil" size={14} color="currentColor" />
+    </button>
   )
 }
 
@@ -151,6 +204,10 @@ export function FeaturesModal({ onClose }: { onClose: () => void }) {
 function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: () => void }) {
   const { words } = spec
   const [text, setText] = useState("")
+  /** The featuresSections key being edited on its own. */
+  const [section, setSection] = useState<string>()
+  /** The sections once the user changed one; until then they are read from `text`. */
+  const [edited, setEdited] = useState<SplitFeaturesDocument>()
   const [summaryText, setSummaryText] = useState("")
   const [sourceUrl, setSourceUrl] = useState(spec.url ?? "")
   const [loading, setLoading] = useState(true)
@@ -160,6 +217,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
   const [saveError, setSaveError] = useState<string>()
   const [editing, setEditing] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
+  const inEditor = editing || section !== undefined
   const userSelectedText = useRef(false)
   const editButton = useRef<HTMLButtonElement>(null)
   const urlRequest = useRef<AbortController | null>(null)
@@ -175,11 +233,11 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
   }
 
   useDomEffect(() => {
-    if (editing) {
+    if (inEditor) {
       const scroll = editButton.current?.closest<HTMLElement>(".ww-page-modal__scroll")
       if (scroll) scroll.scrollTop = 0
     }
-  }, [editing])
+  }, [inEditor])
 
   useEffect(() => () => urlRequest.current?.abort(), [])
 
@@ -220,27 +278,62 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     return () => controller.abort()
   }, [spec, words])
 
-  const parsed = useMemo(() => {
-    if (!text) return undefined
+  const split = useMemo(
+    () => (section === undefined ? undefined : edited ?? splitText(text)),
+    [section, edited, text],
+  )
+  const sectionEntry = split?.sections.find(({ key }) => key === section)
+  const draft = useMemo(() => {
+    if (!edited) return { text }
     try {
-      return { value: spec.validate(text) }
+      return { text: JSON.stringify(assembleFeaturesDocument(edited), null, 2) }
+    } catch (error) {
+      return { text: "", invalid: (error as WalletError).data }
+    }
+  }, [edited, text])
+  const parsed = useMemo(() => {
+    if (!draft.text) return undefined
+    try {
+      return { value: spec.validate(draft.text) }
     } catch (error) {
       // eslint-disable-next-line local/message-in-state -- ZKM-1895
       return { error: (error as Error).message }
     }
-  }, [spec, text])
+  }, [spec, draft.text])
   const summary = parsed?.value
-  const issues = urlError
+  const allIssues = urlError
     ? errorMessages(urlError)
     : parsed?.error
-    ? errorMessages(parsed.error)
+    ? spec.issues(parsed.error)
     : []
+  const routed =
+    section !== undefined && !urlError
+      ? routeIssues(allIssues, [section])
+      : { document: allIssues, sections: {} as Record<string, string[]> }
+  const issues = routed.document
+  const sectionIssues =
+    section === undefined
+      ? []
+      : draft.invalid?.section === section
+      ? [fmt(copy.features.invalidJson, { reason: draft.invalid.reason ?? "" })]
+      : routed.sections[section] ?? []
+  const editSection = (value: string) => {
+    if (!split) return
+    selectText()
+    setEdited({
+      ...split,
+      sections: split.sections.map((entry) =>
+        entry.key === section ? { ...entry, text: value } : entry,
+      ),
+    })
+    setSaveError(undefined)
+  }
   const overridden = summary?.overridden ?? []
 
   const save = () => {
     if (!PROFILE_URL || !parsed?.value || losesTransaction || loadingUrl) return
     try {
-      saveConfigDraft(spec.kind, PROFILE_URL, text)
+      saveConfigDraft(spec.kind, PROFILE_URL, draft.text)
       void reloadPage()
     } catch (error) {
       // eslint-disable-next-line local/message-in-state -- ZKM-1895
@@ -262,11 +355,13 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     urlRequest.current?.abort()
     setLoadingUrl(false)
     setText(summaryText)
+    setEdited(undefined)
     setSourceUrl(spec.url ?? "")
     setUrlError(undefined)
     setSaveError(undefined)
     setShowErrors(false)
     setEditing(false)
+    setSection(undefined)
   }
 
   const loadFromUrl = async () => {
@@ -307,10 +402,10 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     <PageModal
       title={words.title}
       onClose={onClose}
-      fitContent={!editing}
+      fitContent={!inEditor}
       footer={
         <div className="ww-config-profile__actions">
-          {editing ? (
+          {inEditor ? (
             <PrimaryGradientButton
               title={copy.saveAndReload}
               isDisabled={!parsed?.value || losesTransaction || loadingUrl}
@@ -330,7 +425,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
         </div>
       }
     >
-      {summary && !editing && (
+      {summary && !inEditor && (
         <div className="ww-config-profile__identity">
           {summary.identity.map(([label, value]) => (
             <div key={label} className="ww-config-profile__identity-field">
@@ -340,10 +435,10 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
           ))}
         </div>
       )}
-      <PageModalPanel scrollable={!editing}>
+      <PageModalPanel scrollable={!inEditor}>
         <div
           className={
-            editing
+            inEditor
               ? "ww-config-profile__body ww-config-profile__body--editing"
               : "ww-config-profile__body"
           }
@@ -356,11 +451,61 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
             </p>
           )}
           <div className="ww-config-profile__editor-section">
-            {summary && !editing && (
-              <div className="ww-config-profile__summary">
-                {summary.rows.map(([label, value]) => (
-                  <SummaryRow key={label} label={label} value={value} />
+            {summary && !inEditor && (
+              <>
+                <div className="ww-config-profile__summary">
+                  {summary.rows.map(([label, value, key]) => (
+                    <SummaryRow
+                      key={label}
+                      label={label}
+                      value={value}
+                      onEdit={key === undefined ? undefined : () => setSection(key)}
+                    />
+                  ))}
+                </div>
+                {summary.tables?.map(({ key, title, rows }) => (
+                  <div key={key} className="ww-config-profile__summary">
+                    <div className="ww-config-profile__table-head">
+                      <strong>{title}</strong>
+                      <EditButton onClick={() => setSection(key)} />
+                    </div>
+                    {rows ? (
+                      rows.map(([label, value]) => (
+                        <SummaryRow key={label} label={label} value={value} />
+                      ))
+                    ) : (
+                      <p className="ww-config-profile__note">{copy.features.notSet}</p>
+                    )}
+                  </div>
                 ))}
+              </>
+            )}
+            {sectionEntry && (
+              <div className="ww-config-profile__json-panel">
+                <div className="ww-config-profile__json-section">
+                  <label htmlFor="ww-config-profile-section">
+                    {sectionEntry.label ?? copy.features.chainsLabel}
+                  </label>
+                  <textarea
+                    id="ww-config-profile-section"
+                    value={sectionEntry.text}
+                    wrap="soft"
+                    onChange={(event) => editSection(event.target.value)}
+                    spellCheck={false}
+                    aria-invalid={sectionIssues.length > 0}
+                    aria-describedby={
+                      sectionIssues.length ? "ww-config-profile-section-issues" : undefined
+                    }
+                  />
+                  {!sectionEntry.text.trim() && sectionEntry.label && (
+                    <p className="ww-config-profile__note">{copy.features.notSet}</p>
+                  )}
+                  {sectionIssues.length > 0 && (
+                    <p id="ww-config-profile-section-issues" className="ww-config-profile__error">
+                      {sectionIssues.join("\n")}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             {editing && (
@@ -414,7 +559,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
                 />
               </div>
             )}
-            {editing && (
+            {inEditor && (
               <button
                 ref={editButton}
                 type="button"

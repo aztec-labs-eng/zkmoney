@@ -9,8 +9,19 @@ import {
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
-import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
-import type { AddressFacts, L1AddressActivity } from "./addressFacts"
+import {
+  historyChains,
+  listedChainActivity,
+  localVerdict,
+  useDepositFunders,
+  withdrawalsTo,
+} from "./addressFacts"
+import type {
+  AddressFacts,
+  HistoryChain,
+  L1AddressActivity,
+  NamedChainActivity,
+} from "./addressFacts"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
 import { useWithdrawals } from "./useWithdrawals"
@@ -27,24 +38,36 @@ export interface WalletPrivacy {
   withdrawals: number
   /** Its ETH on L1; undefined when the read did not answer. */
   balance?: bigint
+  /** The chains where it has history: the L1 first. */
+  historyOn: readonly HistoryChain[]
 }
 
-/** Rates one address from its facts; an ether.fi address is named by the app. */
-export function ratePrivacy(facts: AddressFacts, etherfi: boolean): WalletPrivacy {
+/**
+ * Rates one address from its facts; an ether.fi address is named by the app. History on any chain
+ * counts, but only the L1's reads can rule it out.
+ */
+export function ratePrivacy(
+  facts: AddressFacts,
+  etherfi: boolean,
+  l1: HistoryChain,
+): WalletPrivacy {
   const { local, nonce, balance, withdrawals } = facts
+  const historyOn = historyChains(facts, l1)
   const activity =
-    nonce === undefined || balance === undefined ? undefined : nonce > 0 || balance > 0n
+    historyOn.length > 0 ? true : nonce === undefined || balance === undefined ? undefined : false
   const ensName = facts.ensName || undefined
   const ring = privacyRing({ local, activity, named: etherfi || !!ensName })
-  return { ring, level: privacyLevel(ring), etherfi, ensName, withdrawals, balance }
+  return { ring, level: privacyLevel(ring), etherfi, ensName, withdrawals, balance, historyOn }
 }
 
 /**
  * Rates each saved wallet from its L1 activity and, but for an ether.fi address, its ENS name. Each
- * rating shows once both read and the deposits load; a new mount reads the activity again.
+ * rating shows once both read and the deposits load; a new mount reads the activity again. The
+ * listed chains' reads count as they answer, never holding a rating back.
  */
 export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPrivacy> {
   const { page } = useSession()
+  const { id: chainId, name } = page.config.l1Chain
   const { records } = useWithdrawals()
   const funders = useDepositFunders()
   const asked = wallets.map((w) => `${w.address}:${isEtherfiContact(w.entry)}`).join(",")
@@ -55,8 +78,12 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
       .map((key) => {
         const [address, etherfi] = key.split(":") as [Address, string]
         return derived(
-          [page.l1AddressActivity(address), etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address)],
-          (activity, name) => ({ activity, name }),
+          [
+            page.l1AddressActivity(address),
+            etherfi === "true" ? ETHERFI_NAME : page.chain.ensName(address),
+            listedChainActivity(page.config.chains, page.chainAddressActivity, address),
+          ],
+          (activity, name, chains) => ({ activity, name, chains }),
         )
       })
     return derived(entries, (...states: readonly WalletReads[]) => states)
@@ -72,20 +99,22 @@ export function useWalletPrivacy(wallets: SavedL1Wallet[]): Map<string, WalletPr
         const lower = wallet.address.toLowerCase()
         const facts = {
           ...read.activity.value,
+          chains: read.chains,
           ensName: read.name.status === "ready" ? read.name.value : undefined,
           local: localVerdict(lower, records, contacts, funders.addresses),
           withdrawals: withdrawalsTo(lower, records),
           localRead: true,
         }
-        return [[lower, ratePrivacy(facts, isEtherfiContact(wallet.entry))]]
+        return [[lower, ratePrivacy(facts, isEtherfiContact(wallet.entry), { chainId, name })]]
       }),
     )
-  }, [wallets, records, funders, states])
+  }, [wallets, records, funders, states, chainId, name])
 }
 
 interface WalletReads {
   activity: QueryState<L1AddressActivity>
   name: QueryState<string | null>
+  chains: readonly NamedChainActivity[]
 }
 
 /** An ether.fi address reads no name: the app names it. */

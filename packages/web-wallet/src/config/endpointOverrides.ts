@@ -1,8 +1,8 @@
 /**
  * Endpoint overrides the user saves in the endpoint editor — the Aztec node with an optional API
- * key, the old network's node an upgrade reads, the L1 RPC and the enclave — one device-scoped
- * storage record, in this browser only. Config resolution reads it at boot, on web and desktop
- * alike.
+ * key, the old network's node an upgrade reads, the L1 RPC, the enclave and the RPC of each chain
+ * the features document lists — one device-scoped storage record, in this browser only. Config
+ * resolution reads it at boot, on web and desktop alike.
  */
 import { sha256 } from "@noble/hashes/sha2"
 import { WalletError } from "@obsidion/core/errors"
@@ -10,10 +10,18 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
 export type EndpointKind = "node" | "sourceNode" | "l1Rpc" | "enclave"
+/** A listed chain's RPC override, by chain id. */
+export type ChainOverrides = Readonly<Partial<Record<number, string>>>
 /** A key is only ever stored and read beside the node URL it was saved with. */
-export type EndpointOverrides = Partial<Record<EndpointKind, string>> & { nodeApiKey?: string }
+export type EndpointOverrides = Partial<Record<EndpointKind, string>> & {
+  nodeApiKey?: string
+  chains?: ChainOverrides
+}
 /** What the editor submits; an empty or absent value means no override. */
-export type EndpointValues = Partial<Record<EndpointKind, string>> & { nodeApiKey?: string }
+export type EndpointValues = Partial<Record<EndpointKind, string>> & {
+  nodeApiKey?: string
+  chains?: ChainOverrides
+}
 
 const KINDS: EndpointKind[] = ["node", "sourceNode", "l1Rpc", "enclave"]
 const STORAGE_KEY = "webwallet.endpoints"
@@ -89,20 +97,41 @@ export function readEndpointOverrides(): EndpointOverrides {
     const key = (record as Record<string, unknown>).nodeApiKey
     const apiKey = typeof key === "string" ? storableApiKey(key) : undefined
     if (overrides.node !== undefined && apiKey !== undefined) overrides.nodeApiKey = apiKey
+    const chains = storedChains((record as Record<string, unknown>).chains)
+    if (chains !== undefined) overrides.chains = chains
     return overrides
   } catch {
     return {}
   }
 }
 
+/** The chain entries that validate, keyed by a positive integer chain id; undefined when none. */
+function storedChains(raw: unknown): ChainOverrides | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined
+  const chains: Partial<Record<number, string>> = {}
+  for (const [id, value] of Object.entries(raw)) {
+    if (!/^[1-9]\d*$/.test(id) || typeof value !== "string") continue
+    const url = storableOverride("l1Rpc", value)
+    if (url !== undefined) chains[Number(id)] = url
+  }
+  return Object.keys(chains).length ? chains : undefined
+}
+
 export type EndpointWriteResult =
   | { ok: true }
-  | { ok: false; reason: "invalid"; kind: EndpointKind | "nodeApiKey" }
+  | { ok: false; reason: "invalid"; kind: EndpointKind | "nodeApiKey" | `chain:${number}` }
   | { ok: false; reason: "changed" }
   | { ok: false; reason: "storage" }
 
+const sameChains = (a: ChainOverrides = {}, b: ChainOverrides = {}) => {
+  const ids = Object.keys(a)
+  return ids.length === Object.keys(b).length && ids.every((id) => a[Number(id)] === b[Number(id)])
+}
+
 export const sameOverrides = (a: EndpointOverrides, b: EndpointOverrides) =>
-  KINDS.every((kind) => a[kind] === b[kind]) && a.nodeApiKey === b.nodeApiKey
+  KINDS.every((kind) => a[kind] === b[kind]) &&
+  a.nodeApiKey === b.nodeApiKey &&
+  sameChains(a.chains, b.chains)
 
 /**
  * Replaces the record with `next` (an empty value means no override) in one write, then reads it
@@ -128,6 +157,14 @@ export function writeEndpointOverrides(
     }
     record.nodeApiKey = apiKey
   }
+  const chains: Partial<Record<number, string>> = {}
+  for (const [id, typed] of Object.entries(next.chains ?? {})) {
+    if ((typed ?? "").trim() === "") continue
+    const url = storableOverride("l1Rpc", typed!)
+    if (url === undefined) return { ok: false, reason: "invalid", kind: `chain:${Number(id)}` }
+    chains[Number(id)] = url
+  }
+  if (Object.keys(chains).length) record.chains = chains
   try {
     if (!sameOverrides(readEndpointOverrides(), seen)) return { ok: false, reason: "changed" }
     if (Object.keys(record).length === 0) deviceStorage.removeItem(STORAGE_KEY)

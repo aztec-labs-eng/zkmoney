@@ -58,9 +58,9 @@
   width: 18px;
   height: 18px;
 }
-/* Under the head's text. */
+/* Under the head's text: the icon's 18px plus the 6px gap. */
 .privacyRetry.privacyRetry {
-  padding-left: 16px;
+  padding-left: 24px;
 }
 .privacy p {
   margin: 0;
@@ -68,9 +68,14 @@
   line-height: 1.4;
   color: var(--text-secondary);
 }
+/* The new-tab icon centers on the name and never wraps away from it. */
 .privacy a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--text-primary);
   text-decoration: underline;
+  white-space: nowrap;
 }
 
 .or {

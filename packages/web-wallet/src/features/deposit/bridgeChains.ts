@@ -410,17 +410,23 @@ export function bridgeInSource(
   return { provider: across, deposits: across }
 }
 
-/** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
-export function bridgeChainClients(
-  config: Pick<WebWalletConfig, "features">,
+/** Calls per JSON-RPC batch: a saved-wallet list reads every chain at once; public RPCs cap it. */
+const BATCH_SIZE = 20
+
+/** A listed chain's public client, one per chain of the features document; another throws. */
+export function listedChainClients(
+  config: Pick<WebWalletConfig, "chains">,
 ): (chainId: number) => PublicClient<Transport, Chain> {
   const clients = new Map<number, PublicClient<Transport, Chain>>()
   return (chainId) => {
     let client = clients.get(chainId)
     if (!client) {
-      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
-      if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
-      client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
+      const chain = config.chains.find((c) => c.chainId === chainId)
+      if (!chain) throw new WalletError("invariant", `No listed chain ${chainId} to read`)
+      client = createPublicClient({
+        chain: bridgeChainFor(chain),
+        transport: http(undefined, { batch: { batchSize: BATCH_SIZE } }),
+      })
       clients.set(chainId, client)
     }
     return client

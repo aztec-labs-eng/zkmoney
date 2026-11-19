@@ -21,6 +21,7 @@ function doc(): Doc {
     schemaVersion: "1",
     profileId: "mock-v1",
     network: "testnet",
+    chains: [{ chainId: 1001, name: "Mock chain", rpcUrl: "https://rpc.mock.example" }],
     features: {
       across: {
         apiUrl: "https://across.mock.example",
@@ -28,9 +29,7 @@ function doc(): Doc {
         chains: [
           {
             chainId: 1001,
-            name: "Mock chain",
             etaMinutes: 2,
-            rpcUrl: "https://rpc.mock.example",
             contracts: [MOCK_SPOKE_POOL],
             in: [
               { symbol: "USDC", address: MOCK_TOKEN },
@@ -57,11 +56,36 @@ describe("the across feature", () => {
     expect(across?.chains[0]?.out?.[0]?.symbol).toBe("USDC")
   })
 
+  it.each<[string, (d: Doc) => void]>([
+    ["names neither", () => {}],
+    [
+      "repeats both",
+      (d) =>
+        Object.assign(d.features.across.chains[0], {
+          name: "Mock chain",
+          rpcUrl: "https://rpc.mock.example",
+        }),
+    ],
+  ])("takes a chain's name and RPC from the listed chain when it %s", (_, edit) => {
+    const chain = parseFeaturesDocument(changed(edit)).features.across?.chains[0]
+    expect([chain?.name, chain?.rpcUrl]).toEqual(["Mock chain", "https://rpc.mock.example"])
+  })
+
   it.each<[string, (d: Doc) => void, RegExp]>([
     [
-      "the L1 as a bridge chain",
-      (d) => (d.features.across.chains[0].chainId = 11155111),
-      /L1 chain/,
+      "a chain the document does not list",
+      (d) => (d.features.across.chains[0].chainId = 1002),
+      /chain 1002, which the document's chains do not list/,
+    ],
+    [
+      "a name other than the listed chain's",
+      (d) => (d.features.across.chains[0].name = "Mock other"),
+      /listed chain's name/,
+    ],
+    [
+      "an RPC other than the listed chain's",
+      (d) => (d.features.across.chains[0].rpcUrl = "https://rpc.mock-other.example"),
+      /listed chain's rpcUrl/,
     ],
     [
       "a chain twice",

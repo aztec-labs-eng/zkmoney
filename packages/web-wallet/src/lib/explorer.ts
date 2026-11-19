@@ -26,7 +26,22 @@ const EXPLORERS: Record<number, string> = {
   5042: "https://explorer.arc.io",
 }
 
+/** What each explorer calls itself, where its chain's name alone would not say it. */
+const EXPLORER_NAMES: Record<number, string> = {
+  1: "Etherscan",
+  11155111: "Etherscan",
+  8453: "BaseScan",
+  42161: "Arbiscan",
+  10: "Optimism Etherscan",
+  137: "PolygonScan",
+  999: "HyperEVMScan",
+  5042: "Arc Explorer",
+}
+
 const explorerOrigin = (chainId: number): string | null => EXPLORERS[chainId] ?? null
+
+/** The explorer's own name; undefined where none is listed. */
+export const explorerName = (chainId: number): string | undefined => EXPLORER_NAMES[chainId]
 
 /** A tx link, or null on chains with no public explorer (local anvil). */
 export function l1TxUrl(chainId: number, txHash: string): string | null {

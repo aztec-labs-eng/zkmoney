@@ -2,13 +2,16 @@
  * What the chain and this wallet know about one L1 address. The fresh verdict and the privacy
  * rating both derive from it.
  */
-import type { Address, PublicClient } from "viem"
 import { useMemo } from "react"
+import type { Address, PublicClient } from "viem"
+import type { ListedChain } from "@obsidion/config-client"
 import {
   derived,
   memoryStore,
+  useDebouncedKey,
   useLookup,
   useStore,
+  type QueryEntry,
   type QueryFactory,
   type QueryState,
   type ReadonlyStore,
@@ -23,11 +26,26 @@ import type {
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 
-/** Each chain fact is undefined when its read did not answer. */
-export interface AddressFacts {
-  code?: boolean
+/** An address's nonce and balance on one chain; each undefined when its read did not answer. */
+export interface ChainActivity {
   nonce?: number
   balance?: bigint
+}
+
+/** A chain, by its id and the name it shows by. */
+export interface HistoryChain {
+  chainId: number
+  name: string
+}
+
+/** A listed chain's read that answered. */
+export type NamedChainActivity = ChainActivity & HistoryChain
+
+/** Each chain fact is undefined when its read did not answer; the L1's are the top-level ones. */
+export interface AddressFacts extends ChainActivity {
+  code?: boolean
+  /** The listed chains whose reads answered. */
+  chains: readonly NamedChainActivity[]
   /** Undefined when not read or the read did not answer; null when there is no name. */
   ensName?: string | null
   /** What this wallet already did with the address. */
@@ -40,6 +58,14 @@ export interface AddressFacts {
 
 /** An address's activity on the L1; each fact is undefined when its read did not answer. */
 export type L1AddressActivity = Pick<AddressFacts, "code" | "nonce" | "balance">
+
+const hasHistory = ({ nonce, balance }: ChainActivity) => (nonce ?? 0) > 0 || (balance ?? 0n) > 0n
+
+/** The chains where the address has history: the L1 first. */
+export const historyChains = (facts: AddressFacts, l1: HistoryChain): HistoryChain[] => [
+  ...(hasHistory(facts) ? [l1] : []),
+  ...facts.chains.filter(hasHistory).map(({ chainId, name }) => ({ chainId, name })),
+]
 
 export type AddressFactsRead =
   | { kind: "idle" }
@@ -155,10 +181,48 @@ export function l1AddressActivities(
   })
 }
 
-/** The facts from the L1 activity, the ENS name and the wallet's own records. */
+/**
+ * Each address's nonce and balance on one listed chain. A saved-wallet list reads every chain for
+ * every wallet, so a read stays fresh for five minutes rather than being made again on each mount.
+ */
+export function chainAddressActivities(
+  query: QueryFactory,
+  client: (chainId: number) => Pick<PublicClient, "getTransactionCount" | "getBalance">,
+) {
+  return query<[number, Address], ChainActivity>("chainAddressActivity", {
+    load: async (chainId, address) => {
+      const chain = client(chainId)
+      const [nonce, balance] = await Promise.allSettled([
+        chain.getTransactionCount({ address }),
+        chain.getBalance({ address }),
+      ])
+      return { nonce: settled(nonce), balance: settled(balance) }
+    },
+    stale: CHAIN_ACTIVITY_STALE_MS,
+  })
+}
+
+const CHAIN_ACTIVITY_STALE_MS = 5 * 60_000
+
+/** `address`'s reads on the listed `chains` that answered; one still out or failed is left out. */
+export function listedChainActivity(
+  chains: readonly ListedChain[],
+  entry: (chainId: number, address: Address) => QueryEntry<ChainActivity>,
+  address: Address,
+): ReadonlyStore<readonly NamedChainActivity[]> {
+  const reads = chains.map(({ chainId, name }) =>
+    derived([entry(chainId, address)], (state): NamedChainActivity[] =>
+      state.status === "ready" ? [{ ...state.value, chainId, name }] : [],
+    ),
+  )
+  return derived(reads, (...answered) => answered.flat())
+}
+
+/** The facts from the chain reads, the ENS name and the wallet's own records. */
 export function addressFacts(
   address: Address,
   activity: L1AddressActivity,
+  chains: readonly NamedChainActivity[],
   ensName: string | null | undefined,
   withdrawals: { records: readonly WithdrawalRecord[]; read: boolean },
   contacts: { records: readonly Contact[]; read: boolean },
@@ -167,6 +231,7 @@ export function addressFacts(
   const target = address.toLowerCase()
   return {
     ...activity,
+    chains,
     ensName,
     local: localVerdict(target, withdrawals.records, contacts.records, funders.addresses),
     withdrawals: withdrawalsTo(target, withdrawals.records),
@@ -177,7 +242,7 @@ export function addressFacts(
 /** Whether the address reads as fresh, or what speaks against it. */
 export type FreshAddressVerdict =
   | "fresh" // zero nonce, zero balance, no code, no local history
-  | "history" // nonce or balance on L1
+  | "history" // nonce or balance on the L1 or a listed chain
   | "contract" // the escrow pays ETH with a plain call, so a contract that rejects ETH strands it
   | "withdrew-before" // a withdrawal record or a saved-recipient L1 contact names it
   | "linked-deposit" // a deposit record or deposit-attested L1 contact: it funded the account
@@ -185,13 +250,14 @@ export type FreshAddressVerdict =
 
 /**
  * Precedence: contract, linked-deposit, withdrew-before, history, fresh. A read that failed cannot
- * rule anything out, so `fresh` needs every read, the wallet's own included, and `unknown`
- * covers a failed read with nothing else to say. What the other reads found still counts.
+ * rule anything out, so `fresh` needs every L1 read, the wallet's own included, and `unknown`
+ * covers a failed read with nothing else to say. What the other reads found still counts. A listed
+ * chain counts only once it answers: it can find history, never hold back `fresh`.
  */
 export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
   if (facts.code) return "contract"
   if (facts.local) return facts.local.kind
-  if ((facts.nonce ?? 0) > 0 || (facts.balance ?? 0n) > 0n) return "history"
+  if (hasHistory(facts) || facts.chains.some(hasHistory)) return "history"
   const answered =
     facts.code !== undefined &&
     facts.nonce !== undefined &&
@@ -208,10 +274,14 @@ const NO_CONTACTS: ReadonlyStore<RecordSet<Contact>> = memoryStore({
 const NO_NAME: ReadonlyStore<QueryState<string | null>> = memoryStore<QueryState<string | null>>({
   status: "pending",
 }).readonly
+const NO_CHAINS: ReadonlyStore<readonly NamedChainActivity[]> = memoryStore<
+  readonly NamedChainActivity[]
+>([]).readonly
 
 /**
  * The facts for the address passed: `idle` while there is none, `checking` through the debounce
- * and the reads, and `timeout` once `waitMs` passes without an answer, until a late one lands.
+ * and the L1 reads, and `timeout` once `waitMs` passes without an answer, until a late one lands.
+ * The listed chains are read beside the L1 and never waited for: each counts once it answers.
  * `retry` reads again.
  */
 export function useAddressFacts(
@@ -224,6 +294,13 @@ export function useAddressFacts(
     delayMs: DEBOUNCE_MS,
     lateMs: waitMs,
   })
+  const held = useDebouncedKey(address, DEBOUNCE_MS).key
+  const chainReads = useMemo(
+    () =>
+      held ? listedChainActivity(page.config.chains, page.chainAddressActivity, held) : NO_CHAINS,
+    [page, held],
+  )
+  const chains = useStore(chainReads)
   const name = useStore(address ? page.chain.ensName(address) : NO_NAME)
   const withdrawals = useStore(session.withdrawals.list)
   const contacts = useStore(session.contacts?.view ?? NO_CONTACTS)
@@ -235,6 +312,7 @@ export function useAddressFacts(
     const facts = addressFacts(
       address,
       lookup.value,
+      held === address ? chains : [],
       name.status === "ready" ? name.value : undefined,
       { records: withdrawals.records, read: withdrawals.hydrated },
       { records: contacts.records, read: contacts.loaded && !contacts.failed },

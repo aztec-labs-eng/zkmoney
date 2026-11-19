@@ -4,11 +4,14 @@ import type { WebWalletConfig } from "../config/env"
 import { useLeavingLosesTransaction } from "../features/operations/operations"
 import type { EndpointKind } from "../config/endpointOverrides"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
+import {
+  EndpointFields,
+  customEndpointsLabel,
+  defaultHost,
+  useEndpointEditor,
+} from "./endpointsEditor"
 import { Modal } from "./Modal"
 import copy from "./EndpointsModal.copy"
-
-export { customEndpointsLabel } from "./endpointsEditor"
 
 /** The config field each dialed default comes from; the old network's node shows no host. */
 const CONFIG_KEYS = { node: "nodeUrl", l1Rpc: "l1RpcUrl", enclave: "enclaveUrl" } as const
@@ -17,10 +20,24 @@ const BUSY =
 
 type EndpointsModalProps = { config: WebWalletConfig; onClose: () => void; reload?: () => void }
 
+/** "Custom node, Base RPC" for a booted config's Home pill and Settings row. */
+export function customEndpointsLabelFor(
+  config: Pick<WebWalletConfig, "endpoints" | "chains" | "chainEndpoints">,
+): string | undefined {
+  return customEndpointsLabel(
+    config.endpoints,
+    config.chains.map((c) => ({
+      name: c.name,
+      isDefault: config.chainEndpoints[c.chainId]?.isDefault !== false,
+    })),
+  )
+}
+
 /**
- * Edits the node (with its API key), L1 RPC and enclave overrides for this browser. Nothing is
- * probed here: the boot gate checks the node against the RPC after the reload, and the enclave is
- * checked against L1 on first use.
+ * Edits the node (with its API key), L1 RPC, listed chain RPC and enclave overrides for this
+ * browser. Only a new chain RPC is probed here, for its chain id, since nothing checks it later;
+ * the boot gate checks the node against the RPC after the reload, and the enclave is checked
+ * against L1 on first use.
  */
 export function EndpointsModal(props: EndpointsModalProps) {
   // Read live: the block lifts by itself once the transaction settles.
@@ -40,7 +57,10 @@ function EndpointsDialog({
 }: EndpointsModalProps & { losesTransaction: boolean }) {
   const [saveError, setSaveError] = useState<string>()
   const [saving, setSaving] = useState(false)
-  const editor = useEndpointEditor({ onEdit: () => setSaveError(undefined) })
+  const editor = useEndpointEditor({
+    onEdit: () => setSaveError(undefined),
+    chains: config.chains,
+  })
   const canSave = editor.dirty && editor.valid && !losesTransaction
 
   // A custom URL hides the default it replaced.
@@ -51,11 +71,18 @@ function EndpointsDialog({
       : undefined
     if (host) defaults[kind] = host
   }
+  const chainDefaults: Partial<Record<number, string>> = {}
+  for (const chain of config.chains) {
+    const host = config.chainEndpoints[chain.chainId]?.isDefault
+      ? defaultHost(chain.rpcUrl)
+      : undefined
+    if (host) chainDefaults[chain.chainId] = host
+  }
 
-  const save = () => {
+  const save = async () => {
     if (!canSave) return
     setSaving(true)
-    const result = editor.commit()
+    const result = await editor.commit()
     if (result.ok) {
       reload()
       return
@@ -71,7 +98,12 @@ function EndpointsDialog({
       </GradientText>
       <p className="ww-endpoints__intro">Leave a field empty to use the default.</p>
       <div className="ww-feedback__body">
-        <EndpointFields editor={editor} defaults={defaults} disabled={saving} />
+        <EndpointFields
+          editor={editor}
+          defaults={defaults}
+          chainDefaults={chainDefaults}
+          disabled={saving}
+        />
         {losesTransaction && (
           <p className="ww-feedback__error" role="alert" data-testid="endpoints-busy">
             {BUSY}
@@ -87,7 +119,7 @@ function EndpointsDialog({
         title="Save & reload"
         isLoading={saving}
         isDisabled={!canSave}
-        onClick={save}
+        onClick={() => void save()}
       />
       <PrimaryGradientButton title={copy.cancel} buttonStyle="secondary" onClick={onClose} />
     </Modal>

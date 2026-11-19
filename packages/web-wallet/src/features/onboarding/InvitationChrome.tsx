@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { BrandLockup } from "../../ui/BrandLockup"
-import { EndpointsModal, customEndpointsLabel } from "../../ui/EndpointsModal"
+import { EndpointsModal, customEndpointsLabelFor } from "../../ui/EndpointsModal"
 import { useEndpointsHeld } from "../../session/endpointsHold"
 import { usePxeBoot, type BootPage } from "../../ui/PxeBoot"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
@@ -66,7 +66,7 @@ function EndpointsPill({ page }: { page: BootPage }) {
   const [open, setOpen] = useState(false)
   const held = useEndpointsHeld()
   const { bootStatus } = usePxeBoot(page)
-  const label = customEndpointsLabel(config.endpoints)
+  const label = customEndpointsLabelFor(config)
   return (
     <>
       <button

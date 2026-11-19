@@ -1032,3 +1032,58 @@ describe("liveProfilePortal", () => {
     await expect(booted.liveProfilePortal()).rejects.toThrow(/identifies as "other"/)
   })
 })
+
+/** The listed chains, each dialed at its stored RPC, else the features document's. */
+describe("chain RPC overrides", () => {
+  const BASE = { chainId: 8453, name: "Base", rpcUrl: "http://base.default.test" }
+  const OP = { chainId: 10, name: "OP Mainnet", rpcUrl: "http://op.default.test" }
+  const DEFAULT = { source: "default", isDefault: true }
+  const CUSTOM = { source: "settings", isDefault: false }
+
+  /** Answers the profile URL with the sandbox profile and its features URL with the chains. */
+  function serveChains() {
+    const profile = sandboxProfile()
+    const features = {
+      schemaVersion: "1",
+      profileId: "sandbox",
+      network: "sandbox",
+      chains: [BASE, OP],
+      features: {},
+    }
+    return vi.fn(async (input: RequestInfo | URL) => ({
+      ok: true,
+      status: 200,
+      json: async () => (String(input).includes("/features/") ? features : profile),
+    })) as unknown as typeof fetch
+  }
+
+  it.each([
+    ["no override: the document's chains, each the default", {}, [BASE, OP], [DEFAULT, DEFAULT]],
+    [
+      "a stored RPC replaces its chain's and is custom; the other chain stays default",
+      { 8453: "https://base.example/v2/key" },
+      [{ ...BASE, rpcUrl: "https://base.example/v2/key" }, OP],
+      [CUSTOM, DEFAULT],
+    ],
+    [
+      "an override for a chain the document does not list is ignored",
+      { 1: "https://eth.example" },
+      [BASE, OP],
+      [DEFAULT, DEFAULT],
+    ],
+    [
+      "the default retyped is dialed as typed and is still the default",
+      { 10: "http://OP.default.test/" },
+      [BASE, { ...OP, rpcUrl: "http://OP.default.test/" }],
+      [DEFAULT, { source: "settings", isDefault: true }],
+    ],
+  ])("%s", async (_label, chains, expected, provenance) => {
+    const { config } = await resolveBootConfig({
+      env: PROFILE_ENV,
+      fetchImpl: serveChains(),
+      readEndpointOverrides: () => ({ chains }),
+    })
+    expect(config.chains).toEqual(expected)
+    expect(config.chainEndpoints).toEqual({ 8453: provenance[0], 10: provenance[1] })
+  })
+})

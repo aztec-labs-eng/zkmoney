@@ -8,6 +8,7 @@ import {
   type WalletSourceRollup,
   type WalletSourceRollupIssue,
   type Features,
+  type ListedChain,
   type ConfigVersion,
   type HoldingWords,
   type WalletProfileBoot,
@@ -31,7 +32,7 @@ import {
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
-import { loadWalletFeatures } from "./walletFeatures"
+import { loadWalletFeatures, type WalletFeaturesBoot } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
 import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
@@ -144,6 +145,13 @@ export type WebWalletConfig = {
   assets: ProfileAsset[]
   /** The wallet features on top of the profile's deployment, from the features document. */
   features: Features
+  /**
+   * The chains other than the L1 the features document lists, each dialed at the RPC saved for
+   * it in Settings, else the document's; empty where it lists none.
+   */
+  chains: readonly ListedChain[]
+  /** Provenance of each listed chain's RPC, by chain id. */
+  chainEndpoints: Readonly<Record<number, EndpointProvenance>>
   /**
    * The holding features the wallet shows, in order. Undefined where the profile carries no list:
    * the pinned deployment's default then shows.
@@ -319,6 +327,8 @@ export type BaseWebWalletConfig = Omit<
   | "profileRollupVersion"
   | "assets"
   | "features"
+  | "chains"
+  | "chainEndpoints"
   | "xmtpEnv"
   | "holdings"
   | "portals"
@@ -402,14 +412,15 @@ export interface WebBootConfig {
 }
 
 /**
- * Saved and build overrides take precedence for node and L1 RPC. The account service comes from
- * the profile. The analytics endpoint is read at module scope, outside this config.
+ * Saved and build overrides take precedence for node and L1 RPC, and a saved RPC for a listed
+ * chain's. The account service comes from the profile. The analytics endpoint is read at module
+ * scope, outside this config.
  */
 function mergeProfileConfig(
   env: Record<string, string | undefined>,
   base: BaseWebWalletConfig,
   boot: WalletProfileBoot,
-  features: Features,
+  features: Pick<WalletFeaturesBoot, "features" | "chains">,
   readOverrides: () => EndpointOverrides,
 ): WebWalletConfig {
   // The version's pointer, alone: nothing outside the document supplies or overrides it.
@@ -442,6 +453,11 @@ function mergeProfileConfig(
     for (const { portal } of source.pins)
       sourceRollupNodes.set(portal.toLowerCase(), source.nodeUrl)
   }
+  // An override for a chain the document no longer lists is not dialed.
+  const chains = features.chains.map((chain) => ({
+    chain,
+    ...resolveEndpoint(stored.chains?.[chain.chainId], chain.rpcUrl),
+  }))
   return {
     ...base,
     nodeUrl: node.url,
@@ -473,7 +489,11 @@ function mergeProfileConfig(
     sourceRollupIssues: boot.sourceRollupIssues,
     claimFpcAddress: boot.snapshot.contracts.claimFpc?.address,
     assets: boot.version.assets ?? [],
-    features,
+    features: features.features,
+    chains: chains.map(({ chain, url }) => ({ ...chain, rpcUrl: url })),
+    chainEndpoints: Object.fromEntries(
+      chains.map(({ chain, provenance }) => [chain.chainId, provenance]),
+    ),
     holdings: boot.version.holdings,
     portals: boot.version.portals,
     holdingCopy: boot.version.holdingCopy ?? {},
@@ -615,6 +635,10 @@ export async function resolveBootConfig(
           : "not read; every feature is off"
       } ` + `(${features.issue.code}: ${features.issue.message})`,
     )
+  if (features.chainsRejected)
+    console.warn(
+      `[bootConfig] the features document's chain list is off: ${features.chainsRejected}`,
+    )
   for (const { id, reason } of features.rejected)
     console.warn(`[bootConfig] feature "${id}" is off: ${reason}`)
 
@@ -623,7 +647,7 @@ export async function resolveBootConfig(
     env,
     base,
     boot,
-    features.features,
+    features,
     input.readEndpointOverrides ?? readEndpointOverrides,
   )
   const artifacts = createArtifactCatalog({

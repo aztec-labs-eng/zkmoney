@@ -74,7 +74,7 @@ import {
 } from "../features/token/oxideToken"
 import type { PageChain, PageFacts, SavingsPrice, SavingsPriceRead } from "../session/pageChain"
 import {
-  bridgeChainClients,
+  listedChainClients,
   bridgeInQueries,
   bridgeInSource,
   type OriginTokenFacts,
@@ -87,7 +87,12 @@ import {
   type BridgeOutPriced,
   type WebBridgeOut,
 } from "../features/withdraw/bridgeOutQuote"
-import { l1AddressActivities, type L1AddressActivity } from "../features/withdraw/addressFacts"
+import {
+  chainAddressActivities,
+  l1AddressActivities,
+  type ChainActivity,
+  type L1AddressActivity,
+} from "../features/withdraw/addressFacts"
 import { etherfiVerdicts, type EtherfiAddressVerdict } from "../features/withdraw/etherfiCheck"
 import {
   simulateSwapForTuple,
@@ -171,7 +176,7 @@ export function createPageChain(
 ): PageChain & { bridgeOut: BridgeOutBuilder } {
   const { network } = config
   const client = () => l1PublicClient(config)
-  const bridgeChainClient = bridgeChainClients(config)
+  const listedChainClient = listedChainClients(config)
   const scans = deploymentScans(query, client, database.scoped(CHAIN_READS_PREFIX))
   // After an invalidation each fetch revalidates with the host, so a host `max-age` cannot delay
   // a feature.
@@ -348,7 +353,7 @@ export function createPageChain(
     const facts = { config, chain: reads }
     across ??= acrossBridgeOut(facts, {
       tupleOf: async (token) => (await paylinkSource()).paylinkTuple(facts, token),
-      client: bridgeChainClient,
+      client: listedChainClient,
     })
     return across
   }
@@ -444,8 +449,8 @@ export function createPageChain(
       load: (portal) => portalContract(client(), portal).getPortalDomain(),
     }),
     bridgeOfToken: bridgeOf,
-    bridgeChainClient,
-    originChain: rpcOriginChain(bridgeChainClient),
+    listedChainClient,
+    originChain: rpcOriginChain(listedChainClient),
     bridgeOut,
     withdrawalRails: keyedService(
       "withdrawalRails",
@@ -512,6 +517,7 @@ export interface PageLoaders {
   originBalance: (chainId: number, token: Address, account: Address) => Promise<bigint>
   originToken: (chainId: number, token: Address) => Promise<OriginTokenFacts>
   l1AddressActivity: (address: Address) => Promise<L1AddressActivity>
+  chainAddressActivity: (chainId: number, address: Address) => Promise<ChainActivity>
   etherfiVerdict: (address: Address) => Promise<EtherfiAddressVerdict>
   screening: (address: string, chainId?: number) => Promise<ScreeningVerdict>
   ensAddress: (name: string) => Promise<Address | null>
@@ -557,7 +563,7 @@ export function createPageReads(
     load: (chainId, token) =>
       (chainId === config.l1ChainId
         ? l1PublicClient(config)
-        : chain.bridgeChainClient(chainId)
+        : chain.listedChainClient(chainId)
       ).readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   })
   const source = bridgeInSource(
@@ -577,7 +583,7 @@ export function createPageReads(
     /** The provider's deposits by id; null where it has no such lookup. */
     bridgeInDeposits,
     ...bridgeInQueries(query, {
-      client: chain.bridgeChainClient,
+      client: chain.listedChainClient,
       origin: chain.originChain,
       provider: bridgeInProvider,
       loaders,
@@ -599,6 +605,12 @@ export function createPageReads(
           stale: 0,
         })
       : l1AddressActivities(query, () => l1PublicClient(config)),
+    chainAddressActivity: loaders.chainAddressActivity
+      ? query<[number, Address], ChainActivity>("chainAddressActivity", {
+          load: loaders.chainAddressActivity,
+          stale: 0,
+        })
+      : chainAddressActivities(query, chain.listedChainClient),
     etherfiVerdict: loaders.etherfiVerdict
       ? query<[Address], EtherfiAddressVerdict>("etherfiVerdict", {
           load: loaders.etherfiVerdict,
