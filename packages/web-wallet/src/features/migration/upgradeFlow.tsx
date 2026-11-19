@@ -357,6 +357,8 @@ export function UpgradeDone(props: {
 export function UpgradeLeft(props: {
   balance: UpgradeBalance
   onStart: () => void
+  /** Absent while no old version's funds can be withdrawn. */
+  onWithdraw?: () => void
   overlay?: ReactNode
 }) {
   useWakeLock(true)
@@ -379,6 +381,11 @@ export function UpgradeLeft(props: {
           testId="cutover-start-again"
           onClick={props.onStart}
         />
+        {props.onWithdraw && (
+          <TextButton testId="cutover-withdraw" onClick={props.onWithdraw}>
+            {stoppedCopy.withdraw}
+          </TextButton>
+        )}
       </CutoverPage>
       {props.overlay}
     </>

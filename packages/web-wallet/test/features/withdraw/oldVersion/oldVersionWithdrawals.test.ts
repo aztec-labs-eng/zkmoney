@@ -144,6 +144,7 @@ describe("following a withdrawal of old-version funds", () => {
     m.ran.set("0xaaa", "a")
     m.ran.set("0xbbb", "b")
     m.records.set("w1", { ...record, allSent: false })
+    setProducingOldVersionWithdrawal("w1")
     const settling = settleOldVersionWithdrawal({} as never, MOVES, "w1")
     // The run sends a third refund while the check reads L1.
     const third = { portal: "0xold", ids: ["d"], usd: "1", l2TxHash: "0x03" }
@@ -151,6 +152,17 @@ describe("following a withdrawal of old-version funds", () => {
     expect(await settling).toMatchObject({
       phase: "sending",
       refunds: [{ l1TxHash: "0xaaa" }, { l1TxHash: "0xbbb" }, { ids: ["d"] }],
+    })
+    setProducingOldVersionWithdrawal(undefined)
+  })
+
+  it("ends a withdrawal whose run a reload stopped once its sent refunds ran", async () => {
+    m.ran.set("0xaaa", "a")
+    m.ran.set("0xbbb", "b")
+    m.records.set("w1", { ...record, allSent: false })
+    expect(await settleOldVersionWithdrawal({} as never, MOVES, "w1")).toMatchObject({
+      phase: "done",
+      allSent: true,
     })
   })
 })

@@ -64,6 +64,7 @@ vi.mock("../../../../src/features/migration/oldVersionWithdraw", () => ({
     return { runtime: { candidates: async () => ({}) }, symbol: ws.savings ? "sUSDS" : "DAI" }
   },
   skipUnrefundableSource: vi.fn(),
+  useRegistrationFollowed: () => false,
   useWithdrawableSources: () => [m.source, ...m.extra],
 }))
 vi.mock("../../../../src/features/operations/operations", async (importOriginal) => ({

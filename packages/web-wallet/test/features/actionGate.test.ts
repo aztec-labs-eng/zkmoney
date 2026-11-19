@@ -31,6 +31,7 @@ const ready: State = {
   lockChecked: true,
   demo: false,
   oldWithdrawable: false,
+  oldWithdrawableChecked: true,
   moving: false,
 }
 const ACTIONS: Action[] = [
@@ -113,6 +114,13 @@ describe("whether an action may start", () => {
     expect(actionVerdict("send", { ...ready, oldWithdrawable: true, upgrade: "offered" })).toBe(
       "upgrade",
     )
+  })
+
+  it("holds withdraw, not the upgrade, until it knows whether the old versions can be refunded", () => {
+    const running = { ...ready, upgrade: "running" as const, oldWithdrawableChecked: false }
+    expect(actionVerdict("withdraw", running)).toBe("holding")
+    expect(actionVerdict("send", running)).toBe("upgrade")
+    expect(actionVerdict("withdraw", { ...running, oldWithdrawableChecked: true })).toBe("upgrade")
   })
 
   it("sends a pending tag claim home, except a deposit the registration owes", () => {

@@ -28,10 +28,12 @@ import {
   noteOldVersionWithdrawn,
   openOldVersionExit,
   skipUnrefundableSource,
+  useRegistrationFollowed,
   useWithdrawableSources,
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
+import { finishingCopy } from "../migration/upgradeCopy"
 import { isFlowCancelled, runOperation } from "../operations/operations"
 import {
   frozenExitSummary,
@@ -106,6 +108,8 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const { config } = session.page
   const navigate = useNavigate()
   const sources = useWithdrawableSources()
+  // The zk.money route registers through the same run, so it waits for the background pass to end.
+  const registering = useRegistrationFollowed()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const bridgeMode = isDesktopL1SubmitActive()
   // An old version's Savings shares are worth the price of the holding on their token, which the
@@ -398,8 +402,15 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
         fee: zkFee === undefined ? "…" : `-${usdAtomicFloor(zkFee)}`,
         receive: zkReceive,
       }}
+      notes={
+        registering && (
+          <div className="ww-cutover__notes">
+            <p className="ww-cutover__lead">{finishingCopy.lead}</p>
+          </div>
+        )
+      }
       failed={unread || feeFailed}
-      disabled={zkFee === undefined || moving === 0n}
+      disabled={zkFee === undefined || moving === 0n || registering}
       onConfirm={() => void submitZk()}
       onRetry={() => setScan((n) => n + 1)}
       onUpgrade={upgrade}

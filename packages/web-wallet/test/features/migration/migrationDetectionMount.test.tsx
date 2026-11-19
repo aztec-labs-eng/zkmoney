@@ -325,6 +325,7 @@ const { acquireUpgradeLock, upgradeLock } = await import(
   "../../../src/features/migration/upgradeLock"
 )
 const { resetApprovals } = await import("../../../src/features/migration/approvalGate")
+const { withdrawableSourceFor } = await import("../../../src/features/migration/oldVersionWithdraw")
 
 const incomplete: HistoricResidualSummary = {
   tuple: { portal: "0x" + "01".repeat(20), l2Token: "0x" + "01".repeat(32) } as never,
@@ -767,7 +768,10 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       incomplete: false,
       sweptDeposits: 1,
     }
-    const both = (registrationRun: Record<string, unknown>, oldVersionRun = oldRun) => {
+    const both = (
+      registrationRun: Record<string, unknown>,
+      oldVersionRun: Record<string, unknown> = oldRun,
+    ) => {
       h.keyFor = (portal) => `migration-test/${portal.toLowerCase()}`
       const records: Record<string, unknown> = {
         [`migration-test/${current.portal.toLowerCase()}`]: registrationRun,
@@ -834,6 +838,26 @@ describe("MigrationDetectionMount — a registration run left at boot", () => {
       }
       return { sending, send }
     }
+
+    it("keeps Withdraw on offer while a reload follows a withdrawal's registration run", async () => {
+      both(registration(), { phase: "done" })
+      const { send } = await sendingRuns()
+      h.runMetadata.mockImplementation((_c, opts: RunOptions) => untilAborted(opts.signal))
+      await render({ request: false })
+      await act(async () => send(current.portal, "awaitingMessages"))
+      expect(upgradeStatus().state).toBe("running")
+      expect(withdrawableSourceFor(old.portal)).toBeDefined()
+    })
+
+    it.each([
+      ["keeps", undefined],
+      ["leaves out", true],
+    ])("%s Withdraw beside a stopped upgrade with fundsSent %s", async (_, fundsSent) => {
+      both(registration({ phase: "done" }), { ...oldRun, fundsSent })
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("stopped")
+      expect(!!withdrawableSourceFor(old.portal)).toBe(!fundsSent)
+    })
 
     it("follows a sent registration run in the background and leaves it out of Continue", async () => {
       both(registration())

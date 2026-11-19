@@ -25,7 +25,7 @@ import {
   useUpgradeStatus,
   type UpgradeState,
 } from "./migration/migrationDialog"
-import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
+import { useWithdrawableChecked, useWithdrawableSources } from "./migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
 import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"
 
@@ -84,6 +84,8 @@ export interface ActionState {
   demo: boolean
   /** A frozen old version holds funds that withdraw can refund to L1. */
   oldWithdrawable: boolean
+  /** Whether `oldWithdrawable` is known: the old versions and their saved runs are read. */
+  oldWithdrawableChecked: boolean
   /** A backup passkey rotation on this device moves the account's balance. */
   moving: boolean
 }
@@ -115,6 +117,8 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (action === "deposit" && s.depositOwed) return "open"
   if (needs.claim && s.claimPending) return "home"
   const upgrade = s.demo ? undefined : upgradeVerdict(s)
+  // Withdraw may refund the old versions instead, so it waits to know before it asks to upgrade.
+  if (upgrade === "upgrade" && action === "withdraw" && !s.oldWithdrawableChecked) return "holding"
   if (upgrade) return upgrade
   if (needs.sponsor && s.moving && !s.demo) return "moving"
   if (needs.switched && !s.demo && s.rerootPending !== false)
@@ -166,6 +170,7 @@ export function useActionState(): ActionState {
     lockChecked: lock.checked,
     demo: isDemoMode(),
     oldWithdrawable: useWithdrawableSources().length > 0,
+    oldWithdrawableChecked: useWithdrawableChecked(),
     moving: useBalanceMoving(identity?.address),
   }
 }
@@ -184,6 +189,7 @@ export async function claimVerdictNow(
     railPending: false,
     rerootPending: false,
     oldWithdrawable: false,
+    oldWithdrawableChecked: true,
     upgrade: upgradeStatus().state,
     current: lock.state === "released",
     locked: lock.state === "held",

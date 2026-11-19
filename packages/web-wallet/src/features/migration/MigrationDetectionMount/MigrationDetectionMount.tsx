@@ -136,7 +136,11 @@ import {
   type MigrationDialogReason,
   type UpgradeState,
 } from "../migrationDialog"
-import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
+import {
+  setWithdrawCheck,
+  setWithdrawableSources,
+  useOldVersionWithdrawals,
+} from "../oldVersionWithdraw"
 import {
   useSponsoredRailPending,
   useSponsoredRailReadFailed,
@@ -258,6 +262,8 @@ export function MigrationDetectionMount() {
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
+  // Once the saved runs are read, the old versions whose saved run may have sent funds, by portal.
+  const [sentRuns, setSentRuns] = useState<string>()
   // What the registration check answered, for the inventory and session it was asked under, and the
   // approvals the record update asks for once read.
   const [registrationAnswer, setRegistrationAnswer] = useState<{
@@ -574,7 +580,10 @@ export function MigrationDetectionMount() {
           )
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
-            if (shown) setResumeSource(null)
+            if (shown) {
+              setResumeSource(null)
+              setMetadataRecord(null)
+            }
             await WalletSyncCoordinator.refresh()
             await refresh()
             return
@@ -620,6 +629,12 @@ export function MigrationDetectionMount() {
         const record = JSON.parse(raw) as MetadataMigrationRecord
         if (record.phase !== "done") saved.push({ source, record })
       }
+      setSentRuns(
+        saved
+          .filter(({ source, record }) => !isCurrent(source) && record.fundsSent)
+          .map(({ source }) => source.portal.toLowerCase())
+          .join(","),
+      )
       const onItsOwn = ({ source, record }: (typeof saved)[number]) =>
         record.phase === "waiting" ||
         record.phase === "arriving" ||
@@ -854,7 +869,9 @@ export function MigrationDetectionMount() {
     // `awaitingPortals` names the watched set; a new residuals array alone does not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [awaitingPortals, refresh, session.page.pace])
-  // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds.
+  // Withdraw refunds a frozen source to L1 instead, while no upgrade run holds its funds: none runs
+  // here, and no saved run may have sent them. The registration run moves no funds, and a stopped
+  // run's unsent plan is prepared again.
   const withdrawable = useMemo(
     () =>
       metadataFlow &&
@@ -863,11 +880,17 @@ export function MigrationDetectionMount() {
       current &&
       tokenService &&
       contractService &&
-      recordChecked &&
-      !resumeSource &&
+      sentRuns !== undefined &&
       !migrating
         ? residuals
-            .filter((r) => r.frozen && !r.incomplete && holdsFunds(r) && !followed(r))
+            .filter(
+              (r) =>
+                r.frozen &&
+                !r.incomplete &&
+                holdsFunds(r) &&
+                !followed(r) &&
+                !sentRuns.split(",").includes(r.tuple.portal.toLowerCase()),
+            )
             .map((r) => ({
               source: r.tuple,
               savings: destinationOf(r.tuple) !== current,
@@ -918,18 +941,30 @@ export function MigrationDetectionMount() {
       current,
       tokenService,
       contractService,
-      recordChecked,
-      resumeSource,
+      sentRuns,
       migrating,
       residuals,
       following,
       destinationOf,
     ],
   )
+  const withdrawChecked =
+    checkFailed || (probed && (!scanned || !metadataFlow || sentRuns !== undefined))
+  // A background run sends the account's update.
+  const updateFollowed = !!current && (following.get(current.portal.toLowerCase()) ?? 0) > 0
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => setWithdrawableSources(withdrawable), [withdrawable])
+  useEffect(() => {
+    setWithdrawableSources(withdrawable)
+    setWithdrawCheck({ checked: withdrawChecked, registering: updateFollowed })
+  }, [withdrawable, withdrawChecked, updateFollowed])
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => () => setWithdrawableSources([]), [])
+  useEffect(
+    () => () => {
+      setWithdrawableSources([])
+      setWithdrawCheck({ checked: false, registering: false })
+    },
+    [],
+  )
   const withdrawn = useOldVersionWithdrawals()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
@@ -1273,8 +1308,6 @@ export function MigrationDetectionMount() {
 
   // The run the dialog shows goes on without the user, from before its saved record is read.
   const sourceFollowed = !!source && (following.get(source.portal.toLowerCase()) ?? 0) > 0
-  // A background run sends the account's update.
-  const updateFollowed = !!current && (following.get(current.portal.toLowerCase()) ?? 0) > 0
   // A stopped or interrupted upgrade waits for the user: the bell keeps it until the run moves on.
   const waiting =
     !runActive &&
@@ -1419,12 +1452,14 @@ export function MigrationDetectionMount() {
   })
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (!requested || !cleared || !actionAsked?.then) return
+    if (!requested || !actionAsked?.then) return
+    // Withdraw refunds the old versions instead of waiting for the upgrade.
+    if (!cleared && !(actionAsked.action === "withdraw" && withdrawable.length > 0)) return
     const run = actionAsked.then
     setRequested(false)
     setActionAsked(undefined)
     run()
-  }, [requested, cleared, actionAsked])
+  }, [requested, cleared, actionAsked, withdrawable])
   // While the check runs, 1 Choose stands in, its figures loading, if boot chose it. Once it is off
   // screen, Home keeps the screen until the check answers.
   const expected =
@@ -1932,7 +1967,14 @@ export function MigrationDetectionMount() {
       />
     )
   }
-  if (metadataFlow && state === "running" && !runActive && !actionAsked && !residualsAsked) {
+  if (
+    metadataFlow &&
+    state === "running" &&
+    !runActive &&
+    !actionAsked &&
+    !residualsAsked &&
+    !withdrawing
+  ) {
     return (
       <UpgradeMoving
         balance={balance}
@@ -2002,6 +2044,15 @@ export function MigrationDetectionMount() {
             if (account) reportMigrationPrompted(account, "upgrade", { source: funnelSource, legs })
             setSignOpen(true)
           }}
+          onWithdraw={
+            withdrawable.length === 0
+              ? undefined
+              : () => {
+                  if (account)
+                    reportMigrationPrompted(account, "withdraw", { source: funnelSource, legs })
+                  navigate("/withdraw")
+                }
+          }
           overlay={signOpen && sign}
         />
       )
@@ -2332,8 +2383,9 @@ function residualItems(
     if (v.quote.stranded > 0n)
       items.push({ kind: "balance", amount: v.value(v.quote.stranded), stranded: "small" })
   } else if (r.balance > 0n && r.frozen) {
-    const stranded = v.metadataFlow ? "small" : "frozen"
-    items.push({ kind: "balance", amount: v.value(r.balance), stranded })
+    // Through the metadata flow, only a quote says what no batch affords.
+    if (!v.metadataFlow)
+      items.push({ kind: "balance", amount: v.value(r.balance), stranded: "frozen" })
   } else if (r.balance > 0n && !v.executing) {
     items.push({ kind: "other", amount: v.value(r.balance) })
   }

@@ -117,6 +117,8 @@ export async function settleOldVersionWithdrawal(
   const next = await records.update(id, (latest) =>
     withPhase({
       ...latest,
+      // No run on this page sends it, so the page that did closed, and nothing sends any more.
+      allSent: latest.allSent || latest.id !== producing,
       // A refund saved as run since the read stays run.
       refunds: latest.refunds.map((refund) =>
         refund.l1TxHash ? refund : { ...refund, ...checked.get(refund.l2TxHash) },

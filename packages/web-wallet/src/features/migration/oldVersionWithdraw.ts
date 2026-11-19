@@ -25,8 +25,19 @@ export interface WithdrawableSource {
   registration(): ReturnType<typeof createWebMetadataMigration>
 }
 
+/**
+ * What the migration check publishes for Withdraw. `checked`: it read the old versions and their
+ * saved runs, or failed. `registering`: a background pass sends this version's registration run, and
+ * a user flow that waits on that run's lock would hold the prover the pass's send waits for.
+ */
+interface WithdrawState {
+  sources: readonly WithdrawableSource[]
+  checked: boolean
+  registering: boolean
+}
+
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const withdrawable = memoryStore<readonly WithdrawableSource[]>([])
+const withdrawable = memoryStore<WithdrawState>({ sources: [], checked: false, registering: false })
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 let published: readonly WithdrawableSource[] = []
 // Portals whose funds no refund batch can take, such as a note above the portal's cap. A page serves
@@ -35,14 +46,20 @@ let published: readonly WithdrawableSource[] = []
 const unrefundable = new Set<string>()
 const skipKey = (portal: string) => portal.toLowerCase()
 
-/** Published by the migration check: frozen old versions with funds and no upgrade run. */
+/** Published by the migration check: frozen old versions with funds that no upgrade run holds. */
 export function setWithdrawableSources(next: readonly WithdrawableSource[]): void {
   published = next
   const now = withdrawable.get()
   const shown = next.filter((s) => !unrefundable.has(skipKey(s.source.portal)))
   const key = (list: readonly WithdrawableSource[]) =>
     list.map((s) => s.source.portal.toLowerCase()).join(",")
-  if (key(now) !== key(shown)) withdrawable.set(shown)
+  if (key(now.sources) !== key(shown)) withdrawable.set({ ...now, sources: shown })
+}
+
+export function setWithdrawCheck(next: Pick<WithdrawState, "checked" | "registering">): void {
+  const now = withdrawable.get()
+  if (now.checked !== next.checked || now.registering !== next.registering)
+    withdrawable.set({ ...now, ...next })
 }
 
 /** No batch refunds `source` now, so Withdraw stops offering it until the page reloads. */
@@ -57,7 +74,15 @@ export function withdrawableSourceFor(portal: string): WithdrawableSource | unde
 }
 
 export function useWithdrawableSources(): readonly WithdrawableSource[] {
-  return useSyncExternalStore(withdrawable.subscribe, withdrawable.get)
+  return useSyncExternalStore(withdrawable.subscribe, () => withdrawable.get().sources)
+}
+
+export function useWithdrawableChecked(): boolean {
+  return useSyncExternalStore(withdrawable.subscribe, () => withdrawable.get().checked)
+}
+
+export function useRegistrationFollowed(): boolean {
+  return useSyncExternalStore(withdrawable.subscribe, () => withdrawable.get().registering)
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
