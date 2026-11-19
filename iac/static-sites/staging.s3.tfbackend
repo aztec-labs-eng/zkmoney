@@ -1,0 +1,3 @@
+bucket              = "obsidion-tfstate-staging"
+key                 = "iac/envs/staging/static-sites/terraform.tfstate"
+allowed_account_ids = ["482881544723"]
