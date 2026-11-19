@@ -12,6 +12,9 @@ export const escrowHeldSymbol = (record: WithdrawalRecord): string =>
 
 export function unswappableCopy(record: WithdrawalRecord): string {
   const payout = record.stablecoinPayout
+  if (payout?.output === "DAI") {
+    return "This withdrawal hasn't been released: the ETH price may be out of date, or no relayer has released it yet. You can take it as DAI without the ETH for gas, sent to an Ethereum address of your choice, or wait."
+  }
   if (payout) {
     return `The swap into ${payout.output} hasn't paid out: the swap may be under its minimum, or no relayer has released it yet. You can take this withdrawal as DAI instead, sent to an Ethereum address of your choice, or wait.`
   }

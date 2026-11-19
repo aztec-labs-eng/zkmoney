@@ -175,6 +175,7 @@ function rebuiltRecord(
           stablecoinPayout: {
             output: stablecoin.output,
             minOut: stablecoin.minOut.toString(),
+            ...(stablecoin.daiForGas > 0n ? { daiForGas: stablecoin.daiForGas.toString() } : {}),
             nonce: stablecoin.nonce,
           },
         }

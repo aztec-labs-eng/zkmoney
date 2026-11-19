@@ -345,6 +345,40 @@ describe("planPayout of a stablecoin payout", () => {
     },
   )
 
+  it("pays DAI with a gas share under a recovery its memo's nonce rebuilds, not the recipient's", async () => {
+    const payout = {
+      route: "DAI" as const,
+      minOut: 0n,
+      daiForGas: 5n * 10n ** 18n,
+      recovery,
+      nonce: `0x${"9b".repeat(32)}` as Hex,
+    }
+    const mainnetL1 = {
+      readContract: async ({ functionName }: { functionName: string }) =>
+        functionName === "FEE" ? FEE : MAINNET_DAI.toString(),
+    } as never
+    const burn = { from, recipient, amount }
+    const planned = await planPayout(
+      wallet,
+      service,
+      token,
+      burn,
+      options({ l1: mainnetL1, stablecoin: payout }),
+    )
+    expect(decodeStablecoinWithdrawalPayload(planned.userPayload)).toMatchObject({
+      route: StablecoinWithdrawalRoute.DAI,
+      recipient,
+      daiForGas: payout.daiForGas,
+      minOut: 0n,
+      recoveryCommitment: deriveRecoveryCommitment(
+        recovery.salt,
+        EthAddress.fromString(recovery.account),
+      ).toString(),
+    })
+    expect(planned.userPayload).toEqual(stablecoinUserPayload(recipient, payout))
+    expect(decodeWithdrawalMemo(planned.memo)).toEqual({ stablecoin: { nonce: payout.nonce } })
+  })
+
   it("refuses a deployment without the executor or its subsidy, and an escrow beside it", async () => {
     const burn = { from, recipient, amount }
     const { stablecoinWithdrawalSubsidy: _subsidy, ...noSubsidy } = stablecoinTuple

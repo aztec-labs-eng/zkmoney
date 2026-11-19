@@ -95,19 +95,29 @@ export interface WithdrawalOptions {
   stablecoin?: StablecoinPayout
 }
 
-/** What a stablecoin payout pays the recipient: DAI as is, or USDC or USDT out of the executor's swap at release. */
+/**
+ * What a stablecoin payout pays the recipient: DAI as is, or what the executor swaps at release, which is USDC or USDT
+ * and optionally a gas share of ETH.
+ */
 export type StablecoinPayout = { route: "DAI" } | SwappedStablecoinPayout
 
+/** A payout with a swap at release. A swap can fail, so the wallet holds the payout's recovery. */
 export interface SwappedStablecoinPayout {
-  route: "USDC" | "USDT"
-  /** The least the recipient gets, in the output token's decimals. Less reverts the release, which then waits for
-   *  `recover`. */
+  route: "DAI" | "USDC" | "USDT"
+  /** The least the recipient gets, in the output token's decimals; 0 on the DAI route. Less reverts the release,
+   *  which then waits for `recover`. */
   minOut: bigint
+  /** DAI the executor swaps to ETH for the recipient before its route. A pool off the price feed skips it, and the DAI
+   *  stays in the route. */
+  daiForGas?: bigint
   /** The account that may sign `recover`, and the salt its commitment hides it under. */
   recovery: SwapRecovery
   /** What the salt derives from. The burn's memo carries it, so a rebuilt record can still recover. */
   nonce: Hex
 }
+
+export const isSwappedPayout = (payout: StablecoinPayout): payout is SwappedStablecoinPayout =>
+  "recovery" in payout
 
 const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
 
@@ -138,8 +148,8 @@ export function plainUserPayload(recipient: EthAddress): Buffer {
 }
 
 /**
- * A DAI payout never fails, so nobody needs its `recover`: its recovery commits to `recipient` under a zero salt,
- * which shows nothing the payload does not.
+ * A DAI payout with no gas share never fails, so nobody needs its `recover`: its recovery commits to `recipient` under
+ * a zero salt, which shows nothing the payload does not.
  */
 const DAI_RECOVERY_SALT = Fr.ZERO
 
@@ -151,14 +161,14 @@ export function stablecoinUserPayload(
   recipient: EthAddress,
   payout: StablecoinPayout = { route: "DAI" },
 ): Buffer {
-  const swapped = payout.route !== "DAI"
+  const swapped = isSwappedPayout(payout)
   const recovery = swapped
     ? deriveRecoveryCommitment(payout.recovery.salt, EthAddress.fromString(payout.recovery.account))
     : deriveRecoveryCommitment(DAI_RECOVERY_SALT, recipient)
   return encodeStablecoinWithdrawalPayload({
     route: StablecoinWithdrawalRoute[payout.route],
     recipient,
-    daiForGas: 0n,
+    daiForGas: swapped ? payout.daiForGas ?? 0n : 0n,
     minOut: swapped ? payout.minOut : 0n,
     recoveryCommitment: recovery.toString() as Hex,
     relayerTip: WITHDRAW_RELAYER_TIP,
@@ -330,16 +340,16 @@ async function planStablecoinPayout(
       EthAddress.fromString(stablecoinWithdrawalSubsidy),
     ),
   ])
-  const swapped =
-    payout.route === "DAI"
-      ? { recoveryAccount: burn.recipient, recoverySalt: DAI_RECOVERY_SALT }
-      : {
-          outputToken: OUTPUT_TOKENS[payout.route],
-          minOut: payout.minOut,
-          recoveryAccount: EthAddress.fromString(payout.recovery.account),
-          recoverySalt: payout.recovery.salt,
-          recoveryMemo: encodeWithdrawalMemo({ stablecoin: { nonce: payout.nonce } }),
-        }
+  const swapped = isSwappedPayout(payout)
+    ? {
+        ...(payout.route === "DAI" ? {} : { outputToken: OUTPUT_TOKENS[payout.route] }),
+        minOut: payout.minOut,
+        daiForGas: payout.daiForGas ?? 0n,
+        recoveryAccount: EthAddress.fromString(payout.recovery.account),
+        recoverySalt: payout.recovery.salt,
+        recoveryMemo: encodeWithdrawalMemo({ stablecoin: { nonce: payout.nonce } }),
+      }
+    : { recoveryAccount: burn.recipient, recoverySalt: DAI_RECOVERY_SALT }
   const { operation } = buildStablecoinWithdrawal({
     from: burn.from,
     executor,

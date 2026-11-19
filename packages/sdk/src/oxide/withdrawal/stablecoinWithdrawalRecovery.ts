@@ -1,4 +1,4 @@
-// A USDC or USDT payout's way back when its swap cannot pay: `StablecoinWithdrawalExecutor.recover` releases the
+// A swapped payout's way back when its swap cannot pay: `StablecoinWithdrawalExecutor.recover` releases the
 // withdrawal itself and pays its DAI, less the prover tip and the fee, to the recipient the recovery account signs for.
 import {
   encodeStablecoinWithdrawalRecover,

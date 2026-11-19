@@ -119,7 +119,7 @@ export function deriveSwapEscrowRecoverySalt(masterSecret: FieldLike, swapNonce:
 }
 
 /**
- * The salt hiding the recovery account in a USDC or USDT payout's `recoveryCommitment`, from `secret` and the nonce
+ * The salt hiding the recovery account in a swapped payout's `recoveryCommitment`, from `secret` and the nonce
  * the burn's memo carries, as {@link deriveSwapEscrowRecoverySalt}'s.
  */
 export function deriveStablecoinPayoutRecoverySalt(secret: FieldLike, nonce: Hex): Fr {

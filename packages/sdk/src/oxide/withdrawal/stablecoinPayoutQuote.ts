@@ -1,15 +1,20 @@
-// The wallet's terms for a USDC or USDT payout: where the stablecoin withdrawal executor swaps, the `minOut` buffer
-// under its quote, and the quote itself, which oxide-client reads off the executor.
+// The wallet's terms for a payout the stablecoin withdrawal executor swaps: where it swaps, the `minOut` buffer under
+// its quote, and the quote itself, which oxide-client reads off the executor.
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
-import { quoteStablecoinWithdrawal } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
+import {
+  quoteStablecoinWithdrawal,
+  type StablecoinWithdrawalQuote,
+} from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
 import type { Address, PublicClient } from "viem"
 import { bufferedMinOut } from "../holdings/moveQuote.js"
 
 const OUTPUT_TOKENS = { USDC: MAINNET_USDC, USDT: MAINNET_USDT } as const
 
-/** USDC and USDT have 6 decimals on mainnet, where alone the executor swaps. */
-export const STABLECOIN_PAYOUT_DECIMALS = 6
+/** The decimals of what a payout pays: USDC and USDT have 6 on mainnet, where alone the executor swaps. */
+export const stablecoinPayoutDecimals = (output: "DAI" | "USDC" | "USDT"): number =>
+  output === "DAI" ? DEFAULT_DECIMALS : 6
 
 /**
  * How far under the quote a payout's `minOut` sits: the PSM's fee or the pool's price can move while the burn is
@@ -41,7 +46,9 @@ export interface StablecoinPayoutQuoteArgs {
   executor: Address
   /** The portal's asset, DAI. */
   token: Address
-  output: "USDC" | "USDT"
+  output: "DAI" | "USDC" | "USDT"
+  /** DAI the executor swaps to ETH for the recipient first. */
+  daiForGas?: bigint
   /** What the burn withdraws, before the prover tip. */
   amount: bigint
   proverTip: bigint
@@ -50,14 +57,15 @@ export interface StablecoinPayoutQuoteArgs {
 }
 
 /**
- * The USDC or USDT the recipient would get, in its decimals, were the release run now. Throws when the swap reverts:
- * the PSM is halted or short of USDC, or the pool cannot fill.
+ * What the recipient would get were the release run now, in the output's decimals, and the ETH its gas share buys. A
+ * gas share the pool skips now is priced as paid, so a `minOut` off the quote holds either way. Throws when the release
+ * reverts: the PSM is halted or short of USDC, a pool cannot fill, or the price feed is stale.
  */
-export async function quoteStablecoinPayout(
+export function quoteStablecoinPayout(
   client: Pick<PublicClient, "simulateBlocks" | "readContract">,
   args: StablecoinPayoutQuoteArgs,
-): Promise<bigint> {
-  const { amountOut } = await quoteStablecoinWithdrawal(client, {
+): Promise<StablecoinWithdrawalQuote> {
+  return quoteStablecoinWithdrawal(client, {
     executor: {
       address: EthAddress.fromString(args.executor),
       asset: EthAddress.fromString(args.token),
@@ -66,7 +74,7 @@ export async function quoteStablecoinPayout(
     amount: args.amount,
     proverTip: args.proverTip,
     relayerTip: args.relayerTip,
-    outputToken: OUTPUT_TOKENS[args.output],
+    ...(args.output === "DAI" ? {} : { outputToken: OUTPUT_TOKENS[args.output] }),
+    daiForGas: args.daiForGas ?? 0n,
   })
-  return amountOut
 }

@@ -1,4 +1,4 @@
-import { STABLECOIN_PAYOUT_DECIMALS } from "@obsidion/sdk"
+import { stablecoinPayoutDecimals } from "@obsidion/sdk"
 import { formatUnits, parseUnits } from "viem"
 import type { WithdrawalRecord } from "./types"
 
@@ -108,7 +108,7 @@ type SwapWithdrawalAmountFields = WithdrawalAmountFields &
 /** Across's input tokens on Ethereum, USDC and USDT, have 6 decimals. */
 export const ACROSS_INPUT_DECIMALS = 6
 
-/** What the recipient gets when it is not the burned token: a swap's or a USDC or USDT payout's output. */
+/** What the recipient gets when a swap runs: a swap escrow's or a swapped payout's output. */
 export function withdrawalOutput(
   record: Pick<WithdrawalRecord, "swapOutput" | "stablecoinPayout">,
 ): WithdrawalRecord["swapOutput"] {
@@ -116,8 +116,9 @@ export function withdrawalOutput(
 }
 
 /**
- * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. A USDC or USDT payout has no
- * escrow: its swap input is what the executor routes, and its output what arrived, else its quote.
+ * Undefined for a direct withdrawal — `withdrawalAmounts` is the whole story there. A swapped payout has no escrow: its
+ * swap input is what the executor routes, and its output what arrived, else its quote. A gas share the executor skipped
+ * stayed in the route.
  */
 export function swapWithdrawalAmounts(
   record: SwapWithdrawalAmountFields,
@@ -134,7 +135,10 @@ export function swapWithdrawalAmounts(
     : 0n
   const feeAtomic = directFeeAtomic + (relayerTip != null ? BigInt(relayerTip) : 0n) + acrossFee
   const feeKnown = record.relayerTip != null
-  const gasAtomic = record.swapDaiForGas != null ? BigInt(record.swapDaiForGas) : 0n
+  const payoutGas =
+    payout?.daiForGas != null && payout.gasDelivered !== "0" ? BigInt(payout.daiForGas) : 0n
+  const gasAtomic = record.swapDaiForGas != null ? BigInt(record.swapDaiForGas) : payoutGas
+  const gasOut = record.swapEstimatedGasOut ?? payout?.gasDelivered ?? payout?.estimatedGasOut
   const diff = grossAtomic - feeAtomic - gasAtomic
   const swapInputAtomic = diff > 0n ? diff : 0n
   const gas =
@@ -142,9 +146,7 @@ export function swapWithdrawalAmounts(
       ? {
           daiAtomic: gasAtomic,
           daiDisplay: formatUnits(gasAtomic, record.tokenDecimals),
-          ...(record.swapEstimatedGasOut != null
-            ? { ethOutDisplay: formatUnits(BigInt(record.swapEstimatedGasOut), 18) }
-            : {}),
+          ...(gasOut != null ? { ethOutDisplay: formatUnits(BigInt(gasOut), 18) } : {}),
         }
       : undefined
 
@@ -153,7 +155,7 @@ export function swapWithdrawalAmounts(
   const estimatedOut = payout
     ? record.receivedAmount ?? payout.estimatedOut
     : bridgeOut?.filledAmount ?? record.swapEstimatedOut ?? bridgeOut?.minReceived
-  const outDecimals = payout ? STABLECOIN_PAYOUT_DECIMALS : record.swapOutputDecimals
+  const outDecimals = payout ? stablecoinPayoutDecimals(payout.output) : record.swapOutputDecimals
   if (feeKnown && swapInputAtomic > 0n && estimatedOut != null && outDecimals != null) {
     const outAtomic = BigInt(estimatedOut)
     const outDisplay = formatUnits(outAtomic, outDecimals)

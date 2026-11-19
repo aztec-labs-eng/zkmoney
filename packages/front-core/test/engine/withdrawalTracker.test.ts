@@ -349,6 +349,49 @@ describe("withdrawal tracker (chain-watching)", () => {
       })
     })
 
+    it.each([
+      ["the ETH it bought", 1_600_000_000_000_000n],
+      ["none, when the executor skipped the share", 0n],
+    ])("records a gas share's release with %s", async (_, wei) => {
+      const executor = ("0x" + "5c".repeat(20)) as Hex
+      const stablecoinPayout = {
+        output: "DAI" as const,
+        minOut: "0",
+        daiForGas: "5000000000000000000",
+        nonce: ("0x" + "9c".repeat(32)) as Hex,
+      }
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        deployment: { ...DEPLOYMENT, executor },
+        stablecoinPayout,
+      })
+      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        gasShareIn: vi
+          .fn<NonNullable<WithdrawalFinalizationReader["gasShareIn"]>>()
+          .mockRejectedValueOnce(new Error("rpc down"))
+          .mockResolvedValue(wei),
+      })
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+      })
+      // A failed read retries rather than settling with the gas share unknown.
+      await tracker.syncOnce()
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      await tracker.syncOnce()
+
+      expect(reader.gasShareIn).toHaveBeenCalledWith(L1TX, executor)
+      expect(await store.get("w1")).toMatchObject({
+        phase: "done",
+        stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },
+      })
+    })
+
     it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {
       const store = await seedStore()
       await store.create({ ...submittingRecord("w1"), rebuilt: true, startTimeEstimated: true })

@@ -406,6 +406,11 @@ export function withdrawalStepper(
         : phase === "done" && l1TxHash
         ? await reader.receivedIn?.(l1TxHash, record.recipient)
         : undefined
+      const payout = record.stablecoinPayout
+      const gas =
+        phase === "done" && l1TxHash && executor && payout?.daiForGas
+          ? await reader.gasShareIn?.(l1TxHash, executor as Address)
+          : undefined
       const endTime =
         phase === "swapping"
           ? undefined
@@ -417,6 +422,9 @@ export function withdrawalStepper(
         ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
         ...(endTime === undefined ? {} : { endTime }),
         ...(received === undefined ? {} : { receivedAmount: received.toString() }),
+        ...(gas === undefined
+          ? {}
+          : { stablecoinPayout: { ...payout!, gasDelivered: gas.toString() } }),
         failure: undefined,
         reorgEpoch: record.reorgEpoch,
       })
