@@ -12,9 +12,9 @@ import {
   type ReadonlyStore,
   type Service,
 } from "@obsidion/front-core"
-import { toFailure, type Failure } from "@obsidion/core/errors"
+import { toFailure, WalletError, type Failure } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { FREEZE_POLL_MS, ManifestUnavailableError } from "./freezeWatch"
+import { FREEZE_POLL_MS } from "./freezeWatch"
 import type { ResidualScan } from "./residualProbe"
 import { NO_RUN, sameStatus, selectUpgradeStatus, upgradeFacts } from "./upgradeState"
 
@@ -170,7 +170,12 @@ export function upgradeChecking(reads?: UpgradeReads) {
           checks.answer(id, scan)
         } catch (e) {
           if (!signal.aborted)
-            checks.fail(id, reads.now(), toFailure(e), e instanceof ManifestUnavailableError)
+            checks.fail(
+              id,
+              reads.now(),
+              toFailure(e),
+              e instanceof WalletError && e.code === "migration.manifestUnavailable",
+            )
           throw e
         }
       },

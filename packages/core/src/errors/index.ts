@@ -47,6 +47,8 @@ export type ErrorCode =
   | "migration.noResolverRegistry"
   /** A run saved on this deployment has not reached `done`: the upgrade lock stays held. */
   | "migration.upgradeUnfinished"
+  /** The Oxide manifest could not be read now; a later read tries again. */
+  | "migration.manifestUnavailable"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"

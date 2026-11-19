@@ -171,22 +171,28 @@ describe("the upgrade check", () => {
     expect(readNothing(checks.view.get())).toBe(false)
   })
 
-  it("keeps checking quietly while the manifest is unread, until the run's bound (case 4)", async () => {
-    let load = async (): Promise<ResidualScan> => {
-      throw new ManifestUnavailableError(new Error("fetch failed"))
-    }
-    const { check, status } = boot(() => load())
-    await vi.advanceTimersByTimeAsync(CHECK_RUN_MS - 1)
-    expect(check()).toMatchObject({ state: "checking", failure: { code: expect.any(String) } })
-    expect(status.get().state).toBe("checking")
-    // The backoff's retries land at 5, 15, 35, 65, 95 and 125 s.
-    await vi.advanceTimersByTimeAsync(125_000 - CHECK_RUN_MS + 1)
-    expect(check()?.state).toBe("failed")
-    load = async () => scan()
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(check()?.state).toBe("answered")
-    expect(status.get().state).toBe("none")
-  })
+  it.each([
+    ["its error", () => new ManifestUnavailableError(new Error("fetch failed"))],
+    ["its code", () => new WalletError("migration.manifestUnavailable")],
+  ])(
+    "keeps checking quietly while the manifest is unread by %s, until the run's bound (case 4)",
+    async (_case, unread) => {
+      let load = async (): Promise<ResidualScan> => {
+        throw unread()
+      }
+      const { check, status } = boot(() => load())
+      await vi.advanceTimersByTimeAsync(CHECK_RUN_MS - 1)
+      expect(check()).toMatchObject({ state: "checking", failure: { code: expect.any(String) } })
+      expect(status.get().state).toBe("checking")
+      // The backoff's retries land at 5, 15, 35, 65, 95 and 125 s.
+      await vi.advanceTimersByTimeAsync(125_000 - CHECK_RUN_MS + 1)
+      expect(check()?.state).toBe("failed")
+      load = async () => scan()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(check()?.state).toBe("answered")
+      expect(status.get().state).toBe("none")
+    },
+  )
 
   it("joins the slow load on a retry, which answers", async () => {
     const answers: ((s: ResidualScan) => void)[] = []
