@@ -11,7 +11,12 @@ export type {
   WithdrawalRecord,
 } from "./types"
 
-export { ACROSS_INPUT_DECIMALS, swapWithdrawalAmounts, withdrawalAmounts } from "./withdrawalAmounts"
+export {
+  ACROSS_INPUT_DECIMALS,
+  swapWithdrawalAmounts,
+  withdrawalOutput,
+  withdrawalAmounts,
+} from "./withdrawalAmounts"
 export type { SwapWithdrawalAmounts, WithdrawalAmounts } from "./withdrawalAmounts"
 
 export { withdrawalRecipients } from "./withdrawalRecipients"
@@ -28,7 +33,7 @@ export type { BridgeLeg, EscrowLeg, SkyLeg, SwapLeg } from "./escrowLeg"
 export { skyRoute } from "./skyEscrowLeg"
 export type { BridgeOutProvider, BridgeOutTracking } from "./bridgeOutProvider"
 
-export { rebuildWithdrawals } from "./withdrawalRescan"
+export { isMoveBurn, rebuildWithdrawals } from "./withdrawalRescan"
 export type { WithdrawalRescanDeps } from "./withdrawalRescan"
 
 export {
@@ -50,11 +55,14 @@ export type { WithdrawalStep } from "./withdrawalSteps"
 export {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
+  canBuildRelease,
+  canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,
   canSelfFinalizeWithdrawal,
   isEscrowBurn,
   isWithdrawalDelayed,
+  waitingSince,
 } from "./withdrawalPhases"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"

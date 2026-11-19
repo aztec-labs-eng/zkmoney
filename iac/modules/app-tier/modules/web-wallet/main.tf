@@ -68,9 +68,16 @@ resource "aws_cloudfront_key_value_store" "auth" {
   comment = "basic-auth credential for ${var.bucket_name}"
 }
 
+locals {
+  # The wallet's link pages (packages/web-wallet/src/App.tsx): paylinks, the pay and request pages,
+  # connect links. As iOS 14+ AASA components, an app listed under applinks opens these links
+  # instead of Safari; every other wallet page stays in the browser.
+  link_components = [for path in ["/link", "/p", "/pay/?*", "/request", "/r", "/connect"] : { "/" = path }]
+}
+
 # Rendered with the wallet alias (the one host besides *.cloudfront.net that serves the bucket
-# root, accepts public metrics POSTs and serves the link-preview paths without a credential).
-# function/viewer-request.test.mjs exercises the rendered function.
+# root, accepts public metrics POSTs and serves the link-preview paths, the AASA and the asset
+# links without a credential). function/viewer-request.test.mjs exercises the rendered function.
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${var.bucket_name}-viewer-request"
   runtime = "cloudfront-js-2.0"
@@ -78,6 +85,24 @@ resource "aws_cloudfront_function" "viewer_request" {
   code = templatefile("${path.module}/function/viewer-request.js", {
     wallet_hostname     = length(var.aliases) > 0 ? var.aliases[0] : ""
     basic_auth_required = var.basic_auth_required
+    # A JS literal: each well-known path the wallet alias answers, to a string holding its JSON document.
+    well_known = jsonencode(merge(
+      length(var.ios_link_apps) == 0 ? {} : {
+        "/.well-known/apple-app-site-association" = jsonencode({
+          applinks = { details = [{ appIDs = var.ios_link_apps, components = local.link_components }] }
+        })
+      },
+      length(var.android_link_apps) == 0 ? {} : {
+        "/.well-known/assetlinks.json" = jsonencode([for app in var.android_link_apps : {
+          relation = ["delegate_permission/common.handle_all_urls"]
+          target = {
+            namespace                = "android_app"
+            package_name             = app.package_name
+            sha256_cert_fingerprints = app.sha256_cert_fingerprints
+          }
+        }])
+      },
+    ))
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 }

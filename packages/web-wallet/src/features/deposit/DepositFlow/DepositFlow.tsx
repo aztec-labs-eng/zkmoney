@@ -198,7 +198,7 @@ export function DepositFlow({
       ? coins.map((coin) => ({
           symbol: coin.symbol,
           name: tokenName(coin.symbol),
-          icon: <CoinIcon token={coin} size={size} badge={false} />,
+          icon: <CoinIcon token={coin} size={size} />,
           trailing: balance(id, coin.address, coin.symbol),
         }))
       : (routes.find((r) => r.chain.chainId === id)?.tokens ?? []).map((t) => {

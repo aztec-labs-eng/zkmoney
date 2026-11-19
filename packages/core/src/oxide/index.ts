@@ -40,6 +40,7 @@ export { isAllZeroHex, requireNonZeroL1Address, requireNonZeroL2Address } from "
 export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
+export * from "./profileHoldings.js"
 export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -316,6 +317,8 @@ export function parseDeployment(entry: Record<string, unknown>): {
     withdrawalSubsidy: optionalString(entry.withdrawalSubsidy),
     proverSubsidy: optionalString(entry.proverSubsidy),
     plainWithdrawalExecutor: optionalString(entry.plainWithdrawalExecutor),
+    stablecoinWithdrawalExecutor: optionalString(entry.stablecoinWithdrawalExecutor),
+    stablecoinWithdrawalSubsidy: optionalString(entry.stablecoinWithdrawalSubsidy),
     l2Broadcaster: optionalString(entry.l2Broadcaster),
     frozenNotesRefundVerifier: optionalString(entry.frozenNotesRefundVerifier),
     // Oxide manifests name it `frozenDeposits…` from the batched circuit on.

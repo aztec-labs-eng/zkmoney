@@ -6,10 +6,9 @@ export default {
   savedIn: "In {manager}",
   approve: "Approve with {approver}",
   approved: "Approved with {approver}",
+  pay: "Pay the network fee",
   paid: "Paid {amount}",
-  // Proposed: as the intro names the step.
   wait: "Wait for confirmation",
-  // Proposed.
   waiting: "Waiting for confirmation",
   confirmed: "Network confirmed",
   confirmedDetail: "Done",

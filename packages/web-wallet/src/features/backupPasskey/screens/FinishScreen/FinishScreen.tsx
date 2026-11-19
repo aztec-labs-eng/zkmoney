@@ -3,7 +3,13 @@ import { fmt } from "../../../../lib/fmt"
 import { MoveSteps, type MoveStepRow } from "../../../../ui/MoveSteps/MoveSteps"
 import stepsCopy from "../../../../ui/MoveSteps/MoveSteps.copy"
 import { relandingCopy } from "../../backupPasskeyCopy"
-import type { BackupMoveRow, BackupProgress, BackupScreenProps } from "../../backupScreen"
+import {
+  offersClose,
+  promptsLeft,
+  promptsLine,
+  type BackupMoveRow,
+  type BackupScreenProps,
+} from "../../backupScreen"
 import trackerCopy from "../AddTracker/AddTracker.copy"
 import {
   AddTracker,
@@ -17,20 +23,14 @@ import copy from "./FinishScreen.copy"
 
 type Finish = BackupScreenProps<"finish">["screen"]
 
-/**
- * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
- * counted only once it is planned.
- */
-function promptsLeft({ refunds, moved, out = 0 }: BackupProgress): number | "several" {
-  if (refunds) return "several"
-  return moved ? moved.total - moved.included - out : 1
-}
-
-/** The line of `lines` for the prompts left. */
+/** The line of `lines` for the prompts left; `one` stands for `none` where `lines` has none. */
 const byLeft = (
-  lines: { one: string; count: `${string}{count}${string}`; several: string },
+  lines: { none?: string; one: string; count: `${string}{count}${string}`; several: string },
   left: number | "several",
-) => (left === "several" ? lines.several : left > 1 ? fmt(lines.count, { count: left }) : lines.one)
+) => {
+  const line = promptsLine(left)
+  return line === "count" ? fmt(lines.count, { count: left }) : lines[line] ?? lines.one
+}
 
 const rowLabel = (row: BackupMoveRow) =>
   row.kind !== "links"
@@ -152,15 +152,14 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
         <AddTracker screen={screen} />
       </SheetShell>
     )
-  // While an approval is still to come the sheet asks to stay open, and offers no Close. A paylink
-  // waiting to expire can take long, so that wait keeps Close.
-  const asksMore = !screen.linkExpiring && (left === "several" || left > 0)
+  // While an approval is still to come the sheet asks to stay open, and offers no Close.
+  const closes = offersClose(screen)
   return (
     <SheetShell
       hero="key"
       title={copy.working.title}
-      lead={asksMore ? byLeft(copy.working.keepOpen, left) : copy.working.lead}
-      primary={asksMore ? undefined : closeAction(actions, "plain")}
+      lead={closes ? copy.working.lead : byLeft(copy.working.keepOpen, left)}
+      primary={closes ? closeAction(actions, "plain") : undefined}
     >
       <FinishSteps
         screen={screen}
