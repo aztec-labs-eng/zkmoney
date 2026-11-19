@@ -6,6 +6,7 @@
   "packages/front-core/src/core/migration/generationStackFactory.ts",
   "packages/front-core/src/core/services/deposits/depositExitCandidates.ts",
   "packages/front-core/src/core/services/registration/CampaignClaimNotices.ts",
+  "packages/front-core/src/hooks/useAddContactSheet.ts",
   "packages/front-core/src/oxide/sipaImplementations.ts",
   "packages/front-core/src/utils/constants.ts",
   "packages/front-core/test/e2e/reorgSandbox.e2e.ts",
