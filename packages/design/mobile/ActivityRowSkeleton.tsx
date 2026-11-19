@@ -1,13 +1,15 @@
-import { StyleSheet, View } from "react-native"
-import { color, radius, shadow, size, skeleton, space } from "./tokens"
+import { View } from "react-native"
+import { radius, size, skeleton, space } from "./tokens"
+import { themedStyles } from "./theme"
 
-/** The web wallet's `ActivityListSkeleton`: placeholder rows while a feed loads. */
+/** Placeholder rows while a feed loads, at the size of the rows they stand in for. */
 export function ActivityRowSkeleton({ rows }: { rows: number }) {
+  const styles = useStyles()
   return (
     <>
       {Array.from({ length: rows }, (_, i) => (
         <View key={i} style={styles.row}>
-          <View style={[styles.block, styles.avatar]} />
+          <View style={[styles.block, styles.mark]} />
           <View style={styles.who}>
             <View style={[styles.block, skeleton.title]} />
             <View style={[styles.block, skeleton.time]} />
@@ -19,17 +21,16 @@ export function ActivityRowSkeleton({ rows }: { rows: number }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space[8],
-    padding: space[12],
-    borderRadius: radius[12],
-    backgroundColor: color.group,
-    boxShadow: shadow.rowRim,
+    gap: space[16],
+    padding: space[16],
+    borderRadius: radius[16],
+    backgroundColor: color.tile,
   },
-  who: { flex: 1, gap: space[4] },
-  block: { borderRadius: radius[8], backgroundColor: color.group },
-  avatar: { width: size.avatar, height: size.avatar, borderRadius: radius.full },
-})
+  who: { flex: 1, gap: space[8] },
+  block: { borderRadius: radius[8], backgroundColor: color.control },
+  mark: { width: size.rowMark, height: size.rowMark, borderRadius: radius.full },
+}))

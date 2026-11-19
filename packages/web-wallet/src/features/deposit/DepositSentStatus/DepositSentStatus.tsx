@@ -193,7 +193,8 @@ export function DepositSentStatus({
       ring={ring}
       front={coinIcon(view.coin)}
       back={<ChainIcon chainId={l1ChainId} name={l1ChainName} size={RING_TOKEN_SIZE} />}
-      landing={
+      landing={coinIcon(view.coin)}
+      credited={
         settlement ? <CoinIcon token={settlement} size={RING_TOKEN_SIZE} /> : coinIcon(settled)
       }
       blocks={blocks}

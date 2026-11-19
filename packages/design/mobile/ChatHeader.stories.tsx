@@ -8,7 +8,7 @@ const meta = {
   args: {
     title: "Ada",
     subtitle: "@ada.zk.money",
-    avatar: { name: "Ada", colorKey: "ada" },
+    avatar: { name: "Ada" },
     backLabel: "Back",
     onBack: action("back"),
     rename: { label: "Rename contact", onPress: action("rename") },

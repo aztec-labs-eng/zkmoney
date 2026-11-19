@@ -1,18 +1,17 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { Linking, StyleSheet, View } from "react-native"
+import { Linking, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Announced,
-  Backdrop,
   BrandLockup,
   Button,
   Card,
-  color,
   GradientSpinner,
   LinkRow,
   size,
   space,
   Text,
+  themedStyles,
 } from "@obsidion/mobile-ds"
 import { debugText } from "../../logic/failure/failure"
 import type { SignInRoute } from "../../logic/passkey/passkey"
@@ -32,19 +31,19 @@ interface Props {
   onSignIn(): void
 }
 
-/** The web wallet's landing, with its log in: signs in the account of a passkey. */
+/** The landing, with its log in: signs in the account of a passkey. */
 export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Props) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   if (busy) {
     return (
       <View style={styles.screen}>
-        <Backdrop kind="landing" />
         <View style={[styles.corner, { top: insets.top + space[20] }]}>
           <BrandLockup />
         </View>
         <View style={styles.center}>
-          <Card tone="sheet" style={styles.card} accessible accessibilityLabel={copy.signingIn}>
+          <Card style={styles.card} accessible accessibilityLabel={copy.signingIn}>
             <GradientSpinner size={size.cardSpinner} />
             <Text variant="stage">{copy.signingIn}</Text>
           </Card>
@@ -54,7 +53,6 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
   }
   return (
     <View style={styles.screen}>
-      <Backdrop kind="landing" />
       <View style={[styles.center, { paddingBottom: insets.bottom + space[40] }]}>
         <View style={styles.hero}>
           <BrandLockup />
@@ -98,7 +96,7 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   corner: { position: "absolute", left: space[16] },
   center: {
@@ -119,4 +117,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[24],
     paddingVertical: space[32],
   },
-})
+}))

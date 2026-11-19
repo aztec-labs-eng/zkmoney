@@ -41,6 +41,7 @@ export function RingStage({
   front,
   back,
   landing,
+  credited,
   blocks,
   testId,
 }: {
@@ -49,6 +50,8 @@ export function RingStage({
   front: ReactNode
   back: ReactNode
   landing: ReactNode
+  /** The landing icon once the ring shows arrived, when the coin credited is not the one arriving. */
+  credited?: ReactNode
   blocks: readonly RingStageBlock[]
   testId?: string
 }) {
@@ -65,7 +68,7 @@ export function RingStage({
         onLanded={setLanded}
         front={front}
         back={back}
-        landing={landing}
+        landing={ringShown === "arrived" && credited ? credited : landing}
       />
       <div className={styles.blocks}>
         {blocks.map((block) => {
