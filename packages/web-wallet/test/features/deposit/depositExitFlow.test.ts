@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The exit modal's flow over a test session and exits the case answers: the wallet's one request,
  * the registration's sign-in, the refusals the sheet shows, the faults it reports, and the sweep a
@@ -15,22 +16,23 @@ import {
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import { errorMessage } from "../../../src/errors/catalog"
 import {
   openDepositExitFlow,
+  refusedNote,
   type DepositExitDeps,
   type DepositExitInputs,
   type ExitAction,
 } from "../../../src/features/deposit/DepositExitModal/depositExitFlow"
 import { GateCancelledError } from "../../../src/features/identity/ceremonyGate"
-import type { L1ExitStage } from "../../../src/features/sipa/l1ExitChannels"
 import { SweepRefusedError } from "../../../src/features/sipa/sipaSweep"
 import { closeSession } from "../../../src/session/session"
 import { WalletPromptOpenError } from "../../../src/session/walletPrompt"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
 
-type Exits = NonNullable<DepositExitDeps["exits"]>
-type Opts = { onStage: (stage: L1ExitStage) => void }
+type Exits = DepositExitDeps["exits"]
+type Opts = Parameters<Exits["sweep"]>[1]
 
 const HASH = `0x${"5e".repeat(32)}` as Hex
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Address
@@ -61,8 +63,11 @@ beforeEach(async () => {
   states.set(new Map())
   reported.length = 0
   unsubscribe = subscribeErrorModal((payload) => reported.push(payload))
-  await openTestSession({ wallet: {}, sipaProcessingObserver: { states: states.readonly } })
-    .registrations.ready
+  const stateFor = (address: string) => states.get().get(address.toLowerCase())
+  await openTestSession({
+    wallet: {},
+    sipaProcessingObserver: { states: states.readonly, stateFor },
+  }).registrations.ready
 })
 afterEach(() => {
   unsubscribe()
@@ -75,7 +80,7 @@ function world({
   action = "sweep",
 }: {
   inputs?: Partial<DepositExitInputs>
-  exits?: Partial<Record<keyof Exits, unknown>>
+  exits?: Partial<Exits>
   action?: ExitAction
 } = {}) {
   const session = openTestSession()
@@ -107,7 +112,7 @@ function world({
         registrationSweep: unexpected,
         signIn: unexpected,
         ...exits,
-      } as unknown as Exits,
+      },
     },
     () => latest,
   )
@@ -137,6 +142,12 @@ describe("an exit's run", () => {
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({ phase: "form", refused: refusal })
     expect(reported).toEqual([])
+  })
+
+  it("words a refusal from the catalog, never from the error's own message", () => {
+    const wordless = new SweepRefusedError("tx.failed")
+    expect(refusedNote(wordless)).toBe(errorMessage(wordless))
+    expect(refusedNote(wordless)).not.toBe(wordless.message)
   })
 
   it("hands a recovery's hash to the caller, and never a sweep's", async () => {
@@ -177,7 +188,7 @@ describe("the wallet's one request", () => {
     const wallet = answered()
     const { flow } = world({ exits: { sweep: wallet.run } })
     const running = flow.run("sweep")
-    wallet.calls[0]!.opts.onStage("signing")
+    wallet.calls[0]!.opts.onStage!("signing")
     flow.cancelPrompt()
     expect(flow.state.get()).toMatchObject({ phase: "form", stage: undefined })
     wallet.calls[0]!.reject(new Error("wallet closed"))
@@ -204,7 +215,7 @@ describe("the wallet's one request", () => {
     const { flow, session } = world({ exits: { sweep: wallet.run } })
     void flow.run("sweep")
     expect(session.page.walletPrompt.request.get()).toBeDefined()
-    wallet.calls[0]!.opts.onStage("confirming")
+    wallet.calls[0]!.opts.onStage!("confirming")
     expect(session.page.walletPrompt.request.get()).toBeUndefined()
     expect(flow.state.get()).toMatchObject({ phase: "working", stage: "confirming" })
   })
@@ -232,7 +243,7 @@ describe("a registration-backed deposit", () => {
     const signals: AbortSignal[] = []
     const signIn = (...args: unknown[]) => {
       signals.push(args[5] as AbortSignal)
-      return new Promise(() => {})
+      return new Promise<never>(() => {})
     }
     return { signIn, signals }
   }
@@ -258,6 +269,21 @@ describe("a registration-backed deposit", () => {
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({ phase: "form", refusal })
     expect(reported).toEqual([])
+  })
+
+  it("keeps a passkey policy's refusal when a later exit finds the wallet holding a request", async () => {
+    await registration()
+    const refusal = new PhoneRequiredError()
+    const { flow, session } = world({
+      inputs: { registered: true },
+      exits: { signIn: () => Promise.reject(refusal) },
+    })
+    await flow.run("sweep")
+    session.page.walletPrompt.begin()
+    session.page.walletPrompt.cancel()
+    await flow.run("sweep")
+    expect(flow.state.get().refused).toBeInstanceOf(WalletPromptOpenError)
+    expect(flow.state.get().refusal).toBe(refusal)
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {

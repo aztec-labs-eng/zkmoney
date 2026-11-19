@@ -77,7 +77,7 @@ export function depositExitTransition(s: DepositExitState, e: DepositExitEvent):
     case "done":
       return { ...s, phase: "done", txHash: e.hash }
     case "stopped":
-      return { ...s, phase: "form", refused: e.refused, refusal: e.refusal }
+      return { ...s, phase: "form", refused: e.refused, refusal: e.refusal ?? s.refusal }
     case "back":
       return { ...s, phase: "form", stage: undefined }
     case "cleared":
@@ -104,24 +104,28 @@ export interface DepositExitInputs {
   onClose: () => void
 }
 
-const EXITS = {
+/** The exits the modal runs, and the registration's sign-in. */
+export const depositExits = {
   recover: recoverDeposit,
   sweep: selfSweep,
   registrationSweep: manualRegistrationSweep,
   signIn: reusePasskeyAccount,
 }
 
+/** What the sheet says beside the action when an exit was refused. */
+export const refusedNote = (refused: Error) =>
+  refused instanceof WalletPromptOpenError ? copy.walletPromptOpen : errorMessage(refused)
+
 export interface DepositExitDeps {
   session: Session
   record: SipaDeposit
   /** The exit the sheet opens on. */
   action: ExitAction
-  /** The exits and the registration's sign-in; a test supplies its own. */
-  exits?: typeof EXITS
+  exits: typeof depositExits
 }
 
 export function openDepositExitFlow(
-  { session, record, action, exits = EXITS }: DepositExitDeps,
+  { session, record, action, exits }: DepositExitDeps,
   latest: () => DepositExitInputs,
 ) {
   const { walletPrompt: prompt } = session.page
@@ -159,7 +163,7 @@ export function openDepositExitFlow(
   }
 
   const reveal = () => {
-    const live = observer?.states.get().get(record.sipaAddress.toLowerCase())
+    const live = observer?.stateFor(record.sipaAddress)
     if (latest().sweepable && live && sipaSweepAllowed(live)) dispatch({ type: "cleared" })
   }
 

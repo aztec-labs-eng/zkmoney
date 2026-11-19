@@ -28,7 +28,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../../config/env"
-import { errorCopy } from "../../../errors/catalog"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../../ui/detailRows"
 import { useCopy } from "../../../ui/hooks"
@@ -59,7 +58,7 @@ import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "./DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"
-import { openDepositExitFlow, type ExitAction } from "./depositExitFlow"
+import { depositExits, openDepositExitFlow, refusedNote, type ExitAction } from "./depositExitFlow"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {
@@ -154,7 +153,10 @@ export function DepositExitModal({
       onClose,
     },
     (latest) =>
-      openDepositExitFlow({ session, record, action: offered ? "sweep" : "recover" }, latest),
+      openDepositExitFlow(
+        { session, record, action: offered ? "sweep" : "recover", exits: depositExits },
+        latest,
+      ),
   )
   const { phase, action, stage, submitUrl, notice, txHash, refused, refusal, revealed } = useStore(
     flow.state,
@@ -378,7 +380,7 @@ export function DepositExitModal({
           )}
           {refused && (
             <p role="alert" className="ww-sheet__note" data-testid="deposit-sweep-refused">
-              {errorCopy(refused) ?? refused.message}
+              {refusedNote(refused)}
             </p>
           )}
           {canSweep && !refusal && (
