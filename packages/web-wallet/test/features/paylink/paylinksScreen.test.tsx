@@ -1,77 +1,63 @@
-// The Paylinks page offers a link's creator recovery beside Copy link and hands it to the host.
+// A Paylinks row offers its creator's recovery beside Copy link and hands each to the host.
 import { act } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter } from "react-router-dom"
-
-const h = vi.hoisted(() => ({
-  phone: false,
-  linkRecovery: vi.fn(),
-  copyLink: vi.fn(),
-  feed: { hydrated: true, items: [] as unknown[] },
-}))
-
-vi.mock("../../../src/ui/activity/ActivityDetailHost/ActivityDetailHost", () => ({
-  ActivityDetailHost: ({ children }: { children: unknown }) => children,
-  useActivityHost: () => ({
-    feed: h.feed,
-    linkRecovery: h.linkRecovery,
-    copyLink: h.copyLink,
-    copiedLinkId: null,
-    network: "testnet",
-    open: vi.fn(),
-  }),
-}))
-vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => h.phone }))
-vi.mock("../../../src/ui/screens/activityView", () => ({
-  rowView: (item: { id: string; creatorAction?: string }) => ({
-    id: item.id,
-    statusLabel: "Unclaimed",
-    amount: "-$25.00",
-    canShare: true,
-    paylink: "frag",
-    creatorAction: item.creatorAction,
-  }),
-}))
-vi.mock("../../../src/features/shortLinks", () => ({
-  paylinkRowShareUrl: () => "https://zk.money/link#frag",
-}))
-
-const { PaylinksScreen } = await import(
-  "../../../src/features/paylink/PaylinksScreen/PaylinksScreen"
-)
+import { Network } from "@obsidion/sdk"
+import { PaylinkEntry } from "../../../src/features/paylink/PaylinksScreen/PaylinksScreen"
+import type { RowItem } from "../../../src/ui/screens/activityView"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
 }
 
-/** An unclaimed link this account made, with the creator action the engine offers for it. */
-const link = (creatorAction?: "cancel" | "reclaim") => ({
-  kind: "link",
-  id: "0xlink",
-  ts: Date.UTC(2026, 7, 26, 12),
-  paylinkStatus: "awaitingClaim",
-  funding: "settled",
-  creatorAction,
-})
+const PAYLINK = "https://wallet.example/link#frag"
 
-describe("PaylinksScreen", () => {
+/** An unclaimed link this account made, with the creator action the engine offers for it. */
+const link = (creatorAction?: "cancel" | "reclaim") =>
+  ({
+    kind: "link",
+    id: "0xlink",
+    ts: Date.UTC(2026, 7, 26, 12),
+    paylinkStatus: "awaitingClaim",
+    funding: "settled",
+    creatorAction,
+    amount: { atomic: 25_000_000n, decimals: 6 },
+    view: { title: "Paylink", statusLabel: "Unclaimed", canShare: true },
+    link: {
+      action: "Pay To Email",
+      emailPaymentAction: "Pay To Email",
+      flavor: "direct",
+      status: "success",
+      timestamp: Date.UTC(2026, 7, 26, 12),
+      txHash: "0xlink",
+      paylink: PAYLINK,
+    },
+  } as unknown as RowItem)
+
+/** The host's calls, recorded. */
+function fakeHost() {
+  const calls = { recovered: [] as RowItem[], copied: [] as [string, string][] }
+  return {
+    calls,
+    host: {
+      linkRecovery: (item: RowItem) => void calls.recovered.push(item),
+      copyLink: (id: string, url: string) => void calls.copied.push([id, url]),
+      copiedLinkId: null,
+      network: Network.TESTNET,
+      open: () => {},
+    },
+  }
+}
+
+describe("PaylinkEntry", () => {
   let container: HTMLDivElement
   let root: Root
 
   const button = (title: string) =>
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
-  const render = (item: ReturnType<typeof link>) => {
-    h.feed.items = [item]
-    return act(async () => {
-      root.render(
-        <MemoryRouter>
-          <PaylinksScreen />
-        </MemoryRouter>,
-      )
-    })
-  }
+  const render = (item: RowItem, host: ReturnType<typeof fakeHost>["host"], phone = false) =>
+    act(async () => root.render(<PaylinkEntry item={item} host={host} phone={phone} />))
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -83,31 +69,31 @@ describe("PaylinksScreen", () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
-    vi.clearAllMocks()
   })
 
   it.each([false, true])(
     "offers Cancel and Copy link on a cancelable link (phone: %s)",
     async (phone) => {
-      h.phone = phone
-      await render(link("cancel"))
+      const { host, calls } = fakeHost()
+      const item = link("cancel")
+      await render(item, host, phone)
       expect(button("Cancel")).toBeDefined()
       expect(button("Copy link")).toBeDefined()
       await act(async () => button("Cancel")!.click())
-      expect(h.linkRecovery).toHaveBeenCalledWith(h.feed.items[0])
+      expect(calls.recovered).toEqual([item])
       await act(async () => button("Copy link")!.click())
-      expect(h.copyLink).toHaveBeenCalledWith("0xlink", "https://zk.money/link#frag")
+      expect(calls.copied).toEqual([["0xlink", PAYLINK]])
     },
   )
 
   it("names the action Reclaim funds when the engine offers a reclaim", async () => {
-    await render(link("reclaim"))
+    await render(link("reclaim"), fakeHost().host)
     expect(button("Reclaim funds")).toBeDefined()
     expect(button("Cancel")).toBeUndefined()
   })
 
   it("offers only Copy link while the engine offers no creator action", async () => {
-    await render(link())
+    await render(link(), fakeHost().host)
     expect(button("Cancel")).toBeUndefined()
     expect(button("Copy link")).toBeDefined()
   })

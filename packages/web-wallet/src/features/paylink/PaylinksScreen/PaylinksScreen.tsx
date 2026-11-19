@@ -10,6 +10,7 @@ import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
   useActivityHost,
+  type ActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../../ui/activity/ActivityRow.copy"
 import entryCopy from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
@@ -34,7 +35,9 @@ export function PaylinksScreen() {
 
 function Paylinks() {
   const navigate = useNavigate()
-  const { feed } = useActivityHost()
+  const host = useActivityHost()
+  const phone = usePhoneLayout()
+  const { feed } = host
   const links = feed.items.filter(isUnclaimedLink) as RowItem[]
 
   return (
@@ -54,7 +57,7 @@ function Paylinks() {
       {feed.hydrated && (
         <div className={styles.list} aria-label={copy.label}>
           {links.map((item) => (
-            <PaylinkEntry key={item.id} item={item} />
+            <PaylinkEntry key={item.id} item={item} host={host} phone={phone} />
           ))}
           {links.length === 0 && <span className={styles.empty}>{copy.empty}</span>}
         </div>
@@ -64,9 +67,15 @@ function Paylinks() {
 }
 
 /** One unclaimed link: Cancel takes its escrow back, Copy link hands it out again. */
-function PaylinkEntry({ item }: { item: RowItem }) {
-  const host = useActivityHost()
-  const phone = usePhoneLayout()
+export function PaylinkEntry({
+  item,
+  host,
+  phone,
+}: {
+  item: RowItem
+  host: Pick<ActivityHost, "linkRecovery" | "copyLink" | "copiedLinkId" | "network" | "open">
+  phone: boolean
+}) {
   const row = rowView(item)
   const actions: TransactionRowAction[] = [
     ...(row.creatorAction
