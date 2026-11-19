@@ -5,7 +5,14 @@
 variable "github_repo" {
   description = "owner/name allowed to assume the preview publish role."
   type        = string
-  default     = "aztec-labs-eng/obsidion-wallet"
+  default     = "aztec-labs-eng/zkmoney"
+}
+
+variable "github_sub_claim_prefix" {
+  description = "GitHub OIDC subject prefix after the repository rename; verify against the repository OIDC customization API before applying."
+  type        = string
+  default     = "repo:aztec-labs-eng@278675722/zkmoney@880588873"
+  nullable    = false
 }
 
 locals {
@@ -49,9 +56,10 @@ module "web_wallet_prod_preview_publish" {
   count  = local.web_wallet_prod_preview_publish_enabled ? 1 : 0
   source = "../modules/lib/github-oidc-role"
 
-  env       = var.environment
-  role_name = "github-actions-web-wallet-prod-preview-${var.environment}"
-  repo      = var.github_repo
+  env              = var.environment
+  role_name        = "github-actions-web-wallet-prod-preview-${var.environment}"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
 
   allowed_refs = ["environment:web-wallet-preview-prod"]
 

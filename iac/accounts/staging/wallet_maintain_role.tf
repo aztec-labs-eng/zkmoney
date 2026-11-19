@@ -53,7 +53,7 @@ module "maintenance" {
   env              = "staging"
   role_name        = "github-actions-maintenance-staging"
   repo             = var.github_repo
-  sub_claim_prefix = "repo:${var.github_repo}"
+  sub_claim_prefix = var.github_sub_claim_prefix
   allowed_refs     = ["environment:maintenance-staging"]
 
   create_oidc_provider       = false

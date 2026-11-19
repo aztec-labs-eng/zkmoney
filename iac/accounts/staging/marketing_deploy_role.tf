@@ -33,7 +33,7 @@ module "marketing" {
   env              = "staging"
   role_name        = "github-actions-marketing-web-staging"
   repo             = var.github_repo
-  sub_claim_prefix = "repo:${var.github_repo}"
+  sub_claim_prefix = var.github_sub_claim_prefix
   allowed_refs     = ["environment:marketing-staging"]
 
   create_oidc_provider       = false

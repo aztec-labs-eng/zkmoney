@@ -10,7 +10,7 @@ variable "role_name" {
 }
 
 variable "repo" {
-  description = "GitHub repo in owner/name form (e.g. obsidion-labs/obsidion-wallet)."
+  description = "GitHub repo in owner/name form (e.g. aztec-labs-eng/zkmoney)."
   type        = string
 }
 

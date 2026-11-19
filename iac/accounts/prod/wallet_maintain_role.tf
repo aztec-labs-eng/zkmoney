@@ -53,7 +53,7 @@ module "maintenance" {
   env              = "prod"
   role_name        = "github-actions-maintenance-prod"
   repo             = var.github_repo
-  sub_claim_prefix = "repo:${var.github_repo}"
+  sub_claim_prefix = var.github_sub_claim_prefix
   allowed_refs     = ["environment:maintenance-production"]
 
   create_oidc_provider       = false

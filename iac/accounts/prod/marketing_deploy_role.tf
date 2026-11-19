@@ -27,10 +27,11 @@ data "aws_iam_policy_document" "marketing" {
 module "marketing" {
   source = "../../modules/lib/github-oidc-role"
 
-  env          = "prod"
-  role_name    = "github-actions-marketing-web-prod"
-  repo         = var.github_repo
-  allowed_refs = ["environment:marketing-production"]
+  env              = "prod"
+  role_name        = "github-actions-marketing-web-prod"
+  repo             = var.github_repo
+  sub_claim_prefix = var.github_sub_claim_prefix
+  allowed_refs     = ["environment:marketing-production"]
 
   create_oidc_provider       = false
   existing_oidc_provider_arn = local.oidc_provider_arn
