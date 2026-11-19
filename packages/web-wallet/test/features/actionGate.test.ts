@@ -225,10 +225,10 @@ describe("starting an action from a press", () => {
   })
 
   it("still asks a navigation press to upgrade first once an upgrade is known", () => {
-    setUpgradeStatus({ state: "offered", registration: false })
+    setUpgradeStatus(own().page.upgradeStatus, { state: "offered", registration: false })
     const run = press("requests", { hold: false })
     expect(run).not.toHaveBeenCalled()
-    expect(migrationDialogReason()).toEqual({ action: "requests" })
+    expect(own().page.migrationDialog.get().reason).toEqual({ action: "requests" })
     run.leave()
   })
 })
