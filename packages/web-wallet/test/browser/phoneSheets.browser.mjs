@@ -209,19 +209,30 @@ test("a step with a crumb keeps its corner buttons and crumb 24px in at 390x667"
     const dialog = page.locator("dialog.ww-modal-overlay:modal")
     await dialog.locator(".ww-deposit-warning__close").waitFor({ state: "visible" })
     await animationsDone(dialog)
-    const insets = await dialog.evaluate((el) => {
+    const measure = () => dialog.evaluate((el) => {
       const sheet = el.querySelector(":scope > .ww-modal")
       const top = sheet.getBoundingClientRect().top
       const inset = (selector) => sheet.querySelector(selector).getBoundingClientRect().top - top
       return {
         padding: parseFloat(getComputedStyle(sheet).paddingTop),
+        scrollTop: sheet.scrollTop,
         back: inset(".ww-deposit-warning__back"),
         close: inset(".ww-deposit-warning__close"),
         crumb: inset(":scope > [class*=crumbBar]"),
       }
     })
-    assert.ok(insets.padding > 32, `the crumb deepens the sheet's top padding: ${insets.padding}px`)
-    for (const name of ["back", "close", "crumb"]) near(insets[name], 24, `${name} inset`)
+    const still = await measure()
+    assert.ok(still.padding > 32, `the crumb deepens the sheet's top padding: ${still.padding}px`)
+    for (const name of ["back", "close", "crumb"]) near(still[name], 24, `${name} inset`)
+    // What useKeyboardInset writes while a keyboard leaves 260px: the capped sheet scrolls its body.
+    await dialog.evaluate((el) => {
+      el.style.setProperty("--ww-visible-height", "260px")
+      const sheet = el.querySelector(":scope > .ww-modal")
+      sheet.scrollTop = sheet.scrollHeight
+    })
+    const scrolled = await measure()
+    assert.ok(scrolled.scrollTop > 0, "the capped sheet scrolls its body")
+    for (const name of ["back", "close", "crumb"]) near(scrolled[name], 24, `${name} inset with the body scrolled`)
     assert.deepEqual(verificationErrors(report), [])
   } finally {
     await context.close()
