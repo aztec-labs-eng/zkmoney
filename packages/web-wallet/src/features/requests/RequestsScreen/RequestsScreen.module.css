@@ -10,9 +10,6 @@
   flex-direction: column;
   gap: var(--space-12);
 }
-.section > :global(.zkm-segmented) {
-  align-self: flex-start;
-}
 .list {
   display: flex;
   flex-direction: column;

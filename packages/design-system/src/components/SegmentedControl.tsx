@@ -16,6 +16,8 @@ export interface SegmentedControlProps<T extends string> {
   ariaLabel: string
   /** "brand" is the larger control a setting uses, as Light and Dark: the selected segment takes the brand gradient. */
   variant?: "default" | "brand"
+  /** Spans its container, each segment an equal share, as New request's "Who from?". */
+  fill?: boolean
 }
 
 /** A small capsule of two or three segments that switches the list under it, as Received and Sent. */
@@ -25,10 +27,17 @@ export function SegmentedControl<T extends string>({
   onChange,
   ariaLabel,
   variant = "default",
+  fill = false,
 }: SegmentedControlProps<T>) {
   return (
     <div
-      className={variant === "brand" ? "zkm-segmented zkm-segmented--brand" : "zkm-segmented"}
+      className={[
+        "zkm-segmented",
+        variant === "brand" && "zkm-segmented--brand",
+        fill && "zkm-segmented--fill",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       role="tablist"
       aria-label={ariaLabel}
     >

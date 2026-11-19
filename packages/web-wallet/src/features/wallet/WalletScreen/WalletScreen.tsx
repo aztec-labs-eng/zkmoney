@@ -3,13 +3,15 @@ import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
   BalanceHeroCard,
+  CountBadge,
   InviteCard,
   LiquidGlassPill,
+  MenuList,
+  MenuListRow,
   PageHeader,
   PrimaryGradientButton,
   ProgressSpinner,
   SectionHeader,
-  SegmentedControl,
   Spinner,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
@@ -43,18 +45,16 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { DepositArt } from "../../../ui/DepositArt"
 import { customEndpointsLabel } from "../../../ui/EndpointsModal"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
-import {
-  ActivityFeedEntry,
-  RequestFeedEntry,
-} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
+import { isUnclaimedLink } from "../../paylink/unclaimedLink"
+import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -68,9 +68,7 @@ const splitCents = (text: string) => {
   return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
 }
 
-type RequestBox = "received" | "sent"
-
-/** The spending account: its balance and actions, the invite link, recent transactions and requests. */
+/** The spending account: its balance and actions, the invite link, recent transactions, then the ways into Requests and Paylinks. */
 export function WalletScreen() {
   return (
     <ActivityDetailHost>
@@ -92,7 +90,6 @@ function Wallet() {
   const savings = useSavings()
   const claimPending = useNameClaimPending()
   const [moving, setMoving] = useState(false)
-  const [box, setBox] = useState<RequestBox>("received")
   const { code: inviteCode } = useInvite()
   const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
   const {
@@ -104,7 +101,9 @@ function Wallet() {
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
   const others = useNonContactRequests().requests.length
-  const requests = selectRequests(feed, others)
+  const { receivedCount } = selectRequests(feed, others)
+  const unclaimedLinks = feed.items.filter(isUnclaimedLink).length
+  const phone = usePhoneLayout()
   const transactions = selectHome(feed).feed
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
@@ -126,18 +125,18 @@ function Wallet() {
     !oldHoldings.pending &&
     oldHoldings.total === 0n
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
-  const visibleRequests = (box === "received" ? requests.received : requests.sent).slice(
-    0,
-    PREVIEW_ROWS,
-  )
 
   const actions: HomeQuickAction[] = [
     { title: copy.actions.deposit, icon: "arrow-down-line", onClick: openDeposit },
-    {
-      title: copy.actions.request,
-      icon: "arrow-left-down-line",
-      onClick: () => guard("receive", () => navigate("/receive")),
-    },
+    ...(phone
+      ? []
+      : [
+          {
+            title: copy.actions.request,
+            icon: "arrow-left-down-line",
+            onClick: () => guard("receive", () => navigate("/receive")),
+          },
+        ]),
     {
       title: copy.actions.send,
       icon: "arrow-right-up-line",
@@ -243,8 +242,10 @@ function Wallet() {
             layout="row"
             title={copy.invite.title}
             body={copy.invite.body}
-            link={inviteLink(inviteCode, location.hostname)}
-            copyLabel={inviteCopied ? copy.invite.copied : copy.invite.copy}
+            link={phone ? undefined : inviteLink(inviteCode, location.hostname)}
+            copyLabel={
+              inviteCopied ? copy.invite.copied : phone ? copy.invite.copyLink : copy.invite.copy
+            }
             onCopy={() => void copyInvite()}
             shareLabel={copy.invite.share}
             onShare={() => void shareInvite()}
@@ -284,41 +285,30 @@ function Wallet() {
             </div>
           )}
         </section>
-        <section className={styles.section}>
-          <SectionHeader
-            title={copy.requests.title}
-            accessory={
-              <SegmentedControl
-                ariaLabel={copy.requests.title}
-                options={[
-                  { value: "received", label: copy.requests.received },
-                  { value: "sent", label: copy.requests.sent },
-                ]}
-                value={box}
-                onChange={setBox}
-              />
-            }
-            action={{ label: copy.viewAll, onClick: () => navigate(REQUESTS_PATH) }}
-          />
-          {!hydrated ? (
-            <ActivityListSkeleton rows={2} />
-          ) : (
-            <div className={styles.rows}>
-              {visibleRequests.map((item) =>
-                item.kind === "request" ? (
-                  <RequestFeedEntry key={item.id} item={item} />
-                ) : (
-                  <ActivityRow key={item.id} item={item} />
-                ),
-              )}
-              {visibleRequests.length === 0 && (
-                <span className={styles.empty}>
-                  {box === "received" ? copy.requests.emptyReceived : copy.requests.emptySent}
-                </span>
-              )}
-            </div>
-          )}
-        </section>
+        <div className={styles.cards}>
+          <MenuList ariaLabel={copy.requests.title}>
+            <MenuListRow
+              icon="arrow-up-down-line"
+              title={copy.requests.title}
+              subtitle={copy.requests.body}
+              value={receivedCount > 0 ? <CountBadge count={receivedCount} /> : undefined}
+              wrap
+              onClick={() => navigate(REQUESTS_PATH)}
+              testId="wallet-requests"
+            />
+          </MenuList>
+          <MenuList ariaLabel={copy.paylinks.title}>
+            <MenuListRow
+              icon="link"
+              title={copy.paylinks.title}
+              subtitle={copy.paylinks.body}
+              value={unclaimedLinks > 0 ? <CountBadge count={unclaimedLinks} /> : undefined}
+              wrap
+              onClick={() => navigate(PAYLINKS_PATH)}
+              testId="wallet-paylinks"
+            />
+          </MenuList>
+        </div>
       </div>
       <ClaimLinkPrompt />
       {moving && <MoveFundsSheet direction="in" onClose={() => setMoving(false)} />}

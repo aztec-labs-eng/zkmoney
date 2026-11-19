@@ -218,6 +218,7 @@ export type { TopNavIconButtonProps } from "./components/NavBars"
 export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
 export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
 export { InviteCard, type InviteCardProps } from "./components/InviteCard"
+export { QrShareCard, type QrShareCardProps } from "./components/QrShareCard"
 export {
   MenuList,
   MenuListRow,

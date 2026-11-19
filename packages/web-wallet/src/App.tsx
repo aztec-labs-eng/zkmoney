@@ -41,6 +41,7 @@ import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "./features/registration/askRules"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
+import { PaylinksScreen } from "./features/paylink/PaylinksScreen/PaylinksScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
@@ -426,7 +427,11 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                   <Route
                                     element={
                                       <SidebarLayout
-                                        mobilePageHeaderPaths={["/connect", "/contacts/:idOrTag/*"]}
+                                        mobilePageHeaderPaths={[
+                                          "/connect",
+                                          "/contacts/:idOrTag/*",
+                                          "/receive",
+                                        ]}
                                         enablePhoneScan
                                       />
                                     }
@@ -485,6 +490,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       </Route>
                                       <Route element={<ActionGate action="link" />}>
                                         <Route path="links/new" element={<NewLinkScreen />} />
+                                        <Route path="paylinks" element={<PaylinksScreen />} />
                                       </Route>
                                       <Route element={<ActionGate action="withdraw" />}>
                                         <Route path="withdraw" element={<WithdrawMethodScreen />}>
