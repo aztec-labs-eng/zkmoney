@@ -11,6 +11,8 @@ import { fmt } from "../../../src/lib/fmt"
 import { activityStatus } from "../../../src/features/activity/activityView"
 import { shortAddr, shortL1Addr } from "../../../src/ui/format"
 import copy from "../../../src/ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
+import moveCopy from "../../../src/features/savings/savingsMove.copy"
+import moveRowCopy from "../../../src/features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 
 const at = (hour: number, minute: number) => new Date(2026, 10, 30, hour, minute).getTime()
 const DOLLAR = 10n ** 18n
@@ -164,24 +166,27 @@ describe("entryWords", () => {
     expect(row(purchase)).toEqual(["@nightowl", "Tag purchase · 09:12", "-$5.00"])
   })
 
-  it("titles a vault switch by the vault it lands in, unsigned on either account", () => {
+  it("titles a vault switch as a switch of savings, routed by asset, unsigned on either account", () => {
     const vaults = new Map([
       ["usds", { name: "USDS" }],
       ["steak", { name: "Steakhouse", coin: "steak.svg" }],
     ])
     const switchCtx = (state: string) => {
       const base = ctx(state === "done" ? undefined : { remaining: true, seconds: 25 * 60 })
-      const price = {
-        assetSymbol: "USDS",
+      const price = (assetSymbol: string) => ({
+        assetSymbol,
         sharePrice: DOLLAR,
         shareDecimals: 18,
         assetDecimals: 18,
-        shareSymbol: "sUSDS",
-      }
+        shareSymbol: `s${assetSymbol}`,
+      })
       return {
         ...base,
         vaults,
-        host: { ...base.host, movePrice: () => price },
+        host: {
+          ...base.host,
+          movePrice: (holdingId: string) => price(holdingId === "steak" ? "USDC" : "USDS"),
+        },
       } as unknown as WordsContext
     }
     const swap = (state: string) =>
@@ -198,13 +203,15 @@ describe("entryWords", () => {
         state: { kind: state },
       }) as MoveItem
     const done = entryWords(swap("done"), switchCtx("done"))
-    expect(done).toMatchObject({ title: "Steakhouse vault", coin: "steak.svg", neutral: true })
+    const route = fmt(moveRowCopy.switchRoute, { from: "USDS", to: "USDC" })
+    expect(done).toMatchObject({ title: moveRowCopy.switched, coin: "steak.svg", neutral: true })
     expect(entryLine(done, "completed", at(9, 12))).toBe(
-      `${fmt(copy.move.switchedFrom, { vault: "USDS vault" })} · 09:12`,
+      fmt(copy.withTime, { status: route, time: "09:12" }),
     )
     const moving = entryWords(swap("pending"), switchCtx("pending"))
+    expect(moving.title).toBe(moveRowCopy.switched)
     expect(entryLine(moving, "inProgress", at(9, 12))).toBe(
-      "Switching from USDS vault · About 25 min left",
+      `${moveCopy.switching} · About 25 min left`,
     )
     expect(moveWords(swap("done"), "savings", switchCtx("done")).amount).not.toMatch(/^[+-]/)
   })
