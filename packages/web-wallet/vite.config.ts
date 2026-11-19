@@ -257,13 +257,8 @@ export default defineConfig(({ command, mode, isPreview }) => {
         // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
         // and no build-ordering between the packages. Styles are imported in walletBoot.tsx.
         "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
-        // The native KZG addon enters via the vendored oxide packages: @oxide/oxide-lib
-        // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
-        // @aztec-labs/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the
-        // addon. The classes actually used are pure JS; KZG is never called client-side.
-        // Proper fix is upstream: oxide imports from `@aztec-labs/blob-lib/types` (pure subpath).
-        "@crate-crypto/node-eth-kzg": path.resolve(__dirname, "src/shims/node-eth-kzg.ts"),
-        // The L1 deploy module `@oxide/l1-contracts` re-exports calls `createRequire` at import.
+        // `@aztec-labs/ethereum`'s L1 deploy module calls `createRequire` at import, and the
+        // `@oxide/l1-contracts` barrel reaches it. The shim names the chain and what removes it.
         "node:module": path.resolve(__dirname, "src/shims/node-module.ts"),
       },
     },
