@@ -40,7 +40,6 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
-  WalletSyncCoordinator,
   type Session,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
@@ -619,7 +618,7 @@ export function MigrationDetectionMount() {
           if (observing.signal.aborted || !record) return
           if (record.phase === "done") {
             if (shown) setResumeSource(null)
-            await WalletSyncCoordinator.refresh()
+            await session.refreshTransfers?.()
             await refresh()
             return
           }
@@ -1844,7 +1843,7 @@ export function MigrationDetectionMount() {
         if (run.signal.aborted) return
         if (record?.phase === "done") {
           setResumeSource(null)
-          await WalletSyncCoordinator.refresh()
+          await session.refreshTransfers?.()
         }
       } finally {
         unsubscribe()
