@@ -26,7 +26,6 @@ import {
   moveExitOffer,
   selectMoveRecoverable,
   tagPriceOf,
-  useStore,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
@@ -51,6 +50,7 @@ import {
   WalletError,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"

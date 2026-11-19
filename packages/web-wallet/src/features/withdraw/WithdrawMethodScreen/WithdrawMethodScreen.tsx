@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { NO_SERVICE, serviceStatus, useStore, type WithdrawalRecord } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, type WithdrawalRecord } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { linkWithdrawalIdentity, linkVoucherUses, type PaylinkExitDeps } from "./paylinkExit"
 import type { SponsoredPaylinkDeps } from "./sponsoredPaylink"

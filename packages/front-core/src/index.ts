@@ -1,11 +1,2 @@
-export * from "./assets"
-export * from "./core"
-export * from "./engine"
-export * from "./core/nodeIdentity"
-export * from "./contexts"
-export * from "./hooks"
-export * from "./tee/teeSignerSource"
-export * from "./utils"
-export * from "./types"
-export * from "./xmtp"
-export * from "./oxide"
+// The root is `./headless`. React code is behind `./react`, and images behind `./assets`.
+export * from "./headless"

@@ -1,8 +1,7 @@
 /**
  * Mounts front-core's inbox pipeline (driver + request receiver) and the
  * chain-native transfer scanner over node adapters — the bot-side mirror of web's mounts.
- * Imports front-core through `./headless`: its root barrel pulls React via `./hooks`, which a
- * Node CLI must not load.
+ * Imports front-core through `./headless`, the entry that reaches no React and no images.
  */
 
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"

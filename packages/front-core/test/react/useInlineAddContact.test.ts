@@ -1,7 +1,7 @@
 /** Two races the hook decides: only the latest tag lookup wins, and a save runs once. */
 import { describe, expect, it, vi } from "vitest"
 import { act, renderHook, waitFor } from "@testing-library/react"
-import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
+import { useInlineAddContact } from "../../src/react/useInlineAddContact"
 import type { RegistryTagResolution } from "../../src/core"
 
 const L2_ADDRESS = "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"

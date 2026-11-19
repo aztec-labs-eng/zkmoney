@@ -12,9 +12,9 @@ import {
   fundsIn,
   registrationRecoveryNeeded,
   selectSipaDeposit,
-  useStore,
   type SipaProcessingState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { railStage, type RailStage } from "./railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"

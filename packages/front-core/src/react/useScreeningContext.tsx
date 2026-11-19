@@ -1,6 +1,10 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react"
 import { assert } from "ts-essentials"
-import { screenerOf, type AddressScreener, type Screenings } from "../core/services/screening/PredicateScreeningService"
+import {
+  screenerOf,
+  type AddressScreener,
+  type Screenings,
+} from "../core/services/screening/PredicateScreeningService"
 
 const ScreeningContext = createContext<Screenings | undefined>(undefined)
 

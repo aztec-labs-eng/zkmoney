@@ -40,7 +40,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   RequestBroadcaster: class {
     announce = h.announce
   },
-  resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
   trackSubmission: () => ({
     get txHash() {
       return h.survivingHash
@@ -50,6 +49,15 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   }),
   TxInFlightError: h.TxInFlightError,
 }))
+async function assetsMock(
+  importOriginal: () => Promise<typeof import("@obsidion/front-core/assets")>,
+) {
+  return {
+    ...(await importOriginal()),
+    resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
+  }
+}
+vi.mock("@obsidion/front-core/assets", assetsMock) // debt-check-ignore: the root mock's override, moved with resolveAssetConstants
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   nextOperationId: () => "op",
