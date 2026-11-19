@@ -271,17 +271,6 @@ function deriveId(domain: string, base: string): string {
   )}-${hex.slice(20)}`
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let derived: { base: string; sid: string; rid: string } | undefined
-
-function derivedIds(): { sid: string; rid: string } {
-  const base = baseId()
-  if (derived?.base !== base) {
-    derived = { base, sid: deriveId(SID_DOMAIN, base), rid: deriveId(RID_DOMAIN, base) }
-  }
-  return derived
-}
-
 /**
  * Anonymous per-device analytics id: the base id's `sid` derivation. Stable as long as the base
  * persists (so cross-session funnels and retention are computable; wiped with site data), never
@@ -289,7 +278,7 @@ function derivedIds(): { sid: string; rid: string } {
  * untouched.
  */
 export function sessionId(): string {
-  return derivedIds().sid
+  return deriveId(SID_DOMAIN, baseId())
 }
 
 /**
@@ -300,7 +289,7 @@ export function sessionId(): string {
  * (debugging needs that), just never with `/events` rows.
  */
 export function reportId(): string {
-  return derivedIds().rid
+  return deriveId(RID_DOMAIN, baseId())
 }
 
 /**

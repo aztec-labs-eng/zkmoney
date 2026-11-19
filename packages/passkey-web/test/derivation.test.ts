@@ -5,7 +5,12 @@ import { fileURLToPath } from "node:url"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../src/ceremony/bytes.js"
-import { deriveMskFromPrf, deriveMskHexFromPrf, prfSalts } from "../src/derivation.js"
+import {
+  contextualize,
+  deriveMskFromPrf,
+  deriveMskHexFromPrf,
+  prfSalts,
+} from "../src/derivation.js"
 
 const fixture = JSON.parse(
   readFileSync(
@@ -45,13 +50,10 @@ describe("contextualize", () => {
   })
 
   it("rejects with a clear error where WebCrypto is missing, then recovers", async () => {
-    // A fresh module: the memoised second salt of the suite above would otherwise answer.
-    vi.resetModules()
-    const fresh = await import("../src/derivation.js")
     vi.stubGlobal("crypto", {})
-    await expect(fresh.contextualize(MSK_PRF_SALT)).rejects.toThrow(/crypto\.subtle/)
-    await expect(fresh.prfSalts()).rejects.toThrow(/crypto\.subtle/)
+    await expect(contextualize(MSK_PRF_SALT)).rejects.toThrow(/crypto\.subtle/)
+    await expect(prfSalts()).rejects.toThrow(/crypto\.subtle/)
     vi.unstubAllGlobals()
-    expect(bytesToHex((await fresh.prfSalts()).prfSecondSalt)).toBe(fixture.contextualizedSaltHex)
+    expect(bytesToHex((await prfSalts()).prfSecondSalt)).toBe(fixture.contextualizedSaltHex)
   })
 })
