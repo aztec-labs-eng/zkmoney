@@ -279,6 +279,7 @@ function DepositScreenBody({
     openDepositScreenFlow(
       {
         l1Wallet: session.page.l1Wallet,
+        clock: session.page,
         records: session.sipaDeposits.view,
         passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
         owed: registrationOwed(session),

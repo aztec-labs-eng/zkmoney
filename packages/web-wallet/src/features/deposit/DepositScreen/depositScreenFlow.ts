@@ -6,6 +6,7 @@ import {
   type UnresolvedSend,
 } from "@obsidion/front-core"
 import { amountBucket, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
+import type { Page } from "../../../app/sessionDeps"
 import type { L1Wallet } from "../../../session/l1Wallet"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
@@ -24,7 +25,7 @@ import {
   type DepositSheet,
 } from "./depositScreenTransition"
 
-/** How long the sheet says "Address copied!" before it waits for the funds. */
+/** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
 export const COPIED_MS = 2_000
 
 export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
@@ -52,6 +53,7 @@ export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
 
 export interface DepositScreenDeps {
   l1Wallet: Pick<L1Wallet, "view">
+  clock: Pick<Page, "now" | "seconds">
   initial: DepositScreenState
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
@@ -101,7 +103,7 @@ export interface DepositScreenFlow extends ScreenFlow {
  * coming closes, and the first funds the watched address holds are kept.
  */
 export function openDepositScreenFlow(
-  { l1Wallet, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
+  { l1Wallet, clock, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
@@ -112,9 +114,11 @@ export function openDepositScreenFlow(
   )
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
-  let screen: AbortSignal | undefined
-  let handOff: ReturnType<typeof setTimeout> | undefined
-  const dropHandOff = () => clearTimeout(handOff)
+  let handOff: (() => void) | undefined
+  const dropHandOff = () => {
+    handOff?.()
+    handOff = undefined
+  }
   const shown = () => latest().target?.address ?? handOut.state.get().address ?? latest().demo
   const reported = new Set<string>()
   let owing = false
@@ -216,7 +220,6 @@ export function openDepositScreenFlow(
     handOut,
     watched,
     start(signal) {
-      screen = signal
       handOut.start(signal)
       settle()
       sheet()
@@ -251,9 +254,12 @@ export function openDepositScreenFlow(
     copied() {
       if (state.get().awaiting) return
       dropHandOff()
-      handOff = setTimeout(() => {
-        if (!screen?.aborted) dispatch({ type: "awaiting", on: true })
-      }, COPIED_MS)
+      const due = clock.now() + COPIED_MS
+      handOff = clock.seconds.subscribe(() => {
+        if (clock.seconds.get() < due) return
+        dropHandOff()
+        dispatch({ type: "awaiting", on: true })
+      })
     },
     showAddress() {
       dropHandOff()

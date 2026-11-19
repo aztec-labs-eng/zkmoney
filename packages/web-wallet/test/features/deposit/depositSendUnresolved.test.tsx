@@ -221,10 +221,11 @@ describe("DepositScreen after an unresolved desktop send", () => {
     )
   /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     try {
       await act(async () => byTestId("deposit-copy")!.click())
-      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)))
+      // The copied note ends on the first Page clock second past its two.
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3000)))
     } finally {
       vi.useRealTimers()
     }

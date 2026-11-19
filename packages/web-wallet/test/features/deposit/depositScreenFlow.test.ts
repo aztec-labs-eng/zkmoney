@@ -73,6 +73,7 @@ function world(
   owing = false,
 ) {
   const wallet = memoryStore<L1WalletView>(disconnected)
+  const seconds = memoryStore(0)
   const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: [] })
   const passedAt = memoryStore<number | undefined>(undefined)
   const owed = memoryStore(owing)
@@ -95,6 +96,7 @@ function world(
   const flow = openDepositScreenFlow(
     {
       l1Wallet: { view: wallet.readonly },
+      clock: { now: () => seconds.get() + 500, seconds: seconds.readonly },
       initial: {
         ...depositScreenStart(undefined, { picking: "closed", symbol: "DAI", now: 0 }),
         ...initial,
@@ -118,6 +120,7 @@ function world(
   }
   return {
     wallet,
+    seconds,
     records,
     passedAt,
     picker,
@@ -244,18 +247,20 @@ describe("the deposit modal's sheet", () => {
     ])
   })
 
-  it("waits for funds once the copied note has shown, unless the user went back to the address", () => {
-    vi.useFakeTimers()
-    const { flow } = world()
+  it("waits for funds on the first second after the copied note has shown, unless the user went back to the address", () => {
+    const { flow, seconds } = world()
     flow.coin("DAI")
     flow.copied()
-    vi.advanceTimersByTime(COPIED_MS)
+    // Copied half a second into a tick: the note outlasts the tick that ends short of it.
+    seconds.set(COPIED_MS)
+    expect(flow.state.get().awaiting).toBe(false)
+    seconds.set(COPIED_MS + 1_000)
     expect(flow.state.get().awaiting).toBe(true)
 
     flow.showAddress()
     flow.copied()
     flow.shut("address")
-    vi.advanceTimersByTime(COPIED_MS)
+    seconds.set(10_000)
     expect(flow.state.get().awaiting).toBe(false)
   })
 
