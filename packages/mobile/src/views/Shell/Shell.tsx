@@ -11,14 +11,15 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
-  Backdrop,
   color,
   Divider,
   IdentityChip,
   layer,
   layout,
   MenuItem,
+  radius,
   RoundButton,
+  shadow,
   size,
   space,
   TabBar,
@@ -41,8 +42,8 @@ const marked = (tab: Tab): Tab => (tab === "contacts" ? "send" : tab)
 /** The tab bar: every page but Activity, which Home's card and the menu open. */
 const TABS: readonly TabBarItem<Tab>[] = [
   { name: "home", icon: "home", label: copy.nav.home },
-  { name: "request", icon: "payments-arrows", label: copy.nav.request },
-  { name: "send", icon: "send", label: copy.nav.send },
+  { name: "request", icon: "arrow-down-left", label: copy.nav.request },
+  { name: "send", icon: "arrow-up-right", label: copy.nav.send },
 ]
 
 const MENU: readonly TabBarItem<Tab>[] = [
@@ -74,7 +75,7 @@ interface Props {
   toEnd?: boolean
 }
 
-/** The web wallet's phone shell: the top bar, the page, and the tab bar. */
+/** The phone shell: the top bar, the page, and the tab bar. */
 export function Shell({
   engine,
   account,
@@ -128,7 +129,6 @@ export function Shell({
   }
   return (
     <View style={styles.screen}>
-      <Backdrop kind="shell" />
       <ScrollView
         ref={scroll}
         style={styles.page}
@@ -173,6 +173,14 @@ export function Shell({
       {!bare && (
         <>
           <TopBar scrolled={scrolled}>
+            <RoundButton
+              big
+              tone="brand"
+              icon="person"
+              iconSize={size.menuIcon}
+              label={copy.openMenu}
+              onPress={openMenu}
+            />
             <TagSearch
               engine={engine}
               contacts={account.contacts?.all ?? []}
@@ -180,13 +188,6 @@ export function Shell({
               onOpen={onOpen}
               onAll={onContacts}
               onFocusChange={setSearching}
-            />
-            <RoundButton
-              big
-              icon="menu"
-              iconSize={size.menuIcon}
-              label={copy.openMenu}
-              onPress={openMenu}
             />
           </TopBar>
           <TabBar tabs={TABS} activeTab={marked(tab)} onTabChange={go} label={copy.quickNav} />
@@ -209,7 +210,7 @@ export function Shell({
   )
 }
 
-/** The phone menu: who is signed in, the pages, and log out. */
+/** The menu, dropped from its button: who is signed in, the pages, and log out. */
 function Menu({
   account,
   tab,
@@ -230,12 +231,19 @@ function Menu({
   const insets = useSafeAreaInsets()
   const name = account.tag ? `@${account.tag}` : `${account.address.slice(0, 10)}…`
   return (
-    <View
-      style={[styles.menu, { paddingTop: insets.top + space[16] }]}
-      accessibilityViewIsModal
-      onAccessibilityEscape={onClose}
-    >
-      <View style={styles.menuHead}>
+    <View style={styles.menuLayer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        accessibilityRole="button"
+        accessibilityLabel={copy.closeMenu}
+        onPress={onClose}
+      />
+      <View
+        style={[
+          styles.menu,
+          { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
+        ]}
+      >
         <IdentityChip
           name={name}
           domain={account.tag ? copy.domain : copy.noName}
@@ -247,29 +255,21 @@ function Menu({
           onCode={() => onTab("request")}
           onName={() => onTab("home")}
         />
-        <RoundButton
-          big
-          icon="x"
-          iconSize={size.menuCloseIcon}
-          label={copy.closeMenu}
-          disabled={signingOut}
-          onPress={onClose}
-        />
+        <Divider />
+        {MENU.map((item) => (
+          <MenuItem
+            key={item.name}
+            icon={item.icon}
+            label={item.label}
+            active={item.name === marked(tab)}
+            disabled={signingOut}
+            onPress={() => onTab(item.name)}
+          />
+        ))}
+        <Divider />
+        <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
+        {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
       </View>
-      <Divider />
-      {MENU.map((item) => (
-        <MenuItem
-          key={item.name}
-          icon={item.icon}
-          label={item.label}
-          active={item.name === marked(tab)}
-          disabled={signingOut}
-          onPress={() => onTab(item.name)}
-        />
-      ))}
-      <Divider />
-      <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
-      {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
     </View>
   )
 }
@@ -277,14 +277,19 @@ function Menu({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
-  pageBody: { flexGrow: 1, paddingHorizontal: space[24], gap: space[24] },
+  pageBody: { flexGrow: 1, paddingHorizontal: layout.pageSide, gap: space[24] },
+  menuLayer: { ...StyleSheet.absoluteFill, zIndex: layer.overlay },
   menu: {
-    ...StyleSheet.absoluteFill,
-    zIndex: layer.overlay,
-    paddingHorizontal: space[40],
-    gap: space[16],
+    position: "absolute",
+    left: layout.topBarInset,
+    width: size.menu,
+    gap: space[4],
+    padding: space[8],
+    borderRadius: radius[12],
+    borderWidth: 1,
+    borderColor: color.menuRim,
     backgroundColor: color.menu,
+    boxShadow: shadow.float,
   },
-  menuHead: { flexDirection: "row", alignItems: "center", gap: space[12] },
-  menuFailure: { paddingHorizontal: space[16] },
+  menuFailure: { padding: space[12] },
 })

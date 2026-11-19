@@ -3,7 +3,6 @@ import { Linking, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Announced,
-  Backdrop,
   BrandLockup,
   Button,
   Card,
@@ -32,19 +31,18 @@ interface Props {
   onSignIn(): void
 }
 
-/** The web wallet's landing, with its log in: signs in the account of a passkey. */
+/** The landing, with its log in: signs in the account of a passkey. */
 export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Props) {
   const insets = useSafeAreaInsets()
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   if (busy) {
     return (
       <View style={styles.screen}>
-        <Backdrop kind="landing" />
         <View style={[styles.corner, { top: insets.top + space[20] }]}>
           <BrandLockup />
         </View>
         <View style={styles.center}>
-          <Card tone="sheet" style={styles.card} accessible accessibilityLabel={copy.signingIn}>
+          <Card style={styles.card} accessible accessibilityLabel={copy.signingIn}>
             <GradientSpinner size={size.cardSpinner} />
             <Text variant="stage">{copy.signingIn}</Text>
           </Card>
@@ -54,7 +52,6 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
   }
   return (
     <View style={styles.screen}>
-      <Backdrop kind="landing" />
       <View style={[styles.center, { paddingBottom: insets.bottom + space[40] }]}>
         <View style={styles.hero}>
           <BrandLockup />

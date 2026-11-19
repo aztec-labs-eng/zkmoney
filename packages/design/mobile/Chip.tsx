@@ -2,9 +2,9 @@ import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, font, gradient, radius, shadow, space, type } from "./tokens"
+import { color, gradient, radius, space } from "./tokens"
 
-/** A filter of the Activity page: the one that is on sits on the brand gradient. */
+/** A filter of the Activity page: the one that is on sits on the action gradient. */
 export function Chip({
   label,
   active,
@@ -21,7 +21,7 @@ export function Chip({
       onPress={onPress}
       style={({ pressed }) => [styles.chip, active && styles.on, pressed && pressable.pressed]}
     >
-      <Text variant="chip" tone={active ? "primary" : "secondary"} style={active && styles.bold}>
+      <Text variant="chip" tone={active ? "white" : "secondary"}>
         {label}
       </Text>
     </Pressable>
@@ -36,12 +36,10 @@ export function ChipRow({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   chip: {
-    paddingVertical: space[10],
-    paddingHorizontal: space[32],
+    paddingVertical: space[8],
+    paddingHorizontal: space[16],
     borderRadius: radius.full,
-    backgroundColor: color.glass,
-    boxShadow: shadow.chip,
+    backgroundColor: color.tile,
   },
-  on: { backgroundImage: gradient.brand },
-  bold: { fontFamily: font.bold },
+  on: { backgroundColor: color.action, backgroundImage: gradient.brand },
 })
