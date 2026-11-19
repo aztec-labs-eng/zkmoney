@@ -1,6 +1,7 @@
 // The self-finalize exit for an L2->L1 withdrawal the relayer has not released: given the burn tx
-// hash and its owner, assemble the `OxidePortal.withdraw` call anyone may submit. The owner recovers
-// the withdrawal's finalization data from the burn's recovery events. The portal pays the executor
+// hash and its finalization data, assemble the `OxidePortal.withdraw` call anyone may submit. The
+// data is the burn's finalization request, as the wallet kept it at submit, or the owner recovers it
+// from the burn's recovery events. The portal pays the executor
 // the burn named, which takes its fee, pays the burn's relayer tip to `tipRecipient` and the rest to
 // the recipient the burn named.
 //
@@ -24,8 +25,13 @@ import { buildWithdrawalFinalizationCalldata } from "@oxide/oxide-client/atlatl/
 import { EnclaveUnavailable } from "@oxide/oxide-client/errors.js"
 import { portalInboxMessageLog } from "@oxide/oxide-client/l1_to_l2_history.js"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
+import {
+  verifyWithdrawalInTx,
+  type VerifiedWithdrawalInTx,
+} from "@oxide/oxide-client/withdrawal_in_tx.js"
 import { encodeExecutorRelayerPayload } from "@oxide/oxide-lib/executor.js"
 import type { PortalDomain } from "@oxide/oxide-lib/types.js"
+import { decodeFinalizationData } from "@oxide/oxide-lib/withdrawal_finalization_data.js"
 
 import { decodeFunctionData, type Address, type Hex, type PublicClient } from "viem"
 
@@ -57,8 +63,8 @@ export class WithdrawFinalizationError extends Error {
 
 export interface WithdrawFinalizationDeps {
   node: AztecNode
-  /** The owner's wallet, which reads the burn's recovery events. */
-  wallet: Pick<Wallet, "getPrivateEvents">
+  /** The owner's wallet, which reads the burn's recovery events. Unused with a finalization request. */
+  wallet?: Pick<Wallet, "getPrivateEvents">
   /** Enclave RPC. Unauthenticated — it checks the request against chain data, not against a caller. */
   signer: RegisteredTeeSigner
   portal: PortalDomain
@@ -68,13 +74,22 @@ export interface WithdrawFinalizationDeps {
   l1: PublicClient
 }
 
-export interface WithdrawFinalizationArgs {
-  /** L2 burn tx hash. Everything else re-derives from it and the owner's recovery events. */
+/** Where a burn's finalization data comes from. */
+export type BurnFinalizationSource =
+  | {
+      /** The account the burn spent from, whose recovery events hold it. */
+      owner: AztecAddress
+      /** Which of the owner's withdrawals in the burn. A wallet burn makes one. */
+      withdrawalIndex?: number
+    }
+  | {
+      /** The burn's finalization request, as oxide-lib's `encodeFinalizationData` encodes it. */
+      finalizationRequest: Hex
+    }
+
+export type WithdrawFinalizationArgs = BurnFinalizationSource & {
+  /** L2 burn tx hash. Everything else re-derives from it and the finalization data. */
   burnTxHash: Hex
-  /** The account the burn spent from. */
-  owner: AztecAddress
-  /** Which of the owner's withdrawals in the burn. A wallet burn makes one. */
-  withdrawalIndex?: number
   /** Who the executor pays the burn's relayer tip and the subsidy to. */
   tipRecipient: Hex
 }
@@ -99,21 +114,7 @@ export async function buildWithdrawFinalizationCall(
 ): Promise<WithdrawFinalizationCall> {
   const { node, portal } = deps
   const txHash = TxHash.fromString(args.burnTxHash)
-  const index = args.withdrawalIndex ?? 0
-
-  const withdrawals = await recoverBurnWithdrawals({
-    wallet: deps.wallet,
-    node,
-    portal,
-    owner: args.owner,
-    txHash,
-  })
-  const withdrawal = withdrawals[index]
-  if (!withdrawal) {
-    throw new Error(
-      `Burn tx ${args.burnTxHash} recovered ${withdrawals.length} withdrawals; no index ${index}.`,
-    )
-  }
+  const withdrawal = await burnWithdrawal(deps, args, txHash)
   if (!withdrawal.finalizationData.executor.equals(EthAddress.fromString(deps.executor))) {
     throw new Error(
       `Burn tx ${args.burnTxHash} does not withdraw through executor ${deps.executor}.`,
@@ -184,6 +185,38 @@ export async function buildWithdrawFinalizationCall(
     throw new Error("Enclave finalization withdrawal ID does not match the burn's withdrawal.")
   }
   return { to: l1Portal, data, withdrawalId }
+}
+
+/** The burn's withdrawal, verified against the tx that made it. */
+async function burnWithdrawal(
+  deps: WithdrawFinalizationDeps,
+  source: BurnFinalizationSource & { burnTxHash: Hex },
+  txHash: TxHash,
+): Promise<VerifiedWithdrawalInTx> {
+  const { node, portal } = deps
+  if ("finalizationRequest" in source) {
+    const finalizationData = decodeFinalizationData(
+      Buffer.from(source.finalizationRequest.slice(2), "hex"),
+    )
+    const withdrawal = { txHash, finalizationData }
+    return { ...withdrawal, ...(await verifyWithdrawalInTx(node, portal, withdrawal)) }
+  }
+  if (!deps.wallet) throw new Error("Reading a burn's recovery events needs its owner's wallet.")
+  const index = source.withdrawalIndex ?? 0
+  const withdrawals = await recoverBurnWithdrawals({
+    wallet: deps.wallet,
+    node,
+    portal,
+    owner: source.owner,
+    txHash,
+  })
+  const withdrawal = withdrawals[index]
+  if (!withdrawal) {
+    throw new Error(
+      `Burn tx ${source.burnTxHash} recovered ${withdrawals.length} withdrawals; no index ${index}.`,
+    )
+  }
+  return withdrawal
 }
 
 /**

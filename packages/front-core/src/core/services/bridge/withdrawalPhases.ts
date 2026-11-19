@@ -69,25 +69,33 @@ export function isWithdrawalDelayed(
 }
 
 /**
- * Whether the burn is a link escrow's rather than the account's. It carries no recovery data, so
- * only a relayer releases it. A golden-ticket registration burn is the account's own.
+ * Whether the burn is a link escrow's rather than the account's. Its recovery events are the
+ * escrow's, which this wallet can't read. A golden-ticket registration burn is the account's own.
  */
 export function isEscrowBurn(record: Pick<WithdrawalRecord, "source" | "intent">): boolean {
   return record.source === "paylink" && record.intent !== "registration"
 }
 
+/** Whether this wallet can build the burn's release: a link's burn only from its stored request. */
+export function canBuildRelease(
+  record: Pick<WithdrawalRecord, "source" | "intent" | "finalizationRequest">,
+): boolean {
+  return !isEscrowBurn(record) || record.finalizationRequest !== undefined
+}
+
 /**
  * Whether `record` may be finalized by the user themselves. The portal's `withdraw` is
- * permissionless whatever the prover tip, so the owner can release a proven burn from its recovery
- * events — but only once the L2 side is done (`finalizing_l1`) and only once the wait has been
- * delayed for a while, since a relayer that lands first will make the call revert.
+ * permissionless whatever the prover tip, so the user can release a proven burn — but only once the
+ * L2 side is done (`finalizing_l1`) and only once the wait has been delayed for a while, since a
+ * relayer that lands first will make the call revert. A swapped payout is recovered instead.
  */
 export function canSelfFinalizeWithdrawal(
   record: WithdrawalRecord,
   now: number = Date.now(),
 ): boolean {
   return (
-    !isEscrowBurn(record) &&
+    !record.stablecoinPayout &&
+    canBuildRelease(record) &&
     record.phase === "finalizing_l1" &&
     isWithdrawalDelayed(record, now) &&
     // `l2TxHash` exists means the burn is done on the L2 side.
@@ -120,4 +128,22 @@ export function canSelfExecuteSwap(
 /** Whether the escrow's DAI can be signed back out: parked `recoverable`, with a rebuildable leg. */
 export function canRecoverSwap(record: WithdrawalRecord): boolean {
   return record.phase === "recoverable" && escrowLeg(record) !== undefined
+}
+
+/**
+ * Whether a swapped payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
+ * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert.
+ */
+export function canRecoverStablecoinPayout(
+  record: WithdrawalRecord,
+  now: number = Date.now(),
+): boolean {
+  return (
+    record.stablecoinPayout !== undefined &&
+    canBuildRelease(record) &&
+    record.phase === "finalizing_l1" &&
+    !!record.l2TxHash &&
+    !record.recoveryTxHash &&
+    isWithdrawalDelayed(record, now)
+  )
 }

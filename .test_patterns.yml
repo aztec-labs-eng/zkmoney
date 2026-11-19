@@ -14,6 +14,7 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - vezenovm: &vezenovm "U03N5DEJUCV"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -36,3 +37,17 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2176: the phone header check's warm-up never sees Home within 240 s on a cold Vite cache. Remove this entry once the
+  # test passes 20 runs in a row on main with no flake post.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/shellHeader\.browser\.mjs'
+    error_regex: "waiting for locator\\('\\.ww-shell-header \\+ \\*'\\) to be visible"
+    retry: true
+    channel: *ci_channel
+    owners: [*vezenovm]
+  # ZKM-2181: the scroll lock check's warm-up never sees the Savings balance within 240 s on a cold Vite cache. Remove this entry
+  # once the test passes 20 runs in a row on main with no flake post.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/sheetScrollLock\.browser\.mjs'
+    error_regex: "waiting for getByTestId\\('savings-balance'\\) to be visible"
+    retry: true
+    channel: *ci_channel
+    owners: [*vezenovm]

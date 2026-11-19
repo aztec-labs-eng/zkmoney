@@ -313,6 +313,85 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.receivedAmount).toBe("925000")
     })
 
+    it("settles a stablecoin withdrawal its recovery account took as recovered, after a failed release lookup", async () => {
+      const executor = ("0x" + "5c".repeat(20)) as Hex
+      const target = ("0x" + "c3".repeat(20)) as Address
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        deployment: { ...DEPLOYMENT, executor },
+      })
+      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi
+          .fn<WithdrawalFinalizationReader["resolveL1TxHash"]>()
+          .mockRejectedValueOnce(new Error("rpc down"))
+          .mockResolvedValue(L1TX),
+        receivedIn: vi.fn(async () => 0n),
+        recoveryIn: vi.fn(async () => ({ recipient: target, amount: 900n })),
+      })
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+      })
+      await tracker.syncOnce()
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      await tracker.syncOnce()
+
+      expect(reader.recoveryIn).toHaveBeenCalledWith(L1TX, executor, WID_1)
+      expect(await store.get("w1")).toMatchObject({
+        phase: "recovered",
+        recoveryTxHash: L1TX,
+        recoveryTarget: target,
+        receivedAmount: "900",
+      })
+    })
+
+    it.each([
+      ["the ETH it bought", 1_600_000_000_000_000n],
+      ["none, when the executor skipped the share", 0n],
+    ])("records a gas share's release with %s", async (_, wei) => {
+      const executor = ("0x" + "5c".repeat(20)) as Hex
+      const stablecoinPayout = {
+        output: "DAI" as const,
+        minOut: "0",
+        daiForGas: "5000000000000000000",
+        nonce: ("0x" + "9c".repeat(32)) as Hex,
+      }
+      const store = await seedStore()
+      await store.create({
+        ...submittingRecord("w1"),
+        deployment: { ...DEPLOYMENT, executor },
+        stablecoinPayout,
+      })
+      await store.apply("w1", { type: "mined", l2TxHash: L2TX_1, blockNumber: 100 })
+      const reader = makeReader({
+        isSpent: vi.fn(async () => true),
+        resolveL1TxHash: vi.fn(async () => L1TX),
+        gasShareIn: vi
+          .fn<NonNullable<WithdrawalFinalizationReader["gasShareIn"]>>()
+          .mockRejectedValueOnce(new Error("rpc down"))
+          .mockResolvedValue(wei),
+      })
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: reader,
+      })
+      // A failed read retries rather than settling with the gas share unknown.
+      await tracker.syncOnce()
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      await tracker.syncOnce()
+
+      expect(reader.gasShareIn).toHaveBeenCalledWith(L1TX, executor)
+      expect(await store.get("w1")).toMatchObject({
+        phase: "done",
+        stablecoinPayout: { ...stablecoinPayout, gasDelivered: wei.toString() },
+      })
+    })
+
     it("keeps the reader's look-back for a rebuilt record whose start time is the rebuild's clock", async () => {
       const store = await seedStore()
       await store.create({ ...submittingRecord("w1"), rebuilt: true, startTimeEstimated: true })
@@ -489,6 +568,27 @@ describe("withdrawal tracker (chain-watching)", () => {
   })
 
   describe("delayed presentation (derived, non-terminal)", () => {
+    it("offers a delayed USDC payout's recovery, not its finalize, and a link's only from its stored request", () => {
+      const now = 10_000_000_000
+      const payout = {
+        ...submittingRecord("w1"),
+        phase: "finalizing_l1" as const,
+        l2TxHash: L2TX_1,
+        phaseEnteredAt: now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1,
+        stablecoinPayout: { output: "USDC" as const, minOut: "1", nonce: WID_1 },
+      }
+      expect(withdrawalExit(payout, now)).toEqual({ kind: "swap", reason: "unswappable" })
+      expect(canSelfFinalizeWithdrawal(payout, now)).toBe(false)
+      expect(withdrawalExit({ ...payout, phaseEnteredAt: now }, now)).toBeUndefined()
+      expect(withdrawalExit({ ...payout, source: "paylink" }, now)).toBeUndefined()
+      expect(
+        withdrawalExit(
+          { ...payout, source: "paylink", finalizationRequest: `0x${"ab".repeat(80)}` },
+          now,
+        ),
+      ).toEqual({ kind: "swap", reason: "unswappable" })
+    })
+
     it("flags a post-mine record past the threshold in any post-mine phase, never pre-mine/terminal", () => {
       const now = 10_000_000_000
       const past = now - WITHDRAWAL_DELAYED_THRESHOLD_MS - 1
@@ -539,6 +639,12 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect(canSelfFinalizeWithdrawal({ ...stuck, l2TxHash: undefined }, now)).toBe(false)
       // One is already in flight.
       expect(canSelfFinalizeWithdrawal({ ...stuck, finalizeTxHash: L1TX }, now)).toBe(false)
+      // A link escrow's recovery events are not this wallet's to read; only its kept request is.
+      const link = { ...stuck, source: "paylink" as const }
+      expect(canSelfFinalizeWithdrawal(link, now)).toBe(false)
+      expect(
+        canSelfFinalizeWithdrawal({ ...link, finalizationRequest: `0x${"ab".repeat(80)}` }, now),
+      ).toBe(true)
     })
 
     it("a stalled finalizing_l1 record (isSpent never true) stays non-terminal — never failed, its delay timed from its first pass", async () => {
