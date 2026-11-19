@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
-import { usePickerDismiss } from "../usePickerDismiss"
+import { PickerMenu } from "../PickerMenu/PickerMenu"
 import copy from "./TransferWidget.copy"
 import styles from "./TransferWidget.module.css"
 
@@ -40,13 +40,7 @@ export interface TransferSide {
 function AssetChip({ asset }: { asset: TransferAsset }) {
   const slot = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-  const dismiss = useRef(asset.onDismiss)
-  dismiss.current = asset.onDismiss
-  const close = useRef((next: boolean) => {
-    if (!next) dismiss.current?.()
-  })
   const open = asset.menu != null
-  usePickerDismiss(open, close.current, slot, trigger)
   const body = (
     <>
       {asset.icon}
@@ -76,7 +70,11 @@ function AssetChip({ asset }: { asset: TransferAsset }) {
           {body}
         </span>
       )}
-      {open && <div className={styles.menu}>{asset.menu}</div>}
+      {open && (
+        <PickerMenu anchor={slot} trigger={trigger} onDismiss={asset.onDismiss}>
+          {asset.menu}
+        </PickerMenu>
+      )}
     </div>
   )
 }
