@@ -209,7 +209,8 @@ const UI_SESSION =
   "Keep ui/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
 const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
-const BARREL = "Import from the module that defines each name: the wallet has no barrel index files."
+const BARREL =
+  "Name the file for what it holds, and import each name from the module that defines it: the wallet has no barrel index files."
 // A file's path from the package root, with forward slashes.
 const fromPackage = (context) => path.relative(context.cwd, context.filename).split(path.sep).join("/")
 // The files a package's `exports` name, such as "src/index.ts": a package entry is no barrel.
@@ -658,56 +659,70 @@ const local = {
       create: (context) => {
         if (!fromPackage(context).startsWith("src/ui/")) return {}
         const check = (node, source) => {
-          if (typeof source !== "string" || !source.startsWith(".")) return
-          const target = path.resolve(path.dirname(context.filename), source)
+          const spec =
+            source?.type === "TemplateLiteral" && source.expressions.length === 0
+              ? source.quasis[0].value.cooked
+              : source?.value
+          if (typeof spec !== "string" || !spec.startsWith(".")) return
+          const target = path.resolve(path.dirname(context.filename), spec)
           const rel = path.relative(context.cwd, target).split(path.sep).join("/")
           if (/^src\/session(\/|$)/.test(rel)) context.report({ node, messageId: "session" })
         }
         return {
-          ImportDeclaration: (node) => check(node, node.source.value),
-          "ExportNamedDeclaration[source], ExportAllDeclaration": (node) => check(node, node.source.value),
-          ImportExpression: (node) => check(node, node.source.value),
+          "ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression": (node) =>
+            check(node, node.source),
+          TSImportType: (node) => check(node, node.argument?.literal ?? node.argument),
         }
       },
     },
-    // Each export whose name ends in ForTests.
+    // Each export, and each class member, whose name ends in ForTests.
     "test-export": {
       meta: { type: "problem", schema: [], messages: { tests: TEST_EXPORT } },
       create: (context) => {
         const check = (id) => {
           const name = id?.name ?? id?.value
-          if (typeof name === "string" && name.endsWith("ForTests")) context.report({ node: id, messageId: "tests" })
+          if (typeof name === "string" && name.endsWith("ForTests"))
+            context.report({ node: id, messageId: "tests" })
+        }
+        const bindings = (pattern) => {
+          if (!pattern) return []
+          if (pattern.type === "ObjectPattern") return pattern.properties.flatMap((p) => bindings(p.value ?? p.argument))
+          if (pattern.type === "ArrayPattern") return pattern.elements.flatMap(bindings)
+          if (pattern.type === "RestElement") return bindings(pattern.argument)
+          if (pattern.type === "AssignmentPattern") return bindings(pattern.left)
+          return [pattern]
         }
         return {
           "ExportNamedDeclaration > :matches(FunctionDeclaration, ClassDeclaration)": (node) => check(node.id),
-          "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator": (node) => check(node.id),
-          ExportSpecifier: (node) => check(node.exported),
+          "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator": (node) =>
+            bindings(node.id).forEach(check),
+          "ExportSpecifier, ExportAllDeclaration": (node) => check(node.exported),
+          ":matches(MethodDefinition, PropertyDefinition, TSAbstractMethodDefinition)[computed=false]": (node) =>
+            check(node.key),
         }
       },
     },
-    // Each JSX a function named for a hook returns, directly or as a branch of ?:, && or ||.
+    // Each JSX a function named for a hook creates in its own body or in a useMemo inside it. A render
+    // function the hook returns is a component, and is not checked.
     "hook-jsx": {
       meta: { type: "problem", schema: [], messages: { jsx: HOOK_JSX } },
       create: (context) => {
-        const jsx = (node) => {
-          const value = node && unwrap(node)
-          if (!value) return false
-          if (/^JSX(Element|Fragment)$/.test(value.type)) return true
-          if (value.type === "ConditionalExpression") return jsx(value.consequent) || jsx(value.alternate)
-          return value.type === "LogicalExpression" && (jsx(value.left) || jsx(value.right))
-        }
         const isHook = (fn) =>
           fn.type === "FunctionDeclaration"
             ? isHookName(fn.id)
             : fn.parent.type === "VariableDeclarator" && fn.parent.init === fn && isHookName(fn.parent.id)
-        const report = (node) => context.report({ node, messageId: "jsx" })
+        const isMemo = (fn) =>
+          fn.parent.type === "CallExpression" &&
+          fn.parent.arguments[0] === fn &&
+          /^useMemo$/.test(fn.parent.callee.name ?? fn.parent.callee.property?.name)
         return {
-          ReturnStatement(node) {
-            const fn = context.sourceCode.getAncestors(node).findLast((n) => /Function/.test(n.type))
-            if (fn && isHook(fn) && jsx(node.argument)) report(node.argument)
-          },
-          "ArrowFunctionExpression[expression=true]"(fn) {
-            if (isHook(fn) && jsx(fn.body)) report(fn.body)
+          ":matches(JSXElement, JSXFragment)"(node) {
+            const ancestors = context.sourceCode.getAncestors(node)
+            const [fn, outer] = ancestors.filter((n) => /Function/.test(n.type)).reverse()
+            const inside = ancestors.slice(ancestors.indexOf(fn) + 1)
+            if (inside.some((n) => /^JSX(Element|Fragment)$/.test(n.type))) return
+            if (fn && (isHook(fn) || (isMemo(fn) && outer && isHook(outer))))
+              context.report({ node, messageId: "jsx" })
           },
         }
       },
@@ -718,7 +733,9 @@ const local = {
       create: (context) => {
         const file = fromPackage(context)
         if (!/^src\/(.*\/)?index\.[cm]?[jt]sx?$/.test(file) || packageEntries(context.cwd).has(file)) return {}
-        return { Program: (node) => context.report({ node: node.body[0] ?? node, messageId: "barrel" }) }
+        return {
+          Program: (node) => context.report({ node: node.body[0] ?? node, messageId: "barrel" }),
+        }
       },
     },
   },
@@ -752,7 +769,7 @@ const NO_JSX_COPY = [
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
- * @param {boolean} [migrated.allowBarrels] the package's index files are not checked as barrels yet
+ * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  */
 export function migrated({
   tsconfigRootDir,

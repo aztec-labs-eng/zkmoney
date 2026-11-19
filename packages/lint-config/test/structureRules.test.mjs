@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
@@ -29,6 +29,9 @@ test("a ui/ file that imports from session/ reads the Session, types included", 
     'import type { Session } from "../session/session"\nexport type S = Session\n',
     'export { walletChains } from "../session/walletChains"\n',
     'export const load = () => import("../session/account")\n',
+    "export const load = () => import(`../session/account`)\n",
+    'export * from "../session/walletChains"\n',
+    'export type S = import("../session/session").Session\n',
   ])
     assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", code), 1, code)
   const nested = 'import { useSession } from "../../session/session"\nexport const a = useSession\n'
@@ -50,18 +53,24 @@ test("an export named for tests is reported, whatever form the export takes", as
     "export const seedForTests = () => undefined\n",
     "const reset = () => undefined\nexport { reset as resetForTests }\n",
     "export class DriverForTests {}\n",
+    "export const { resetForTests } = { resetForTests: () => undefined }\n",
+    'export * as storeForTests from "./store"\n',
+    "export class Store {\n  static resetForTests(): void {}\n}\n",
   ])
     assert.equal(await reports("local/test-export", "src/a.ts", code), 1, code)
   const local = "function resetForTests(): void {}\nexport const forTestsOnly = resetForTests\n"
   assert.equal(await reports("local/test-export", "src/a.ts", local), 0)
 })
 
-test("a hook that returns JSX is reported, in a branch or an arrow body", async () => {
+test("a hook that returns JSX is reported, wherever in its body or a useMemo it builds it", async () => {
   for (const code of [
     "export function useBadge() {\n  return <span />\n}\n",
     "export const useBadge = () => <span />\n",
     "export const useBadge = (on: boolean) => (on ? <span /> : null)\n",
     "export function useBadge(on: boolean) {\n  return on && <></>\n}\n",
+    "export function useBadge() {\n  return { badge: <span>{<b />}</span> }\n}\n",
+    "export function useBadge() {\n  const badge = <span />\n  return [badge, 1] as const\n}\n",
+    "export function useBadge() {\n  return useMemo(() => <span />, [])\n}\n",
   ])
     assert.equal(await reports("local/hook-jsx", "src/ui/useBadge.tsx", code), 1, code)
 })
@@ -75,12 +84,13 @@ test("a component, or a hook that hands back a render function, returns no JSX f
     assert.equal(await reports("local/hook-jsx", "src/ui/useBadge.tsx", code), 0, code)
 })
 
-test("an index file under src/ is a barrel unless its package's exports name it", async () => {
+test("an index file under src/ is a barrel unless its package's exports name it", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "barrel-"))
   writeFileSync(
     path.join(dir, "package.json"),
     JSON.stringify({ exports: { ".": { source: "./src/index.ts" } } }),
   )
+  t.after(() => rmSync(dir, { recursive: true }))
   const eslint = linter(dir)
   const code = 'export { a } from "./a"\n'
   const at = async (file, lint = eslint) => {

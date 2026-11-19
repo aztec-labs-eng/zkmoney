@@ -253,7 +253,8 @@ for (const [i, { file, line, text }] of added.entries()) {
 // Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
 // feature and nothing from app/, platform/ imports only platform/, no import joins two features
 // into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every source
-// file sits in one of the Layout block's top-level folders. Engine code (stores, selectors,
+// file sits in one of the Layout block's top-level folders, and under features/ in a domain's
+// folder. Engine code (stores, selectors,
 // transitions, tasks) stays out of ui/ and component folders, and a component on a lint list has its
 // folder, copy file and CSS module.
 const SRC = "packages/web-wallet/src"
@@ -280,7 +281,8 @@ const layout = new Set()
 const folders = layoutFolders(preamble)
 for (const file of srcFiles) {
   const where = path.posix.relative(SRC, file)
-  if (!where.includes("/") || !folders.has(where.split("/")[0])) layout.add(`outside ${where}`)
+  const [top, ...rest] = where.split("/")
+  if (!folders.has(top) || rest.length < (top === "features" ? 2 : 1)) layout.add(`outside ${where}`)
 }
 const featureEdges = new Map()
 const unranked = new Set()
@@ -409,7 +411,12 @@ const LAYOUT_WHY = {
   platform: why("Move the code platform/ needs into platform/, or have its caller pass it in", STRUCTURE),
   dev: why("Move the imported code out of dev/, since production imports only dev/demoFlag.ts", STRUCTURE),
   cycle: why("Move the code both features share into the lower-ranked one", STRUCTURE),
-  outside: why(`Move the file into one of the preamble's Layout folders: ${[...folders].join("/, ")}/`, STRUCTURE),
+  outside: why(
+    `Move the file into one of the preamble's Layout folders: ${[...folders]
+      .map((name) => (name === "features" ? "features/<x>/" : `${name}/`))
+      .join(", ")}`,
+    STRUCTURE,
+  ),
   engine: why("Move this store, selector, transition or task out of ui/ and component folders", "Component structure"),
   "no-folder": why("Move the component into a folder named after it", "Component structure"),
   "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
@@ -427,7 +434,7 @@ for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layou
 // A folder in CLOSED takes no new file, added or moved in from outside it: front-core's older
 // generation of services, which ZKM-1989 moves onto the engine.
 const CLOSED = ["packages/front-core/src/core/services/"]
-const CLOSED_WHY = why("Build this on the engine in src/engine/, since this folder only shrinks", "The engine")
+const CLOSED_WHY = why("Build this on the engine in src/engine/, since this folder takes no new file", "The engine")
 const nameStatus = git("diff", "--name-status", "-M", `${mergeBase}..HEAD`, "--", "packages/front-core/src")
 for (const file of addedTo(CLOSED, nameStatus.split("\n"))) hit(file, "closed-folder", CLOSED_WHY)
 

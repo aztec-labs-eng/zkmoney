@@ -59,10 +59,6 @@ export class PendingPaylinkMigrationStore {
     return PendingPaylinkMigrationStore.instance
   }
 
-  static resetForTests(): void {
-    PendingPaylinkMigrationStore.instance = null
-  }
-
   async load(): Promise<void> {
     return this.store.load()
   }
