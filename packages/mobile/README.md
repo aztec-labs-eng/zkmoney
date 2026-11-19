@@ -174,7 +174,7 @@ EAS builds the release versions and sends them to the stores. [The mobile app](.
 
    GitHub offers the workflow from the Actions tab only once it is on `main`. Until then, `gh workflow run` starts it on any branch that has it, and the `eas-staging-build` label on a pull request starts it for the pull request's head, for both platforms, without sending anything.
 
-2. The run builds the wallet page and the native prover from the commit, starts the EAS build, and waits for it. Its summary links each build on expo.dev and lists the hashes of the page and the prover it shipped.
+2. The run builds the wallet page and the native prover from the commit, starts the EAS build, and waits for it. The Android libraries take about 80 minutes, so EAS starts about an hour and a half into the run. Its summary links each build on expo.dev and lists the hashes of the page and the prover it shipped.
 
 3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers get it once App Store Connect has processed it, and the Android build to the Play internal testing track.
 

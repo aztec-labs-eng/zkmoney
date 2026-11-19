@@ -122,13 +122,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # GitHub's standard Linux runner builds each ABI in about 40 minutes.
   prover-android:
     name: Native prover (Android)
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.platform != 'ios') ||
       github.event.label.name == 'eas-staging-build'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
