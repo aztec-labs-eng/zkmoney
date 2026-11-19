@@ -14,6 +14,8 @@ export default {
     requesterChanged: "@{tag} now belongs to a different account. Don't pay this link.",
   },
   payWithWallet: "Pay with a wallet",
+  /** Under Pay with a wallet when its address failed for a reason worth retrying; the row retries. */
+  addressRetry: "Couldn't prepare a payment address. Tap to try again.",
   publicPayment: "Public onchain payment.",
   feePublicPayment: "A fee applies. Public onchain payment.",
   feeApplies: "A fee applies.",

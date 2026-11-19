@@ -571,7 +571,10 @@ function AccountlessRequest({
     )
   }
 
+  // A failed address the page can retry is retried from its own row, not from the foot of the page.
+  const retry = state.kind === "error" && !state.final
   const externalCaption = () => {
+    if (retry) return copy.addressRetry
     if (state.kind === "error") return "Couldn't prepare a payment address."
     if (!result) return "Preparing a payment address…"
     if (result.deployment === "expired") return "This link has expired."
@@ -633,8 +636,8 @@ function AccountlessRequest({
                 type="button"
                 className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
                 data-testid="request-pay-with-wallet"
-                disabled={!result}
-                onClick={() => setPayOpen(true)}
+                disabled={!result && !retry}
+                onClick={() => (result ? setPayOpen(true) : setAttempt((n) => n + 1))}
               >
                 <span className="ww-deposit__connect-icon">
                   <Icon name="wallet" size={24} color="#fff" />
@@ -647,6 +650,8 @@ function AccountlessRequest({
                   <Spinner size={16} />
                 ) : result ? (
                   <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+                ) : retry ? (
+                  <Icon name="refresh" size={16} color="var(--text-secondary)" />
                 ) : null}
               </button>
             </div>
@@ -669,14 +674,11 @@ function AccountlessRequest({
               />
             )}
 
-            {state.kind === "error" &&
-              (state.final ? (
-                <p className="ww-invite-modal-error" role="alert">
-                  {state.final}
-                </p>
-              ) : (
-                <PrimaryGradientButton title="Try again" onClick={() => setAttempt((n) => n + 1)} />
-              ))}
+            {state.kind === "error" && state.final && (
+              <p className="ww-invite-modal-error" role="alert">
+                {state.final}
+              </p>
+            )}
           </>
         )}
 
