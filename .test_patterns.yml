@@ -36,20 +36,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2176: the phone header check's warm-up never sees Home within 240 s on a cold Vite cache. Remove this entry once the
-  # test passes 20 runs in a row on main with no flake post.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/shellHeader\.browser\.mjs'
-    error_regex: "waiting for locator\\('\\.ww-shell-header \\+ \\*'\\) to be visible"
-    retry: true
-    channel: *ci_channel
-    owners: [*vezenovm]
-  # ZKM-2181: the scroll lock check's warm-up never sees the Savings balance within 240 s on a cold Vite cache. Remove this entry
-  # once the test passes 20 runs in a row on main with no flake post.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/sheetScrollLock\.browser\.mjs'
-    error_regex: "waiting for getByTestId\\('savings-balance'\\) to be visible"
-    retry: true
-    channel: *ci_channel
-    owners: [*vezenovm]
   # ZKM-2163: on #3973 the suite's disposable Postgres container exited (1) at start, before any test ran. Retry only
   # that start failure. Remove this entry once the deflake fixes it.
   - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg'
