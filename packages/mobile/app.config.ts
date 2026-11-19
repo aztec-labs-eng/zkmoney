@@ -17,6 +17,22 @@ if (!Object.hasOwn(VARIANTS, variant)) {
 }
 const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
 
+// App Clip spike (capy/app-clip-spike, AZT-276): CLIP adds one App Clip target to ios/ at prebuild.
+// "rn" is targets/clip, React Native with the app's pods; "native" is targets/clipnative, SwiftUI
+// with the wallet-engine sources and no React Native. Unset adds none.
+const CLIPS = { rn: "clip", native: "clipnative" }
+const clip = process.env.CLIP
+if (clip !== undefined && !Object.hasOwn(CLIPS, clip)) {
+  throw new Error(`CLIP is "${clip}"; set it to ${Object.keys(CLIPS).join(" or ")}, or unset it`)
+}
+const clipPlugins: NonNullable<ExpoConfig["plugins"]> =
+  clip === undefined
+    ? []
+    : [
+        ["@bacons/apple-targets", { match: CLIPS[clip as keyof typeof CLIPS] }],
+        ...(clip === "rn" ? ["./plugins/withAppClipPods"] : []),
+      ]
+
 const config: ExpoConfig = {
   name: "zk.money",
   slug: "zkmoney",
@@ -66,6 +82,7 @@ const config: ExpoConfig = {
       },
     ],
     "./plugins/withLaunchScreen",
+    ...clipPlugins,
   ],
 }
 

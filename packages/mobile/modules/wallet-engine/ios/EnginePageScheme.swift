@@ -19,6 +19,17 @@ final class EnginePageScheme: NSObject, WKURLSchemeHandler {
     "wasm": "application/wasm", "js": "text/javascript", "mjs": "text/javascript",
   ]
 
+  /// The page at a web origin, for a build that ships without it, such as an App Clip within its
+  /// size limit. Info.plist's `ZKMEnginePageURL` names it; nil when that is unset or empty. The
+  /// origin must serve the cross-origin isolation headers that this handler adds to the bundled
+  /// page. The bundle still holds the page's `passkey.json` and `signing.json`.
+  static var remote: URL? {
+    guard let text = Bundle.main.object(forInfoDictionaryKey: "ZKMEnginePageURL") as? String,
+      !text.isEmpty
+    else { return nil }
+    return URL(string: text)
+  }
+
   /// The page's folder in the app, nil when the app was built without it.
   static var bundled: URL? {
     Bundle.main.url(forResource: "engine-page", withExtension: nil)

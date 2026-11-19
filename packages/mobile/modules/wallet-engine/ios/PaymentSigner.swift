@@ -1,4 +1,6 @@
+#if canImport(ExpoModulesCore)
 import ExpoModulesCore
+#endif
 import UIKit
 
 /// Has the passkey that signed in sign a transaction's hash for the page, once for each payment

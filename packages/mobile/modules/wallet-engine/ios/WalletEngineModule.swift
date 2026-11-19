@@ -117,7 +117,7 @@ public final class WalletEngineModule: Module {
 
   @MainActor
   private static func makeHost(in window: UIWindow?) throws -> EngineHost {
-    guard let page = EnginePageScheme.bundled else {
+    guard let page = EnginePageScheme.remote ?? EnginePageScheme.bundled else {
       throw Exception(
         name: "WalletEnginePageMissing",
         description:

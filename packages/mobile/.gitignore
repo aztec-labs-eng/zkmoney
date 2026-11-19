@@ -29,3 +29,7 @@ expo-env.d.ts
 
 # The native module's Android resources, which the root's `res` rule would ignore
 !/modules/wallet-engine/android/src/main/res/
+
+# App Clip spike: what @bacons/apple-targets generates in a target, and the native clip's copy of the page
+/targets/*/Assets.xcassets
+/targets/clipnative/assets/

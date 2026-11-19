@@ -1,6 +1,8 @@
 import AuthenticationServices
 import CryptoKit
+#if canImport(ExpoModulesCore)
 import ExpoModulesCore
+#endif
 import UIKit
 
 /// Asks iOS for a passkey of the build's domain, or for a new one, and gives the passkey's answer

@@ -1,0 +1,1 @@
+../../../modules/wallet-engine/ios/SigningPolicy.swift

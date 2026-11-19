@@ -1,4 +1,6 @@
+#if canImport(ExpoModulesCore)
 import ExpoModulesCore
+#endif
 import UIKit
 import WebKit
 
@@ -22,6 +24,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   /// Tells the page about the app's lifecycle, and holds background time for its work.
   let lifecycle: AppLifecycle
   private let web: WKWebView
+  /// The page's first URL: the bundled page's scheme, or the remote origin a build without the page
+  /// names (`EnginePageScheme.remote`). Messages and navigations are taken from its origin alone.
+  private let start: URL
 
   /// Loads the page. WebKit suspends a web view outside a window, so it sits in `window`.
   init(window: UIWindow, page: URL) {
@@ -31,7 +36,13 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     // A store of its own keeps the page's data away from any other web view's, and from the
     // tracking prevention another view's taps would turn on for it.
     config.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.dataStore)
-    config.setURLSchemeHandler(EnginePageScheme(root: page), forURLScheme: EnginePageScheme.scheme)
+    if page.isFileURL {
+      config.setURLSchemeHandler(
+        EnginePageScheme(root: page), forURLScheme: EnginePageScheme.scheme)
+      start = EnginePageScheme.start
+    } else {
+      start = page
+    }
     // bb.js sizes its memory by the user agent, and a desktop one gets a Mac's sizes.
     config.defaultWebpagePreferences.preferredContentMode = .mobile
     #if DEBUG
@@ -55,7 +66,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     web.isUserInteractionEnabled = false
     web.accessibilityElementsHidden = true
     attach(to: window)
-    web.load(URLRequest(url: EnginePageScheme.start))
+    web.load(URLRequest(url: start))
     Self.removeOldStore()
   }
 
@@ -125,8 +136,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   ) {
     // WebKit gives the handler to every frame; only the page itself is heard.
     let origin = message.frameInfo.securityOrigin
-    guard message.frameInfo.isMainFrame, origin.`protocol` == EnginePageScheme.scheme,
-      origin.host == EnginePageScheme.host
+    guard message.frameInfo.isMainFrame, origin.`protocol` == start.scheme,
+      origin.host == start.host
     else {
       replyHandler(nil, "unknown sender")
       return
@@ -196,7 +207,7 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
   ) {
     let url = action.request.url
-    let own = url?.scheme == EnginePageScheme.scheme && url?.host == EnginePageScheme.host
+    let own = url?.scheme == start.scheme && url?.host == start.host
     #if DEBUG
     if !own { NSLog("[wallet page] refused navigation to %@", url?.absoluteString ?? "nil") }
     #endif
@@ -215,6 +226,6 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     lifecycle.pageReplaced()
     state = nil
     onState(nil)
-    webView.load(URLRequest(url: EnginePageScheme.start))
+    webView.load(URLRequest(url: start))
   }
 }
