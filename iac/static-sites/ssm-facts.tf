@@ -15,13 +15,12 @@ resource "aws_ssm_parameter" "auth_web_fact" {
 }
 
 resource "aws_ssm_parameter" "sites" {
-  count = local.production ? 1 : 0
-  name  = "/obsidion/${var.environment}/facts/static-sites/sites"
-  type  = "String"
-  value = jsonencode({
+  name = "/obsidion/${var.environment}/facts/static-sites/sites"
+  type = "String"
+  value = jsonencode(local.production ? {
     "auth-web" = {
       bucket          = module.auth_web[0].bucket_id
       distribution_id = module.auth_web[0].distribution_id
     }
-  })
+  } : {})
 }
