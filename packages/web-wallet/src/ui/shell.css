@@ -1671,7 +1671,7 @@ dialog.ww-modal-overlay[data-closing] {
     gap: 24px;
   }
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(87px + max(12px, var(--ww-safe-area-bottom)));
+    padding-bottom: calc(87px + max(4px, var(--ww-safe-area-bottom)));
   }
   /* The tab bar floats over the page's foot, above the browser bar. Only the pill takes taps. */
   .ww-tabbar {
@@ -1680,7 +1680,7 @@ dialog.ww-modal-overlay[data-closing] {
     bottom: 0;
     left: 0;
     z-index: 20;
-    padding: 0 calc(12px + var(--ww-safe-area-right)) max(12px, var(--ww-safe-area-bottom))
+    padding: 0 calc(12px + var(--ww-safe-area-right)) max(4px, var(--ww-safe-area-bottom))
       calc(12px + var(--ww-safe-area-left));
     pointer-events: none;
   }
