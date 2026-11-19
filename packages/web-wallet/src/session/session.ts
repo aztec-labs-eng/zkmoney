@@ -311,7 +311,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupRotations = signIn
     ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
     : null
-  const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
+  const backupNudges =
+    signIn && backupPasskeySettingsEnabled && !isPracticeWallet ? createBackupNudges({ db }) : null
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
     withdrawals: withdrawals.ready,

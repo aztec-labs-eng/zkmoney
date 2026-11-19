@@ -12,6 +12,7 @@ before(
   async () => {
     dir = await mkdtemp(join(tmpdir(), "wallet-practice-"))
     process.env.VITE_SIGNUP_DEMO = "true"
+    process.env.VITE_BACKUP_PASSKEY_SETTINGS = "true"
     await build({ logLevel: "error", build: { outDir: dir } })
     server = await preview({
       build: { outDir: dir },
@@ -124,6 +125,7 @@ for (const width of [390, 1280]) {
       const signup = await page.getByTestId("activation-home").innerText()
       await page.getByRole("link", { name: "Explore demo wallet" }).click()
       await expect(page.getByText("$100.00", { exact: true }).first()).toBeVisible()
+      await expect(page.getByTestId("backup-nudge")).toHaveCount(0)
       const nav = async (name) => {
         if (width === 390) await page.getByRole("button", { name: "Open menu" }).click()
         await page
