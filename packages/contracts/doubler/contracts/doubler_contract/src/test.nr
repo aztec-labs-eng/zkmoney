@@ -1,2 +1,2 @@
-mod vectors;
+pub mod vectors;
 mod flips;
