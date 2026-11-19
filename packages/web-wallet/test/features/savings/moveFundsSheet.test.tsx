@@ -463,6 +463,24 @@ describe("MoveFundsSheet", () => {
       expect(to()).not.toContain(B_RATE)
     })
 
+    it("names each side's list apart, and puts focus back on its chip after a pick from the keyboard", () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      const names = (["to", "from"] as const).map((side) => {
+        changeIn(side)
+        const name = host.querySelector('[role="listbox"]')!.getAttribute("aria-label")
+        const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${B.id}"]`)!
+        row.focus()
+        act(() => row.click())
+        expect(host.querySelector('[role="listbox"]')).toBeNull()
+        expect(document.activeElement).toBe(
+          host.querySelector(`[data-testid="move-change-${side}"]`),
+        )
+        return name
+      })
+      expect(names.every(Boolean)).toBe(true)
+      expect(names[0]).not.toBe(names[1])
+    })
+
     it("shows the review the figure the sheet showed for what lands", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
       changeIn("to")
@@ -597,6 +615,77 @@ describe("MoveFundsSheet", () => {
       await settle()
       expect(button("Review").disabled).toBe(true)
       expect(state.quote).not.toHaveBeenCalled()
+    })
+
+    describe("changing the vault of a move in", () => {
+      const VAULT_WORDS = { ...WORDS, rateName: "Other Rate" }
+      const card = () => host.querySelector(".zkm-holding-select")?.textContent ?? ""
+      const list = () => host.querySelector('[role="listbox"]')
+      beforeEach(() => {
+        withVault(0n)
+        // The vault's fee is $3, the first line's $2, so the figures say which one was quoted.
+        session = openTestSession({
+          balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+          savingsLine: line.readonly,
+          moveQuote: (holding: string, _direction: string, amount: bigint) => ({
+            read: async () => {
+              const fee = (holding === VAULT.id ? 3n : 2n) * ONE
+              return railQuote({ value: amount, net: amount - fee })
+            },
+            refresh: () => {},
+          }),
+          moveCommands,
+        })
+        words({ [LINE.id]: WORDS, [VAULT.id]: VAULT_WORDS })
+      })
+
+      it("picks from a list under the card on the same sheet, and quotes the vault picked", async () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        type("10")
+        await settle()
+        expect(host.textContent).toContain(usdAtomicFloor(12n * ONE))
+        act(() => change()!.click())
+        expect(list()).not.toBeNull()
+        expect(change()!.getAttribute("aria-expanded")).toBe("true")
+        expect(input().value).toBe("10")
+        act(() =>
+          host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!.click(),
+        )
+        expect(list()).toBeNull()
+        expect(card()).toContain(VAULT_WORDS.rateName)
+        expect(input().value).toBe("10")
+        await settle()
+        expect(host.textContent).toContain(usdAtomicFloor(13n * ONE))
+      })
+
+      it("closes the list on a press outside it, and on Escape with focus back on Change", () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => change()!.click())
+        act(() => {
+          input().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
+        })
+        expect(list()).toBeNull()
+        expect(change()!.getAttribute("aria-expanded")).toBe("false")
+        act(() => change()!.click())
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+        })
+        expect(list()).toBeNull()
+        expect(document.activeElement).toBe(change())
+        expect(card()).toContain(WORDS.rateName)
+      })
+
+      it("names the list, and puts focus back on Change after a pick from the keyboard", () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => change()!.click())
+        expect(list()!.getAttribute("aria-label")).toBeTruthy()
+        const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!
+        row.focus()
+        act(() => row.click())
+        expect(list()).toBeNull()
+        expect(card()).toContain(VAULT_WORDS.rateName)
+        expect(document.activeElement).toBe(change())
+      })
     })
 
     it("drops the terms accepted for one vault when the review's vault changes", async () => {

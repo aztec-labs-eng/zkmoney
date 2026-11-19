@@ -415,6 +415,7 @@ export default migrated({
     "src/ui/PasskeysSheet/PasskeysSheet.tsx",
     "src/ui/BackHeader/BackHeader.tsx",
     "src/ui/Segment/Segment.tsx",
+    "src/ui/PickerMenu/PickerMenu.tsx",
     "src/ui/activity/ActivityDetailHost/ActivityDetailHost.tsx",
     "src/ui/activity/ActivityRow/ActivityRow.tsx",
     "src/ui/activity/pagedRows/pagedRows.tsx",
