@@ -463,6 +463,24 @@ describe("MoveFundsSheet", () => {
       expect(to()).not.toContain(B_RATE)
     })
 
+    it("names each side's list apart, and puts focus back on its chip after a pick from the keyboard", () => {
+      act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
+      const names = (["to", "from"] as const).map((side) => {
+        changeIn(side)
+        const name = host.querySelector('[role="listbox"]')!.getAttribute("aria-label")
+        const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${B.id}"]`)!
+        row.focus()
+        act(() => row.click())
+        expect(host.querySelector('[role="listbox"]')).toBeNull()
+        expect(document.activeElement).toBe(
+          host.querySelector(`[data-testid="move-change-${side}"]`),
+        )
+        return name
+      })
+      expect(names.every(Boolean)).toBe(true)
+      expect(names[0]).not.toBe(names[1])
+    })
+
     it("shows the review the figure the sheet showed for what lands", async () => {
       act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
       changeIn("to")
@@ -630,7 +648,9 @@ describe("MoveFundsSheet", () => {
         expect(list()).not.toBeNull()
         expect(change()!.getAttribute("aria-expanded")).toBe("true")
         expect(input().value).toBe("10")
-        act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!.click())
+        act(() =>
+          host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!.click(),
+        )
         expect(list()).toBeNull()
         expect(card()).toContain(VAULT_WORDS.rateName)
         expect(input().value).toBe("10")
@@ -653,6 +673,18 @@ describe("MoveFundsSheet", () => {
         expect(list()).toBeNull()
         expect(document.activeElement).toBe(change())
         expect(card()).toContain(WORDS.rateName)
+      })
+
+      it("names the list, and puts focus back on Change after a pick from the keyboard", () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => change()!.click())
+        expect(list()!.getAttribute("aria-label")).toBeTruthy()
+        const row = host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!
+        row.focus()
+        act(() => row.click())
+        expect(list()).toBeNull()
+        expect(card()).toContain(VAULT_WORDS.rateName)
+        expect(document.activeElement).toBe(change())
       })
     })
 

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import { HoldingSelect, RatePill } from "@obsidion/web-ds"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
-import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import { PickerMenu } from "../../../ui/PickerMenu/PickerMenu"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { COIN, holdingFace } from "../HoldingLineRow/HoldingLineRow"
@@ -67,16 +67,18 @@ export function MoveVault({
         changeRef={change}
       />
       {open && (
-        <PickerMenu anchor={card} trigger={change} onDismiss={() => setOpen(false)}>
-          <PickerList
-            selected={row.id}
-            onPick={(id) => {
-              setOpen(false)
-              onPick(id)
-            }}
-            items={choices.map(vaultPickerItem)}
-          />
-        </PickerMenu>
+        <PickerMenu
+          anchor={card}
+          trigger={change}
+          onDismiss={() => setOpen(false)}
+          label={copy.list}
+          items={choices.map(vaultPickerItem)}
+          selected={row.id}
+          onPick={(id) => {
+            setOpen(false)
+            onPick(id)
+          }}
+        />
       )}
     </div>
   )
