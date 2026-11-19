@@ -1744,24 +1744,63 @@ dialog.ww-modal-overlay[data-closing] {
       calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
-  .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(87px + max(12px, var(--ww-safe-area-bottom)));
+  .ww-shell--tabbar {
+    /* Under the pill: 1px plus the pill's 4px padding clears the 5px strip below. */
+    --ww-tabbar-floor: max(1px, var(--ww-safe-area-bottom));
+    --ww-tabbar-clearance: calc(87px + var(--ww-tabbar-floor));
   }
-  /* Home and the four payment actions on the design system's glass pill, floating above the
-     browser bar. Only the pill takes taps. */
+  .ww-shell--tabbar .ww-content {
+    padding-bottom: var(--ww-tabbar-clearance);
+  }
+  /* A focused control scrolls clear of the bar instead of under its opaque base. */
+  .ww-shell--tabbar .ww-main {
+    scroll-padding-bottom: var(--ww-tabbar-clearance);
+  }
+  /* Home and the four payment actions on the design system's glass pill, whose top half rises
+     above an opaque base and whose glass fades into it around the middle. Safari 26 paints the
+     background-color of a full-width fixed element at the bottom edge under its toolbar, so the
+     base keeps a background-color and no backdrop-filter. */
   .ww-tabbar {
+    --ww-tabbar-base: color-mix(in srgb, var(--ink) 7%, var(--surface-dark)); /* the pill's tint */
+    --ww-tabbar-rise: 31.5px; /* half the pill's 63px */
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 20;
-    padding: 0 calc(12px + var(--ww-safe-area-right)) max(12px, var(--ww-safe-area-bottom))
+    padding: 0 calc(12px + var(--ww-safe-area-right)) var(--ww-tabbar-floor)
       calc(12px + var(--ww-safe-area-left));
+    background-color: var(--ww-tabbar-base);
+  }
+  /* Fades the content into the base from the content's 24px clearance above the pill. */
+  .ww-tabbar::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: calc(24px + var(--ww-tabbar-rise));
+    background: linear-gradient(transparent, var(--ww-tabbar-base));
     pointer-events: none;
+  }
+  /* Takes Safari's sample point, 4px above the edge, so it never lands on the glass pill. */
+  .ww-tabbar::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 5px;
+    background-color: var(--ww-tabbar-base);
   }
   .ww-tabbar > .zkm-tab-bar {
     width: 100%;
-    pointer-events: auto;
+    margin-top: calc(-1 * var(--ww-tabbar-rise));
+    background-image: linear-gradient(transparent 30%, var(--ww-tabbar-base) 55%);
+  }
+  /* liquid-glass's rim layer */
+  .ww-tabbar > .zkm-tab-bar > div[data-lg-layer] {
+    mask-image: linear-gradient(#000 30%, transparent 55%);
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
      Once scrolled, only the glass fades in. */
