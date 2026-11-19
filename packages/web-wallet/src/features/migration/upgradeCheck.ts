@@ -7,7 +7,6 @@ import {
   memoryStore,
   task,
   UNREAD,
-  WalletError,
   within,
   type Backoff,
   type Query,
@@ -15,7 +14,13 @@ import {
   type ReadonlyStore,
   type Service,
 } from "@obsidion/front-core"
-import { toFailure, type Failure } from "@obsidion/core/errors"
+import {
+  bestEffort,
+  toFailure,
+  WalletError,
+  type ErrorCode,
+  type Failure,
+} from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type {
   AccountRecordState,
@@ -24,7 +29,7 @@ import type {
   ObsidionWallet,
 } from "@obsidion/sdk"
 import type { RegistrationPending } from "../registration/registrationRail"
-import { FREEZE_POLL_MS, ManifestUnavailableError } from "./freezeWatch"
+import { FREEZE_POLL_MS } from "./freezeWatch"
 import type { OldHoldings } from "./oldVersionBalance"
 import type { OldVersionAsk, OldVersionRead } from "./oldVersionReads"
 import type { ResidualScan } from "./residualProbe"
@@ -288,10 +293,11 @@ export function upgradeChecking(reads?: UpgradeReads) {
           let unread = holdingsUnread
           for (const { source, held } of writes) {
             ended.throwIfAborted()
-            await reads.writeHoldings(source, owner, held).catch((error) => {
-              unread = true
-              console.warn("[migration] holdings write failed:", error)
-            })
+            const written = await bestEffort(
+              "balance.unread",
+              reads.writeHoldings(source, owner, held).then(() => true),
+            )
+            if (!written) unread = true
           }
           return { ...read, unread }
         }
@@ -309,7 +315,12 @@ export function upgradeChecking(reads?: UpgradeReads) {
           // The run after it answers.
           if (bound.signal.aborted) return
           if (!signal.aborted)
-            checks.fail(id, reads.now(), toFailure(e), e instanceof ManifestUnavailableError)
+            checks.fail(
+              id,
+              reads.now(),
+              toFailure(e),
+              e instanceof WalletError && e.code === "migration.manifestUnavailable",
+            )
           throw e
         } finally {
           off()
@@ -391,12 +402,15 @@ async function readCheck(
     if (woken) entry.refresh()
     return within(entry.read(signal), label, { ms, signal })
   }
-  // A read failing for another reason leaves only its own figure unread.
-  const settle = <T>(work: Promise<T>, what: string): Promise<T | undefined> =>
+  // A read failing for another reason leaves only its own figure unread, logged under `code`.
+  const settle = <T>(work: Promise<T>, code: ErrorCode, what: string): Promise<T | undefined> =>
     work.catch((error: unknown) => {
-      if (signal.aborted || error instanceof ManifestUnavailableError) throw error
-      console.warn(`[migration] ${what} failed:`, error)
-      return undefined
+      if (
+        signal.aborted ||
+        (error instanceof WalletError && error.code === "migration.manifestUnavailable")
+      )
+        throw error
+      return bestEffort(code, Promise.reject(new WalletError(code, what, { cause: error })))
     })
   const scan = await read(reads.probe(handle), "residual probe", PROBE_READ_MS)
   scanned(scan)
@@ -418,6 +432,7 @@ async function readCheck(
           ms: QUOTE_READ_MS,
           signal,
         }),
+        "price.unavailable",
         `share price read for ${destination.portal}`,
       )
       if (price === undefined) quoteFailed = true
@@ -456,6 +471,7 @@ async function readCheck(
           "old version read",
           QUOTE_READ_MS,
         ),
+        "balance.unread",
         `old version read for ${source.portal}`,
       )
       if (found?.held) writes.push({ source, held: found.held })
@@ -469,6 +485,7 @@ async function readCheck(
     if (residuals.some((r) => r.incomplete)) return undefined
     const needed = await settle(
       read(reads.registration(handle, current), "registration check", REGISTRATION_READ_MS),
+      "unknown",
       "registration check",
     )
     return needed === undefined ? { failed: true } : { needed }
@@ -489,6 +506,7 @@ async function readCheck(
     if (!rail || !handle) return asked
     const here = await settle(
       within(reads.registeredHere(owner), "registrations", { ms: REGISTERED_HERE_READ_MS, signal }),
+      "unknown",
       "registrations read",
     )
     return here === undefined ? { failed: true } : { needed: false, finishing: !here }

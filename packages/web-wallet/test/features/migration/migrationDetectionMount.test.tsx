@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import type { ResidualScan } from "../../../src/features/migration/residualProbe"
 import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type {
@@ -204,16 +205,20 @@ vi.mock("../../../src/session/session", async () => {
       return h.locks
     },
   }
-  const { residualProbes } = await import("../../../src/features/migration/residualProbe")
+  const none = new Map()
   const probes = () =>
-    residualProbes(
-      core.queries({
-        pace: session.page.pace,
-        visible: core.memoryStore(true),
-        now: () => Date.now(),
-      }),
-      session as never,
-    )
+    core.queries({
+      pace: session.page.pace,
+      visible: core.memoryStore(true),
+      now: () => Date.now(),
+    })<[string | undefined], ResidualScan>("residualProbe", {
+      // A fixture's scan may leave its destinations out; it keeps its identity, as a scan does.
+      load: async (handle) => {
+        const scan = await h.probe(handle)
+        scan.destinations ??= none
+        return scan
+      },
+    })
   let probe = probes()
   // The sponsored rail as the test set it when the check reads it: unset, it never answers.
   const rails = () =>
@@ -361,19 +366,11 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => ({}),
 }))
-vi.mock("../../../src/features/migration/probeAccountResiduals", () => {
-  const none = new Map()
-  return {
-    // A fixture's scan may leave its destinations out; it keeps its identity, as a scan does.
-    probeAccountResiduals: async (...args: unknown[]) => {
-      const scan = await h.probe(...args)
-      scan.destinations ??= none
-      return scan
-    },
-    reconcilePendingPaylinks: h.reconcile,
-    migrationFeatureListed: h.featureListed,
-  }
-})
+vi.mock("../../../src/features/migration/probeAccountResiduals", () => ({
+  probeAccountResiduals: h.probe,
+  reconcilePendingPaylinks: h.reconcile,
+  migrationFeatureListed: h.featureListed,
+}))
 vi.mock("../../../src/features/migration/createWebMetadataMigration", () => {
   const create = async (...args: unknown[]) => ({
     holdings: async () => true,

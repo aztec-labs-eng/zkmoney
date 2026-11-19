@@ -1,5 +1,6 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
+import { memoryStore } from "@obsidion/front-core"
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { setIdentity } from "../support/identity"
 
@@ -225,11 +226,13 @@ describe("starting an action from a press", () => {
     expect(run).not.toHaveBeenCalled()
   })
 
-  it("still asks a navigation press to upgrade first once an upgrade is known", () => {
-    setUpgradeStatus({ state: "offered", registration: false })
+  it("still asks a navigation press to upgrade first once an upgrade is known", async () => {
+    openTestSession({ upgradeStatus: memoryStore({ state: "offered", registration: false }) })
+    const { checkUpgradeLock } = await import("../../src/features/migration/upgradeLock")
+    await checkUpgradeLock(own(), "0xabc")
     const run = press("requests", { hold: false })
     expect(run).not.toHaveBeenCalled()
-    expect(migrationDialogReason()).toEqual({ action: "requests" })
+    expect(own().page.migrationDialog.get().reason).toEqual({ action: "requests" })
     run.leave()
   })
 })
