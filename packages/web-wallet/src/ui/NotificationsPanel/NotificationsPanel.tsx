@@ -161,7 +161,8 @@ export function toastKey(entry: NotificationEntry): string {
 /**
  * Entries the bell should toast: unread, not yet shown, settled, and either first seen since
  * `since` and not in `backlog`, or seen live by this bell. A live row is status; an entry first seen
- * settled before is the backlog behind the bell.
+ * settled before is the backlog behind the bell. The user's own send never toasts its success: the
+ * keep-open notice already said it is sent.
  */
 export function freshToasts(
   entries: NotificationEntry[],
@@ -173,6 +174,11 @@ export function freshToasts(
     (e) =>
       !e.read &&
       !e.pending &&
+      !(
+        e.about.kind === "operation" &&
+        e.about.record.flow === "send" &&
+        e.severity === "success"
+      ) &&
       !seen.has(toastKey(e)) &&
       ((e.firstSeenAt >= since && backlog.get(e.id) !== e.firstSeenAt) ||
         seen.has(toastKey({ ...e, pending: true }))),

@@ -1,8 +1,8 @@
 // Viewer-request function for an apex that serves the site from S3. Short links redirect to the
-// wallet's pages, asset links answer here, and every other request reaches the bucket. The browser
-// carries a link's #fragment across the redirect; the fragment never reaches here.
+// wallet's pages, well-known documents answer here, and every other request reaches the bucket.
+// The browser carries a link's #fragment across the redirect; the fragment never reaches here.
 const WALLET = '${wallet_origin}';
-const ASSET_LINKS = ${asset_links};
+const WELL_KNOWN = ${well_known};
 const PAGES = { '/p': '/link', '/r': '/request', '/connect': '/connect' };
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 
@@ -21,11 +21,12 @@ function utmParams(querystring) {
 
 function handler(event) {
   const request = event.request;
-  if (ASSET_LINKS && request.uri === '/.well-known/assetlinks.json') {
+  const document = WELL_KNOWN[request.uri];
+  if (document) {
     return {
       statusCode: 200,
       headers: { 'content-type': { value: 'application/json' } },
-      body: request.method === 'HEAD' ? '' : ASSET_LINKS,
+      body: request.method === 'HEAD' ? '' : document,
     };
   }
 

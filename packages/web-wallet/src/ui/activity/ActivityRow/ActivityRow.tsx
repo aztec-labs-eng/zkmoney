@@ -23,12 +23,13 @@ import {
   type MoveItem,
   type WithdrawalExit,
   type WithdrawalRecord,
+  bridgeInReturned,
 } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
-import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow"
+import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "../../../features/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
@@ -242,9 +243,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
       timestamp={
         delayed
           ? copy.stuck
-          : fee
-          ? backupHoldLine(fee, record.tokenDecimals)
-          : rowTimestamp(item.ts)
+          : (fee && backupHoldLine(fee, record.tokenDecimals)) ?? rowTimestamp(item.ts)
       }
       amount={withdrawalHeroAmount(record, fee)}
       statusLabel={backup ? backupFeeStatus(item) : phaseLabel(record.phase)}
@@ -489,13 +488,14 @@ function EthereumAvatar() {
 }
 
 /**
- * A bridge-in from another chain: what lands while it bridges, the origin amount once it ends short.
+ * A bridge-in from another chain: what lands while it bridges, what it returns once it ends short.
  * One that pays someone else is a payment to them.
  */
 function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
   const host = useActivityHost()
   const { record, pays } = item
   const back = record.status !== "pending" && record.status !== "filled"
+  const returned = bridgeInReturned(record)
   return (
     <ActivityListRow
       counterparty={
@@ -504,10 +504,7 @@ function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
       timestamp={rowTimestamp(record.startTime)}
       amount={
         back
-          ? tokenFigure(
-              formatUnits(BigInt(record.inputAmount), record.inputDecimals),
-              record.symbol,
-            )
+          ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
           : `${pays ? "-" : "+"}${usdFigure(
               formatUnits(BigInt(record.outputAmount), record.outputDecimals),
             )}`
@@ -559,7 +556,8 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           move={item.move}
           state={item.state}
           perspective="main"
-          sharePrice={host.moveSharePrice(item.move.holdingId)}
+          price={host.movePrice(item.move.holdingId)}
+          into={host.movePrice(item.move.intoHoldingId)}
           eta={host.savingsEta(item.move, item.burn)}
           onOpen={() => host.open({ kind: "savings", id: item.id })}
         />
@@ -608,7 +606,8 @@ export function SavingsActivityRow({ item }: { item: MoveItem }) {
       move={item.move}
       state={item.state}
       perspective="savings"
-      sharePrice={host.moveSharePrice(item.move.holdingId)}
+      price={host.movePrice(item.move.holdingId)}
+      into={host.movePrice(item.move.intoHoldingId)}
       eta={host.savingsEta(item.move, item.burn)}
       onOpen={() => host.open({ kind: "savings", id: item.id })}
     />

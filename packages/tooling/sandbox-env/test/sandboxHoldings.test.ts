@@ -26,15 +26,17 @@ import {
   type OxideSandboxOutputs,
 } from "../scripts/sandboxManifest.js"
 import { REPO_ROOT } from "../scripts/sandboxPaths.js"
+import { SANDBOX_HOLDING_COPY_PATH } from "../../../backend/config-service/src/generateSandboxProfile.js"
 
 const A = (n: string) => ("0x" + n.repeat(20)) as Address
 const L1 = (n: string) => "0x" + n.repeat(40)
 const L2 = (n: string) => "0x" + n.repeat(64)
 
 describe("holdings.json", () => {
-  it("lists the sandbox's mock vault, and a mainnet USDC vault a fork alone has", () => {
+  it("lists the sandbox's two mock vaults, and a mainnet USDC vault a fork alone has", () => {
     expect(readSandboxVaults()).toEqual([
       { tag: "svdai", name: "Sandbox Vault", conversion: "None", vault: { mock: "svDAI" } },
+      { tag: "svdai2", name: "Sandbox Vault Two", conversion: "None", vault: { mock: "svDAI2" } },
       {
         tag: "steakusdc",
         name: "Steakhouse Prime USDC",
@@ -56,6 +58,14 @@ describe("holdings.json", () => {
     ["an unknown field", [{ ...svdai, riskText: "x" }], /unknown fields riskText/],
   ])("refuses %s", (_, list, error) => {
     expect(() => parseSandboxVaults(list, "holdings.json")).toThrow(error)
+  })
+
+  it("gives every vault it lists words in the sandbox profile, which refuses a holding without", () => {
+    const words = JSON.parse(readFileSync(SANDBOX_HOLDING_COPY_PATH, "utf8")) as object
+    const missing = readSandboxVaults()
+      .map(({ tag }) => `fea-${vaultFeatureKey(tag)}`)
+      .filter((id) => !(id in words))
+    expect(missing).toEqual([])
   })
 
   it("takes a vault already on L1", () => {

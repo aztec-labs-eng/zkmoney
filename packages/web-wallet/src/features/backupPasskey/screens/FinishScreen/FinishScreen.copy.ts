@@ -1,15 +1,16 @@
 export default {
   title: "Approve to finish",
-  // Proposed: the button that asks for the approval, and `finishTitle` the same words as its
-  // sheet's title, where the word joiner keeps a balanced title from breaking at "sign-".
+  // The button that asks for the approval, and `finishTitle` the same words as its sheet's
+  // title, where the word joiner keeps a balanced title from breaking at "sign-".
   finish: "Finish with sign-up passkey",
   finishTitle: "Finish with sign-\u2060up passkey",
-  // Proposed.
   lead: {
-    one: "Almost there. Confirm once more with the passkey you signed in with.",
-    count: "Almost there. Confirm {count} more times with the passkey you signed in with.",
+    one: "Almost there. Confirm once more with the passkey you signed up with.",
+    count: "Almost there. Confirm {count} more times with the passkey you signed up with.",
     // While the paylinks' approvals are not counted yet.
-    several: "Almost there. Confirm a few more times with the passkey you signed in with.",
+    several: "Almost there. Confirm a few more times with the passkey you signed up with.",
+    // Once the last approval is in, while its transfer confirms. Proposed copy, pending review.
+    none: "Almost there. That was the last approval.",
   },
   closed: "The window closed before you approved. Your backup won't work until you do.",
   paused: {
@@ -19,7 +20,7 @@ export default {
   // Step 4 while the wallet works on its own.
   working: {
     title: "Finishing your backup",
-    lead: "Almost there. Go ahead and close the tab. We'll keep working on it.",
+    lead: "Almost there. You can close the tab. We'll keep working on it.",
     detail: "Getting the last step ready",
     linkExpiring: "A paylink is about to expire. Its funds come back to you once it does.",
     // Proposed copy, pending review.

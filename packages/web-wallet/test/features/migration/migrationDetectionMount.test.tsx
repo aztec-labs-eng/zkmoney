@@ -33,10 +33,7 @@ const h = vi.hoisted(() => ({
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   balance: { main: 0n, known: true },
-  savings: {
-    position: null as { value: bigint } | null,
-    others: [] as { position: { value: bigint } | null }[],
-  },
+  savings: { lines: [] as { position: { value: bigint; assetDecimals: number } }[] },
   registrations: [] as { l2Address: string }[],
   demo: false,
   tokenCreate: vi.fn(),
@@ -85,6 +82,7 @@ vi.mock("../../../src/session/session", async () => {
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    moves: [],
     upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
@@ -335,7 +333,9 @@ const { openMigrationDialog, useUpgradeStatus } = await import(
 )
 const { useSession: sessionOf } = await import("../../../src/session/session")
 const dialogRequests = sessionOf().page.migrationDialog
-const { UpgradeKeepOpenBanner } = await import("../../../src/features/migration/UpgradeIntro")
+const { KeepOpenNotice } = await import(
+  "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
+)
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
@@ -377,7 +377,7 @@ beforeEach(() => {
   h.registrations = []
   h.demo = false
   h.keyFor = undefined
-  h.savings = { position: null, others: [] }
+  h.savings = { lines: [] }
   h.account.obsidionAccount = ACCOUNT
   h.locks = createUpgradeLocks({ db: openDatabase(memoryBackend(new Map())) })
   h.probe.mockResolvedValue(null)
@@ -1944,11 +1944,13 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
     const shellRoot = createRoot(shell)
-    await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
+    await act(async () => shellRoot.render(<KeepOpenNotice />))
+    const line = () =>
+      shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(detectedModal()?.textContent).toContain("Upgrading...")
-    expect(shell.textContent).toContain("Keep zk.money open")
+    expect(line()).toBe("keep")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
-    expect(shell.textContent).toBe("")
+    expect(line()).not.toBe("keep")
     expect(detectedModal()?.textContent).toContain("Moving your funds")
     await act(async () => shellRoot.unmount())
   })
@@ -3177,7 +3179,11 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       expect(upgradeButton()!.disabled).toBe(true)
       expect(h.runMetadata).not.toHaveBeenCalled()
       // 3 in the listed vault, and 2 in one the profile no longer lists.
-      h.savings = { position: { value: 3n * wad }, others: [{ position: { value: 2n * wad } }] }
+      h.savings = {
+        lines: [3n, 2n].map((dollars) => ({
+          position: { value: dollars * wad, assetDecimals: 18 },
+        })),
+      }
       await render()
       await startUpgrade()
 

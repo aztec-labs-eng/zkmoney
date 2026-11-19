@@ -1267,11 +1267,10 @@ export function MigrationDetectionMount() {
     sourceFollowed,
     followingRun: [...following.values()].some((n) => n > 0),
     phase: metadataRecord?.phase,
-    losesTransaction,
   })
   const { state, phase: runPhase, registration } = status
   // A run's operation keeps the tab, as the bell says.
-  const keepOpen = !!status.keepOpen
+  const keepOpen = metadataFlow && runActive && losesTransaction
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
     () =>
@@ -1279,9 +1278,8 @@ export function MigrationDetectionMount() {
         state,
         phase: runPhase,
         registration,
-        keepOpen: keepOpen || undefined,
       }),
-    [session.page.upgradeStatus, state, runPhase, registration, keepOpen],
+    [session.page.upgradeStatus, state, runPhase, registration],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(
