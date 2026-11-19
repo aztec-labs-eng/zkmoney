@@ -459,18 +459,23 @@ export async function probeAccountResiduals(
       )
       continue
     }
-    void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
-      .then(async (done) => {
+    // Not awaited: the pass waits for the source's history import and the boot's history
+    // milestones, which can outlast the check's bound on the probe.
+    void bestEffort(
+      "unknown",
+      (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true)).then(async (done) => {
         if (!done || !stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
         await recordRetiredSourceRead(session, accountId, r.tuple.portal, {
           empty: true,
           tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(retiredSourceCandidate(session, accountId, r.tuple.portal)),
+          priorFinal: await onFinalChain(
+            retiredSourceCandidate(session, accountId, r.tuple.portal),
+          ),
         })
-      })
-      .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))
+      }),
+    )
   }
   return {
     current,
