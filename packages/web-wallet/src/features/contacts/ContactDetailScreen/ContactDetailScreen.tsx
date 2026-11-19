@@ -49,6 +49,7 @@ import {
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { ChatBubble } from "../ChatBubble/ChatBubble"
 import { DepositDetailModal } from "../../../ui/screens/DepositDetailModal/DepositDetailModal"
+import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { TxDetailModal } from "../../../ui/screens/TxDetailModal/TxDetailModal"
 import { txNoteFor, txRowView, type ActivityRowView } from "../../../ui/screens/activityView"
 import { chatContactOf, chatMessageOf, type ChatMessage } from "../contactChat"
@@ -552,13 +553,12 @@ function ContactDetail() {
 
         {isL1 && !inlineCard && (
           <>
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+            <PrimaryGradientButton
+              title={copy.actions.receive}
+              buttonStyle="secondary"
+              style={{ flex: 1 }}
               onClick={() => guard("deposit", () => navigate("/deposit"))}
-            >
-              {copy.actions.receive}
-            </button>
+            />
             <PrimaryGradientButton
               title={copy.actions.send}
               style={{ flex: 1 }}
@@ -581,13 +581,12 @@ function ContactDetail() {
 
         {payable && !inlineCard && (
           <>
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+            <PrimaryGradientButton
+              title={copy.actions.request}
+              buttonStyle="secondary"
+              style={{ flex: 1 }}
               onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
-            >
-              {copy.actions.request}
-            </button>
+            />
             <PrimaryGradientButton
               title={copy.actions.send}
               style={{ flex: 1 }}
@@ -677,13 +676,12 @@ function ContactDetail() {
               </p>
             )}
             <div style={{ display: "flex", gap: 12 }}>
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+              <PrimaryGradientButton
+                title={copy.actions.cancel}
+                buttonStyle="secondary"
+                style={{ flex: 1 }}
                 onClick={() => setRequestDraft(undefined)}
-              >
-                {copy.actions.cancel}
-              </button>
+              />
               <PrimaryGradientButton
                 title={submitting ? copy.actions.requesting : copy.actions.request}
                 style={{ flex: 1 }}
@@ -714,14 +712,13 @@ function ContactDetail() {
               </p>
             )}
             <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
-                disabled={savingAlias}
+              <PrimaryGradientButton
+                title={copy.actions.cancel}
+                buttonStyle="secondary"
+                style={{ flex: 1 }}
+                isDisabled={savingAlias}
                 onClick={() => setRenaming(false)}
-              >
-                {copy.actions.cancel}
-              </button>
+              />
               <PrimaryGradientButton
                 title={savingAlias ? copy.renameForm.saving : copy.renameForm.save}
                 style={{ flex: 1 }}
@@ -741,13 +738,12 @@ function ContactDetail() {
               {copy.deleteConfirm.body}
             </div>
             <div style={{ display: "flex", gap: 12 }}>
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable ${styles.chatGlassbtn}`}
+              <PrimaryGradientButton
+                title={copy.deleteConfirm.keep}
+                buttonStyle="secondary"
+                style={{ flex: 1 }}
                 onClick={() => setConfirmingDelete(false)}
-              >
-                {copy.deleteConfirm.keep}
-              </button>
+              />
               <PrimaryGradientButton
                 title={copy.deleteConfirm.delete}
                 buttonStyle="danger"
@@ -776,6 +772,7 @@ function ContactDetail() {
       )}
       {depositDetail && (
         <DepositDetailModal
+          readsFills={readsBridgeFills(session.page.config)}
           record={depositDetail.record}
           onClose={() => setDepositDetail(undefined)}
         />

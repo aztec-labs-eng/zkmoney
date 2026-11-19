@@ -23,6 +23,11 @@ export default {
   short: "Balance not enough",
   overspent: "Not enough funds in your wallet",
   send: "Send {coin}",
+  checkingWallet: "Checking your wallet…",
+  walletBlocked: "This wallet can't be used to deposit. Connect a different one.",
+  payerBlocked: "This wallet can't be used to pay. Connect a different one.",
+  walletUnverified:
+    "Couldn't verify your wallet. Check your internet connection or try another wallet.",
   progress: {
     switchChain: "Switch to {network} in your wallet",
     switchFailed: "Switch your wallet to {network}, then try again.",
@@ -37,7 +42,7 @@ export default {
   },
   approve: "Approve the transfer in your wallet",
   arriving: {
-    title: "Arriving in your private funds",
+    title: "Arriving in your private balance",
     chip: "Arriving",
     note: "You can close this. We'll notify you when it arrives.",
   },
@@ -46,8 +51,8 @@ export default {
     approx: "≈ {amount}",
     landedLine: "{amount} arrived",
     close: "Close",
-    chip: "In your private funds",
-    line: "It's in your private funds and ready to use.",
+    chip: "In your private balance",
+    line: "It's in your private balance and ready to use.",
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",

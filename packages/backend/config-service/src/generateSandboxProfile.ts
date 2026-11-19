@@ -17,6 +17,7 @@ import {
 import {
   type ConfigContractEntry,
   type ConfigProfile,
+  type HoldingWords,
   NETWORK_L1_CHAIN_IDS,
   formatProfileIssues,
   parseConfigProfile,
@@ -45,6 +46,8 @@ export const DEFAULT_ACCOUNT_SERVICE_ENV = generatedPath(
   join(BACKEND_DIR, "account-service/.env.sandbox"),
 )
 export const DEFAULT_OUTPUT_DIR = generatedPath(join(PACKAGE_ROOT, "generated"))
+/** What the sandbox calls each holding, by its feature id without the deployment's label. */
+export const SANDBOX_HOLDING_COPY_PATH = join(PACKAGE_ROOT, "sandbox-holding-copy.json")
 
 export const SANDBOX_PROFILE_ID = "sandbox"
 /** A regenerated sandbox always starts over, so its one deployment is always the first. */
@@ -90,6 +93,11 @@ export interface SandboxProfileInputs {
   endpoints: SandboxEndpoints
   /** The ERC-20 symbol of an L1 token: the profile names each bridge's asset by its token's. */
   readSymbol?: (token: string) => Promise<string>
+  /**
+   * Each holding's words, by its feature id without the deployment's `-<label>`, so a rolled label
+   * keeps them. Absent, the profile carries none; present, every listed holding needs an entry.
+   */
+  holdingCopy?: Readonly<Record<string, HoldingWords>>
   /** The profile a cutover retired. */
   retired?: ConfigProfile
   /** Immutable local snapshot of `retired`. */
@@ -250,6 +258,23 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
     warn(`sandbox profile: leaving out the holding ${id} (${code}: ${detail})`)
   }
 
+  const unlabelled = (id: string) =>
+    id.endsWith(`-${deployment.label}`) ? id.slice(0, -deployment.label.length - 1) : id
+  const holdingCopy = input.holdingCopy
+  const words =
+    holdingCopy &&
+    Object.fromEntries(
+      holdings.map(({ id }) => {
+        const entry = holdingCopy[unlabelled(id)]
+        if (!entry)
+          throw new Error(
+            `sandbox profile: the holding ${id} has no words; add "${unlabelled(id)}" to ` +
+              relative(process.cwd(), SANDBOX_HOLDING_COPY_PATH),
+          )
+        return [id, entry]
+      }),
+    )
+
   const publishedAt = (input.now?.() ?? new Date()).getTime()
   if (input.retired && !input.retiredProfileUrl) {
     throw new Error("a retired sandbox profile requires its immutable profile URL")
@@ -292,6 +317,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         },
         assets,
         ...(holdings.length > 0 ? { holdings: holdings.map(({ id }) => id) } : {}),
+        ...(words && holdings.length > 0 ? { holdingCopy: words } : {}),
         contracts,
         vkeys: envelope.vkeys,
       },
@@ -387,6 +413,10 @@ async function main() {
     endpoints,
     readSymbol: (token) =>
       l1.readContract({ address: token as Address, abi: erc20Abi, functionName: "symbol" }),
+    holdingCopy: readJson(SANDBOX_HOLDING_COPY_PATH, "sandbox holding words") as Record<
+      string,
+      HoldingWords
+    >,
     ...(retired ? { retired, retiredProfileUrl } : {}),
   })
   writeProfileFile(path, profile)

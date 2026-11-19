@@ -1,0 +1,15 @@
+[
+  { "tag": "svdai", "name": "Sandbox Vault", "conversion": "None", "vault": { "mock": "svDAI" } },
+  {
+    "tag": "svdai2",
+    "name": "Sandbox Vault Two",
+    "conversion": "None",
+    "vault": { "mock": "svDAI2" }
+  },
+  {
+    "tag": "steakusdc",
+    "name": "Steakhouse Prime USDC",
+    "conversion": "Psm",
+    "vault": { "address": "0xbeef088055857739C12CD3765F20b7679Def0f51" }
+  }
+]

@@ -499,6 +499,14 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
+/**
+ * The symbol a token shows as: an Oxide L2 token's (`OXDAI`) shows as its asset's (`DAI`), since
+ * Oxide's `OX` prefix is a bridge detail users never see.
+ */
+export function displayTokenSymbol(symbol: string): string {
+  return symbol.replace(/^ox(?=[a-z])/i, "")
+}
+
 /** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
 export const WALLET_DISPLAY_CURRENCY = "USD"
 
@@ -668,7 +676,7 @@ const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
-export const TESTNET_NODE_URL = "https://testnet-v5-archive.rpc2.aztec-labs.com"
+export const TESTNET_V6_NODE_URL = "https://testnet-v6.rpc2.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 

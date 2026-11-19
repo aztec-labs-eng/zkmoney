@@ -8,14 +8,7 @@ import { execSync, spawn, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import {
-  devices,
-  expect,
-  test,
-  type BrowserContext,
-  type Locator,
-  type Page,
-} from "@playwright/test"
+import type { BrowserContext, Locator } from "@playwright/test"
 import {
   createPublicClient,
   erc20Abi,
@@ -38,6 +31,7 @@ import {
   unlockIfLocked,
   walletEntries,
 } from "../support/browser"
+import { devices, expect, test, type Page } from "../support/test"
 import { CHAIN_READ_POLL, mineBlocks, pacedMiner } from "../support/chain"
 import {
   connectInjectedWallet,

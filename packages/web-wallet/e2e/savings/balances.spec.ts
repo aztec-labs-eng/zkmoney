@@ -47,7 +47,7 @@ type Role = "landing" | "leaving"
 
 interface StoredMove {
   direction: Direction
-  deposit?: { claimed: boolean }
+  phase: string
 }
 
 interface Sample {
@@ -140,7 +140,7 @@ async function move(
   log: string[],
 ): Promise<string[]> {
   const claimed = async () =>
-    (await moves(page)).filter((m) => m.direction === direction && m.deposit?.claimed).length
+    (await moves(page)).filter((m) => m.direction === direction && m.phase === "claimed").length
   const claimedBefore = await claimed()
   await page
     .getByRole("button", { name: direction === "in" ? "Add to Savings" : "Move to Main Account" })
@@ -183,8 +183,7 @@ async function move(
   return found
 }
 
-const moves = (page: Page): Promise<StoredMove[]> =>
-  readAccountRecords<StoredMove>(page, "savingsMoves")
+const moves = (page: Page): Promise<StoredMove[]> => readAccountRecords<StoredMove>(page, "moves")
 
 const text = async (page: Page, selector: string): Promise<string | null> => {
   const node = page.locator(selector).first()

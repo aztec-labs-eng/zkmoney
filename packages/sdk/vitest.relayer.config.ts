@@ -11,6 +11,8 @@ export default defineConfig({
       "test/sandbox/paylinkEmailSwap.relayer.test.ts",
       "test/sandbox/skySavings.relayer.test.ts",
       "test/sandbox/forwardingTable.relayer.test.ts",
+      "test/sandbox/vaultMoves.relayer.test.ts",
+      "test/sandbox/vaultSwap.relayer.test.ts",
     ],
     exclude: [],
     // The shared stack is reached over loopback, but the canonical no-network guard stays off here.

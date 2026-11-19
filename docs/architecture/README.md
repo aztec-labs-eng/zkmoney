@@ -75,7 +75,7 @@ flowchart LR
 | Tag redirect | Sends `alice.zk.money` to `wallet.zk.money/pay/alice` | `iac/modules/app-tier/function/tag-redirect.js.tftpl` | CloudFront Function | `*.zk.money` |
 | Desktop launcher | Serves the wallet bundle from the user's machine | `packages/web-wallet-desktop` | User's computer | none |
 | Paylink page | Redirects paylinks to the wallet | `packages/paylink-web` | Vercel | `paylink.zk.money` |
-| Cloud console | Internal console that reads error reports | separate repo `aztec-labs-eng/cloud-console` | ECS in the staging account | internal |
+| Cloud console | Deprecated; not in use. Was the internal console for error reports | separate repo `aztec-labs-eng/cloud-console` | none | none |
 
 ### Third parties
 
@@ -86,6 +86,7 @@ flowchart LR
 | Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver and relayer run deposits and releases |
 | Predicate | wallet via `/svc/predicate` | Screening L1 addresses before a withdrawal |
 | PostHog | zkmoney-api | Product analytics |
+| Sentry | zkmoney-api | Error reports a user sends, in a tier with `SENTRY_DSN`; US region |
 | Mailgun | zkmoney-api | Feedback email from `mailgun.zk.money` |
 | XMTP | wallet | Payment requests and transfer notifications |
 | Google, Apple | wallet | OIDC signing keys, Google sign-in |
@@ -103,7 +104,7 @@ Three tiers, each in its own AWS account. They share one Terraform shape; only t
 | L1 chain | Sepolia | Sepolia | Ethereum mainnet |
 | Wallet | `wallet.dev.zk.money` | `wallet.staging.zk.money` | `wallet.zk.money` |
 | Config profile id | `dev-v5` | `staging-v5` | `prod-v5` |
-| Deploys | Dispatch from a branch | Dispatch from an allowed ref | Release tag `v<semver>` (optional `-bootstrap` suffix), or code-only dispatch from `main` |
+| Deploys | Dispatch from a branch | Merge to `main` (wallet), or dispatch from an allowed ref | Release tag `v<semver>` (optional `-bootstrap` suffix), or code-only dispatch from `main` |
 | Sizing | 1 task per service, 1 NAT, small DB | Same as dev | 2+ tasks, 2 NATs, Multi-AZ DB |
 | Alarms notify | No | No | Slack |
 

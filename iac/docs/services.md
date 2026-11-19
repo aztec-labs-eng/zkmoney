@@ -121,7 +121,7 @@ Stores analytics events, paylink events and error reports in Postgres, forwards 
 | --- | --- |
 | `POST /v1/usage/events` | Analytics events |
 | `POST /v1/usage/paylink-events` | Paylink funnel events |
-| `POST /v1/usage/error-reports` | Error reports, Postgres only |
+| `POST /v1/usage/error-reports` | Error reports: Postgres, or Sentry with `SENTRY_DSN` |
 | `POST /v1/usage/feedback` | Feedback email |
 | `GET /health` | 200 when Postgres answers |
 
@@ -136,6 +136,7 @@ Every ingest route needs `x-metrics-key`. Browsers never hold it: the wallet's `
 | `POSTHOG_PAYLINK_PEPPER` | Re-keys paylink ids sent to PostHog |
 | `POSTHOG_STAGING_*` (dev, staging), `POSTHOG_PRODUCTION_*` (prod), `POSTHOG_HOST` | Optional. Without an API key, forwarding is off and Postgres is unaffected |
 | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `FEEDBACK_EMAIL_TO` | Optional. Feedback sends from `feedback@<MAILGUN_DOMAIN>` |
+| `SENTRY_DSN` | Optional. With it, error reports go to that Sentry project and not to Postgres. US-region DSN only (`…ingest.us.sentry.io`); the service refuses to start on any other |
 
 > [!WARNING]
 > Rotating `ANALYTICS_PEPPER` breaks every in-flight created-to-claimed paylink join for the 30-day claim window. When you must rotate it, bump `ANALYTICS_PEPPER_VERSION` in the same change. Rotating `POSTHOG_PAYLINK_PEPPER` splits PostHog paylink funnels at the rotation.
@@ -158,11 +159,11 @@ Run it over a [database tunnel](operations.md#open-a-database-tunnel) as the RDS
 curl -fsS https://api.$ZONE/health
 ```
 
-Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`. The cloud console's read access to error reports is set up separately: [cloud-console reader](../zkmoney-app/README.md#cloud-console-reader).
+Then send an event through the wallet (`/svc/usage/events`) and check the stored `user_agent` is the browser's, not `Amazon CloudFront`.
 
 ## oidc-jwk-cron
 
-The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration; the staging audience workflow reads the canonical `deploy/` credentials.
+The scheduled backend is retired: it has no image recipe, ECS task, hourly schedule, or alarms. Source under `packages/backend/oidc-jwk-cron` remains for manual OIDC administration.
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 

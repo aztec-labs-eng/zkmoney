@@ -75,6 +75,8 @@ Several agents share one host, and a package's full suite uses every core: the w
 
 A CI test that fails and then passes with no change, or fails for a reason unrelated to the change, is a flake. Do not rerun CI until it passes. Add a `.test_patterns.yml` retry entry for it, with the fields and the Linear link that [flaky tests](./docs/conventions/test-all.md#flaky-tests) lists. When the PR merges, LabsBox starts a session that fixes the flake and removes the entry.
 
+A PR that fixes a flake's cause also removes the flake's `.test_patterns.yml` entry. If the entry also covers a failure that the PR does not fix, narrow the entry instead. If the fix cannot be confirmed in that PR, keep the entry and update the removal condition in its comment.
+
 ## Style
 
 **US spelling everywhere** — product copy, documentation, comments and identifiers alike. Write
@@ -160,10 +162,11 @@ cd packages/tooling/sandbox-env/oxide-relayer && pnpm start     # SANDBOX-ONLY r
 
 ```shell
 pnpm sandbox:up            # Anvil, the Aztec local network, the sandbox contracts and the backend services
+pnpm sandbox:up --wallet   # The same, then the web wallet dev server on :5173
 pnpm sandbox:down --wipe   # Stop the stack and drop its generated state, for a cold start
 ```
 
-`sandbox:up` is idempotent: it completes a partly running stack, and it removes anvil's block timestamp interval itself. Plain `sandbox:down` keeps the per-sandbox state for a fast restart. Both write their logs under `/tmp/webwallet-sandbox-logs/`. The [run](.claude/skills/run/SKILL.md) skill brings up the stack and the web wallet together.
+`sandbox:up` is idempotent: it completes a partly running stack, and it removes anvil's block timestamp interval itself. Plain `sandbox:down` keeps the per-sandbox state for a fast restart. Both write their logs under `/tmp/webwallet-sandbox-logs/`. The [run](.claude/skills/run/SKILL.md) skill brings up the stack and the web wallet together, on this machine or behind a public preview URL.
 
 Check if the sandbox is running:
 

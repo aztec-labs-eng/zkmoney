@@ -216,16 +216,21 @@ function contracts {
   cache_upload "$key.tar.gz" .noir-store
 }
 
+# Each vendored oxide package's dest, as build-oxide-tee.mjs compiles it.
+function oxide_dests {
+  local d
+  for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
+    migration-lib; do
+    echo "vendor/oxide/yarn-project/$d/dest"
+  done
+}
 # The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts and their ABIs, each
 # package's dest, and the frozen-source refund circuits. They change only with the pin, so most runs restore them.
 function oxide_build_outputs {
   local d
   echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
   echo vendor/oxide/yarn-project/l1-contracts/src/abis
-  for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
-    migration-lib; do
-    echo "vendor/oxide/yarn-project/$d/dest"
-  done
+  oxide_dests
   for d in frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund; do
     [ -d "vendor/oxide/noir-projects/$d/target" ] && echo "vendor/oxide/noir-projects/$d/target"
   done
@@ -236,6 +241,9 @@ function build_oxide_build {
 }
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
+  # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
+  # world's deploy runs again, compares the two, and would emit every dest once more under the tests that read it.
+  find $(oxide_dests) -type f -exec touch {} +
 }
 
 # The web wallet's dependency closure (pnpm build:web-deps) but oxide-build, a target of its own: each package's dist.
@@ -307,7 +315,7 @@ function app_builds {
   cached app-builds "${APP_BUILDS_HASH:-$(hash_of app_builds_patterns)}" build_app_builds app_builds_outputs
 }
 
-# The v5 migration suite's inputs (ci-full), fetched here because its isolated container gets no token: the published
+# The v5 migration suite's inputs (ci-full), fetched here because its container gets no token: the published
 # v5 bundle (generation-v5's dist, with the workflow's GITHUB_TOKEN or a developer's GH_TOKEN), and Oxide's pinned v5
 # source runner (with OXIDE_PAT). The suite also starts a local network, so it needs the toolchain on any run.
 function v5_deps_patterns {

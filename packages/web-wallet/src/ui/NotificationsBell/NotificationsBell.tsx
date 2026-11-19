@@ -16,28 +16,10 @@ import {
 import copy from "../notifications.copy"
 import { notificationText } from "../notificationText"
 import { useSession } from "../../session/session"
-import { profileBridge } from "../../session/walletChains"
+import { acrossBridge } from "../../session/walletChains"
 import { PhoneIcon } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import styles from "./NotificationsBell.module.css"
-
-/**
- * The bell while the wallet starts: nothing is listed yet. A tap opens the panel, which shows once
- * the wallet is up.
- */
-export function IdleBell() {
-  const [open, setOpen] = useNotificationsPanelOpen()
-  return (
-    <div className={styles.notificationsAnchor}>
-      <BellButton
-        label={copy.bell.label}
-        expanded={open}
-        unread={false}
-        onClick={() => setOpen(!open)}
-      />
-    </div>
-  )
-}
 
 function BellButton({
   label,
@@ -79,7 +61,7 @@ export function NotificationsBell({
 }) {
   const byRoute = useRouteOpener()
   const opener = openEntry ?? byRoute
-  const bridge = profileBridge(useSession().page.config)
+  const bridge = acrossBridge(useSession().page.config)
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
   const { entries, state, hydrated, unreadCount, opened, markAllRead } = useNotificationList(scope)

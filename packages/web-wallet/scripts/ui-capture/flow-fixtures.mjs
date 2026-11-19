@@ -35,6 +35,7 @@ export function flowFixturePlugin(walletDir) {
     ["config/features.ts", "features.ts"],
     ["features/pots/usePot.ts", "pots.ts"],
     ["features/pots/usePotName.ts", "pot-names.ts"],
+    ["features/savings/savingsLine.ts", "savings.ts"],
   ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
   const contextConsumers = new Set([
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
@@ -47,6 +48,10 @@ export function flowFixturePlugin(walletDir) {
     "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
     "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
     "ui/PasskeysModal.tsx",
+  ].map((file) => path.join(walletDir, "src", file)))
+  const rotationReaders = new Set([
+    "ui/PasskeysModal.tsx",
+    "features/backupPasskey/useBackupNudge.ts",
   ].map((file) => path.join(walletDir, "src", file)))
   return {
     name: "wallet-ui-flow-fixtures",
@@ -65,13 +70,17 @@ export function flowFixturePlugin(walletDir) {
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")) {
         return path.join(fixtures, "passkey-keys.ts")
       }
+      // The session prices a move through the savings fixture.
+      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/app/sessionTasks.ts")) {
+        return path.join(fixtures, "savings-quotes.ts")
+      }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
       if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {
         return path.join(fixtures, "sipa-terms.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
-      // The Passkeys sheet reads the backup fixture's saved attempt.
-      if (owner === path.join(walletDir, "src/ui/PasskeysModal.tsx") && resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")) {
+      // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
+      if (rotationReaders.has(owner) && resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")) {
         return path.join(fixtures, "backup-rotations.ts")
       }
       // The pay page reads its rollup through the boot's identity check.

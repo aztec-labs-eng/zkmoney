@@ -8,7 +8,7 @@ import {
   type BridgeInQuote,
   type BridgeInQuoteRequest,
 } from "@obsidion/front-core"
-import type { ConfigBridge } from "@obsidion/config-client"
+import type { AcrossBridge } from "@obsidion/config-client"
 import { GradientText } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
@@ -48,6 +48,7 @@ import { fmt } from "../../../lib/fmt"
 import copy from "../sendFromWallet.copy"
 import { UNREAD } from "../../fees/highFees"
 import bridgeCopy from "./BridgeInModal.copy"
+import brandCopy from "../../../ui/brand/brand.copy"
 import type { BridgeInStart } from "../depositStart"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { openBridgeInFlow } from "./bridgeInFlow"
@@ -59,6 +60,7 @@ import { FundingCapacityPanel } from "../FundingCapacityPanel"
 import { UNKNOWN_CAPACITY } from "../fundingPreflight"
 import { LimitNotice, usdFigureGrouped, type LimitProblem } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
+import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {
@@ -102,7 +104,7 @@ export function BridgeInModal({
   onClose,
   start,
 }: {
-  bridge: ConfigBridge
+  bridge: AcrossBridge
   /** The connected account; none once the wallet left, until one connects again. */
   account: Address | null
   /** The connected wallet: set, the From row connects one when none is. */
@@ -203,6 +205,10 @@ export function BridgeInModal({
   )
 
   const routeChain = route?.chain
+  // The depositor is screened where it sends from, as a wallet deposit's is on L1.
+  const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit", {
+    chainId: routeChain?.chainId,
+  })
   const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
   const originAddress = origin && tokenAddress(origin)
   // The origin wallet's balance of the picked token, and its decimals there.
@@ -379,6 +385,7 @@ export function BridgeInModal({
     if (!quote || !quoteRequest || !quoteKey || !origin || !landing || !admit) return
     if (depositFee === undefined || inDecimals === undefined) return
     void flow.send({
+      cleared,
       key: quoteKey,
       reviewed: quote,
       request: quoteRequest,
@@ -566,11 +573,11 @@ export function BridgeInModal({
             <OriginTokenIcon
               symbol={origin.symbol}
               coins={coins}
-              chain={{ chainId: route.chain.chainId, name: chainName }}
+              chain={{ id: route.chain.chainId, name: chainName }}
             />
           ),
           symbol: origin.symbol,
-          chain: chainName,
+          detail: chainName,
           onPick: onChangeOrigin ?? (() => flow.go("chain")),
         },
       }}
@@ -593,9 +600,9 @@ export function BridgeInModal({
           ? { error: copy.quoteFailed }
           : "unknown",
         asset: {
-          icon: <CoinIcon token={settlement ?? coins[0]} size={32} />,
+          icon: <CoinIcon token={settlement ?? coins[0]} size={32} badge="brand" />,
           symbol: settlement?.symbol ?? "",
-          chain: l1ChainName,
+          detail: brandCopy.name,
         },
       }}
       errors={[typedError, short && copy.short].filter((e): e is string => !!e)}
@@ -622,12 +629,21 @@ export function BridgeInModal({
               {copy.progress.capacityChanged}
             </p>
           )}
+          {account && !cleared && (
+            <ScreeningNotice
+              verdict={verdict}
+              checkingCopy={copy.checkingWallet}
+              blockedFallback={toLabel ? copy.payerBlocked : copy.walletBlocked}
+              errorCopy={copy.walletUnverified}
+              onRetry={rescreen}
+            />
+          )}
         </>
       }
       button={{
         title: copy.review,
         testId: "bridge-in-review",
-        disabled: !quote || short || belowFee || !admitted,
+        disabled: !quote || short || belowFee || !admitted || !cleared,
         loading: reviewing,
         onClick: review,
       }}
@@ -639,7 +655,7 @@ export function BridgeInModal({
       icon={
         <CoinIcon
           token={originCoin ?? landing}
-          chain={route && { chainId: route.chain.chainId, name: chainName }}
+          badge={route && { id: route.chain.chainId, name: chainName }}
         />
       }
       title={title}
@@ -656,7 +672,7 @@ export function BridgeInModal({
           : [
               {
                 label: (settlement ?? landing).symbol,
-                icon: <CoinIcon token={settlement ?? landing} size={16} badge={false} />,
+                icon: <CoinIcon token={settlement ?? landing} size={16} />,
               },
             ]),
       ]}
@@ -667,7 +683,7 @@ export function BridgeInModal({
       feeInfo={feeInfo(quote)}
       totalUsd={totalValue(quote) ?? bridgeCopy.pending}
       network={{
-        hops: [chainName, l1ChainName],
+        hops: [chainName, brandCopy.name],
         arrivesInMinutes: Math.max(1, Math.ceil(quote.fillSeconds / 60) + (depositMinutes ?? 0)),
       }}
       callout={sending ? copy.approve : undefined}
@@ -696,7 +712,7 @@ export function BridgeInModal({
         testId: "bridge-in-send",
         loading: sending,
         // Capacity is read again when sent: a refusal goes back to the amount and says why.
-        disabled: !admission || !!admission.problem,
+        disabled: !admission || !!admission.problem || !cleared,
         onClick: send,
       }}
     />
@@ -708,7 +724,6 @@ export function BridgeInModal({
       record={record}
       coins={coins}
       chainName={recordChain?.name ?? chainName}
-      l1ChainName={l1ChainName}
       arriving={landedText(BigInt(record.outputAmount))}
       payee={toLabel}
       fillMinutes={quote ? Math.max(1, Math.ceil(quote.fillSeconds / 60)) : undefined}

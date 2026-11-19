@@ -69,7 +69,7 @@ In the repository settings, create the environment from the table above and set:
 
 | Kind | Name | Value |
 | --- | --- | --- |
-| Secret | role secret from the table | `admin_role_arn` (prod: `deploy_oidc_role_arn`) output of the account root |
+| Secret | role secret from the table | `deploy_role_arn` output of the account root |
 | Variable | `MANIFEST_AZTEC_VERSION` | `v5` |
 | Variable | `OXIDE_MANIFEST_URL`, `OXIDE_PORTAL` | The Oxide manifest entry this tier uses |
 | Variable | `PAYLINK_DOMAIN` | The tier's paylink domain |
@@ -79,7 +79,7 @@ In the repository settings, create the environment from the table above and set:
 | Variable | `WEB_WALLET_ACCOUNT_SERVICE_URL` | `https://account.<zone>` |
 | Variable | `WEB_WALLET_ADMISSION_GATE` | `true` |
 | Variable | `WEB_WALLET_GOOGLE_CLIENT_ID`, `WEB_WALLET_PREDICATE_VERIFICATION_HASH`, `WEB_WALLET_PREDICATE_CHAIN` | Tier values. Mainnet refuses to build without Predicate |
-| Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive node is where the migration reads the retired v5 rollup |
+| Secret | `WEB_WALLET_NODE_URL`, `WEB_WALLET_NODE_API_KEY`, `WEB_WALLET_V5_ARCHIVE_NODE_URL`, `WEB_WALLET_L1_RPC_URL` | Endpoints baked into the wallet build; the archive URL names the archive node or snapshot service where the migration reads the retired v5 rollup |
 
 Set the environment's deployment branch policy: `dev` allows the branches you deploy from; `staging` allows `main` and `v6` branches plus `rc-*` tags; `production` admits protected `v*` tags and `main` for code-only dispatches. Prod releases also need the `release-production` environment with required reviewers and the deployer GitHub App's secrets, `DEPLOYER_APP_ID` and `DEPLOYER_APP_PRIVATE_KEY`. `Release Prod` uses that app to push the protected `v*` tag.
 
@@ -202,4 +202,3 @@ In a browser: `crossOriginIsolated` is `true`, onboarding completes, one proof r
 
 - Later applies need no `-var` overrides: CI owns the images from now on.
 - Staging only: bring up the prod-backed preview host when you need it ([Web wallet hosting](web-wallet-hosting.md#prod-backed-preview-host)).
-- Enable the cloud-console reader when the console team is ready ([zkmoney-app README](../zkmoney-app/README.md#cloud-console-reader)).

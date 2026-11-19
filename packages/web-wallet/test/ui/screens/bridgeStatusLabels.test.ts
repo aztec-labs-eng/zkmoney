@@ -11,6 +11,7 @@ import {
   type ActivityItem,
   type SIPADepositPhase,
   type SipaDeposit,
+  type WithdrawalRecord,
 } from "@obsidion/front-core"
 import {
   depositAttribution,
@@ -22,6 +23,10 @@ import {
 } from "../../../src/ui/screens/activityView"
 import { tokenAmount, usdFigure } from "../../../src/ui/format"
 import { depositStatus } from "../../../src/ui/screens/DepositDetailModal/DepositDetailModal"
+import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/screens/backupFee"
+import { fmt } from "../../../src/lib/fmt"
+import rowCopy from "../../../src/ui/activity/ActivityRow.copy"
+import modalCopy from "../../../src/ui/screens/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(
@@ -149,6 +154,64 @@ describe("WITHDRAWAL_PHASE_LABEL", () => {
   })
 })
 
+describe("backupFeeStatus", () => {
+  const record = (phase: WithdrawalRecord["phase"]) => ({ phase })
+  const badge = (status: Parameters<typeof backupFeeStatus>[0]) =>
+    statusBadgeStyle(backupFeeStatus(status) ?? "")
+
+  it("badges a backup passkey fee in progress while it is paid or its add runs", () => {
+    expect(badge({ record: record("l2_mined") })).toBe("pending")
+    expect(badge({ record: record("done"), running: true })).toBe("pending")
+  })
+
+  it("shows nothing once the add ran, or once a landed payment's add is out of sight", () => {
+    expect(backupFeeStatus({ record: record("done"), added: true, running: true })).toBeUndefined()
+    expect(backupFeeStatus({ record: record("done") })).toBeUndefined()
+  })
+
+  it("badges a failed payment and a stopped add's recovery", () => {
+    expect(badge({ record: record("failed") })).toBe("failed")
+    expect(badge({ record: record("done"), recovery: { state: "held" } })).toBeDefined()
+  })
+})
+
+describe("a backup passkey fee's hold", () => {
+  const E16 = 10n ** 16n
+  const record = { phase: "l2_mined", tokenDecimals: 18 } as const
+
+  it.each([
+    {
+      held: "$1.40 held",
+      hold: 140n * E16,
+      returned: false,
+      line: fmt(rowCopy.hold.held, { amount: "$1.40" }),
+      note: fmt(modalCopy.backup.heldNote, { amount: "$1.40" }),
+    },
+    {
+      held: "$1.40 returned",
+      hold: 140n * E16,
+      returned: true,
+      line: fmt(rowCopy.hold.returned, { amount: "$1.40" }),
+      note: undefined,
+    },
+    {
+      held: "one unit held",
+      hold: 1n,
+      returned: false,
+      line: undefined,
+      note: modalCopy.backup.adding,
+    },
+    { held: "one unit returned", hold: 1n, returned: true, line: undefined, note: undefined },
+  ])(
+    "names a hold on the row and the sheet only from a cent: $held",
+    ({ hold, returned, line, note }) => {
+      const fee = { amount: 70n * E16, hold, returned }
+      expect(backupHoldLine(fee, 18)).toBe(line)
+      expect(backupNote({ record, fee, running: true, exit: false })).toBe(note)
+    },
+  )
+})
+
 describe("upgradeRowStatusLabel", () => {
   const batch = (state: "sent" | "received"): ActivityItem =>
     ({
@@ -179,12 +242,25 @@ describe("a deposit's detail headline and gross", () => {
   const FUNDING_TX = `0x${"e6".repeat(32)}` as Hex
 
   it("prefers the transfer's sender over the connected wallet, and names the wallet", () => {
-    const sent = { ...deposit("funded"), walletName: " Rainbow ", walletAddress: WALLET }
-    expect(depositHeadline(sent)).toEqual({ title: "Rainbow", address: WALLET })
-    expect(depositHeadline({ ...sent, walletName: "  ", fundingFromAddress: FUNDER })).toEqual({
-      title: undefined,
-      address: FUNDER,
-    })
+    const sent: SipaDeposit = {
+      ...deposit("funded"),
+      walletName: " Rainbow ",
+      walletAddress: WALLET,
+      funding: "plain",
+    }
+    expect(depositHeadline(sent, true)).toEqual({ title: "Rainbow", address: WALLET })
+    expect(
+      depositHeadline({ ...sent, walletName: "  ", fundingFromAddress: FUNDER }, true),
+    ).toEqual({ title: undefined, address: FUNDER })
+  })
+
+  it("names no funder while the funding is unread, or for a bridge fill's relayer", () => {
+    const paid: SipaDeposit = { ...deposit("funded"), fundingFromAddress: FUNDER }
+    expect(depositAttribution(paid, true).funder).toBeUndefined()
+    expect(depositAttribution({ ...paid, funding: "bridge" }, true).funder).toBeUndefined()
+    // Nothing reads a funding where the profile names no bridge: the sender shows as it is.
+    expect(depositAttribution(paid, false).funder).toBe(FUNDER)
+    expect(depositAttribution({ ...paid, intent: "registration" }, true).funder).toBe(FUNDER)
   })
 
   it("takes a direct migration deposit's portal deposit as its funding tx", () => {
@@ -192,11 +268,11 @@ describe("a deposit's detail headline and gross", () => {
       ...deposit("claimed", SWEEP_TX),
       direct: { recipientCommitment: `0x${"c0".repeat(32)}` },
     }
-    expect(depositAttribution(direct).fundingTxHash).toBe(SWEEP_TX)
-    expect(depositAttribution({ ...direct, fundingTxHash: FUNDING_TX }).fundingTxHash).toBe(
+    expect(depositAttribution(direct, true).fundingTxHash).toBe(SWEEP_TX)
+    expect(depositAttribution({ ...direct, fundingTxHash: FUNDING_TX }, true).fundingTxHash).toBe(
       FUNDING_TX,
     )
-    expect(depositAttribution(deposit("claimed", SWEEP_TX)).fundingTxHash).toBeUndefined()
+    expect(depositAttribution(deposit("claimed", SWEEP_TX), true).fundingTxHash).toBeUndefined()
   })
 
   it("shows a stable in dollars and ETH in ETH, trimmed only on a row", () => {
