@@ -1,5 +1,5 @@
 import { useRef, useSyncExternalStore } from "react"
-import type { ReadonlyStore } from "../engine/store"
+import type { ReadonlyStore } from "../engine/store/store"
 
 /**
  * Reads a store, or a selection of it, and re-renders when that changes. A selection keeps its

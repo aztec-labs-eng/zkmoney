@@ -16,7 +16,7 @@ import {
   type SipaProcessingReason,
 } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
 const E18 = 10n ** 18n
 const DAI = `0x${"da".repeat(20)}` as Address

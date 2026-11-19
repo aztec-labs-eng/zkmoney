@@ -41,7 +41,7 @@
 
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
-import type { XmtpCursorMap, XmtpCursors } from "../engine/xmtpCursors"
+import type { XmtpCursorMap, XmtpCursors } from "../engine/messaging/xmtpCursors"
 import type { RequestReceiveStatus } from "./requestReceiverTypes"
 import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./types"
 

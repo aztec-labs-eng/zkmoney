@@ -5,9 +5,9 @@ import {
   type DebouncedKey,
   type Lookup,
   type LookupTiming,
-} from "../engine/lookup"
-import type { QueryEntry } from "../engine/query"
-import { memoryStore } from "../engine/store"
+} from "../engine/runtime/lookup"
+import type { QueryEntry } from "../engine/runtime/query"
+import { memoryStore } from "../engine/store/store"
 import { useStore } from "./useStore"
 
 /**

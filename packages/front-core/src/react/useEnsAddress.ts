@@ -1,6 +1,6 @@
 import type { Address } from "viem"
 import { ensNameOf, looksLikeEnsName } from "../core/services/ens"
-import type { QueryEntry } from "../engine/query"
+import type { QueryEntry } from "../engine/runtime/query"
 import { useLookup } from "./useLookup"
 
 export type EnsLookup =

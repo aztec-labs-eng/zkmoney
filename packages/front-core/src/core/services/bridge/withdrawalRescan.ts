@@ -17,8 +17,8 @@ import {
   type ScannedWithdrawEvent,
   type WithdrawEventSource,
 } from "@obsidion/sdk"
-import { syncCatchUp } from "../../../engine/catchUp"
-import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals"
+import { syncCatchUp } from "../../../engine/store/catchUp"
+import { newWithdrawalLocalId, type Withdrawals } from "../../../engine/withdrawals/withdrawals"
 import type { OnNetwork } from "../../../types/networkStamp"
 import type { WithdrawalDeployment, WithdrawalRecord } from "./types"
 

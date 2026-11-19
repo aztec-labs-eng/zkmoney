@@ -2,7 +2,7 @@
  * Drives the saved backup-passkey rotations of the session's account for as long as the session
  * lives, so a rotation advances whichever screen is open. No UI, no React.
  */
-import type { BackupRotationRecord, BackupRotations } from "../../engine/backupRotations"
+import type { BackupRotationRecord, BackupRotations } from "../../engine/backup/backupRotations"
 import { WalletError } from "../../engine/errors"
 import { RootPasskeyRequiredError } from "../../oxide/accountUserOp"
 import type { Pace } from "@obsidion/core/cadence"

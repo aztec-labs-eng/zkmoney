@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { After, Milestone, Milestones } from "../engine/milestones"
+import type { After, Milestone, Milestones } from "../engine/runtime/milestones"
 
 /** Whether `after`'s waits are over. `after` keeps its identity across renders. */
 export function useAfter(milestones: Milestones, after: After): boolean {

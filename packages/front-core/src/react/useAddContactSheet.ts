@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
-import type { Contact } from "../engine/contacts"
+import type { Contact } from "../engine/contacts/contacts"
 import { normalizeTag } from "../utils/normalizeTag"
 
 type AddContactState = "idle" | "resolving" | "success" | "error"
