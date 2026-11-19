@@ -28,7 +28,7 @@ export const Received: Story = {
     label: "Received",
     amount: "+$25.23",
     memo: "Pizza",
-    avatar: { name: "Bo", colorKey: "bo" },
+    avatar: { name: "Bo" },
   },
 }
 

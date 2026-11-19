@@ -28,12 +28,12 @@ space, never joinable to a device.
 
 The wallet's analytics have two streams.
 
-- **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people.
+- **Onboarding**, from a new visitor's first page (a payment link, a request link, a pay page, the signup or the login screen) to the confirmed tag or the login, is always on. Its events carry no identifier: no session id, no viewport, no cookie, no user agent. The API stores them at the UTC hour and the hourly job sends them under `distinct_id: "anonymous"`, so they count signups, not people. The [daily wallet count](#daily-wallets-every-browser) rides the same stream, whatever the consent answer.
 - **Usage**, everything after onboarding, and paylink lifecycle events leave the device only from a browser whose `analyticsConsent` is on. It is off by default. The wallet asks once, when onboarding ends: the identity holds a confirmed tag, or the wallet has no tag. Settings keeps the toggle. Events from before an answer are dropped, not buffered, and are never sent later.
 
 The paylink-web landing beacon, the campaign pings and the hand-off diagnostics also report without consent, with no identifier.
 
-So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. In particular:
+So every device panel counts consenting browsers, and a missing usage step is not drop-off unless the same browser had consented before that step. The daily wallet count is the one count that covers every browser. In particular:
 
 - A first boot is invisible: `pxe_boot_completed` for a new wallet fires before its consent answer, so its first recorded session starts at a later boot.
 - A visitor without an account is never asked. Their link open, route choice and cash-out to Ethereum report only if the browser consented earlier (for example, it holds or held another wallet). A pending cash-out report is kept with the browser's active account data, so one that signs up or in before the burn mines is not reported.
@@ -43,6 +43,25 @@ So every device panel counts consenting browsers, and a missing usage step is no
 Consented wallet events also carry the browser's approximate country and first-level region (see [Wallet geography](#8-wallet-geography)). No other stream carries them, whatever its consent answer.
 
 Nothing here can be recovered by replaying earlier behavior after consent, and the wallet does not try.
+
+## Daily wallets (every browser)
+
+`wallet_opened` counts the browsers that opened a wallet holding an account on a UTC day, whatever their consent answer. No panel reads it yet.
+
+When it fires. Once per account session, as soon as the account opens, without waiting for the first balance. A link's visitor, a wallet with no account, a locked wallet whose account never opens, and demo mode send nothing. The wallet keeps one device key on its wallet database, the UTC date it last sent the ping, and saves the day before it sends, so a browser sends at most one a day.
+
+What it carries. Only its name, `platform: "web-signup"` and the build version, on the onboarding stream's footing: no session id, no cookie, no viewport, no user agent and no props. The API stores it at the UTC hour with the build version, which stays in Postgres, and adds no geography. The hourly job sends it from the API under `distinct_id: "anonymous"`, with GeoIP off and no person profile, so PostHog never sees the browser's IP address and adds no location.
+
+How to count it. A day's count is `SELECT toDate(timestamp) AS day, count(DISTINCT uuid) FROM events WHERE event = 'wallet_opened' GROUP BY day`. Count distinct `uuid`, not events, because the hourly send can repeat an hour. Unique users mean nothing here: every row has the same distinct id.
+
+Caveats:
+
+- It counts browsers, not people. One person on a phone and a laptop counts twice, and two accounts in one browser count once.
+- A browser that clears its site data, or a private window, starts over and can count twice in a day. A browser whose wallet database cannot keep the day across page loads, such as one without OPFS whose database lives in memory, or cannot save it at all, sends once per page load.
+- It cannot be joined to any other event. It holds no identifier, so it says nothing about what those browsers did.
+- A tab kept open across midnight UTC counts only for the day it loaded, until it reloads.
+- The day is the browser's own UTC date, and the timestamp is the hour the API received it, so a browser with a wrong clock can land a ping on another day.
+- Builds before this event send nothing, so counts start with the release that ships it.
 
 ## Dashboards
 
@@ -403,7 +422,7 @@ filter, then open the seeded dashboard and compare the rendered values with the 
 including series count, percentage formatting, axis assignment, and the values after a date-filter
 change. Campaign fixtures reach PostHog only after their hour has closed; wait for them first.
 
-Apply migrations `010_posthog_passkey_cursor.sql` and `018_in_app_card_forward_index.sql` before
+Apply migrations `010_posthog_passkey_cursor.sql` and `020_wallet_opened_forward_index.sql` before
 deploying the API. They add the cursor and the index the hourly send reads; without them the send
 logs `[posthog-passkey] forward failed` every run and sends nothing, while ingest is unaffected.
 

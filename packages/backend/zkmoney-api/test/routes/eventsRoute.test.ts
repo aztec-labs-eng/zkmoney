@@ -1614,9 +1614,11 @@ describe("POST /events", () => {
         ["a wallet session id", { platform: "web", session_id: sid }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
-        for (const [event, props] of [
-          ["handoff_received", received],
-          ["handoff_adopted", adopted],
+        for (const [event, props, stored] of [
+          ["handoff_received", received, received],
+          ["handoff_adopted", adopted, adopted],
+          // The daily wallet ping keeps nothing but its name and envelope.
+          ["wallet_opened", { has_account: true, viewport: "sm" }, {}],
         ] as const) {
           query.mockClear()
           const res = await postHandoff({ event, app_version: sha, ...envelope, props })
@@ -1633,7 +1635,7 @@ describe("POST /events", () => {
             kept ? "web-signup" : null,
             kept ? sha : null,
             null,
-            JSON.stringify(props),
+            JSON.stringify(stored),
             clock,
           ])
         }
