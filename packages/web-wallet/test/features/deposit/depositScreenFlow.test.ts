@@ -41,6 +41,13 @@ const SAVED = { address: OTHER, name: "Savings" } as SavedL1Wallet
 const SIPA = `0x${"5a".repeat(20)}` as Hex
 const SHOWN = { address: SIPA, name: "alice" }
 
+/** A shown address whose broadcast has not landed: the publishing limit counts it. */
+const publishing = (n: number, state: "queued" | "landed" = "queued") =>
+  ({
+    sipaAddress: `0x${n.toString(16).padStart(40, "0")}`,
+    broadcast: { kind: "deposit", source: { type: "slot" }, state, createdAt: 1, failures: 0 },
+  } as SipaDeposit)
+
 const disconnected: L1WalletView = {
   account: null,
   accounts: [],
@@ -80,6 +87,7 @@ function world(
     clearStart,
     handle: "alice",
     demo: SHOWN,
+    watching: false,
     decimals: { coin: 18, settlement: 18 },
     leave,
     ...inputs,
@@ -108,7 +116,20 @@ function world(
     records.set({ records: [record as unknown as SipaDeposit] })
     passedAt.set(at)
   }
-  return { wallet, records, passedAt, picker, resumed, clearStart, leave, owed, flow, screen, connect, read }
+  return {
+    wallet,
+    records,
+    passedAt,
+    picker,
+    resumed,
+    clearStart,
+    leave,
+    owed,
+    flow,
+    screen,
+    connect,
+    read,
+  }
 }
 
 afterEach(() => vi.useRealTimers())
@@ -265,16 +286,41 @@ describe("the deposit modal's sheet", () => {
     expect(blocked.flow.state.get().sheet).toBeUndefined()
 
     // A start that holds the address back keeps its sheet.
-    const held = world({ sheet: { kind: "address" }, start: { address: "creating" } }, {
-      demo: undefined,
-    })
+    const held = world(
+      { sheet: { kind: "address" }, start: { address: "creating" } },
+      {
+        demo: undefined,
+      },
+    )
     expect(held.flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+
+  it("keeps the address sheet open when the publishing limit frees, and hands out its address", async () => {
+    const pending: ((a: DepositAddress) => void)[] = []
+    let refuse = true
+    const depositAddress = async (_tag: string, opts?: { publishingLimit?: number }) => {
+      if (refuse || opts?.publishingLimit === 0) throw new AddressesPublishingError()
+      return new Promise<DepositAddress>((resolve) => pending.push(resolve))
+    }
+    const { flow, records } = world({}, { demo: undefined, addresses: { depositAddress } })
+    records.set({ records: [publishing(1), publishing(2)] })
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(flow.handOut.state.get().capped).toBe(true))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+
+    refuse = false
+    records.set({ records: [publishing(1, "landed"), publishing(2)] })
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    pending[0]!({ address: SIPA, name: "alice", source: "derived" } as DepositAddress)
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
 })
 
 describe("the funds the watched address shows", () => {
   it("keeps the first funds a pass reads at the watched address, and a read clears a failed check", () => {
-    const { flow, read } = world({}, { watched: SIPA })
+    const { flow, read } = world({}, { watching: true })
     flow.readFailed()
     read(0n)
     expect(flow.state.get()).toMatchObject({ readError: false, funded: undefined })
@@ -283,13 +329,36 @@ describe("the funds the watched address shows", () => {
     expect(flow.state.get().funded).toBe(7n)
   })
 
+  it("keeps funds a pass already read once the fund sheet closes over the address", () => {
+    const { flow, read } = world({}, { watching: true })
+    flow.open({ kind: "fund" })
+    read(7n)
+    expect(flow.state.get().funded).toBeUndefined()
+    flow.shut("fund")
+    expect(flow.state.get().funded).toBe(7n)
+  })
+
+  it("keeps a failed check until a pass lands or the watched address changes", () => {
+    const { flow, read } = world({}, { watching: true })
+    read(0n)
+    flow.readFailed()
+    flow.pick("coin")
+    expect(flow.state.get().readError).toBe(true)
+    flow.open({ kind: "fund" })
+    flow.shut("fund")
+    expect(flow.state.get().readError).toBe(false)
+    flow.readFailed()
+    read(0n, 2)
+    expect(flow.state.get().readError).toBe(false)
+  })
+
   it("reads funds only once a pass of this page has run, and only at the watched address", () => {
     const unwatched = world()
     unwatched.read(7n)
     expect(unwatched.flow.state.get().funded).toBeUndefined()
 
     // Funds an earlier page saw wait for this page's first pass.
-    const { flow, records, passedAt } = world({}, { watched: SIPA })
+    const { flow, records, passedAt } = world({}, { watching: true })
     const saved = { sipaAddress: SIPA, heldBalance: "7", observedFrom: "1" }
     records.set({ records: [saved as unknown as SipaDeposit] })
     expect(flow.state.get().funded).toBeUndefined()
@@ -311,7 +380,7 @@ describe("the funds the watched address shows", () => {
   ])("waits at a target's address until its floor ($coin decimals)", (c) => {
     const { flow, read } = world(
       {},
-      { watched: SIPA, target: target(c.floor), decimals: { coin: c.coin, settlement: 18 } },
+      { watching: true, target: target(c.floor), decimals: { coin: c.coin, settlement: 18 } },
     )
     read(c.short)
     expect(flow.state.get().funded).toBeUndefined()
@@ -320,7 +389,7 @@ describe("the funds the watched address shows", () => {
   })
 
   it("spots nothing at a target whose floor is not known yet", () => {
-    const { flow, read } = world({}, { watched: SIPA, target: target() })
+    const { flow, read } = world({}, { watching: true, target: target() })
     read(10n ** 18n)
     expect(flow.state.get().funded).toBeUndefined()
   })

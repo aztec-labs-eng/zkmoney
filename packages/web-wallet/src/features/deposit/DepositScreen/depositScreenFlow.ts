@@ -42,8 +42,8 @@ export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
   target?: DepositTarget
   /** A demo page's fixture address, shown in place of a handed-out one. */
   demo?: ShownAddress
-  /** The address watched for a send from elsewhere; none while nothing may arrive unseen. */
-  watched?: string
+  /** The shown address's funds are read: a coin is picked, and the page is no demo. */
+  watching: boolean
   /** The picked coin's decimals, and those of the row token the rail reads balances in. */
   decimals: { coin: number; settlement: number }
   /** Leaves the screen: the registration's funds landed, and Home carries its progress. */
@@ -65,6 +65,8 @@ export interface DepositScreenFlow extends ScreenFlow {
   state: ReadonlyStore<DepositScreenState>
   /** The screen's address. */
   handOut: Omit<ReturnType<typeof openDepositHandOutFlow>, "start">
+  /** The shown address, watched for a send from elsewhere while no sheet tracks its funds. */
+  watched(): string | undefined
   entry(entry?: DepositEntry): void
   /** The open modal's sender changed: to `saved`, or to an account no saved wallet names. */
   sender(saved?: SavedL1Wallet): void
@@ -149,9 +151,16 @@ export function openDepositScreenFlow(
     fireEvent("deposit_address_shown", { address_source: address.source })
   }
 
+  const watched = () => {
+    const { sheet, funded } = state.get()
+    if (!latest().watching || funded !== undefined) return undefined
+    if (sheet?.kind === "fund" || sheet?.kind === "sent") return undefined
+    return shown()?.address
+  }
+
   /** The watched address's record, once a pass of this page has read it. */
   const observed = () => {
-    const key = latest().watched?.toLowerCase()
+    const key = watched()?.toLowerCase()
     if (!key || passedAt.get() === undefined) return undefined
     const record = records.get().records.find((r) => r.sipaAddress.toLowerCase() === key)
     return record?.observedFrom ? record : undefined
@@ -176,6 +185,16 @@ export function openDepositScreenFlow(
     })
   }
 
+  /** A pass, or a newly watched address, clears a failed check once it has a read; funds are kept. */
+  let looked: string | undefined
+  const look = (pass: boolean) => {
+    const address = watched()
+    const moved = address !== looked
+    looked = address
+    if ((pass || moved) && observed()) dispatch({ type: "read" })
+    watch()
+  }
+
   /** The registration's funds landed: Home carries its progress, not a plain deposit screen. */
   const follow = () => {
     if (owed.get()) {
@@ -195,22 +214,22 @@ export function openDepositScreenFlow(
   return {
     state: state.readonly,
     handOut,
+    watched,
     start(signal) {
       screen = signal
       handOut.start(signal)
       settle()
       sheet()
-      watch()
+      look(false)
       follow()
       const offs = [
         l1Wallet.view.subscribe(settle),
         state.subscribe(sheet),
         handOut.state.subscribe(sheet),
+        state.subscribe(() => look(false)),
+        handOut.state.subscribe(() => look(false)),
         records.subscribe(watch),
-        passedAt.subscribe(() => {
-          if (observed()) dispatch({ type: "read" })
-          watch()
-        }),
+        passedAt.subscribe(() => look(true)),
         owed.subscribe(follow),
       ]
       signal.addEventListener("abort", () => {

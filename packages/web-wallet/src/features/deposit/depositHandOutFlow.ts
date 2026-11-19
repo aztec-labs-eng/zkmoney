@@ -1,5 +1,6 @@
 /** The deposit screen's address: every caller joins the hand-out in flight or takes the held one. */
 import {
+  batch,
   broadcastJobs,
   memoryStore,
   SELF_SLOTS,
@@ -53,8 +54,10 @@ export function openDepositHandOutFlow(
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
       unpublishedSlots(all, latest().account ?? "", Date.now()) >= SELF_SLOTS.lookahead
     if (!state.get().capped || held) return
-    set({ capped: false })
-    if (latest().sheetOpen) void handOut()
+    batch(() => {
+      set({ capped: false })
+      if (latest().sheetOpen) void handOut()
+    })
   }
 
   const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {

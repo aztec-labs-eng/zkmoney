@@ -254,7 +254,11 @@ describe("DepositScreen — claiming gate", () => {
       `Deposit at least ${usd(PAID_ASK)} to activate your account.`,
     )
     expect(tagRow()?.textContent).toBe("Your name@aliceChoose your own")
-    expect(fireEvent).toHaveBeenCalledWith("registration_deposit_opened")
+    const fired = fireEvent.mock.calls.map(([e]) => e)
+    expect(fired.indexOf("deposit_sheet_opened")).toBeGreaterThanOrEqual(0)
+    expect(fired.indexOf("deposit_sheet_opened")).toBeLessThan(
+      fired.indexOf("registration_deposit_opened"),
+    )
     expect(fireEvent).toHaveBeenCalledWith("deposit_sheet_opened", { registration: true })
     await act(async () => tagRow()!.querySelector("button")!.click())
     expect(document.querySelector("dialog[aria-label='Choose your name']")).not.toBeNull()

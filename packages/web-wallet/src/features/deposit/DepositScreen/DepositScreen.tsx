@@ -272,6 +272,7 @@ function DepositScreenBody({
   const location = useLocation()
   const startDeposit = !!(location.state as { startDeposit?: boolean } | null)?.startDeposit
   const startKey = startDeposit && !onClose ? location.key : undefined
+  useOpened(() => fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined))
   // Filled below once this render's callbacks exist: the flow reads it when the wallet changes.
   const screenInputs = {} as DepositScreenInputs
   const steps = useScreenFlow(screenInputs, (latest) =>
@@ -383,8 +384,6 @@ function DepositScreenBody({
   const quoteFailed = fee == null && factsFailed
   const quoteLoading = fee == null && !factsFailed
   const reloadFacts = () => setFactsAttempt((n) => n + 1)
-
-  useOpened(() => fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined))
 
   // The quote is the picked token's row for the screen's intent, read again on Retry and when the row, the intent or
   // the deployment changes.
@@ -650,20 +649,6 @@ function DepositScreenBody({
   const settledToToken = (settled: bigint) =>
     (settled * 10n ** BigInt(token.decimals)) / 10n ** BigInt(settlement.decimals)
 
-  // A third-party send leaves no local trace: the rail's record of the address is what moves the
-  // sheet to spotted, and the sweep credits it. The demo's fake L1 reports a balance for every
-  // address, which would read as an instant external send; the connected-wallet path is tracked by
-  // its own detail sheet.
-  const watchedAddress =
-    shown &&
-    qrToken &&
-    !fundOpen &&
-    !sent &&
-    funded == null &&
-    !(import.meta.env.DEV && isDemoMode())
-      ? shown.address
-      : undefined
-  const watched = useDepositWatch(watchedAddress ?? null)
   // `l1.connect` only opens the wallet picker; the account lands later, so the click that asked to
   // fund would otherwise stop at "Wallet connected" and need a second one. A successful pick cannot
   // close the picker ahead of its account: wagmi stores the connection before RainbowKit reacts.
@@ -679,11 +664,16 @@ function DepositScreenBody({
     addresses,
     target,
     demo,
-    watched: watchedAddress,
+    watching: !!qrToken && !(import.meta.env.DEV && isDemoMode()),
     decimals: { coin: token.decimals, settlement: settlement.decimals },
     leave: () => (onClose ? onClose() : navigate("/", { replace: true })),
   }
   Object.assign(screenInputs, latestScreen)
+  // A third-party send leaves no local trace: the rail's record of the address is what moves the
+  // sheet to spotted, and the sweep credits it. The demo's fake L1 reports a balance for every
+  // address, which would read as an instant external send; the connected-wallet path is tracked by
+  // its own detail sheet.
+  const watched = useDepositWatch((steps.watched() as Address | undefined) ?? null)
 
   /** A check, on demand. */
   const refresh = () => {
