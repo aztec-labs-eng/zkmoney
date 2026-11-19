@@ -353,6 +353,27 @@ variable "web_wallet_prod_preview_zone" {
   default     = null
 }
 
+variable "web_wallet_ios_link_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) that open the wallet's link pages (paylinks, pay and request pages, connect links) as universal links. The wallet alias serves them in its AASA."
+  type        = list(string)
+  default     = []
+}
+
+variable "web_wallet_android_link_apps" {
+  description = "Android apps that open the wallet's link pages (paylinks, pay and request pages, connect links) as verified app links. The wallet alias serves them in its assetlinks.json."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
+}
+
+variable "web_wallet_prod_preview_ios_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) whose web credentials association the prod-backed previews' passkey RP (the zone apex) serves."
+  type        = list(string)
+  default     = []
+}
+
 variable "cloud_console_reader" {
   description = "cloud-console reader access for this tier's report database. Null creates nothing. console_task_role_arn is the console's exact ECS task role; parameter_name is the SSM parameter an operator writes."
   type = object({

@@ -1,9 +1,9 @@
 /**
  * This browser's device keys: the session tuple, the passkey identity map, the local settings and
- * preferences, the ticket signups and spent tickets, the request payments held, and the e2e build's
- * create request and parked deposits. They sit beside the accounts' namespaces in the rollup's
- * wallet database and keep the keys older builds wrote. Writes commit through the page's
- * `Database`, so a failed write rejects and changes nothing.
+ * preferences, the ticket signups and spent tickets, the request payments held, the UTC day of the
+ * last daily wallet ping, and the e2e build's create request and parked deposits. They sit beside
+ * the accounts' namespaces in the rollup's wallet database and keep the keys older builds wrote.
+ * Writes commit through the page's `Database`, so a failed write rejects and changes nothing.
  */
 import {
   CONFIG_STORAGE_KEY_PREFIX,
@@ -43,6 +43,7 @@ export const DEVICE_KEYS = {
   pendingDeposits: "webwallet.pendingDeposits",
   unresolvedPayments: "webwallet.unresolved-payments",
   lastDepositNetwork: "webwallet.deposit.lastNetwork",
+  walletOpenedOn: "webwallet.wallet-opened-on",
   ...PREF_KEYS,
 } as const
 
@@ -155,6 +156,17 @@ export const countHintShowing = (db: Database, max: number): Promise<number> =>
     const shown = count((await w.get(PREF_KEYS.localPasskeyHintShown)) ?? "") ?? 0
     if (shown < max) w.put(PREF_KEYS.localPasskeyHintShown, String(shown + 1))
     return shown
+  })
+
+/**
+ * Saves `day`, a UTC `YYYY-MM-DD`, as the day of this browser's daily wallet ping, read and written
+ * in one transaction. Resolves true only when it was not saved already, so the day's ping goes once.
+ */
+export const markWalletOpened = (db: Database, day: string): Promise<boolean> =>
+  db.write(async (w) => {
+    if ((await w.get(DEVICE_KEYS.walletOpenedOn)) === day) return false
+    w.put(DEVICE_KEYS.walletOpenedOn, day)
+    return true
   })
 
 /**

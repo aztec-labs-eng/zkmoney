@@ -11,7 +11,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
-  savingsHolding,
+  savingsHoldings,
   skyEscrowRoutes,
 } from "@obsidion/front-core/headless"
 import { registerBroadcaster } from "@obsidion/sdk"
@@ -58,7 +58,9 @@ const RACES_RELAYER =
 
 const served = await readServed(PROFILE_URL)
 const sky = served.holdings.holdings.filter((h): h is SkyEscrowHolding => h.rail === "skyEscrow")
-const holding = savingsHolding(served.holdings, served.listed)
+const holding = savingsHoldings(served.holdings, served.listed).find(
+  (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
+)
 if (!holding) throw new Error(`the sandbox at ${PROFILE_URL} serves no Sky escrow holding`)
 
 const stateDir = mkdtempSync(join(tmpdir(), "holdings-contract-"))

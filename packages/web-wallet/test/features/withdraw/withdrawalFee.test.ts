@@ -41,8 +41,12 @@ function node(portal: Address, failures = 0) {
 }
 type RpcCall = { id: number; params: [{ data: Hex }] }
 
-const tuple = (executor: Address, portal = PORTAL) =>
-  ({ plainWithdrawalExecutor: executor, portal } as unknown as OxideEnvTuple)
+const tuple = (executor: Address, portal = PORTAL, stablecoin = executorAddress()) =>
+  ({
+    plainWithdrawalExecutor: executor,
+    stablecoinWithdrawalExecutor: stablecoin,
+    portal,
+  } as unknown as OxideEnvTuple)
 afterEach(() => vi.unstubAllGlobals())
 
 describe("withdrawalExecutor", () => {
@@ -50,7 +54,7 @@ describe("withdrawalExecutor", () => {
     const reads = testPage().chain
     const { calls } = node(PORTAL)
     const address = executorAddress()
-    const executor = await withdrawalExecutor(reads, tuple(address))
+    const executor = await withdrawalExecutor(reads, tuple(address), "plain")
     expect(executor).toEqual({
       address,
       kind: "plain",
@@ -58,14 +62,30 @@ describe("withdrawalExecutor", () => {
       fee: FEE,
       beneficiary: BENEFICIARY,
     })
-    await expect(withdrawalExecutor(reads, tuple(address))).resolves.toBe(executor)
+    await expect(withdrawalExecutor(reads, tuple(address), "plain")).resolves.toBe(executor)
     expect(calls).toHaveLength(3)
+  })
+
+  it("reads the executor the payout pays: the stablecoin one for a burn to its recipient", async () => {
+    const reads = testPage().chain
+    node(PORTAL)
+    const plain = executorAddress()
+    const stablecoin = executorAddress()
+    const deployment = tuple(plain, PORTAL, stablecoin)
+    await expect(withdrawalExecutor(reads, deployment, "stablecoin")).resolves.toMatchObject({
+      address: stablecoin,
+    })
+    await expect(withdrawalExecutor(reads, deployment, "plain")).resolves.toMatchObject({
+      address: plain,
+    })
   })
 
   it("refuses an executor that serves another portal", async () => {
     const reads = testPage().chain
     node(OTHER_PORTAL)
-    await expect(withdrawalExecutor(reads, tuple(executorAddress()))).rejects.toThrow(OTHER_PORTAL)
+    await expect(withdrawalExecutor(reads, tuple(executorAddress()), "stablecoin")).rejects.toThrow(
+      OTHER_PORTAL,
+    )
   })
 })
 

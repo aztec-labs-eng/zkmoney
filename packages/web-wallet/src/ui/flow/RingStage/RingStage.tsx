@@ -18,9 +18,9 @@ export interface RingStageBlock {
   chip?: { text: string; tone: "live" | "done" }
   title: string
   line: string
-  /** A second line under `line`, such as a time estimate. */
-  subline?: string
   note?: ReactNode
+  /** The note as lines, a little apart, in place of `note`. */
+  noteLines?: readonly string[]
   /**
    * Shows the note as a banner: yellow with a warning sign, or grey with a blinking dot: bold with
    * a yellow dot while waiting on the user, plain with a green dot while waiting on a chain.
@@ -41,6 +41,7 @@ export function RingStage({
   front,
   back,
   landing,
+  credited,
   blocks,
   testId,
 }: {
@@ -49,6 +50,8 @@ export function RingStage({
   front: ReactNode
   back: ReactNode
   landing: ReactNode
+  /** The landing icon once the ring shows arrived, when the coin credited is not the one arriving. */
+  credited?: ReactNode
   blocks: readonly RingStageBlock[]
   testId?: string
 }) {
@@ -65,7 +68,7 @@ export function RingStage({
         onLanded={setLanded}
         front={front}
         back={back}
-        landing={landing}
+        landing={ringShown === "arrived" && credited ? credited : landing}
       />
       <div className={styles.blocks}>
         {blocks.map((block) => {
@@ -90,10 +93,9 @@ export function RingStage({
                 </GradientText>
                 <div className={styles.lines}>
                   <p className={styles.line}>{block.line}</p>
-                  {block.subline && <p className={styles.line}>{block.subline}</p>}
                 </div>
               </div>
-              {block.note && (
+              {(block.note || block.noteLines) && (
                 <p className={styles.note} data-tone={block.noteTone}>
                   {block.noteTone && (
                     <span className={styles.mark}>
@@ -104,7 +106,15 @@ export function RingStage({
                       </span>
                     </span>
                   )}
-                  <span>{block.note}</span>
+                  {block.noteLines ? (
+                    <span className={styles.noteLines}>
+                      {block.noteLines.map((line) => (
+                        <span key={line}>{line}</span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span>{block.note}</span>
+                  )}
                 </p>
               )}
               {block.button && (

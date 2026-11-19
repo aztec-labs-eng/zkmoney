@@ -7,9 +7,11 @@
  * the v4 document and `OXIDE_PORTAL` the entry, the same pair every deploy pins.
  */
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
-import { AZTEC_API_KEY_HEADER, AZTEC_NODE_API_KEY } from "@obsidion/core/constants"
-
-const TESTNET_NODE_URL = "https://testnet-v5-archive.rpc2.aztec-labs.com"
+import {
+  AZTEC_API_KEY_HEADER,
+  AZTEC_NODE_API_KEY,
+  TESTNET_V6_NODE_URL,
+} from "@obsidion/core/constants"
 
 type OxideField = "l2Token" | "l2Broadcaster"
 
@@ -28,7 +30,7 @@ export async function liveInstanceClassId(
   const address = extractPinnedOxideEnvTuple(manifest, { portal }).tuple[field]
   if (!address) throw new Error(`deployment ${portal} in ${manifestUrl} carries no ${field}`)
 
-  const response = await fetch(TESTNET_NODE_URL, {
+  const response = await fetch(TESTNET_V6_NODE_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

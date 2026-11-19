@@ -309,6 +309,15 @@
   padding: 24px 24px 20px;
   border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
 }
+/* On a phone the bar stays over the body as it scrolls (ZKM-2199). */
+@media (max-width: 640px) {
+  .bar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--surface-sheet);
+  }
+}
 /* The network and coin picker: two panes on a wide card, one view at a time on a phone. */
 .card.card.card.step.picker {
   overflow: hidden;
