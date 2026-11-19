@@ -6,6 +6,8 @@ import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/cons
 import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
+import type { BackupAddChoice } from "@obsidion/passkey-web"
+import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -63,7 +65,12 @@ const key = (over: FakeCeremonyOptions = {}): FakeCeremonyOptions => ({
 type Loaded = Awaited<ReturnType<typeof load>>
 
 /** One add through the driver on `fake`, with `after` standing in for the rest of the add step. */
-function add(loaded: Loaded, fake: FakeCeremonyOptions | FakePasskeyCeremony, after?: () => void) {
+function add(
+  loaded: Loaded,
+  fake: FakeCeremonyOptions | FakePasskeyCeremony,
+  after?: () => void,
+  context?: BackupAddContext,
+) {
   const ceremony = fake instanceof FakePasskeyCeremony ? fake : new FakePasskeyCeremony(fake)
   return loaded.telemetry.trackBackupPasskeyAdd(async (_browser, observe) => {
     const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
@@ -76,7 +83,7 @@ function add(loaded: Loaded, fake: FakeCeremonyOptions | FakePasskeyCeremony, af
     })
     after?.()
     return made
-  })
+  }, context)
 }
 
 describe("trackBackupPasskeyAdd", () => {
@@ -94,6 +101,17 @@ describe("trackBackupPasskeyAdd", () => {
     const [{ url, body }] = posted("backup_passkey_add")
     expect(url).toBe(`${API}/events`)
     expect(body).toMatchObject({ platform: "web", session_id: expect.any(String) })
+  })
+
+  it("carries the place the add was asked for and its try in the sheet", async () => {
+    const loaded = await load()
+    await add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID }, undefined, {
+      choice: "computer",
+      attempt: "2+",
+    })
+    expect(rows("backup_passkey_add")).toEqual([
+      expect.objectContaining({ outcome: "succeeded", choice: "computer", attempt: "2+" }),
+    ])
   })
 
   it("reports a refusal with the passkey that was refused and why", async () => {
@@ -213,6 +231,14 @@ describe("noteBackupSignIn", () => {
       { outcome: "succeeded", provider: "icloud_keychain", device_bound: true },
       { outcome: "failed", provider: "unknown" },
     ])
+  })
+
+  it("names how the sign-in came: the sign-in screen or an unlock", async () => {
+    await load()
+    const { noteBackupSignIn } = await import("../../src/features/identity/backupSignIn")
+    noteBackupSignIn("succeeded", { route: "enter" })
+    noteBackupSignIn("cancelled", { route: "unlock" })
+    expect(rows("backup_passkey_sign_in").map((row) => row.route)).toEqual(["enter", "unlock"])
   })
 })
 
@@ -391,6 +417,17 @@ describe("values", () => {
     expect(FORWARDED_PROPS.device_bound).toEqual({ kind: "bool" })
     expect(FORWARDED_PROPS.prf_at_create).toEqual({ kind: "bool" })
     expect(enumValues("windows_release")).toEqual(new Set(["10", "11"]))
+    const choices = {
+      "1password": true,
+      "proton": true,
+      "computer": true,
+      "phone": true,
+      "phone-or-key": true,
+      "key": true,
+    } satisfies Record<BackupAddChoice, true>
+    for (const choice of [...Object.keys(choices), "none"]) {
+      expect(enumValues("choice").has(choice), choice).toBe(true)
+    }
     expect(FORWARDED_PROPS.unswept).toEqual({ kind: "bool" })
   })
 })

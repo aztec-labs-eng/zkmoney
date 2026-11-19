@@ -79,10 +79,9 @@ dev features/receive/useReceiveCode.ts -> dev/demoReceiveCode.ts  # ZKM-1881
 dev features/withdraw/selfFinalize.ts -> dev/demoFinalization.ts  # ZKM-1881
 dev ui/BootErrorScreen.tsx -> dev/PreviewDraftRecovery.tsx  # ZKM-1881
 dev ui/screens/SettingsScreen.tsx -> dev/ConfigProfileModal.tsx  # ZKM-1881
+dev walletBoot.tsx -> dev/DemoBoot.tsx  # ZKM-1881
 dev walletBoot.tsx -> dev/configDraft.ts  # ZKM-1881
-dev walletBoot.tsx -> dev/demoProfile.ts  # ZKM-1881
 dev walletBoot.tsx -> dev/mockOnboarding.ts  # ZKM-1881
-dev walletBoot.tsx -> dev/seedDemo.ts  # ZKM-1881
 engine features/identity/UnlockGate/UnlockGate.tsx  # ZKM-1881
 engine features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.tsx  # ZKM-1881
 engine ui/PxeBoot.tsx  # ZKM-1881
@@ -142,7 +141,7 @@ rank features/paylink/NewLinkScreen/NewLinkScreen.tsx -> features/contacts/SendS
 rank features/paylink/PaylinkOnboardingScreen.tsx -> features/onboarding/OnboardingScreen/OnboardingScreen.tsx  # ZKM-1881
 rank features/paylink/PaylinkVisitorScreen.tsx -> features/onboarding/InvitationChrome.tsx  # ZKM-1881
 rank features/paylink/sponsoredPaylink.ts -> features/contacts/registryResolution.ts  # ZKM-1881
-rank features/savings/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
+rank features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
 rank features/withdraw/OldVersionWithdrawScreen.tsx -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank features/withdraw/oldVersionSelfRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881

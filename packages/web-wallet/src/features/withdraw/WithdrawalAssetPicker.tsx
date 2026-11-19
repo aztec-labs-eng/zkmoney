@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
 import { useOxideTuple } from "./useOxideTuple"
@@ -93,6 +94,7 @@ export function AssetPicker<A extends WithdrawalReceiveAsset>({
  */
 export function WithdrawalAssetPicker({
   only,
+  tuple,
   ...props
 }: {
   value: WithdrawalReceiveAsset
@@ -100,8 +102,11 @@ export function WithdrawalAssetPicker({
   label?: string
   inline?: boolean
   only?: readonly WithdrawalReceiveAsset[]
+  /** The deployment the burn uses, null while it is unread; the pinned one's when absent. */
+  tuple?: OxideEnvTuple | null
 }) {
-  const options = withdrawalReceiveAssets(useOxideTuple() ?? {})
+  const active = useOxideTuple()
+  const options = withdrawalReceiveAssets((tuple === undefined ? active : tuple) ?? {})
   return (
     <AssetPicker {...props} options={only ? options.filter((o) => only.includes(o.id)) : options} />
   )

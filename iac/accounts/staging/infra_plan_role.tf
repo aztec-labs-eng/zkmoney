@@ -1,6 +1,6 @@
 # ─── Read-only plan role ─────────────────────────────────────────────────────
-# Scoped by AWS service family to what iac/zkmoney-app's modules touch as staging. Actions are
-# reads except the state-lock Put/Delete Terraform needs even to plan. This root's own resources
+# Scoped by AWS service family to what iac/zkmoney-app's modules touch as staging. Every action is
+# a read: the PR plan runs with -lock=false, so it writes no state lock. This root's own resources
 # are absent: it is applied from a workstation, never planned in CI.
 data "aws_iam_policy_document" "plan" {
   # Most EC2 network actions have no resource-level ARN support — Resource "*" is the API
@@ -55,11 +55,9 @@ data "aws_iam_policy_document" "plan" {
   }
 
   statement {
-    sid     = "StateObject"
-    actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    # Wildcard, not the exact key: S3-native locking writes a sibling terraform.tfstate.tflock —
-    # an exact-key resource means plan can't even acquire the lock.
-    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/app/terraform.tfstate*"]
+    sid       = "StateObject"
+    actions   = ["s3:GetObject"]
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging/iac/envs/staging/app/terraform.tfstate"]
   }
 
   statement {
@@ -122,17 +120,18 @@ data "aws_iam_policy_document" "plan" {
     resources = ["*"]
   }
 
+  # The facts subtree only: every other /obsidion/staging/ path is a secret (ssm-facts.tf).
   statement {
     sid = "SsmRead"
     actions = [
       "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath",
       "ssm:ListTagsForResource",
     ]
-    resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/*"]
+    resources = local.fact_parameters
   }
 
   # ssm:DescribeParameters has no resource-level permission support — bulk list over the account;
-  # the service-secret data lookups call it before GetParameter.
+  # the facts refresh calls it. It returns names and metadata, never values.
   statement {
     sid       = "SsmDescribeParameters"
     actions   = ["ssm:DescribeParameters"]
@@ -144,7 +143,7 @@ data "aws_iam_policy_document" "plan" {
   statement {
     sid       = "SsmAwsPublicParameters"
     actions   = ["ssm:GetParameter"]
-    resources = ["arn:aws:ssm:${var.aws_region}::parameter/aws/service/*"]
+    resources = [local.aws_public_parameters]
   }
 
   statement {
@@ -211,6 +210,29 @@ data "aws_iam_policy_document" "plan" {
     actions   = ["iam:ListOpenIDConnectProviders"]
     resources = ["*"]
   }
+
+  # Pull-request code runs under this role. These hold even if an allow above is widened.
+  statement {
+    sid           = "DenySecretReads"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
+    not_resources = concat(local.fact_parameters, [local.aws_public_parameters])
+  }
+
+  statement {
+    sid       = "DenyStateWrites"
+    effect    = "Deny"
+    actions   = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["arn:aws:s3:::obsidion-tfstate-staging/*"]
+  }
+}
+
+locals {
+  fact_parameters = [
+    "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/facts",
+    "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/obsidion/staging/facts/*",
+  ]
+  aws_public_parameters = "arn:aws:ssm:${var.aws_region}::parameter/aws/service/*"
 }
 
 module "plan" {

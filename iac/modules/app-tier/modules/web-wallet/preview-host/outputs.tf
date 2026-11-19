@@ -9,7 +9,7 @@ output "distribution_id" {
 }
 
 output "distribution_domain" {
-  description = "CloudFront domain (the wildcard Route 53 alias target)."
+  description = "CloudFront domain (the Route 53 alias target of the wildcard and rp_host)."
   value       = aws_cloudfront_distribution.this.domain_name
 }
 

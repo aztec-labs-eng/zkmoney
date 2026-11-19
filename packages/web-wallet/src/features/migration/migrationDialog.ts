@@ -29,8 +29,6 @@ export interface UpgradeStatus {
   phase?: MetadataMigrationPhase
   /** The upgrade also updates the account's registration for this version. */
   registration: boolean
-  /** The run stops if the app closes now. */
-  keepOpen?: boolean
 }
 
 /**

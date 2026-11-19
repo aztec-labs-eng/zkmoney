@@ -207,7 +207,7 @@ export const Adding: Story = {
   args: {
     hero: "key",
     title: "Adding your backup",
-    lead: "This can take up to 40 min. Go ahead and close the tab. We'll keep working on it.",
+    lead: "This can take up to 40 min. You can close the tab. We'll keep working on it.",
     primary: { label: "Close", onClick: noop, style: "plain" },
     children: (
       <StepTracker
@@ -241,7 +241,7 @@ export const Done: Story = {
   args: {
     hero: "success",
     title: "Your account is protected",
-    lead: "If you lose access to your sign-up passkey, you can recover your funds with your backup passkey.",
+    lead: "If you lose access to your sign-up passkey, you can now recover your funds with your backup passkey.",
     primary: { label: "Done", onClick: noop },
     children: (
       <>
