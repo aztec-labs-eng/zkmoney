@@ -330,6 +330,7 @@ export default migrated({
     "src/features/backupPasskey/rotationPublish.ts",
     "src/features/broadcasts/rotationBroadcastExecutor.ts",
     "src/features/savings/savingsMoveTiming.ts",
+    "src/features/withdraw/withdrawAssets.tsx",
     "src/platform/noirProver.ts",
     "src/features/paylink/zkJwtProver.ts",
     "src/platform/storage/activeTab.ts",

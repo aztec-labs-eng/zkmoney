@@ -96,6 +96,7 @@ folder features/registration/PastUserAddressInput/PastUserAddressInput.tsx no-cs
 folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
+folder features/withdraw/withdrawAssets.tsx no-folder  # ZKM-1668
 platform platform/auth/WebAlphaAuthService.ts -> features/identity/backupSignIn.ts  # ZKM-1881
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
