@@ -34,7 +34,8 @@ function sites(sources) {
   return found
 }
 
-// A line's code as tokens, string and template text kept, comments and layout dropped.
+// A line's code as tokens, string and template text kept, comments and layout dropped. A trailing
+// comma is layout.
 function tokens(text) {
   const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text)
   const out = []
@@ -47,6 +48,8 @@ function tokens(text) {
       kind = scanner.reScanTemplateToken(false)
       if (kind === ts.SyntaxKind.TemplateMiddle) braces.push("template")
     }
+    const closes = [ts.SyntaxKind.CloseParenToken, ts.SyntaxKind.CloseBracketToken, ts.SyntaxKind.CloseBraceToken]
+    if (closes.includes(kind) && out.at(-1) === ",") out.pop()
     out.push(scanner.getTokenText())
   }
   return out.join("\u0000")
