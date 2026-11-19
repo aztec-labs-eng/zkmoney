@@ -16,6 +16,7 @@
  *   const report = profiler.stop()
  */
 
+// eslint-disable-next-line local/barrel -- ZKM-1668
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
 import {

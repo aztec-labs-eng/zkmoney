@@ -708,6 +708,7 @@ async function applyTestSeed(): Promise<void> {
   await enqueue(Object.entries(seed))
 }
 
+// eslint-disable-next-line local/test-export -- ZKM-1625
 export function __setWalletDbBackendForTests(backend: WalletDbBackend | undefined): void {
   store.backend = backend ?? opfsDatabases
 }

@@ -97,6 +97,47 @@ folder features/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css 
 folder features/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
 folder features/registration/VerifyPastUserModal/VerifyPastUserModal.tsx no-css  # ZKM-1881
 folder features/withdraw/withdrawAssets.tsx no-folder  # ZKM-1668
+outside ActiveTabGate/ActiveTabGate.copy.ts  # ZKM-1668
+outside ActiveTabGate/ActiveTabGate.tsx  # ZKM-1668
+outside App.tsx  # ZKM-1668
+outside BootGate.tsx  # ZKM-1668
+outside boot.tsx  # ZKM-1668
+outside bootWarmup.ts  # ZKM-1668
+outside browserSupport.ts  # ZKM-1668
+outside config/classArtifacts.ts  # ZKM-1668
+outside config/endpointOverrides.ts  # ZKM-1668
+outside config/env.ts  # ZKM-1668
+outside config/features.ts  # ZKM-1668
+outside config/oxideTuple.ts  # ZKM-1668
+outside config/profilePolicy.ts  # ZKM-1668
+outside config/profilePrefetch.ts  # ZKM-1668
+outside config/walletFeatures.ts  # ZKM-1668
+outside desktopSettings/DesktopSettingsScreen.tsx  # ZKM-1668
+outside desktopSettings/index.tsx  # ZKM-1668
+outside desktopSettings/state.ts  # ZKM-1668
+outside lib/analytics.ts  # ZKM-1668
+outside lib/backupPasskeyTelemetry.ts  # ZKM-1668
+outside lib/bootConsent.ts  # ZKM-1668
+outside lib/date.ts  # ZKM-1668
+outside lib/explorer.ts  # ZKM-1668
+outside lib/feedback.ts  # ZKM-1668
+outside lib/fmt.ts  # ZKM-1668
+outside lib/links.ts  # ZKM-1668
+outside lib/passkeyTelemetry.ts  # ZKM-1668
+outside lib/provingDevice.ts  # ZKM-1668
+outside lib/trafficSource.ts  # ZKM-1668
+outside lib/txTimingAnalytics.ts  # ZKM-1668
+outside lib/withTimeout.ts  # ZKM-1668
+outside main.tsx  # ZKM-1668
+outside profiling/ProfilePanel.tsx  # ZKM-1668
+outside profiling/context.ts  # ZKM-1668
+outside profiling/index.ts  # ZKM-1668
+outside profiling/interceptors.ts  # ZKM-1668
+outside profiling/types.ts  # ZKM-1668
+outside shims/node-eth-kzg.ts  # ZKM-1668
+outside shims/node-module.ts  # ZKM-1668
+outside upgradeFreeze.ts  # ZKM-1668
+outside walletBoot.tsx  # ZKM-1668
 platform platform/auth/WebAlphaAuthService.ts -> features/identity/backupSignIn.ts  # ZKM-1881
 platform platform/auth/useAuthenticator.ts -> lib/passkeyTelemetry.ts  # ZKM-1881
 platform platform/auth/webauthnSigning.ts -> lib/passkeyTelemetry.ts  # ZKM-1881

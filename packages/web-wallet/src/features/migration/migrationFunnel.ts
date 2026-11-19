@@ -119,6 +119,7 @@ const key = (account: string) => `analytics.migrationFunnel/${account.toLowerCas
 const counted = new Set<string>()
 
 /** A new page load, for tests: the wallet store stays. */
+// eslint-disable-next-line local/test-export -- ZKM-1625
 export function __newPageLoadForTests(): void {
   counted.clear()
 }

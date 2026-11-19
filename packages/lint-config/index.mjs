@@ -1,6 +1,7 @@
 // The one criterion for code migrated to the wallet's rules (docs/conventions/wallet-architecture.md):
 // ESLint rules plus the repo's Prettier format, reported by one `eslint` run. Each package passes the paths it has
 // migrated; a slice grows those lists and never weakens the rules.
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import js from "@eslint/js"
 import prettier from "eslint-plugin-prettier"
@@ -204,6 +205,30 @@ const TIMER = "Move this timer or poll into a runtime task, or read the Page clo
 const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
 const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
+const UI_SESSION =
+  "Keep ui/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
+const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
+const HOOK_JSX = "Return data from the hook and render it in a component: a hook never returns JSX."
+const BARREL = "Import from the module that defines each name: the wallet has no barrel index files."
+// A file's path from the package root, with forward slashes.
+const fromPackage = (context) => path.relative(context.cwd, context.filename).split(path.sep).join("/")
+// The files a package's `exports` name, such as "src/index.ts": a package entry is no barrel.
+const entries = new Map()
+function packageEntries(dir) {
+  if (entries.has(dir)) return entries.get(dir)
+  const found = new Set()
+  const collect = (value) => {
+    if (typeof value === "string") found.add(path.posix.normalize(value))
+    else if (value && typeof value === "object") Object.values(value).forEach(collect)
+  }
+  try {
+    collect(JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")).exports)
+  } catch {
+    // A directory without a readable package.json names no entry.
+  }
+  entries.set(dir, found)
+  return found
+}
 // A view is a component file or a file named for a hook.
 const isView = (file) => /\.tsx$/.test(file) || /(^|[\\/])use[A-Z]\w*\.ts$/.test(file)
 const isHookName = (id) => id?.type === "Identifier" && /^use[A-Z]/.test(id.name)
@@ -627,6 +652,75 @@ const local = {
         }
       },
     },
+    // Each import of the web wallet's session/ from a file under ui/, types included.
+    "ui-session": {
+      meta: { type: "problem", schema: [], messages: { session: UI_SESSION } },
+      create: (context) => {
+        if (!fromPackage(context).startsWith("src/ui/")) return {}
+        const check = (node, source) => {
+          if (typeof source !== "string" || !source.startsWith(".")) return
+          const target = path.resolve(path.dirname(context.filename), source)
+          const rel = path.relative(context.cwd, target).split(path.sep).join("/")
+          if (/^src\/session(\/|$)/.test(rel)) context.report({ node, messageId: "session" })
+        }
+        return {
+          ImportDeclaration: (node) => check(node, node.source.value),
+          "ExportNamedDeclaration[source], ExportAllDeclaration": (node) => check(node, node.source.value),
+          ImportExpression: (node) => check(node, node.source.value),
+        }
+      },
+    },
+    // Each export whose name ends in ForTests.
+    "test-export": {
+      meta: { type: "problem", schema: [], messages: { tests: TEST_EXPORT } },
+      create: (context) => {
+        const check = (id) => {
+          const name = id?.name ?? id?.value
+          if (typeof name === "string" && name.endsWith("ForTests")) context.report({ node: id, messageId: "tests" })
+        }
+        return {
+          "ExportNamedDeclaration > :matches(FunctionDeclaration, ClassDeclaration)": (node) => check(node.id),
+          "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator": (node) => check(node.id),
+          ExportSpecifier: (node) => check(node.exported),
+        }
+      },
+    },
+    // Each JSX a function named for a hook returns, directly or as a branch of ?:, && or ||.
+    "hook-jsx": {
+      meta: { type: "problem", schema: [], messages: { jsx: HOOK_JSX } },
+      create: (context) => {
+        const jsx = (node) => {
+          const value = node && unwrap(node)
+          if (!value) return false
+          if (/^JSX(Element|Fragment)$/.test(value.type)) return true
+          if (value.type === "ConditionalExpression") return jsx(value.consequent) || jsx(value.alternate)
+          return value.type === "LogicalExpression" && (jsx(value.left) || jsx(value.right))
+        }
+        const isHook = (fn) =>
+          fn.type === "FunctionDeclaration"
+            ? isHookName(fn.id)
+            : fn.parent.type === "VariableDeclarator" && fn.parent.init === fn && isHookName(fn.parent.id)
+        const report = (node) => context.report({ node, messageId: "jsx" })
+        return {
+          ReturnStatement(node) {
+            const fn = context.sourceCode.getAncestors(node).findLast((n) => /Function/.test(n.type))
+            if (fn && isHook(fn) && jsx(node.argument)) report(node.argument)
+          },
+          "ArrowFunctionExpression[expression=true]"(fn) {
+            if (isHook(fn) && jsx(fn.body)) report(fn.body)
+          },
+        }
+      },
+    },
+    // An index file under src/ that its package's exports do not name.
+    barrel: {
+      meta: { type: "problem", schema: [], messages: { barrel: BARREL } },
+      create: (context) => {
+        const file = fromPackage(context)
+        if (!/^src\/(.*\/)?index\.[cm]?[jt]sx?$/.test(file) || packageEntries(context.cwd).has(file)) return {}
+        return { Program: (node) => context.report({ node: node.body[0] ?? node, messageId: "barrel" }) }
+      },
+    },
   },
 }
 const jsxCopy = (selector) => ({
@@ -658,6 +752,7 @@ const NO_JSX_COPY = [
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
+ * @param {boolean} [migrated.allowBarrels] the package's index files are not checked as barrels yet
  */
 export function migrated({
   tsconfigRootDir,
@@ -673,6 +768,7 @@ export function migrated({
   domEffects = [],
   effectPrimitives = [],
   pageTime = [],
+  allowBarrels = false,
 }) {
   const all = [...engine, ...react, ...views, ...tests]
   const debtSyntax = debt ? DEBT_SYNTAX : []
@@ -729,6 +825,16 @@ export function migrated({
     },
     debt && { files: MIGRATIONS, rules: { "local/storage-migration-header": "error" } },
     debt && { files: SOURCE, rules: { "local/legacy-store": "error" } },
+    // Guidelines "Repository structure" and "Component structure", and the preamble's rules.
+    debt && {
+      files: SOURCE,
+      rules: {
+        "local/ui-session": "error",
+        "local/test-export": "error",
+        "local/hook-jsx": "error",
+        ...(allowBarrels ? {} : { "local/barrel": "error" }),
+      },
+    },
     debt && {
       files: ["**/*.{ts,tsx}"],
       ignores: TESTS,
