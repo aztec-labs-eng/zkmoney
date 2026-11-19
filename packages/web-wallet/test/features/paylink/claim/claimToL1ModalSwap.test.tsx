@@ -25,7 +25,7 @@ const { simulation, verify, caller } = vi.hoisted(() => ({
   simulation: vi.fn(),
   verify: vi.fn(),
   // The caller stands in as the payee it binds, so a proof's first argument names its destination.
-  caller: vi.fn(async (_executor: string, payee: string) => payee),
+  caller: vi.fn(async (_tuple: unknown, payee: string, _payout: string) => payee),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -206,7 +206,7 @@ describe("ClaimToL1Modal email swap", () => {
     )
     await click("Verify email with Google")
     expect(verify.mock.calls[0]![0]).toBe(escrow)
-    expect(caller).toHaveBeenCalledWith(EXECUTOR, escrow)
+    expect(caller).toHaveBeenCalledWith({ plainWithdrawalExecutor: EXECUTOR }, escrow, "plain")
     await click("Confirm and claim")
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ receiveAsset: "USDC", zkProof: proof, swap: leg }),

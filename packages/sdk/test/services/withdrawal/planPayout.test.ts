@@ -18,6 +18,7 @@ import { buildMove } from "../../../src/oxide/holdings/moveRoute.js"
 import {
   planPayout,
   planWithdrawal,
+  stablecoinUserPayload,
   type PlannedPayout,
   type WithdrawalOptions,
 } from "../../../src/services/withdrawal/plainWithdrawal.js"
@@ -250,5 +251,61 @@ describe("planPayout of a vault move", () => {
     await refused({ multiStep: await vaultMove({ amount: amount - 1n }) }, "invariant")
     const elsewhere = { ...MULTI_STEP, adapters: {} }
     await refused({ multiStep: { ...multiStep, executor: elsewhere } }, "move.routeMismatch")
+  })
+})
+
+describe("planPayout of a stablecoin payout", () => {
+  const STABLECOIN = getAddress(`0x${"5c".repeat(20)}`)
+  const SUBSIDY = getAddress(`0x${"5d".repeat(20)}`)
+  const stablecoinTuple = {
+    ...tuple,
+    stablecoinWithdrawalExecutor: STABLECOIN,
+    stablecoinWithdrawalSubsidy: SUBSIDY,
+  } as OxideEnvTuple
+  const recipient = EthAddress.fromString(`0x${"66".repeat(20)}`)
+  /** An L1 whose stablecoin executor takes `FEE` and pays the portal's token. */
+  const stablecoinL1 = {
+    readContract: async ({ functionName }: { functionName: string }) =>
+      functionName === "FEE" ? FEE : tuple.token,
+  } as never
+  const options = (over: Partial<WithdrawalOptions> = {}): WithdrawalOptions => ({
+    tuple: stablecoinTuple,
+    l1: stablecoinL1,
+    stablecoin: { route: "DAI" },
+    ...over,
+  })
+
+  it("pays the recipient DAI through the stablecoin executor, whose subsidy the request targets", async () => {
+    const burn = { from, recipient, amount }
+    const payout = await planPayout(wallet, service, token, burn, options())
+    expect(payout.executor).toEqual(EthAddress.fromString(STABLECOIN))
+    expect(payout.plainWithdrawal).toEqual({
+      executor: EthAddress.fromString(STABLECOIN),
+      fee: FEE,
+    })
+    // The email proof binds this payload without planning the burn.
+    expect(payout.userPayload).toEqual(stablecoinUserPayload(recipient))
+    expect(payout.finalizationRequest.target).toEqual(EthAddress.fromString(SUBSIDY))
+    expect(payout.finalizationRequest.portal).toEqual(EthAddress.fromString(tuple.portal))
+    expect(payout.memo).toEqual(Buffer.alloc(0))
+    expect(payout.broadcasts).toEqual([])
+
+    const { operation } = await planWithdrawal(wallet, service, token, burn, options())
+    expect(operation.executor).toEqual(EthAddress.fromString(STABLECOIN))
+    expect(operation.finalizationRequestBroadcastParams?.target).toEqual(
+      EthAddress.fromString(SUBSIDY),
+    )
+  })
+
+  it("refuses a deployment without the executor or its subsidy, and an escrow beside it", async () => {
+    const burn = { from, recipient, amount }
+    const { stablecoinWithdrawalSubsidy: _subsidy, ...noSubsidy } = stablecoinTuple
+    await expect(
+      planPayout(wallet, service, token, burn, options({ tuple: noSubsidy })),
+    ).rejects.toThrow(/stablecoin withdrawal executor, subsidy/)
+    const swap = { escrowArgs: {}, recovery } as unknown as WithdrawalOptions["swap"]
+    await expect(planPayout(wallet, service, token, burn, options({ swap }))).rejects.toMatchObject(
+      { code: "invariant" },
+    )
   })
 })

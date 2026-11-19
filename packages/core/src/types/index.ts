@@ -257,8 +257,8 @@ export interface OxideEnvTuple {
   /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
   withdrawalSubsidy?: string
   proverSubsidy?: string
-  /** L1 executor every wallet withdrawal settles into; it pays the relayer tip and forwards the rest to the
-   *  recipient named in the user payload. */
+  /** The Portal's default executor, which an escrow leg's burn, a refund and a backup funding pay; it pays the relayer
+   *  tip and forwards the rest to the recipient named in the user payload. */
   plainWithdrawalExecutor?: string
   /** The Portal's second executor, which reads the packed stablecoin payload. Absent until the bridge revision
    *  deploys it. */
@@ -589,7 +589,7 @@ export type WithdrawalPhase =
   | "swapping" // Swap-on-withdraw only: DAI released to the escrow; waiting for a relayer to run the swap.
   | "bridging" // Bridge-out only: the escrow ran and deposited to the bridge; waiting for the fill on the other chain.
   | "recoverable" // Swap-on-withdraw only: the escrow holds DAI its route cannot deliver — recoverERC20 is the exit.
-  | "recovered" // Swap-on-withdraw only: recoverERC20 confirmed. Terminal.
+  | "recovered" // The escrow's recoverERC20, or the stablecoin executor's recover, paid the recovery target. Terminal.
   | "done" // L1 payout observed (the release on a direct withdrawal, the swap on a swap). Never demotable.
   | "failed" // Terminal — pre-mine local error, or a reorg-dropped burn.
 

@@ -133,6 +133,7 @@ export type ErrorCode =
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
+  | "paylink.belowWithdrawalFee"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */

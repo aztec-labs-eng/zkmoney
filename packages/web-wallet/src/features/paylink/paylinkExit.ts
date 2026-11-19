@@ -24,6 +24,7 @@ import {
   tokenDecimalsForNetwork,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   withdrawalRecipients,
@@ -44,11 +45,13 @@ import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
+  burnPayout,
   currentDeployment,
   planSwapLeg,
   runBurn,
   type BurnSession,
   swapRecordFields,
+  payoutOptions,
   withdrawalOptions,
   type SwapCommit,
   type SwapLeg,
@@ -198,10 +201,6 @@ async function cashOutLinkFlow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
-  if (amount <= withdrawalFee + WITHDRAW_RELAYER_TIP) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
   const tokenAddress = note.tokenAddress
   const [signer, token] = await Promise.all([
     historicTeeSigner(deps.session.page.chain, tuple),
@@ -225,10 +224,14 @@ async function cashOutLinkFlow(
     : planned ??
       (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote))
   assertPaylinkSwapSource(swap, tuple)
+  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, payout)
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP
+  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const { config } = deps.session.page
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(config, tuple, swap)
+    : payoutOptions(config, tuple, swap)
 
   const net = formatUnits(cashOutNet(amount, withdrawalFee), decimals)
   op.describe(`$${net} to ${bridge?.chain.name ?? "Ethereum"}`)
@@ -261,7 +264,7 @@ async function cashOutLinkFlow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: Date.now(),
-      deployment: await currentDeployment(tuple),
+      deployment: await currentDeployment(tuple, payout),
       ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
     },
     burn: (seeded, onTxHash) => {

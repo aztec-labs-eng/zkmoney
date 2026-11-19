@@ -5,15 +5,19 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertJwtEmailMatchesCommitment,
   EmailMismatchError,
   PaylinkService,
   paylinkL1Caller,
   plainUserPayload,
+  stablecoinUserPayload,
 } from "@obsidion/sdk"
 import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { Session } from "../../session/session"
+import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { signInWithGoogleIdToken } from "./googleRelay"
 import { WebZkJwtProver } from "./zkJwtProver"
@@ -47,14 +51,24 @@ export type EmailClaimStage = "signing-in" | "proving-jwt"
 export type EmailLock = { paylinkType: string; commitment?: string; email?: string }
 
 /**
- * The zkJWT `caller` an email link's L1 claim binds: the deployment's plain withdrawal executor and
- * the payload paying `payee` — the recipient, or the swap escrow on a swap route.
+ * The zkJWT `caller` an email link's L1 claim binds: the executor the burn pays and the payload paying `payee`. A burn
+ * to its recipient pays the stablecoin withdrawal executor; a swap route's burn pays its escrow through the plain one.
  */
-export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
-  return paylinkL1Caller({
-    executor: EthAddress.fromString(executor),
-    userPayload: plainUserPayload(EthAddress.fromString(payee)),
-  })
+export function emailL1Caller(
+  tuple: OxideEnvTuple,
+  payee: Address,
+  payout: WithdrawalPayout,
+): Promise<Fr> {
+  const recipient = EthAddress.fromString(payee)
+  return payout === "stablecoin"
+    ? paylinkL1Caller({
+        executor: EthAddress.fromString(requireTupleField(tuple, "stablecoinWithdrawalExecutor")),
+        userPayload: stablecoinUserPayload(recipient),
+      })
+    : paylinkL1Caller({
+        executor: EthAddress.fromString(requireTupleField(tuple, "plainWithdrawalExecutor")),
+        userPayload: plainUserPayload(recipient),
+      })
 }
 
 /**

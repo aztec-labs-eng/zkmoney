@@ -229,7 +229,7 @@ describe("claimLinkToL1", () => {
     // The sdk builds the release broadcast and the meta; the flow passes where the burn settles.
     expect(opts).toEqual({
       proverTip: 0n,
-      withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything() },
+      withdrawal: { tuple: PORTAL_ONLY, l1: expect.anything(), stablecoin: { route: "DAI" } },
     })
   })
 
@@ -273,7 +273,7 @@ describe("claimLinkToL1", () => {
         undefined,
         tip,
       ),
-    ).rejects.toThrow(/too little/)
+    ).rejects.toMatchObject({ code: "paylink.belowWithdrawalFee" })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       0,
     )

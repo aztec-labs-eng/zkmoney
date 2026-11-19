@@ -11,7 +11,7 @@ vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCod
 
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
-  caller: vi.fn(async (_executor: string, payee: string) => ({ bound: payee })),
+  caller: vi.fn(async (_tuple: unknown, payee: string, _payout: string) => ({ bound: payee })),
   executor: "0xe8ec000000000000000000000000000000000e8c",
   confirm: vi.fn(),
   close: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock("../../../../src/features/paylink/emailClaim", () => ({
   emailL1Caller: m.caller,
 }))
 vi.mock("../../../../src/features/paylink/paylinkSource", () => ({
-  paylinkTuple: async () => ({ plainWithdrawalExecutor: m.executor }),
+  paylinkTuple: async () => ({ stablecoinWithdrawalExecutor: m.executor }),
 }))
 vi.mock("../../../../src/ui/screening", () => ({
   useScreenedAddress: () => m.screening,
@@ -143,8 +143,12 @@ describe("email external-wallet claim modal", () => {
     await review()
     expect(button("Confirm and claim")).toBeUndefined()
     await click("Verify email with Google")
-    // The proof binds the source deployment's executor and the payload paying the recipient.
-    expect(m.caller).toHaveBeenCalledWith(m.executor, address)
+    // The proof binds the source deployment's stablecoin executor and the payload paying the recipient.
+    expect(m.caller).toHaveBeenCalledWith(
+      { stablecoinWithdrawalExecutor: m.executor },
+      address,
+      "stablecoin",
+    )
     expect(m.verify.mock.calls[0]![0]).toEqual({ bound: address })
     expect(m.confirm).not.toHaveBeenCalled()
     const confirm = button("Confirm and claim")
