@@ -1,12 +1,12 @@
 /**
- * The email flavor of `paylinkSwap.relayer.test.ts`: an email-locked paylink claimed as USDC
- * through the running relayer. The zkJWT proof binds the burn's payout, which names the burn
- * destination, and on a swap route that is the escrow, so the leg is planned first and the proof is
- * bound to it — the order the web wallet follows before its Google popup. The zkJWT prove is the extra cost; its
+ * The email flavor of `paylinkSwap.relayer.test.ts`'s DAI claim: an email-locked paylink claimed as
+ * DAI through the stablecoin withdrawal executor and the running relayer. The zkJWT proof binds the
+ * burn's payout, the executor and the payload naming the recipient, so the payout is fixed first —
+ * the order the web wallet follows before its Google popup. The zkJWT prove is the extra cost; its
  * proof is never persisted, so the shared fixture stays bound to its account.
  *
  * Requires `pnpm sandbox:up --no-ticker` in web-wallet, including mock TEE and the real
- * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer paylinkEmailSwap
+ * oxide-relayer. Run: pnpm --dir packages/sdk test:paylink-relayer paylinkEmail
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -18,7 +18,7 @@ import { loadContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec-labs/stdlib/noir"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { createPublicClient, fallback, http, keccak256, toBytes } from "viem"
+import { createPublicClient, fallback, http, keccak256, toBytes, type Address } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
@@ -28,11 +28,9 @@ import {
   PaylinkService,
   loadTeeSigner,
   paylinkL1Caller,
-  plainUserPayload,
+  stablecoinUserPayload,
   fetchWithdrawalIds,
-  planSwapOnWithdraw,
   readPlainWithdrawalFee,
-  SwapOnWithdrawSimulator,
 } from "../../src/index.js"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
@@ -56,7 +54,6 @@ import {
 } from "../utils/claimFpc/claimFpcFixture.js"
 import { liveSwapSandbox } from "../utils/relayer/liveSwapSandbox.js"
 import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
-import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
 import { generateZkJwtFixtureForCaller } from "../utils/jwt/generateZkJwtFixture.js"
 import {
   fixtureVkeyHash,
@@ -69,8 +66,12 @@ import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSpons
 const __dirname = fileURLToPath(new URL(".", import.meta.url))
 const EMAIL = "johnny@obsidion.xyz"
 
-it("account holder claims an email paylink as USDC through the running relayer", async () => {
-  const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
+it("account holder claims an email paylink as DAI through the running relayer", async () => {
+  const { tuple, portal, token, client, balance } = await liveSwapSandbox()
+  const executor = tuple.stablecoinWithdrawalExecutor as Address | undefined
+  if (!executor || !tuple.stablecoinWithdrawalSubsidy) {
+    throw new Error("Sandbox manifest has no stablecoin withdrawal executor; wipe and redeploy")
+  }
   shareStackTokenImmutables(client, tuple)
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
@@ -147,40 +148,16 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const creator = await createAccount()
     const recipient = await createAccount()
 
-    // The leg first: its escrow is what the proof must name, and the link only needs the vkey.
+    // The payout first: it is what the proof must name, and the link only needs the vkey.
     const l1Recipient =
       (process.env.E2E_L1_RECIPIENT as `0x${string}` | undefined) ??
       privateKeyToAccount(generatePrivateKey()).address
-    const deductions = {
-      withdrawalFee: await readPlainWithdrawalFee(
-        client,
-        EthAddress.fromString(tuple.plainWithdrawalExecutor!),
-      ),
-      withdrawalRelayerTip: WITHDRAW_RELAYER_TIP,
-      proverTip: 0n,
-    }
-    const { amount, quote } = await quoteFundedSandboxSwap(
-      new SwapOnWithdrawSimulator(client, {
-        swapEscrowFactoryV2: factory,
-        operationExecutor: tuple.operationExecutor as `0x${string}`,
-        token,
-      }),
-      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
-    )
-    expect(quote.amountOut).toBeGreaterThan(0n)
-    const plan = planSwapOnWithdraw({
-      swapEscrowFactoryV2: factory,
-      output: "USDC",
-      l1Recipient,
-      recovery: { account: l1Recipient, salt: Fr.random() },
-      nonce: Fr.random().toString() as `0x${string}`,
-      amount,
-      ...deductions,
-      relayerTip: quote.relayerTip,
-    })
+    const amount = 20n * 10n ** 18n
+    const fee = await readPlainWithdrawalFee(client, EthAddress.fromString(executor))
+    const withdrawal = { tuple, l1: client, stablecoin: { route: "DAI" as const } }
     const caller = await paylinkL1Caller({
-      executor: EthAddress.fromString(tuple.plainWithdrawalExecutor!),
-      userPayload: plainUserPayload(EthAddress.fromString(plan.escrow)),
+      executor: EthAddress.fromString(executor),
+      userPayload: stablecoinUserPayload(EthAddress.fromString(l1Recipient)),
     })
     const proof = await generateZkJwtFixtureForCaller(caller.toString(), {
       persist: false,
@@ -230,27 +207,24 @@ it("account holder claims an email paylink as USDC through the running relayer",
     const { zkProof } = toZkProofClaimInput(proof)
     const isClaimed = () => recipient.paylink.isPaylinkClaimed(link)
 
-    // Bound to the escrow, the proof authorizes no other destination — not even the wallet the
-    // swap pays out to.
+    // Bound to its recipient, the proof authorizes the same payout to no other address.
+    const other = privateKeyToAccount(generatePrivateKey()).address
     await expect(
       recipient.paylink.claimSponsoredPaylinkToL1(
         link,
-        EthAddress.fromString(l1Recipient),
-        { proverTip: deductions.proverTip, withdrawal: { tuple, l1: client } },
+        EthAddress.fromString(other),
+        { proverTip: 0n, withdrawal },
         recipient.sponsor,
         { zkProof },
       ),
     ).rejects.toThrow(/not bound to the withdrawal payout/)
     expect(await isClaimed()).toBe(false)
 
-    const before = await balance(usdc, l1Recipient)
+    const before = await balance(token, l1Recipient)
     const sent = await recipient.paylink.claimSponsoredPaylinkToL1(
       link,
-      EthAddress.fromString(plan.escrow),
-      {
-        proverTip: deductions.proverTip,
-        withdrawal: { tuple, l1: client, swap: plan },
-      },
+      EthAddress.fromString(l1Recipient),
+      { proverTip: 0n, withdrawal },
       recipient.sponsor,
       { zkProof },
     )
@@ -265,12 +239,11 @@ it("account holder claims an email paylink as USDC through the running relayer",
       .poll(
         async () => {
           await advanceChain(wallet, deployer, sponsoredFeePaymentMethod)
-          return (await balance(usdc, l1Recipient)) - before
+          return (await balance(token, l1Recipient)) - before
         },
         { timeout: 240_000, interval: 10_000 },
       )
-      .toBe(quote.amountOut)
-    expect(await balance(token, plan.escrow)).toBe(0n)
+      .toBe(amount - fee - WITHDRAW_RELAYER_TIP)
     expect(await isClaimed()).toBe(true)
   } finally {
     restoreFetch()
