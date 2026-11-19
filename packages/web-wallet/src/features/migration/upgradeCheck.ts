@@ -343,8 +343,7 @@ export function upgradeChecking(reads?: UpgradeReads) {
           signal,
         }).catch((error: unknown) => {
           if (signal.aborted) throw error
-          console.warn("[migration] record check failed:", error)
-          return undefined
+          return bestEffort("unknown", Promise.reject(error))
         })
         checks.choose(state === "other")
       },

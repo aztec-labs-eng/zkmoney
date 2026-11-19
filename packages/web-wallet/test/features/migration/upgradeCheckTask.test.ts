@@ -545,6 +545,19 @@ describe("boot's choice", () => {
     expect(choice(booted)).toBe(false)
   })
 
+  it("logs a record read that fails under its code, choosing Home", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const booted = boot(never, {
+      record: async () => {
+        throw new Error("read failed")
+      },
+    })
+    await flush()
+    expect(choice(booted)).toBe(false)
+    expect(warn).toHaveBeenCalledWith("[unknown]", expect.any(Error))
+    warn.mockRestore()
+  })
+
   it("writes no choice for a read the account's leaving ends", async () => {
     const account = toggled()
     const booted = boot(never, { account: account.service, record: hung })
