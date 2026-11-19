@@ -6,18 +6,35 @@ export interface DiscProps {
   icon?: IconName
   letter?: string
   size?: number
-  /** `glass` is the web's `IconCircle`, a search result's mark. */
-  tone?: "brand" | "avatar" | "glass"
+  /** `control` is a search result's quiet mark. */
+  tone?: "brand" | "control"
+  /** `tile` is an option's mark: a rounded square. */
+  shape?: "round" | "tile"
 }
 
-/** A disc holding an icon or a letter: an avatar, a badge, the paylink mark. */
-export function Disc({ icon, letter, size: diameter = 52, tone = "brand" }: DiscProps) {
-  const fill = tone === "glass" ? styles.glass : { backgroundImage: gradient[tone] }
+/** A disc holding an icon or a letter: a badge, an option's mark, the check on a finished payment. */
+export function Disc({
+  icon,
+  letter,
+  size: diameter = 52,
+  tone = "brand",
+  shape = "round",
+}: DiscProps) {
+  const ink = tone === "brand" ? color.white : color.textPrimary
   return (
-    <View style={[styles.disc, { width: diameter, height: diameter }, fill]}>
-      {icon && <Icon name={icon} size={diameter / 2} color={color.white} />}
+    <View
+      style={[
+        styles.disc,
+        { width: diameter, height: diameter },
+        styles[tone],
+        shape === "tile" && styles.tile,
+      ]}
+    >
+      {icon && <Icon name={icon} size={diameter / 2} color={ink} />}
       {letter && (
-        <Text style={[styles.letter, { fontSize: diameter * 0.42 }]}>{letter.toUpperCase()}</Text>
+        <Text style={[styles.letter, { fontSize: diameter * 0.42, color: ink }]}>
+          {letter.toUpperCase()}
+        </Text>
       )}
     </View>
   )
@@ -25,6 +42,8 @@ export function Disc({ icon, letter, size: diameter = 52, tone = "brand" }: Disc
 
 const styles = StyleSheet.create({
   disc: { borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
-  glass: { backgroundColor: color.pill },
-  letter: { fontFamily: type.title.fontFamily, color: color.white },
+  brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
+  control: { backgroundColor: color.control },
+  tile: { borderRadius: radius[8] },
+  letter: { fontFamily: type.title.fontFamily },
 })

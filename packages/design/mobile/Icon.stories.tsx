@@ -5,34 +5,35 @@ import { Text } from "./Text"
 import { color, space } from "./tokens"
 
 const NAMES: IconName[] = [
-  "arrow-down",
-  "arrow-left",
+  "arrow-down-left",
+  "arrow-up-right",
+  "arrow-down-left-bold",
+  "arrow-up-right-bold",
   "chevron-right",
   "chevron-left",
-  "send",
-  "menu",
-  "x",
   "close",
+  "x-bold",
+  "circle-notch",
   "logout",
   "home",
   "search-field",
   "share-forward",
   "qr-code",
-  "payments-arrows",
   "copy",
   "link",
+  "history-clock",
+  "person",
   "check",
   "clock",
   "clock-outline",
   "arrow-down-circle",
-  "history-clock",
   "share-box",
 ]
 
 const meta = {
   title: "Foundations/Icon",
   component: Icon,
-  args: { name: "send", size: 24, color: color.textPrimary },
+  args: { name: "arrow-up-right", size: 24, color: color.textPrimary },
 } satisfies Meta<typeof Icon>
 
 export default meta

@@ -1,29 +1,32 @@
 import { Pressable, StyleSheet, View } from "react-native"
-import { Avatar } from "./Avatar"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
-import { StatusBadge, type BadgeTone } from "./StatusBadge"
+import { type BadgeTone } from "./StatusBadge"
 import { Text } from "./Text"
-import { color, gradient, radius, shadow, size, space } from "./tokens"
+import { color, gradient, radius, size, space, tone as tones } from "./tokens"
 
 export interface ActivityRowAction {
   title: string
   onPress(): void
-  /** `neutral` (the default) is the translucent capsule; `gradient` the brand one. */
+  /** `neutral` (the default) is the quiet capsule; `gradient` the action one. */
   tone?: "neutral" | "gradient"
   icon?: IconName
 }
+
+/** Where a row's funds stand, which colors its disc: in, out, still on their way, or failed. */
+export type ActivityTone = keyof typeof tones
 
 export interface ActivityRowProps {
   /** Such as "@ada" or "Deposit". */
   counterparty: string
   /** Such as "Today, 12:00". */
   timestamp: string
-  /** The signed figure; a leading "+" draws it green. */
+  /** The signed figure. */
   amount: string
+  /** Its label leads the line under the name, before the time. */
   status?: { label: string; tone: BadgeTone }
-  /** A name draws its Avatar; an icon draws it on the brand gradient disc. */
-  avatar: { name: string } | { icon: IconName }
+  /** The disc before the name: its glyph, and the tone that colors it and badges its corner. */
+  mark: { icon: IconName; tone: ActivityTone }
   /** Buttons under the row, such as Share and Copy. */
   actions?: readonly ActivityRowAction[]
   /** Makes the top of the row a button; the actions stay their own. */
@@ -31,41 +34,45 @@ export interface ActivityRowProps {
   accessibilityLabel?: string
 }
 
-/** The web design system's `ActivityListRow`: a transaction's card in a feed. */
+const BADGE: Partial<Record<ActivityTone, IconName>> = { pending: "circle-notch", failed: "x-bold" }
+
+/** A transaction's tile in a feed: its disc, who it was with, when, and the amount. */
 export function ActivityRow({
   counterparty,
   timestamp,
   amount,
   status,
-  avatar,
+  mark,
   actions = [],
   onPress,
   accessibilityLabel,
 }: ActivityRowProps) {
-  const credit = amount.trim().startsWith("+")
+  const look = tones[mark.tone]
+  const badge = BADGE[mark.tone]
   const top = (
     <>
-      {"name" in avatar ? (
-        <Avatar name={avatar.name} />
-      ) : (
-        <View style={styles.glyph}>
-          <Icon name={avatar.icon} size={size.rowGlyph} color={color.white} />
-        </View>
-      )}
+      <View style={[styles.mark, { backgroundColor: look.fill }]}>
+        <Icon name={mark.icon} size={size.rowGlyph} color={look.glyph} />
+        {badge && "badge" in look && (
+          <View style={[styles.badge, { backgroundColor: look.badge }]}>
+            <Icon name={badge} size={size.badgeIcon} color={color.white} />
+          </View>
+        )}
+      </View>
       <View style={styles.who}>
         <Text variant="label" numberOfLines={1}>
           {counterparty}
         </Text>
-        <Text variant="caption" tone="secondary">
-          {timestamp}
+        <Text variant="caption" tone="secondary" numberOfLines={1}>
+          {status ? `${status.label} · ${timestamp}` : timestamp}
         </Text>
       </View>
-      <View style={styles.right}>
-        <Text variant="label" style={credit && styles.credit}>
-          {amount}
-        </Text>
-        {status && <StatusBadge label={status.label} tone={status.tone} />}
-      </View>
+      <Text
+        variant="label"
+        style={[mark.tone === "credit" && styles.credit, mark.tone === "failed" && styles.struck]}
+      >
+        {amount}
+      </Text>
     </>
   )
   return (
@@ -86,19 +93,22 @@ export function ActivityRow({
       )}
       {actions.length > 0 && (
         <View style={styles.actions}>
-          {actions.map(({ title: label, onPress: act, tone = "neutral", icon }) => (
-            <Pressable
-              key={label}
-              accessibilityRole="button"
-              onPress={act}
-              style={({ pressed }) => [styles.action, styles[tone], pressed && pressable.pressed]}
-            >
-              {icon && <Icon name={icon} size={size.rowActionIcon} color={color.white} />}
-              <Text variant="bodyBold" tone="white" numberOfLines={1}>
-                {label}
-              </Text>
-            </Pressable>
-          ))}
+          {actions.map(({ title: label, onPress: act, tone = "neutral", icon }) => {
+            const ink = tone === "gradient" ? color.white : color.textPrimary
+            return (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                onPress={act}
+                style={({ pressed }) => [styles.action, styles[tone], pressed && pressable.pressed]}
+              >
+                {icon && <Icon name={icon} size={size.rowActionIcon} color={ink} />}
+                <Text variant="bodyMed" numberOfLines={1} style={{ color: ink }}>
+                  {label}
+                </Text>
+              </Pressable>
+            )
+          })}
         </View>
       )}
     </View>
@@ -107,24 +117,34 @@ export function ActivityRow({
 
 const styles = StyleSheet.create({
   row: {
-    gap: space[12],
-    padding: space[12],
-    borderRadius: radius[12],
-    backgroundColor: color.group,
-    boxShadow: shadow.rowRim,
+    gap: space[16],
+    padding: space[16],
+    borderRadius: radius[16],
+    backgroundColor: color.tile,
   },
-  top: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  glyph: {
-    width: size.avatar,
-    height: size.avatar,
+  top: { flexDirection: "row", alignItems: "center", gap: space[16] },
+  mark: {
+    width: size.rowMark,
+    height: size.rowMark,
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundImage: gradient.brand,
+  },
+  badge: {
+    position: "absolute",
+    right: -space[4],
+    bottom: -space[4],
+    width: size.rowBadge,
+    height: size.rowBadge,
+    borderRadius: radius.full,
+    borderWidth: 2,
+    borderColor: color.tile,
+    alignItems: "center",
+    justifyContent: "center",
   },
   who: { flex: 1, gap: space[4] },
-  right: { alignItems: "flex-end", gap: space[4] },
   credit: { color: color.good },
+  struck: { color: color.textSecondary, textDecorationLine: "line-through" },
   actions: { flexDirection: "row", gap: space[12] },
   action: {
     flex: 1,
@@ -135,6 +155,6 @@ const styles = StyleSheet.create({
     height: size.rowAction,
     borderRadius: radius.full,
   },
-  neutral: { backgroundColor: color.pill, boxShadow: shadow.rowRim },
-  gradient: { backgroundImage: gradient.brand },
+  neutral: { backgroundColor: color.control },
+  gradient: { backgroundColor: color.action, backgroundImage: gradient.brand },
 })

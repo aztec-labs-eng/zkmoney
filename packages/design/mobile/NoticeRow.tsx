@@ -45,8 +45,8 @@ const styles = StyleSheet.create({
     gap: space[12],
     paddingVertical: space[10],
     paddingHorizontal: space[16],
-    borderRadius: radius[12],
-    backgroundColor: color.chip,
+    borderRadius: radius[16],
+    backgroundColor: color.tile,
   },
   label: { flex: 1 },
   button: {
@@ -54,9 +54,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: space[12],
     borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: color.pill,
-    backgroundColor: color.pill,
+    backgroundColor: color.control,
   },
   off: { opacity: opacity.off },
 })

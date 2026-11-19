@@ -6,11 +6,13 @@ export type TextVariant = keyof typeof type
 const tones = {
   primary: color.textPrimary,
   secondary: color.textSecondary,
+  /** The lead under a title on a page with no shell. */
+  lead: color.textLead,
   muted: color.textMuted,
   white: color.white,
-  off: color.textOff,
   bad: color.bad,
   warn: color.warn,
+  good: color.good,
   dark: color.qrDark,
 } as const
 

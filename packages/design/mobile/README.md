@@ -14,7 +14,7 @@ It is a member of the app's own pnpm root (`packages/mobile`), not the monorepo'
 - A screen takes every color, font, spacing, radius, size and layer from the tokens. When it needs one the tokens lack, add a token named by what it styles.
 - A piece of UI that a second screen needs, or that a screen would otherwise style by hand, becomes a component here, with its story and its doc, before a screen uses it. It goes into design-core's list of components first: `design.test.ts` fails on a component that `index.ts` exports and the list does not name.
 - A color, gradient, shadow, spacing, radius, text style or glyph that the design lacks goes into design-core, not into `tokens.ts` as a value. A size or a layout value stays in `tokens.ts`.
-- Components hold no wallet logic and import no code from the app; Backdrop, BrandLockup, EmptyState and Qr take their images from this folder's `assets/`. Their words come in as props, apart from a few labels such as Back and Close in their own `.copy.ts` files.
+- Components hold no wallet logic and import no code from the app; BrandLockup, EmptyState and Qr take their images from this folder's `assets/`. Their words come in as props, apart from a few labels such as Back and Close in their own `.copy.ts` files.
 
 ## Browse it
 

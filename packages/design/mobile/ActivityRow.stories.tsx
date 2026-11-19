@@ -9,7 +9,7 @@ const meta = {
     counterparty: "@ada",
     timestamp: "Today, 12:00",
     amount: "-$18.00",
-    avatar: { name: "@ada" },
+    mark: { icon: "arrow-up-right", tone: "debit" },
     onPress: action("press"),
   },
 } satisfies Meta<typeof ActivityRow>
@@ -20,11 +20,18 @@ type Story = StoryObj<typeof meta>
 export const Sent: Story = {}
 
 export const Received: Story = {
-  args: { counterparty: "@bo", amount: "+$24.00", avatar: { name: "@bo" } },
+  args: {
+    counterparty: "@bo",
+    amount: "+$24.00",
+    mark: { icon: "arrow-down-left", tone: "credit" },
+  },
 }
 
 export const Pending: Story = {
-  args: { avatar: { icon: "clock-outline" }, status: { label: "Pending", tone: "pending" } },
+  args: {
+    mark: { icon: "arrow-up-right", tone: "pending" },
+    status: { label: "Pending", tone: "pending" },
+  },
 }
 
 export const Deposit: Story = {
@@ -32,7 +39,7 @@ export const Deposit: Story = {
     counterparty: "Deposit",
     timestamp: "Today, 11:58",
     amount: "+$74.75",
-    avatar: { icon: "arrow-down-circle" },
+    mark: { icon: "arrow-down-left", tone: "pending" },
     status: { label: "Crediting", tone: "pending" },
   },
 }
@@ -42,7 +49,7 @@ export const Paylink: Story = {
     counterparty: "Requested via paylink",
     timestamp: "Today, 11:59",
     amount: "+$10.00",
-    avatar: { icon: "link" },
+    mark: { icon: "link", tone: "pending" },
     status: { label: "Unclaimed", tone: "awaitingClaim" },
     actions: [
       { title: "Share", icon: "share-forward", onPress: action("share") },
@@ -52,5 +59,9 @@ export const Paylink: Story = {
 }
 
 export const Still: Story = {
-  args: { onPress: undefined, status: { label: "Failed", tone: "failed" } },
+  args: {
+    onPress: undefined,
+    mark: { icon: "arrow-up-right", tone: "failed" },
+    status: { label: "Failed", tone: "failed" },
+  },
 }

@@ -3,18 +3,21 @@ import * as Clipboard from "expo-clipboard"
 import { useEffect, useState } from "react"
 import { AccessibilityInfo, Alert, Share, StyleSheet, View } from "react-native"
 import {
+  AmountField,
   Announced,
   Button,
+  color,
   DetailRows,
   Disc,
   Field,
   GradientSpinner,
+  Qr,
+  radius,
   Sheet,
   SheetHead,
   size,
   space,
   Text,
-  TextButton,
 } from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -98,8 +101,8 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     )
   }
 
-  const mark = toTag ? <Disc letter={to.tag[0]} tone="avatar" /> : <Disc icon="link" />
-  const subtitle = toTag ? fill(copy.tag.subtitle, { tag: to.tag }) : undefined
+  const title = toTag ? fill(copy.tag.title, { tag: to.tag }) : copy.link.title
+  const subtitle = toTag ? fill(copy.tag.subtitle, { tag: to.tag }) : copy.link.subtitle
 
   if (working) {
     return (
@@ -143,9 +146,8 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     return (
       <Sheet onClose={onClose}>
         <SheetHead
-          title={words.title}
+          title={title}
           subtitle={subtitle}
-          mark={mark}
           onBack={() => {
             setFailure(undefined)
             setStep("amount")
@@ -171,33 +173,25 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
       : problem && copy.amountProblem[problem]
   return (
     <Sheet onClose={onClose}>
-      <SheetHead title={words.title} subtitle={subtitle} mark={mark} onClose={onClose} />
-      <Field
+      <SheetHead title={title} subtitle={subtitle} onClose={onClose} />
+      <AmountField
         label={copy.amount}
-        aside={
-          <Text variant="caption" tone="secondary">
-            {copy.available}{" "}
-            <Text variant="captionBold">
-              {balance ? dollars(balance.atomic, balance.decimals) : "…"}
-            </Text>
-          </Text>
-        }
         value={amount}
         onChangeText={(text) => setAmount(amountText(text))}
-        placeholder="$0.00"
-        keyboardType="decimal-pad"
         autoFocus
-        error={error}
-        trailing={
-          balance && (
-            <TextButton
-              label={copy.max}
-              onPress={() => setAmount(maxAmount(balance.atomic, balance.decimals))}
-            />
-          )
+        note={fill(copy.balance, {
+          amount: balance ? dollars(balance.atomic, balance.decimals) : "…",
+        })}
+        action={
+          balance && {
+            label: copy.max,
+            onPress: () => setAmount(maxAmount(balance.atomic, balance.decimals)),
+          }
         }
+        error={error}
       />
       <Field
+        pill
         label={copy.note}
         placeholder={copy.notePlaceholder}
         value={note}
@@ -242,9 +236,10 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
 function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(): void }) {
   const [kept, setKept] = useState(false)
   const [copied, setCopied] = useState(false)
+  const lead = fill(copy.ready.lead, { amount })
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${copy.ready.keep}`)
-  }, [])
+    AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead}`)
+  }, [lead])
   const onShare = async () => {
     try {
       const { action } = await Share.share({
@@ -271,20 +266,19 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
   }
   return (
     <Sheet onClose={onLeave}>
-      <SheetHead
-        title={copy.ready.title}
-        mark={<Disc icon="check" size={size.resultMark} />}
-        onClose={onLeave}
-      />
-      <View style={styles.result}>
-        <Text variant="amount">{amount}</Text>
-        <Text tone="secondary" align="center">
-          {copy.ready.keep}
-        </Text>
-        <Text variant="caption" tone="muted" align="center" selectable numberOfLines={2}>
-          {url}
-        </Text>
+      <SheetHead title={copy.ready.title} subtitle={lead} onClose={onLeave} />
+      <View style={styles.qr}>
+        <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
       </View>
+      <Text
+        variant="bodyMed"
+        selectable
+        numberOfLines={1}
+        ellipsizeMode="middle"
+        style={styles.link}
+      >
+        {url}
+      </Text>
       <View style={styles.buttons}>
         <View style={styles.half}>
           <Button
@@ -311,6 +305,19 @@ const styles = StyleSheet.create({
   warn: { marginTop: space[40] },
   result: { alignItems: "center", gap: space[8] },
   resultTitle: { marginTop: space[8] },
+  qr: {
+    alignSelf: "center",
+    padding: space[16],
+    borderRadius: radius[16],
+    backgroundColor: color.white,
+  },
+  link: {
+    paddingVertical: space[12],
+    paddingHorizontal: space[20],
+    borderRadius: radius.full,
+    overflow: "hidden",
+    backgroundColor: color.tile,
+  },
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
 })

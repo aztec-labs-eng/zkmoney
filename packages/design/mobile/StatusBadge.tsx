@@ -2,19 +2,19 @@ import { StyleSheet, View } from "react-native"
 import { statusTones, type StatusTone } from "../core/src/components"
 import { Icon } from "./Icon"
 import { Text } from "./Text"
-import { badge, radius, shadow, size, space } from "./tokens"
+import { badge, color, radius, size, space } from "./tokens"
 
 export type BadgeTone = StatusTone
 
-/** The web design system's `StatusBadge`: the tiny capsule under a row's amount. */
+/** A transaction's status in a small capsule, its word in the status's color. */
 export function StatusBadge({ label, tone }: { label: string; tone: BadgeTone }) {
-  const { text, fill } = badge[tone]
+  const ink = badge[tone]
   return (
-    <View style={[styles.badge, { backgroundColor: fill }]}>
-      <Text variant="fine" style={{ color: text }}>
+    <View style={styles.badge}>
+      <Text variant="captionMed" style={{ color: ink }}>
         {label}
       </Text>
-      {statusTones[tone].clock && <Icon name="clock" size={size.badgeIcon} color={text} />}
+      {statusTones[tone].clock && <Icon name="clock" size={size.badgeIcon} color={ink} />}
     </View>
   )
 }
@@ -23,10 +23,10 @@ const styles = StyleSheet.create({
   badge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space[4],
-    paddingVertical: space[2],
-    paddingHorizontal: space[8],
+    gap: space[6],
+    paddingVertical: space[4],
+    paddingHorizontal: space[10],
     borderRadius: radius.full,
-    boxShadow: shadow.badge,
+    backgroundColor: color.control,
   },
 })

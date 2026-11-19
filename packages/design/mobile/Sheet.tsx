@@ -78,10 +78,12 @@ const styles = StyleSheet.create({
   sheet: {
     flexShrink: 1,
     overflow: "hidden",
-    borderTopLeftRadius: radius[32],
-    borderTopRightRadius: radius[32],
+    borderTopLeftRadius: radius[24],
+    borderTopRightRadius: radius[24],
+    borderTopWidth: 1,
+    borderTopColor: color.sheetRim,
     backgroundColor: color.sheet,
   },
   scroll: { flexGrow: 0 },
-  body: { gap: space[20], paddingTop: space[32], paddingHorizontal: space[24] },
+  body: { gap: space[24], paddingTop: space[24], paddingHorizontal: space[16] },
 })

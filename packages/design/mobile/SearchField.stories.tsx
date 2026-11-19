@@ -33,7 +33,7 @@ function Search({
           found && (
             <ListRow
               size="large"
-              leading={<Disc letter="a" size={size.avatar} tone="avatar" />}
+              leading={<Disc letter="a" size={size.avatar} tone="control" />}
               title="@alice"
               subtitle="zk.money"
               onPress={() => setQuery("")}
