@@ -23,6 +23,7 @@ describe("activePath", () => {
     ["/requests", "/requests"],
     ["/requests/non-contacts", "/requests"],
     ["/receive", "/requests"],
+    ["/paylinks", "/wallet"],
     ["/settings", "/settings"],
     ["/unknown", "/"],
   ])("%s lights the %s entry", (pathname, item) => {

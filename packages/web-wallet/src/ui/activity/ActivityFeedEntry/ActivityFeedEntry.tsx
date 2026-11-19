@@ -140,7 +140,8 @@ export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: Vau
 
 /**
  * An unpaid request on the Requests page. On a phone its actions sit under it; on desktop they sit
- * after the amount. A request to you offers View, which opens it to pay, beside Decline.
+ * after the amount. A request to you offers View, which opens it to pay, beside Decline. Nothing has
+ * moved yet, so the amount is unsigned and uncolored.
  */
 export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const row = useRequestRow(item)
@@ -161,10 +162,11 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
           : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
         time: rowTimestamp(item.ts),
       })}
-      amount={rowFigure(amount)}
-      amountTone={amount.startsWith("+") ? "in" : "out"}
+      amount={rowFigure(amount).replace(/^[+-]/, "")}
       icon={link ? "link" : undefined}
-      tone={link ? "move" : "out"}
+      tone={link ? "wait" : "out"}
+      badge="waiting"
+      badgeLabel={status}
       leading={
         !link && tag ? (
           <GradientInitialAvatar
