@@ -5,6 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -452,8 +453,9 @@ export async function probeAccountResiduals(
   for (const r of found) {
     if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
     if (r.hasResiduals || r.unverifiedMoves) {
-      void recordRetiredSourceRead(session, accountId, r.tuple.portal, { empty: false }).catch(
-        (error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error),
+      await bestEffort(
+        "unknown",
+        recordRetiredSourceRead(session, accountId, r.tuple.portal, { empty: false }),
       )
       continue
     }

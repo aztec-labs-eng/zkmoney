@@ -129,13 +129,14 @@ import {
   closeSession,
   openedSession,
   switchSession,
+  useSession,
 } from "../../src/session/session"
 import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
-import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
+import { useStore } from "@obsidion/front-core"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
@@ -163,7 +164,7 @@ function Location() {
   const navigate = useNavigate()
   state.path = useLocation().pathname
   state.back = () => navigate(-1)
-  state.sheets = useMigrationDialogRequest()
+  state.sheets = useStore(useSession().page.migrationDialog).count
   return null
 }
 const render = () =>
