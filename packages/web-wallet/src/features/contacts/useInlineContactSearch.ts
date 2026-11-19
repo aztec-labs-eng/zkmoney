@@ -60,8 +60,13 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   )
   const book = useMemo(
     () => ({
-      addContact: (name: string, address: string, email?: string, verified?: boolean, tag?: string) =>
-        addContact(accountContacts(session), name, address, email, verified, tag),
+      addContact: (
+        name: string,
+        address: string,
+        email?: string,
+        verified?: boolean,
+        tag?: string,
+      ) => addContact(accountContacts(session), name, address, email, verified, tag),
       getContacts: () => accountContacts(session).all(),
     }),
     [session],

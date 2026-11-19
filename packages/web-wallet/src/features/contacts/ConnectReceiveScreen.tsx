@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import {
-  decodeInline,
-  type Contact,
-} from "@obsidion/front-core"
+import { decodeInline, type Contact } from "@obsidion/front-core"
 import {
   GradientInitialAvatar,
   GradientText,
@@ -54,7 +51,9 @@ export function ConnectReceiveScreen() {
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
@@ -99,7 +98,9 @@ export function ConnectReceiveScreen() {
     const sender = getXmtpSender()
     const result = await confirmConnect(preview, {
       addOrMergeContact: (entry) => accountContacts(session).addOrMergeContact(entry),
-      sendConnectBack: sender ? (peer, content) => sender.sendConnectBack(peer, content) : undefined,
+      sendConnectBack: sender
+        ? (peer, content) => sender.sendConnectBack(peer, content)
+        : undefined,
       connectBackVersion: CONNECT_BACK_VERSION,
       ownTag: own.get().value?.handle,
     })
@@ -151,7 +152,11 @@ export function ConnectReceiveScreen() {
           <Modal variant="create" label="Add contact" onClose={adding ? undefined : dismiss}>
             <div className="ww-create-modal__body">
               <div className="ww-create-modal__head">
-                <GradientInitialAvatar name={avatarKey} colors={avatarColors(avatarKey)} size={64} />
+                <GradientInitialAvatar
+                  name={avatarKey}
+                  colors={avatarColors(avatarKey)}
+                  size={64}
+                />
                 <div className="ww-share-modal__title">
                   <GradientText size={24} weight={700} className="ww-connect__identity">
                     {handle}
