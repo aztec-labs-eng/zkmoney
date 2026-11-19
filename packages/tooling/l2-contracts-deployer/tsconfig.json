@@ -1,8 +1,7 @@
 {
   "extends": "@obsidion/lint-config/tsconfig.strict.json",
   // Typecheck only: the scripts run from source through tsx. scripts/bridgeFeeJuice.ts carries
-  // strict-mode errors and scripts/refreshClaimFpcProfileEntry.ts imports a removed sdk export, so
-  // both stay out of the include until they are fixed.
+  // strict-mode errors, so it stays out of the include until they are fixed.
   "compilerOptions": {
     "lib": ["ESNext", "DOM"],
     "target": "ESNext",

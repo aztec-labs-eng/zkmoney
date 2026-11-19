@@ -111,6 +111,8 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 // The phone header's glass against real layout (ZKM-2162), on a Vite server and Chromium in a container with only
 // loopback, as the E2E tests run.
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHeader.browser.mjs")}`)
+// The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
+medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
 // The mobile page's encrypted stores in Chromium (WebKit runs by hand: CI's image has no WebKit).
 medium.push(runTest("packages/mobile-engine", "test:browser"))
 
