@@ -39,8 +39,4 @@ export interface DepositTarget {
   ask?: bigint
   /** What the address already holds. */
   held?: bigint
-  /** The screen saw funds at the address. */
-  onFunded(amount: bigint, decimals: number): void
-  /** The sheet showed the address. */
-  onShown(address: string): void
 }

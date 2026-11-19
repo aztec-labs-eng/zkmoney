@@ -508,8 +508,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       fee,
       floor: fee + 1n,
       ask: 10n ** 18n,
-      onFunded: () => {},
-      onShown: () => {},
     }
     await renderRouted()
     await openSheet(SECOND)

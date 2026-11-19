@@ -62,8 +62,9 @@ export interface DepositScreenState {
   carried?: CarriedAmount
   /** The balance seen at the shown address; set once, no new address appears after it. */
   funded?: bigint
-  balance: bigint
+  /** When a start says the address was last read; the rail's reads say it after that. */
   lastReadAt?: number
+  /** A check on demand failed, and no read has landed since. */
   readError: boolean
   /** A send reported unresolved: it holds this page even when its saved hold is gone. */
   held?: UnresolvedSend
@@ -89,7 +90,8 @@ export type DepositScreenEvent =
   | { type: "coin"; symbol: string }
   /** The held address was spent or may be: the address sheet closes and its reads reset. */
   | { type: "dropped" }
-  | { type: "read"; balance: bigint; at: number }
+  /** A read of the watched address landed. */
+  | { type: "read" }
   | { type: "readFailed" }
   | { type: "funded"; amount: bigint }
   | { type: "carry"; amount: CarriedAmount }
@@ -127,14 +129,13 @@ export function depositScreenStart(
     waits: { account: saved && { kind: "bridge", saved } },
     carried: start?.amount,
     funded: start?.funded,
-    balance: 0n,
     lastReadAt: start?.address === "waiting" ? now - 8_000 : undefined,
     readError: start?.address === "read-error",
     holdError: false,
   }
 }
 
-const unread = { balance: 0n, lastReadAt: undefined }
+const unread = { lastReadAt: undefined }
 
 export function depositScreenTransition(
   s: DepositScreenState,
@@ -179,7 +180,7 @@ export function depositScreenTransition(
         ...unread,
       }
     case "read":
-      return { ...s, readError: false, balance: e.balance, lastReadAt: e.at }
+      return s.readError ? { ...s, readError: false } : s
     case "readFailed":
       return { ...s, readError: true }
     case "funded":

@@ -130,8 +130,6 @@ export function openDepositHandOutFlow(
   return {
     state: state.readonly,
     handOut,
-    /** A demo page's fixture address. */
-    show: (address: ShownAddress) => set({ address }),
     /** The held address was spent or may be: the next hand-out takes a fresh one. */
     drop: () => set({ address: undefined }),
     start(signal: AbortSignal) {
