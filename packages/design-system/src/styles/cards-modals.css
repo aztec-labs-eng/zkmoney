@@ -1581,6 +1581,10 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+.zkm-top-nav-icon--brand {
+  background: var(--gradient-brand);
+  box-shadow: none;
+}
 .zkm-top-nav-icon__overlay {
   position: absolute;
   inset: 0;
@@ -1669,6 +1673,10 @@
   border-radius: var(--radius-12);
   background: var(--surface-menu);
   box-shadow: var(--shadow-menu);
+}
+.zkm-dropdown__menu--start {
+  right: auto;
+  left: 0;
 }
 .zkm-dropdown__item {
   box-sizing: border-box;

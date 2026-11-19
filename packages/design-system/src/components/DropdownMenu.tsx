@@ -16,10 +16,20 @@ export interface DropdownMenuProps {
   items: readonly DropdownMenuItem[]
   id: string
   ariaLabel: string
+  /** The trigger's edge the menu lines up with: "end" under the desktop pill, "start" under the phone's account button. */
+  align?: "start" | "end"
 }
 
-/** A menu that drops below its trigger, aligned to its end edge, as the account menu under the pill. */
-export function DropdownMenu({ children, open, onClose, items, id, ariaLabel }: DropdownMenuProps) {
+/** A menu that drops below its trigger, aligned to one of its edges, as the account menu. */
+export function DropdownMenu({
+  children,
+  open,
+  onClose,
+  items,
+  id,
+  ariaLabel,
+  align = "end",
+}: DropdownMenuProps) {
   const root = useRef<HTMLSpanElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
@@ -58,7 +68,11 @@ export function DropdownMenu({ children, open, onClose, items, id, ariaLabel }: 
           id={id}
           role="menu"
           aria-label={ariaLabel}
-          className="zkm-dropdown__menu"
+          className={
+            align === "start"
+              ? "zkm-dropdown__menu zkm-dropdown__menu--start"
+              : "zkm-dropdown__menu"
+          }
           onKeyDown={keyDown}
         >
           {items.map((item) => (
