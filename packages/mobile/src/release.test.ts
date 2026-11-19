@@ -1,0 +1,50 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+
+const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const eas = JSON.parse(readFileSync(resolve(app, "eas.json"), "utf8"))
+const workflow = readFileSync(resolve(app, "../../.github/workflows/mobile-eas.yml"), "utf8")
+
+/** The app's IDs when app.config.ts loads with `env`, as EAS loads it for a build profile. */
+function ids(env: Record<string, string>) {
+  const script =
+    'const { ios, android } = (await import("./app.config.ts")).default; console.log(JSON.stringify([ios.bundleIdentifier, android.package]))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    {
+      cwd: app,
+      env: { ...process.env, ...env },
+      encoding: "utf8",
+    },
+  )
+  return JSON.parse(out)
+}
+
+test("each EAS profile builds its own variant, numbered by EAS, and only staging submits", () => {
+  const expected: Record<string, string> = {
+    staging: "money.zk.mobile.staging",
+    store: "money.zk.mobile",
+  }
+  assert.deepEqual(Object.keys(eas.build).sort(), Object.keys(expected).sort())
+  assert.equal(eas.cli.appVersionSource, "remote")
+  for (const [name, profile] of Object.entries<{
+    env: Record<string, string>
+    autoIncrement: boolean
+  }>(eas.build)) {
+    assert.deepEqual(ids(profile.env), [expected[name], expected[name]], name)
+    assert.equal(profile.autoIncrement, true, name)
+  }
+  assert.deepEqual(Object.keys(eas.submit), ["staging"])
+})
+
+test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
+  const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
+  for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {
+    assert.equal(profile.ios.image.match(/xcode-(\d+\.\d+)$/)?.[1], prover, name)
+  }
+})

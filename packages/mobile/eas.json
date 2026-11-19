@@ -1,0 +1,51 @@
+{
+  "cli": {
+    "version": ">= 27.10.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "staging": {
+      "env": {
+        "APP_VARIANT": "staging"
+      },
+      "node": "24.22.2",
+      "pnpm": "9.14.4",
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2"
+      },
+      "android": {
+        "image": "sdk-58",
+        "buildType": "app-bundle"
+      }
+    },
+    "store": {
+      "env": {
+        "APP_VARIANT": "store"
+      },
+      "node": "24.22.2",
+      "pnpm": "9.14.4",
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {
+        "image": "macos-tahoe-26.6-xcode-27.2"
+      },
+      "android": {
+        "image": "sdk-58",
+        "buildType": "app-bundle"
+      }
+    }
+  },
+  "submit": {
+    "staging": {
+      "ios": {
+        "appleTeamId": "YL5MS3Z639"
+      },
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    }
+  }
+}

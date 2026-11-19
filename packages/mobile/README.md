@@ -144,18 +144,51 @@ The store build, `APP_VARIANT=store`, is the one App Store Connect takes. It run
 
    Git ignores the file. The key ships in the page, as it ships in the web wallet. The web wallet's production build also takes its L1 RPC from the `WEB_WALLET_L1_RPC_URL` secret. Without `VITE_L1_RPC_URL`, the page reads the profile's.
 
-2. Build the page in that mode, copy it into the store build, and generate `ios/` for that build:
+2. Build the page in that mode and copy it into the store build:
 
    ```sh
    cd packages/mobile-engine && pnpm build --mode mainnet
    cd ../mobile
    APP_VARIANT=store pnpm engine:sync
-   APP_VARIANT=store pnpm exec expo prebuild --platform ios --clean
    ```
 
    `engine:sync` refuses a page whose passkey domain the build does not name, so a staging page cannot enter the store build.
 
-3. Archive `ios/zkmoney.xcworkspace` in Xcode, signed for distribution by the team. No pipeline does this yet.
+3. Build it on EAS with the `store` profile:
+
+   ```sh
+   pnpm dlx eas-cli@27.10.0 build --platform ios --profile store
+   ```
+
+   The release workflow builds staging pages only, so this build carries the page this checkout built. No submit profile sends a store build to a store.
+
+## Release a staging build
+
+EAS builds the release versions and sends them to the stores. [The mobile app](../../docs/mobile/README.md#releasing-the-app) explains how, and what each part guards.
+
+1. In GitHub, open Actions, then "Mobile — EAS build", and run it on the branch to release. Pick the platforms, and whether to send the builds to the testers. From a checkout:
+
+   ```sh
+   gh workflow run mobile-eas.yml --ref claude/mobile-app-revival-53e3aa -f platform=all -f submit=true
+   ```
+
+   GitHub offers the workflow from the Actions tab only once it is on `main`. Until then, `gh workflow run` starts it on any branch that has it, and the `eas-staging-build` label on a pull request starts it for the pull request's head, for both platforms, without sending anything.
+
+2. The run builds the wallet page and the native prover from the commit, starts the EAS build, and waits for it. Its summary links each build on expo.dev and lists the hashes of the page and the prover it shipped.
+
+3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers get it once App Store Connect has processed it, and the Android build to the Play internal testing track.
+
+`eas build --profile staging` from a checkout makes the same build from that checkout's page and prover. Use the workflow for every build a tester gets: only its builds come from a known commit.
+
+### Set up EAS once
+
+These steps hold secrets, so the person who holds the team's Apple and Google accounts runs them.
+
+1. The Expo account that `app.config.ts` names as `owner` owns the project, and `extra.eas.projectId` is its ID. The repository secret `EXPO_TOKEN` holds a robot token of that account, which the workflow builds with.
+2. Give EAS the signing credentials. From `packages/mobile`, with the team's App Store Connect API key in `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`, run `APP_VARIANT=staging pnpm dlx eas-cli@27.10.0 credentials`:
+   - **iOS:** a distribution certificate and an App Store provisioning profile for the app ID, and the API key for submissions.
+   - **Android:** the upload keystore, and a Google service account key for submissions, with the Release manager permission on the app in Play Console. [The mobile app](../../docs/mobile/README.md#releasing-the-app) says which key the keystore holds.
+3. In App Store Connect, make the app record for the app ID, and put its Apple ID into `ascAppId` under `submit.staging.ios` in `eas.json`. In Play Console, make the app for the package and upload its first build by hand: Google's API cannot make an app's first upload.
 
 ## Run it on Android
 
@@ -189,7 +222,7 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
 
-Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares. Such a build cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
+Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares. Such a build cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)). A build from EAS signs with the keystore EAS holds ([Release a staging build](#release-a-staging-build)).
 
 The sandbox's services listen on `localhost`, which an emulator or a phone does not reach. `adb reverse` forwards each port the page and Metro use:
 
@@ -241,7 +274,7 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 ## Working on it
 
 - `ios/` and `android/` are generated by `expo prebuild` and are not committed. Native code lives in `modules/wallet-engine`, and native settings in `app.config.ts`.
-- An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the store build's settings](../../docs/mobile/README.md#the-store-builds-settings)).
+- EAS numbers the release builds ([build numbers](../../docs/mobile/README.md#releasing-the-app)). A local build carries build number 1 and never goes to a store.
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
 - `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.

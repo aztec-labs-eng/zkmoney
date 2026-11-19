@@ -24,7 +24,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, edge security layers, and the VPC. |
 | `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, retired JWK task status and tag links. |
 | `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
-| `current` | [`mobile/README.md`](mobile/README.md) | The mobile app: why the wallet runs as a page in a hidden web view, the engine page and the Expo app, the bridge between them, the web view's rules, how the app proves, and what is not built. |
+| `current` | [`mobile/README.md`](mobile/README.md) | The mobile app: why the wallet runs as a page in a hidden web view, the engine page and the Expo app, the bridge between them, the web view's rules, how the app proves, how a release is built and sent to the stores, and what is not built. |
 
 Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
 
