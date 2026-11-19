@@ -1,0 +1,15 @@
+/* Hung under the nearest positioned card; past a few rows it scrolls, so it fits a phone's sheet. */
+.menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: min(288px, 40dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--surface-sheet);
+  box-shadow: 0 0 12px 6px rgba(0, 0, 0, 0.25);
+}

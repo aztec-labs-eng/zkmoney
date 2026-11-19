@@ -599,6 +599,63 @@ describe("MoveFundsSheet", () => {
       expect(state.quote).not.toHaveBeenCalled()
     })
 
+    describe("changing the vault of a move in", () => {
+      const VAULT_WORDS = { ...WORDS, rateName: "Other Rate" }
+      const card = () => host.querySelector(".zkm-holding-select")?.textContent ?? ""
+      const list = () => host.querySelector('[role="listbox"]')
+      beforeEach(() => {
+        withVault(0n)
+        // The vault's fee is $3, the first line's $2, so the figures say which one was quoted.
+        session = openTestSession({
+          balances: liveBalances(() => ({ main: state.balance, readThisSession: true })),
+          savingsLine: line.readonly,
+          moveQuote: (holding: string, _direction: string, amount: bigint) => ({
+            read: async () => {
+              const fee = (holding === VAULT.id ? 3n : 2n) * ONE
+              return railQuote({ value: amount, net: amount - fee })
+            },
+            refresh: () => {},
+          }),
+          moveCommands,
+        })
+        words({ [LINE.id]: WORDS, [VAULT.id]: VAULT_WORDS })
+      })
+
+      it("picks from a list under the card on the same sheet, and quotes the vault picked", async () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        type("10")
+        await settle()
+        expect(host.textContent).toContain(usdAtomicFloor(12n * ONE))
+        act(() => change()!.click())
+        expect(list()).not.toBeNull()
+        expect(change()!.getAttribute("aria-expanded")).toBe("true")
+        expect(input().value).toBe("10")
+        act(() => host.querySelector<HTMLButtonElement>(`[data-testid="picker-${VAULT.id}"]`)!.click())
+        expect(list()).toBeNull()
+        expect(card()).toContain(VAULT_WORDS.rateName)
+        expect(input().value).toBe("10")
+        await settle()
+        expect(host.textContent).toContain(usdAtomicFloor(13n * ONE))
+      })
+
+      it("closes the list on a press outside it, and on Escape with focus back on Change", () => {
+        act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
+        act(() => change()!.click())
+        act(() => {
+          input().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))
+        })
+        expect(list()).toBeNull()
+        expect(change()!.getAttribute("aria-expanded")).toBe("false")
+        act(() => change()!.click())
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+        })
+        expect(list()).toBeNull()
+        expect(document.activeElement).toBe(change())
+        expect(card()).toContain(WORDS.rateName)
+      })
+    })
+
     it("drops the terms accepted for one vault when the review's vault changes", async () => {
       words({ [LINE.id]: WORDS, [VAULT.id]: { ...WORDS, provider: "Other" } })
       act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))

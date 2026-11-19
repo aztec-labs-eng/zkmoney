@@ -1,0 +1,4 @@
+/* Holds the card and the list of vaults hung under it. */
+.card {
+  position: relative;
+}

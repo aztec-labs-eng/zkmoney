@@ -10,7 +10,6 @@ export default {
   title: {
     in: "Add to Savings",
     out: "Move to Main Account",
-    vault: "Choose a vault",
     route: "Move funds",
   },
   from: "From",
