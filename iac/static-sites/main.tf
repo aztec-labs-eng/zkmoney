@@ -8,6 +8,7 @@ terraform {
     }
   }
 
+  # init supplies the environment-specific bucket and key, as in zkmoney-app.
   backend "s3" {
     region       = "eu-west-2"
     use_lockfile = true
