@@ -46,6 +46,14 @@ A merge to `main` that changes the wallet's sources or the svc proxy Lambda code
 | --- | --- | --- | --- |
 | `deploy-infra.yml` | CD — App Tier IAC | Select `staging_app`; optionally `plan_only` | Terraform apply or plan of `zkmoney-app` as staging |
 
+## Static-site releases
+
+**Deploy Static Sites** (`deploy-static-sites.yml`) is a separate manual release of the entire `iac/static-sites` root from one `main` commit. Select `staging` or `prod`; `plan_only` defaults to true. Auth is the only site initially. Other static sites keep their current deployment workflows until separately migrated into this root.
+
+The workflow plans with the selected tier's existing role, publishes the full plan and a change summary, then waits for the `release-production` environment's human reviewers before applying any changed deployment. Both tiers use this approval gate. The apply job uses the tier's existing `staging` or `production` environment and applies the exact saved plan from the immutable artifact after verifying its SHA-256. It never replans after approval. Plan-only runs and unchanged plans skip approval and apply.
+
+A per-tier concurrency group covers the whole run, including the approval wait. Artifacts expire after one day; expired or stale plans require a fresh run and approval. The workflow has no push or PR trigger and never applies account roots. No new GitHub environment, secret, or AWS role is required; `release-production` must keep its required-reviewer protection. See [Static sites](../../iac/static-sites/README.md#deploy-all-static-sites) for operation and cutover.
+
 ## Deploy zkMoney
 
 `deploy-new-version.yml` deploys one tier end to end from one commit, under one identity. Dispatch it for dev or staging; the release tag calls it for prod. A production dispatch from `main` can select backend, web wallet, or both, with infra and contracts off. See [Web wallet hosting](../../iac/docs/web-wallet-hosting.md#publish) for the wallet-only command and environment requirements.
@@ -192,6 +200,7 @@ Preview-role provisioning and legacy-role retirement follow the [shared preview 
 | --- | --- | --- |
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
+| Deploy Static Sites | `target`, `plan_only` | Plan the whole static-sites root; apply changed deployments after human approval |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
 | Web Wallet Maintenance | `target`, `mode`, `page`, `until` | Show a static notice or restore the wallet; shares the target wallet deploy lock |
 | Cleanup Expired Previews | none | Run the preview sweep now |

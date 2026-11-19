@@ -1,0 +1,171 @@
+name: Deploy Static Sites
+run-name:
+  Static sites (${{ inputs.target }}, ${{ inputs.plan_only && 'plan only' || 'approval required' }})
+  @ ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Deploy every site in iac/static-sites for this tier"
+        type: choice
+        options: [staging, prod]
+        required: true
+      plan_only:
+        description: "Preview the complete root without requesting approval or applying"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-static-sites-${{ inputs.target }}
+  cancel-in-progress: false
+
+env:
+  TARGET: ${{ inputs.target }}
+  AWS_REGION: eu-west-2
+  TF_VERSION: "1.10.5"
+  TF_INPUT: "false"
+  TF_IN_AUTOMATION: "true"
+  TF_CLI_ARGS_init: -lockfile=readonly
+  TF_VAR_environment: ${{ inputs.target }}
+
+jobs:
+  guard:
+    name: Validate source and target
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || {
+            echo "::error::Static sites must be dispatched from main"
+            exit 1
+          }
+          case "$TARGET" in
+            staging | prod) ;;
+            *) echo "::error::Unsupported static-sites target"; exit 1 ;;
+          esac
+
+  plan:
+    name: Plan all static sites (${{ inputs.target }})
+    needs: guard
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+      sha256: ${{ steps.plan.outputs.sha256 }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_url: ${{ steps.upload.outputs.artifact-url }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: iac/static-sites
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume:
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD ||
+            secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Initialize static sites
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=obsidion-tfstate-${TARGET}" \
+            -backend-config="key=iac/envs/${TARGET}/static-sites/terraform.tfstate"
+          terraform validate
+      - name: Plan complete root
+        id: plan
+        run: |
+          plan_exit=0
+          terraform plan -no-color -lock-timeout=120s -detailed-exitcode -out=tfplan > tfplan.txt 2>&1 || plan_exit=$?
+          cat tfplan.txt
+          case "$plan_exit" in
+            0 | 2) ;;
+            *) exit "$plan_exit" ;;
+          esac
+          echo "changes=$plan_exit" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum tfplan | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          ../../packages/tooling/deployctl/bash/infra/summarize_terraform_plan.sh \
+            "All static sites — ${TARGET} @ ${GITHUB_SHA}" tfplan tfplan.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: upload
+        with:
+          name: static-sites-${{ inputs.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            iac/static-sites/tfplan
+            iac/static-sites/tfplan.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  approve:
+    name: Approve all static sites (${{ inputs.target }})
+    needs: plan
+    if: ${{ !inputs.plan_only && needs.plan.outputs.changes == '2' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    environment:
+      name: release-production
+      url: ${{ needs.plan.outputs.artifact_url }}
+    steps:
+      - run: echo "Approved all static sites for ${TARGET} at ${GITHUB_SHA}"
+
+  apply:
+    name: Apply approved static-sites plan (${{ inputs.target }})
+    needs: [plan, approve]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: iac/static-sites
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.plan.outputs.artifact_id }}
+          path: iac/static-sites
+          merge-multiple: true
+      - name: Verify approved plan
+        env:
+          PLAN_SHA256: ${{ needs.plan.outputs.sha256 }}
+        run: echo "${PLAN_SHA256}  tfplan" | sha256sum --check --status
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume:
+            ${{ inputs.target == 'prod' && secrets.AWS_DEPLOY_ROLE_PROD ||
+            secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Initialize static sites
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=obsidion-tfstate-${TARGET}" \
+            -backend-config="key=iac/envs/${TARGET}/static-sites/terraform.tfstate"
+      - name: Apply approved plan
+        run: terraform apply -input=false -lock-timeout=120s tfplan
