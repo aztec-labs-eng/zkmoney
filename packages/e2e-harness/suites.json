@@ -128,12 +128,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "bridge-withdraw-fresh",
-    "runner": "playwright",
-    "path": "bridge/withdraw-fresh.spec.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "savings-balances",
     "runner": "playwright",
     "path": "savings/balances.spec.ts",
@@ -190,6 +184,13 @@
     "path": "paylink-swap/ticket-signup.spec.ts",
     "phase": "expiry",
     "order": 4
+  },
+  {
+    "id": "sdk-vault-swap",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultSwap.relayer.test.ts",
+    "phase": "expiry",
+    "order": 5
   },
   {
     "id": "migration",

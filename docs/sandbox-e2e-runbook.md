@@ -32,7 +32,7 @@ Each step names the terminal it runs in:
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```
    `--no-ticker` skips the rollup 1 block ticker; specs that drive their own blocks need it.
-2. [B] Start the wallet. `ACCOUNT_SERVICE_TARGET` is required: without it the tag claim fails with Bad Gateway.
+2. [B] Start the wallet. `pnpm sandbox:up --wallet` does it for you: after the stack it starts the dev server in the background, unless something already answers on 5173, and logs to `web-wallet.log` beside the other logs. By hand, `ACCOUNT_SERVICE_TARGET` is required: without it the tag claim fails with Bad Gateway.
    ```shell
    cd packages/web-wallet
    ACCOUNT_SERVICE_TARGET=http://localhost:5060 \
@@ -52,7 +52,7 @@ Each step names the terminal it runs in:
 | 5090 | zkmoney-api | analytics ingest |
 | 5097 | sanctions fixture | a one-address SDN list for the relayer and resolver (`OXIDE_RELAYER_SDN_URL` / `OXIDE_RESOLVER_SDN_URL` override it) |
 | — | oxide-relayer | executes L1 operations broadcast on L2: SIPA sweeps, withdrawal releases, swap-escrow deploys |
-| 5173 | wallet dev server | [B] |
+| 5173 | wallet dev server | [B], or `sandbox:up --wallet` |
 | 8081 / 8881 | rollup 2 node / admin (§6c) | [C] |
 
 ## 2b. Rebuild after switching branches
@@ -73,6 +73,34 @@ Each step names the terminal it runs in:
    ```
 
 If the sdk build fails with `TS2307 Cannot find module '@oxide/refund-proof/...'`, run `pnpm install --frozen-lockfile`.
+
+## 2c. Serve the wallet at a public URL
+
+A browser on another machine cannot reach the stack's `localhost` ports. Put the dev server behind any https tunnel or reverse proxy (ngrok, a Codespaces or Capy published port, Tailscale Serve, a proxy of your own) and name its origin in `SANDBOX_PUBLIC_ORIGIN`. Only port 5173 has to be reachable.
+
+1. Publish port 5173 over https and note its origin, for example `https://wallet-dev.ngrok.app`.
+2. [A] Write the origin into `packages/web-wallet/.env.local`, which git ignores. A running dev server restarts itself when the file changes. A shell export also works, and wins over the file.
+   ```shell
+   echo SANDBOX_PUBLIC_ORIGIN=https://wallet-dev.ngrok.app >> packages/web-wallet/.env.local
+   ```
+3. [A] `pnpm sandbox:up --wallet`. It starts only what is not running, so it is also the command to rerun after the machine restarts. A run started while another is going waits for it.
+4. Open the public URL.
+
+Treat the URL as a secret. Anyone who has it can read this checkout's source through the dev server and call the sandbox's anvil, node, config service and resolver, so share it only with people who may read the repository.
+
+With `SANDBOX_PUBLIC_ORIGIN` set, the dev server (`packages/web-wallet/serviceMounts.ts`):
+
+- accepts the public host, which vite's host check otherwise refuses with 403. A forwarder that rewrites `Host` to `localhost:5173`, as Capy's does, gets the page either way, but without the next point every sandbox request goes to the viewer's own `localhost`;
+- runs a script before the app that sends each request for a loopback service to the path the dev server always serves it at on its own origin: `/svc/node` (8080), `/svc/l1` (8545), `/svc/config` (8083), `/svc/resolver` (5070), `/svc/account` and `/svc/enclave`;
+- uses the public host as the passkey RP. A local build may name any host outside zk.money; a deployed environment's RP cannot change ([browser passkey RPs](account/web-passkey-rps.md)).
+
+The profile, the Oxide manifest and the chain keep their `localhost` URLs, because the wallet compares some of them as identities: SIPA discovery matches the manifest's resolver gateway URL against the operator record on L1. So only where a request goes changes. Analytics has no mount: point `VITE_ZKMONEY_API_URL` at `/svc/usage` and `ANALYTICS_TARGET` at `http://localhost:5090`.
+
+`sandbox:up --wallet` binds the dev server to 127.0.0.1, which a tunnel or port forwarder on the same machine dials. A plain `pnpm dev` binds vite's default `localhost`, which can be `::1` alone, so start it with `--host 127.0.0.1` behind a tunnel, or `--host` for a proxy in another network namespace such as a container.
+
+Only the dev server reads `SANDBOX_PUBLIC_ORIGIN`: a build, `vite preview` and the e2e suites in the same checkout still serve at localhost. Remove the line to go back to `http://localhost:5173`. Under public mode that page still works, but its passkeys belong to the public host.
+
+Every long-lived service `sandbox:up` starts runs in a session of its own (`DETACH` in `packages/tooling/sandbox-env/scripts/dev-env/lib.sh`), so the stack outlives the terminal, CI step or agent session that started it. `nohup` alone does not hold: node resets SIGHUP to its default at startup. To check that the wallet is up, use `curl -sf http://localhost:5173/`.
 
 ## 3. Check the stack
 
@@ -144,7 +172,7 @@ Each row prints its bridge's portal, the beneficiary (the stand-in FPC funder, a
 **If the swap does not run.** The escrow is permissionless; the wallet's **Run swap manually** does the same after five minutes. Read the record in the DevTools console of an e2e build with `await __zkmWalletStorage.read("obsidion.<id>.acct/withdrawals/<localId>")` (the keys are listed by `__zkmWalletStorage.keys()`), then:
 
 ```shell
-pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce> [swapDaiForGas] [swapMinEthForGas]
+pnpm --filter @obsidion/sandbox-env exec tsx scripts/executeSandboxSwapEscrow.ts <swapOutput> <recipient> <swapRecoveryCommitment> <swapRelayerTip> <swapNonce>
 ```
 
 It needs `swapEscrowLayout: "v2"` and prints `SWAP_OUTPUT_DELTA` and `RELAYER_TIP_PAID`. `ESCROW_DAI: 0` means the release has not landed or the relayer already ran it. The automated check is `e2e/bridge/withdraw-swap.spec.ts`.
@@ -304,4 +332,7 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | Onboarding reverts `AA23` | anvil without the P256 precompile | restart anvil with `--odyssey` (Foundry ≤1.3) or `--hardfork osaka` |
 | Services point at dead contracts after a chain restart | stale generated manifest | [A] §2 step 1 |
 | After login to a v5 source, `Failed to fetch dynamically imported module` for `generations/v5/index.js`; vite warned `The Aztec v5 source generation is not built` | no v5 bundle in this checkout, so the dev server returns the HTML page for the import | fetch or build the bundle, then restart [B] with `REQUIRE_SOURCE_GENERATIONS=true` (the dev server reads the bundle only at startup); see [Local migration setup](../packages/tooling/sandbox-env/README.md#local-migration-setup) |
+| The public URL answers `Blocked request. This host ("…") is not allowed` | `SANDBOX_PUBLIC_ORIGIN` is unset or names another host | §2c step 2 |
+| At the public URL, passkey creation fails with `SecurityError` about the RP ID | the page is open at a host other than `SANDBOX_PUBLIC_ORIGIN`, such as `localhost` | open the URL `SANDBOX_PUBLIC_ORIGIN` names |
+| With `SANDBOX_PUBLIC_ORIGIN` set, the dev server stops with `VITE_PASSKEY_RP_ID "…" conflicts with local: expected localhost` | passkey-web's `dist` predates the local RP rule; the vite config loads it once per process | [A] `pnpm build:passkey-web`, then stop [B] and start it again |
 | `oxide:sandbox:deploy` fails `ERR_MODULE_NOT_FOUND` for `noir-contracts.js/dest/Broadcaster.js` | the generated Oxide bindings are absent; `build:tooling` does not build them | [A] `pnpm sandbox:up`, whose step 3 builds them |

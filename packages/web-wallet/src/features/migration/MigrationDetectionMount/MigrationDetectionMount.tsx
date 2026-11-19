@@ -1132,12 +1132,11 @@ export function MigrationDetectionMount() {
     sourceFollowed,
     followingRun: [...following.values()].some((n) => n > 0),
     phase: metadataRecord?.phase,
-    losesTransaction,
   }
   const { waiting, retrying, status } = selectUpgradeStatus(upgradeFacts(record, runFacts))
   const { state, phase: runPhase } = status
   // A run's operation keeps the tab, as the bell says.
-  const keepOpen = !!status.keepOpen
+  const keepOpen = metadataFlow && runActive && losesTransaction
   // The Session's status reads each render's facts, written only when they changed.
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {

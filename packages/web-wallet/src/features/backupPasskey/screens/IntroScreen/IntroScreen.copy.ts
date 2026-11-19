@@ -1,15 +1,13 @@
 export default {
   title: "Add a backup passkey",
   lead: "A backup passkey lets you recover your funds if you lose access to your sign-up passkey.",
-  // Proposed.
   back: "Back",
   cost: "Cost",
   costValue: "About {amount}",
   costHint: {
     title: "How the cost adds up",
-    // Proposed.
     fixed: "Service fees, which don't change",
-    // Proposed: gas, and Faster's tip.
+    // Gas, and Faster's tip.
     network: "Network fees, which vary",
     note: "You'll see the exact amount before you pay.",
   },
@@ -17,13 +15,11 @@ export default {
   timeValue: "About {minutes} min",
   next: "What happens next?",
   steps: {
-    // Proposed.
     save: "Save your backup passkey",
     saveWhere: "On the device you pick next",
     saveHere: "With your browser's passkey prompt",
     approve: "Approve with your current passkey",
     approveDetail: "The passkey you signed in with",
-    // Proposed.
     wait: "Wait for confirmation",
     waitDetail: "Feel free to close this tab.",
     waitFor: "About {minutes} min. Feel free to close this tab.",
@@ -36,7 +32,7 @@ export default {
     many: "Your {count} open payment links will be cancelled",
     manyDetail: "Their funds move with your balance.",
   },
-  // Proposed: opens the picker.
+  // Opens the picker.
   choose: "Choose where to save it",
   // Opens the browser's passkey prompt where there is no picker.
   continue: "Continue",

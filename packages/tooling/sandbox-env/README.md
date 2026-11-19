@@ -25,7 +25,7 @@ pnpm oxide:sandbox:roll-portal
 
 `pnpm oxide:sandbox:deploy` deploys and configures the Oxide-owned contracts. It writes the sandbox manifest to `packages/backend/config-service/generated/oxide/sandbox.json` (which config-service serves), a `.env.sandbox` beside each service that reads one, and the local Oxide `Registry` resolver record mobile uses before account-service registration. If every `OXIDE_SANDBOX_*` output env var is already supplied, it skips deployment and only writes config for the DAI bridge from those addresses.
 
-The manifest has one schema 5 deployment, label `sandbox`, with two bridges: DAI, the fee token that names register in, and Sky savings' sUSDS. Both Portals come from the deployment's one `PortalFactory` and share its `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, its L2 Broadcaster, its operation executor and its one mock enclave. Each L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. The fee token's bridge is listed last. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the `TeeRegistry`, which covers every bridge.
+The manifest has one schema 5 deployment, label `sandbox`, with two bridges: DAI, the fee token that names register in, and Sky savings' sUSDS. Both Portals come from the deployment's one `PortalFactory` and share its `TeeRegistry`, which admits the sandbox PCR0 through the shared `MockNitroValidator`, its L2 Broadcaster, its operation executor and its one mock enclave. Each L2 `OxideToken` is counterfactual: the deploy publishes it for the portal address the factory predicts, then deploys that portal. The fee token's bridge is listed last. It also deploys the `StablecoinWithdrawalExecutor` the wallet's withdrawals to a recipient pay, with its `StablecoinWithdrawalSubsidy`, priced from a zero start price and funded so that a relayer's release through it is paid. `scripts/registerSandboxEnclave.ts` registers a running mock enclave on the `TeeRegistry`, which covers every bridge.
 
 One `ForwardingTable` has a row for each bridge, and every SIPA commits to it. DAI's row lists the deposit, registration and metadata-update intents with no beneficiary fee. sUSDS's row lists the deposit intent with a beneficiary fee of 0.01 sUSDS (`OXIDE_SANDBOX_SKY_BENEFICIARY_FEE`). The table's beneficiary is the stand-in FPC funder, anvil account 1 (`OXIDE_SANDBOX_FEE_BENEFICIARY`), which is also registration fee beneficiary 1. Each row has its own `DepositSubsidy`, and resolver-service watches both tokens.
 
@@ -149,7 +149,7 @@ From a clean checkout to a completed move. The times and balances are one run's,
    ...
    >>> config profile OK (http://localhost:8083/profiles/sandbox.json)
    ...
-   Stack is up. Next:
+   Stack is up. Next (or rerun with --wallet):
    ```
 
 4. Make an account (6 s) and fund it with mainnet DAI (8 s). The other commands run from this package too. Each prints a few lines of the sdk's own first, left out below.

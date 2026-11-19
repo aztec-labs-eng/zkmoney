@@ -18,14 +18,18 @@ import type { EntryFacts } from "../../../src/features/backupPasskey/backupPassk
 import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterWithdrawal"
 import {
   pendingRecord,
+  promptsLine,
   recoveryKey,
+  selectAddBadge,
   selectAddStep,
   selectBackupScreen,
+  selectSheetClose,
   type AddStep,
   type BackupScreen,
   type BackupScreenInput,
   type EntryInput,
   type KeysRead,
+  type MoveTokens,
 } from "../../../src/features/backupPasskey/backupScreen"
 import { createdRecord, PLAN, sent, signedRecord, SIPA, word } from "../../support/backupAdd"
 
@@ -412,7 +416,7 @@ describe("selectBackupScreen, a saved rotation", () => {
 })
 
 describe("selectBackupScreen, the move's rows", () => {
-  const TOKENS = { main: "0xMAIN", savings: "0xsave" }
+  const TOKENS = { main: "0xMAIN", savings: ["0xsave", "0xVAULT"] }
   type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
   type Chunk = Run["chunks"][number]
   type Link = NonNullable<BackupRotationRecord["refunds"]>["links"][number]
@@ -431,7 +435,7 @@ describe("selectBackupScreen, the move's rows", () => {
   const links = (...states: Link["state"][]) => ({
     refunds: { links: states.map((state, i) => ({ link: `l${i}`, state })) },
   })
-  const rows = (over: Partial<BackupRotationRecord>, tokens: { main: string } | null = TOKENS) => {
+  const rows = (over: Partial<BackupRotationRecord>, tokens: MoveTokens | null = TOKENS) => {
     const screen = at(movedRecord(over), {}, tokens ? { tokens } : {})
     return screen.id === "finish" ? screen.progress.rows : undefined
   }
@@ -492,7 +496,19 @@ describe("selectBackupScreen, the move's rows", () => {
       { kind: "other", state: "next" },
     ])
     const savings = { move: { runs: [run([chunk("0xsave", "mined")])] } }
-    expect(rows(savings, { main: "0xmain" })).toEqual([{ kind: "other", state: "done" }])
+    expect(rows(savings, { main: "0xmain", savings: [] })).toEqual([
+      { kind: "other", state: "done" },
+    ])
+  })
+
+  it("counts every vault's shares in the one Savings row", () => {
+    const move = (...chunks: Chunk[]) => rows({ move: { runs: [run(chunks)] } })
+    expect(move(chunk("0xsave", "mined"), chunk("0xvault", "planned"))).toEqual([
+      { kind: "savings", state: "next" },
+    ])
+    expect(move(chunk("0xsave", "mined"), chunk("0xvault", "mined"))).toEqual([
+      { kind: "savings", state: "done" },
+    ])
   })
 
   it("keeps the paylinks row done beside a run only when a link was taken back", () => {
@@ -634,42 +650,55 @@ describe("selectAddStep", () => {
     resume,
     approving: false,
   })
-  /** Each phase, with the screen its sheet opens on and the step Home and Settings show. */
-  type Row = [BackupRotationRecord, ResumeAnswer, BackupScreen["id"], AddStep["kind"] | undefined]
+  /**
+   * Each phase, with the screen its sheet opens on, the step Home and Settings show, and how the
+   * Passkeys sheet closes.
+   */
+  type Row = [
+    BackupRotationRecord,
+    ResumeAnswer,
+    BackupScreen["id"],
+    AddStep["kind"] | undefined,
+    ReturnType<typeof selectSheetClose>,
+  ]
   const phases: Row[] = [
-    [createdRecord(), {}, "approve", "resume"],
-    [signedRecord(), {}, "approve", "resume"],
-    [signedRecord({ phase: "published" }), { wait: "funding" }, "approve", "resume"],
-    [signedRecord({ phase: "published", ...landing }), {}, "adding", "adding"],
-    [signedRecord({ phase: "funded", ...landing }), {}, "adding", "adding"],
-    [signedRecord({ phase: "swept", ...landing }), {}, "adding", "adding"],
-    [signedRecord({ phase: "installed" }), {}, "adding", "adding"],
-    [parked("route", landing), {}, "adding", "adding"],
-    [signedRecord({ phase: "rerooted" }), {}, "finish", "adding"],
-    [movedRecord(), { wait: "approval" }, "finish", "finish"],
-    [movedRecord(), { wait: "uses" }, "finish", "adding"],
+    [createdRecord(), {}, "approve", "resume", "asks"],
+    [signedRecord(), {}, "approve", "resume", "asks"],
+    [signedRecord({ phase: "published" }), { wait: "funding" }, "approve", "resume", "asks"],
+    [signedRecord({ phase: "published", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "funded", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "swept", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "installed" }), {}, "adding", "adding", "holds"],
+    [parked("route", landing), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "rerooted" }), {}, "finish", "adding", "asks"],
+    [movedRecord(), { wait: "approval" }, "finish", "finish", "asks"],
+    [movedRecord(), { wait: "uses" }, "finish", "adding", "holds"],
+    [movedRecord(), { wait: "link" }, "finish", "adding", "holds"],
     [
       parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }) }),
       {},
       "finish",
       "finish",
+      "asks",
     ],
-    [signedRecord({ phase: "done" }), {}, "done", undefined],
-    [signedRecord({ phase: "conflict" }), {}, "failed", undefined],
-    [parked("route", { suspended: "signed" }), {}, "failed", undefined],
-    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", undefined],
+    [signedRecord({ phase: "done" }), {}, "done", undefined, "closes"],
+    [signedRecord({ phase: "conflict" }), {}, "failed", undefined, "closes"],
+    [parked("route", { suspended: "signed" }), {}, "failed", undefined, "closes"],
+    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", undefined, "closes"],
     [
       signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
       {},
       "recovery",
       undefined,
+      "closes",
     ],
   ]
 
   it("follows the screen the add's sheet opens on, for every phase", () => {
-    for (const [record, resume, screen, step] of phases) {
+    for (const [record, resume, screen, step, closing] of phases) {
       expect(at(record, resume).id).toBe(screen)
       expect(selectAddStep(record, { drive: drive(record, resume) })?.kind).toBe(step)
+      expect(selectSheetClose(record, drive(record, resume))).toBe(closing)
     }
   })
 
@@ -725,6 +754,31 @@ describe("selectAddStep", () => {
     expect(selectAddStep(record, { drive: drive(record), now: 5 * MIN })).toEqual({
       kind: "adding",
     })
+  })
+})
+
+describe("selectAddBadge", () => {
+  it.each([
+    ["on its tracker", signedRecord(), "finishSetup"],
+    ["off its tracker", signedRecord({ phase: "conflict" }), "pending"],
+    [
+      "finished and left",
+      signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) }),
+      undefined,
+    ],
+  ] as const)("badges Settings' Passkeys row for a saved add %s", (_, saved, badge) => {
+    expect(selectAddBadge(saved)).toBe(badge)
+  })
+})
+
+describe("promptsLine", () => {
+  it.each([
+    [3, "count"],
+    [1, "one"],
+    [0, "none"],
+    ["several", "several"],
+  ] as const)("counts %s prompts left with the %s line", (left, line) => {
+    expect(promptsLine(left)).toBe(line)
   })
 })
 
@@ -937,7 +991,7 @@ describe("selectBackupScreen, the add", () => {
     const short = { ...FACTS, balance: DAI }
     expect(select({ entry: entry({ facts: short }), start: "intro" })).toEqual({
       id: "lowBalance",
-      funding: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
+      need: 2n * DAI,
       have: DAI,
     })
     const more = { ...short, withdrawalInFlight: true }

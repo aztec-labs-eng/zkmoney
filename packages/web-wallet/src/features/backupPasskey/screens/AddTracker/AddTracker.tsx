@@ -86,7 +86,6 @@ export function AddTracker({
 }) {
   const { step, stage, relanding } = screen.progress
   const approver = approverOf(screen)
-  const approved = fmt(copy.approved, { approver })
   const kept = screen.failure ? failedLine(screen.failure) : prompt
   const shown = kept ?? (relanding ? RELANDING : line)
   // Any action in flight, such as a retry, turns a failed step's ring again.
@@ -104,7 +103,7 @@ export function AddTracker({
     { label: copy.saved, detail: savedLine(screen.savedIn), state: "done" },
     step > 2
       ? {
-          label: approved,
+          label: fmt(copy.approved, { approver }),
           // What left the balance, as the pay button named it.
           detail:
             screen.paid === undefined
@@ -112,8 +111,8 @@ export function AddTracker({
               : fmt(copy.paid, { amount: usdFromCents(addCost(screen.paid).total) }),
           state: "done",
         }
-      : // The payment is on this step too, so it stays current once approved.
-        { label: stage === "sign" ? fmt(copy.approve, { approver }) : approved, ...at(2) },
+      : // The payment is on this step too, so once approved it names the payment and stays current.
+        { label: stage === "sign" ? fmt(copy.approve, { approver }) : copy.pay, ...at(2) },
     step > 3
       ? { label: copy.confirmed, detail: copy.confirmedDetail, state: "done" }
       : { label: step === 3 ? copy.waiting : copy.wait, ...at(3) },

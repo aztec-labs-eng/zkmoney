@@ -37,6 +37,7 @@ import {
   keyedService,
   loadOxideManifestTuple,
   rpcOriginChain,
+  savingsHolding,
   savingsHoldings,
   sipaIntentName,
   fixed,
@@ -186,14 +187,14 @@ export function createPageChain(
           }),
   })()
   const holdings = query<[], DeploymentHoldings>("holdings", {
-    load: async (signal) => pinnedHoldings(await deployment.read(signal)),
+    load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
   })()
   const holdingPrice = holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
     load: async (signal) => {
-      const sky = savingsHoldings(await holdings.read(signal), config.holdings)
+      const priced = savingsHoldings(await holdings.read(signal), config.holdings)
       return Promise.all(
-        sky.map(async (holding): Promise<SavingsPriceRead> => {
+        priced.map(async (holding): Promise<SavingsPriceRead> => {
           const entry = holdingPrice(holding)
           const read = await bestEffort("unknown", entry.read(signal))
           signal.throwIfAborted()
@@ -327,13 +328,20 @@ export function createPageChain(
     load: (rowToken) => activeCapacityKey({ config, chain: reads }, rowToken),
     retry: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 },
   })
+  const paylinkTuples = query<[string], OxideEnvTuple>("paylinkTuple", {
+    load: async (token) => (await paylinkSource()).paylinkTuple({ config, chain: reads }, token),
+  })
   const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
     load: async (token) => {
       const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
         paylinkSource(),
         withdrawalFee(),
       ])
-      return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
+      return withdrawalExecutor(
+        reads,
+        await paylinkTuple({ config, chain: reads }, token),
+        "stablecoin",
+      )
     },
   })
   const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
@@ -455,10 +463,11 @@ export function createPageChain(
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
       load: async (signal) => {
         const { withdrawalExecutor } = await withdrawalFee()
-        return withdrawalExecutor(reads, await tuple.read(signal))
+        return withdrawalExecutor(reads, await tuple.read(signal), "stablecoin")
       },
     })(),
     paylinkExecutor: paylinkExecutors,
+    paylinkTuple: paylinkTuples,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
     async teeSignerOfToken(token) {
       const [bridge, { portal }] = await Promise.all([
@@ -483,7 +492,7 @@ export function createPageChain(
     savingsPrices,
     savingsPrice: query<[], SavingsPrice | null>("savingsPrice", {
       load: async (signal) => {
-        const [holding] = savingsHoldings(await holdings.read(signal), config.holdings)
+        const holding = savingsHolding(await holdings.read(signal), config.holdings)
         return holding ? { ...(await holdingPrice(holding).read(signal)), holding } : null
       },
       poll: HOLDING_PRICE_EVERY_MS,
