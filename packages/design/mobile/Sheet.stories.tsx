@@ -1,28 +1,47 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
+import { useState } from "react"
 import { action } from "storybook/actions"
+import { AmountField } from "./AmountField"
 import { Button } from "./Button"
 import { DetailRows } from "./DetailRows"
 import { Disc } from "./Disc"
 import { Sheet } from "./Sheet"
 import { SheetHead } from "./SheetHead"
 
-function Review({ onClose }: { onClose(): void }) {
+function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState("")
+  const close = () => {
+    onClose()
+    setOpen(false)
+  }
+  if (!open) return <Button title="Open the sheet" onPress={() => setOpen(true)} />
   return (
-    <Sheet onClose={onClose}>
+    <Sheet onClose={close}>
       <SheetHead
         title="Send via paylink"
         mark={<Disc icon="link" />}
-        onBack={onClose}
-        onClose={onClose}
+        onBack={close}
+        onClose={close}
       />
-      <DetailRows
-        rows={[
-          ["Amount", "$5.00"],
-          ["Fee", "Free"],
-          ["Expiry", "30 days"],
-        ]}
-      />
-      <Button title="Create paylink" onPress={onClose} />
+      {typing ? (
+        <AmountField
+          label="Amount"
+          value={amount}
+          onChangeText={setAmount}
+          autoFocus
+          note="Balance: $4,820.15"
+        />
+      ) : (
+        <DetailRows
+          rows={[
+            ["Amount", "$5.00"],
+            ["Fee", "Free"],
+            ["Expiry", "30 days"],
+          ]}
+        />
+      )}
+      <Button title="Create paylink" onPress={close} />
     </Sheet>
   )
 }
@@ -38,3 +57,5 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const PaylinkReview: Story = {}
+
+export const PaylinkAmount: Story = { args: { typing: true } }
