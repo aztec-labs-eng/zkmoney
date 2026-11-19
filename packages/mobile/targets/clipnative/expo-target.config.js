@@ -10,4 +10,6 @@ module.exports = (config) => ({
   // The native prover, and so the app, loads on no earlier iOS (docs/mobile/README.md#proving).
   deploymentTarget: "18.4",
   entitlements: appClipEntitlements(config),
+  // @bacons/apple-targets bundles the app's JavaScript into every clip unless told not to.
+  exportJs: false,
 })
