@@ -109,7 +109,7 @@ export interface WithdrawContext {
   routes: readonly BridgeOutChain[]
   /** The coins Ethereum lands. */
   ethCoins: readonly WithdrawalReceiveAsset[]
-  /** A gas share can land: the swap stack runs, and the recipient is neither Cash nor a contract. */
+  /** A gas share can land: the executor pays mainnet DAI, and the recipient is neither Cash nor a contract. */
   gasOffered: boolean
   /** The recipient's L1 reads: a contract, holds ETH, never used. */
   contract: boolean
@@ -138,7 +138,7 @@ export interface WithdrawBalance {
   txAmountCap?: bigint
 }
 
-/** Dollars of DAI that land as ETH, on top of the funds. At most `MAX_DAI_FOR_GAS`. */
+/** Dollars of DAI that land as ETH, on top of the funds; within the executor's gas share cap. */
 export const GAS_CHIPS: readonly bigint[] = [0n, 1n, 5n, 10n, 15n].map(
   (d) => d * 10n ** BigInt(DEFAULT_DECIMALS),
 )

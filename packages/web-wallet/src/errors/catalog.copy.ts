@@ -163,6 +163,8 @@ export default {
   "withdraw.bridgeBelowFloor": "This amount is too small to bridge.",
   "withdraw.escrowRan": "This escrow has already run. The record will update shortly.",
   "withdraw.recoveryAccountMismatch": "This wallet can't recover this withdrawal.",
+  "withdraw.gasShareToContract":
+    "This address is a contract, which can't take ETH for gas. Withdraw without gas.",
   "withdraw.detailsUnstored":
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
   // Proposed copy for the Savings move refusals, pending review.

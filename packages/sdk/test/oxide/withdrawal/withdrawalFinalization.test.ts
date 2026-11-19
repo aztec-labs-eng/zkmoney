@@ -12,9 +12,11 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   numberToHex,
+  parseAbi,
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
+import { MAINNET_WETH } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 
@@ -217,5 +219,35 @@ describe("recoveryIn", () => {
       getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
     } as unknown as PublicClient
     await expect(reader(down).recoveryIn!(TX1, EXECUTOR, WID_A)).rejects.toThrow("rpc down")
+  })
+})
+
+describe("gasShareIn", () => {
+  const WETH = MAINNET_WETH.toString() as Hex
+  const WITHDRAWAL = parseAbi(["event Withdrawal(address indexed src, uint256 wad)"])
+  const unwrapped = (weth: Hex, src: Hex, wad: bigint) => ({
+    address: weth,
+    topics: encodeEventTopics({ abi: WITHDRAWAL, eventName: "Withdrawal", args: { src } }),
+    data: encodeAbiParameters([{ type: "uint256" }], [wad]),
+    blockNumber: 7n,
+    transactionHash: TX1,
+    logIndex: 0,
+  })
+  const receipt = (logs: ReturnType<typeof unwrapped>[]) =>
+    ({ getTransactionReceipt: vi.fn(async () => ({ logs })) } as unknown as PublicClient)
+
+  it("reads the ETH the executor unwrapped from WETH, and none when it skipped the share", async () => {
+    const paid = receipt([unwrapped(WETH, OTHER_PORTAL, 5n), unwrapped(WETH, EXECUTOR, 7n)])
+    expect(await reader(paid).gasShareIn!(TX1, EXECUTOR)).toBe(7n)
+    expect(await reader(receipt([])).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+    const forged = receipt([unwrapped(OTHER_PORTAL, EXECUTOR, 7n)])
+    expect(await reader(forged).gasShareIn!(TX1, EXECUTOR)).toBe(0n)
+  })
+
+  it("propagates RPC errors: the answer decides what the screens say arrived", async () => {
+    const down = {
+      getTransactionReceipt: vi.fn(async () => Promise.reject(new Error("rpc down"))),
+    } as unknown as PublicClient
+    await expect(reader(down).gasShareIn!(TX1, EXECUTOR)).rejects.toThrow("rpc down")
   })
 })

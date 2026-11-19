@@ -33,17 +33,18 @@ const STABLECOIN_PAYLOAD_BYTES = 101
 
 /**
  * The recipient and relayer tip of a plain withdrawal's payload, in the layout of the executor that reads it, and a
- * stablecoin payload's route and minimum. The length tells the two apart whatever executor address a burn named, so a
- * past executor reads too.
+ * stablecoin payload's route, minimum and gas share. The length tells the two apart whatever executor address a burn
+ * named, so a past executor reads too.
  */
 export function decodeWalletWithdrawalPayload(payload: Buffer): {
   recipient: EthAddress
   relayerTip: bigint
-  stablecoin?: Pick<StablecoinWithdrawalPayload, "route" | "minOut">
+  stablecoin?: Pick<StablecoinWithdrawalPayload, "route" | "minOut" | "daiForGas">
 } {
   if (payload.length !== STABLECOIN_PAYLOAD_BYTES) return decodePlainWithdrawalPayload(payload)
-  const { recipient, relayerTip, route, minOut } = decodeStablecoinWithdrawalPayload(payload)
-  return { recipient, relayerTip, stablecoin: { route, minOut } }
+  const { recipient, relayerTip, route, minOut, daiForGas } =
+    decodeStablecoinWithdrawalPayload(payload)
+  return { recipient, relayerTip, stablecoin: { route, minOut, daiForGas } }
 }
 
 /** The recovery chunk events `op`'s burn emits. */

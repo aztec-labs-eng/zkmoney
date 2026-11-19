@@ -176,6 +176,9 @@ export default {
     coin: "{received} {coin}",
     body: "{amount} reaches {name} on {chain}.",
     bodyGas: "{amount} reaches {name} on {chain}, with {gas} of ETH for gas.",
+    bodyGasDelivered: "{amount} reaches {name} on {chain}, with {gas} ETH for gas.",
+    bodyGasSkipped:
+      "{amount} reaches {name} on {chain}. The ETH for gas swap failed, so that share arrived as {coin}.",
     note: "You can find it in {activity}.",
     activity: "Activity",
     done: "Done",

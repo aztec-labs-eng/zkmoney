@@ -172,18 +172,25 @@ export interface WithdrawalRecord {
   }
 
   /**
-   * A USDC or USDT payout: the burn pays `recipient` through the stablecoin withdrawal executor, which swaps the DAI
-   * into `output` at release. A swap that cannot pay `minOut` reverts the release, and the payout's recovery account
-   * can then `recover` it as DAI. `receivedAmount` counts `output`.
+   * A payout the stablecoin withdrawal executor swaps at release: the burn pays `recipient`, and the executor swaps
+   * `daiForGas` to ETH, then the rest into `output`. A swap that cannot pay `minOut` reverts the release, and the
+   * payout's recovery account can then `recover` it as DAI. `receivedAmount` counts `output`.
    */
   stablecoinPayout?: {
-    output: "USDC" | "USDT"
-    /** The least the recipient gets, in `output`'s units (bigint as string). */
+    output: "DAI" | "USDC" | "USDT"
+    /** The least the recipient gets, in `output`'s units (bigint as string); 0 for DAI. */
     minOut: string
+    /** DAI the executor swaps to ETH for gas (bigint as string). Absent without a gas share. */
+    daiForGas?: string
     /** What the payout's recovery salt derives from. */
     nonce: Hex
     /** What the quote at confirm expected, in `output`'s units (bigint as string); absent on a rebuilt record. */
     estimatedOut?: string
+    /** The ETH the quote at confirm expected for gas, wei (bigint as string). */
+    estimatedGasOut?: string
+    /** The ETH the release bought for gas, wei (bigint as string). "0" when the pool was off the price feed and the
+     *  executor left the DAI in `output`. Absent until the release is read. */
+    gasDelivered?: string
   }
 
   /** The vault move a burn funds through the multi-step executor; its move record holds the rest. */

@@ -170,7 +170,7 @@ export async function recoverSwapWithdrawal(
 }
 
 /**
- * Send a delayed USDC or USDT payout's DAI to `opts.destination` (the recipient by default): the stablecoin
+ * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
  * withdrawal executor's `recover` releases the withdrawal itself, and the account's passkey signs.
  */
 export async function recoverStablecoinPayout(
