@@ -213,11 +213,11 @@ function RouletteTable({
       {table?.phase === "open" && !own && (
         <section className={shared.card}>
           {mySeat >= 0 ? (
-            <span className={shared.rowTitle}>
+            <span className={`${shared.rowTitle} ${styles.status}`}>
               <Spinner size={14} /> {copy.waiting}
             </span>
           ) : step.kind === "locking" || step.kind === "seating" ? (
-            <span className={shared.rowTitle}>
+            <span className={`${shared.rowTitle} ${styles.status}`}>
               <Spinner size={14} />{" "}
               {step.kind === "locking" ? fmt(copy.locking, { lock }) : copy.seating}
             </span>
@@ -240,7 +240,7 @@ function RouletteTable({
       )}
       {table?.phase === "open" && own && (
         <section className={shared.card}>
-          <span className={shared.rowTitle}>
+          <span className={`${shared.rowTitle} ${styles.status}`}>
             <Spinner size={14} /> {copy.waiting}
           </span>
         </section>
@@ -273,7 +273,7 @@ function Spin({
   refund: (seat: Seat) => void
 }) {
   const [done, setDone] = useState(false)
-  const tags = table.seats.map((s) => `@${s.tag}`)
+  const tags = table.seats.map((s) => (s.tag === myTag ? copy.you : `@${s.tag}`))
   const strip = Array.from({ length: REEL_ROUNDS }, () => tags).flat()
   strip.push(...tags.slice(0, table.loser + 1))
   const stop = { "--reel-stop": `-${(strip.length - 1) * 56}px` } as CSSProperties

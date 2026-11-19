@@ -1,5 +1,6 @@
 .reel {
   position: relative;
+  width: 100%;
   height: 56px;
   overflow: hidden;
   border-radius: 12px;
@@ -62,4 +63,10 @@
   flex-direction: column;
   gap: 12px;
   width: 100%;
+  text-align: left;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
