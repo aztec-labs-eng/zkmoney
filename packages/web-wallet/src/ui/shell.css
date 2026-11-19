@@ -1738,6 +1738,13 @@ dialog.ww-modal-overlay[data-closing] {
     flex: none;
     overscroll-behavior-y: none;
   }
+  /* Safari ignores overscroll-behavior on a box with nothing to scroll (WebKit 243452). On a page
+     shorter than the screen, a swipe then reaches the window, which bounces the whole page and
+     pulls to refresh. The window never scrolls in the shell, so it does not bounce either. */
+  html:has(.ww-shell),
+  body:has(.ww-shell) {
+    overscroll-behavior-y: none;
+  }
   .ww-content {
     min-height: 100svh;
     padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right))
