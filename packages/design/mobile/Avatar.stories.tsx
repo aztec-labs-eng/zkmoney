@@ -17,5 +17,5 @@ export const Other: Story = { args: { name: "Bo" } }
 
 export const Large: Story = { args: { name: "@alice", size: size.resultMark } }
 
-/** A renamed contact keeps their tag's colors. */
-export const Renamed: Story = { args: { name: "Ada Lovelace", colorKey: "ada" } }
+/** A renamed contact shows their new name's initial. */
+export const Renamed: Story = { args: { name: "Ada Lovelace" } }

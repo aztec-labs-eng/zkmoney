@@ -40,6 +40,12 @@ test("a transfer's row names its verified name, a sent-to address, else the web'
     const row = rowView(item)
     assert.deepEqual([row.counterparty, row.amount, row.status], [title, amount, undefined])
     assert.deepEqual(row.avatar, { name: title })
+    assert.deepEqual(
+      row.mark,
+      item.direction === "in"
+        ? { icon: "arrow-down-left", tone: "credit" }
+        : { icon: "arrow-up-right", tone: "debit" },
+    )
   }
 })
 
@@ -47,10 +53,10 @@ test("a pending or failed transfer carries its badge, and a pending one the cloc
   const pending = rowView(transfer("out", { tag: "bob" }, "pending"))
   assert.deepEqual(pending.status, { label: copy.status.pending, tone: "pending" })
   assert.deepEqual(pending.avatar, { icon: "clock-outline" })
-  assert.deepEqual(rowView(transfer("out", { tag: "bob" }, "failed")).status, {
-    label: copy.status.failed,
-    tone: "failed",
-  })
+  assert.deepEqual(pending.mark, { icon: "arrow-up-right", tone: "pending" })
+  const failed = rowView(transfer("out", { tag: "bob" }, "failed"))
+  assert.deepEqual(failed.status, { label: copy.status.failed, tone: "failed" })
+  assert.deepEqual(failed.mark, { icon: "arrow-up-right", tone: "failed" })
 })
 
 test("a deposit credits its net, and shows a gross that may never reach the balance unsigned", () => {

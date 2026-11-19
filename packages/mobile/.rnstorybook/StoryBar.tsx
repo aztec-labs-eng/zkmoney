@@ -1,6 +1,15 @@
 import { Pressable, StyleSheet, View } from "react-native"
 import { storyNameFromExport, toId } from "storybook/internal/csf"
-import { color, Icon, opacity, radius, space, Text, type IconName } from "@obsidion/mobile-ds"
+import {
+  Icon,
+  type IconName,
+  opacity,
+  radius,
+  space,
+  Text,
+  themedStyles,
+  usePalette,
+} from "@obsidion/mobile-ds"
 import { components, open, visited, type Overview } from "./catalog"
 import * as overview from "./Overview.stories"
 
@@ -18,6 +27,8 @@ const overviews: Overview[] = Object.entries(overviewStories).map(([key, story])
  * component's stories, and the stories before and after it in the navigator.
  */
 export function StoryBar({ storyId }: { storyId: string }) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const stories = components().flatMap((entry) =>
     entry.variants.map((variant, index) => ({ entry, variant, index })),
   )
@@ -54,6 +65,8 @@ export function StoryBar({ storyId }: { storyId: string }) {
 }
 
 function Step({ icon, label, to }: { icon: IconName; label: string; to?: string }) {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
     <Pressable
       accessibilityRole="button"
@@ -77,7 +90,7 @@ function backTo(group: string): Overview {
   return own ?? overviews.find((overview) => !overview.group) ?? overviews[0]
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -98,9 +111,9 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: radius.full,
     borderWidth: 1,
-    borderColor: color.glassRim,
-    backgroundColor: color.glass,
+    borderColor: color.control,
+    backgroundColor: color.tile,
   },
   off: { opacity: opacity.off },
   pressed: { opacity: opacity.pressed },
-})
+}))

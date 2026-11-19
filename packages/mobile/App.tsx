@@ -18,7 +18,7 @@ function App() {
   return (
     <SafeAreaProvider>
       <Root engine={engine} testPasskey={testPasskey} />
-      <StatusBar style="light" />
+      <StatusBar style="auto" />
     </SafeAreaProvider>
   )
 }

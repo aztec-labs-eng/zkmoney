@@ -4,7 +4,7 @@ import { Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
   Button,
-  color,
+  type DetailItem,
   DetailRows,
   Disc,
   HashLink,
@@ -14,7 +14,7 @@ import {
   size,
   space,
   StatusBadge,
-  type DetailItem,
+  usePalette,
 } from "@obsidion/mobile-ds"
 import {
   expiryLabel,
@@ -113,6 +113,7 @@ export function TxDetailSheet({
 
 /** Over the title: a made link's mark, the item's glyph, else whoever the funds moved with. */
 function Mark({ item }: { item: ActivityItem }) {
+  const { color } = usePalette()
   if (item.kind === "paylink" && item.created) return <Disc icon="link" size={size.optionMark} />
   const { avatar } = rowView(item)
   if ("icon" in avatar) {

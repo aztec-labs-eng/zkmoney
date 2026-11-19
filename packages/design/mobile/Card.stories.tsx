@@ -8,13 +8,13 @@ const meta = {
   component: Card,
   args: {
     padding: space[16],
-    style: { gap: space[8] },
+    style: { gap: space[4] },
     children: [
-      <Text key="title" variant="bodyBold">
-        Send
+      <Text key="title" variant="label">
+        Send a paylink
       </Text>,
       <Text key="line" variant="caption" tone="secondary">
-        A page's panel, on the glow.
+        A tile that lifts its content off the page.
       </Text>,
     ],
   },
@@ -23,25 +23,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-export const Glass: Story = {}
+export const Tile: Story = {}
 
-export const Surface: Story = {
+export const Signing: Story = {
   args: {
-    tone: "surface",
-    children: [
-      <Text key="title" variant="label">
-        Transactions
-      </Text>,
-      <Text key="line" variant="caption" tone="secondary">
-        Home's card of recent rows.
-      </Text>,
-    ],
-  },
-}
-
-export const Sheet: Story = {
-  args: {
-    tone: "sheet",
     padding: space[24],
     style: { alignItems: "center", gap: space[16] },
     children: <Text variant="stage">Signing in…</Text>,

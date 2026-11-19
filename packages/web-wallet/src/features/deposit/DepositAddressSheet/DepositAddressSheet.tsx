@@ -405,7 +405,8 @@ export function DepositAddressSheet({
             ring={stage.ring}
             front={<CoinIcon token={token} size={RING_TOKEN_SIZE} />}
             back={<ChainIcon chainId={chainId} name={chainName} size={RING_TOKEN_SIZE} />}
-            landing={<CoinIcon token={swapInto ?? token} size={RING_TOKEN_SIZE} />}
+            landing={<CoinIcon token={token} size={RING_TOKEN_SIZE} />}
+            credited={swapInto && <CoinIcon token={swapInto} size={RING_TOKEN_SIZE} />}
             blocks={stage.blocks}
           />
           {/* Funds wait at the address until its broadcast lands. */}
