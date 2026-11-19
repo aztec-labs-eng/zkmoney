@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, gradient, opacity, radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface ButtonProps {
   title: string
@@ -21,6 +22,8 @@ export function Button({
   isDisabled,
   onPress,
 }: ButtonProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const ink = buttonStyle === "gradient" ? color.white : color.textPrimary
   return (
     <Pressable
@@ -46,7 +49,7 @@ export function Button({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   button: {
     minHeight: size.cta,
     paddingHorizontal: space[24],
@@ -58,4 +61,4 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: color.control },
   off: { opacity: opacity.off },
   body: { flexDirection: "row", alignItems: "center", gap: space[8] },
-})
+}))

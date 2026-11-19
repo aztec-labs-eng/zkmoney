@@ -1,9 +1,10 @@
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { type BadgeTone } from "./StatusBadge"
 import { Text } from "./Text"
-import { color, gradient, radius, size, space, tone as tones } from "./tokens"
+import { radius, size, space, type Palette } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface ActivityRowAction {
   title: string
@@ -14,7 +15,7 @@ export interface ActivityRowAction {
 }
 
 /** Where a row's funds stand, which colors its disc: in, out, still on their way, or failed. */
-export type ActivityTone = keyof typeof tones
+export type ActivityTone = keyof Palette["tone"]
 
 export interface ActivityRowProps {
   /** Such as "@ada" or "Deposit". */
@@ -47,6 +48,8 @@ export function ActivityRow({
   onPress,
   accessibilityLabel,
 }: ActivityRowProps) {
+  const styles = useStyles()
+  const { color, tone: tones } = usePalette()
   const look = tones[mark.tone]
   const badge = BADGE[mark.tone]
   const top = (
@@ -115,7 +118,7 @@ export function ActivityRow({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   row: {
     gap: space[16],
     padding: space[16],
@@ -157,4 +160,4 @@ const styles = StyleSheet.create({
   },
   neutral: { backgroundColor: color.control },
   gradient: { backgroundColor: color.action, backgroundImage: gradient.brand },
-})
+}))

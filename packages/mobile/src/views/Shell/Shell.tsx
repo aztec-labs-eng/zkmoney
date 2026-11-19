@@ -11,7 +11,6 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
-  color,
   Divider,
   IdentityChip,
   layer,
@@ -19,13 +18,13 @@ import {
   MenuItem,
   radius,
   RoundButton,
-  shadow,
   size,
   space,
   TabBar,
+  type TabBarItem,
+  themedStyles,
   TopBar,
   useTabBarHeight,
-  type TabBarItem,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -92,6 +91,7 @@ export function Shell({
   bare,
   toEnd,
 }: Props) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const endedAt = useRef(0)
   const scroll = useRef<ScrollViewInstance>(null)
@@ -228,6 +228,7 @@ function Menu({
   onSignOut(): void
   onClose(): void
 }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const name = account.tag ? `@${account.tag}` : `${account.address.slice(0, 10)}…`
   return (
@@ -274,7 +275,7 @@ function Menu({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, shadow }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
   pageBody: { flexGrow: 1, paddingHorizontal: layout.pageSide, gap: space[24] },
@@ -292,4 +293,4 @@ const styles = StyleSheet.create({
     boxShadow: shadow.float,
   },
   menuFailure: { padding: space[12] },
-})
+}))

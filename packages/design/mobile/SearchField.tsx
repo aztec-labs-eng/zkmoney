@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
-import { StyleSheet, TextInput, View } from "react-native"
+import { TextInput, View } from "react-native"
 import { Icon } from "./Icon"
 import { Text } from "./Text"
-import { color, radius, shadow, size, space, type } from "./tokens"
+import { radius, size, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface SearchFieldProps {
   value: string
@@ -32,6 +33,8 @@ export function SearchField({
   results,
   alone,
 }: SearchFieldProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
     <View style={[styles.search, alone && styles.alone, focused && styles.focused]}>
       <Icon name="search-field" size={18} color={color.textSecondary} />
@@ -65,7 +68,7 @@ export function SearchField({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, shadow }) => ({
   search: {
     flex: 1,
     minHeight: size.iconButton + space[4],
@@ -103,4 +106,4 @@ const styles = StyleSheet.create({
     right: 0,
   },
   resultsAlone: { top: size.field + space[8], left: 0, right: 0 },
-})
+}))

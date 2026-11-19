@@ -1,10 +1,11 @@
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, radius, size, space } from "./tokens"
+import { radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface ListRowProps {
   /** Before the text: a disc, a spinner. */
@@ -38,6 +39,8 @@ export function ListRow({
   accessibilityHint,
   children,
 }: ListRowProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const body = (
     <>
       {leading}
@@ -89,7 +92,7 @@ export function ListRow({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: { flexDirection: "row", alignItems: "center", gap: space[16] },
   regular: { padding: space[16], borderRadius: radius[16], backgroundColor: color.tile },
   large: {
@@ -99,4 +102,4 @@ const styles = StyleSheet.create({
     borderRadius: radius[12],
   },
   text: { flex: 1, gap: space[4] },
-})
+}))

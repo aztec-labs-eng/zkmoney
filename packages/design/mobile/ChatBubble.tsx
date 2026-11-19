@@ -1,9 +1,10 @@
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { Avatar } from "./Avatar"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { badge, color, radius, size, space, type } from "./tokens"
+import { radius, size, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface ChatBubbleProps {
   /** `right` is the user's own transfer; `left` is the other person's. */
@@ -41,6 +42,8 @@ export function ChatBubble({
   accessibilityLabel,
   onPress,
 }: ChatBubbleProps) {
+  const styles = useStyles()
+  const { badge, color } = usePalette()
   const right = side === "right"
   const failed = state === "failed"
   const pillColor = failed ? badge.failed : color.textPrimary
@@ -85,7 +88,7 @@ export function ChatBubble({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: { flexDirection: "row", alignItems: "flex-end", gap: space[4] },
   rowRight: { flexDirection: "row-reverse" },
   bubble: {
@@ -117,4 +120,4 @@ const styles = StyleSheet.create({
   amount: { color: color.textPrimary },
   struck: { textDecorationLine: "line-through" },
   time: { flexDirection: "row", alignItems: "center", gap: space[8] },
-})
+}))

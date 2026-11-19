@@ -23,7 +23,7 @@ const config: ExpoConfig = {
   version: "0.0.1",
   orientation: "portrait",
   icon: "./assets/icon.png",
-  userInterfaceStyle: "dark",
+  userInterfaceStyle: "automatic",
   platforms: ["ios", "android"],
   ios: {
     supportsTablet: false,

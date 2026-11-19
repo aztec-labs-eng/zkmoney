@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, gradient, radius, space } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A filter of the Activity page: the one that is on sits on the action gradient. */
 export function Chip({
@@ -14,6 +15,7 @@ export function Chip({
   active: boolean
   onPress(): void
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -30,10 +32,11 @@ export function Chip({
 
 /** The chips' row, which wraps onto a second line when they run out of room. */
 export function ChipRow({ children }: { children: ReactNode }) {
+  const styles = useStyles()
   return <View style={styles.row}>{children}</View>
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   chip: {
     paddingVertical: space[8],
@@ -42,4 +45,4 @@ const styles = StyleSheet.create({
     backgroundColor: color.tile,
   },
   on: { backgroundColor: color.action, backgroundImage: gradient.brand },
-})
+}))

@@ -1,13 +1,15 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { Animated, StyleSheet, View } from "react-native"
+import { Animated, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { color, layer, layout, size, space } from "./tokens"
+import { layer, layout, size, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /**
  * The phone shell's top bar, floating over the page: the menu's button and the search. It fills in
  * once the page scrolls under it.
  */
 export function TopBar({ scrolled, children }: { scrolled: boolean; children: ReactNode }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const fill = useRef(new Animated.Value(0)).current
   useEffect(() => {
@@ -29,7 +31,7 @@ export function TopBar({ scrolled, children }: { scrolled: boolean; children: Re
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   fill: {
     position: "absolute",
     top: 0,
@@ -48,4 +50,4 @@ const styles = StyleSheet.create({
     gap: space[16],
     zIndex: layer.topBar,
   },
-})
+}))

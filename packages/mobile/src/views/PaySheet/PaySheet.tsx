@@ -1,12 +1,11 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState } from "react"
-import { AccessibilityInfo, Alert, Share, StyleSheet, View } from "react-native"
+import { AccessibilityInfo, Alert, Share, View } from "react-native"
 import {
   AmountField,
   Announced,
   Button,
-  color,
   DetailRows,
   Disc,
   Field,
@@ -18,6 +17,7 @@ import {
   size,
   space,
   Text,
+  themedStyles,
 } from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -54,6 +54,7 @@ const IDLE: TagCheck = { status: "idle" }
 
 /** The web wallet's pay sheet: amount, review, the passkey, and what the payment made. */
 export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
+  const styles = useStyles()
   const [step, setStep] = useState<Step>("amount")
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
@@ -210,6 +211,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
 
 /** A send the node took. */
 function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose(): void }) {
+  const styles = useStyles()
   const lead = fill(copy.sent.lead, { tag: `@${tag}` })
   // VoiceOver's focus was on the sheet's button, which is gone.
   useEffect(() => {
@@ -234,6 +236,7 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
 
 /** A paylink the node took, to share before leaving: the app shows it nowhere else. */
 function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(): void }) {
+  const styles = useStyles()
   const [kept, setKept] = useState(false)
   const [copied, setCopied] = useState(false)
   const lead = fill(copy.ready.lead, { amount })
@@ -300,7 +303,7 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   working: { alignItems: "center", gap: space[16], paddingBottom: space[8] },
   warn: { marginTop: space[40] },
   result: { alignItems: "center", gap: space[8] },
@@ -320,4 +323,4 @@ const styles = StyleSheet.create({
   },
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
-})
+}))

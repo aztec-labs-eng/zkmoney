@@ -1,8 +1,10 @@
-import { StyleSheet, View } from "react-native"
-import { color, radius, size, skeleton, space } from "./tokens"
+import { View } from "react-native"
+import { radius, size, skeleton, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** Placeholder rows while a feed loads, at the size of the rows they stand in for. */
 export function ActivityRowSkeleton({ rows }: { rows: number }) {
+  const styles = useStyles()
   return (
     <>
       {Array.from({ length: rows }, (_, i) => (
@@ -19,7 +21,7 @@ export function ActivityRowSkeleton({ rows }: { rows: number }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -31,4 +33,4 @@ const styles = StyleSheet.create({
   who: { flex: 1, gap: space[8] },
   block: { borderRadius: radius[8], backgroundColor: color.control },
   mark: { width: size.rowMark, height: size.rowMark, borderRadius: radius.full },
-})
+}))

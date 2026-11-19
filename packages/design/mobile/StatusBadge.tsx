@@ -1,13 +1,16 @@
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import { statusTones, type StatusTone } from "../core/src/components"
 import { Icon } from "./Icon"
 import { Text } from "./Text"
-import { badge, color, radius, size, space } from "./tokens"
+import { radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export type BadgeTone = StatusTone
 
 /** A transaction's status in a small capsule, its word in the status's color. */
 export function StatusBadge({ label, tone }: { label: string; tone: BadgeTone }) {
+  const styles = useStyles()
+  const { badge } = usePalette()
   const ink = badge[tone]
   return (
     <View style={styles.badge}>
@@ -19,7 +22,7 @@ export function StatusBadge({ label, tone }: { label: string; tone: BadgeTone })
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   badge: {
     flexDirection: "row",
     alignItems: "center",
@@ -29,4 +32,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     backgroundColor: color.control,
   },
-})
+}))

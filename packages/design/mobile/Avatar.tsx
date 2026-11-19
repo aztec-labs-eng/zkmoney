@@ -1,8 +1,10 @@
-import { StyleSheet, Text, View } from "react-native"
-import { color, font, radius, size } from "./tokens"
+import { Text, View } from "react-native"
+import { font, radius, size } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A person's initial on a disc. */
 export function Avatar({ name, size: diameter = size.avatar }: { name: string; size?: number }) {
+  const styles = useStyles()
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
   return (
     <View style={[styles.disc, { width: diameter, height: diameter }]}>
@@ -11,7 +13,7 @@ export function Avatar({ name, size: diameter = size.avatar }: { name: string; s
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   disc: {
     borderRadius: radius.full,
     alignItems: "center",
@@ -19,4 +21,4 @@ const styles = StyleSheet.create({
     backgroundColor: color.control,
   },
   initial: { fontFamily: font.semiBold, color: color.textPrimary },
-})
+}))

@@ -1,4 +1,4 @@
-const { copyFileSync } = require("node:fs")
+const { copyFileSync, cpSync } = require("node:fs")
 const { join } = require("node:path")
 const { withDangerousMod } = require("expo/config-plugins")
 
@@ -11,6 +11,11 @@ module.exports = (config) =>
       copyFileSync(
         join(projectRoot, "assets/LaunchScreen.storyboard"),
         join(platformProjectRoot, projectName, "SplashScreen.storyboard"),
+      )
+      cpSync(
+        join(projectRoot, "assets/LaunchBackground.colorset"),
+        join(platformProjectRoot, projectName, "Images.xcassets/LaunchBackground.colorset"),
+        { recursive: true },
       )
       return config
     },

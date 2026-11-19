@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, opacity, radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A strip that says something about the page, with the action it offers: Not in your contacts. */
 export function NoticeRow({
@@ -15,6 +16,7 @@ export function NoticeRow({
   disabled?: boolean
   onPress(): void
 }) {
+  const styles = useStyles()
   return (
     <View style={styles.row}>
       <Text variant="field" tone="secondary" style={styles.label}>
@@ -37,7 +39,7 @@ export function NoticeRow({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -57,4 +59,4 @@ const styles = StyleSheet.create({
     backgroundColor: color.control,
   },
   off: { opacity: opacity.off },
-})
+}))

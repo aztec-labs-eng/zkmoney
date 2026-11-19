@@ -1,116 +1,138 @@
 import { statusTones, type StatusTone } from "../core/src/components"
 import { staticFonts } from "../core/src/fonts"
-import { px, textStyles, themeValues, type TextStyle, type TextStyleName } from "../core/src/tokens"
+import {
+  px,
+  textStyles,
+  themeValues,
+  type TextStyle,
+  type TextStyleName,
+  type Theme,
+} from "../core/src/tokens"
 
 /**
  * The mobile design system's tokens. The colors, gradients, shadows, spacing, radii, fonts and type
  * are `@obsidion/design-core`'s, under the names the app's screens use. The sizes and the layout are
  * the app's own.
  */
-const design = themeValues("dark")
 
-export const color = {
-  canvas: design["surface-page"],
-  /** A sheet's fill. */
-  sheet: design["surface-page"],
-  /** A sheet's rim along its top. */
-  sheetRim: design["surface-control"],
-  /** The menu's fill, and its rim. */
-  menu: design["surface-tile"],
-  menuRim: design["surface-control"],
-  /** A card's, a row's, a field's, a round button's and the tab bar's fill. */
-  tile: design["surface-tile"],
-  /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
-  control: design["surface-control"],
-  /** A focused field's rim. */
-  fieldFocus: design["border-active"],
-  /** The flat color under the action gradient, for what cannot draw a gradient. */
-  action: design["border-active"],
-  /** A small label capsule's fill, such as the currency beside an amount. */
-  chip: design["surface-control"],
-  /** The dashed rim of a hint row. */
-  hintRim: design["border-hint"],
-  divider: design["surface-control"],
-  overlay: design["surface-scrim"],
-  /** The top bar's fill once a page scrolls under it. */
-  topBarFill: design["surface-page"],
-  /** The tile behind the brand lockup's art. */
-  brandTile: design["surface-canvas"],
-  textPrimary: design["text-primary"],
-  textSecondary: design["text-subtle"],
-  /** The lead under a title on a page with no shell. */
-  textLead: design["text-secondary"],
-  textMuted: design["text-subtle"],
-  bad: design["accent-pink"],
-  warn: design["accent-yellow"],
-  /** A credit's amount. */
-  good: design["accent-green"],
-  /** A pending badge. */
-  pending: design["accent-orange"],
-  /** An awaiting-claim or request badge. */
-  awaiting: design["accent-gold"],
-  qrDark: design["surface-qr"],
-  white: design["surface-white"],
-} as const
+/** The dark theme's values. Spacing, radii, fonts and type are the same in both themes. */
+const dark = themeValues("dark")
 
-export const gradient = {
-  /** The main action, the tab that is on, and an option's mark. */
-  brand: design["gradient-action"],
-} as const
+/** The colors, gradients, tones, badges, stops and shadows of one theme. */
+function palette(theme: Theme) {
+  const design = themeValues(theme)
+  return {
+    color: {
+      canvas: design["surface-page"],
+      /** A sheet's fill. */
+      sheet: design["surface-page"],
+      /** A sheet's rim along its top. */
+      sheetRim: design["surface-control"],
+      /** The menu's fill, and its rim. */
+      menu: design["surface-tile"],
+      menuRim: design["surface-control"],
+      /** A card's, a row's, a field's, a round button's and the tab bar's fill. */
+      tile: design["surface-tile"],
+      /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
+      control: design["surface-control"],
+      /** A focused field's rim. */
+      fieldFocus: design["border-active"],
+      /** The flat color under the action gradient, for what cannot draw a gradient. */
+      action: design["border-active"],
+      /** A small label capsule's fill, such as the currency beside an amount. */
+      chip: design["surface-control"],
+      /** The dashed rim of a hint row. */
+      hintRim: design["border-hint"],
+      divider: design["surface-control"],
+      overlay: design["surface-scrim"],
+      /** The top bar's fill once a page scrolls under it. */
+      topBarFill: design["surface-page"],
+      /** The tile behind the brand lockup's art, dark in both themes as the light artboards draw it. */
+      brandTile: dark["surface-canvas"],
+      /** The text on the brand tile, light in both themes. */
+      brandText: dark["text-strong"],
+      textPrimary: design["text-strong"],
+      textSecondary: design["text-subtle"],
+      /** The lead under a title on a page with no shell. */
+      textLead: design["text-secondary"],
+      textMuted: design["text-subtle"],
+      bad: design["accent-pink"],
+      warn: design["accent-yellow"],
+      /** A credit's amount. */
+      good: design["accent-good"],
+      /** A pending badge. */
+      pending: design["accent-orange"],
+      /** An awaiting-claim or request badge. */
+      awaiting: design["accent-gold"],
+      qrDark: design["surface-qr"],
+      /** A QR code's light modules, and glyphs and text on the action gradient, in both themes. */
+      white: design["surface-white"],
+    },
+    gradient: {
+      /** The main action, the tab that is on, and an option's mark. */
+      brand: design["gradient-action"],
+    },
+    /** An activity row's disc by where its funds stand: the disc, its glyph, and the badge on its corner. */
+    tone: {
+      credit: { fill: design["tone-credit-fill"], glyph: design["tone-credit-glyph"] },
+      debit: { fill: design["surface-control"], glyph: design["text-strong"] },
+      pending: {
+        fill: design["tone-pending-fill"],
+        glyph: design["tone-pending-glyph"],
+        badge: design["tone-pending-badge"],
+      },
+      failed: {
+        fill: design["tone-failed-fill"],
+        glyph: design["tone-failed-glyph"],
+        badge: design["tone-failed-badge"],
+      },
+    },
+    /** A status badge's text color, by tone. */
+    badge: Object.fromEntries(
+      Object.entries(statusTones).map(([name, { color: token }]) => [name, design[token]]),
+    ) as Readonly<Record<StatusTone, string>>,
+    /** Gradients drawn in SVG, as their stops from start to end. */
+    stops: { spinner: [design["spinner-start"], design["spinner-end"]] },
+    shadow: {
+      /** The lift of the tab bar and the menu off the page. */
+      float: design["shadow-float"],
+    },
+  } as const
+}
 
-/** An activity row's disc by where its funds stand: the disc, its glyph, and the badge on its corner. */
-export const tone = {
-  credit: { fill: design["tone-credit-fill"], glyph: design["tone-credit-glyph"] },
-  debit: { fill: design["surface-control"], glyph: design["text-primary"] },
-  pending: {
-    fill: design["tone-pending-fill"],
-    glyph: design["tone-pending-glyph"],
-    badge: design["tone-pending-badge"],
-  },
-  failed: {
-    fill: design["tone-failed-fill"],
-    glyph: design["tone-failed-glyph"],
-    badge: design["tone-failed-badge"],
-  },
-} as const
+export type Palette = ReturnType<typeof palette>
 
-/** A status badge's text color, by tone. */
-export const badge = Object.fromEntries(
-  Object.entries(statusTones).map(([name, { color: token }]) => [name, design[token]]),
-) as Readonly<Record<StatusTone, string>>
-
-/** Gradients drawn in SVG, as their stops from start to end. */
-export const stops = {
-  spinner: [design["spinner-start"], design["spinner-end"]],
-} as const
-
-export const shadow = {
-  /** The lift of the tab bar and the menu off the page. */
-  float: design["shadow-float"],
-} as const
+/**
+ * Each theme's palette. A component takes the one the phone's appearance picks, through
+ * `usePalette` or `themedStyles`.
+ */
+export const palettes: Readonly<Record<Theme, Palette>> = {
+  dark: palette("dark"),
+  light: palette("light"),
+}
 
 export const space = {
-  2: px(design["space-2"]),
-  4: px(design["space-4"]),
-  6: px(design["space-6"]),
-  8: px(design["space-8"]),
-  10: px(design["space-10"]),
-  12: px(design["space-12"]),
-  16: px(design["space-16"]),
-  20: px(design["space-20"]),
-  24: px(design["space-24"]),
-  32: px(design["space-32"]),
-  40: px(design["space-40"]),
+  2: px(dark["space-2"]),
+  4: px(dark["space-4"]),
+  6: px(dark["space-6"]),
+  8: px(dark["space-8"]),
+  10: px(dark["space-10"]),
+  12: px(dark["space-12"]),
+  16: px(dark["space-16"]),
+  20: px(dark["space-20"]),
+  24: px(dark["space-24"]),
+  32: px(dark["space-32"]),
+  40: px(dark["space-40"]),
 } as const
 
 export const radius = {
-  8: px(design["radius-8"]),
-  12: px(design["radius-12"]),
-  16: px(design["radius-16"]),
-  22: px(design["radius-22"]),
-  24: px(design["radius-24"]),
-  32: px(design["radius-32"]),
-  full: px(design["radius-full"]),
+  8: px(dark["radius-8"]),
+  12: px(dark["radius-12"]),
+  16: px(dark["radius-16"]),
+  22: px(dark["radius-22"]),
+  24: px(dark["radius-24"]),
+  32: px(dark["radius-32"]),
+  full: px(dark["radius-full"]),
 } as const
 
 export const opacity = { pressed: 0.7, off: 0.4, idle: 0.8 } as const

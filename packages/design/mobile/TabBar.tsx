@@ -1,9 +1,10 @@
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, gradient, layout, radius, shadow, size, space } from "./tokens"
+import { layout, radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface TabBarItem<K extends string> {
   name: K
@@ -34,6 +35,8 @@ export function TabBar<K extends string>({
   /** What VoiceOver calls the bar. */
   label: string
 }) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const bottom = useBottom()
   return (
     <View style={[styles.bar, { bottom }]} accessibilityRole="tablist" accessibilityLabel={label}>
@@ -61,7 +64,7 @@ export function TabBar<K extends string>({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient, shadow }) => ({
   bar: {
     position: "absolute",
     left: layout.pageSide,
@@ -90,4 +93,4 @@ const styles = StyleSheet.create({
     backgroundColor: color.action,
     backgroundImage: gradient.brand,
   },
-})
+}))

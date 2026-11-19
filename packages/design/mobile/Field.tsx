@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react"
-import { Text as NativeText, StyleSheet, TextInput, View, type TextInputProps } from "react-native"
+import { Text as NativeText, TextInput, View, type TextInputProps } from "react-native"
 import { Announced } from "./Announced"
 import { Text } from "./Text"
-import { color, radius, size, space, type } from "./tokens"
+import { radius, size, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface FieldProps
   extends Pick<
@@ -33,6 +34,8 @@ export function Field({
   autoCorrect = false,
   ...input
 }: FieldProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const [focused, setFocused] = useState(false)
   return (
     <View style={styles.field}>
@@ -87,7 +90,7 @@ export function Field({
 // No line height on either: iOS sets a typed line low in a box sized for one.
 const INPUT = { fontFamily: type.input.fontFamily, fontSize: type.input.fontSize }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   field: { gap: space[8] },
   head: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
   box: {
@@ -106,4 +109,4 @@ const styles = StyleSheet.create({
   error: { borderColor: color.bad },
   leading: { ...INPUT, color: color.textSecondary },
   input: { ...INPUT, flex: 1, paddingVertical: space[12], color: color.textPrimary },
-})
+}))
