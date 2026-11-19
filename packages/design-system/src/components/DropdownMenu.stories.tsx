@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { AccountPill, DropdownMenu } from "@obsidion/web-ds"
+import { AccountPill, DropdownMenu, TopNavIconButton } from "@obsidion/web-ds"
 
 const meta = {
   title: "Navigation/DropdownMenu",
@@ -40,6 +40,28 @@ export const AccountMenu: Story = {
           chevron
           ariaLabel="Account menu"
           menu={{ expanded: open, controls: args.id }}
+          onClick={() => setOpen(!open)}
+        />
+      </DropdownMenu>
+    )
+  },
+}
+
+/** The account menu under the phone's account button, at the start of the top bar. */
+export const PhoneAccountMenu: Story = {
+  args: { ...AccountMenu.args, align: "start" },
+  decorators: [(Story) => <div style={{ display: "flex", minHeight: 180 }}>{Story()}</div>],
+  render: (args) => {
+    const [open, setOpen] = useState(args.open)
+    return (
+      <DropdownMenu {...args} open={open} onClose={() => setOpen(false)}>
+        <TopNavIconButton
+          variant="brand"
+          icon="user-line"
+          ariaLabel="Account menu"
+          hasPopup="menu"
+          expanded={open}
+          controls={open ? args.id : undefined}
           onClick={() => setOpen(!open)}
         />
       </DropdownMenu>

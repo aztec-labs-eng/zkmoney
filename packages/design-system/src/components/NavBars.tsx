@@ -40,8 +40,8 @@ export interface TopNavIconButtonProps {
   ariaLabel?: string
   disabled?: boolean
   testId?: string
-  /** "glass" for phone nav bars; "outline" is the shell's action-bar circle. */
-  variant?: "glass" | "outline"
+  /** "glass" for phone nav bars; "outline" is the shell's action-bar circle; "brand" fills it with the brand gradient, as the phone's account button. */
+  variant?: "glass" | "outline" | "brand"
   /** Pinned to the top-right corner, such as an AlertBadge. */
   badge?: ReactNode
   /** Laid over the whole circle without catching the pointer, such as a progress ring. */
@@ -70,7 +70,11 @@ export function TopNavIconButton({
       type="button"
       className={[
         "zkm-btn-reset zkm-glass-circle zkm-top-nav-icon",
-        variant === "outline" ? "zkm-top-nav-icon--outline" : "zkm-glass-circle--faint",
+        {
+          glass: "zkm-glass-circle--faint",
+          outline: "zkm-top-nav-icon--outline",
+          brand: "zkm-top-nav-icon--outline zkm-top-nav-icon--brand",
+        }[variant],
       ].join(" ")}
       onClick={onClick}
       aria-label={ariaLabel ?? icon}
@@ -80,7 +84,7 @@ export function TopNavIconButton({
       disabled={disabled}
       data-testid={testId}
     >
-      <Icon name={icon} size={variant === "outline" ? 24 : 16} color="var(--ink)" />
+      <Icon name={icon} size={variant === "glass" ? 16 : 24} color="var(--ink)" />
       {overlay && <span className="zkm-top-nav-icon__overlay">{overlay}</span>}
       {badge && <span className="zkm-top-nav-icon__badge">{badge}</span>}
     </button>
