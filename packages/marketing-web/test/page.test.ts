@@ -192,11 +192,11 @@ describe("no-script page", () => {
 })
 
 describe("copy", () => {
-  it("uses US spelling and says funds, not money, for product actions", () => {
+  it("uses US spelling and says money, never funds, for product actions", () => {
     const text = document.body.textContent ?? ""
     expect(text).not.toMatch(/\b(authorise|finalise|colour|behaviour|centre)\b/i)
     expect(text).not.toMatch(/\bpay[ -]links?\b/i)
     for (const btn of document.querySelectorAll(".btn"))
-      expect(btn.textContent).not.toMatch(/money/i)
+      expect(btn.textContent).not.toMatch(/\bfunds\b/i)
   })
 })

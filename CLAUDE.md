@@ -85,10 +85,10 @@ forms. The wallet's rendered copy is already US; the docs were the drift. ("canc
 l's is the one accepted exception, because the codebase's identifiers and analytics event names
 are built on it.)
 
-**"Funds", not "money", for anything the product acts on.** Buttons, sheet titles and status copy
-say "Deposit funds", "Request funds", "Send or request funds". "Money" is reserved for the brand
-`zk.money` and for marketing voice, where it is the warmer word — the campaign's "Your money,
-private by default" is deliberate and stays.
+**"Money", never "funds".** Every string the wallet and the marketing site show says "money":
+buttons, sheet titles, status copy and marketing alike, for example "Add money", "Request money",
+"Send or request money" and "Your money, private by default". Strings that still say "funds" predate
+this rule. Change them in a copy PR of their own, never as a side effect of another change.
 
 Markdown in this repo is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the
 editor handles soft-wrap. Preserve that style on edits.
