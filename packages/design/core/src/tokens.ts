@@ -349,25 +349,42 @@ export const tokenGroups = [
   {
     title:
       'The redesign: the app\'s colors in the mobile artboards of the Paper file "Web Wallet · NEW"',
+    lightNote: "The light mobile artboards: a white page, pale gray tiles and darker tones.",
     tokens: {
       "surface-page": {
         value: "#1e1e1e",
+        light: "#fdfdfd",
         note: "a page, a sheet and the top bar once a page scrolls under it",
         platforms: ["native"],
       },
       "surface-tile": {
         value: "#292929",
+        light: "#f4f4f6",
         note: "a card, a row, a field, a round button, the tab bar and the menu",
         platforms: ["native"],
       },
       "surface-control": {
         value: "#3c3c3c",
+        light: "#e8e8eb",
         note: "a secondary button, a chip, an initial's disc, a sheet's rim and a rule",
+        platforms: ["native"],
+      },
+      "text-strong": {
+        value: "#fdfdfd",
+        light: "#1d1e21",
+        note: "text, a title and an icon on a page",
         platforms: ["native"],
       },
       "text-subtle": {
         value: "#949494",
+        light: "#6a6b71",
         note: "secondary text, a placeholder and an idle icon",
+        platforms: ["native"],
+      },
+      "accent-good": {
+        value: "#56e79d",
+        light: "#178a4f",
+        note: "an amount that came in, and a payment that landed",
         platforms: ["native"],
       },
       "border-active": {
@@ -392,23 +409,26 @@ export const tokenGroups = [
       },
       "tone-credit-fill": {
         value: "#1e3b2b",
+        light: "#d5f0e0",
         note: "the disc of an activity row whose funds came in",
         platforms: ["native"],
       },
-      "tone-credit-glyph": { value: "#6fd49c", platforms: ["native"] },
+      "tone-credit-glyph": { value: "#6fd49c", light: "#1c7a47", platforms: ["native"] },
       "tone-pending-fill": {
         value: "#23324d",
+        light: "#d9e6fc",
         note: "the disc of an activity row still on its way, and its badge",
         platforms: ["native"],
       },
-      "tone-pending-glyph": { value: "#8db0f5", platforms: ["native"] },
+      "tone-pending-glyph": { value: "#8db0f5", light: "#2f5bb7", platforms: ["native"] },
       "tone-pending-badge": { value: "#3b6fd9", platforms: ["native"] },
       "tone-failed-fill": {
         value: "#45282a",
+        light: "#fadcdc",
         note: "the disc of an activity row that failed, and its badge",
         platforms: ["native"],
       },
-      "tone-failed-glyph": { value: "#f08c8c", platforms: ["native"] },
+      "tone-failed-glyph": { value: "#f08c8c", light: "#a93232", platforms: ["native"] },
       "tone-failed-badge": { value: "#c93636", platforms: ["native"] },
     },
   },

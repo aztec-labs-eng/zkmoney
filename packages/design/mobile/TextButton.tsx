@@ -1,10 +1,12 @@
-import { Pressable, StyleSheet } from "react-native"
+import { Pressable } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, radius, space } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A small capsule that acts, such as Max beside an amount. */
 export function TextButton({ label, onPress }: { label: string; onPress(): void }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -17,11 +19,11 @@ export function TextButton({ label, onPress }: { label: string; onPress(): void 
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   chip: {
     paddingVertical: space[4],
     paddingHorizontal: space[10],
     borderRadius: radius.full,
     backgroundColor: color.control,
   },
-})
+}))

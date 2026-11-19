@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View } from "react-native"
+import { Text, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
-import { color, gradient, radius, type } from "./tokens"
+import { radius, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface DiscProps {
   icon?: IconName
@@ -20,6 +21,8 @@ export function Disc({
   tone = "brand",
   shape = "round",
 }: DiscProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const ink = tone === "brand" ? color.white : color.textPrimary
   return (
     <View
@@ -40,10 +43,10 @@ export function Disc({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   disc: { borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
   control: { backgroundColor: color.control },
   tile: { borderRadius: radius[8] },
   letter: { fontFamily: type.title.fontFamily },
-})
+}))

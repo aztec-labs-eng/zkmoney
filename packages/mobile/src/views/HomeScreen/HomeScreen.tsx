@@ -1,6 +1,6 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { Button, color, space, Text, type } from "@obsidion/mobile-ds"
+import { Button, space, Text, type, usePalette } from "@obsidion/mobile-ds"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
@@ -15,6 +15,7 @@ interface Props {
 
 /** The home page: the balance, Receive and Send, and the newest activity. */
 export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Props) {
+  const { color } = usePalette()
   const { balance } = account
   const figure = balance && dollars(balance.atomic, balance.decimals)
   const parts = figure && splitCents(figure)

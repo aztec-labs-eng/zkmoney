@@ -1,9 +1,10 @@
-import { StyleSheet } from "react-native"
 import { Text } from "./Text"
-import { radius, color, space } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A small capsule label, such as the currency beside an amount. */
 export function Pill({ label }: { label: string }) {
+  const styles = useStyles()
   return (
     <Text variant="fineMed" style={styles.pill}>
       {label}
@@ -11,7 +12,7 @@ export function Pill({ label }: { label: string }) {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   pill: {
     paddingHorizontal: space[12],
     paddingVertical: space[6],
@@ -19,4 +20,4 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: color.chip,
   },
-})
+}))

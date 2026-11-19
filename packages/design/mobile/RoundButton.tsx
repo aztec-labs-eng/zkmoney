@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet } from "react-native"
+import { Pressable } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
-import { color, gradient, opacity, radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface RoundButtonProps {
   icon: IconName
@@ -28,6 +29,8 @@ export function RoundButton({
   disabled,
   onPress,
 }: RoundButtonProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
     <Pressable
       accessibilityRole="button"
@@ -54,7 +57,7 @@ export function RoundButton({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   round: {
     borderRadius: radius.full,
     backgroundColor: color.tile,
@@ -64,4 +67,4 @@ const styles = StyleSheet.create({
   square: { borderRadius: radius[12] },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
   off: { opacity: opacity.off },
-})
+}))

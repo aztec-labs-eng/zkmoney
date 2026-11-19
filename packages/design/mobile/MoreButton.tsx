@@ -2,10 +2,12 @@ import { Pressable, StyleSheet } from "react-native"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, space } from "./tokens"
+import { space } from "./tokens"
+import { usePalette } from "./theme"
 
 /** Words and a chevron that open the rest of a list, such as View all over Home's activity. */
 export function MoreButton({ label, onPress }: { label: string; onPress(): void }) {
+  const { color } = usePalette()
   return (
     <Pressable
       accessibilityRole="button"

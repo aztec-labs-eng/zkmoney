@@ -1,8 +1,9 @@
-import { ActivityIndicator, Pressable, StyleSheet } from "react-native"
+import { ActivityIndicator, Pressable } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, opacity, radius, space } from "./tokens"
+import { opacity, radius, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface MenuItemProps {
   icon: IconName
@@ -17,6 +18,8 @@ export interface MenuItemProps {
 
 /** A row of the menu: a page to go to, or an action such as log out. */
 export function MenuItem({ icon, label, active, busy, disabled, onPress }: MenuItemProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const tint = active ? color.textPrimary : color.textSecondary
   return (
     <Pressable
@@ -43,7 +46,7 @@ export function MenuItem({ icon, label, active, busy, disabled, onPress }: MenuI
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   item: {
     flexDirection: "row",
     alignItems: "center",
@@ -54,4 +57,4 @@ const styles = StyleSheet.create({
   active: { backgroundColor: color.control },
   off: { opacity: opacity.off },
   icon: { width: 16, height: 16 },
-})
+}))

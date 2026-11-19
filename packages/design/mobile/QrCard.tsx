@@ -1,7 +1,8 @@
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import { Qr } from "./Qr"
 import { Text } from "./Text"
-import { color, radius, size, space } from "./tokens"
+import { radius, size, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 export interface QrCardProps {
   /** What a scanner gets. Without one, the card keeps the code's place empty. */
@@ -16,6 +17,7 @@ export interface QrCardProps {
 
 /** A code on its white tile, with what to do with it beside it. */
 export function QrCard({ value, busy, label, title, lead }: QrCardProps) {
+  const styles = useStyles()
   return (
     <View style={styles.card}>
       <View style={styles.tile}>
@@ -36,7 +38,7 @@ export function QrCard({ value, busy, label, title, lead }: QrCardProps) {
 /** The code inside its tile's margin. */
 const QR = size.qr - 2 * space[8]
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   card: {
     flexDirection: "row",
     alignItems: "center",
@@ -48,4 +50,4 @@ const styles = StyleSheet.create({
   tile: { padding: space[8], borderRadius: radius[12], backgroundColor: color.white },
   empty: { width: QR, height: QR },
   text: { flex: 1, gap: space[8] },
-})
+}))

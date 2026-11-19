@@ -1,10 +1,11 @@
 import { useState } from "react"
-import { Pressable, StyleSheet, TextInput, View } from "react-native"
+import { Pressable, TextInput, View } from "react-native"
 import { Announced } from "./Announced"
 import { pressable } from "./pressable"
 import { SIGN, withoutSign, withSign } from "./signedAmount"
 import { Text } from "./Text"
-import { color, radius, space, type } from "./tokens"
+import { radius, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface AmountFieldProps {
   value: string
@@ -31,6 +32,8 @@ export function AmountField({
   action,
   error,
 }: AmountFieldProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const [focused, setFocused] = useState(false)
   return (
     <View style={styles.field}>
@@ -79,7 +82,7 @@ export function AmountField({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   field: { gap: space[8] },
   card: {
     alignItems: "center",
@@ -109,4 +112,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.full,
     backgroundColor: color.control,
   },
-})
+}))

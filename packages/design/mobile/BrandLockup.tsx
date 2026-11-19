@@ -1,8 +1,10 @@
-import { Image, StyleSheet, Text, View } from "react-native"
-import { color, radius, space, type } from "./tokens"
+import { Image, Text, View } from "react-native"
+import { radius, space, type } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** The app tile and the wordmark. */
 export function BrandLockup() {
+  const styles = useStyles()
   return (
     <View style={styles.brand} accessible accessibilityLabel="zk.money">
       <View style={styles.tile}>
@@ -15,7 +17,7 @@ export function BrandLockup() {
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   brand: { flexDirection: "row", alignItems: "center", gap: space[12] },
   tile: {
     width: 44,
@@ -32,7 +34,7 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     lineHeight: 10,
     letterSpacing: -0.25,
-    color: color.textPrimary,
+    color: color.brandText,
   },
   wordmark: { ...type.wordmark, color: color.textPrimary },
-})
+}))

@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet } from "react-native"
+import { Pressable } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, radius, space } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /** A dashed row that offers to explain something: a question and its action. */
 export function HintRow({
@@ -13,6 +14,7 @@ export function HintRow({
   action: string
   onPress(): void
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -29,7 +31,7 @@ export function HintRow({
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -50,4 +52,4 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: color.control,
   },
-})
+}))
