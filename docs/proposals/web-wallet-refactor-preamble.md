@@ -121,7 +121,12 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 - A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
 - The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
-- Three numbers are measured at the slice's start and end, and each must fall: the legacy store count from `scripts/store-map.mjs`, the open issues in the refactor's Linear project (sub-issues included, counted before the slice's PR sub-issues exist and after they close), and app source without `storageMigrations/`, from `scripts/slice-loc.mjs`. A slice that would raise one needs the owner's sign-off before it starts, and the slice plan records the reason.
+- Three numbers are measured at the slice's start and end:
+  - The open issues in the refactor's Linear project, sub-issues included, counted before the slice's PR sub-issues exist and after they close. It must fall.
+  - The debt `node scripts/debt-check.mjs` prints: tagged disables plus layout-baseline entries. It must fall. A tag the slice adds over a line the merge base had untagged is old debt made visible, and does not count.
+  - The slice's own net app-source diff, without `storageMigrations/`: the total app-source delta from `node scripts/slice-loc.mjs --base <merge base>`. It must be negative.
+
+  A slice that would miss one needs the owner's sign-off before it starts, and the slice plan records the reason. The legacy store count from `scripts/store-map.mjs` measures ZKM-1625 alone, the slice that removes the legacy stores.
 - `slice-loc` counts each `storageMigrations/` directory apart from app source. The v5→v6 rollup migration is separate: it stays where it is, fenced for the generations slice.
 
 **Before a PR opens**
@@ -135,7 +140,7 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 ## Report back with
 
 1. What changed, per PR.
-2. LOC delta for source, `storageMigrations/` and tests separately, from `scripts/slice-loc.mjs`, and the legacy store count and open issue count at the slice's start and end.
+2. The three slice numbers at the slice's start and end, and the LOC delta for source, `storageMigrations/` and tests separately, from `scripts/slice-loc.mjs`.
 3. Any behavior change. It must match one the task approves; otherwise you should have stopped.
 4. What failed or was not run, with the output.
 5. The `debt-check` output (zero hits, or each `debt-check-ignore` with its reason), and any check this slice added.

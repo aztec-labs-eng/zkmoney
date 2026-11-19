@@ -99,3 +99,20 @@ test("a base tag over a line is claimed once, however many edited tags sit over 
   const { after } = ratchetCounts(new Map([[F, base]]), new Map([[F, head]]), changesIn(changes))
   assert.equal(after.get("ZKM-1"), 1)
 })
+
+const totalOf = (base, head, changes) =>
+  ratchetCounts(new Map([[F, base]]), new Map([[F, head]]), changesIn(changes)).total
+
+test("a tag moved to another issue keeps its place in the total, and its new issue does not rise", () => {
+  const base = `${tag("local/new", "ZKM-1")}\n${CODE}`
+  const head = `${tag("local/new", "ZKM-2")}\n${CODE}`
+  const changes = diff(hunk(1, [tag("local/new", "ZKM-2")], [tag("local/new", "ZKM-1")]))
+  assert.deepEqual(ratchet(base, head, changes), [])
+  assert.equal(totalOf(base, head, changes), 1)
+})
+
+test("a tag over a line the base had untagged adds nothing to the total", () => {
+  assert.equal(totalOf(CODE, `${tag("local/new")}\n${CODE}`, diff(hunk(1, [tag("local/new")]))), 0)
+  const added = [tag("local/new"), "export const c = 3"]
+  assert.equal(totalOf(CODE, `${CODE}${added.join("\n")}\n`, diff(hunk(3, added))), 1)
+})

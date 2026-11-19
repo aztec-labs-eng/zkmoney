@@ -110,29 +110,39 @@ export function changesIn(diff) {
 
 /**
  * Tags per issue at the base and at HEAD. A HEAD tag that the change added over a line whose code
- * it did not change counts only as far as the base had tags of that issue over that line.
+ * it did not change counts only as far as the base had tags of that issue over that line. `total`
+ * is HEAD's tags whatever their issue, so a tag moved to another issue still counts in it, and a tag
+ * over a line the base had untagged does not.
  */
 export function ratchetCounts(baseSources, headSources, changes) {
   const before = new Map()
   const atBase = new Map()
+  const atLine = new Map()
   const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n)
+  // Claims up to `n` of the base's tags under `key`, each once.
+  const claim = (map, key, n) => {
+    const counted = Math.min(n, map.get(key) ?? 0)
+    map.set(key, (map.get(key) ?? 0) - counted)
+    return counted
+  }
   for (const s of sites(baseSources)) {
     add(before, s.issue, s.rules)
     add(atBase, `${s.file}\u0000${s.target}\u0000${s.issue}`, s.rules)
+    add(atLine, `${s.file}\u0000${s.target}`, s.rules)
   }
   const after = new Map()
+  let total = 0
   for (const s of sites(headSources)) {
-    if (!changes.added(s.file, s.line) || changes.code(s.file, s.target)) add(after, s.issue, s.rules)
-    else {
-      // Each base tag over that line is claimed once.
+    if (!changes.added(s.file, s.line) || changes.code(s.file, s.target)) {
+      add(after, s.issue, s.rules)
+      total += s.rules
+    } else {
       const [file, line] = changes.base(s.file, s.target)
-      const key = `${file}\u0000${line}\u0000${s.issue}`
-      const counted = Math.min(s.rules, atBase.get(key) ?? 0)
-      atBase.set(key, (atBase.get(key) ?? 0) - counted)
-      add(after, s.issue, counted)
+      add(after, s.issue, claim(atBase, `${file}\u0000${line}\u0000${s.issue}`, s.rules))
+      total += claim(atLine, `${file}\u0000${line}`, s.rules)
     }
   }
-  return { before, after }
+  return { before, after, total }
 }
 
 /** Each issue whose count rose from `before` to `after`, as `[issue, was, now]`. */
