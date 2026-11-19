@@ -123,7 +123,7 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
 - Three numbers are measured at the slice's start and end:
   - The open issues in the refactor's Linear project, sub-issues included, counted before the slice's PR sub-issues exist and after they close. It must fall.
-  - The debt `node scripts/debt-check.mjs` prints: tagged disables plus layout-baseline entries. It must fall. A tag the slice adds over a line the merge base already had is old debt made visible, and does not count, as the checks table below says.
+  - The debt `node scripts/debt-check.mjs` prints: tagged disables plus layout-baseline entries. It must fall. A tag the slice adds over a line the merge base already had is old debt made visible, and does not count, as the checks table below says. A layout entry that a check the slice adds seeds is old debt made visible too. `debt-check` counts it, so the slice asks the owner to sign off on the rise.
   - The slice's own net app-source diff, without `storageMigrations/`: the total app-source delta from `node scripts/slice-loc.mjs --base <merge base>`. It must be negative.
 
   A slice that would miss one needs the owner's sign-off before it starts, and the slice plan records the reason. The legacy store count from `scripts/store-map.mjs` measures ZKM-1625 alone, the slice that removes the legacy stores.
