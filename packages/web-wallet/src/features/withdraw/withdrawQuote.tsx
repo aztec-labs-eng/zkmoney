@@ -90,8 +90,6 @@ export type SwapArgs = {
   proverTip?: bigint
   /** DAI the stablecoin withdrawal executor swaps to ETH for the recipient before its route. */
   daiForGas?: bigint
-  /** The swap runs in a swap escrow, as a link claim's does, never in the stablecoin withdrawal executor. */
-  escrow?: boolean
 }
 /** A new input holds this long first, so typing simulates only the amount it settles on. */
 export const SWAP_DEBOUNCE_MS = 300
@@ -153,8 +151,7 @@ export async function simulateSwapForTuple(
   page: PageFacts,
 ): Promise<SwapQuote> {
   const { output } = args
-  if (output !== "ETH" && !args.escrow)
-    return quoteStablecoinRoute({ ...args, output }, tuple, page)
+  if (output !== "ETH") return quoteStablecoinRoute({ ...args, output }, tuple, page)
   const simulator = await page.chain.swapSimulator(tuple).ready()
   const proverTip = args.proverTip ?? 0n
   const executor = await withdrawalExecutor(page.chain, tuple, "plain")
@@ -257,7 +254,6 @@ export function useSwapSimulation({
   executor,
   proverTip = 0n,
   daiForGas = 0n,
-  escrow = false,
   quotes,
 }: {
   receiveAsset: WithdrawalReceiveAsset
@@ -273,8 +269,6 @@ export function useSwapSimulation({
   proverTip?: bigint
   /** DAI the executor swaps to ETH for the recipient; even DAI is then a swapped payout. */
   daiForGas?: bigint
-  /** Price a USDC or USDT route on a swap escrow, as a link claim pays it. */
-  escrow?: boolean
   /** Where a swap key's quote is read: the page's when absent. */
   quotes?: (key: SwapKey) => ReadonlyStore<QueryState<SwapQuote>>
 }): WithdrawalQuoteState {
@@ -289,9 +283,8 @@ export function useSwapSimulation({
       recipient,
       proverTip,
       daiForGas,
-      ...(escrow ? { escrow } : {}),
     }),
-    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas, escrow],
+    [sourceKey, receiveAsset, amount, recipient, proverTip, daiForGas],
   )
   const { key, before } = useDebouncedKey(typed, SWAP_DEBOUNCE_MS)
   // Testnet has no swap stack; sandbox and mainnet both deploy one.

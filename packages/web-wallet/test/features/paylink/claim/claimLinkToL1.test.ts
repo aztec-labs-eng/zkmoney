@@ -235,6 +235,25 @@ describe("claimLinkToL1", () => {
     })
   })
 
+  it("keeps the finalization request the sdk reports before the node takes the burn", async () => {
+    const request = `0x${"ab".repeat(80)}` as Hex
+    let kept: string | undefined
+    claimToL1.mockImplementationOnce((async (...args: unknown[]) => {
+      const { onTxHash } = args[4] as {
+        onTxHash: (
+          hash: string,
+          tx: { expiresAtMs: number; finalizationRequests: Hex[] },
+        ) => Promise<void>
+      }
+      await onTxHash(L2_TX, { expiresAtMs: Date.now() + 60_000, finalizationRequests: [request] })
+      kept = (await withdrawals().byHash(L2_TX))?.finalizationRequest
+      return { txHash: L2_TX, blockNumber: 42 }
+    }) as never)
+    const record = await claimLinkToL1(deps(), "frag-request", RECIPIENT, screener, vi.fn())
+    expect(kept).toBe(request)
+    expect(record.finalizationRequest).toBe(request)
+  })
+
   it("burns the chosen prover tip, records it, and nets it off the amount", async () => {
     const tip = parseUnits("0.5", 18)
     const record = await claimLinkToL1(
@@ -366,7 +385,7 @@ describe("claimLinkToL1", () => {
       screener,
       vi.fn(),
       "Rainbow",
-      "USDC",
+      "ETH",
       { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
     )
 
@@ -387,7 +406,7 @@ describe("claimLinkToL1", () => {
     })
 
     const stored = await withdrawals().get(record.localId)
-    expect(stored?.swapOutput).toBe("USDC")
+    expect(stored?.swapOutput).toBe("ETH")
     expect(stored?.swapNonce).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRecoveryCommitment).toMatch(/^0x[0-9a-f]{64}$/i)
     expect(stored?.swapRelayerTip).toBe(RELAYER_TIP.toString())
@@ -396,7 +415,7 @@ describe("claimLinkToL1", () => {
     expect(stored?.phase).toBe("l2_mined")
   })
 
-  it("burns a USDC claim to a swap escrow Activity can recover, though the executor could swap it", async () => {
+  it("burns a USDC claim through the stablecoin withdrawal executor, recoverable by the session's account", async () => {
     const tuple = {
       ...SWAP_TUPLE,
       token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
@@ -414,18 +433,25 @@ describe("claimLinkToL1", () => {
       "USDC",
       { relayerTip: RELAYER_TIP, amountOut: parseUnits("119", 6), decimals: 6 },
     )
-    expect(record.stablecoinPayout).toBeUndefined()
-    expect(record.swapOutput).toBe("USDC")
-    expect(record.swapEscrow?.toLowerCase()).toBe(burnArgs().recipient)
+    expect(record.swapEscrow).toBeUndefined()
+    expect(record.stablecoinPayout).toMatchObject({
+      output: "USDC",
+      nonce: expect.stringMatching(/^0x[0-9a-f]{64}$/i),
+    })
+    expect(burnArgs().recipient).toBe(RECIPIENT)
     expect(burnArgs().opts.withdrawal).toMatchObject({
-      swap: expect.objectContaining({ recovery: expect.objectContaining({ account: ACCOUNT }) }),
+      stablecoin: {
+        route: "USDC",
+        recovery: expect.objectContaining({ account: ACCOUNT }),
+        nonce: record.stablecoinPayout!.nonce,
+      },
     })
   })
 
   it("burns to a pre-planned leg's escrow without planning again", async () => {
     const escrow = `0x${"ee".repeat(20)}` as Address
     const leg = {
-      output: "USDC",
+      output: "ETH",
       source: PORTAL_ONLY,
       plan: {
         escrow,
@@ -446,7 +472,7 @@ describe("claimLinkToL1", () => {
       screener,
       vi.fn(),
       undefined,
-      "USDC",
+      "ETH",
       SWAP_COMMIT,
       undefined,
       leg,
@@ -461,7 +487,7 @@ describe("claimLinkToL1", () => {
       }),
     })
     expect(record.swapEscrow).toBe(escrow)
-    expect(record.swapOutput).toBe("USDC")
+    expect(record.swapOutput).toBe("ETH")
   })
 
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
@@ -498,7 +524,7 @@ describe("claimLinkToL1", () => {
         screener,
         vi.fn(),
         undefined,
-        "USDC",
+        "ETH",
         SWAP_COMMIT,
         undefined,
         undefined,

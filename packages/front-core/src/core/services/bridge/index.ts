@@ -55,6 +55,7 @@ export type { WithdrawalStep } from "./withdrawalSteps"
 export {
   WITHDRAWAL_DELAYED_THRESHOLD_MS,
   SWAP_STUCK_THRESHOLD_MS,
+  canBuildRelease,
   canRecoverStablecoinPayout,
   canRecoverSwap,
   canSelfExecuteSwap,

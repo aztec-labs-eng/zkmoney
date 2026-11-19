@@ -94,7 +94,16 @@ import type { WithdrawalPatch } from "./withdrawalTransition"
  * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
  * record riding another's tx takes no `own`: that tx's write sends its operation.
  */
-/** Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. */
+/** What the sdk reports of a burn's tx before the node takes it. */
+export interface BurnTx {
+  /** The finalization request of each withdrawal the tx makes. */
+  finalizationRequests?: readonly Hex[]
+}
+
+/**
+ * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
+ * burn that makes one withdrawal saves its finalization request; a new hash drops an older one.
+ */
 async function stampRecord(
   store: Withdrawals,
   localId: string,
@@ -102,12 +111,21 @@ async function stampRecord(
   operations: Pick<Operations, "apply"> | undefined,
   txHash: string,
   w?: Write,
+  tx?: BurnTx,
 ): Promise<void> {
   if (!(await store.get(localId, w)))
     throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
+  const requests = tx?.finalizationRequests
   await store.apply(
     localId,
-    { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
+    {
+      type: "patch",
+      fields: {
+        phase: "submitting",
+        l2TxHash: txHash as Hex,
+        finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+      },
+    },
     w,
   )
   if (!operations) return
@@ -135,14 +153,15 @@ export function trackWithdrawalSubmission(
   own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
   const submission = trackSubmission(progress, operationId)
-  const stampIn = (txHash: string, w?: Write): Promise<void> =>
-    stampRecord(store, localId, operationId, own?.operations, txHash, w)
+  const stampIn = (txHash: string, w?: Write, tx?: BurnTx): Promise<void> =>
+    stampRecord(store, localId, operationId, own?.operations, txHash, w, tx)
   return {
     /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
       return submission.txHash
     },
-    stamp: (txHash: string) => (own ? own.db.write((w) => stampIn(txHash, w)) : stampIn(txHash)),
+    stamp: (txHash: string, tx?: BurnTx) =>
+      own ? own.db.write((w) => stampIn(txHash, w, tx)) : stampIn(txHash, undefined, tx),
     /** The stamp inside the caller's transaction. */
     stampIn,
     /** The record while the burn may still land, else null. */
