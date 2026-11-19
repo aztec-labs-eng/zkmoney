@@ -3,7 +3,7 @@ import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { bestEffortSync } from "@obsidion/core/errors"
 import { tabStash, type TabKey } from "../../platform/storage/tabStash"
 import { latestChainSeconds } from "./chainTime"
-import { peekClaimStash, peekTicketSignup } from "./claimStash"
+import { peekTicketSignup, signupLink } from "./claimStash"
 import { withExpiry } from "./claimWindow"
 import { linkIdentity } from "./linkIdentity"
 import type { WebWalletConfig } from "../../config/env"
@@ -153,14 +153,18 @@ export function watchLink(
 
 /**
  * The stashed link, read fresh, while it can still be claimed: a signup started with one opens on
- * the link's own signup instead. Null with none stashed, a closed link, or a failed read.
+ * the link's own signup instead. Null with none stashed, its signup declined, a closed link, or a
+ * failed read.
  */
-export async function openStashedLink(deps: ViewLinkDeps): Promise<string | null> {
-  const fragment = peekClaimStash(tabStash)
+export async function openStashedLink(
+  deps: ViewLinkDeps,
+  view: typeof viewLink,
+): Promise<string | null> {
+  const fragment = signupLink(tabStash)
   if (!fragment) return null
   try {
     const [fresh, chainNow] = await Promise.all([
-      viewLink(deps, fragment),
+      view(deps, fragment),
       latestChainSeconds(deps.wallet.node),
     ])
     const known = knownRead(deps.session.page.config, fragment)

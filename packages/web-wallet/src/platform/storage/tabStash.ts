@@ -1,11 +1,12 @@
 /**
- * What one tab keeps across its own reloads: a claim link and its ticket marker, a connect packet,
- * the signup before its passkey, a past user's check, link reads, once-per-tab marks, the boot's
- * reload count and the dev keys.
+ * What one tab keeps across its own reloads: a claim link, its ticket marker and its declined
+ * signup, a connect packet, the signup before its passkey, a past user's check, link reads,
+ * once-per-tab marks, the boot's reload count and the dev keys.
  */
 export type TabKey =
   | "obsidion.pending-claim"
   | "obsidion.pending-claim.ticket"
+  | "obsidion.pending-claim.signup-declined"
   | "obsidion.pending-connect"
   | `obsidion.name-grant${string}`
   | "obsidion.drawn-offer"

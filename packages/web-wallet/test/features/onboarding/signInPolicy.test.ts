@@ -8,7 +8,7 @@ import { missDiagnosisCard } from "../../../src/features/onboarding/EnterAppScre
 import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
 import { saveTicketSignupAccount } from "../../../src/features/paylink/ticketSignupAccount"
 import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
-import { stashClaimLink } from "../../../src/features/paylink/claimStash"
+import { declineLinkSignup, stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 import { savedIdentity } from "../../support/identity"
@@ -187,6 +187,17 @@ describe("a cancel", () => {
     expect((lastEntry().signal as AbortSignal).aborted).toBe(true)
     expect(gate.cancel).toHaveBeenCalled()
     expect(toClaim(navigate)).toBe(true)
+  })
+
+  it.each([
+    ["goes back to the stashed link", false, `/link#${PAYLINK_FRAGMENT}`],
+    ["leaves for /claim once the link's signup was declined", true, "/claim"],
+  ])("from a link %s", async (_l, declined, to) => {
+    stashClaimLink(tabStash, PAYLINK_FRAGMENT)
+    if (declined) declineLinkSignup(tabStash, PAYLINK_FRAGMENT)
+    const { flow, navigate } = await toScreen()
+    flow.cancel()
+    expect(navigate).toHaveBeenLastCalledWith(to, { replace: true })
   })
 
   it("while the identity is saved leaves the passkey hint unwritten and navigates nowhere", async () => {

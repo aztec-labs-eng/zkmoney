@@ -28,6 +28,7 @@ vi.mock("../../../../src/features/paylink/usePaylinkDeps", () => ({
 }))
 const stashTicketSignup = vi.fn()
 const clearTicketSignup = vi.fn()
+const declineLinkSignup = vi.fn()
 /** The ticket signup marker: set by stashTicketSignup, read back by the screen. */
 let ticketStashed = false
 /** A marker this tab saved before a reload. */
@@ -52,6 +53,7 @@ vi.mock("../../../../src/features/paylink/claimStash", async (importOriginal) =>
     return stashTicketSignup(ticket)
   },
   clearTicketSignup,
+  declineLinkSignup: (_: unknown, fragment: string) => declineLinkSignup(fragment),
   peekTicketSignup: () => saved.value ?? (ticketStashed ? { fragment: "frag" } : null),
 }))
 vi.mock("../../../../src/features/paylink/goldenTicketOffer", () => ({
@@ -278,6 +280,7 @@ describe("PaylinkVisitorScreen", () => {
     expect(testId("ticket-signup")).toBeTruthy()
     expect(testId("signup")).toBeNull()
     expect(clearTicketSignup).not.toHaveBeenCalled()
+    expect(declineLinkSignup).not.toHaveBeenCalled()
   })
 
   it("a spent voucher opens the ordinary signup even with a ticket on offer", () => {
@@ -334,6 +337,29 @@ describe("PaylinkVisitorScreen", () => {
     act(() => button("Receive to zk.money")!.click())
     expect(clearTicketSignup).toHaveBeenCalledOnce()
     expect(testId("signup")).toBeTruthy()
+  })
+
+  it.each<[string, () => void]>([
+    ["closing it", () => act(() => button("exit")!.click())],
+    ["leaving the page", () => act(() => root.render(<div />))],
+  ])("%s before the ticket signup commits declines the link's signup", (_, leave) => {
+    voucher.uses = 1
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    expect(testId("ticket-signup")).toBeTruthy()
+    leave()
+    expect(declineLinkSignup).toHaveBeenCalledExactlyOnceWith("frag")
+  })
+
+  it("leaving a ticket signup that bought its registration keeps it", () => {
+    voucher.uses = 1
+    offer.value = { threshold: "1", schedule: { fee: "5", minDeposit: "0" } }
+    render({ link: link() })
+    act(() => button("Receive to zk.money")!.click())
+    committed.value = true
+    act(() => root.render(<div />))
+    expect(declineLinkSignup).not.toHaveBeenCalled()
   })
 
   describe("the ticket's threshold, checked before the signup starts", () => {

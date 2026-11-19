@@ -23,7 +23,14 @@ import {
   type HeldRequest,
 } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
-import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
+import {
+  declineLinkSignup,
+  peekTicketSignup,
+  RECEIVE_TO_ACCOUNT,
+  stashClaimLink,
+  stashTicketSignup,
+} from "../../../src/features/paylink/claimStash"
+import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
 import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
@@ -62,7 +69,10 @@ async function open(
   over: Partial<SignupInputs> = {},
 ) {
   const session = openTestSession({
-    wallet: { networkId: "0xnet" },
+    wallet: {
+      networkId: "0xnet",
+      node: { getBlockData: async () => ({ header: { globalVariables: { timestamp: 1n } } }) },
+    },
     contractService: {},
     auth: {
       useLaptopCreation: vi.fn(),
@@ -239,6 +249,22 @@ describe("the signup's lifecycle", () => {
     void flow.createDrawnWallet()
     flow.cancelUnlock()
     expect(flow.state.get().inviteBusy).toBe(false)
+  })
+
+  it("opens an open stashed link's signup until the visitor backs out of it, and again once it reopens", async () => {
+    stashClaimLink(tabStash, PAYLINK_FRAGMENT)
+    const { flow, io, navigate } = await open()
+    const unclaimed = { flavor: "direct", status: "unclaimed" }
+    io.viewLink.mockResolvedValue(unclaimed)
+    const toLink = [`/link#${PAYLINK_FRAGMENT}`, { replace: true, state: RECEIVE_TO_ACCOUNT }]
+    await flow.createDrawnWallet()
+    expect(navigate).toHaveBeenLastCalledWith(...toLink)
+    declineLinkSignup(tabStash, PAYLINK_FRAGMENT)
+    await flow.createDrawnWallet()
+    expect(navigate).toHaveBeenLastCalledWith("/")
+    stashClaimLink(tabStash, PAYLINK_FRAGMENT)
+    await flow.createDrawnWallet()
+    expect(navigate).toHaveBeenLastCalledWith(...toLink)
   })
 
   it("keeps the tag Home shows now, not the one it opened on", async () => {

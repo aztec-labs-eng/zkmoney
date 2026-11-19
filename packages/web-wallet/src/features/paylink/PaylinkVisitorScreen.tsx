@@ -29,6 +29,7 @@ import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
 import {
   clearTicketSignup,
+  declineLinkSignup,
   peekTicketSignup,
   receivesToAccount,
   stashClaimLink,
@@ -137,9 +138,10 @@ export function PaylinkVisitorScreen({
   }, [link.fragment])
   useOpened(() => reportLanding("paylink"))
 
-  // Leaving the page (Close, back, another route) before the tag is claimed drops the ticket
-  // intent; the link stays stashed for an ordinary claim. Once the ticket bought a registration
-  // the marker is that signup's continuation and outlives this page.
+  // Leaving the signup (Close, back, another route) before the tag is claimed declines it for the
+  // tab: the ticket intent goes, no other signup reopens the link, and the link stays stashed for an
+  // ordinary claim. Once the ticket bought a registration the marker is that signup's continuation
+  // and outlives this page.
   // The signup hands off to the account's session while this page stays mounted: the leave reads
   // the session the page holds then.
   const held = useRef(session)
@@ -148,7 +150,8 @@ export function PaylinkVisitorScreen({
   useEffect(() => {
     if (!ticketSignup) return
     return () => {
-      if (!ticketSignupCommitted(held.current, link.fragment)) clearTicketSignup(tabStash)
+      if (!ticketSignupCommitted(held.current, link.fragment))
+        declineLinkSignup(tabStash, link.fragment)
     }
   }, [ticketSignup, link.fragment])
 
@@ -413,7 +416,7 @@ export function PaylinkVisitorScreen({
           <PaylinkOnboardingScreen
             embedded
             ticketSignup
-            // Back to the choice; the effect above drops the uncommitted ticket intent.
+            // Back to the choice; the effect above declines the uncommitted signup.
             onExit={() => {
               setTicketSignup(false)
               setSignup(false)

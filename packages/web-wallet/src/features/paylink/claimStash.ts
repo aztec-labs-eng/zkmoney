@@ -15,6 +15,12 @@ export const CLAIM_STASH_KEY = "obsidion.pending-claim"
  */
 export const TICKET_STASH_KEY = "obsidion.pending-claim.ticket"
 
+/**
+ * The visitor backed out of the link's signup: a signup or sign-in started elsewhere in the tab no
+ * longer goes back to the link, which stays stashed for Home's claim.
+ */
+const DECLINED_STASH_KEY = "obsidion.pending-claim.signup-declined"
+
 /** Router state that opens a link's page on its signup: "Receive to zk.money" is chosen. */
 export const RECEIVE_TO_ACCOUNT = { receive: "account" } as const
 
@@ -51,6 +57,7 @@ type TabStash = typeof tabStash
 
 export function stashClaimLink(stash: TabStash, fragment: string): void {
   stash.set(CLAIM_STASH_KEY, fragment)
+  stash.remove(DECLINED_STASH_KEY)
 }
 
 /** Non-destructive read — Home keeps prompting until the stash is explicitly cleared. */
@@ -63,11 +70,13 @@ export function clearClaimStash(stash: TabStash, fragment: string): void {
   if (stash.get(CLAIM_STASH_KEY) !== fragment) return
   stash.remove(CLAIM_STASH_KEY)
   stash.remove(TICKET_STASH_KEY)
+  stash.remove(DECLINED_STASH_KEY)
 }
 
 export function stashTicketSignup(stash: TabStash, ticket: TicketSignupStash): void {
   stash.set(CLAIM_STASH_KEY, ticket.fragment)
   stash.set(TICKET_STASH_KEY, JSON.stringify(ticket))
+  stash.remove(DECLINED_STASH_KEY)
 }
 
 /** The ticket-funded signup waiting on this tab, or null: a marker for another link is stale. */
@@ -94,4 +103,16 @@ export function updateTicketSignup(
 /** Drops the ticket intent and leaves the link stashed for an ordinary claim on Home. */
 export function clearTicketSignup(stash: TabStash): void {
   stash.remove(TICKET_STASH_KEY)
+}
+
+/** The visitor backed out of `fragment`'s signup: its intent goes, and the link stays for Home. */
+export function declineLinkSignup(stash: TabStash, fragment: string): void {
+  clearTicketSignup(stash)
+  stash.set(DECLINED_STASH_KEY, fragment)
+}
+
+/** The stashed link a signup, or a cancelled sign-in, goes back to: none once it was declined. */
+export function signupLink(stash: TabStash): string | null {
+  const fragment = peekClaimStash(stash)
+  return fragment !== null && stash.get(DECLINED_STASH_KEY) !== fragment ? fragment : null
 }
