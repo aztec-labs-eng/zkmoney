@@ -147,8 +147,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Cached as the iOS prover is. On a miss, GitHub's standard Linux runner compiles each ABI in about
-  # 40 minutes.
+  # Cached as the iOS prover is. On a miss, GitHub's standard Linux runner took 46 and 82 minutes in
+  # two runs to compile both ABIs.
   prover-android:
     name: Native prover (Android)
     if: >-
