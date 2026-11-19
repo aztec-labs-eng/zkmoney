@@ -22,6 +22,21 @@ variable "basic_auth_required" {
   nullable    = false
 }
 
+variable "ios_link_apps" {
+  description = "iOS app IDs (<team ID>.<bundle ID>) that open the wallet alias's link pages as universal links (AASA applinks). Empty serves no AASA."
+  type        = list(string)
+  default     = []
+}
+
+variable "android_link_apps" {
+  description = "Android apps that open the wallet alias's link pages as verified app links (Digital Asset Links handle_all_urls). Empty serves no assetlinks.json."
+  type = list(object({
+    package_name             = string
+    sha256_cert_fingerprints = list(string)
+  }))
+  default = []
+}
+
 variable "web_acl_arn" {
   description = "WAFv2 web ACL ARN for the canonical distribution. The preview distribution stays unattached."
   type        = string

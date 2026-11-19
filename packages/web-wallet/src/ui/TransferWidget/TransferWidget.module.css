@@ -101,6 +101,15 @@
   font-size: 8px;
   color: var(--text-primary);
 }
+.slot {
+  position: static;
+  display: flex;
+  flex: none;
+}
+/* The card with its choices open paints above the one below. */
+.open {
+  z-index: 2;
+}
 .chip,
 :global(.zkm-btn-reset).chip {
   display: flex;

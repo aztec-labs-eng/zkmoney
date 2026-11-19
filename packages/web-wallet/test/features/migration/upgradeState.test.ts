@@ -42,7 +42,6 @@ const settled: CheckFacts & RunFacts = {
   sourceFollowed: false,
   followingRun: false,
   phase: undefined,
-  losesTransaction: false,
 }
 
 const derive = (over: Partial<CheckFacts & RunFacts>) =>
@@ -126,14 +125,10 @@ describe("selectUpgradeStatus", () => {
     ).toBeUndefined()
   })
 
-  it("marks the registration and keeps the tab only on the metadata flow", () => {
+  it("marks the registration only on the metadata flow", () => {
     expect(derive({ registration: { needed: true } }).status.registration).toBe(true)
     expect(derive({ railPending: true, registeredHere: false }).status.registration).toBe(true)
     expect(derive({ resuming: true, metadataFlow: false }).status.registration).toBe(false)
-    expect(derive({ runActive: true, losesTransaction: true }).status.keepOpen).toBe(true)
-    expect(
-      derive({ runActive: true, losesTransaction: true, metadataFlow: false }).status.keepOpen,
-    ).toBeUndefined()
   })
 })
 

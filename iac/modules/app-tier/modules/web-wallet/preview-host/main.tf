@@ -1,5 +1,6 @@
 # Prod-backed wallet previews: wallet-pr-<n> → previews/<handle>/ + /svc/* on the tier's svc-proxy.
-# The preview-basic-auth key gates previews while present.
+# The preview-basic-auth key gates previews while present. The RP host answers only its well-known
+# documents, ungated.
 
 resource "aws_s3_bucket" "this" {
   bucket = var.bucket_name
@@ -45,6 +46,15 @@ resource "aws_cloudfront_function" "viewer_request" {
   publish = true
   code = templatefile("${path.module}/function/viewer-request.js", {
     basic_auth_required = var.basic_auth_required
+    rp_host             = var.rp_host
+    # A JS literal: each well-known path the RP host answers, to a string holding its JSON document.
+    well_known = jsonencode({
+      for uri, document in {
+        "/.well-known/apple-app-site-association" = length(var.ios_apps) == 0 ? null : jsonencode({
+          webcredentials = { apps = var.ios_apps }
+        })
+      } : uri => document if document != null
+    })
   })
   key_value_store_associations = [aws_cloudfront_key_value_store.auth.arn]
 }
@@ -77,7 +87,7 @@ resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   is_ipv6_enabled     = true
   comment             = "web wallet prod-backed previews — ${var.bucket_name}"
-  aliases             = [var.wildcard_alias]
+  aliases             = [var.wildcard_alias, var.rp_host]
   price_class         = "PriceClass_100"
   default_root_object = "index.html"
   web_acl_id          = var.web_acl_arn

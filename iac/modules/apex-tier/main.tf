@@ -1,5 +1,5 @@
 # A zone apex (plus any sibling hosts) on one distribution serving the site from its bucket.
-# function/apex-site.js redirects short links to the wallet's pages and answers asset links.
+# function/apex-site.js redirects short links to the wallet's pages and answers the well-known documents.
 
 terraform {
   required_version = ">= 1.10"
@@ -15,6 +15,9 @@ terraform {
 
 locals {
   apex = var.hosts[0]
+  # The short-link paths function/apex-site.js redirects, as iOS 14+ AASA components: an app the
+  # AASA lists under applinks opens these links instead of Safari.
+  link_components = [for path in ["/p", "/r", "/connect", "/pay/?*"] : { "/" = path }]
 }
 
 resource "aws_cloudfront_function" "apex_links" {
@@ -24,17 +27,36 @@ resource "aws_cloudfront_function" "apex_links" {
   publish = true
   code = templatefile("${path.module}/function/apex-site.js", {
     wallet_origin = "https://${var.wallet_host}"
-    # A JS literal: null, or a string holding the JSON document.
-    asset_links = length(var.android_apps) == 0 ? "null" : jsonencode(jsonencode([
-      for app in var.android_apps : {
-        relation = ["delegate_permission/common.get_login_creds"]
-        target = {
-          namespace                = "android_app"
-          package_name             = app.package_name
-          sha256_cert_fingerprints = app.sha256_cert_fingerprints
-        }
-      }
-    ]))
+    # A JS literal: each well-known path the apex answers, to a string holding its JSON document.
+    well_known = jsonencode({
+      for uri, document in {
+        # Passkeys (get_login_creds) and app links (handle_all_urls), one statement per app and relation.
+        "/.well-known/assetlinks.json" = length(var.android_apps) + length(var.android_link_apps) == 0 ? null : jsonencode(concat(
+          [for app in var.android_apps : {
+            relation = ["delegate_permission/common.get_login_creds"]
+            target = {
+              namespace                = "android_app"
+              package_name             = app.package_name
+              sha256_cert_fingerprints = app.sha256_cert_fingerprints
+            }
+          }],
+          [for app in var.android_link_apps : {
+            relation = ["delegate_permission/common.handle_all_urls"]
+            target = {
+              namespace                = "android_app"
+              package_name             = app.package_name
+              sha256_cert_fingerprints = app.sha256_cert_fingerprints
+            }
+          }],
+        ))
+        "/.well-known/apple-app-site-association" = length(var.ios_apps) + length(var.ios_link_apps) == 0 ? null : jsonencode(merge(
+          length(var.ios_link_apps) == 0 ? {} : {
+            applinks = { details = [{ appIDs = var.ios_link_apps, components = local.link_components }] }
+          },
+          length(var.ios_apps) == 0 ? {} : { webcredentials = { apps = var.ios_apps } },
+        ))
+      } : uri => document if document != null
+    })
   })
 }
 

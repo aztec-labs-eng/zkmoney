@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createPace } from "@obsidion/core/cadence"
-import { savingsHolding, type MoveDirection, type MoveRecord } from "@obsidion/front-core/headless"
+import type { SkyEscrowHolding } from "@obsidion/core/oxide"
+import { savingsHoldings, type MoveDirection, type MoveRecord } from "@obsidion/front-core/headless"
 import { MockDaiUsdsAbi } from "@oxide/l1-contracts/abis/MockDaiUsds.js"
 import { SkyWithdrawalExecutorAbi } from "@oxide/l1-contracts/abis/SkyWithdrawalExecutor.js"
 import {
@@ -42,7 +43,9 @@ const WAIT_MS = 300_000
 const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
 
 const served = await readServed(servedProfileUrl())
-const found = savingsHolding(served.holdings, served.listed)
+const found = savingsHoldings(served.holdings, served.listed).find(
+  (h): h is SkyEscrowHolding => h.rail === "skyEscrow",
+)
 if (!found) throw new Error("the sandbox serves no Sky escrow holding")
 const holding = found
 const SKY = holding.id

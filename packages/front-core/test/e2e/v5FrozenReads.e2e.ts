@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -9,6 +9,7 @@ import { buildMigrationExecutorCall } from "@oxide/oxide-lib/migration_executor.
 import { createWalletClient, http, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { migrationRouteFor } from "../../../sdk/src/services/migration/FrozenRefundMigrationRuntime.js"
 import { SoftwareWebauthnKey } from "../../../sdk/test/utils/wallet/softwareWebauthn.js"
 import type { OxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideTokenSandbox.js"
@@ -77,9 +78,12 @@ describe("v5 frozen source reads", () => {
   beforeAll(async () => {
     sandbox = await setupMigrationSandbox(true)
   })
-  afterAll(async () => {
-    for (const bundle of bundles) await bundle.close().catch(() => {})
+  afterEach(async () => {
+    for (const bundle of bundles.splice(0)) await bundle.close().catch(() => {})
     await v5?.stop().catch(() => {})
+    v5 = undefined
+  })
+  afterAll(async () => {
     await sandbox?.wallet.stop()
   })
 
@@ -115,6 +119,7 @@ describe("v5 frozen source reads", () => {
       destinationRollup: (
         await sandbox.node.getNodeInfo()
       ).l1ContractAddresses.rollupAddress.toString() as Address,
+      readFrom: "live-node",
       notes: [
         { owner, ...OWN_NOTES },
         ...links.map((link) => ({
@@ -234,5 +239,103 @@ describe("v5 frozen source reads", () => {
     const relisted = await listed(true)
     expect(relisted.filter((c) => c.startsWith("escrow-note:"))).toHaveLength(ESCROWS)
     expect(noteReads()).toBeGreaterThanOrEqual(ESCROWS + 2)
+  })
+
+  it("refunds a payment link from a snapshot after the source node stops", async () => {
+    const { publicClient, relayerWallet, l1Deployment: d } = sandbox.oxideStack
+    const sweep = await deployMigrationSweep(sandbox)
+    const passkey = new SoftwareWebauthnKey()
+    const secretKey = Fr.random().toString()
+    v5 = await startV5Source({ l1RpcUrl: L1_URL, underlying: d.testToken })
+    await installEthUsdFeed(sandbox)
+    const links = makeLinks(v5.start.rollupVersion, 2)
+    // Open links as the v5 wallet stores them, funded inside the freeze archive.
+    const rows = links.map((link) => ({
+      ...link.row,
+      action: PaylinkActionEnum.PAY,
+      blockNumber: 1,
+    }))
+    const start = (nodeUrl: string) =>
+      startV5Bundle({
+        nodeUrl,
+        l1RpcUrl: L1_URL,
+        enclaveUrl: v5!.tuple.enclaveUrl!,
+        passkey,
+        deposits: async () => [],
+        paylinkRows: async () => rows,
+      }).then((bundle) => (bundles.push(bundle), bundle))
+    const deriving = await start(v5.nodeUrl)
+    const owner = AztecAddress.fromStringUnsafe(
+      await deriving.accountAddress({ secretKey, ...PROFILE }),
+    )
+    await deriving.close()
+    const frozen = await fundAndFreezeV5Source(v5, {
+      l1RpcUrl: L1_URL,
+      l1: relayerWallet,
+      owner,
+      destinationRollup: (
+        await sandbox.node.getNodeInfo()
+      ).l1ContractAddresses.rollupAddress.toString() as Address,
+      readFrom: "snapshot",
+      deposits: [],
+      notes: links.map((link) => ({
+        owner: AztecAddress.fromStringUnsafe(link.escrow),
+        amount: ESCROW_AMOUNT,
+        notes: 1,
+      })),
+    })
+    const tuple: OxideEnvTuple = { ...v5.tuple, fpcBeneficiary: frozen.senders[0]! }
+    // A fresh browser, which holds nothing it read from the stopped node.
+    const bundle = await start(frozen.nodeUrl)
+    await bundle.open({ secretKey, l1ChainId: foundry.id, ...PROFILE, proverEnabled: false })
+    expect(await bundle.refundedLinks(tuple)).toEqual([])
+
+    const feature = await deployMigrationExecutorFeature(sandbox, {
+      sourcePortal: tuple.portal as Hex,
+      sweep,
+      priceFeed: ETH_USD_FEED,
+    })
+    const route = migrationRouteFor(
+      feature.deployment,
+      tuple.portal as Hex,
+      d.tokenPortal as Hex,
+      sweep.operationExecutor,
+    )!
+    const runtime = await bundle.refundRuntime(tuple, sweep.operationExecutor)
+    const escrowNotes = (await runtime.candidates({ fresh: false })).candidates.filter(
+      (c) => c.kind === "escrow-note",
+    )
+    expect(escrowNotes).toHaveLength(links.length)
+    const refundedNote = escrowNotes[0]!
+    const call = buildMigrationExecutorCall({
+      executor: EthAddress.fromString(route.executor),
+      recipientCommitment: `0x${"1".padStart(64, "0")}`,
+    })
+    const built = await runtime.build(
+      { kind: "escrow-note", ids: [refundedNote.id] },
+      {
+        executor: call.executor.toString(),
+        userPayload: `0x${call.userPayload.toString("hex")}`,
+        relayerPayload: `0x${call.relayerPayload.toString("hex")}`,
+      },
+    )
+    const refunder = createWalletClient({
+      chain: foundry,
+      transport: http(L1_URL),
+      account: privateKeyToAccount(REFUNDER_KEY),
+    })
+    const hash = await refunder.sendTransaction({
+      to: built.operation.target as Address,
+      data: built.operation.calldata as Hex,
+    })
+    expect((await publicClient.waitForTransactionReceipt({ hash })).status).toBe("success")
+
+    // Only the refunded link reads as refunded, and its note is no longer a candidate.
+    const refundedLink = links.find((link) => link.escrow === refundedNote.owner)!
+    expect(await bundle.refundedLinks(tuple)).toEqual([refundedLink.row.txHash])
+    const left = (await runtime.candidates({ fresh: true })).candidates
+    expect(left.map((c) => c.id)).toEqual([escrowNotes[1]!.id])
+    // The snapshot answered every node read but the predicted fees, which fall back to the current fees.
+    expect(Object.keys(bundle.nodeErrors())).toEqual(["aztec_getPredictedMinFees"])
   })
 })

@@ -46,7 +46,8 @@ function assertBundleProtocol() {
  */
 async function serveBundle(
   upstreams: Record<string, string>,
-  failing?: () => string | undefined,
+  failing: () => string | undefined,
+  nodeErrors: NodeErrors,
 ): Promise<Server> {
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").pathname
@@ -56,17 +57,19 @@ async function serveBundle(
     try {
       if (route) {
         const body = req.method === "POST" ? await readBody(req) : undefined
-        if (failing?.() === route) return res.writeHead(503).end("injected outage")
+        if (failing() === route) return res.writeHead(503).end("injected outage")
         const upstream = await fetch(upstreams[route]! + path.slice(route.length), {
           method: req.method,
           headers: { "content-type": req.headers["content-type"] ?? "application/json" },
           body,
         })
+        const answer = Buffer.from(await upstream.arrayBuffer())
+        if (route === "/node" && body) nodeErrors.record(body, answer)
         res.writeHead(upstream.status, {
           ...ISOLATION,
           "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
         })
-        return res.end(Buffer.from(await upstream.arrayBuffer()))
+        return res.end(answer)
       }
       if (path === "/") {
         res.writeHead(200, { ...ISOLATION, "content-type": "text/html" })
@@ -119,6 +122,7 @@ export async function startV5Bundle(o: {
   assertBundleProtocol()
   const enclave = new URL(o.enclaveUrl)
   const reads = new BundleReads()
+  const nodeErrors = new NodeErrors()
   // A proxied route that answers 503 while set.
   let outage: string | undefined
   const server = await serveBundle(
@@ -128,6 +132,7 @@ export async function startV5Bundle(o: {
       "/enclave": enclave.origin,
     },
     () => outage,
+    nodeErrors,
   )
   const { port } = server.address() as { port: number }
   const origin = `http://127.0.0.1:${port}`
@@ -162,6 +167,8 @@ export async function startV5Bundle(o: {
     return {
       /** The PXE simulations since the last `reads.reset()`, by function selector. */
       reads,
+      /** The errors the source node answered, by JSON-RPC method. An injected outage is not one. */
+      nodeErrors: () => Object.fromEntries(nodeErrors.byMethod),
       /** Fails every call through `route` (`/node`, `/l1`) until called with `undefined`. */
       outage: (route: string | undefined) => {
         outage = route
@@ -237,6 +244,16 @@ export async function startV5Bundle(o: {
             }
           | undefined
         >,
+      /** The open links among the page's payment link rows that a refund paid out on L1, by tx hash. */
+      refundedLinks: (tuple: OxideEnvTuple) =>
+        page.evaluate(
+          (tuple) =>
+            (globalThis as PageWindow).v5.session.refundedLinks({
+              tuple,
+              paylinkRows: () => (globalThis as PageWindow).v5PaylinkRows(),
+            }),
+          tupleHere(tuple),
+        ) as Promise<string[]>,
       /** The session's refund runtime, called across the page boundary with plain data only. */
       refundRuntime: async (
         tuple: OxideEnvTuple,
@@ -299,5 +316,27 @@ export class BundleReads {
 
   count(selectors: string[]) {
     return selectors.reduce((sum, selector) => sum + (this.bySelector.get(selector) ?? 0), 0)
+  }
+}
+
+/** The JSON-RPC errors the source node answered through the page's proxy, by method. */
+class NodeErrors {
+  byMethod = new Map<string, string>()
+
+  record(request: Buffer, answer: Buffer) {
+    const list = (raw: Buffer): unknown[] => {
+      try {
+        const parsed: unknown = JSON.parse(raw.toString())
+        return Array.isArray(parsed) ? parsed : [parsed]
+      } catch {
+        return []
+      }
+    }
+    const requests = list(request) as { id?: unknown; method?: string }[]
+    for (const { id, error } of list(answer) as { id?: unknown; error?: { message?: string } }[]) {
+      if (!error) continue
+      const method = requests.find((r) => r.id === id)?.method ?? "unknown"
+      this.byMethod.set(method, error.message ?? JSON.stringify(error))
+    }
   }
 }
