@@ -783,7 +783,7 @@ export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 /** Builds the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useStartAssets(ready: boolean): void {
   const { assetsWanted } = useSession()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (ready) assetsWanted.set(true)
   }, [ready, assetsWanted])

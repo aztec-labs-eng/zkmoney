@@ -130,7 +130,7 @@ const NODE_READ_TIMEOUT_MS = 30_000
 
 function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
   return new Promise((resolve, reject) => {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     const timer = setTimeout(
       () => reject(new Error(`${what} did not answer`)),
       NODE_READ_TIMEOUT_MS,
@@ -356,7 +356,7 @@ export function PxeBootProvider({
   children: ReactNode
 }) {
   const state = useStore(wallet)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe")
       reportBootFailure(state.error, config, pxeBoot)
@@ -369,7 +369,7 @@ export function BootStarter({ wantWallet }: Pick<BootPage, "wantWallet">) {
   const { pathname } = useLocation()
   const identity = useOpenIdentity()
   // On a route change only: an identity saved on a pay page waits for the screen that needs it.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!bootWaitsForStart(identity.get(), pathname)) wantWallet()
   }, [identity, pathname, wantWallet])
@@ -450,7 +450,7 @@ function releaseSplash(): void {
     bootScreenShown = true
     firstScreen.set(true)
     document.body.dataset.bootLeaving = ""
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     splashLeaving = setTimeout(() => {
       delete document.body.dataset.booting
       delete document.body.dataset.bootLeaving
@@ -473,7 +473,7 @@ export function BootSplash({
   inShell?: boolean
   covers?: boolean
 }) {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useLayoutEffect(() => {
     const copy = { inShell, covers }
     mountedSplashes.push(copy)

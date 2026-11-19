@@ -30,7 +30,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
   // Errors arriving while one is visible queue behind it instead of replacing
   // a message the user is reading.
   const queueRef = useRef<ErrorModalPayload[]>([])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(
     () =>
       subscribeErrorModal((next) => {
@@ -49,13 +49,13 @@ export function ErrorModalHost({ network }: { network: Network }) {
     [],
   )
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     const onError = (e: ErrorEvent) => {
       if (isExtensionError(e.filename, e.error)) return
-      // eslint-disable-next-line local/message-in-state -- ZKM-1806
+      // eslint-disable-next-line local/message-in-state -- ZKM-1945
       if (e.error == null && BROWSER_NOTICES.has(e.message)) return
-      // eslint-disable-next-line local/message-in-state -- ZKM-1806
+      // eslint-disable-next-line local/message-in-state -- ZKM-1945
       surfaceUncaught(e.error ?? e.message)
     }
     const onRejection = (e: PromiseRejectionEvent) => {

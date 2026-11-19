@@ -387,7 +387,7 @@ function DepositScreenBody({
 
   // The quote is the picked token's row for the screen's intent, read again on Retry and when the row, the intent or
   // the deployment changes.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1940
   useEffect(() => {
     let stale = false
     setFacts(undefined)
@@ -405,7 +405,7 @@ function DepositScreenBody({
     return () => {
       stale = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1806 the row it settles on keys the quote
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1940 the row it settles on keys the quote
   }, [factsAttempt, l1RpcUrl, l1ChainId, manifestUrl, token.settlesIn, intent])
 
   // The address appears on open when the pool holds one nobody was shown; the coin row derives. While
