@@ -4,6 +4,8 @@
  * endpoint), so the client only observes:
  *
  *   submitting → l2_mined → awaiting_proven → finalizing_l1 → done
+ *                                                           → recovered (the stablecoin executor's `Recovered` in the
+ *                                                             release: its recovery account took the withdrawal)
  *
  * A swap-on-withdraw has one more leg: the release funds a counterfactual escrow and a relayer
  * runs the swap. The relayer is headless here too (it drops an operation whose `deployAndExecute` keeps
@@ -58,7 +60,7 @@ import {
   type WithdrawalFinalizationReader,
 } from "@obsidion/sdk"
 import type { BridgeOutProviderId } from "@obsidion/sdk"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
 import type { BridgeOutTracking } from "../core/services/bridge/bridgeOutProvider"
 import { escrowLeg, escrowRunCall, escrowRunPayee } from "../core/services/bridge/escrowLeg"
 import { withdrawalRecipients } from "../core/services/bridge/withdrawalRecipients"
@@ -92,7 +94,16 @@ import type { WithdrawalPatch } from "./withdrawalTransition"
  * burn may still land, so a lost connection never fails a withdrawal that is already on chain. A
  * record riding another's tx takes no `own`: that tx's write sends its operation.
  */
-/** Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. */
+/** What the sdk reports of a burn's tx before the node takes it. */
+export interface BurnTx {
+  /** The finalization request of each withdrawal the tx makes. */
+  finalizationRequests?: readonly Hex[]
+}
+
+/**
+ * Saves a burn's hash on its withdrawal and, when `operations` is given, on its operation too. A
+ * burn that makes one withdrawal saves its finalization request; a new hash drops an older one.
+ */
 async function stampRecord(
   store: Withdrawals,
   localId: string,
@@ -100,12 +111,21 @@ async function stampRecord(
   operations: Pick<Operations, "apply"> | undefined,
   txHash: string,
   w?: Write,
+  tx?: BurnTx,
 ): Promise<void> {
   if (!(await store.get(localId, w)))
     throw new WalletError("invariant", `withdrawal: no record ${localId} to stamp`)
+  const requests = tx?.finalizationRequests
   await store.apply(
     localId,
-    { type: "patch", fields: { phase: "submitting", l2TxHash: txHash as Hex } },
+    {
+      type: "patch",
+      fields: {
+        phase: "submitting",
+        l2TxHash: txHash as Hex,
+        finalizationRequest: requests?.length === 1 ? requests[0] : undefined,
+      },
+    },
     w,
   )
   if (!operations) return
@@ -133,14 +153,15 @@ export function trackWithdrawalSubmission(
   own?: { db: Database; operations: Pick<Operations, "apply"> },
 ) {
   const submission = trackSubmission(progress, operationId)
-  const stampIn = (txHash: string, w?: Write): Promise<void> =>
-    stampRecord(store, localId, operationId, own?.operations, txHash, w)
+  const stampIn = (txHash: string, w?: Write, tx?: BurnTx): Promise<void> =>
+    stampRecord(store, localId, operationId, own?.operations, txHash, w, tx)
   return {
     /** The hash emitted at the submit boundary; undefined until then. */
     get txHash() {
       return submission.txHash
     },
-    stamp: (txHash: string) => (own ? own.db.write((w) => stampIn(txHash, w)) : stampIn(txHash)),
+    stamp: (txHash: string, tx?: BurnTx) =>
+      own ? own.db.write((w) => stampIn(txHash, w, tx)) : stampIn(txHash, undefined, tx),
     /** The stamp inside the caller's transaction. */
     stampIn,
     /** The record while the burn may still land, else null. */
@@ -376,34 +397,53 @@ export function withdrawalStepper(
       const withdrawalId = record.withdrawalId!
       const spent = await reader.isSpent(withdrawalId)
       if (!spent) return
-      // Best-effort explorer link — never blocks `done`, omitted when ambiguous. The search starts
-      // at the burn's time, unless a rebuild stamped its own clock there: a release before that
-      // would be missed, so the reader's own look-back stands.
+      // The release tx. The search starts at the burn's time, unless a rebuild stamped its own
+      // clock there: a release before that would be missed, so the reader's own look-back stands.
+      // A release outside the window never blocks `done`. Through an executor a failed read
+      // retries next pass, since the release tells a recovered payout from a paid one.
       const fromBlock =
         record.startTimeEstimated || !l1BlockAt
           ? undefined
           : await bestEffort("unknown", l1BlockAt(record.startTime))
-      const l1TxHash = await bestEffort(
-        "unknown",
+      const release =
         fromBlock === undefined
           ? reader.resolveL1TxHash(withdrawalId)
-          : reader.resolveL1TxHash(withdrawalId, { fromBlock }),
-      )
-      const phase = withdrawalRecipients(record).viaEscrow && swapEscrowReader ? "swapping" : "done"
-      const received =
-        phase === "done" && l1TxHash
-          ? await reader.receivedIn?.(l1TxHash, record.recipient)
+          : reader.resolveL1TxHash(withdrawalId, { fromBlock })
+      const executor = record.deployment?.executor
+      const l1TxHash = executor ? await release : await bestEffort("unknown", release)
+      const recovery =
+        l1TxHash && executor
+          ? await reader.recoveryIn?.(l1TxHash, executor as Address, withdrawalId as Hex)
+          : undefined
+      const phase = recovery
+        ? "recovered"
+        : withdrawalRecipients(record).viaEscrow && swapEscrowReader
+        ? "swapping"
+        : "done"
+      const received = recovery
+        ? recovery.amount
+        : phase === "done" && l1TxHash
+        ? await reader.receivedIn?.(l1TxHash, record.recipient)
+        : undefined
+      const payout = record.stablecoinPayout
+      const gas =
+        phase === "done" && l1TxHash && executor && payout?.daiForGas
+          ? await reader.gasShareIn?.(l1TxHash, executor as Address)
           : undefined
       const endTime =
-        phase === "done"
-          ? (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
-          : undefined
+        phase === "swapping"
+          ? undefined
+          : (l1TxHash && (await reader.l1TxTimestampMs?.(l1TxHash))) || rebuiltSettledAt(record)
       const released = await patch(l2TxHash, {
         phase,
         phaseEnteredAt: now(),
         l1TxHash,
+        ...(recovery ? { recoveryTxHash: l1TxHash, recoveryTarget: recovery.recipient } : {}),
         ...(endTime === undefined ? {} : { endTime }),
         ...(received === undefined ? {} : { receivedAmount: received.toString() }),
+        ...(gas === undefined
+          ? {}
+          : { stablecoinPayout: { ...payout!, gasDelivered: gas.toString() } }),
         failure: undefined,
         reorgEpoch: record.reorgEpoch,
       })
