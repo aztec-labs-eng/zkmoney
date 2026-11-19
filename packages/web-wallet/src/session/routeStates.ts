@@ -20,3 +20,8 @@ export interface WithdrawFlowEntry {
 export interface WithdrawLocationState {
   withdraw: WithdrawFlowEntry
 }
+
+/** The route state a navigation to a contact's page carries: `compose` opens its request form. */
+export interface ContactLocationState {
+  compose?: "request"
+}

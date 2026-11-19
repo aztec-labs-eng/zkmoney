@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react"
 import { GradientInitialAvatar } from "./Avatars"
 import { IconCircle, RowChevron } from "./GlassCircle"
 import { GradientText } from "./GradientText"
+import { Icon } from "./Icon"
 
 export interface SettingsRowProps {
   /** Leading icon inside a glass circle; omit to drop it. */
@@ -165,24 +166,77 @@ export interface SearchResultRowProps {
   subtitle: string
   onClick?: () => void
   className?: string
+  /** "card" is New payment's result card on the page; default "overlay", the dark list over a keyboard. */
+  variant?: "overlay" | "card"
+  /** Replaces the placeholder dot, such as a `ContactAvatar`. */
+  leading?: ReactNode
+  /** After the labels, such as a `PrivacyRating`. */
+  rating?: ReactNode
+  /** Buttons at the end, such as Request and Send; a row with actions is never a button itself. */
+  actions?: ReactNode
+  /** A line under a hairline at the foot of the card, led by a caution glyph. */
+  note?: ReactNode
+  testId?: string
 }
 
-/** Tappable search-result row with placeholder dot avatar on a dark translucent card. */
-export function SearchResultRow({ title, subtitle, onClick, className }: SearchResultRowProps) {
-  return (
-    <button
-      type="button"
-      className={["zkm-btn-reset zkm-search-row", className].filter(Boolean).join(" ")}
-      onClick={onClick}
-    >
-      <span className="zkm-search-row__avatar">
-        <span className="zkm-search-row__dot" />
-      </span>
+/** A search result: a tappable row, or with `actions` a card that offers what to do with the match. */
+export function SearchResultRow({
+  title,
+  subtitle,
+  onClick,
+  className,
+  variant = "overlay",
+  leading,
+  rating,
+  actions,
+  note,
+  testId,
+}: SearchResultRowProps) {
+  const classes = [
+    "zkm-search-row",
+    variant === "card" && "zkm-search-row--card",
+    note !== undefined && "zkm-search-row--noted",
+    className,
+  ]
+  const body = (
+    <>
+      {leading ?? (
+        <span className="zkm-search-row__avatar">
+          <span className="zkm-search-row__dot" />
+        </span>
+      )}
       <span className="zkm-search-row__text">
         <span className="zkm-search-row__title">{title}</span>
         <span className="zkm-search-row__subtitle">{subtitle}</span>
       </span>
-    </button>
+      {rating && <span className="zkm-search-row__rating">{rating}</span>}
+      {actions && <span className="zkm-search-row__actions">{actions}</span>}
+    </>
+  )
+  if (actions === undefined && note === undefined)
+    return (
+      <button
+        type="button"
+        className={["zkm-btn-reset", ...classes].filter(Boolean).join(" ")}
+        onClick={onClick}
+        data-testid={testId}
+      >
+        {body}
+      </button>
+    )
+  return (
+    <div
+      className={[...classes, "zkm-search-row--stack"].filter(Boolean).join(" ")}
+      data-testid={testId}
+    >
+      <div className="zkm-search-row__main">{body}</div>
+      {note !== undefined && (
+        <p className="zkm-search-row__note">
+          <Icon name="alert-triangle" size={16} />
+          <span>{note}</span>
+        </p>
+      )}
+    </div>
   )
 }
 

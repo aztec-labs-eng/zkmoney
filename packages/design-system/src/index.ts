@@ -176,6 +176,11 @@ export {
   type PrivacyRatingProps,
 } from "./components/PrivacyRating"
 export { ContactAvatar, type ContactAvatarProps } from "./components/ContactAvatar"
+export {
+  AvatarStrip,
+  type AvatarStripItem,
+  type AvatarStripProps,
+} from "./components/AvatarStrip"
 export { IdentityPill, type IdentityPillProps } from "./components/IdentityPill"
 export {
   PaymentBubble,

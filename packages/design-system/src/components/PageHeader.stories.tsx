@@ -39,3 +39,8 @@ export const Hidden: Story = {
     hideBalance: { hidden: true, onToggle: () => {}, label: "Show balance" },
   },
 }
+
+/** New payment: a back button before the title. */
+export const WithBack: Story = {
+  args: { title: "New payment", back: { label: "Back", onClick: () => {} } },
+}

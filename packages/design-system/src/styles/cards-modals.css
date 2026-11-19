@@ -1456,6 +1456,22 @@
   font-size: var(--font-size-14);
   font-weight: 500;
 }
+.zkm-search-field--pill {
+  gap: var(--space-12);
+  height: auto;
+  min-height: 56px;
+  padding: var(--space-12) var(--space-12) var(--space-12) var(--space-20);
+  border-color: var(--border-card);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+}
+.zkm-search-field--pill .zkm-search-field__input {
+  font-size: var(--font-size-16);
+  line-height: 1.2;
+}
+.zkm-search-field--pill .zkm-shell-pill {
+  align-self: center;
+}
 
 /* ---- ComingSoonPill tone="neutral" ---- */
 /* The pill sits in the on-brand list, which pins white ink; the neutral tone takes the theme's back. */
@@ -1770,6 +1786,18 @@
   display: inline-flex;
   flex: none;
   border-radius: var(--radius-full);
+  color: var(--text-secondary);
+}
+.zkm-page-header__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-right: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface-segment-selected);
   color: var(--text-secondary);
 }
 .zkm-page-header__trailing {
@@ -2595,6 +2623,7 @@
   --focus-ring: 2px solid var(--blue-400);
 }
 .zkm-page-header__toggle:focus-visible,
+.zkm-page-header__back:focus-visible,
 .zkm-shell-pill:focus-visible,
 .zkm-feature-card--button:focus-visible,
 .zkm-promo-card:focus-visible,

@@ -207,18 +207,28 @@ export type SearchFieldProps = InputHTMLAttributes<HTMLInputElement> & {
   suffix?: ReactNode
   /** Applies to the field's frame; the other props reach the input. */
   className?: string
+  /** "pill": the 56px capsule with no glyph, as New payment's recipient field. Default "default". */
+  variant?: "default" | "pill"
+  /** A control at the end, such as a Paste or Clear `PillButton`. */
+  trailing?: ReactNode
 }
 
 /** A search input with a leading magnifying glass and an optional trailing suffix. */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
-  { suffix, className, ...inputProps },
+  { suffix, className, variant = "default", trailing, ...inputProps },
   ref,
 ) {
+  const pill = variant === "pill"
   return (
-    <label className={["zkm-search-field", className].filter(Boolean).join(" ")}>
-      <Icon name="magnifying-glass" size={18} className="zkm-search-field__glyph" />
+    <label
+      className={["zkm-search-field", pill && "zkm-search-field--pill", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {!pill && <Icon name="magnifying-glass" size={18} className="zkm-search-field__glyph" />}
       <input ref={ref} className="zkm-search-field__input" {...inputProps} />
       {suffix && <span className="zkm-search-field__suffix">{suffix}</span>}
+      {trailing}
     </label>
   )
 })

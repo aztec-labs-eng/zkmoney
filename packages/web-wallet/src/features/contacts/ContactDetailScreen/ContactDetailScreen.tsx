@@ -1,6 +1,6 @@
 import { amountError, decimalInput, parseAmount } from "../../../ui/format"
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import type { Address } from "viem"
 import { useActionGuard } from "../../actionGate"
 import {
@@ -87,7 +87,7 @@ import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
 import { lookUpUnsavedContact, saveUnsavedContact } from "../unsavedContact"
-import type { WithdrawLocationState } from "../../../session/routeStates"
+import type { ContactLocationState, WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "./ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
@@ -145,8 +145,12 @@ function ContactDetail() {
     entry?.addressKind === "ethereum-l1" ? undefined : entry?.tag,
   )
   const notUpgraded = upgraded === false
-  /** The open inline request form; undefined when closed, so closing also drops the draft. */
-  const [draft, setRequestDraft] = useState<{ amount: string; note: string }>()
+  /** The open inline request form; undefined when closed, so closing also drops the draft. New
+   *  payment's Request opens the page with it open. */
+  const composing = (useLocation().state as ContactLocationState | null)?.compose === "request"
+  const [draft, setRequestDraft] = useState<{ amount: string; note: string } | undefined>(() =>
+    composing ? { amount: "", note: "" } : undefined,
+  )
   const requestDraft = notUpgraded ? undefined : draft
   const [submitting, setSubmitting] = useState(false)
   const [requestDetail, setRequestDetail] = useState<{ id: string; step: "detail" | "confirm" }>()

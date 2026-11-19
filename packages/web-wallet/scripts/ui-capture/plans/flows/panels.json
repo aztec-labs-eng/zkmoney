@@ -2,7 +2,7 @@
   "scenario": "activity",
   "path": "/send",
   "ready": {
-    "text": "Send via paylink",
+    "text": "New payment",
     "exact": true
   },
   "steps": [
