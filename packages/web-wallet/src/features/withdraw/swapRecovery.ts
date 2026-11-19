@@ -21,6 +21,7 @@ import {
   deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
   escrowLeg,
+  canBuildRelease,
   runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
@@ -171,7 +172,8 @@ export async function recoverSwapWithdrawal(
 
 /**
  * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
- * withdrawal executor's `recover` releases the withdrawal itself, and the account's passkey signs.
+ * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
+ * `opts.linkFragment` the recipient's connected wallet.
  */
 export async function recoverStablecoinPayout(
   record: WithdrawalRecord,
@@ -180,12 +182,14 @@ export async function recoverStablecoinPayout(
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
   const nonce = record.stablecoinPayout?.nonce
-  if (!nonce || !record.l2TxHash || !record.deployment?.executor) {
+  if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
     throw new WalletError("withdraw.detailsUnstored", record.localId)
   }
   const { config } = opts.session.page
   const l1 = l1PublicClient(config)
-  const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
+  const { account, secret, signAccount } = opts.linkFragment
+    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
+    : await walletRecoverer(opts.session, l1)
   const channel = await swapExitChannel(
     record,
     { label: "Recovered to", address: target },
@@ -206,8 +210,8 @@ export async function recoverStablecoinPayout(
 }
 
 /**
- * A payout's release arguments, read from the account's recovery data for its burn. The enclave signer is the one of
- * the deployment the burn named, which may no longer be the active one.
+ * A payout's release arguments: from the finalization request its record kept, else from the account's recovery data
+ * for its burn. The enclave signer is the one of the deployment the burn named, which may no longer be the active one.
  */
 async function payoutRelease(
   record: WithdrawalRecord,
@@ -225,6 +229,13 @@ async function payoutRelease(
     session.page.chain.teeSignerOfToken(l2Token),
   ])
   const args = { burnTxHash: record.l2TxHash!, tipRecipient }
+  if (record.finalizationRequest) {
+    const { node } = await session.wallet.ready()
+    return buildBurnReleaseArgs(
+      { node, signer, portal, executor, l1 },
+      { ...args, finalizationRequest: record.finalizationRequest },
+    )
+  }
   const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
   return buildBurnReleaseArgs(
     { node: wallet.node, wallet, signer, portal, executor, l1 },

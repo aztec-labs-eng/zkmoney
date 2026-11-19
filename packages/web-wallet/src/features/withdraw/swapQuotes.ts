@@ -52,15 +52,11 @@ export const swapQuotes = (query: QueryFactory, deps: SwapQuoteDeps): SwapQuotes
 /** Whether the key's route runs a swap: anything but DAI with no gas share. */
 export const swapsTo = (key: SwapArgs) => key.output !== "DAI" || (key.daiForGas ?? 0n) > 0n
 
-/**
- * The same deployment and route: DAI with a gas share is a swapped payout, priced apart from direct DAI, and a swap
- * in an escrow apart from one in the stablecoin withdrawal executor.
- */
+/** The same deployment and route: DAI with a gas share is a swapped payout, priced apart from direct DAI. */
 export const sameRoute = (a: RouteKey, b: RouteKey) =>
   a.source === b.source &&
   a.output === b.output &&
-  (a.daiForGas ?? 0n) > 0n === (b.daiForGas ?? 0n) > 0n &&
-  !!a.escrow === !!b.escrow
+  (a.daiForGas ?? 0n) > 0n === (b.daiForGas ?? 0n) > 0n
 
 /** The fee a route's last simulation priced, kept while it runs again or after it failed. */
 export const feeOf = (state: QueryState<SwapQuote>) =>

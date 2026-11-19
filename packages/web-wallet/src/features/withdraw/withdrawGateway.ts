@@ -43,6 +43,7 @@ import {
   resolveWithdrawalWiring,
   revivePendingWithdrawal,
   trackWithdrawalSubmission,
+  type BurnTx,
   withdrawalRecipients,
   bestEffort,
   task,
@@ -329,7 +330,10 @@ export interface BurnInput<R extends BurnResult> {
    * Signs, proves and sends the burn off the persisted record; resolves on the L2 receipt. Hands
    * `onTxHash` to the sdk, which awaits it before the node takes the burn.
    */
-  burn: (record: WithdrawalRecord, onTxHash: (txHash: string) => Promise<void>) => Promise<R>
+  burn: (
+    record: WithdrawalRecord,
+    onTxHash: (txHash: string, tx?: BurnTx) => Promise<void>,
+  ) => Promise<R>
   /** The mined amount and tip; the seeded record's figures stand in when absent or rejected. */
   minedFigures?: (result: R) => Promise<{ amount: string; relayerTip: string } | undefined>
   /** The context the failure copy is worded for; "withdraw:submit" when absent. */
@@ -450,7 +454,7 @@ export interface SwapRecoverer {
 }
 
 /**
- * Plan the swap leg of a burn that pays a swap escrow: an ETH one, or a link claim's. It
+ * Plan the swap leg of a burn that pays an ETH swap escrow. It
  * burns to oxide's counterfactual SwapEscrow instead of the recipient, and the sdk pairs the
  * escrow's swap with the release in the Broadcaster call riding the burn tx, so a mined burn implies
  * a mined broadcast. Call it before the record exists, so a bad manifest aborts with nothing
@@ -524,7 +528,7 @@ export function payoutOptions(
     : { ...withdrawalOptions(config, tuple), stablecoin: stablecoin?.payout ?? { route: "DAI" } }
 }
 
-/** A swapped payout's terms, fixed before the burn signs. */
+/** A swapped payout's terms, fixed before the burn signs: the record and an email proof take them as planned. */
 export interface StablecoinLeg {
   payout: SwappedStablecoinPayout
   /** What the confirmed quote expected the recipient to get, in the output's units. */
@@ -561,10 +565,10 @@ export async function planStablecoinLeg(
   }
 }
 
-/** A burn's leg: a swap escrow's, or a swapped payout's. */
+/** A burn's leg, planned before an email proof binds it: a swap escrow's, or a swapped payout's. */
 export type PlannedLeg = SwapLeg | StablecoinLeg
 
-const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
+export const isStablecoinLeg = (leg: PlannedLeg): leg is StablecoinLeg => "payout" in leg
 
 /**
  * Plan a burn's leg: a swap escrow for ETH, a swapped payout through the stablecoin withdrawal executor for USDC, USDT

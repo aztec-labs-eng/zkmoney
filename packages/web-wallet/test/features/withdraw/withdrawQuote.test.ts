@@ -116,8 +116,12 @@ describe("simulateSwapForTuple", () => {
     stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
   }
 
-  it("prices a USDC swap on the escrow a signed-in link claim pays, with its relayer tip", async () => {
-    const simulate = vi.fn(async () => ({ relayerTip: TIP, amountOut: 99_000_000n, decimals: 6 }))
+  it("prices an ETH swap on its escrow, with the escrow's relayer tip", async () => {
+    const simulate = vi.fn(async () => ({
+      relayerTip: TIP,
+      amountOut: 3n * 10n ** 16n,
+      decimals: 18,
+    }))
     const page = {
       chain: {
         swapSimulator: () => ({ ready: async () => ({ simulate }) }),
@@ -127,12 +131,12 @@ describe("simulateSwapForTuple", () => {
       },
     }
     const quote = await simulateSwapForTuple(
-      { output: "USDC", amountAtomic: 100n * 10n ** 18n, escrow: true },
+      { output: "ETH", amountAtomic: 100n * 10n ** 18n },
       tuple as never,
       page as never,
     )
     expect(simulate).toHaveBeenCalledOnce()
     expect(quote.fee).toEqual(fee())
-    expect(quote.estimate).toEqual({ amountOut: 99_000_000n, decimals: 6 })
+    expect(quote.estimate).toEqual({ amountOut: 3n * 10n ** 16n, decimals: 18 })
   })
 })
