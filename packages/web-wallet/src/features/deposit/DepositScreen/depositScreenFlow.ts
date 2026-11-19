@@ -6,8 +6,8 @@ import {
   type UnresolvedSend,
 } from "@obsidion/front-core"
 import { amountBucket, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
-import type { Page } from "../../../app/sessionDeps"
 import type { L1Wallet } from "../../../session/l1Wallet"
+import type { Session } from "../../../session/session"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
@@ -53,7 +53,7 @@ export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
 
 export interface DepositScreenDeps {
   l1Wallet: Pick<L1Wallet, "view">
-  clock: Pick<Page, "now" | "seconds">
+  clock: Pick<Session["page"], "now" | "seconds">
   initial: DepositScreenState
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
@@ -118,6 +118,7 @@ export function openDepositScreenFlow(
   const dropHandOff = () => {
     handOff?.()
     handOff = undefined
+    dispatch({ type: "copied", on: false })
   }
   const shown = () => latest().target?.address ?? handOut.state.get().address ?? latest().demo
   const reported = new Set<string>()
@@ -254,10 +255,12 @@ export function openDepositScreenFlow(
     copied() {
       if (state.get().awaiting) return
       dropHandOff()
+      dispatch({ type: "copied", on: true })
       const due = clock.now() + COPIED_MS
       handOff = clock.seconds.subscribe(() => {
         if (clock.seconds.get() < due) return
-        dropHandOff()
+        handOff?.()
+        handOff = undefined
         dispatch({ type: "awaiting", on: true })
       })
     },

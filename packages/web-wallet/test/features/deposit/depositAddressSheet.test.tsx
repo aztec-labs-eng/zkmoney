@@ -110,9 +110,9 @@ describe("DepositScreen with the address sheet", () => {
   const openCoin = openDepositSheet
   const closeSheet = () =>
     act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
-  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
   // The copied note ends on the first Page clock second past COPIED_MS, so a wait past it ticks a
   // second more.
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
   beforeEach(async () => {
     vi.clearAllMocks()

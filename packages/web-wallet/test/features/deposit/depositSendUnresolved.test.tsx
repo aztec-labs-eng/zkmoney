@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
+import { COPIED_MS } from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
 import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -225,7 +226,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     try {
       await act(async () => byTestId("deposit-copy")!.click())
       // The copied note ends on the first Page clock second past its two.
-      await act(async () => void (await vi.advanceTimersByTimeAsync(3000)))
+      await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     } finally {
       vi.useRealTimers()
     }
