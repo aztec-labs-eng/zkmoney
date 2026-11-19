@@ -25,6 +25,7 @@ import {
 } from "../../../features/savings/savingsMove"
 import { savingsEtaCopy } from "../../../features/savings/savingsMoveTiming"
 import moveCopy from "../../../features/savings/savingsMove.copy"
+import moveRowCopy from "../../../features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import {
   shortAddr,
   shortL1Addr,
@@ -115,30 +116,27 @@ export function moveWords(
     : savingsMoveFigure(move, perspective, price)
   const eta = host.savingsEta(move, item.burn)
   const value = figure === undefined ? undefined : usdAtomicFloor(figure)
-  const from = switched && vaultTitle(move.holdingId)
+  const route =
+    switched &&
+    fmt(moveRowCopy.switchRoute, {
+      from: price?.assetSymbol ?? moveRowCopy.noFigure,
+      to: host.movePrice(switched)?.assetSymbol ?? moveRowCopy.noFigure,
+    })
   return {
     coin: vaults.get(lands)?.coin,
-    title: vaultTitle(lands),
+    title: route ? moveRowCopy.switched : vaultTitle(lands),
     label:
       status?.kind === "failed"
         ? moveCopy.failed
         : status?.kind === "recovered"
         ? moveCopy.recovered
         : undefined,
-    detail: from
-      ? fmt(copy.move.switchedFrom, { vault: from })
-      : into
-      ? copy.move.movedFromWallet
-      : copy.move.movedToWallet,
+    detail: route || (into ? copy.move.movedFromWallet : copy.move.movedToWallet),
     note: move.recoveredTo
       ? fmt(moveCopy.recoveredTo, { address: shortL1Addr(move.recoveredTo) })
       : status?.kind === "moving" || status?.kind === "delayed"
       ? join(
-          from
-            ? fmt(copy.move.switchingFrom, { vault: from })
-            : into
-            ? copy.move.movingFromWallet
-            : copy.move.movingToWallet,
+          route ? moveCopy.switching : into ? copy.move.movingFromWallet : copy.move.movingToWallet,
           status.kind === "delayed" ? moveCopy.delayed : eta && savingsEtaCopy(eta),
         )
       : undefined,
