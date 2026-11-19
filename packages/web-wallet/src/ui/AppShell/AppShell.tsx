@@ -471,26 +471,40 @@ export function SidebarLayout({
     </SideNav>
   )
 
-  // Desktop: the plain pill opens the account menu, which holds Settings and Log out.
-  const account = !unpicked && !phone && identity && (
+  // The account menu holds Settings and Log out: under the plain pill on a desktop, under the
+  // account button at the start of a phone's top bar.
+  const account = !unpicked && identity && (
     <DropdownMenu
       id="account-menu"
       ariaLabel={copy.accountMenu}
       open={accountMenuOpen}
       onClose={() => setAccountMenuOpen(false)}
+      align={phone ? "start" : "end"}
       items={[
         { icon: "settings", label: copy.nav.settings, onSelect: () => go(NAV.settings.path) },
         { icon: "logout", label: copy.logOut, onSelect: logOut },
       ]}
     >
-      <AccountPill
-        name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
-        domain={identity.handle ? copy.identity.domain : copy.identity.noName}
-        chevron
-        ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
-        menu={{ expanded: accountMenuOpen, controls: "account-menu" }}
-        onClick={() => setAccountMenuOpen(!accountMenuOpen)}
-      />
+      {phone ? (
+        <TopNavIconButton
+          variant="brand"
+          icon="user-line"
+          ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
+          hasPopup="menu"
+          expanded={accountMenuOpen}
+          controls={accountMenuOpen ? "account-menu" : undefined}
+          onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+        />
+      ) : (
+        <AccountPill
+          name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
+          domain={identity.handle ? copy.identity.domain : copy.identity.noName}
+          chevron
+          ariaLabel={fmt(copy.accountMenuButton, { identity: identityLabel })}
+          menu={{ expanded: accountMenuOpen, controls: "account-menu" }}
+          onClick={() => setAccountMenuOpen(!accountMenuOpen)}
+        />
+      )}
       <BackupNudgeBadge className={styles.accountBadge} />
     </DropdownMenu>
   )
@@ -532,6 +546,7 @@ export function SidebarLayout({
               <div ref={header} className="ww-shell-header">
                 {phone ? (
                   <div className="ww-topbar">
+                    {account}
                     {unlocked ? <TagSearchBar placeholder={copy.search} /> : <BrandLockup />}
                     <div className={styles.topbarActions}>
                       {unlocked && <NotificationsBell />}
