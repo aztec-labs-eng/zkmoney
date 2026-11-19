@@ -1,6 +1,6 @@
 ---
 category: Buttons
 ---
-A round glass button holding an icon, the app's counterpart of the web design system's `GlassCircleButton`. At its default 40 points it is a sheet's back and close, with a 4-point reach beyond its edge. `big` is the top bar's 50-point ringed button, such as the menu's. A contact page's rename and delete set `size` to 32 points.
+A round tile holding an icon. At its default 44 points it is a page's back, with a 4-point reach beyond its edge. A sheet's back and close set `size` to 36 points, and a contact page's rename and delete to 32. `big` is the top bar's 40-point square with 12-point corners. `tone` `brand` sets it on the action gradient, as the menu's button.
 
 `label` is what VoiceOver reads, since the button shows no text.

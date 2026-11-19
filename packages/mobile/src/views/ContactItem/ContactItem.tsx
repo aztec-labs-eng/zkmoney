@@ -8,7 +8,7 @@ export function ContactItem({ contact, onPress }: { contact: EngineContact; onPr
   return (
     <ListRow
       size="large"
-      leading={<Avatar name={initial} colorKey={contact.tag} />}
+      leading={<Avatar name={initial} />}
       title={title}
       subtitle={subtitle}
       onPress={onPress}

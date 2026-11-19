@@ -19,7 +19,7 @@ export function LinkRow({ links }: LinkRowProps) {
           onPress={onPress}
           style={({ pressed }) => pressed && pressable.pressed}
         >
-          <Text variant="fineMed" tone="secondary">
+          <Text variant="fine" tone="secondary">
             {label}
           </Text>
         </Pressable>
