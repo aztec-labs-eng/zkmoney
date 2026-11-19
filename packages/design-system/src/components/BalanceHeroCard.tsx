@@ -1,6 +1,10 @@
 import type { ReactNode } from "react"
 import { HomeQuickActionsRow, type HomeQuickAction } from "./Buttons"
 import { Shimmer, SkeletonBlock } from "./Effects"
+import { PillButton, type PillButtonProps } from "./PillButton"
+
+/** One of the page's main pair under the amount, as New payment or Add funds. */
+export type BalanceHeroButton = Pick<PillButtonProps, "label" | "onClick" | "tone" | "testId">
 
 export interface BalanceHeroCardProps {
   /** The whole part, such as "$17,226". */
@@ -17,12 +21,17 @@ export interface BalanceHeroCardProps {
   busy?: boolean
   amountTestId?: string
   /** The tiles on the right, at size "lg". */
-  actions: HomeQuickAction[]
+  actions?: HomeQuickAction[]
+  /**
+   * In place of `actions`: large capsules under the amount, and no card around the figure, as the
+   * Wallet page's New payment and Add funds.
+   */
+  buttons?: readonly BalanceHeroButton[]
   /** Full width, under the balance. */
   children?: ReactNode
 }
 
-/** The page's total, its caption and its action tiles on one card. */
+/** The page's total, its caption and its actions: tiles on one card, or capsules under the amount. */
 export function BalanceHeroCard({
   amount,
   fraction,
@@ -31,11 +40,12 @@ export function BalanceHeroCard({
   loading,
   busy,
   amountTestId,
-  actions,
+  actions = [],
+  buttons,
   children,
 }: BalanceHeroCardProps) {
   return (
-    <section className="zkm-balance-hero">
+    <section className={buttons ? "zkm-balance-hero zkm-balance-hero--plain" : "zkm-balance-hero"}>
       <div className="zkm-balance-hero__row">
         <div className="zkm-balance-hero__stats" aria-busy={loading || busy || undefined}>
           {loading ? (
@@ -65,8 +75,17 @@ export function BalanceHeroCard({
               {caption}
             </div>
           )}
+          {buttons && (
+            <div className="zkm-balance-hero__buttons">
+              {buttons.map((button) => (
+                <PillButton key={button.label} size="lg" {...button} />
+              ))}
+            </div>
+          )}
         </div>
-        <HomeQuickActionsRow actions={actions} size="lg" className="zkm-balance-hero__actions" />
+        {!buttons && (
+          <HomeQuickActionsRow actions={actions} size="lg" className="zkm-balance-hero__actions" />
+        )}
       </div>
       {children}
     </section>

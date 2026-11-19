@@ -27,6 +27,11 @@
   gap: var(--space-16);
   padding: var(--space-16) 0;
 }
+.viewAll {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-16);
+}
 .status {
   display: inline-flex;
   gap: var(--space-8);

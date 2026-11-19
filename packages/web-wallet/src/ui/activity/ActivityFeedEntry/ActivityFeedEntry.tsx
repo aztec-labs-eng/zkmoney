@@ -157,9 +157,14 @@ export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: Vau
   return <Entry item={item} words={{ ...words, amount: rowFigure(words.amount) }} type="moves" />
 }
 
-/** An unpaid request on the Requests page, with its actions under it. */
-export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
+/**
+ * An unpaid request on the Requests page, with its actions under it. `inline` puts them at the
+ * row's end beside the amount on desktop, as Wallet's Activity list.
+ */
+export function RequestFeedEntry({ item, inline = false }: { item: Of<"request">; inline?: boolean }) {
   const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
+  const phone = usePhoneLayout()
+  const trailing = inline && !phone
   return (
     <ActivityFeedRow
       title={rowTitle(counterparty)}
@@ -182,7 +187,8 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
           />
         ) : undefined
       }
-      actions={actions}
+      actions={trailing ? [] : actions}
+      trailingActions={trailing ? actions : undefined}
       onClick={open}
       ariaLabel={rowCopy.aria.request}
     />

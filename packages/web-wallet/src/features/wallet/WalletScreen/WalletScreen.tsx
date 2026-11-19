@@ -6,12 +6,11 @@ import {
   InviteCard,
   LiquidGlassPill,
   PageHeader,
+  PillButton,
   PrimaryGradientButton,
   ProgressSpinner,
   SectionHeader,
-  SegmentedControl,
   Spinner,
-  type HomeQuickAction,
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests, useStore } from "@obsidion/front-core"
 import { useActionGuard } from "../../actionGate"
@@ -32,22 +31,19 @@ import { useAccountTotals } from "../../portfolio/accountTotals"
 import { useNameClaimPending } from "../../registration/openRegistration"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactRequests } from "../../requests/useNonContactRequests"
-import { REQUESTS_PATH } from "../../requests/nonContactView"
-import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "../../savings/useSavings"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import { ActivityRow } from "../../../ui/activity/ActivityRow/ActivityRow"
 import { DepositArt } from "../../../ui/DepositArt"
 import { customEndpointsLabel } from "../../../ui/EndpointsModal"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { useLinkSharing } from "../../../ui/hooks"
+import { Modal } from "../../../ui/Modal"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
-import { ActivityListSkeleton } from "../../../ui/Skeletons"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import {
   ActivityFeedEntry,
   RequestFeedEntry,
@@ -57,8 +53,8 @@ import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
 
-/** Rows each section shows before its "View all". */
-const PREVIEW_ROWS = 3
+/** Rows the Activity list shows before its "View all". */
+const PREVIEW_ROWS = 5
 
 /** A dollar figure split at its cents, as the hero sets them. */
 const splitCents = (text: string) => {
@@ -66,9 +62,7 @@ const splitCents = (text: string) => {
   return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
 }
 
-type RequestBox = "received" | "sent"
-
-/** The spending account: its balance and actions, the invite link, recent transactions and requests. */
+/** The spending account: its balance, New payment and Add funds, the invite link, and its activity. */
 export function WalletScreen() {
   return (
     <ActivityDetailHost>
@@ -80,6 +74,7 @@ export function WalletScreen() {
 function Wallet() {
   const navigate = useNavigate()
   const guard = useActionGuard()
+  const phone = usePhoneLayout()
   const session = useSession()
   const { database, device, identity, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
@@ -87,10 +82,8 @@ function Wallet() {
   const networkId = useStore(page.networkId)
   const lock = useUpgradeLock(useStore(identity, (s) => s.value?.address))
   const oldHoldings = useOldVersionHoldings()
-  const savings = useSavings()
   const claimPending = useNameClaimPending()
-  const [moving, setMoving] = useState(false)
-  const [box, setBox] = useState<RequestBox>("received")
+  const [inviting, setInviting] = useState(false)
   const { code: inviteCode } = useInvite()
   const inviteUrl = inviteCode && `https://${inviteLink(inviteCode)}`
   const {
@@ -102,7 +95,8 @@ function Wallet() {
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
   const others = useNonContactRequests().requests.length
-  const requests = selectRequests(feed, others)
+  // Requests made to the user lead, since each waits on them; then the account's own activity.
+  const asked = selectRequests(feed, others).received
   const transactions = selectHome(feed).feed
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
@@ -120,42 +114,23 @@ function Wallet() {
   const empty =
     hydrated &&
     transactions.length === 0 &&
+    asked.length === 0 &&
     !frozen &&
     !oldHoldings.pending &&
     oldHoldings.total === 0n
-  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
-  const visibleRequests = (box === "received" ? requests.received : requests.sent).slice(
-    0,
-    PREVIEW_ROWS,
-  )
-
-  const actions: HomeQuickAction[] = [
-    { title: copy.actions.deposit, icon: "arrow-down-line", onClick: openDeposit },
-    {
-      title: copy.actions.request,
-      icon: "arrow-left-down-line",
-      onClick: () => guard("receive", () => navigate("/receive")),
-    },
-    {
-      title: copy.actions.send,
-      icon: "arrow-right-up-line",
-      onClick: () => guard("send", () => navigate("/send")),
-    },
-    ...(savings.available
-      ? [
-          {
-            title: copy.actions.move,
-            icon: "arrow-left-right-fill",
-            onClick: () => guard("savings", () => setMoving(true)),
-          },
-        ]
-      : []),
-    {
-      title: copy.actions.withdraw,
-      icon: "expand-right-line",
-      onClick: () => guard("withdraw", () => navigate("/withdraw")),
-    },
-  ]
+  const addFunds = () =>
+    guard("deposit", () => navigate("/deposit", { state: { startDeposit: true } }))
+  const shownAsked = asked.slice(0, PREVIEW_ROWS)
+  const shownTransactions = transactions.slice(0, PREVIEW_ROWS - shownAsked.length)
+  const inviteCard = {
+    title: copy.invite.title,
+    body: copy.invite.body,
+    link: inviteCode ? inviteLink(inviteCode) : undefined,
+    copyLabel: inviteCopied ? copy.invite.copied : copy.invite.copy,
+    onCopy: () => void copyInvite(),
+    shareLabel: copy.invite.share,
+    onShare: () => void shareInvite(),
+  }
 
   if (claimPending)
     return (
@@ -228,94 +203,79 @@ function Wallet() {
           loading={!hidden && !known}
           busy={syncing || updating}
           amountTestId="wallet-balance"
-          caption={copy.caption}
-          actions={actions}
+          buttons={[
+            {
+              label: copy.actions.newPayment,
+              tone: "brand",
+              testId: "wallet-new-payment",
+              onClick: () => guard("send", () => navigate("/send")),
+            },
+            { label: copy.actions.addFunds, testId: "wallet-add-funds", onClick: addFunds },
+          ]}
         >
           <UpgradeBanner />
           <BackupNudge />
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
         </BalanceHeroCard>
-        {inviteCode && (
-          <InviteCard
-            layout="row"
-            title={copy.invite.title}
-            body={copy.invite.body}
-            link={inviteLink(inviteCode)}
-            copyLabel={inviteCopied ? copy.invite.copied : copy.invite.copy}
-            onCopy={() => void copyInvite()}
-            shareLabel={copy.invite.share}
-            onShare={() => void shareInvite()}
-          />
-        )}
+        {inviteCode &&
+          (phone ? (
+            <InviteCard {...inviteCard} layout="button" onOpen={() => setInviting(true)} />
+          ) : (
+            <InviteCard {...inviteCard} layout="row" shareIconOnly />
+          ))}
         {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {/* Until the account is upgraded, the upgrade still moves these funds. */}
         {hydrated && lock.state === "released" && (
           <OldVersionLeftoversNotice left={oldVersionLeft} />
         )}
         <section className={styles.section}>
-          <SectionHeader
-            title={copy.transactions}
-            action={
-              empty ? undefined : { label: copy.viewAll, onClick: () => navigate(ACTIVITY_PATH) }
-            }
-          />
+          <SectionHeader title={copy.activity} />
           {!hydrated ? (
             <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
           ) : empty ? (
             <div className={styles.cta}>
               <DepositArt />
-              <PrimaryGradientButton title={copy.depositFunds} onClick={openDeposit} />
+              <PrimaryGradientButton title={copy.depositFunds} onClick={addFunds} />
             </div>
           ) : (
-            <div className={styles.rows}>
-              {transactions.slice(0, PREVIEW_ROWS).map((item) => (
-                <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />
-              ))}
-              {transactions.length === 0 && (
-                <span className={styles.empty}>{copy.noTransactions}</span>
-              )}
-            </div>
-          )}
-        </section>
-        <section className={styles.section}>
-          <SectionHeader
-            title={copy.requests.title}
-            accessory={
-              <SegmentedControl
-                ariaLabel={copy.requests.title}
-                options={[
-                  { value: "received", label: copy.requests.received },
-                  { value: "sent", label: copy.requests.sent },
-                ]}
-                value={box}
-                onChange={setBox}
-              />
-            }
-            action={{ label: copy.viewAll, onClick: () => navigate(REQUESTS_PATH) }}
-          />
-          {!hydrated ? (
-            <ActivityListSkeleton rows={2} />
-          ) : (
-            <div className={styles.rows}>
-              {visibleRequests.map((item) =>
-                item.kind === "request" ? (
-                  <RequestFeedEntry key={item.id} item={item} />
-                ) : (
-                  <ActivityRow key={item.id} item={item} />
-                ),
-              )}
-              {visibleRequests.length === 0 && (
-                <span className={styles.empty}>
-                  {box === "received" ? copy.requests.emptyReceived : copy.requests.emptySent}
-                </span>
-              )}
-            </div>
+            <>
+              <div className={styles.rows}>
+                {shownAsked.map((item) =>
+                  item.kind === "request" ? (
+                    <RequestFeedEntry key={item.id} item={item} inline />
+                  ) : null,
+                )}
+                {shownTransactions.map((item) => (
+                  <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />
+                ))}
+                {shownAsked.length + shownTransactions.length === 0 && (
+                  <span className={styles.empty}>{copy.noTransactions}</span>
+                )}
+              </div>
+              <span className={styles.viewAll}>
+                <PillButton
+                  label={copy.viewAll}
+                  tone="ghost"
+                  trailingIcon="arrow-right-s-line"
+                  onClick={() => navigate(ACTIVITY_PATH)}
+                />
+              </span>
+            </>
           )}
         </section>
       </div>
       <ClaimLinkPrompt />
-      {moving && <MoveFundsSheet direction="in" onClose={() => setMoving(false)} />}
+      {inviting && (
+        <Modal variant="bare" label={copy.invite.title} onClose={() => setInviting(false)}>
+          <InviteCard
+            {...inviteCard}
+            layout="sheet"
+            closeLabel={copy.invite.close}
+            onClose={() => setInviting(false)}
+          />
+        </Modal>
+      )}
     </>
   )
 }

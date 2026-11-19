@@ -57,3 +57,17 @@ export const Brand: Story = {
     </div>
   ),
 }
+
+/** A page's main pair: the 48px capsule, brand and neutral. */
+export const Large: Story = {
+  args: { label: "New payment", size: "lg", tone: "brand", onClick: () => {} },
+}
+
+export const LargeNeutral: Story = {
+  args: { label: "Add funds", size: "lg", onClick: () => {} },
+}
+
+/** No capsule, as the "View all" under a list. */
+export const Ghost: Story = {
+  args: { label: "View all", tone: "ghost", trailingIcon: "arrow-right-s-line", onClick: () => {} },
+}

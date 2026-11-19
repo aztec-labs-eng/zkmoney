@@ -216,7 +216,11 @@ export type { TopNavIconButtonProps } from "./components/NavBars"
 
 // ---- Shell content (New UI 3.0) ----
 export { PageHeader, type PageHeaderProps } from "./components/PageHeader"
-export { BalanceHeroCard, type BalanceHeroCardProps } from "./components/BalanceHeroCard"
+export {
+  BalanceHeroCard,
+  type BalanceHeroButton,
+  type BalanceHeroCardProps,
+} from "./components/BalanceHeroCard"
 export { InviteCard, type InviteCardProps } from "./components/InviteCard"
 export {
   MenuList,

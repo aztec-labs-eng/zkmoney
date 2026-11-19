@@ -7,4 +7,6 @@ A small glass capsule with a 12px label, as "View all" beside a section title or
 
 `iconOnly` shows just `icon` in a round capsule and makes `label` its accessible name, as Export CSV in the phone Activity header, where the title needs the room.
 
+`size="lg"` is the 48px capsule with a 16px label on the `--surface-icon` fill, for a page's main pair, as Wallet's New payment and Add funds; with `tone="brand"` it carries the gradient. `tone="ghost"` drops the capsule and keeps a 14px label, as the "View all" under a list. `testId` lands on the button for e2e.
+
 Use it for a light secondary action in a header or card. A screen's main action is `PrimaryGradientButton`.

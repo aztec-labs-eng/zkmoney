@@ -27,6 +27,20 @@ export const Loading: Story = { args: { ...Portfolio.args, loading: true } }
 /** Syncing: the last known amount, shimmering and marked busy. */
 export const Syncing: Story = { args: { ...Portfolio.args, busy: true } }
 
+const buttons = [
+  { label: "New payment", tone: "brand" as const, onClick: () => {} },
+  { label: "Add funds", onClick: () => {} },
+]
+
+/** Version D's Wallet: no card, the main pair under the amount. */
+export const Buttons: Story = { args: { amount: "$4,820", fraction: ".1518", buttons } }
+
+/** The pair at phone width, half the column each. */
+export const ButtonsPhone: Story = {
+  args: Buttons.args,
+  decorators: [(Story) => <div style={{ width: 370 }}>{Story()}</div>],
+}
+
 /** At phone width the tiles move under the amount. */
 export const Phone: Story = {
   args: Portfolio.args,

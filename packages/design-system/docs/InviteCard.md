@@ -13,4 +13,8 @@ and the two capsules on the right, in one line. `link` then shows the link in th
 `copyLabel` becomes that capsule's accessible name. Below 640px the capsules wrap under the copy at
 full width.
 
-Use the card for Invite friends on Portfolio, and the row on Wallet.
+`shareIconOnly` on the row shows Share as a 28px round capsule with its glyph alone, `shareLabel` its accessible name. The row and the button sit on the blue `--surface-invite` fill with a `--border-invite` outline.
+
+`layout="button"` makes the whole card one button: the glyph and copy, then a chevron, calling `onOpen`. `layout="sheet"` is the body of the sheet it opens: the title (24px) and body centered, the link in a full-width 48px copy capsule, a full-width `PrimaryGradientButton` Share, and `onClose`'s close button in the top corner. The host dialog draws the card.
+
+Use the card for Invite friends on Portfolio, the row on Wallet's desktop, and the button with its sheet on Wallet's phone.
