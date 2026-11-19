@@ -36,6 +36,7 @@ export type OperationFlow =
   | "savings"
   | "pot"
   | "pot-add"
+  | "roulette-seat"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {
