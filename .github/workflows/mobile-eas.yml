@@ -2,8 +2,9 @@
 #
 # Git ignores the wallet page and the native prover, and EAS's images cannot build either. So this
 # workflow builds both from the commit, hands them to EAS with the app's source, and records their
-# hashes in the run's summary: every byte a build ships comes from this run
-# (docs/mobile/README.md#releasing-the-app).
+# hashes in the run's summary (docs/mobile/README.md#releasing-the-app). Each prover job caches its
+# build under a key made from the prover's pin, scripts and sources, so a later run with the same
+# inputs takes it instead of compiling, and the summary names the run that compiled each prover.
 #
 # Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
 # offers a workflow_dispatch workflow only once a run has registered it, so until this file is on
@@ -87,7 +88,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Built from an empty cache each time, so no earlier run's files reach a release.
+  # The cache key holds the inputs the repository fixes: the pin, the prover's scripts and sources,
+  # and the selected Xcode. A miss compiles from an empty build cache.
   prover-ios:
     name: Native prover (iOS)
     if: >-
@@ -98,22 +100,45 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-
       # The Xcode the framework has been built and tested with (docs/mobile/native-prover.md#build).
       - name: Select Xcode 27.2
         run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
+      - name: Read the Xcode version for the cache key
+        id: xcode
+        run: |
+          version=$(xcodebuild -version | awk '/^Xcode/ { v = $2 } /^Build version/ { b = $3 } END { print v "-" b }')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            packages/mobile-prover/dist/ZkmProverV6.xcframework
+            packages/mobile-prover/dist/ZkmProverV6.json
+            packages/mobile-prover/dist/ios.origin
+          key:
+            mobile-prover-ios-xcode-${{ steps.xcode.outputs.version }}-${{
+            hashFiles('packages/mobile-prover/pins/v6.json', 'packages/mobile-prover/scripts/**',
+            'packages/mobile-prover/src/**') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
       - name: Build the XCFramework
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: packages/mobile-prover
-        run: node scripts/build.mjs v6
+        run: |
+          node scripts/build.mjs v6
+          echo "The iOS prover: compiled in run [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from commit $GITHUB_SHA." > dist/ios.origin
 
       # A tarball keeps the framework's file modes, which an artifact's zip drops.
       - name: Pack
         working-directory: packages/mobile-prover
-        run: tar -czf prover-ios.tgz dist/ZkmProverV6.xcframework dist/ZkmProverV6.json
+        run:
+          tar -czf prover-ios.tgz dist/ZkmProverV6.xcframework dist/ZkmProverV6.json dist/ios.origin
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -122,7 +147,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # GitHub's standard Linux runner builds each ABI in about 40 minutes.
+  # Cached as the iOS prover is. On a miss, GitHub's standard Linux runner compiles each ABI in about
+  # 40 minutes.
   prover-android:
     name: Native prover (Android)
     if: >-
@@ -133,17 +159,33 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            packages/mobile-prover/dist/android
+            packages/mobile-prover/dist/ZkmProverV6.android.json
+            packages/mobile-prover/dist/android.origin
+          key:
+            mobile-prover-android-${{ hashFiles('packages/mobile-prover/pins/v6.json',
+            'packages/mobile-prover/scripts/**', 'packages/mobile-prover/src/**') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
 
       - name: Build the Android libraries
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: packages/mobile-prover
-        run: node scripts/build-android.mjs v6
+        run: |
+          node scripts/build-android.mjs v6
+          echo "The Android prover: compiled in run [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) from commit $GITHUB_SHA." > dist/android.origin
 
       - name: Pack
         working-directory: packages/mobile-prover
-        run: tar -czf prover-android.tgz dist/android dist/*.android.json
+        run:
+          tar -czf prover-android.tgz dist/android dist/ZkmProverV6.android.json dist/android.origin
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -219,6 +261,10 @@ jobs:
             echo "### What this build ships"
             echo
             echo "Commit $GITHUB_SHA. The wallet page's index.html: $(sha256sum ../mobile-engine/dist/index.html | cut -c1-64)."
+            for origin in ../mobile-prover/dist/*.origin; do
+              echo
+              cat "$origin"
+            done
             for record in ../mobile-prover/dist/*.json; do
               printf '\n%s:\n\n%sjson\n' "$(basename "$record")" "$fence"
               cat "$record"
