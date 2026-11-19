@@ -33,8 +33,7 @@ export type { Category, ProfileRecord, ProfileReport, ProfileEnv } from "./types
 // ─── Method wrapping ─────────────────────────────────────────────────────────
 
 // Methods to skip — internal plumbing, getters, or things that break if wrapped.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const SKIP = new Set([
+const SKIP: ReadonlySet<string> = new Set([
   // JS fundamentals
   "constructor",
   "toString",

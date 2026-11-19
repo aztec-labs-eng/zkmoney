@@ -18,8 +18,7 @@ export const ACTIVITY = "acct/activity"
 const ACTIVITY_VERSION = "acct/meta/activity"
 
 /** The texts older builds stored on a row the tab closed on before it was sent. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const INTERRUPTED_TEXTS = new Set([
+const INTERRUPTED_TEXTS: ReadonlySet<string> = new Set([
   "This payment was interrupted before it was sent. The amount is still in your balance.",
   "The tab closed before it was sent. The amount is still in your balance.",
   "The tab closed before the link was funded. The amount is still in your balance.",

@@ -75,8 +75,7 @@ export interface RegistrationChange {
 }
 
 /** The events a closed record still takes. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const TERMINAL_EVENTS = new Set<RegistrationEvent["type"]>([
+const TERMINAL_EVENTS: ReadonlySet<RegistrationEvent["type"]> = new Set([
   "started",
   "broadcastSent",
   "noticeAcknowledged",
