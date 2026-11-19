@@ -72,11 +72,6 @@ vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
 vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
 }))
-// The run's callback records holdings through the real write.
-vi.mock("../../../src/features/migration/oldVersionBalance", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/migration/oldVersionBalance")>()),
-  oldVersionScope: () => "old-scope",
-}))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
   "../../../src/features/migration/createWebMetadataMigration"
