@@ -11,7 +11,6 @@ import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
-import { useShellActions } from "../../../ui/AppShell/AppShell"
 import { AppMarks } from "../../../ui/AppMarks/AppMarks"
 import copy from "./PaymentsScreen.copy"
 import styles from "./PaymentsScreen.module.css"
@@ -20,7 +19,6 @@ import styles from "./PaymentsScreen.module.css"
 export function PaymentsScreen() {
   const navigate = useNavigate()
   const guard = useActionGuard(useSession(), useDemoMode().active())
-  const { openReceive } = useShellActions()
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   return (
     <div className={styles.page} data-testid="payments">
@@ -39,33 +37,31 @@ export function PaymentsScreen() {
         />
       </FeatureCardRow>
       <section className={styles.section}>
-        <SectionHeader title={copy.moveFunds} />
-        <MenuList ariaLabel={copy.moveFunds}>
+        <SectionHeader title={copy.otherTypes} />
+        <MenuList ariaLabel={copy.otherTypes}>
           <MenuListRow
+            iconTone="brand"
             icon="arrow-down-line"
             title={copy.deposit.title}
             subtitle={copy.deposit.subtitle}
             onClick={open("deposit", "/deposit")}
           />
           <MenuListRow
+            iconTone="brand"
             icon="arrow-right-up-line"
             title={copy.send.title}
             subtitle={copy.send.subtitle}
             onClick={open("send", "/send")}
           />
           <MenuListRow
-            icon="qr-code-line"
-            title={copy.receive.title}
-            subtitle={copy.receive.subtitle}
-            onClick={() => openReceive()}
-          />
-          <MenuListRow
+            iconTone="brand"
             icon="arrow-left-down-line"
             title={copy.request.title}
             subtitle={copy.request.subtitle}
             onClick={open("receive", "/receive")}
           />
           <MenuListRow
+            iconTone="brand"
             icon="expand-right-line"
             title={copy.withdraw.title}
             subtitle={copy.withdraw.subtitle}

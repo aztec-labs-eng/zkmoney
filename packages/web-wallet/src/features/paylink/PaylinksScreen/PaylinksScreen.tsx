@@ -1,0 +1,109 @@
+import { useNavigate } from "react-router-dom"
+import {
+  ActivityFeedRow,
+  ActivityFeedSkeleton,
+  PageHeader,
+  PillButton,
+  type TransactionRowAction,
+} from "@obsidion/web-ds"
+import { fmt } from "../../../lib/fmt"
+import {
+  ActivityDetailHost,
+  useActivityHost,
+} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+import rowCopy from "../../../ui/activity/ActivityRow.copy"
+import entryCopy from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
+import { rowTimestamp } from "../../../ui/format"
+import { usePhoneLayout } from "../../../ui/usePhoneLayout"
+import { rowView, type RowItem } from "../../../ui/screens/activityView"
+import { isUnclaimedLink } from "../unclaimedLink"
+import { paylinkRowShareUrl } from "../../shortLinks"
+import copy from "./PaylinksScreen.copy"
+import styles from "./PaylinksScreen.module.css"
+
+export const PAYLINKS_PATH = "/paylinks"
+
+/** The links the user sent that nobody has claimed yet, each with its cancel and its link. */
+export function PaylinksScreen() {
+  return (
+    <ActivityDetailHost>
+      <Paylinks />
+    </ActivityDetailHost>
+  )
+}
+
+function Paylinks() {
+  const navigate = useNavigate()
+  const { feed } = useActivityHost()
+  const links = feed.items.filter(isUnclaimedLink) as RowItem[]
+
+  return (
+    <div className={styles.page} data-testid="paylinks">
+      <PageHeader
+        title={copy.title}
+        trailing={
+          <PillButton
+            label={copy.newPaylink}
+            trailingIcon="add-large-line"
+            size="md"
+            onClick={() => navigate("/links/new")}
+          />
+        }
+      />
+      {!feed.hydrated && <ActivityFeedSkeleton rows={2} label={false} />}
+      {feed.hydrated && (
+        <div className={styles.list} aria-label={copy.label}>
+          {links.map((item) => (
+            <PaylinkEntry key={item.id} item={item} />
+          ))}
+          {links.length === 0 && <span className={styles.empty}>{copy.empty}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** One unclaimed link: Cancel takes its escrow back, Copy link hands it out again. */
+function PaylinkEntry({ item }: { item: RowItem }) {
+  const host = useActivityHost()
+  const phone = usePhoneLayout()
+  const row = rowView(item)
+  const actions: TransactionRowAction[] = [
+    ...(row.creatorAction
+      ? [
+          {
+            title: row.creatorAction === "reclaim" ? rowCopy.action.reclaim : rowCopy.action.cancel,
+            onClick: () => host.linkRecovery(item),
+          },
+        ]
+      : []),
+    ...(row.canShare && row.paylink
+      ? [
+          {
+            title: host.copiedLinkId === row.id ? rowCopy.action.copied : rowCopy.action.copyLink,
+            actionStyle: "gradient" as const,
+            onClick: () => host.copyLink(row.id, paylinkRowShareUrl(row.paylink!, host.network)),
+          },
+        ]
+      : []),
+  ]
+  return (
+    <ActivityFeedRow
+      title={entryCopy.title.paylink}
+      subtitle={fmt(entryCopy.withTime, {
+        status: row.statusLabel ?? "",
+        time: rowTimestamp(item.ts),
+      })}
+      amount={row.amount.replace(/^[+-]/, "")}
+      icon="link"
+      tone="wait"
+      badge="waiting"
+      badgeLabel={row.statusLabel}
+      actions={phone ? actions : []}
+      trailingActions={phone ? undefined : actions}
+      trailingActionsPlacement="afterAmount"
+      onClick={() => host.open({ kind: "tx", item })}
+      ariaLabel={rowCopy.aria.transaction}
+    />
+  )
+}

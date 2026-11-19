@@ -1,7 +1,13 @@
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
-import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  PageHeader,
+  PrimaryGradientButton,
+  QrShareCard,
+  SegmentedControl,
+  TopNavIconButton,
+} from "@obsidion/web-ds"
 import {
   requestAmountBucket,
   NO_SERVICE,
@@ -14,6 +20,7 @@ import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { useAnalytics } from "../../lib/analytics"
 import { amountError } from "../../ui/format"
 import { BrandLockup } from "../../ui/BrandLockup"
+import { BrandTile } from "../../ui/brand/BrandTile/BrandTile"
 import { StyledQr } from "../../ui/StyledQr"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import { useBack, useLinkSharing, useWakeLock } from "../../ui/hooks"
@@ -28,7 +35,7 @@ import {
 import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
-import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
+import { ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
 import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "@obsidion/wallet-features/flows/receive/useCodeForm"
 import { useReceiveCode } from "@obsidion/wallet-features/flows/receive/useReceiveCode"
@@ -36,6 +43,7 @@ import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
 import { useDomEffect } from "../../ui/useDomEffect"
+import screenCopy from "./ReceiveScreen.copy"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
 const demoCode = (tag: string, codes: ReceiveCodes) =>
@@ -167,19 +175,6 @@ export function ReceiveScreen() {
     }
   }
 
-  const tab = (value: typeof who, label: string, icon: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={who === value}
-      className="zkm-btn-reset ww-request-who__tab"
-      onClick={() => setWho(value)}
-    >
-      <Icon name={icon} size={18} />
-      {label}
-    </button>
-  )
-
   const content = payment ? (
     <ReceivePaid payment={payment} next={code} onShowCode={showCode} />
   ) : awaitingActivation || !tag ? (
@@ -218,9 +213,7 @@ export function ReceiveScreen() {
           {amountProblem && <span className="zkm-field__error">{amountProblem}</span>}
         </label>
         <label className="zkm-field">
-          <span className="zkm-field__label ww-request-form__label">
-            Note <i>Optional</i>
-          </span>
+          <span className="zkm-field__label">{screenCopy.note}</span>
           <span className="zkm-field__box">
             <input
               className="zkm-field__input"
@@ -235,46 +228,37 @@ export function ReceiveScreen() {
         {form.failed && <span className="ww-receive__error">{receiveCodeCopy.notUpdated}</span>}
       </section>
       <span className="ww-receive__who">Who from?</span>
-      <div className="ww-request-who" role="tablist" aria-label="Who from" data-who={who}>
-        {tab("contact", "A contact", "person")}
-        {tab("anyone", "Anyone", "link")}
-      </div>
+      <SegmentedControl
+        options={[
+          { value: "contact", label: "A contact", icon: "contacts-line" },
+          { value: "anyone", label: "Anyone", icon: "link" },
+        ]}
+        value={who}
+        onChange={setWho}
+        ariaLabel="Who from"
+        variant="brand"
+        fill
+      />
       {who === "anyone" ? (
-        <div role="tabpanel" className="ww-request-anyone">
-          <div className="ww-request-anyone__code">
-            <button
-              type="button"
-              className={`zkm-btn-reset ww-request-anyone__qr${
-                code ? "" : " ww-deposit-sheet__qr--pulse"
-              }`}
-              aria-label="Fill the screen with your code"
-              disabled={!code}
-              onClick={enterFull}
-            >
-              {code && (
+        <div role="tabpanel">
+          <QrShareCard
+            code={
+              code && (
                 <StyledQr
                   value={shortLink.qrUrl ?? code.url}
-                  icon={CODE_LOGO}
+                  mark={<BrandTile />}
                   busy={publishing}
                   label="Your pay code"
-                  size={128}
                 />
-              )}
-            </button>
-            <span className="ww-request-anyone__text">
-              <b>Scan or share</b>
-              <span>Pay from zk.money or any Ethereum wallet</span>
-              <button
-                type="button"
-                className="zkm-btn-reset ww-receive__full"
-                disabled={!code}
-                onClick={enterFull}
-              >
-                <Icon name="qr-code" size={14} />
-                Full screen
-              </button>
-            </span>
-          </div>
+              )
+            }
+            title={screenCopy.scanOrShare}
+            body="Pay from zk.money or any Ethereum wallet"
+            expandLabel="Full screen"
+            codeLabel="Fill the screen with your code"
+            onExpand={enterFull}
+            pending={!code}
+          />
         </div>
       ) : (
         <div role="tabpanel">
@@ -291,7 +275,6 @@ export function ReceiveScreen() {
         <section className="ww-receive__rows">
           <PrimaryGradientButton
             title={phone ? "Share link" : copied ? "Copied" : "Copy link"}
-            leadingIcon={phone ? "share" : copied ? "check" : "copy"}
             isDisabled={!code}
             onClick={() => {
               handOut()
@@ -311,17 +294,7 @@ export function ReceiveScreen() {
 
   return (
     <div className="ww-panel ww-panel--form ww-receive">
-      <div className="ww-panel__head ww-modal__head">
-        <span className="ww-modal__head-slot">
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
-        </span>
-        <span className="ww-modal__head-title">
-          <GradientText size={24} weight={700}>
-            New request
-          </GradientText>
-        </span>
-        <span className="ww-modal__head-slot" />
-      </div>
+      <PageHeader title={screenCopy.title} back={{ label: screenCopy.back, onClick: back }} />
       <div className="ww-panel__scroll ww-receive__body">{content}</div>
 
       {full &&

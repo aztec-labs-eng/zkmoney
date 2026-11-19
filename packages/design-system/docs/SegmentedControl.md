@@ -7,4 +7,6 @@ An option can lead with an `icon`, and `selectedIcon` swaps it while the option 
 
 `variant="brand"` is the larger control a setting uses, as Appearance's Light and Dark: a 2px-padded track, 14px labels, and the selected segment on the brand gradient.
 
+`fill` spans the control across its container, each segment an equal share with its label centered, as New request's "Who from?" (`A contact` / `Anyone`). With `variant="brand"` it is 40px tall.
+
 Use it to switch between views of one list, or between a setting's two or three values. To filter a long list by several categories, use `FilterChips`.

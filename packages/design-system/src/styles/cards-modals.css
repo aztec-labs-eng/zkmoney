@@ -1778,6 +1778,9 @@
   --surface-icon-strong: rgba(var(--ink-rgb), 0.2); /* the invite card's glyph disc */
   --space-48: 48px;
   --space-64: 64px;
+  --qr-surface: #ffffff; /* a QR code's tile: white in every theme, so any camera reads it */
+  --size-qr-card-code: 160px; /* QrShareCard's code tile */
+  --size-qr-card-code-phone: 132px; /* the same tile on a phone */
   --shadow-tile: 0 0 22px rgba(0, 0, 0, 0.05); /* a large quick-action tile */
   --shadow-promo: 0 12px 32px rgba(0, 0, 0, 0.55); /* the golden ticket card */
   --shadow-promo-nav: 0 0 12px 3px rgba(0, 0, 0, 0.1); /* the carousel's round buttons */
@@ -1841,6 +1844,129 @@
   display: flex;
   align-items: center;
   margin-left: auto;
+}
+.zkm-page-header--back {
+  gap: var(--space-12);
+}
+.zkm-page-header--back .zkm-page-header__title {
+  font-size: var(--font-size-24);
+}
+.zkm-page-header__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-7);
+  border-radius: var(--radius-full);
+  background: var(--surface-icon);
+  color: var(--text-secondary);
+}
+.zkm-page-header__back:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .zkm-page-header__back {
+    padding: var(--space-14);
+    border: 1px solid var(--border-card);
+    background: var(--surface-card);
+    color: var(--text-primary);
+  }
+  .zkm-page-header--back .zkm-page-header__title {
+    font-size: var(--font-size-20);
+  }
+}
+
+/* ---- QrShareCard ---- */
+.zkm-qr-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-20);
+  padding: var(--space-16);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-16);
+  background: var(--surface-faint);
+}
+.zkm-qr-card__code {
+  flex: none;
+  width: var(--size-qr-card-code);
+  height: var(--size-qr-card-code);
+  box-sizing: border-box;
+  padding: var(--space-8);
+  border-radius: var(--radius-12);
+  background: var(--qr-surface);
+  line-height: 0;
+  cursor: zoom-in;
+}
+.zkm-qr-card__code > svg,
+.zkm-qr-card__code > * {
+  width: 100%;
+  height: 100%;
+}
+.zkm-qr-card__code--pending {
+  cursor: default;
+  animation: zkm-qr-card-pulse 1.8s ease-in-out infinite;
+}
+@keyframes zkm-qr-card-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-qr-card__code--pending {
+    animation: none;
+  }
+}
+.zkm-qr-card__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.zkm-qr-card__title {
+  font-size: var(--font-size-16);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+.zkm-qr-card__body {
+  font-size: var(--font-size-14);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.zkm-qr-card__expand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding-top: var(--space-4);
+  font-size: var(--font-size-13);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.zkm-qr-card__expand:disabled {
+  opacity: 0.5;
+}
+.zkm-qr-card__code:focus-visible,
+.zkm-qr-card__expand:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+:root[data-theme="light"] .zkm-qr-card__code {
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+@media (max-width: 640px) {
+  .zkm-qr-card {
+    gap: var(--space-14);
+  }
+  .zkm-qr-card__code {
+    width: var(--size-qr-card-code-phone);
+    height: var(--size-qr-card-code-phone);
+  }
 }
 
 /* ---- HomeQuickActionsRow size="lg" ---- */
@@ -2726,6 +2852,19 @@
   background: var(--gradient-brand);
   color: var(--on-brand-text-primary);
 }
+.zkm-segmented--fill {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+}
+.zkm-segmented--fill .zkm-segmented__segment {
+  flex: 1;
+  justify-content: center;
+}
+.zkm-segmented--brand.zkm-segmented--fill .zkm-segmented__segment {
+  padding: var(--space-8) var(--space-12);
+  line-height: 1.4;
+}
 .zkm-segmented__segment:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 1px;
@@ -2798,6 +2937,14 @@
   display: flex;
   flex: none;
   gap: var(--space-8);
+}
+.zkm-feed-row__pills--after {
+  margin-left: var(--space-2);
+}
+.zkm-feed-row__pills--after .zkm-activity-action {
+  flex: none;
+  padding-inline: var(--space-24);
+  font-weight: 500;
 }
 .zkm-feed-row__tile-wrap {
   position: relative;
@@ -3192,6 +3339,10 @@
 }
 .zkm-shell-pill--control.zkm-shell-pill--icon {
   padding: var(--space-7);
+}
+.zkm-count-badge--neutral {
+  background: var(--surface-icon);
+  color: var(--text-secondary);
 }
 .zkm-count-badge--sm {
   padding: var(--space-1) var(--space-7);

@@ -7424,7 +7424,11 @@ details[open] .ww-withdraw__warning-chevron {
   outline: none;
 }
 
-/* New request: no panel around it, one column the header and button share. */
+/* New request: no panel around it, one column the header and button share, on the left edge the
+   page titles keep. */
+.ww-panel.ww-panel--form.ww-receive {
+  align-self: flex-start;
+}
 .ww-panel.ww-receive {
   width: 480px;
   max-width: 100%;
@@ -7432,26 +7436,15 @@ details[open] .ww-withdraw__warning-chevron {
   background: transparent;
   box-shadow: none;
 }
-.ww-receive .ww-panel__head {
-  padding: 0 0 var(--space-16);
-  text-align: left;
-}
-/* Desktop: back and title sit over the card's left edge. */
-.ww-receive .ww-panel__head.ww-modal__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  margin-bottom: 0;
-}
-.ww-receive > .ww-panel__head .ww-modal__head-slot:empty {
-  display: none;
+.ww-receive > .zkm-page-header {
+  padding-bottom: var(--space-24);
 }
 /* One column: the code, then requesting from a contact. */
 .ww-panel__scroll.ww-receive__body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--space-16);
+  gap: var(--space-20);
   padding: 0;
   overflow: visible;
 }
@@ -7529,6 +7522,28 @@ details[open] .ww-withdraw__warning-chevron {
   will-change: transform;
   backface-visibility: hidden;
 }
+/* A code with an element over its middle, as New request's zk.money tile, sized to the clear zone. */
+.ww-qr-mark {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ww-qr-mark__center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.ww-qr-mark__center .ww-brand__tile {
+  transform: scale(0.8);
+}
+@media (max-width: 640px) {
+  .ww-qr-mark__center .ww-brand__tile {
+    transform: scale(0.64);
+  }
+}
 .ww-receive__qr .ww-qr-busy__spin svg {
   width: auto;
   height: auto;
@@ -7566,15 +7581,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-receive .zkm-primary-btn:focus:not(:focus-visible) {
   outline: none;
 }
-.zkm-btn-reset.ww-receive__full {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--blue-400);
-}
 .ww-receive .ww-contacts__label {
   font-size: 13px;
 }
@@ -7584,9 +7590,10 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 10px;
 }
 .ww-receive__who {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  margin-bottom: calc(var(--space-12) * -1);
+  font-size: var(--font-size-12);
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-secondary);
 }
@@ -7594,35 +7601,23 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-request-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-top: var(--space-8);
-}
-.zkm-field__box.ww-request-form__amount {
-  height: 60px;
+  gap: var(--space-20);
 }
 .ww-request-form__amount .zkm-field__input,
 .ww-request-form__currency {
-  font-size: 26px;
-  font-weight: 700;
+  font-size: var(--font-size-14);
+  font-weight: 500;
 }
 .ww-request-form__currency {
   color: var(--text-secondary);
 }
 .ww-request-form__unit {
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.06);
-  font-size: 13px;
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-full);
+  background: var(--surface-card);
+  font-size: var(--font-size-11);
   font-weight: 600;
-  color: var(--text-secondary);
-}
-.ww-request-form__label {
-  display: flex;
-  justify-content: space-between;
-}
-.ww-request-form__label i {
-  font-style: normal;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 /* A contact request with no amount shakes the amount. */
 .ww-request-form__amount[data-shake] {
@@ -7643,59 +7638,6 @@ details[open] .ww-withdraw__warning-chevron {
     transform: translateX(8px);
   }
 }
-/* Who from: two tabs over a thumb that slides to the chosen one. */
-.ww-request-who {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 4px;
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.06);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.ww-request-who::before {
-  content: "";
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc(50% - 4px);
-  border-radius: 9999px;
-  background: rgba(var(--ink-rgb), 0.12);
-  transition: transform 0.2s ease;
-  will-change: transform;
-}
-.ww-request-who[data-who="anyone"]::before,
-.ww-request-who[data-who="received"]::before {
-  transform: translateX(100%);
-}
-/* On a light track a darker thumb reads as pressed, so light raises a white one. */
-:root[data-theme="light"] .ww-request-who::before {
-  background: var(--surface-raised);
-  box-shadow: 0 1px 3px rgba(var(--ink-rgb), 0.12);
-}
-.zkm-btn-reset.ww-request-who__tab {
-  position: relative;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 9999px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  transition: color 0.2s ease;
-}
-.ww-request-who__tab[aria-selected="true"] {
-  color: var(--text-primary);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ww-request-who::before,
-  .zkm-btn-reset.ww-request-who__tab {
-    transition: none;
-  }
-}
 /* A code tile breathes while its address or code is made or watched (deposit sheet, Receive). */
 .ww-deposit-sheet__qr--pulse {
   animation: ww-qr-pulse 1.8s ease-in-out infinite;
@@ -7710,52 +7652,10 @@ details[open] .ww-withdraw__warning-chevron {
     opacity: 0.45;
   }
 }
-.ww-request-anyone,
 .ww-request-pick {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-}
-.ww-request-anyone__code {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 14px;
-  border-radius: 22px;
-  background: var(--surface-card);
-  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
-}
-.zkm-btn-reset.ww-request-anyone__qr {
-  flex: none;
-  width: 176px;
-  height: 176px;
-  box-sizing: border-box;
-  padding: 10px;
-  border-radius: 14px;
-  background: #fff;
-  line-height: 0;
-}
-/* On the white light card the tile needs an edge to read as the tappable code. */
-:root[data-theme="light"] .zkm-btn-reset.ww-request-anyone__qr {
-  box-shadow: inset 0 0 0 1px var(--border-hairline);
-}
-.ww-request-anyone__qr svg {
-  width: 100%;
-  height: 100%;
-}
-.ww-request-anyone__text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-.ww-request-anyone__text b {
-  font-size: 17px;
-  color: var(--text-primary);
 }
 .ww-request-pick .zkm-contact-row {
   box-sizing: border-box;
@@ -7896,17 +7796,8 @@ details[open] .ww-withdraw__warning-chevron {
   .ww-panel.ww-receive {
     width: 100%;
   }
-  .ww-receive .ww-panel__head.ww-modal__head {
-    display: grid;
-  }
-  .ww-receive > .ww-panel__head .ww-modal__head-slot:empty {
-    display: flex;
-  }
-  .ww-panel__scroll.ww-receive__body {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-16);
+  .ww-receive > .zkm-page-header {
+    padding-bottom: var(--space-32);
   }
   .ww-receive__paid {
     padding-top: var(--space-8);

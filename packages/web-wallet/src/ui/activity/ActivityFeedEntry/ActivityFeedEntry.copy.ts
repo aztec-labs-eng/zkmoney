@@ -22,5 +22,7 @@ export default {
     sweepNeeded: "Sweep needed",
   },
   withTime: "{status} · {time}",
+  // Proposed copy, pending review.
+  view: "View",
   ethereum: "Ethereum",
 } as const

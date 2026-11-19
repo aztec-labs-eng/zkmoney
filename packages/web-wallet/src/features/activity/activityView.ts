@@ -6,6 +6,9 @@ import {
   type FeedItem,
   type MoveItem,
 } from "@obsidion/front-core"
+import { isUnclaimedLink } from "../paylink/unclaimedLink"
+
+export { isUnclaimedLink }
 
 export type ActivityAccount = "wallet" | "savings"
 export type ActivityType = "sent" | "received" | "deposits" | "withdrawals" | "moves"
@@ -92,15 +95,6 @@ function failed(item: FeedItem): boolean {
     default:
       return false
   }
-}
-
-/** A link the user sent and funded that nobody has claimed yet. */
-export function isUnclaimedLink(item: FeedItem): boolean {
-  return (
-    item.kind === "link" &&
-    item.paylinkStatus === "awaitingClaim" &&
-    FUNDING_STATUS[item.funding] === "success"
-  )
 }
 
 /** Whether an item finished, still runs, or failed. */

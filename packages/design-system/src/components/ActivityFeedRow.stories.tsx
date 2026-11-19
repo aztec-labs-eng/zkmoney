@@ -106,6 +106,24 @@ export const TwoActions: Story = {
   },
 }
 
+/** An unclaimed paylink on the Paylinks page: its Cancel and Copy link after the amount. */
+export const PaylinkActions: Story = {
+  args: {
+    title: "Paylink",
+    subtitle: "Unclaimed · 12 Nov, 10:24",
+    amount: "$25.00",
+    icon: "link",
+    tone: "wait",
+    badge: "waiting",
+    badgeLabel: "Unclaimed",
+    trailingActionsPlacement: "afterAmount",
+    trailingActions: [
+      { title: "Cancel", actionStyle: "neutral" },
+      { title: "Copy link", actionStyle: "gradient" },
+    ],
+  },
+}
+
 /** The same deposit on a phone, with the button under it. */
 export const SweepNeededPhone: Story = {
   args: {
