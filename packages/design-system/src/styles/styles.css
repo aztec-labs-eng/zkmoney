@@ -38,6 +38,7 @@
   --brand-disabled-base: #1a1a1a; /* under a disabled brand-gradient button's dimmed gradient */
   --brand-disabled-text: rgba(255, 255, 255, 0.5);
   --surface-chip: rgba(var(--ink-rgb), 0.15); /* the neutral coming-soon pill */
+  --surface-chip-soft: rgba(var(--ink-rgb), 0.07); /* a TokenChip over a step */
   --surface-icon: rgba(var(--ink-rgb), 0.1); /* the disc behind a list row's glyph */
   --surface-segment: rgba(
     var(--ink-rgb),
@@ -93,6 +94,7 @@
   /* warning / awaiting: status text and gold surfaces */
   --accent-gold: rgb(var(--accent-gold-rgb));
   --accent-warning: #dec971; /* Figma "warning": alert glyphs and gold text actions */
+  --accent-notice: #f9d27f; /* a choice that does not work here: InfoBox's notice tone */
   --accent-violet: #b99cff; /* the step in progress */
   --accent-green-rgb: 86, 231, 157;
   --accent-green: rgb(var(--accent-green-rgb)); /* success / credit */
@@ -150,8 +152,10 @@
   --space-1: 1px; /* a small count capsule's vertical padding */
   --space-2: 2px;
   --space-4: 4px;
+  --space-6: 6px; /* a TokenChip's icon gap and leading padding */
   --space-7: 7px; /* a small count capsule's side padding */
   --space-8: 8px;
+  --space-10: 10px; /* a TokenChip's trailing padding */
   --space-12: 12px;
   --space-14: 14px;
   --space-16: 16px;
@@ -281,6 +285,7 @@
   --accent-green-rgb: 6, 112, 66;
   --accent-pink-rgb: 184, 36, 74;
   --accent-warning: #805900;
+  --accent-notice: #8a5d00;
   --accent-violet: #6b46d6;
   --accent-amber: #a85f00;
   --accent-bluegrey: #3c6a8a;

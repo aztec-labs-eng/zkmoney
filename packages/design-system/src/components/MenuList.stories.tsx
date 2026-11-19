@@ -22,6 +22,30 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
+/** The ways to add funds, each row its own card; a way not open on this network is faded. */
+export const Cards: Story = {
+  args: { ariaLabel: "How are you sending it?", layout: "cards", children: null },
+  render: (args) => (
+    <div style={{ width: 372 }}>
+      <MenuList {...args}>
+        <MenuListRow
+          icon="wallet-line"
+          iconTone="brand"
+          title="Connect wallet"
+          subtitle="Bridge from your wallet on Base"
+          onClick={open}
+        />
+        <MenuListRow
+          icon="qr-code"
+          title="Show deposit address"
+          subtitle="Send from any exchange or wallet"
+          comingSoon="Coming soon"
+        />
+      </MenuList>
+    </div>
+  ),
+}
+
 /** Portfolio's accounts on brand tiles: two open with balances, two coming soon. */
 export const Accounts: Story = {
   args: { ariaLabel: "Accounts", children: null },

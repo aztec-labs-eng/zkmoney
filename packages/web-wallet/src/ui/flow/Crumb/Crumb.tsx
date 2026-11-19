@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { TokenChip } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import flowCopy from "../flow.copy"
@@ -32,24 +33,15 @@ export function Crumb({
     )
   return (
     <div className={flowStyles.crumbBar}>
-      <button
-        type="button"
-        className={`zkm-btn-reset ${styles.crumb}`}
-        data-testid={testId}
-        aria-haspopup="dialog"
-        aria-label={copy.change}
+      <TokenChip
+        icon={coinIcon}
+        badge={<ChainIcon chainId={network.chainId} name={network.name} size={10} />}
+        label={fmt(flowCopy.crumb.label, { coin, network: network.name })}
         onClick={onOpen}
-      >
-        <span className={styles.crumbCoin}>
-          {coinIcon}
-          <span className={styles.crumbChain}>
-            <ChainIcon chainId={network.chainId} name={network.name} size={10} />
-          </span>
-        </span>
-        <span className={styles.crumbText}>
-          {fmt(flowCopy.crumb.label, { coin, network: network.name })}
-        </span>
-      </button>
+        ariaLabel={copy.change}
+        ariaHasPopup="dialog"
+        testId={testId}
+      />
     </div>
   )
 }

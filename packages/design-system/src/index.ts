@@ -228,6 +228,7 @@ export { SectionHeader, type SectionHeaderProps } from "./components/SectionHead
 export { AvatarStack, type AvatarStackProps } from "./components/AvatarStack"
 export { CountBadge, type CountBadgeProps } from "./components/CountBadge"
 export { PillButton, type PillButtonProps } from "./components/PillButton"
+export { TokenChip, type TokenChipProps } from "./components/TokenChip"
 export {
   PromoCarousel,
   PromoCard,

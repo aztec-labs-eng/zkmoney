@@ -487,7 +487,9 @@ function DepositScreenBody({
   // close the picker ahead of its account: wagmi stores the connection before RainbowKit reacts.
   const latestScreen: DepositScreenInputs = {
     startKey,
-    clearStart: () => navigate(".", { replace: true, state: null }),
+    // A modal opened from another page closes back onto it; a first entry stays on the landing.
+    clearStart: () =>
+      location.key !== "default" ? navigate(-1) : navigate(".", { replace: true, state: null }),
     bridgeMode,
     pickerShown: l1.pickerShown,
     resume: (kind, saved) =>
@@ -1519,6 +1521,7 @@ function DepositScreenBody({
                     />
                   )
             }
+            onConnect={bridgeMode ? undefined : () => void l1.connect()}
             onClose={closeEntry}
           />
         )}

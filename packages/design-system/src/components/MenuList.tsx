@@ -8,15 +8,26 @@ export interface MenuListProps {
   ariaLabel?: string
   /** "compact" is the settings list: 64px rows, a 32px disc, a lighter title and a muted value. */
   density?: "default" | "compact"
+  /** "cards" draws each row as its own card, `--space-8` apart, as the ways to add funds. */
+  layout?: "list" | "cards"
 }
 
-/** A card of `MenuListRow`s divided by hairlines. */
-export function MenuList({ children, ariaLabel, density = "default" }: MenuListProps) {
+/** A card of `MenuListRow`s divided by hairlines, or with `layout="cards"` a stack of row cards. */
+export function MenuList({
+  children,
+  ariaLabel,
+  density = "default",
+  layout = "list",
+}: MenuListProps) {
+  const className = [
+    "zkm-menu-list",
+    density === "compact" && "zkm-menu-list--compact",
+    layout === "cards" && "zkm-menu-list--cards",
+  ]
+    .filter(Boolean)
+    .join(" ")
   return (
-    <ul
-      className={density === "compact" ? "zkm-menu-list zkm-menu-list--compact" : "zkm-menu-list"}
-      aria-label={ariaLabel}
-    >
+    <ul className={className} aria-label={ariaLabel}>
       {children}
     </ul>
   )
@@ -65,6 +76,8 @@ export interface MenuListRowProps {
   iconTone?: "neutral" | "brand"
   /** A section not open yet: this label on a neutral pill at the end, no chevron, not interactive. */
   comingSoon?: string
+  /** A row with `onClick` that cannot be used right now: a disabled button, faded, no chevron. */
+  disabled?: boolean
 }
 
 /** One destination in a `MenuList`: icon disc, title over subtitle, value and chevron. */
@@ -92,6 +105,7 @@ export function MenuListRow({
   iconTone = "neutral",
   comingSoon,
   stack,
+  disabled = false,
 }: MenuListRowProps) {
   const interactive = !!onClick && !dimmed && !comingSoon && control === undefined
   const subtitleLine = subtitle !== undefined && (
@@ -107,7 +121,7 @@ export function MenuListRow({
   )
   const mark = external
     ? "share-box"
-    : !dimmed && !comingSoon && (chevron ?? interactive)
+    : !dimmed && !comingSoon && !disabled && (chevron ?? interactive)
     ? "arrow-right-s-line"
     : undefined
   const body = (
@@ -179,6 +193,7 @@ export function MenuListRow({
     tight && "zkm-menu-row--tight",
     footer !== undefined && "zkm-menu-row--footer",
     stack && "zkm-menu-row--stack",
+    (comingSoon || (interactive && disabled)) && "zkm-menu-row--soon",
   ]
     .filter(Boolean)
     .join(" ")
@@ -189,6 +204,7 @@ export function MenuListRow({
           type="button"
           className={`zkm-btn-reset ${className} zkm-menu-row--button`}
           aria-label={ariaLabel}
+          disabled={disabled}
           onClick={onClick}
         >
           {body}

@@ -25,6 +25,19 @@ export const OldLinks: Story = {
   },
 }
 
+/** The amber note under a way that does not work on the picked network, with a way round it. */
+export const Notice: Story = {
+  args: {
+    tone: "notice",
+    children: (
+      <>
+        Deposit addresses work on Ethereum only. Switch to <button type="button">Ethereum</button>{" "}
+        or connect your wallet.
+      </>
+    ),
+  },
+}
+
 export const QuickCleanup: Story = {
   args: {
     title: "Quick cleanup",

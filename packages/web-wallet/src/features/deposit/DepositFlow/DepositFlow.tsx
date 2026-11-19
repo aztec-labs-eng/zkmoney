@@ -1,7 +1,14 @@
 import { Fragment, useState, type ReactNode } from "react"
 import { useStore } from "@obsidion/front-core"
 import type { Address } from "viem"
-import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
+import {
+  Icon,
+  InfoBox,
+  MenuList,
+  MenuListRow,
+  PillButton,
+  PrimaryGradientButton,
+} from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { Crumb } from "../../../ui/flow/Crumb/Crumb"
 import { FlowCard, FlowHead } from "../../../ui/flow/FlowCard/FlowCard"
@@ -28,7 +35,6 @@ import { DepositPrivacyDisclaimer } from "../DepositPrivacyDisclaimer/DepositPri
 import walletCopy from "../ChangeWalletPicker/ChangeWalletPicker.copy"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import copy from "./DepositFlow.copy"
-import styles from "./DepositFlow.module.css"
 
 type Step = "pick" | "intro" | "method" | "privacy"
 export type DepositFlowStep = Step
@@ -115,6 +121,7 @@ export function DepositFlow({
   onWallet,
   sheet,
   walletPicker,
+  onConnect,
   onClose,
 }: {
   l1ChainId: number
@@ -164,6 +171,8 @@ export function DepositFlow({
   sheet: (nav: DepositFlowNav) => DepositFlowSheet | undefined
   /** The wallet picker's rows; `close` returns to the sheet under it. */
   walletPicker?: (close: () => void) => ReactNode
+  /** Connects a wallet from the picker's header while none is connected; its chip shows then. */
+  onConnect?: () => void
   onClose: () => void
 }) {
   const { device, database } = useSession()
@@ -329,45 +338,13 @@ export function DepositFlow({
     </FlowCard>
   )
   const head = (title: string, subtitle?: string) => <FlowHead title={title} subtitle={subtitle} />
-  const row = (
-    props: {
-      icon: ReactNode
-      title: string
-      detail?: string
-      comingSoon?: boolean
-      onClick: () => void
-      testId: string
-    },
-    disabled = false,
-  ) => (
-    <button
-      type="button"
-      data-testid={props.testId}
-      className={[
-        "zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet",
-        flowStyles.row,
-        props.comingSoon && styles.soon,
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      disabled={disabled || props.comingSoon}
-      onClick={props.onClick}
-    >
-      <span className="ww-move-landing__plus">{props.icon}</span>
-      <span>
-        <b className={styles.rowTitle}>
-          <span>{props.title}</span>
-          {props.comingSoon && <span className={styles.soonPill}>{copy.method.soon}</span>}
-        </b>
-        {props.detail && <small>{props.detail}</small>}
-      </span>
-      {!props.comingSoon && !disabled && <RowChevron />}
-    </button>
-  )
-
   const pickerTitle = labels?.from ?? copy.title
-  const walletAside = intent === "wallet" && wallet && (
+  const walletAside = wallet ? (
     <WalletPill wallet={wallet.name} address={wallet.address} />
+  ) : (
+    onConnect && (
+      <PillButton label={copy.connect} trailingIcon="link" size="md" onClick={onConnect} />
+    )
   )
   const picker = () => {
     if (mode === "wallet" && walletPicker) {
@@ -405,59 +382,56 @@ export function DepositFlow({
           onClose={onClose}
         />
       )
-    if (step === "method")
+    if (step === "method") {
+      const walletOff = onL1 ? !fundReady : !bridgeReady
       return card(
         copy.method.title,
         <>
           {head(copy.method.title)}
           <div className={flowStyles.rows}>
-            {row(
-              {
-                icon: <Icon name="wallet" size={20} />,
-                title: copy.method.wallet,
-                detail:
-                  (onL1 ? !fundReady : !bridgeReady) && labels?.walletBlocked
+            <MenuList layout="cards" ariaLabel={copy.method.title}>
+              <MenuListRow
+                icon="wallet-line"
+                iconTone="brand"
+                title={copy.method.wallet}
+                subtitle={
+                  walletOff && labels?.walletBlocked
                     ? labels.walletBlocked
                     : fmt(onL1 ? copy.method.walletSend : copy.method.walletBridge, {
                         network: network.name,
-                      }),
-                onClick: () => toWallet(),
-                testId: "deposit-method-wallet",
-              },
-              onL1 ? !fundReady : !bridgeReady,
-            )}
-            {row(
-              {
-                icon: <Icon name="qr-code" size={20} />,
-                title: labels?.address ?? copy.method.address,
-                detail: copy.method.addressDetail,
-                comingSoon: !onL1,
-                onClick: () => (privacyRows ? go("privacy") : onAddress()),
-                testId: "deposit-method-address",
-              },
-              !addressReady,
-            )}
+                      })
+                }
+                wrap={walletOff && !!labels?.walletBlocked}
+                disabled={walletOff}
+                onClick={() => toWallet()}
+                testId="deposit-method-wallet"
+              />
+              <MenuListRow
+                icon="qr-code-line"
+                iconTone={onL1 ? "brand" : "neutral"}
+                title={labels?.address ?? copy.method.address}
+                subtitle={copy.method.addressDetail}
+                comingSoon={onL1 ? undefined : copy.method.soon}
+                disabled={!addressReady}
+                onClick={() => (privacyRows ? go("privacy") : onAddress())}
+                testId="deposit-method-address"
+              />
+            </MenuList>
             {!onL1 && (
-              <p className={flowStyles.note}>
-                <Icon name="information-line" size={12} color="var(--text-secondary)" />
-                <span>
-                  {fmt(copy.method.l1Only, { network: chainName })}{" "}
-                  <button
-                    type="button"
-                    className={`zkm-btn-reset ${styles.noteLink}`}
-                    onClick={toL1}
-                  >
-                    {chainName}
-                  </button>{" "}
-                  {copy.method.l1OnlyAfter}
-                </span>
-              </p>
+              <InfoBox tone="notice">
+                {fmt(copy.method.l1Only, { network: chainName })}{" "}
+                <button type="button" className="zkm-btn-reset" onClick={toL1}>
+                  {chainName}
+                </button>{" "}
+                {copy.method.l1OnlyAfter}
+              </InfoBox>
             )}
           </div>
         </>,
         true,
         flowStyles.method,
       )
+    }
     if (step === "pick")
       return blocked ? (
         <FlowCard label={copy.title} onClose={onClose}>

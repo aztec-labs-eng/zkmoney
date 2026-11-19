@@ -148,14 +148,21 @@ export function FactBox({ facts, head, layout = "split" }: FactBoxProps) {
 export interface InfoBoxProps {
   /** Omit for a note that is one paragraph, as the explainer over a list. */
   title?: string
+  /** "notice" is the small amber note for a choice that does not work here, with a way round it. */
+  tone?: "info" | "notice"
   children: ReactNode
 }
 
 /** Calm blue-gray note: something to know, not something wrong. */
-export function InfoBox({ title, children }: InfoBoxProps) {
+export function InfoBox({ title, tone = "info", children }: InfoBoxProps) {
+  const notice = tone === "notice"
   return (
-    <div className="zkm-info-box" role="note">
-      <Icon name="information-fill" size={16} className="zkm-info-box__icon" />
+    <div className={notice ? "zkm-info-box zkm-info-box--notice" : "zkm-info-box"} role="note">
+      <Icon
+        name={notice ? "information-line" : "information-fill"}
+        size={notice ? 12 : 16}
+        className="zkm-info-box__icon"
+      />
       <div className="zkm-info-box__text">
         {title && <div className="zkm-info-box__title">{title}</div>}
         <div className="zkm-info-box__body">{children}</div>

@@ -645,7 +645,9 @@ function ContactDetail() {
               title={copy.actions.deposit}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("deposit", () => navigate("/deposit"))}
+              onClick={() =>
+                guard("deposit", () => navigate("/deposit", { state: { startDeposit: true } }))
+              }
             />
             <PrimaryGradientButton
               title={copy.actions.withdraw}

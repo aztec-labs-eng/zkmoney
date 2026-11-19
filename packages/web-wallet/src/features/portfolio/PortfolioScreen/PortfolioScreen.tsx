@@ -89,7 +89,8 @@ function Portfolio() {
     {
       title: copy.actions.deposit,
       icon: "arrow-down-line",
-      onClick: () => guard("deposit", () => navigate("/deposit")),
+      onClick: () =>
+        guard("deposit", () => navigate("/deposit", { state: { startDeposit: true } })),
     },
     {
       title: copy.actions.send,

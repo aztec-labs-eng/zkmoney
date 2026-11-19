@@ -19,13 +19,15 @@ const flowOpen = () => !!document.querySelector(".ww-deposit-sheet")
 /** The network and coin picker, the flow's first step. */
 const coinPicker = () => document.querySelector<HTMLElement>("[data-testid^='deposit-chain-']")
 
+/** A method step's row button, by its test id. */
+const methodRow = (id: string) =>
+  flowButtons().find((b) => b.closest(`[data-testid='${id}']`) !== null)
+
 /** The deposit flow's method row that leads to the address. */
-const addressMethod = () =>
-  flowButtons().find((b) => b.querySelector("b")?.textContent === "Show deposit address")
+const addressMethod = () => methodRow("deposit-method-address")
 
 /** The method step's row that sends from a wallet. */
-export const walletMethod = () =>
-  flowButtons().find((b) => b.querySelector("b")?.textContent === "Connect wallet")
+export const walletMethod = () => methodRow("deposit-method-wallet")
 
 /** Closes the deposit flow, step by step, back to the landing. */
 export async function closeFlow() {

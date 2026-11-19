@@ -1,6 +1,8 @@
 /** The send-from-wallet sheets, on Ethereum and bridged in. */
 export default {
-  title: "Send from your wallet",
+  // Proposed copy, pending review.
+  /** The amount step's title, sending on Ethereum or bridging in. */
+  title: "Add funds",
   payTitle: "Pay @{payee}",
   payTitleAmount: "Pay {amount} to @{payee}",
   browserOpened: "A page opened in your regular browser at",

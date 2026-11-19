@@ -85,7 +85,7 @@ export function BridgeInModal({
   handle,
   toLabel,
   requestId,
-  title = copy.bridgeTitle,
+  title = copy.title,
   fixedAmount,
   l1ChainId,
   l1ChainName,
