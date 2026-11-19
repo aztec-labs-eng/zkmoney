@@ -23,7 +23,7 @@ Account-level setup for the staging AWS account: the `staging.zk.money` and `pre
 | `github-actions-maintenance-staging` | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-staging` |
 | `github-actions-feature-config-staging` | Publish `features/v6/current.json`, read two config-store facts, invalidate staging distributions | `environment:cdn-staging` | `AWS_ROLE_ARN` secret in `cdn-staging` |
 
-The plan role can be assumed by any pull request, so it is read-only. It still needs write access to its own state lock file (`terraform.tfstate.tflock`). It carries no environment: an `environment:` claim would replace the `pull_request` subject and break the trust.
+The plan role can be assumed by any pull request, so it is read-only. Its plan runs without the state lock, and it reads only the `facts/` parameters; explicit denies block secret reads and state writes. It carries no environment: an `environment:` claim would replace the `pull_request` subject and break the trust.
 
 ## Apply
 

@@ -29,8 +29,6 @@ export interface UpgradeStatus {
   phase?: MetadataMigrationPhase
   /** The upgrade also updates the account's registration for this version. */
   registration: boolean
-  /** The run stops if the app closes now. */
-  keepOpen?: boolean
 }
 
 /**
@@ -58,8 +56,7 @@ export function setUpgradeStatus(status: Store<UpgradeStatus>, next: UpgradeStat
   if (
     now.state !== next.state ||
     now.phase !== next.phase ||
-    now.registration !== next.registration ||
-    now.keepOpen !== next.keepOpen
+    now.registration !== next.registration
   ) {
     status.set(next)
   }

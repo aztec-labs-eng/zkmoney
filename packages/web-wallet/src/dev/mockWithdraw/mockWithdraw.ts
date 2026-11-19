@@ -14,7 +14,7 @@ import {
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimate,
 } from "@obsidion/front-core"
-import type { BridgeOutQuote, BridgeOutToken } from "@obsidion/sdk"
+import type { BridgeOutToken } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import type { PageLoaders } from "../../app/pageChain"
 import type { Session } from "../../session/session"
@@ -24,6 +24,7 @@ import {
   bridgeOutChains,
   bridgeOutDecimals,
   type BridgeOutChain,
+  type BridgeOutPriced,
 } from "../../features/withdraw/bridgeOutQuote"
 import type { L1AddressActivity } from "../../features/withdraw/addressFacts"
 import { ETHERFI_CONTACT_NAME } from "../../features/withdraw/etherfi"
@@ -184,7 +185,7 @@ const quoteFor = (amountOut: bigint, decimals: number, proverTip: bigint): Fresh
 })
 
 /** Oxide's bridge-out quote: the escrow tip, the 1% swap floor, then Across's fee. */
-function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number): BridgeOutQuote {
+function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number): BridgeOutPriced {
   const relayerTip = dai("0.05")
   const acrossFee = parseUnits("0.05", ACROSS_INPUT_DECIMALS)
   const atFloor =
@@ -201,6 +202,8 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
       baseFee: 1_500_000_000n,
       priorityFee: 500_000_000n,
     },
+    withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
+    proverTip,
   }
 }
 
@@ -477,7 +480,7 @@ export const WITHDRAW_MOCKS: Record<WithdrawMockName, MockDef> = {
     }),
   },
   "review-bridge": {
-    start: bridged({ history: ["address", "amount", "review"] }),
+    start: bridged({ history: ["address", "amount", "review"], speed: "standard" }),
   },
   "review-fee-changed": {
     start: amount({
@@ -620,14 +623,9 @@ export async function mockQuoteBridgeOut(args: {
   token: BridgeOutToken
   amount: bigint
   proverTip?: bigint
-}): Promise<BridgeOutQuote & { withdrawalFee: bigint; proverTip: bigint }> {
-  const proverTip = args.proverTip ?? 0n
+}): Promise<BridgeOutPriced> {
   await delay(500)
-  return {
-    ...bridgeQuote(args.amount, proverTip, bridgeOutDecimals(args.token, args.chainId)),
-    withdrawalFee: BASE_FEE - WITHDRAW_RELAYER_TIP,
-    proverTip,
-  }
+  return bridgeQuote(args.amount, args.proverTip ?? 0n, bridgeOutDecimals(args.token, args.chainId))
 }
 
 /** What the reads say about `address`; the recipient's per the mock, the others' fixed. */
@@ -701,7 +699,7 @@ export function withdrawMock(name: string, config: WebWalletConfig): DemoMock | 
           else await create(next)
         },
       }))
-      if (played) playJourney(session.page.pace, played)
+      if (played) playJourney(session, played)
       const status = rest.history?.includes("status")
       return { withdraw: { ...rest, ...(status && { signing: prompt.readonly }) } }
     },

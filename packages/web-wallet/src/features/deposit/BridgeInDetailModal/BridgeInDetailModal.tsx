@@ -15,7 +15,6 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
   const record = useStore(bridgeIns.list, ({ records }) => records.find((r) => r.id === id))
   const coins = useDepositTokens()?.offered ?? []
   if (!record) return null
-  const { l1Chain } = page.config
   const { pays } = record
   const chain = acrossBridge(page.config)?.chains.find((c) => c.chainId === record.originChainId)
   return (
@@ -32,7 +31,6 @@ export function BridgeInDetailModal({ id, onClose }: { id: string; onClose: () =
         record={record}
         coins={coins}
         chainName={chain?.name ?? ""}
-        l1ChainName={l1Chain.name}
         payee={pays?.payee}
         onTryAgain={() => {
           onClose()

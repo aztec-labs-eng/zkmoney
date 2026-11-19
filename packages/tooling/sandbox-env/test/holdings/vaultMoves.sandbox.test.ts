@@ -1,4 +1,4 @@
-// The `holdings` commands' functions on the running sandbox's vault holding, a mock vault on the
+// The `holdings` commands' functions on the running sandbox's vault holdings, two mock vaults on the
 // executor rail. The cases share one account, in order.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,6 +15,7 @@ import { isWithdrawalSpent } from "@obsidion/sdk"
 import {
   createTestClient,
   http,
+  maxUint256,
   parseAbi,
   parseUnits,
   publicActions,
@@ -37,6 +38,7 @@ import {
   recoverMove,
   settledMove,
   startMove,
+  startVaultSwap,
 } from "../../scripts/holdings/commands"
 import { readServed, servedProfileUrl } from "../../scripts/holdings/served"
 import { openSession, type HoldingsSession } from "../../scripts/holdings/session"
@@ -45,6 +47,8 @@ const ALIAS = "vault-moves"
 const AMOUNT = parseUnits("10", 18)
 const WAIT_MS = 300_000
 const L1_WAIT = { timeout: WAIT_MS, interval: 2_000 }
+/** How long a blocked move is watched once its burn waits on L1: past two relayer retries. */
+const BLOCKED_WATCH_MS = 150_000
 /** Past the relayer's max pending age: the wait after which a stuck move is offered recovery. */
 const STUCK_MS = RELAYER_MAX_PENDING_AGE_MS + 60 * 60 * 1000
 /** Anvil's first dev account: the sandbox deployer, which owns its mock vaults. */
@@ -58,6 +62,12 @@ if (!found)
   throw new Error("the sandbox serves no vault holding: was it up with OXIDE_SANDBOX_VAULTS=0?")
 const holding = found
 const VAULT = holding.id
+const other = served.holdings.holdings.find(
+  (h): h is ExecutorHolding => h.rail === "executor" && h.id !== VAULT,
+)
+if (!other) throw new Error("the sandbox serves one vault holding: a swap needs two")
+const holdingB = other
+const VAULT_B = holdingB.id
 const l1 = createTestClient({
   mode: "anvil",
   chain: foundry,
@@ -67,18 +77,29 @@ const l1 = createTestClient({
   .extend(publicActions)
   .extend(walletActions)
 
-const mockVault = {
-  address: holding.held.underlying as Address,
-  abi: parseAbi([
-    "function pause()",
-    "function unpause()",
-    "function paused() view returns (bool)",
-    "function setLiquidity(uint256)",
-    "function setFees(uint256 depositBps, uint256 redeemBps)",
-    "function convertToShares(uint256 assets) view returns (uint256)",
-    "function convertToAssets(uint256 shares) view returns (uint256)",
-  ]),
-} as const
+const MOCK_VAULT_ABI = parseAbi([
+  "function pause()",
+  "function unpause()",
+  "function paused() view returns (bool)",
+  "function setLiquidity(uint256)",
+  "function setDepositCap(uint256)",
+  "function setFees(uint256 depositBps, uint256 redeemBps)",
+  "function convertToShares(uint256 assets) view returns (uint256)",
+  "function convertToAssets(uint256 shares) view returns (uint256)",
+])
+const mockOf = (vault: ExecutorHolding) =>
+  ({ address: vault.held.underlying as Address, abi: MOCK_VAULT_ABI } as const)
+const mockVault = mockOf(holding)
+
+/** Sets a vault's deposit cap or its liquidity, in its asset; `maxUint256` lifts either. */
+async function knob(
+  vault: ExecutorHolding,
+  functionName: "setDepositCap" | "setLiquidity",
+  assets: bigint,
+) {
+  const hash = await l1.writeContract({ ...mockOf(vault), functionName, args: [assets] })
+  await l1.waitForTransactionReceipt({ hash })
+}
 
 const balanceOf = (token: string, owner: Address) =>
   l1.readContract({
@@ -125,8 +146,8 @@ const close = async () => {
   await closing?.close()
 }
 
-const figures = async () => {
-  const { main, holdings } = await readBalances(current(), VAULT)
+const figures = async (id = VAULT) => {
+  const { main, holdings } = await readBalances(current(), id)
   return { main, shares: holdings[0]?.shares ?? 0n }
 }
 
@@ -154,13 +175,14 @@ function nextMove(): Promise<void> {
   }).finally(() => off())
 }
 
-/** Starts a move, pauses the vault once it is saved, and resolves once its burn waits on L1. */
-async function heldByPausedVault(direction: MoveDirection, amount: bigint) {
-  // A move is quoted before it is saved, and its quote simulates the route. So the vault pauses
-  // once the move is saved, before its burn is sent.
-  const starting = startMove(current(), direction, VAULT, amount)
+/**
+ * Runs `block` once `starting`'s move is saved, and resolves once its burn waits on L1. A move is
+ * quoted before it is saved, and its quote simulates the route, so `block` runs after the quote and
+ * before the burn is sent.
+ */
+async function heldBy(starting: Promise<MoveRecord>, block: () => Promise<void>) {
   await Promise.race([nextMove(), starting])
-  await setPaused(true)
+  await block()
   const move = await starting
   let burn: WithdrawalRecord | undefined
   await vi.waitFor(async () => {
@@ -172,6 +194,10 @@ async function heldByPausedVault(direction: MoveDirection, amount: bigint) {
   expect(held?.failure).toBeUndefined()
   return { move, withdrawalId: burn!.withdrawalId as Hex, burnTx: burn!.l2TxHash! }
 }
+
+/** Starts a move, pauses the vault once it is saved, and resolves once its burn waits on L1. */
+const heldByPausedVault = (direction: MoveDirection, amount: bigint) =>
+  heldBy(startMove(current(), direction, VAULT, amount), () => setPaused(true))
 
 /** A stuck move's recovery to the account's recovery account; resolves to what that received. */
 async function recovered(id: string, token: string) {
@@ -199,6 +225,16 @@ async function moved(direction: MoveDirection, amount: bigint) {
   return { landed: deposit?.amount ?? 0n, quoted: quoted! }
 }
 
+/** Starts and settles a swap as `holdings swap` does; resolves to the settled move. */
+async function vaultSwapped(fromId: string, intoId: string, amount: bigint) {
+  const move = await startVaultSwap(current(), fromId, intoId, amount)
+  expect(move).toMatchObject({ holdingId: fromId, intoHoldingId: intoId, direction: "out" })
+  const settledMove = await settled(move.id)
+  expect(settledMove.phase).toBe("claimed")
+  expect(settledMove.deposit?.amount).toBeGreaterThanOrEqual(move.quote!.minOut)
+  return settledMove
+}
+
 /** The saved moves with each one's burn, in an order no database decides. */
 async function savedMoves() {
   const burns = await current().withdrawals.all()
@@ -214,14 +250,22 @@ async function savedMoves() {
   return moves.sort((a, b) => a.nonce.localeCompare(b.nonce))
 }
 
+async function liftKnobs() {
+  for (const vault of [holding, holdingB]) {
+    await knob(vault, "setDepositCap", maxUint256)
+    await knob(vault, "setLiquidity", maxUint256)
+  }
+}
+
 beforeAll(async () => {
-  // A run that died mid-case left the vault paused or charging fees.
+  // A run that died mid-case left a vault paused, charging fees, capped or dry.
   await setPaused(false)
   await setFees(0n, 0n)
+  await liftKnobs()
   await createAccount(env, ALIAS)
   const opened = await openAccount(env, ALIAS)
   try {
-    await fundAccount(opened, served.main, 4n * AMOUNT)
+    await fundAccount(opened, served.main, 6n * AMOUNT)
   } finally {
     await opened.close()
   }
@@ -232,6 +276,7 @@ afterAll(async () => {
   try {
     await setPaused(false)
     await setFees(0n, 0n)
+    await liftKnobs()
     await close()
   } finally {
     rmSync(stateDir, { recursive: true, force: true })
@@ -367,6 +412,67 @@ describe("the holdings commands on the sandbox's vault", () => {
       ahead = 0
       listed = served.listed
       await setPaused(false)
+    }
+  })
+})
+
+describe("a swap between the sandbox's two vaults", () => {
+  // The case before left a session that does not list the first vault.
+  beforeAll(async () => {
+    await close()
+    await open()
+  })
+
+  it("swaps one vault's shares into the other in one burn", async () => {
+    await moved("in", AMOUNT)
+    const [a, b] = [await figures(VAULT), await figures(VAULT_B)]
+    const move = await vaultSwapped(VAULT, VAULT_B, a.shares)
+    expect(await figures(VAULT)).toEqual({ main: a.main, shares: 0n })
+    expect(await figures(VAULT_B)).toEqual({
+      main: b.main,
+      shares: b.shares + move.deposit!.amount,
+    })
+  })
+
+  it(
+    "holds a swap into a vault at its deposit cap unspent, and settles it once the cap lifts",
+    async () => {
+      try {
+        const shares = (await figures(VAULT_B)).shares / 2n
+        const { move, withdrawalId } = await heldBy(
+          startVaultSwap(current(), VAULT_B, VAULT, shares),
+          () => knob(holding, "setDepositCap", 1n),
+        )
+        await new Promise((resolve) => setTimeout(resolve, BLOCKED_WATCH_MS))
+        const source = holdingB.held.portal as Hex
+        expect(await isWithdrawalSpent(l1, source, withdrawalId)).toBe(false)
+        expect((await current().moves.get(move.id))?.phase).toBe("burned")
+        await knob(holding, "setDepositCap", maxUint256)
+        const landed = await settled(move.id)
+        expect(landed).toMatchObject({ phase: "claimed", intoHoldingId: VAULT })
+        expect((await figures(VAULT)).shares).toBe(landed.deposit!.amount)
+      } finally {
+        await knob(holding, "setDepositCap", maxUint256)
+      }
+    },
+    2 * WAIT_MS + BLOCKED_WATCH_MS,
+  )
+
+  it("recovers a swap its source vault cannot pay past the relayer's wait, as the source's shares on L1", async () => {
+    try {
+      const shares = (await figures(VAULT_B)).shares
+      const { move } = await heldBy(startVaultSwap(current(), VAULT_B, VAULT, shares), () =>
+        knob(holdingB, "setLiquidity", 0n),
+      )
+      await expect(recoverMove(current(), move.id)).rejects.toMatchObject({
+        code: "move.noRecovery",
+      })
+      ahead = STUCK_MS
+      expect(await recovered(move.id, holdingB.held.token)).toBe(shares)
+      expect((await figures(VAULT_B)).shares).toBe(0n)
+    } finally {
+      ahead = 0
+      await knob(holdingB, "setLiquidity", maxUint256)
     }
   })
 })

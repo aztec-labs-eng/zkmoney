@@ -1,11 +1,12 @@
 /**
- * The shell's Log out refuses while a registration claim is in flight, and its theme control writes
- * the page theme. The view decides both, so they are pinned here.
+ * The shell's Log out refuses while a registration claim is in flight, its theme control writes the
+ * page theme, and its tab bar switches tabs through the press guard, even while the upgrade check
+ * runs. The view decides all three, so they are pinned here.
  */
 import { act, type ReactNode } from "react"
 import { seedDeviceKeys, testPage, testCore } from "../support/page"
 import { createRoot, type Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
 
@@ -22,13 +23,30 @@ const state = vi.hoisted(() => ({
   /** Actions that must wait for the upgrade, and every action a press asked for. */
   upgrade: new Set<string>(),
   asked: [] as string[],
+  /** Presses go through the real press guard, which reads the session's upgrade check. */
+  realGuard: false,
+  /** How many times the upgrade sheet was asked for, as of the last render. */
+  sheets: 0,
+  /** The tab bar's change handler from the last render. */
+  onTabChange: null as ((name: string, change: { replace: boolean }) => boolean | void) | null,
+  /** The router's path from the last render, and a Back press. */
+  path: "",
+  back: null as (() => void) | null,
 }))
-vi.mock("../../src/features/actionGate", () => ({
-  useActionGuard: () => (action: string, run: () => void) => {
-    state.asked.push(action)
-    if (!state.upgrade.has(action)) run()
-  },
-}))
+vi.mock("../../src/features/actionGate", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../src/features/actionGate")>()
+  return {
+    ...real,
+    useActionGuard: (): ReturnType<typeof real.useActionGuard> => {
+      const guard = real.useActionGuard()
+      return (action, run, options) => {
+        state.asked.push(action)
+        if (state.realGuard) guard(action, run, options)
+        else if (!state.upgrade.has(action)) run()
+      }
+    },
+  }
+})
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/features/registration/openRegistration")>()),
   openRegistration: () => null,
@@ -46,6 +64,10 @@ vi.mock("@obsidion/web-ds", () => ({
     </div>
   ),
   Spinner: () => null,
+  TabBar: ({ onTabChange }: { onTabChange: typeof state.onTabChange }) => {
+    state.onTabChange = onTabChange
+    return null
+  },
   TopNavIconButton: ({ ariaLabel, onClick }: { ariaLabel: string; onClick: () => void }) => (
     <button aria-label={ariaLabel} onClick={onClick} />
   ),
@@ -112,6 +134,8 @@ import shellCopy from "../../src/ui/AppShell/AppShell.copy"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
+import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
+import { useMigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {
@@ -135,6 +159,13 @@ const click = (label: string) =>
     button(label).click()
   })
 const menu = () => host.querySelector<HTMLDialogElement>("dialog")
+function Location() {
+  const navigate = useNavigate()
+  state.path = useLocation().pathname
+  state.back = () => navigate(-1)
+  state.sheets = useMigrationDialogRequest()
+  return null
+}
 const render = () =>
   act(() => {
     // The session's account: unlocked, or its own, which stays locked.
@@ -143,7 +174,7 @@ const render = () =>
       <MemoryRouter>
         <Routes>
           <Route element={<SidebarLayout />}>
-            <Route path="*" element={null} />
+            <Route path="*" element={<Location />} />
           </Route>
         </Routes>
       </MemoryRouter>,
@@ -154,6 +185,7 @@ beforeEach(async () => {
   await saveSetting(deviceDb, "analyticsConsent", false)
   state.upgrade = new Set()
   state.asked = []
+  state.realGuard = false
   state.phone = true
   state.unlocked = true
   state.handle = "alice"
@@ -277,5 +309,65 @@ describe("theme control", () => {
     expect(theme.get()).toBe("light")
     click(shellCopy.theme.dark)
     expect(theme.get()).toBe("dark")
+  })
+})
+
+describe("tab bar", () => {
+  /** Asks the tab bar's handler for a tab, as a tap does; true when the bar should buzz. */
+  const change = (path: string, replace = false) => {
+    let changed: boolean | void = undefined
+    act(() => {
+      changed = state.onTabChange!(path, { replace })
+    })
+    return changed
+  }
+  const back = () => act(() => state.back!())
+
+  it("counts a tab change only when the guard lets it through", () => {
+    state.upgrade.add("withdraw")
+    render()
+    expect(change("/send")).toBe(true)
+    expect(change("/withdraw")).toBe(false)
+    expect(state.asked).toEqual(["send", "withdraw"])
+  })
+
+  it("counts the activation gate's redirect to Deposit only when it leaves another tab", () => {
+    state.owed = true
+    render()
+    expect(change("/send")).toBe(true)
+    expect(change("/withdraw")).toBe(false)
+  })
+
+  it("leaves one history entry per drag, through the guard and a plain navigation", () => {
+    render()
+    change("/send")
+    change("/requests", true)
+    change("/", true)
+    expect(state.asked).toEqual(["send", "requests"])
+    back()
+    expect(state.path).toBe("/")
+  })
+
+  it("switches tabs before the upgrade check answers, while a Receive press waits in the sheet", () => {
+    state.realGuard = true
+    render()
+    const before = state.sheets
+    click(shellCopy.openMenu)
+    click(shellCopy.receiveCode)
+    expect(state.path).toBe("/")
+    expect(state.sheets).toBe(before + 1)
+    expect(change(REQUESTS_PATH)).toBe(true)
+    expect(state.path).toBe(REQUESTS_PATH)
+    expect(state.sheets).toBe(before + 1)
+  })
+
+  it("leaves one history entry per drag that the activation gate redirects", () => {
+    state.owed = true
+    render()
+    change("/send")
+    change("/withdraw", true)
+    expect(state.path).toBe("/deposit")
+    back()
+    expect(state.path).toBe("/")
   })
 })

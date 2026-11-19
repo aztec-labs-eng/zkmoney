@@ -108,6 +108,11 @@ medium.push(runTest("packages/web-wallet", "test:reports"))
 medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
 // The web wallet's browser checks: passkeys over the related origins, and RainbowKit above the native sheets.
 for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.push(runTest("packages/web-wallet", check))
+// The phone header's glass against real layout (ZKM-2162), on a Vite server and Chromium in a container with only
+// loopback, as the E2E tests run.
+medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHeader.browser.mjs")}`)
+// The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
+medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))

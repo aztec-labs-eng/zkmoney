@@ -6,14 +6,20 @@ import { test } from "node:test"
 import vm from "node:vm"
 
 const WALLET = "wallet-pr-812.preview.zk.money"
+const RP = "preview.zk.money"
+const AASA = "/.well-known/apple-app-site-association"
+const KEYBOARD = { webcredentials: { apps: ["YL5MS3Z639.keyboard-app.proto.zk.money"] } }
 const CREDENTIAL = "Basic cHJldmlldzpwYXNz"
 const KEYS = { "preview-basic-auth": CREDENTIAL }
 
-function load(keys, readError = null, basicAuthRequired = true) {
+// wellKnown as main.tf renders it: each path to a string holding its JSON document.
+function load(keys, readError = null, basicAuthRequired = true, wellKnown = { [AASA]: JSON.stringify(KEYBOARD) }) {
   const source = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8")
     .replace("import cf from 'cloudfront';", "")
     .replace("import crypto from 'crypto';", "")
     .replace("${basic_auth_required}", String(basicAuthRequired))
+    .replace("${rp_host}", RP)
+    .replace("${well_known}", JSON.stringify(wellKnown))
   const context = {
     crypto,
     cf: {
@@ -69,6 +75,32 @@ test("unknown hosts 404 before any credential check", async () => {
   }
 })
 
+test("the RP host answers the AASA as JSON to GET and HEAD, whatever the preview credential's state", async () => {
+  for (const handler of [load(KEYS), load({}), load(KEYS, new Error("KVS"))]) {
+    const get = await handler(request(RP, AASA))
+    assert.equal(get.statusCode, 200)
+    assert.equal(get.headers["content-type"].value, "application/json")
+    assert.deepEqual(JSON.parse(get.body), KEYBOARD)
+    const head = await handler(request(RP, AASA, undefined, {}, {}, "HEAD"))
+    assert.equal(head.statusCode, 200)
+    assert.equal(head.body, "")
+  }
+})
+
+test("the RP host 404s every other path, and the AASA when no app is listed", async () => {
+  const handler = load(KEYS)
+  for (const u of ["/", "/index.html", "/svc/usage", "/.well-known/assetlinks.json", AASA + ".json", "/__proto__"]) {
+    assert.equal(await status(handler, RP, u, CREDENTIAL), 404, u)
+  }
+  assert.equal(await status(load(KEYS, null, true, {}), RP, AASA), 404)
+})
+
+test("wallet hosts keep the AASA path behind the preview credential", async () => {
+  const handler = load(KEYS)
+  assert.equal(await status(handler, WALLET, AASA), 401)
+  assert.equal(await uri(handler, WALLET, AASA, CREDENTIAL), "/previews/wallet-pr-812/index.html")
+})
+
 test("required mode: missing, canonical-only or unreadable key is 503", async () => {
   for (const handler of [load({}), load({ "basic-auth": CREDENTIAL }), load(KEYS, new Error("KVS"))]) {
     assert.equal(await status(handler, WALLET, "/", CREDENTIAL), 503)
@@ -97,13 +129,18 @@ test("wallet hosts: preview credential required; API and invite paths do not exi
   }
 })
 
-test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link, /request and /pay/<tag> pass without the credential", async () => {
+test("wallet hosts: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request and /pay/<tag> pass without the credential", async () => {
   const served = [
     ["/og.png", "/previews/wallet-pr-812/og.png"],
     ["/favicon.png", "/previews/wallet-pr-812/favicon.png"],
     ["/link", "/previews/wallet-pr-812/link.html"],
     ["/request", "/previews/wallet-pr-812/request.html"],
     ["/pay/alice", "/previews/wallet-pr-812/pay.html"],
+    ["/manifest.webmanifest", "/previews/wallet-pr-812/manifest.webmanifest"],
+    ["/apple-touch-icon.png", "/previews/wallet-pr-812/apple-touch-icon.png"],
+    ["/icon-192.png", "/previews/wallet-pr-812/icon-192.png"],
+    ["/icon-512.png", "/previews/wallet-pr-812/icon-512.png"],
+    ["/startup/1206x2622.png", "/previews/wallet-pr-812/startup/1206x2622.png"],
   ]
   // The exemption never reads the key, so it holds while a missing or unreadable key still 503s the rest.
   for (const handler of [load(KEYS), load({}), load(KEYS, new Error("KVS"))]) {
@@ -145,6 +182,10 @@ test("wallet hosts: GET and HEAD of /og.png, /favicon.png, /link, /request and /
     "/og.png/",
     "/OG.png",
     "/assets/og.png",
+    "/manifest.json",
+    "/icon-1024.png",
+    "/startup/x.png",
+    "/startup/1206x2622.png/",
     "/assets/app.js",
     "/svc/usage",
     "/%6Cink",
