@@ -7,7 +7,7 @@
  * live version — so the test account does NOT need pre-funded fee juice.
  *
  * Default behavior:
- *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`.
+ *   - Connects to `TESTNET_V6_NODE_URL` from `@obsidion/core/constants`.
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
  *   - Seeds Obsidion's `sponsorFPC` and `passwordFPC` from the profile
@@ -34,7 +34,11 @@ import { Fr, type Fq } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec-labs/stdlib/keys"
-import { TESTNET_NODE_URL, AZTEC_NODE_API_KEY, DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import {
+  TESTNET_V6_NODE_URL,
+  AZTEC_NODE_API_KEY,
+  DEFAULT_CONTRACTS,
+} from "@obsidion/core/constants"
 
 import {
   ContractService,
@@ -112,7 +116,7 @@ export interface TestnetSetupResult {
 const TESTNET_FEE_MULTIPLIER = 2n
 
 export async function setupTestnet(options?: SetupTestnetOptions): Promise<TestnetSetupResult> {
-  const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
+  const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_V6_NODE_URL
   const profilePath =
     process.env.TESTNET_PROFILE_PATH ??
     resolvePath(__dirname, "../../../backend/config-service/profiles/staging-v5.json")

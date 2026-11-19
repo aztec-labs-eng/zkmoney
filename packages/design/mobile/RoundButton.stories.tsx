@@ -13,7 +13,9 @@ type Story = StoryObj<typeof meta>
 
 export const Glass: Story = {}
 
-export const Big: Story = { args: { big: true, icon: "menu", iconSize: 30, label: "Open menu" } }
+export const Big: Story = {
+  args: { big: true, tone: "brand", icon: "person", iconSize: 24, label: "Open menu" },
+}
 
 export const Off: Story = { args: { disabled: true } }
 

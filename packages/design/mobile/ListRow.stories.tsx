@@ -26,7 +26,7 @@ export const Option: Story = {
 export const Found: Story = {
   args: {
     size: "large",
-    leading: <Disc letter="a" size={size.avatar} tone="avatar" />,
+    leading: <Disc letter="a" size={size.avatar} tone="control" />,
     title: "@alice",
     subtitle: "zk.money",
     onPress: action("press"),
@@ -36,7 +36,7 @@ export const Found: Story = {
 export const NotAContact: Story = {
   args: {
     size: "large",
-    leading: <Disc icon="user-follow" tone="glass" size={size.avatar} />,
+    leading: <Disc icon="user-follow" tone="control" size={size.avatar} />,
     title: "@ada",
     subtitle: "zk.money",
     aside: "Not a contact",
