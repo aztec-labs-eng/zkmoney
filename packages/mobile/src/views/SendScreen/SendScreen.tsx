@@ -1,6 +1,6 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { Card, Disc, Divider, HintRow, ListRow, size, space, Text, TextButton } from "@obsidion/mobile-ds"
+import { Disc, HintRow, ListRow, MoreButton, size, space, Text } from "@obsidion/mobile-ds"
 import { recentOf } from "../../logic/contacts/contacts"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { copy } from "./SendScreen.copy"
@@ -27,13 +27,13 @@ export function SendScreen({
   // The list and View all show once the page has read the book, so neither moves under a finger.
   const ready = !!contacts?.complete
   return (
-    <Card style={styles.panel}>
-      <Text variant="title" align="center" accessibilityRole="header">
+    <>
+      <Text variant="page" accessibilityRole="header">
         {copy.title}
       </Text>
       <View style={styles.paylink}>
         <ListRow
-          leading={<Disc icon="link" size={size.optionMark} />}
+          leading={<Disc icon="link" size={size.optionMark} shape="tile" />}
           title={copy.paylink}
           subtitle={copy.paylinkLine}
           accessibilityLabel={copy.paylink}
@@ -42,51 +42,39 @@ export function SendScreen({
         />
         <HintRow label={copy.howto} action={copy.open} onPress={onExplain} />
       </View>
-      <Divider label={copy.or} />
       <View style={styles.recent}>
-        <Text variant="captionMed" tone="secondary">
-          {copy.recent}
-        </Text>
+        <View style={styles.head}>
+          <Text variant="section" accessibilityRole="header">
+            {copy.recent}
+          </Text>
+          {ready && <MoreButton label={copy.viewAll} onPress={onAll} />}
+        </View>
         {recent.length > 0 ? (
-          <Card tone="surface" padding={space[12]} style={styles.group}>
-            {recent.map((contact) => (
-              <ContactItem
-                key={contact.tag}
-                contact={contact}
-                onPress={() => onPick(contact.tag)}
-              />
-            ))}
-          </Card>
+          recent.map((contact) => (
+            <ContactItem key={contact.tag} contact={contact} onPress={() => onPick(contact.tag)} />
+          ))
         ) : (
           <View style={styles.empty}>
             {ready && (
-              <Text variant="captionMed" tone="secondary">
+              <Text tone="secondary" align="center">
                 {copy.empty}
               </Text>
             )}
           </View>
         )}
-        {ready && (
-          <View style={styles.all}>
-            <TextButton label={copy.viewAll} onPress={onAll} />
-          </View>
-        )}
       </View>
-    </Card>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    flex: 1,
-    gap: space[24],
-    paddingHorizontal: space[16],
-    paddingTop: space[24],
-    paddingBottom: space[40],
-  },
   paylink: { gap: space[12] },
   recent: { gap: space[8] },
-  group: { gap: space[16] },
+  head: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: space[4],
+  },
   empty: { minHeight: size.emptyList, justifyContent: "center" },
-  all: { alignItems: "center", paddingTop: space[8] },
 })

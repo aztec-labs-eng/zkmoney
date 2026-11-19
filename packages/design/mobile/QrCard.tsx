@@ -20,7 +20,7 @@ export function QrCard({ value, busy, label, title, lead }: QrCardProps) {
     <View style={styles.card}>
       <View style={styles.tile}>
         {value ? (
-          <Qr value={value} size={size.qr} busy={busy} label={label} />
+          <Qr value={value} size={QR} busy={busy} label={label} />
         ) : (
           <View style={styles.empty} />
         )}
@@ -33,18 +33,19 @@ export function QrCard({ value, busy, label, title, lead }: QrCardProps) {
   )
 }
 
+/** The code inside its tile's margin. */
+const QR = size.qr - 2 * space[8]
+
 const styles = StyleSheet.create({
   card: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space[16],
-    padding: 14,
-    borderRadius: radius[22],
-    borderWidth: 1,
-    borderColor: color.pill,
-    backgroundColor: color.group,
+    gap: 14,
+    padding: space[16],
+    borderRadius: radius[16],
+    backgroundColor: color.tile,
   },
-  tile: { padding: 10, borderRadius: 14, backgroundColor: color.white },
-  empty: { width: size.qr, height: size.qr },
+  tile: { padding: space[8], borderRadius: radius[12], backgroundColor: color.white },
+  empty: { width: QR, height: QR },
   text: { flex: 1, gap: space[8] },
 })

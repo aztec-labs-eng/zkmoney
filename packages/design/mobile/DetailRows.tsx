@@ -30,7 +30,7 @@ export function DetailRow(row: DetailRowProps) {
     >
       <Text tone="secondary">{label}</Text>
       {typeof value === "string" ? (
-        <Text variant="bodyMed" tone="white" align="right" style={styles.value}>
+        <Text variant="bodyMed" align="right" style={styles.value}>
           {value}
         </Text>
       ) : (
@@ -40,7 +40,7 @@ export function DetailRow(row: DetailRowProps) {
   )
 }
 
-/** The bordered card of label and value rows a review or a transaction's detail shows. */
+/** The tile of label and value rows a review or a transaction's detail shows. */
 export function DetailRows({ rows }: { rows: readonly DetailItem[] }) {
   return (
     <View style={styles.details}>
@@ -59,12 +59,10 @@ export function DetailRows({ rows }: { rows: readonly DetailItem[] }) {
 
 const styles = StyleSheet.create({
   details: {
-    gap: 22,
+    gap: space[16],
     padding: space[16],
-    borderRadius: radius[12],
-    borderWidth: 1,
-    borderColor: color.fieldRim,
-    backgroundColor: color.field,
+    borderRadius: radius[16],
+    backgroundColor: color.tile,
   },
   row: { flexDirection: "row", justifyContent: "space-between", gap: space[24] },
   value: { flexShrink: 1 },

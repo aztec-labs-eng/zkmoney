@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { color, layer, layout, size, space } from "./tokens"
 
 /**
- * The phone shell's top bar, floating over the page: the search and the menu button. It fills in
+ * The phone shell's top bar, floating over the page: the menu's button and the search. It fills in
  * once the page scrolls under it.
  */
 export function TopBar({ scrolled, children }: { scrolled: boolean; children: ReactNode }) {
@@ -22,7 +22,7 @@ export function TopBar({ scrolled, children }: { scrolled: boolean; children: Re
     <>
       <Animated.View
         pointerEvents="none"
-        style={[styles.fill, { height: top + size.topBar + 6, opacity: fill }]}
+        style={[styles.fill, { height: top + size.iconButton + space[16], opacity: fill }]}
       />
       <View style={[styles.bar, { paddingTop: top }]}>{children}</View>
     </>
@@ -41,11 +41,11 @@ const styles = StyleSheet.create({
   bar: {
     position: "absolute",
     top: 0,
-    left: space[24],
-    right: space[24],
+    left: layout.topBarInset,
+    right: layout.topBarInset,
     flexDirection: "row",
     alignItems: "center",
-    gap: space[20],
+    gap: space[16],
     zIndex: layer.topBar,
   },
 })

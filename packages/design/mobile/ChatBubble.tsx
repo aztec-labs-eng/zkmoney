@@ -18,7 +18,7 @@ export interface ChatBubbleProps {
   /** When it was made, or its state's word. */
   time: string
   /** Who the avatar beside the bubble is. */
-  avatar: { name: string; colorKey?: string }
+  avatar: { name: string }
   accessibilityLabel: string
   onPress(): void
 }
@@ -43,10 +43,10 @@ export function ChatBubble({
 }: ChatBubbleProps) {
   const right = side === "right"
   const failed = state === "failed"
-  const pillColor = failed ? badge.failed.text : color.textPrimary
+  const pillColor = failed ? badge.failed : color.textPrimary
   return (
     <View style={[styles.row, right && styles.rowRight]}>
-      <Avatar name={avatar.name} colorKey={avatar.colorKey} size={size.chatAvatar} />
+      <Avatar name={avatar.name} size={size.chatAvatar} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -57,7 +57,7 @@ export function ChatBubble({
           pressed && pressable.pressed,
         ]}
       >
-        <View style={[styles.pill, failed && styles.pillFailed]}>
+        <View style={styles.pill}>
           <Text variant="fineMed" style={{ color: pillColor }}>
             {label}
           </Text>
@@ -93,17 +93,17 @@ const styles = StyleSheet.create({
     maxWidth: size.bubbleMax,
     gap: space[8],
     padding: space[12],
-    borderRadius: radius[12],
+    borderRadius: radius[16],
   },
   bubbleLeft: {
     alignItems: "flex-start",
     borderBottomLeftRadius: 0,
-    backgroundColor: color.pill,
+    backgroundColor: color.control,
   },
   bubbleRight: {
     alignItems: "flex-end",
     borderBottomRightRadius: 0,
-    backgroundColor: color.group,
+    backgroundColor: color.tile,
   },
   pill: {
     flexDirection: "row",
@@ -112,9 +112,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[8],
     paddingVertical: space[2],
     borderRadius: radius.full,
-    backgroundColor: color.glass,
+    backgroundColor: color.canvas,
   },
-  pillFailed: { backgroundColor: badge.failed.fill },
   amount: { color: color.textPrimary },
   struck: { textDecorationLine: "line-through" },
   time: { flexDirection: "row", alignItems: "center", gap: space[8] },
