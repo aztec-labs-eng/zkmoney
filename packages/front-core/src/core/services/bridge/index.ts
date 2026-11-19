@@ -59,6 +59,7 @@ export {
   canSelfFinalizeWithdrawal,
   isEscrowBurn,
   isWithdrawalDelayed,
+  waitingSince,
 } from "./withdrawalPhases"
 
 export { resolveWithdrawalWiring } from "./withdrawalWiring"

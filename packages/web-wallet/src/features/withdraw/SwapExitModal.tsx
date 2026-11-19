@@ -18,6 +18,7 @@ import {
   WalletError,
   type MoveRecord,
   type WithdrawalRecord,
+  waitingSince,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -148,7 +149,7 @@ export function SwapExitModal({
   const readyToExecute = connected
   const readyToRecover = connected && !!target && cleared
   const startedAt = record?.startTime ?? moved?.startTime ?? 0
-  const enteredAt = record?.phaseEnteredAt ?? startedAt
+  const enteredAt = record ? waitingSince(record) : startedAt
 
   /**
    * The move's run or recovery, with the account's keys; each opens its own L1 channel, which

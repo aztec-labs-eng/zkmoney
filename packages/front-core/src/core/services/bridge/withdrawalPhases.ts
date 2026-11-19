@@ -41,11 +41,23 @@ export function isAtLeastProven(status: TxStatus): boolean {
 }
 
 /**
+ * When the record's current wait began: when it entered its phase. A record rebuilt from chain was
+ * never watched on this device, so its wait counts from the burn's block time instead, unless a
+ * reorg has restarted it since.
+ */
+export function waitingSince(
+  record: Pick<WithdrawalRecord, "phaseEnteredAt" | "startTime" | "rebuilt" | "reorgEpoch">,
+): number {
+  if (record.rebuilt && !record.reorgEpoch) return record.startTime
+  return record.phaseEnteredAt ?? record.startTime
+}
+
+/**
  * DERIVED, non-terminal `delayed` presentation. True when a post-mine record has
- * sat in its current phase past the threshold. Not a stored phase — the record's
- * `phase` stays `l2_mined`/`awaiting_proven`/`finalizing_l1`; presenters overlay
- * "taking longer than usual" without firing a failure. Pre-mine and terminal
- * records are never delayed.
+ * waited in its current phase past the threshold (see `waitingSince`). Not a stored
+ * phase — the record's `phase` stays `l2_mined`/`awaiting_proven`/`finalizing_l1`;
+ * presenters overlay "taking longer than usual" without firing a failure. Pre-mine
+ * and terminal records are never delayed.
  */
 export function isWithdrawalDelayed(
   record: WithdrawalRecord,
@@ -53,8 +65,7 @@ export function isWithdrawalDelayed(
   thresholdMs: number = WITHDRAWAL_DELAYED_THRESHOLD_MS,
 ): boolean {
   if (!isPostMineNonTerminal(record.phase)) return false
-  const enteredAt = record.phaseEnteredAt ?? record.startTime
-  return now - enteredAt >= thresholdMs
+  return now - waitingSince(record) >= thresholdMs
 }
 
 /**
