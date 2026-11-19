@@ -1,8 +1,9 @@
 import type { ReactNode } from "react"
-import { StyleSheet, TextInput, View } from "react-native"
+import { TextInput, View } from "react-native"
 import { Icon } from "./Icon"
 import { Text } from "./Text"
-import { color, radius, shadow, size, space, type } from "./tokens"
+import { radius, size, space, type } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface SearchFieldProps {
   value: string
@@ -14,13 +15,13 @@ export interface SearchFieldProps {
   placeholder: string
   /** After the text: the domain a tag sits under, such as `.zk.money`. */
   suffix?: string
-  /** A panel under the field, reaching under the top bar's button beside it. */
+  /** A panel under the field, reaching under the top bar's button before it. */
   results?: ReactNode
-  /** No button sits beside the field, so its panel spans the field alone. */
+  /** A page's own field, a capsule, rather than the top bar's: its panel spans the field alone. */
   alone?: boolean
 }
 
-/** The top bar's search pill, with what it found in a panel under it. */
+/** The search: the top bar's tile, or a page's capsule, with what it found in a panel under it. */
 export function SearchField({
   value,
   onChangeText,
@@ -32,9 +33,11 @@ export function SearchField({
   results,
   alone,
 }: SearchFieldProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   return (
-    <View style={[styles.search, focused && styles.focused]}>
-      <Icon name="search-field" size={18} color={color.textPrimary} />
+    <View style={[styles.search, alone && styles.alone, focused && styles.focused]}>
+      <Icon name="search-field" size={18} color={color.textSecondary} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -56,43 +59,51 @@ export function SearchField({
           {suffix}
         </Text>
       )}
-      {results && <View style={[styles.results, alone && styles.alone]}>{results}</View>}
+      {results && (
+        <View style={[styles.results, alone ? styles.resultsAlone : styles.resultsBar]}>
+          {results}
+        </View>
+      )}
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, shadow }) => ({
   search: {
     flex: 1,
-    height: size.topBar,
+    minHeight: size.iconButton + space[4],
     flexDirection: "row",
     alignItems: "center",
     gap: space[8],
-    paddingHorizontal: space[24],
-    borderRadius: radius.full,
+    paddingHorizontal: space[16],
+    borderRadius: radius[12],
     borderWidth: 1,
-    borderColor: color.glassRim,
-    backgroundColor: color.glass,
+    borderColor: color.tile,
+    backgroundColor: color.tile,
   },
-  focused: { borderColor: color.focusRim, boxShadow: shadow.focus },
+  alone: { minHeight: size.field, paddingHorizontal: space[20], borderRadius: radius.full },
+  focused: { borderColor: color.fieldFocus },
   input: {
     flex: 1,
     alignSelf: "stretch",
-    fontFamily: type.label.fontFamily,
-    fontSize: type.label.fontSize,
+    fontFamily: type.bodyMed.fontFamily,
+    fontSize: type.bodyMed.fontSize,
     color: color.textPrimary,
   },
   results: {
     position: "absolute",
-    top: size.topBar + space[8],
-    left: 0,
-    right: -(size.iconButton + space[20]),
-    padding: space[12],
-    gap: space[8],
+    padding: space[8],
+    gap: space[4],
     borderRadius: radius[16],
     borderWidth: 1,
-    borderColor: color.cardRim,
-    backgroundColor: color.sheet,
+    borderColor: color.menuRim,
+    backgroundColor: color.menu,
+    boxShadow: shadow.float,
   },
-  alone: { right: 0 },
-})
+  resultsBar: {
+    top: size.iconButton + space[12],
+    left: -(size.iconButton + space[16]),
+    right: 0,
+  },
+  resultsAlone: { top: size.field + space[8], left: 0, right: 0 },
+}))

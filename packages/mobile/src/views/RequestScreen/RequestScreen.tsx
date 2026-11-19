@@ -1,6 +1,6 @@
 import type { EngineAccount, EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState } from "react"
-import { Share } from "react-native"
+import { Share, StyleSheet, View } from "react-native"
 import { Button, Field, Pill, QrCard, ScreenHeader, Text } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -25,7 +25,7 @@ interface Props {
   onBack(): void
 }
 
-/** The web wallet's New request page: a code and a link that ask anyone to pay the account. */
+/** The Receive page: a code and a link that ask anyone to pay the account. */
 export function RequestScreen({ engine, account, onBack }: Props) {
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
@@ -82,7 +82,6 @@ export function RequestScreen({ engine, account, onBack }: Props) {
         <>
           <Field
             label={copy.amount}
-            large
             leading="$"
             value={amount}
             onChangeText={(text) => setAmount(amountText(text))}
@@ -93,11 +92,6 @@ export function RequestScreen({ engine, account, onBack }: Props) {
           />
           <Field
             label={copy.note}
-            aside={
-              <Text variant="field" tone="secondary">
-                {copy.optional}
-              </Text>
-            }
             value={note}
             onChangeText={setNote}
             placeholder={copy.notePlaceholder}
@@ -111,14 +105,21 @@ export function RequestScreen({ engine, account, onBack }: Props) {
             lead={copy.payFrom}
           />
           {failure && <FailureMessage failure={failure} />}
-          <Button
-            icon="share-forward"
-            title={copy.share}
-            isDisabled={!current}
-            onPress={() => void onShare()}
-          />
+          <View style={styles.foot}>
+            <Button
+              icon="share-forward"
+              title={copy.share}
+              isDisabled={!current}
+              onPress={() => void onShare()}
+            />
+          </View>
         </>
       )}
     </>
   )
 }
+
+const styles = StyleSheet.create({
+  // The share button sits at the foot of the page, as the redesign's does.
+  foot: { flexGrow: 1, justifyContent: "flex-end" },
+})

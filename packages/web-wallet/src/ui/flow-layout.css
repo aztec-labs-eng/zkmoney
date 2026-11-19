@@ -26,8 +26,10 @@ body:has(dialog.ww-modal-overlay[open]) {
 body:has(dialog.ww-modal-overlay[open]) .ww-main {
   overflow: hidden;
 }
+/* The page keeps its scroll bar's room while a sheet hides the bar, so nothing behind it moves (ZKM-2181). */
 .ww-main {
   overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
 }
 
 @media (max-width: 640px) {

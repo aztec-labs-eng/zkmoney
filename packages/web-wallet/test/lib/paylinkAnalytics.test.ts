@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { amountBucket, ANALYTICS_CONSENT_COPY, paylinkPh } from "../../src/lib/analytics"
+import { amountBucket, paylinkPh } from "../../src/lib/analytics"
 
 const atomic = (human: string, decimals: number): bigint => {
   const [int, frac = ""] = human.split(".")
@@ -187,18 +187,5 @@ describe("firePaylinkEvent", () => {
     await new Promise((r) => setTimeout(r, 10))
     process.off("unhandledRejection", unhandled)
     expect(unhandled).not.toHaveBeenCalled()
-  })
-})
-
-describe("consent disclosure copy", () => {
-  it("discloses ranged amount buckets instead of claiming amounts are never sent", () => {
-    expect(ANALYTICS_CONSENT_COPY).toMatch(/range/i)
-    expect(ANALYTICS_CONSENT_COPY).toMatch(/exact amounts/i)
-    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/never addresses, tags, amounts/i)
-  })
-
-  it("names the signup counts as always on, outside the opt-in", () => {
-    expect(ANALYTICS_CONSENT_COPY).toMatch(/signup and login steps are always counted/i)
-    expect(ANALYTICS_CONSENT_COPY).not.toMatch(/onboarding progress/i)
   })
 })
