@@ -13,10 +13,10 @@ import {
   type ReadonlyStore,
   type Service,
 } from "@obsidion/front-core"
-import { toFailure, type Failure } from "@obsidion/core/errors"
+import { toFailure, WalletError, type Failure } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { MigrationSourceQuote, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import { FREEZE_POLL_MS, ManifestUnavailableError } from "./freezeWatch"
+import { FREEZE_POLL_MS } from "./freezeWatch"
 import type { OldHoldings } from "./oldVersionBalance"
 import type { OldVersionAsk, OldVersionRead } from "./oldVersionReads"
 import type { ResidualScan } from "./residualProbe"
@@ -273,7 +273,12 @@ export function upgradeChecking(reads?: UpgradeReads) {
           // The run after it answers.
           if (bound.signal.aborted) return
           if (!signal.aborted)
-            checks.fail(id, reads.now(), toFailure(e), e instanceof ManifestUnavailableError)
+            checks.fail(
+              id,
+              reads.now(),
+              toFailure(e),
+              e instanceof WalletError && e.code === "migration.manifestUnavailable",
+            )
           throw e
         } finally {
           off()
@@ -335,7 +340,11 @@ async function readCheck(
   // A read failing for another reason leaves only its own figure unread.
   const settle = <T>(work: Promise<T>, what: string): Promise<T | undefined> =>
     work.catch((error: unknown) => {
-      if (signal.aborted || error instanceof ManifestUnavailableError) throw error
+      if (
+        signal.aborted ||
+        (error instanceof WalletError && error.code === "migration.manifestUnavailable")
+      )
+        throw error
       console.warn(`[migration] ${what} failed:`, error)
       return undefined
     })

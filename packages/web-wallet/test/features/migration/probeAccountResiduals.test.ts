@@ -668,6 +668,29 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         expect(h.recordRead).toHaveBeenCalledTimes(1)
       },
     )
+
+    it("answers only once the restart of its settling is written", async () => {
+      h.probe.mockResolvedValue([{ ...empty, unverifiedMoves: 1 }])
+      h.getItem.mockResolvedValue("{}")
+      let written = () => {}
+      h.recordRead.mockImplementationOnce(() => new Promise<void>((done) => (written = done)))
+      let answered = false
+      const probe = probeAccountResiduals(session, wallet, account, undefined).then(
+        () => (answered = true),
+      )
+      await vi.waitFor(() => expect(h.recordRead).toHaveBeenCalled())
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(answered).toBe(false)
+      written()
+      await probe
+    })
+
+    it("still answers when the restart of its settling fails to write", async () => {
+      h.probe.mockResolvedValue([{ ...empty, unverifiedMoves: 1 }])
+      h.getItem.mockResolvedValue("{}")
+      h.recordRead.mockRejectedValueOnce(new Error("write failed"))
+      await expect(probeAccountResiduals(session, wallet, account, undefined)).resolves.toBeTruthy()
+    })
   })
 
   it("takes the source's SIPAs from the generation, which derives them by its own rules", async () => {

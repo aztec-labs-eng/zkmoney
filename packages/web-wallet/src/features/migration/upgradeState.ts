@@ -244,6 +244,4 @@ export const readNothing = ({ check }: UpgradeCheckRecord): boolean =>
   check?.state !== "answered" && check?.failure?.code === "account.locked"
 
 export const sameStatus = (a: UpgradeStatus, b: UpgradeStatus): boolean =>
-  a.state === b.state &&
-  a.phase === b.phase &&
-  a.registration === b.registration
+  a.state === b.state && a.phase === b.phase && a.registration === b.registration
