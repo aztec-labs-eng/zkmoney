@@ -44,3 +44,10 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*vezenovm]
+  # ZKM-2181: the scroll lock check's warm-up never sees the Savings balance within 240 s on a cold Vite cache. Remove this entry
+  # once the test passes 20 runs in a row on main with no flake post.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/sheetScrollLock\.browser\.mjs'
+    error_regex: "waiting for getByTestId\\('savings-balance'\\) to be visible"
+    retry: true
+    channel: *ci_channel
+    owners: [*vezenovm]
