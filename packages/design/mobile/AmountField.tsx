@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Pressable, StyleSheet, TextInput, View } from "react-native"
 import { Announced } from "./Announced"
 import { pressable } from "./pressable"
+import { SIGN, withoutSign, withSign } from "./signedAmount"
 import { Text } from "./Text"
 import { color, radius, space, type } from "./tokens"
 
@@ -19,9 +20,6 @@ export interface AmountFieldProps {
   error?: string
 }
 
-/** The sign the figure starts with, which the field shows and never passes on. */
-const SIGN = "$"
-
 /** An amount to pay, large on its own tile, with what there is to spend under it. */
 export function AmountField({
   value,
@@ -38,8 +36,8 @@ export function AmountField({
     <View style={styles.field}>
       <View style={[styles.card, focused && styles.focus, !!error && styles.error]}>
         <TextInput
-          value={value && SIGN + value}
-          onChangeText={(text) => onChangeText(text.startsWith(SIGN) ? text.slice(1) : text)}
+          value={withSign(value)}
+          onChangeText={(text) => onChangeText(withoutSign(text))}
           accessibilityLabel={label}
           placeholder={placeholder}
           keyboardType="decimal-pad"
