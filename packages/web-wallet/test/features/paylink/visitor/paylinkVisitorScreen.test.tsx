@@ -170,6 +170,7 @@ const { PaylinkVisitorScreen } = await import(
 )
 const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
+const { seedOnboarded } = await import("../../../support/identity")
 
 const link = (over: Record<string, unknown> = {}) =>
   ({
@@ -362,6 +363,34 @@ describe("PaylinkVisitorScreen", () => {
     expect(declineLinkSignup).not.toHaveBeenCalled()
   })
 
+  it.each<[string, () => void]>([
+    [
+      "the ordinary signup the account option opens while tickets are paused",
+      () => {
+        voucher.uses = 1
+        render({ link: link() })
+        act(() => button("Receive to zk.money")!.click())
+      },
+    ],
+    [
+      "the signup the page opens on for a link with no voucher left",
+      () => render({ link: link() }),
+    ],
+  ])("leaving %s before it holds an account declines the link's signup", (_, open) => {
+    open()
+    expect(testId("signup")).toBeTruthy()
+    act(() => root.render(<div />))
+    expect(declineLinkSignup).toHaveBeenCalledExactlyOnceWith("frag")
+  })
+
+  it("leaving the ordinary signup once the tab holds its account keeps the link's signup", async () => {
+    render({ link: link() })
+    expect(testId("signup")).toBeTruthy()
+    await seedOnboarded({}, "localhost")
+    act(() => root.render(<div />))
+    expect(declineLinkSignup).not.toHaveBeenCalled()
+  })
+
   describe("the ticket's threshold, checked before the signup starts", () => {
     const ONE = 10n ** 18n
     const ticketOffer = (threshold: bigint) => ({
@@ -455,6 +484,7 @@ describe("PaylinkVisitorScreen", () => {
       render({ link: link() })
       expect(stashTicketSignup).not.toHaveBeenCalled()
       expect(clearTicketSignup).not.toHaveBeenCalled()
+      expect(declineLinkSignup).not.toHaveBeenCalled()
       expect(testId("ticket-signup")).toBeTruthy()
     })
 
