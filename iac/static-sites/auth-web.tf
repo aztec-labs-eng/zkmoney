@@ -48,32 +48,3 @@ resource "aws_cloudfront_response_headers_policy" "auth_web" {
     }
   }
 }
-
-locals {
-  auth_web_files = {
-    "index.html" = {
-      source       = "${path.module}/../../packages/auth-web/index.html"
-      content_type = "text/html; charset=utf-8"
-    }
-    ".well-known/webauthn" = {
-      source       = "${path.module}/../../packages/auth-web/public/.well-known/webauthn"
-      content_type = "application/json"
-    }
-    "favicon.png" = {
-      source       = "${path.module}/../../packages/auth-web/public/favicon.png"
-      content_type = "image/png"
-    }
-  }
-}
-
-resource "aws_s3_object" "auth_web" {
-  for_each   = local.production ? local.auth_web_files : {}
-  depends_on = [module.auth_web]
-
-  bucket        = module.auth_web[0].bucket_id
-  key           = each.key
-  source        = each.value.source
-  source_hash   = filemd5(each.value.source)
-  content_type  = each.value.content_type
-  cache_control = "public, max-age=0, must-revalidate"
-}

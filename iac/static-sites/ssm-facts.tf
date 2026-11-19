@@ -7,10 +7,21 @@ locals {
 }
 
 resource "aws_ssm_parameter" "auth_web_fact" {
-  for_each   = local.ssm_facts
-  depends_on = [aws_s3_object.auth_web]
+  for_each = local.ssm_facts
 
   name  = "/obsidion/${var.environment}/facts/static-sites/auth-web/${each.key}"
   type  = "String"
   value = each.value
+}
+
+resource "aws_ssm_parameter" "sites" {
+  count = local.production ? 1 : 0
+  name  = "/obsidion/${var.environment}/facts/static-sites/sites"
+  type  = "String"
+  value = jsonencode({
+    "auth-web" = {
+      bucket          = module.auth_web[0].bucket_id
+      distribution_id = module.auth_web[0].distribution_id
+    }
+  })
 }
