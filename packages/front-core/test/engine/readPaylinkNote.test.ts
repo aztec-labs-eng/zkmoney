@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import { PAYLINK_TERMS_REFUSAL, type PaylinkService } from "@obsidion/sdk"
-import { readPaylinkNote } from "../../src/hooks/readPaylinkNote"
+import { readPaylinkNote } from "../../src/engine/readPaylinkNote"
 
 const service = (error: Error) =>
   ({

@@ -27,7 +27,7 @@ const obsidionWalletStub = {
 
 const addWebauthnAccountMock = vi.fn(async () => undefined)
 
-import { createAccount } from "src/hooks/createAccount"
+import { createAccount } from "src/engine/createAccount"
 import { AUTH_TYPE } from "@obsidion/sdk"
 
 const recordRecoveryMetadataMock = vi.fn(async () => undefined)

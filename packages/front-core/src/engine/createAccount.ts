@@ -6,8 +6,8 @@ import {
   type ObsidionWallet,
   type AlphaAuthService,
 } from "@obsidion/sdk"
-import type { AccountRecord } from "../engine/account"
-import { WalletError } from "../engine/errors"
+import type { AccountRecord } from "./account"
+import { WalletError } from "./errors"
 import { logger } from "../utils/logger"
 
 /**

@@ -17,10 +17,10 @@ import {
   sipaSweepAllowed,
   type SipaDeposit,
   type SipaFundingToken,
-  useStore,
   WalletError,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   DoubleCheckIcon,

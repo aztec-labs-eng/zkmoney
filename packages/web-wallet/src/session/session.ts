@@ -47,7 +47,6 @@ import {
   startRuntime,
   openTeeSigner,
   openToken,
-  useStore,
   withdrawalTracker,
   type AccountService,
   type Balances,
@@ -69,6 +68,7 @@ import {
   type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type {
   AlphaAuthService,
   CommitSecretInput,

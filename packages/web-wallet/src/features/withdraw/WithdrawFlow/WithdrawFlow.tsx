@@ -5,15 +5,8 @@ import { formatUnits, getAddress, isAddress } from "viem"
 import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
-import {
-  ACROSS_INPUT_DECIMALS,
-  NO_SERVICE,
-  UNREAD,
-  serviceStatus,
-  useEnsAddress,
-  useLookup,
-  useStore,
-} from "@obsidion/front-core"
+import { ACROSS_INPUT_DECIMALS, NO_SERVICE, UNREAD, serviceStatus } from "@obsidion/front-core"
+import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
 import {
   Card,
   GradientText,

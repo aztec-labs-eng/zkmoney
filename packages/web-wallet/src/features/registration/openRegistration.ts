@@ -9,7 +9,6 @@ import {
   derived,
   registrationStage,
   routeConfirmsTag,
-  useStore,
   type FundingBurn,
   type Loaded,
   type PendingRegistrationRecord,
@@ -18,6 +17,7 @@ import {
   type RegistrationStage,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession, type Session } from "../../session/session"
 import {
   isTagPresentationPending,
