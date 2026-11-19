@@ -13,10 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity, seedOnboarded } from "../../support/identity"
 import type { Address } from "viem"
 import type { ChainIdentity } from "@obsidion/core/types"
-import { encodeRequestInline, type RequestInlinePacket } from "@obsidion/front-core"
+import {
+  encodeRequestInline,
+  type FoundPayDetails,
+  type RequestInlinePacket,
+} from "@obsidion/front-core"
 import { mockLoadDepositFacts, singleToken } from "../../support/depositTokens"
 import { fmt } from "../../../src/lib/fmt"
 import copy from "../../../src/features/requests/RequestLandingScreen.copy"
+import payDirectlyCopy from "../../../src/features/requests/PayDirectly/PayDirectly.copy"
 import { requesterMismatch } from "../../../src/features/requests/accountlessRequestErrors"
 
 const SIPA = `0x${"aa".repeat(20)}`
@@ -135,8 +140,11 @@ describe("RequestLandingScreen accountless landing", () => {
   let container: HTMLDivElement
   let root: Root
   let navigate: NavigateFunction
+  let at: ReturnType<typeof useLocation>
+  let session: ReturnType<typeof openTestSession>
   function RouterControls() {
     navigate = useNavigate()
+    at = useLocation()
     return null
   }
   function SendProbe() {
@@ -174,7 +182,10 @@ describe("RequestLandingScreen accountless landing", () => {
     })
     await setIdentity(null)
     // The identity gate reads the passkey map from the open session's device keys.
-    openTestSession({ config, primed: { tuple: { token: L1_TOKEN, l2Token: L2_TOKEN } as never } })
+    session = openTestSession({
+      config,
+      primed: { tuple: { token: L1_TOKEN, l2Token: L2_TOKEN } as never },
+    })
     config.endpoints = defaultConfig.endpoints
     getNodeInfo.mockClear()
     container = document.createElement("div")
@@ -360,6 +371,59 @@ describe("RequestLandingScreen accountless landing", () => {
     await render(fragmentFor({ expiresAt: Date.now() - 1000 }), true)
     expect(container.textContent).toContain(copy.problems.expired)
     expect(resolve).not.toHaveBeenCalled()
+  })
+
+  describe("I've paid another way, signed out", () => {
+    async function askToTell() {
+      Object.assign(session.page, {
+        payDetails: session.page.query<[string], FoundPayDetails>("payDetails", {
+          load: async () => ({
+            version: 1,
+            lastId: 1,
+            methods: [{ id: 1, kind: "revolut", handle: "@alice" }],
+          }),
+        }),
+      })
+      resolve.mockResolvedValue({
+        sipaAddress: SIPA,
+        decimals: 6,
+        feeAtomic: 500_000n,
+        grossAtomic: 1_500_000n,
+        paymentUri: "ethereum:capture",
+      })
+      const fragment = fragmentFor({ payDetails: { seed: `0x${"5e".repeat(16)}`, methods: [1] } })
+      await render(fragment)
+      await act(async () => button(payDirectlyCopy.paidAnotherWay).click())
+      return `/request?paid=another#${fragment}`
+    }
+
+    it("says why it needs an account before sending, leading with Create account", async () => {
+      await askToTell()
+      expect(at.pathname).toBe("/request")
+      expect(container.textContent).toContain(fmt(copy.paidAsk.title, { tag: "alice" }))
+      expect(container.textContent).toContain(copy.paidAsk.body)
+      const actions = [...container.querySelectorAll(".ww-claim-modal__actions button")]
+      expect(actions.map((b) => b.textContent)).toEqual([copy.createAccount, copy.logIn])
+    })
+
+    it("returns a payer who logs in to telling the requester", async () => {
+      const back = await askToTell()
+      await act(async () => button(copy.logIn).click())
+      expect(container.querySelector("[data-testid=enter-next]")?.textContent).toBe(back)
+    })
+
+    it("returns a payer who creates an account to telling the requester", async () => {
+      const back = await askToTell()
+      await act(async () => button(copy.createAccount).click())
+      expect(container.textContent).toContain("signup")
+      expect((at.state as { next?: string }).next).toBe(back)
+    })
+
+    it("goes back to the ways to pay", async () => {
+      await askToTell()
+      await act(async () => button(copy.backToWays).click())
+      expect(container.querySelector("[data-testid=pay-directly]")).not.toBeNull()
+    })
   })
 
   describe("pay page", () => {

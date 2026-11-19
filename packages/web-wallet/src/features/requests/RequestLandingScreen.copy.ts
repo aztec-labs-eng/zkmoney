@@ -14,6 +14,14 @@ export default {
     requesterChanged: "@{tag} now belongs to a different account. Don't pay this link.",
   },
   payWithWallet: "Pay with a wallet",
+  logIn: "Log in",
+  createAccount: "Create account",
+  backToWays: "Back to payment options",
+  /** Before a signed-out payer says they paid another way: telling the requester needs an account. */
+  paidAsk: {
+    title: "Tell @{tag} you've paid",
+    body: "To send them a message, log in or create a free zk.money account. We'll bring you right back to send it.",
+  },
   /** Under Pay with a wallet when its address failed for a reason worth retrying; the row retries. */
   addressRetry: "Couldn't prepare a payment address. Tap to try again.",
   publicPayment: "Public onchain payment.",

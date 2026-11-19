@@ -414,8 +414,10 @@ function AccountlessRequest({
     `Pay @${packet.requesterTag}`,
   )
   const [signup, setSignup] = useState(false)
-  // "Pay with zk.money" asks first whether an account exists: Log in leads, Create account follows.
-  const [receiving, setReceiving] = useState(false)
+  // "Pay with zk.money" and "I've paid another way" ask first whether an account exists. Paying
+  // leads with Log in; telling the requester leads with Create account, as a link's payer rarely
+  // has one.
+  const [asking, setAsking] = useState<"pay" | "paid">()
   const [payOpen, setPayOpen] = useState(!!start)
   // The start holds for the sheet's first showing only.
   const [opening, setOpening] = useState(start)
@@ -518,10 +520,11 @@ function AccountlessRequest({
 
   const result = state.kind === "resolved" ? state.result : undefined
   const refused = state.kind === "problem" && refusesRequester(state.problem)
-  // Signup returns here, where the identity branch hands the request to the send flow.
-  const startSignup = () => {
+  // Signup returns to `next`: here, where the identity branch hands the request to the send flow,
+  // or here flagged, where it hands it to telling the requester it was paid another way.
+  const startSignup = (next: string) => {
     setSignup(true)
-    navigate({ pathname, hash }, { replace: true, state: { next: here } })
+    navigate({ pathname, hash }, { replace: true, state: { next } })
   }
 
   if (signup) {
@@ -532,7 +535,23 @@ function AccountlessRequest({
     )
   }
 
-  if (receiving) {
+  if (asking) {
+    const paid = asking === "paid"
+    const next = paid ? paidAnotherWayReturn(pathname, hash) : here
+    const logIn = (
+      <PrimaryGradientButton
+        title={copy.logIn}
+        buttonStyle={paid ? "dark" : undefined}
+        onClick={() => navigate("/enter", { state: { next } })}
+      />
+    )
+    const createAccount = (
+      <PrimaryGradientButton
+        title={copy.createAccount}
+        buttonStyle={paid ? undefined : "dark"}
+        onClick={() => startSignup(next)}
+      />
+    )
     return (
       <InvitationChrome page={page}>
         <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
@@ -545,25 +564,27 @@ function AccountlessRequest({
               {amountDisplay ? usdBalance(amountDisplay) : "Any amount"}
             </span>
           </div>
-          <p className="ww-paylink-summary__caption">Pay with zk.money</p>
+          {paid ? (
+            <>
+              <h2 className="ww-invite-modal-title">
+                {fmt(copy.paidAsk.title, { tag: packet.requesterTag })}
+              </h2>
+              <p className="ww-invite-modal-body">{copy.paidAsk.body}</p>
+            </>
+          ) : (
+            <p className="ww-paylink-summary__caption">Pay with zk.money</p>
+          )}
           <div className="ww-claim-modal__actions">
-            <PrimaryGradientButton
-              title="Log in"
-              onClick={() => navigate("/enter", { state: { next: here } })}
-            />
-            <PrimaryGradientButton
-              title="Create account"
-              buttonStyle="dark"
-              onClick={startSignup}
-            />
+            {paid ? createAccount : logIn}
+            {paid ? logIn : createAccount}
           </div>
           <p className="ww-invite-modal-foot">
             <button
               type="button"
               className="zkm-btn-reset ww-invite__link"
-              onClick={() => setReceiving(false)}
+              onClick={() => setAsking(undefined)}
             >
-              Back to payment options
+              {copy.backToWays}
             </button>
           </p>
         </div>
@@ -615,7 +636,7 @@ function AccountlessRequest({
                   onClick={() => {
                     // Both ways on from here need the PXE.
                     startBoot()
-                    setReceiving(true)
+                    setAsking("pay")
                   }}
                 >
                   <span className="ww-paymethod__flag">
@@ -664,12 +685,12 @@ function AccountlessRequest({
                 onPaidAnotherWay={
                   standing || own
                     ? undefined
-                    : () =>
-                        signedIn
-                          ? navigate(`${PAID_ANOTHER_WAY_PATH}${hash}`)
-                          : navigate("/enter", {
-                              state: { next: paidAnotherWayReturn(pathname, hash) },
-                            })
+                    : () => {
+                        if (signedIn) return navigate(`${PAID_ANOTHER_WAY_PATH}${hash}`)
+                        // Telling the requester needs an account, so the page says why first.
+                        startBoot()
+                        setAsking("paid")
+                      }
                 }
               />
             )}
