@@ -60,3 +60,24 @@ export const WhoFrom: Story = {
     return <SegmentedControl {...args} value={value} onChange={setValue} />
   },
 }
+
+/** The earnings calculator's horizon: each option its own pill. */
+export const Pills: Story = {
+  args: {
+    options: [
+      { value: "1", label: "1Y" },
+      { value: "5", label: "5Y" },
+      { value: "10", label: "10Y" },
+      { value: "30", label: "30Y" },
+    ],
+    value: "10",
+    onChange: () => {},
+    ariaLabel: "Horizon",
+    variant: "pills",
+  },
+  decorators: [(Story) => <div style={{ width: 338 }}>{Story()}</div>],
+  render: (args) => {
+    const [value, setValue] = useState(args.value)
+    return <SegmentedControl {...args} value={value} onChange={setValue} />
+  },
+}

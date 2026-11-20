@@ -97,6 +97,12 @@
   --accent-violet: #b99cff; /* the step in progress */
   --accent-green-rgb: 86, 231, 157;
   --accent-green: rgb(var(--accent-green-rgb)); /* success / credit */
+  --chart-brand: linear-gradient(
+    180deg,
+    #7380f2 0%,
+    #5762ea 100%
+  ); /* a StackedBarChart's "brand" segment */
+  --chart-brand-swatch: #5762ea; /* its legend swatch */
   --accent-pink-rgb: 254, 112, 139;
   --accent-pink: rgb(var(--accent-pink-rgb)); /* destructive / error */
   --accent-amber: #f5a524; /* tx-race: mined despite cancel */
@@ -164,6 +170,7 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-40: 40px;
+  --space-48: 48px; /* between the earnings calculator's inputs and its chart */
   --space-80: 80px;
 
   /* ---- Type scale: sizes the type helper classes and components read ---- */
@@ -175,9 +182,12 @@
   --font-size-16: 16px;
   --font-size-17: 17px;
   --font-size-18: 18px;
+  --font-size-20: 20px; /* a StepperField's figure */
   --font-size-22: 22px;
   --font-size-24: 24px;
   --font-size-26: 26px;
+  --font-size-32: 32px; /* a VaultCard's balance */
+  --font-size-40: 40px; /* the earnings calculator's projected total */
   --font-size-48: 48px;
 
   /* ---- Shell layout ---- */

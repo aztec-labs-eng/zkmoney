@@ -2,23 +2,32 @@ export default {
   title: "Savings",
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
-  earning: "Earning {apy}",
-  earned: "+{amount} earned",
+  // Proposed copy, pending review.
+  total: "Total in Savings",
   separator: " · ",
-  noRate: "Earns interest on your funds",
-  calculating: "Calculating earnings…",
-  apyTitle: "Current APY across your Savings. Each vault's rate is variable.",
-  earnedTitle: "What your Savings balance is worth above what it cost you, at today's share price.",
   actions: {
-    add: "Add funds",
+    // Proposed copy, pending review.
+    add: "Add to Savings",
     moveOut: "Move to Wallet",
     moveFunds: "Move funds",
   },
-  position: "Your position",
+  // Proposed copy, pending review.
+  vaults: "Your vaults",
   new: "New",
   unvalued: "Not priced yet",
-  calculator: { title: "Earnings calculator", subtitle: "See what your Savings could earn" },
-  activity: "Savings activity",
+  // Proposed copy, pending review.
+  earnedSoFar: "+{amount} earned so far",
+  // Proposed copy, pending review.
+  empty: "No funds here yet",
+  // Proposed copy, pending review.
+  openVault: "{name} vault details",
+  calculator: {
+    title: "Earnings calculator",
+    // Proposed copy, pending review.
+    subtitle: "See what your savings could grow to.",
+  },
+  // Proposed copy, pending review.
+  activity: "Transactions",
   viewAll: "View all",
   addToSavings: "Add to Savings",
 } as const

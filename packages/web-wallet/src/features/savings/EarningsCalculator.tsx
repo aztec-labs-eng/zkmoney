@@ -1,12 +1,19 @@
 import { useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
-import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
+import {
+  PrimaryGradientButton,
+  SegmentedControl,
+  StackedBarChart,
+  StepperField,
+} from "@obsidion/web-ds"
+import { fmt } from "../../lib/fmt"
 import { decimalInput, floorToCents } from "../../ui/format"
-import { Modal } from "../../ui/Modal"
 import { useDomLayoutEffect } from "../../ui/useDomEffect"
+import copy from "./EarningsCalculator.copy"
+import styles from "./EarningsCalculator.module.css"
 
-export const CALCULATOR_HORIZONS = [1, 5, 10] as const
+export const CALCULATOR_HORIZONS = [1, 5, 10, 30] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
 
 /** A tenth of a percent at `RATE_SCALE`. */
@@ -18,26 +25,15 @@ export function apyPercent(rate: bigint): string {
   return `${tenths / 10n}.${tenths % 10n}%`
 }
 
-/** A yearly rate at `RATE_SCALE` from what a user typed as a percent: `3.8`, `3.8%`, `3,8`; clamped 0–100. */
-export function parseApyPercent(text: string): bigint {
-  if (text.includes("-")) return 0n
-  const [whole = "", fraction = ""] = text
-    .replace(",", ".")
-    .replace(/[^\d.]/g, "")
-    .split(".")
-  const digits = `${whole || "0"}${fraction.padEnd(16, "0").slice(0, 16)}`
-  const rate = BigInt(digits)
-  return rate > RATE_SCALE ? RATE_SCALE : rate
-}
-
 /** Under a dollar is dust: the calculator starts from a balance only above it. */
 const CALCULATOR_DUST = 10n ** BigInt(DEFAULT_DECIMALS)
 const DEFAULT_START = 500
 
 /** A bar's room for its label: a year's value label, or a month's three letters. The chart's gap between bars. */
 const BAR_MIN_YEAR = 52
-const BAR_MIN_MONTH = 28
 const BAR_GAP = 8
+/** The narrowest bar the chart draws, unlabeled: past this many, steps group. */
+const BAR_MIN = 14
 
 /** One step of the chart and table: a month over the one-year horizon, a year beyond. */
 export interface CalculatorStep {
@@ -106,9 +102,6 @@ export function groupSteps<T>(rows: T[], maxBars: number): T[] {
   return grouped
 }
 
-/** Pixels an 11 px value label needs, by its characters. */
-const labelWidth = (text: string) => text.length * 6.5
-
 /** The balances the calculator may start from, in base units; unknown while unread. */
 export interface CalculatorBalances {
   /** The Savings position's value. */
@@ -130,69 +123,86 @@ export function calculatorStart(balances: CalculatorBalances = {}): number {
   return DEFAULT_START
 }
 
-const whole = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`
-const years = (n: number) => `${n} ${n === 1 ? "year" : "years"}`
+const money = (n: number) =>
+  `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+const typed = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+const years = (n: number) => fmt(n === 1 ? copy.year : copy.years, { n: String(n) })
+/** "$15k" on the value axis. */
+const tick = (n: number) =>
+  n >= 1_000_000 ? `$${n / 1_000_000}M` : n >= 1000 ? `$${n / 1000}k` : `$${n}`
 
-function AmountField({
+/** What the steppers move the start amount and the monthly top-up by. */
+const START_STEP = 100
+const MONTHLY_STEP = 10
+const MAX_AMOUNT = 1_000_000_000
+
+/** A figure the user types, to the cent; shown as typed until the field blurs. */
+function AmountStepper({
   label,
   value,
+  step,
   onChange,
 }: {
   label: string
   value: number
+  step: number
   onChange: (n: number) => void
 }) {
-  // What the user is typing, to the cent, shown as typed until the field blurs.
   const [draft, setDraft] = useState<string>()
   return (
-    <label className="ww-calc__field">
-      <span>{label}</span>
-      <span className="ww-calc__box">
-        <input
-          inputMode="decimal"
-          aria-label={label}
-          value={`$${draft ?? value}`}
-          onChange={(e) => {
-            const text = decimalInput(e.target.value.replace(/[$,\s]/g, ""))
-            if (!/^\d*(\.\d{0,2})?$/.test(text)) return
-            setDraft(text)
-            onChange(Math.min(1_000_000_000, Number(text) || 0))
-          }}
-          onBlur={() => setDraft(undefined)}
-        />
-        <small>USD</small>
-      </span>
-    </label>
+    <StepperField
+      label={label}
+      value={draft === undefined ? typed(value) : `$${draft}`}
+      onChange={(text) => {
+        const clean = decimalInput(text.replace(/[$,\s]/g, ""))
+        if (!/^\d*(\.\d{0,2})?$/.test(clean)) return
+        setDraft(clean)
+        onChange(Math.min(MAX_AMOUNT, Number(clean) || 0))
+      }}
+      onBlur={() => setDraft(undefined)}
+      onDecrement={() => {
+        setDraft(undefined)
+        onChange(Math.max(0, Math.ceil(value / step) * step - step))
+      }}
+      onIncrement={() => {
+        setDraft(undefined)
+        onChange(Math.min(MAX_AMOUNT, Math.floor(value / step) * step + step))
+      }}
+      decrementLabel={fmt(copy.less, { label })}
+      incrementLabel={fmt(copy.more, { label })}
+      atMinimum={value <= 0}
+    />
   )
 }
 
-/** What a start amount and a monthly top-up grow to at today's rate, year by year. */
+/**
+ * What a start amount and a monthly top-up grow to at the Savings rate, year by year. `combined`
+ * says the rate is the account's own across its vaults, not the rate Savings offers. `onAdd`, when
+ * a move in can go, carries the amount to add into one.
+ */
 export function EarningsCalculator({
   apy,
+  combined,
   balances,
-  onMove,
+  phone,
+  onAdd,
 }: {
   apy: bigint | undefined
+  combined: boolean
   balances?: CalculatorBalances
-  onMove: (amount: number) => void
+  phone: boolean
+  onAdd?: (amount: number) => void
 }) {
-  // A balance read after the sheet opened still fills the field, until the user has typed in it.
+  // A balance read after the page opened still fills the field, until the user has typed in it.
   const [typedStart, setStart] = useState<number>()
   const start = typedStart ?? calculatorStart(balances)
   const [monthly, setMonthly] = useState(50)
-  // The assumed rate follows the live APY until the user types one; Reset hands it back.
-  const [typedRate, setRate] = useState<bigint>()
-  const [rateTouched, setRateTouched] = useState(false)
-  const rate = rateTouched ? typedRate : apy
-  // What the user is typing, shown as typed until the field blurs.
-  const [rateDraft, setRateDraft] = useState<string>()
-  const [horizon, setHorizon] = useState<CalculatorHorizon>(5)
-  const rows = calculatorSteps(start, monthly, horizon, rate ?? 0n)
+  const [horizon, setHorizon] = useState<CalculatorHorizon>(10)
+  const rows = calculatorSteps(start, monthly, horizon, apy ?? 0n)
   // Funds already in Savings are the start, so the next move is a top-up.
   const saved = balances?.savings !== undefined && balances.savings >= CALCULATOR_DUST
   const toAdd = saved ? monthly : start
-  const barMin = horizon === 1 ? BAR_MIN_MONTH : BAR_MIN_YEAR
-  // The chart's width decides how many bars it holds; until measured, a phone's five.
+  // The chart's width decides how many bars it holds; until measured, a phone's ten.
   const chart = useRef<HTMLDivElement>(null)
   const [chartWidth, setChartWidth] = useState<number>()
   useDomLayoutEffect(() => {
@@ -204,179 +214,73 @@ export function EarningsCalculator({
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
-  const groups = groupSteps(rows, chartWidth === undefined ? 5 : barsThatFit(chartWidth, barMin))
-  const barWidth =
-    chartWidth === undefined ? barMin : (chartWidth - BAR_GAP * (groups.length - 1)) / groups.length
-  // A label every bar while they fit, else every second, third, …; the last bar keeps its label.
-  const labelStep = Math.max(
-    1,
-    Math.ceil(Math.max(...groups.map((row) => labelWidth(whole(row.balance)))) / barWidth),
-  )
+  const groups = groupSteps(rows, chartWidth === undefined ? 10 : barsThatFit(chartWidth, BAR_MIN))
   const last = rows[rows.length - 1]
-  const peak = Math.max(last.balance, 1)
-  // Same at the shown precision counts as the current rate, so the note never names it twice.
-  const current = apy === undefined ? undefined : apyPercent(apy)
-  const assumedIsCurrent =
-    rate === undefined || (current !== undefined && apyPercent(rate) === current)
+  const rate = apy === undefined ? undefined : apyPercent(apy)
   return (
-    <div className="ww-calc">
-      <div className="ww-calc__fields">
-        <AmountField
-          label="Starting amount" // debt-check-ignore: existing label, unmigrated component
-          value={start}
-          onChange={setStart}
-        />
-        <AmountField label="Monthly top-up" value={monthly} onChange={setMonthly} />
-        {/* Not one wrapping label: the Reset button must not sit inside the input's. */}
-        <div className="ww-calc__field">
-          <label htmlFor="ww-calc-rate">Assumed APY</label>
-          <span className="ww-calc__box">
-            <input
-              id="ww-calc-rate"
-              inputMode="decimal"
-              aria-label="Assumed APY"
-              value={rateDraft ?? (rate === undefined ? "—" : apyPercent(rate))}
-              onChange={(e) => {
-                setRateTouched(true)
-                setRateDraft(e.target.value)
-                setRate(parseApyPercent(e.target.value))
-              }}
-              onBlur={() => setRateDraft(undefined)}
-            />
-            {rateTouched ? (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-calc__reset"
-                onClick={() => {
-                  setRateTouched(false)
-                  setRateDraft(undefined)
-                }}
-              >
-                Reset
-              </button>
-            ) : (
-              apy !== undefined && <small>current</small>
-            )}
+    <div className={styles.card} data-phone={phone || undefined}>
+      <div className={styles.summary}>
+        <span className={styles.lead}>{copy.couldHave}</span>
+        <b className={styles.total} data-testid="calculator-total">
+          {money(last.balance)}
+        </b>
+        <span className={styles.line}>
+          {fmt(copy.inYears, { years: years(horizon) })}
+          <em className={styles.earned}>
+            {fmt(copy.fromEarnings, { amount: money(last.earned) })}
+          </em>
+          {copy.fromEarningsTail}
+        </span>
+        {rate && (
+          <span className={styles.rate}>
+            {fmt(combined ? copy.combinedRate : copy.offeredRate, { apy: rate })}
           </span>
+        )}
+      </div>
+      <div className={styles.chart} ref={chart}>
+        <StackedBarChart
+          series={[
+            { label: copy.added, tone: "brand" },
+            { label: copy.earnings, tone: "positive" },
+          ]}
+          bars={groups.map((row) => ({ label: row.label, values: [row.added, row.earned] }))}
+          ariaLabel={fmt(horizon === 1 ? copy.chartMonths : copy.chartYears, {
+            years: years(horizon),
+          })}
+          formatTick={phone ? undefined : tick}
+          size={phone ? "sm" : "md"}
+        />
+        <div className={phone ? undefined : styles.horizons}>
+          <SegmentedControl
+            variant="pills"
+            ariaLabel={copy.horizon}
+            options={CALCULATOR_HORIZONS.map((h) => ({ value: String(h), label: `${h}Y` }))}
+            value={String(horizon)}
+            onChange={(value) => setHorizon(Number(value) as CalculatorHorizon)}
+          />
         </div>
       </div>
-      <div className="ww-calc__horizon" role="group" aria-label="Horizon">
-        {CALCULATOR_HORIZONS.map((h) => (
-          <button
-            key={h}
-            type="button"
-            className="zkm-btn-reset"
-            aria-pressed={horizon === h}
-            onClick={() => setHorizon(h)}
-          >
-            {years(h)}
-          </button>
-        ))}
-      </div>
-      <div className="ww-calc__result">
-        <small>In {years(horizon)} you'd have</small>
-        <b data-testid="calculator-total">{whole(last.balance)}</b>
-        <span className="ww-calc__legend">
-          <i data-kind="added" /> You add {whole(last.added)}
-          <i data-kind="earned" /> You earn {whole(last.earned)}
-        </span>
-      </div>
-      <div
-        ref={chart}
-        className="ww-calc__bars"
-        role="img"
-        aria-label={`Balance by ${horizon === 1 ? "month" : "year"} over ${years(horizon)}`}
-      >
-        {groups.map((row, index) => (
-          <div
-            className="ww-calc__bar"
-            key={row.label}
-            style={{ height: `${(100 * row.balance) / peak}%` }}
-          >
-            <span>
-              {(groups.length - 1 - index) % labelStep === 0 ? whole(row.balance) : "\u00a0"}
-            </span>
-            <i data-kind="earned" style={{ flexGrow: row.earned }} />
-            <i data-kind="added" style={{ flexGrow: row.added }} />
-            <small>{row.label}</small>
-          </div>
-        ))}
-      </div>
-      <table className="ww-calc__table">
-        <thead>
-          <tr>
-            <th>{horizon === 1 ? "Month" : "Year"}</th>
-            <th>Added</th>
-            <th>Earned</th>
-            <th>Balance</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((row) => (
-            <tr key={row.label}>
-              <td>{row.label}</td>
-              <td>{whole(row.added)}</td>
-              <td>
-                <em>+{whole(row.earned)}</em>
-              </td>
-              <td>{whole(row.balance)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="ww-sheet__note">
-        {assumedIsCurrent ? (
-          <>
-            Projection assumes the current {current ? `${current} APY` : "rate"} holds and rewards
-            compound every block. The rate is variable, so real earnings will differ.
-          </>
-        ) : (
-          <>
-            Projection assumes {apyPercent(rate ?? 0n)} APY holds and rewards compound every block.{" "}
-            {current === undefined ? "The rate" : `The current rate is ${current}; it`} is variable,
-            so real earnings will differ.
-          </>
-        )}
-      </p>
-      {toAdd > 0 && (
-        <PrimaryGradientButton
-          title={`Add ${whole(toAdd)} to Savings`}
-          onClick={() => onMove(toAdd)}
-          style={{ width: "100%" }}
+      <div className={styles.fields}>
+        <AmountStepper label={copy.start} value={start} step={START_STEP} onChange={setStart} />
+        <AmountStepper
+          label={copy.monthly}
+          value={monthly}
+          step={MONTHLY_STEP}
+          onChange={setMonthly}
         />
+      </div>
+      <p className={styles.note}>
+        {fmt(copy.note, { rate: rate ? fmt(copy.noteRate, { apy: rate }) : copy.noteNoRate })}
+      </p>
+      {onAdd && (
+        <div className={styles.action}>
+          <PrimaryGradientButton
+            title={copy.add}
+            onClick={() => onAdd(toAdd)}
+            style={{ width: "100%" }}
+          />
+        </div>
       )}
     </div>
-  )
-}
-
-/** The calculator's year-by-year sheet. `onMove` carries the amount to add into a move. */
-export function EarningsCalculatorSheet({
-  apy,
-  balances,
-  onMove,
-  onClose,
-}: {
-  apy: bigint | undefined
-  balances?: CalculatorBalances
-  onMove: (amount: number) => void
-  onClose: () => void
-}) {
-  return (
-    <Modal
-      variant="bare"
-      label="Earnings calculator"
-      className="ww-deposit-warning ww-sheet--detail ww-savings-sheet"
-      onClose={onClose}
-    >
-      <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
-      </div>
-      <div className="ww-savings-sheet__body">
-        <GradientText size={24} weight={700}>
-          Earnings calculator
-        </GradientText>
-        <EarningsCalculator apy={apy} balances={balances} onMove={onMove} />
-      </div>
-    </Modal>
   )
 }

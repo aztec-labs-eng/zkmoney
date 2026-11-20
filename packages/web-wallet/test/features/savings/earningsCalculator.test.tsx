@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The calculator's figures: the start amount, the typed rate, and the steps and bars it shows. */
+/** The calculator's figures: the start amount, and the steps and bars it shows. */
 import { describe, expect, it } from "vitest"
 import { RATE_SCALE } from "@obsidion/front-core"
 import {
@@ -7,23 +7,12 @@ import {
   calculatorStart,
   calculatorSteps,
   groupSteps,
-  parseApyPercent,
 } from "../../../src/features/savings/EarningsCalculator"
 
 /** A yearly rate of `tenths` tenths of a percent, at `RATE_SCALE`. */
 const tenths = (n: bigint) => (n * RATE_SCALE) / 1000n
 
 describe("EarningsCalculator", () => {
-  it("reads a typed rate leniently, clamped to 0–100%", () => {
-    // Lenient: a percent sign, a comma, junk; and clamped to 0–100.
-    expect(parseApyPercent("3.8%")).toBe(tenths(38n))
-    expect(parseApyPercent("3,8")).toBe(tenths(38n))
-    expect(parseApyPercent("abc")).toBe(0n)
-    expect(parseApyPercent("")).toBe(0n)
-    expect(parseApyPercent("-4")).toBe(0n)
-    expect(parseApyPercent("250%")).toBe(RATE_SCALE)
-  })
-
   it("starts from the Savings balance to the cent, else Main's DAI, else the default", () => {
     const ONE = 10n ** 18n
     expect(calculatorStart({ savings: 714287899390558444472n, main: 50n * ONE })).toBe(714.28)

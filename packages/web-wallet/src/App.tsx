@@ -100,6 +100,7 @@ const DevMock = import.meta.env.DEV
 import { ActivityScreen } from "./features/activity/ActivityScreen/ActivityScreen"
 import { WalletScreen } from "./features/wallet/WalletScreen/WalletScreen"
 import { SavingsScreen } from "./features/savingsAccount/SavingsScreen/SavingsScreen"
+import { EarningsCalculatorScreen } from "./features/savings/EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
@@ -465,6 +466,10 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                       <Route path="wallet" element={<WalletScreen />} />
                                       <Route path="payments" element={<PaymentsScreen />} />
                                       <Route path="savings" element={<SavingsScreen />} />
+                                      <Route
+                                        path="savings/calculator"
+                                        element={<EarningsCalculatorScreen />}
+                                      />
                                       <Route path="invest" element={<InvestScreen />} />
                                       <Route path="pots" element={<PotsScreen />} />
                                       <Route path="settings" element={<SettingsScreen />} />

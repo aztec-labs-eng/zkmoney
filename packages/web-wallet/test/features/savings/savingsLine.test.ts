@@ -185,6 +185,17 @@ describe("selectSavingsLine", () => {
       expect(selectSavingsEarned(unpriced)).toBeUndefined()
     })
 
+    it("gives each vault's row what that vault earned, and none while its cost is unknown", () => {
+      const rows = selectHoldingRows(lines([put, listedPut]), {})
+      expect(rows.map((r) => [r.id, r.earned])).toEqual([
+        [LISTED.id, 2n * WAD],
+        [HELD.id, 2n * WAD],
+      ])
+      const [listed, unlisted] = selectHoldingRows(lines([put]), {})
+      expect(listed).not.toHaveProperty("earned")
+      expect(unlisted).toMatchObject({ earned: 2n * WAD })
+    })
+
     it("adds what a carried value gained to what the value read had earned", () => {
       const carried = selectSavingsEarned(lines([put, listedPut]), (p) => p.value + WAD)
       expect(carried).toBe(6n * WAD)
