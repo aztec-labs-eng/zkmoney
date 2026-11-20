@@ -210,6 +210,26 @@ export type ErrorCode =
   | "doubler.notAdmin"
   /** A treasury withdrawal of nothing, or of more than the treasury holds. */
   | "doubler.overTreasury"
+  /** A red envelope's total, shares, message or deadline that the contract would refuse. */
+  | "redEnvelope.invalidTerms"
+  /** The envelope's drand clock or settle delay is not the one this wallet trusts, so it refuses to claim. */
+  | "redEnvelope.unsafe"
+  /** The envelope's claim deadline has passed. */
+  | "redEnvelope.expired"
+  /** This account already claimed this envelope. */
+  | "redEnvelope.alreadyClaimed"
+  /** Every share of the envelope is taken. */
+  | "redEnvelope.empty"
+  /** No claim waits for a settle. */
+  | "redEnvelope.nothingPending"
+  /** A waiting claim's block is not on chain yet. */
+  | "redEnvelope.claimNotFound"
+  /** The drand round that splits the waiting claims is not published yet. */
+  | "redEnvelope.roundNotOut"
+  /** The rest goes back only after the deadline and its grace. */
+  | "redEnvelope.stillOpen"
+  /** Nothing is left to send back. */
+  | "redEnvelope.nothingLeft"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

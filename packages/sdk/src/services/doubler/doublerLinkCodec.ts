@@ -31,17 +31,20 @@ const FIELD_BYTES = 32
 /** What a short link's locator payload holds: the link without its secret, which the seed gives. */
 export type DoublerLocatorPayload = Omit<DoublerLink, "secret" | "seed">
 
+/** The link kinds this codec carries: the doubler's, and each game that reuses its link shape. */
+export type GameLinkKind = LinkKind.Doubler | LinkKind.RedEnvelope
+
 function isPositiveInt(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0
 }
 
-function doublerMap(link: DoublerLocatorPayload): Map<number, unknown> {
+function doublerMap(link: DoublerLocatorPayload, kind: GameLinkKind): Map<number, unknown> {
   if (!isPositiveInt(link.chainId)) throw new WalletError("doubler.invalidLink", "invalid chain id")
   if (!isPositiveInt(link.rollupVersion))
     throw new WalletError("doubler.invalidLink", "invalid rollup version")
   return new Map<number, unknown>([
     [KEY_FORMAT, FORMAT],
-    [KEY_KIND, LinkKind.Doubler],
+    [KEY_KIND, kind],
     [KEY_CLASS_ID, link.classId.toBuffer()],
     [KEY_CHAIN_ID, link.chainId],
     [KEY_ROLLUP_VERSION, link.rollupVersion],
@@ -49,24 +52,33 @@ function doublerMap(link: DoublerLocatorPayload): Map<number, unknown> {
 }
 
 /** The full link's fragment: base64url CBOR with the secret, and the seed when it has one. */
-export function encodeDoublerInline(link: DoublerLink): string {
-  const m = doublerMap(link)
+export function encodeDoublerInline(
+  link: DoublerLink,
+  kind: GameLinkKind = LinkKind.Doubler,
+): string {
+  const m = doublerMap(link, kind)
   m.set(KEY_SECRET, link.secret.toBuffer())
   if (link.seed) m.set(KEY_SEED, link.seed)
   return bytesToBase64Url(cborEncode(m))
 }
 
-export function encodeDoublerLocatorPayload(link: DoublerLocatorPayload): Uint8Array {
-  return new Uint8Array(cborEncode(doublerMap(link)))
+export function encodeDoublerLocatorPayload(
+  link: DoublerLocatorPayload,
+  kind: GameLinkKind = LinkKind.Doubler,
+): Uint8Array {
+  return new Uint8Array(cborEncode(doublerMap(link, kind)))
 }
 
 /** A full link's fragment back into the link. Any malformed or oversized input throws one error. */
-export function decodeDoublerInline(fragment: string): DoublerLink {
+export function decodeDoublerInline(
+  fragment: string,
+  kind: GameLinkKind = LinkKind.Doubler,
+): DoublerLink {
   try {
     const raw = base64UrlToBytes(fragment)
     if (raw.length === 0 || raw.length > MAX_FRAGMENT_BYTES)
       throw new WalletError("doubler.invalidLink", "size")
-    const m = decodeMap(raw)
+    const m = decodeMap(raw, kind)
     const seed = m.has(KEY_SEED) ? readSeed(m) : undefined
     return { ...readDoublerMap(m), secret: readField(m, KEY_SECRET), ...(seed ? { seed } : {}) }
   } catch {
@@ -79,11 +91,12 @@ export function decodeDoublerLocatorPayload(
   bytes: Uint8Array,
   secret: Fr,
   seed: Uint8Array,
+  kind: GameLinkKind = LinkKind.Doubler,
 ): DoublerLink {
   try {
     if (bytes.length === 0 || bytes.length > MAX_FRAGMENT_BYTES)
       throw new WalletError("doubler.invalidLink", "size")
-    const m = decodeMap(bytes)
+    const m = decodeMap(bytes, kind)
     if (m.has(KEY_SECRET) || m.has(KEY_SEED)) throw new WalletError("doubler.invalidLink", "secret")
     return { ...readDoublerMap(m), secret, seed }
   } catch {
@@ -91,11 +104,11 @@ export function decodeDoublerLocatorPayload(
   }
 }
 
-function decodeMap(raw: Uint8Array): Map<number, unknown> {
+function decodeMap(raw: Uint8Array, kind: GameLinkKind): Map<number, unknown> {
   const m = cborDecode(Buffer.from(raw))
   if (!(m instanceof Map)) throw new WalletError("doubler.invalidLink", "shape")
   if (m.get(KEY_FORMAT) !== FORMAT) throw new WalletError("doubler.invalidLink", "format")
-  if (m.get(KEY_KIND) !== LinkKind.Doubler) throw new WalletError("doubler.invalidLink", "kind")
+  if (m.get(KEY_KIND) !== kind) throw new WalletError("doubler.invalidLink", "kind")
   return m
 }
 
