@@ -31,6 +31,7 @@ import {
   contractClassWitness,
   linkChainInfo,
   registerSponsorFpc,
+  type ClaimSponsorContext,
 } from "../claimFpc/claimSponsor.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import type { DoublerDeps, DoublerReadDeps } from "../doubler/doublerClient.js"
@@ -142,9 +143,17 @@ export function resolverByOwner(
   }
 }
 
+/**
+ * What an envelope send runs on: the doubler's deps, plus a hook a sponsored send calls once it landed, so the wallet
+ * knows a subscribe landed before the PXE syncs its note and does not subscribe a second time.
+ */
+export type RedEnvelopeDeps = DoublerDeps & {
+  onSponsored?: (sponsor: ClaimSponsorContext) => void
+}
+
 /** Builds and sends a TEE-attested batch the main account pays for. */
 export async function sendTeeBatch(
-  deps: DoublerDeps,
+  deps: RedEnvelopeDeps,
   token: Contract,
   args: Pick<
     SponsoredTeeOperationArgs,
@@ -181,7 +190,7 @@ export async function sendTeeBatch(
       ...args,
     },
   )
-  return txHashOf(
+  const txHash = txHashOf(
     await wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: main,
@@ -192,11 +201,13 @@ export async function sendTeeBatch(
       onTxHash: options?.onTxHash,
     }),
   )
+  deps.onSponsored?.(sponsor)
+  return txHash
 }
 
 /** Sends a batch that moves no tokens, so no TEE signs it: the main account pays, nothing else authorizes. */
 export async function sendPlainBatch(
-  deps: DoublerDeps,
+  deps: RedEnvelopeDeps,
   interaction: ContractFunctionInteraction,
   classWitnesses: Awaited<ReturnType<typeof contractClassWitness>>[],
   scopes: AztecAddress[],
@@ -218,7 +229,7 @@ export async function sendPlainBatch(
   const payload: ExecutionPayload = sponsor.subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  return txHashOf(
+  const txHash = txHashOf(
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: main,
@@ -228,11 +239,13 @@ export async function sendPlainBatch(
       onTxHash: options?.onTxHash,
     }),
   )
+  deps.onSponsored?.(sponsor)
+  return txHash
 }
 
 /** Moves what the claim address `claim` holds to the main account, through its own SWEEP approval. Returns it. */
 export async function sweepClaimAddress(
-  deps: DoublerDeps,
+  deps: RedEnvelopeDeps,
   token: Contract,
   claim: BetAccount,
   options: RedEnvelopeSendOptions | undefined,

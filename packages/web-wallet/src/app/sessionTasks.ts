@@ -69,6 +69,7 @@ import {
   createTransferEventSource,
   createWalletSyncSource,
   encodePaylinkInline,
+  type ClaimSponsorContext,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -143,7 +144,7 @@ import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readA
 import { sessionDoubler } from "../features/doubler/doublerReads"
 import { sessionRedEnvelope } from "../features/redEnvelope/redEnvelopeReads"
 import { WalletError } from "@obsidion/core/errors"
-import { claimSponsorContext } from "../features/registration/claimSponsorship"
+import { claimSponsorContext, noteSubscribed } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -876,6 +877,10 @@ export function sessionTasks(session: Core) {
         masterSecret,
         sponsor,
         teeSigner,
+        onSponsored: (used: ClaimSponsorContext) => {
+          if (used.subscribe) noteSubscribed(kit, used.fpcAddress, used.railId)
+          session.oweFpcRefuel({ address: used.fpcAddress, artifact: used.fpcArtifact })
+        },
       }
     })
   /** The network and token an envelope's row files under; null without a token. */

@@ -19,7 +19,7 @@ import {
   encodeRedEnvelopeInline,
   redEnvelopeClassId,
   type CreatedRedEnvelope,
-  type DoublerDeps,
+  type RedEnvelopeDeps,
   type DoublerReadDeps,
   type RedEnvelopeClient,
   type RedEnvelopeParams,
@@ -70,7 +70,7 @@ export interface SessionRedEnvelopeDeps {
   /** What reading an envelope takes; a visitor has it too. */
   read: () => Promise<DoublerReadDeps>
   /** The account's send deps; null for a visitor, who reads envelopes and opens none. */
-  signer: (() => Promise<DoublerDeps>) | null
+  signer: (() => Promise<RedEnvelopeDeps>) | null
   operator: RedEnvelopeOperator | null
   envelopes: RedEnvelopes | null
   /** The page's wall time, ms. */

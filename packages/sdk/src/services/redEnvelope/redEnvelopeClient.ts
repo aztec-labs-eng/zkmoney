@@ -23,7 +23,7 @@ import {
   contractClassWitness,
   linkChainInfo,
 } from "../claimFpc/claimSponsor.js"
-import type { DoublerDeps, DoublerReadDeps } from "../doubler/doublerClient.js"
+import type { DoublerReadDeps } from "../doubler/doublerClient.js"
 import { type BetAccount, deriveBetAccount, keyedSpendMetadata } from "../doubler/doublerBets.js"
 import {
   DRAND_EVMNET_GENESIS,
@@ -49,6 +49,7 @@ import {
   sendTeeBatch,
   sweepClaimAddress,
   tokenAt,
+  type RedEnvelopeDeps,
 } from "./redEnvelopeParts.js"
 import {
   assertEnvelopeTerms,
@@ -113,7 +114,7 @@ const now = (): bigint => BigInt(Math.floor(Date.now() / 1000))
 export async function createRedEnvelopeClient(
   deps: DoublerReadDeps,
   link: RedEnvelopeLink,
-  signer?: () => Promise<DoublerDeps>,
+  signer?: () => Promise<RedEnvelopeDeps>,
 ): Promise<RedEnvelopeClient> {
   const { wallet } = deps
   const { instance, envelope, register } = await envelopeOf(deps, link)
@@ -133,7 +134,7 @@ export async function createRedEnvelopeClient(
 
   // Do not memoize `signer()`: `sponsor.subscribe` is set only until this account's first
   // sponsored tx lands, so caching it across claim -> settle replays the one-time subscribe nullifier.
-  const signing = (): Promise<DoublerDeps> => {
+  const signing = (): Promise<RedEnvelopeDeps> => {
     if (!signer) {
       return Promise.reject(
         new WalletError("wallet.notReady", "a red envelope send needs an account"),
@@ -430,7 +431,7 @@ export async function redEnvelopeClassId(): Promise<Fr> {
  * before the batch is sent, so a funded envelope always has its sender's record of its seed.
  */
 export async function createRedEnvelope(
-  deps: DoublerDeps,
+  deps: RedEnvelopeDeps,
   params: RedEnvelopeParams,
   save: (created: CreatedRedEnvelope) => Promise<void>,
   options?: RedEnvelopeSendOptions,

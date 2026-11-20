@@ -15,3 +15,4 @@ export {
   SHARE_UNIT,
   splitShare,
 } from "./redEnvelopeRules.js"
+export type { RedEnvelopeDeps } from "./redEnvelopeParts.js"
