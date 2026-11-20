@@ -1,7 +1,6 @@
 export * from "./createAccount"
 export * from "./readPaylinkNote"
 export * from "./useAfter"
-export * from "./useAddContactSheet"
 export * from "./useInlineAddContact"
 export * from "./useEnsName"
 export * from "./useEnsAddress"

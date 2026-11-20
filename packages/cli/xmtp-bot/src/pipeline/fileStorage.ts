@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import type { IStorageAdapter } from "@obsidion/front-core/dist/core/storages/adapter.js"
 import {
+  type IStorageAdapter,
   openDatabase,
   type Database,
   type DatabaseBackend,
   type Op,
-} from "@obsidion/front-core/dist/engine/database.js"
-import { selectRange } from "@obsidion/front-core/dist/engine/memoryBackend.js"
+  selectRange,
+} from "@obsidion/front-core/headless"
 import type { ResolvedConfig } from "../config.ts"
 
 /** A `DatabaseBackend` over a JSON map whose `apply` saves the file before memory takes it. */

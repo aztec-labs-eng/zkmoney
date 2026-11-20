@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react"
-import type { RegistryTagResolution } from "../core"
+import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
 import type { Contact } from "../engine/contacts"
-import { normalizeTag } from "../utils"
+import { normalizeTag } from "../utils/normalizeTag"
 
 interface AddContactResponse {
   success: boolean
@@ -40,8 +40,7 @@ export interface InlineAddedContact {
 }
 
 /**
- * Inline counterpart to `useAddContactSheet`. Splits the sheet's combined
- * resolve+save into two phases driven by the recipient search surface:
+ * Adds a contact from the recipient search in two phases, resolve then save:
  *
  *   • `resolveTag(tag)` — fired as the user types (debounced by the caller,
  *     only when the query has no exact local-contact match). Sets

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from "vitest"
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createTransfers } from "@obsidion/front-core/dist/engine/transfers.js"
+import { createTransfers } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
 import { botRequests, watchRequestStatus } from "../src/pipeline/mount.ts"
 
