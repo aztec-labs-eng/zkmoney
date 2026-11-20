@@ -64,9 +64,7 @@ const CONNECT_TOKEN = /^[A-Za-z0-9_-]+$/
 export const HANDSHAKE_LINK_HOST = "https://zk.money"
 
 /**
- * The canonical web wallet origin for a network. Unlike a paylink, a connect link goes straight to
- * the wallet: `/connect` has no iOS handler to hand off to, so the paylink landing page would only
- * bounce it onward.
+ * The canonical web wallet origin for a network.
  *
  * A deploy that knows its own origin should mint on that instead (see `mintableOrigin`) — a
  * staging or PR-preview build must hand out links back to ITSELF, and a preview host

@@ -19,6 +19,7 @@ export function coinFigure(atomic: bigint, decimals: number, symbol: string): st
   const scale = 10n ** BigInt(places)
   const whole = (units / scale).toLocaleString("en-US")
   const fraction = String(units % scale).padStart(places, "0")
-  const shown = displayDecimals(symbol) === 2 ? fraction.replace(/^00$/, "") : fraction.replace(/0+$/, "")
+  const shown =
+    displayDecimals(symbol) === 2 ? fraction.replace(/^00$/, "") : fraction.replace(/0+$/, "")
   return `${sign}${whole}${shown ? `.${shown}` : ""} ${symbol}`
 }

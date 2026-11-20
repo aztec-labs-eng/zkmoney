@@ -5,8 +5,8 @@
  * counts, same bar as L2 send verification.
  */
 import { depositAmounts } from "../services/deposits/depositAmounts.js"
-import type { SipaDeposit } from "../../engine/sipaDeposits"
-import type { StoredRequest } from "../../engine/requests.js"
+import type { SipaDeposit } from "../../engine/deposits/sipaDeposits"
+import type { StoredRequest } from "../../engine/messaging/requests.js"
 
 type SipaFulfillmentRecord = Pick<
   SipaDeposit,

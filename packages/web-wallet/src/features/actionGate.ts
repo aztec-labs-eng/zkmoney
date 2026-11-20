@@ -17,7 +17,8 @@ import {
 } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
 import { upgradeLockNow, useUpgradeLock } from "./migration/upgradeLock"
-import { balanceMovingNow, useStore, type BackupRotations } from "@obsidion/front-core"
+import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
 import {
   openMigrationDialog,
@@ -214,7 +215,7 @@ export function useActionGuard(): (
   state.current = useActionState()
   const mounted = useRef(false)
   const dialog = useSession().page.migrationDialog
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     mounted.current = true
     return () => {

@@ -500,6 +500,7 @@ export class AcrossBridgeIn implements BridgeInProvider, BridgeInDepositLookup {
     })
     if (response.status === 404 && name === "deposit status") return undefined
     if (!response.ok) {
+      // eslint-disable-next-line local/no-swallow -- ZKM-1988
       const { code, message } = (await response.json().catch(() => ({}))) as AcrossError
       const status = String(response.status)
       throw new WalletError(

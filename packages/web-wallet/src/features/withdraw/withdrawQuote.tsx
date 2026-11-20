@@ -1,11 +1,6 @@
 import { useMemo } from "react"
-import {
-  UNREAD,
-  useDebouncedKey,
-  useStore,
-  type QueryState,
-  type ReadonlyStore,
-} from "@obsidion/front-core"
+import { UNREAD, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
@@ -26,7 +21,6 @@ import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawA
 import { withdrawalExecutor } from "./withdrawalFee"
 import {
   ACTIVE_SOURCE,
-  SWAP_QUOTE_REFRESH_MS,
   feeOf,
   priced,
   sameRoute,
@@ -243,7 +237,7 @@ export function directQuote(
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
  * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee.
  * A swap route, and DAI with a gas share, reads the page's simulation of the inputs the user has held
- * for {@link SWAP_DEBOUNCE_MS}, re-run every {@link SWAP_QUOTE_REFRESH_MS} while shown.
+ * for {@link SWAP_DEBOUNCE_MS}, re-run every `SWAP_QUOTE_REFRESH_MS` while shown.
  */
 export function useSwapSimulation({
   receiveAsset,

@@ -82,6 +82,7 @@ export async function scanRefundableDeposits(
     })),
   })
   if (strays.length)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `${strays.length} portal deposit(s) to this account came from SIPAs it did not derive`,
     )
@@ -89,9 +90,11 @@ export async function scanRefundableDeposits(
   const inTransit: InTransitSipaDeposit[] = []
   for (const source of sources) {
     const seen = observed.get(source.sipaAddress.toLowerCase())
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!seen) throw new Error(`${source.sipaAddress} was not observed`)
     if (!source.direct) {
       const balance = seen.balances?.get(target.token.toLowerCase())
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (balance === undefined) throw new Error(`${source.sipaAddress}'s balance was not read`)
       if (balance > 0n) inTransit.push({ source, balance })
     }

@@ -240,6 +240,7 @@ export async function createWebMetadataMigration(params: {
           context.destination.operationExecutor,
         )
         if (!route && !params.withdrawal)
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           throw new Error(
             `The new version lists no migration route for ${params.historic.portal} yet`,
           )

@@ -7,6 +7,8 @@ import type { HistoricResidualSummary } from "../../../src/features/migration/hi
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
+import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
@@ -1687,6 +1689,34 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     await startUpgrade()
     expect(sessionFor).toHaveBeenCalledWith(incomplete.tuple.portal)
     expect(h.runMetadata.mock.calls[0]?.[1]).toMatchObject({ prepareOnly: true })
+    h.runMetadata.mockReset()
+  })
+
+  it("leaves a source that can't be opened out of the upgrade's line", async () => {
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    movable.mockResolvedValue(true)
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    const open = h.metadataSession.getMockImplementation()!
+    h.metadataSession.mockImplementation(async (params) => {
+      if (params.historic.portal !== current.portal) throw new Error("manifest unreadable")
+      return open(params)
+    })
+    h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) =>
+      opts.prepareOnly
+        ? { phase: "broadcasting", plan: "plan" }
+        : { phase: "arriving", plan: "plan" },
+    )
+    const before = new Set(
+      testOperations()
+        .view.get()
+        .records.map((r) => r.operationId),
+    )
+    await startUpgrade()
+    const run = testOperations()
+      .view.get()
+      .records.find((r) => r.flow === "migration" && !before.has(r.operationId))
+    expect(run?.summary).toBe(fmt(upgradeCopy.summary, { handle: "taga" }))
     h.runMetadata.mockReset()
   })
 })

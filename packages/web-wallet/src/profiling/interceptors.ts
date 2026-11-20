@@ -52,11 +52,13 @@ function describeRequest(
       const parsed = JSON.parse(body)
       if (Array.isArray(parsed)) {
         return {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
           label: `[batch] ${parsed.map((r: any) => r?.method ?? "?").join(", ")}`,
           batched: true,
         }
       }
       if (parsed?.method) return { label: String(parsed.method), batched: false }
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // Not JSON — fall through to the path label.
     }
@@ -135,6 +137,7 @@ function decodeMsgpackOpName(buf: Uint8Array): string | null {
 
 // ─── WASM interceptor ───────────────────────────────────────────────────────
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function wrapBackendCall(backend: any, profiler: Profiler, fallbackName: string): () => void {
   if (!backend || typeof backend.call !== "function" || backend.call.__profiled) return () => {}
 
@@ -162,8 +165,11 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
 
   try {
     const bbMod = await import("@aztec-foundation/bb.js")
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     const singletons: [any, string][] = [
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       [(bbMod as any).BarretenbergSync, "bb_sync"],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       [(bbMod as any).Barretenberg, "bb_async"],
     ]
 
@@ -174,12 +180,14 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
         const existing = Class.getSingleton()
         if (existing?.backend)
           restores.push(wrapBackendCall(existing.backend, profiler, fallbackName))
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       } catch {
         /* not yet init'd */
       }
 
       if (Class.initSingleton && !Class.initSingleton.__profiled) {
         const orig = Class.initSingleton.bind(Class)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
         Class.initSingleton = async (...args: any[]) => {
           const inst = await orig(...args)
           if (inst?.backend) restores.push(wrapBackendCall(inst.backend, profiler, fallbackName))
@@ -191,6 +199,7 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
         })
       }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // @aztec-foundation/bb.js not available — no WASM profiling
   }
@@ -207,6 +216,7 @@ export async function installWasmInterceptor(profiler: Profiler): Promise<() => 
  * them, so this is a Proxy rather than a copied object: functions are wrapped on the way out and
  * everything else — `publicKey`, `ethAddress`, `encryptionPublicKey` — passes through untouched.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function wrapTeeSigner(signer: any, profiler: Profiler): any {
   if (!signer || typeof signer !== "object" || signer.__profiled) return signer
   const facade = new Proxy(signer, {
@@ -214,6 +224,7 @@ function wrapTeeSigner(signer: any, profiler: Profiler): any {
       if (prop === "__profiled") return true
       const value = Reflect.get(target, prop, receiver)
       if (typeof value !== "function" || typeof prop !== "string") return value
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       return function (this: any, ...args: any[]) {
         if (!profiler.isRecording) return value.apply(target, args)
         return profiler.runSpan(prop, "tee", () => value.apply(target, args))
@@ -234,12 +245,14 @@ function wrapTeeSigner(signer: any, profiler: Profiler): any {
  */
 export async function installTeeInterceptor(profiler: Profiler): Promise<() => void> {
   try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     const sdk: any = await import("@obsidion/sdk")
     const proto = sdk.ServiceBase?.prototype
     if (!proto || typeof proto.setTeeSigner !== "function" || proto.setTeeSigner.__profiled) {
       return () => {}
     }
     const original = proto.setTeeSigner
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     proto.setTeeSigner = function (this: any, signer: any) {
       return original.call(this, signer ? wrapTeeSigner(signer, profiler) : signer)
     }
@@ -263,9 +276,11 @@ export async function installTeeInterceptor(profiler: Profiler): Promise<() => v
  * Returns a NEW object with wrapped methods — the original callback is left untouched and the ACVM
  * only ever sees the wrapped one.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function wrapOracleCallback(callback: any, profiler: Profiler): any {
   if (!callback || typeof callback !== "object") return callback
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
   const wrapped: any = {}
   for (const key of Object.keys(callback)) {
     const original = callback[key]
@@ -273,6 +288,7 @@ function wrapOracleCallback(callback: any, profiler: Profiler): any {
       wrapped[key] = original
       continue
     }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
     wrapped[key] = function (this: any, ...args: any[]) {
       if (!profiler.isRecording) return original.apply(this, args)
       return profiler.runSpan(key, "oracle", () => original.apply(this, args))
@@ -289,6 +305,7 @@ function wrapOracleCallback(callback: any, profiler: Profiler): any {
  * `executeUserCircuit` records the circuit execution and wraps the oracle callback so every oracle
  * call gets its own span; `executeProtocolCircuit` records protocol circuit execution.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 export function installSimulatorInterceptorFromPXE(pxe: any, profiler: Profiler): () => void {
   const restores: (() => void)[] = []
 
@@ -304,10 +321,15 @@ export function installSimulatorInterceptorFromPXE(pxe: any, profiler: Profiler)
   ) {
     const original = simProto.executeUserCircuit
     simProto.executeUserCircuit = function (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       this: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       input: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       artifact: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       callback: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       ...rest: any[]
     ) {
       if (!profiler.isRecording) return original.call(this, input, artifact, callback, ...rest)
@@ -331,10 +353,15 @@ export function installSimulatorInterceptorFromPXE(pxe: any, profiler: Profiler)
   ) {
     const original = simProto.executeProtocolCircuit
     simProto.executeProtocolCircuit = function (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       this: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       input: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       artifact: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       callback: any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
       ...rest: any[]
     ) {
       if (!profiler.isRecording) return original.call(this, input, artifact, callback, ...rest)

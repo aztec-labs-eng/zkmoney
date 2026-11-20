@@ -274,6 +274,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     let url: URL
     try {
       url = new URL(sourceUrl.trim(), location.href)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!sourceUrl.trim() || !["http:", "https:"].includes(url.protocol)) throw new Error()
     } catch {
       setUrlError(words.enterUrl)

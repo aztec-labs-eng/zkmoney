@@ -61,11 +61,11 @@ import type {
   NewPaylinkPayoutTx,
   TransactionStoreWrites,
 } from "../../../xmtp/receiverTypes"
-import { syncCatchUp, type CatchUp } from "../../../engine/catchUp"
+import { syncCatchUp, type CatchUp } from "../../../engine/store/catchUp"
 import { bestEffort, WalletError } from "../../../engine/errors"
-import type { Database, Write } from "../../../engine/database"
-import type { Operations } from "../../../engine/operations"
-import { within } from "../../../engine/runtime"
+import type { Database, Write } from "../../../engine/store/database"
+import type { Operations } from "../../../engine/operations/operations"
+import { within } from "../../../engine/runtime/runtime"
 import { logger } from "../../../utils/logger"
 import {
   LEGACY_TRANSFER_SCAN_CURSOR,

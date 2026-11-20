@@ -5,7 +5,6 @@ import {
   liveStore,
   memoryStore,
   selectSipaDeposit,
-  useStore,
   type PendingRegistrationRecord,
   type QueryFactory,
   type QueryState,
@@ -13,6 +12,7 @@ import {
   type SipaDeposits,
   type SipaFundingToken,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { readFundingTransfers, type SipaFundingTransfer } from "@obsidion/sdk"
 import type { PageFacts } from "../../session/pageChain"
 import { l1PublicClient } from "../../config/oxideTuple"
@@ -67,7 +67,7 @@ type FundingRead = (token: Address, sipa: Address) => Promise<RegistrationFundin
 
 type FundingState = QueryState<RegistrationFunding | null>
 
-const UNREAD = memoryStore<FundingState>({ status: "pending" }).readonly
+const UNREAD = memoryStore<FundingState>({ status: "pending", refreshing: false }).readonly
 
 /**
  * The session's funding reads, one per registration address, read while subscribed and retried on

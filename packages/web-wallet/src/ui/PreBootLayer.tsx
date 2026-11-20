@@ -13,8 +13,9 @@ import type { WebWalletConfig } from "../config/env"
 import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { PreBoot } from "../session/preBoot"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { LandingRate } from "../features/savings/landingRate"
 import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 
@@ -40,6 +41,7 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
       decodeLink(config, fragment)
       return { kind: "link", fragment }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // A link that does not decode waits for its error card.
   }

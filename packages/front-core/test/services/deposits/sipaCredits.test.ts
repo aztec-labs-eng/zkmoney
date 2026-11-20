@@ -5,7 +5,7 @@ import {
   sipaCredits,
   sipaPaymentIndex,
 } from "../../../src/core/services/deposits/sipaCredits"
-import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 
 const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address
