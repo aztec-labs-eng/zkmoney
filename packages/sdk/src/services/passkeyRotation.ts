@@ -14,16 +14,14 @@ import {
   AccountMetadataRegistryAbi,
   CANONICAL_ENTRY_POINT_V08,
   EntryPointAbi,
+  ISIPAFactoryAbi,
   OxideAccountAbi,
-  SIPAFactoryAbi,
-  SipaIntent as OxideSipaIntent,
   computeUserOpHash,
   encodeAddAuthKey,
   encodeAddPasskeyIntentData,
   getAuthKeys,
   getUserRecord,
   hasUserRecord,
-  readBlessedIntent,
   readSIPAImplementation,
   type AddPasskeyIntent,
   type AuthKeyEntry,
@@ -69,8 +67,8 @@ import {
 import { RevertingSweepError, UnprofitableSweepError } from "../oxide/tip/l1OperationQuote.js"
 import {
   assertSubsidySweepsSipa,
-  readSweepRouteLiveness,
   readAddPasskeySIPAImplementation,
+  readSweepRouteLiveness,
   SupersededImplementationError,
 } from "./sipa/sipaIntents.js"
 
@@ -81,7 +79,7 @@ export type RotationIntent = AddPasskeySipa
 export interface BackupRotationTuple {
   rollupVersion: bigint
   metadataRegistry: Address
-  factory: Address
+  addPasskeySIPAFactory: Address
   forwardingTable: Address
   namePortal: Address
   portal: Address
@@ -150,9 +148,9 @@ export interface PreparedBackupRotation {
   rotation: RotationIntent
   /** The key set the intent was built against: the root key alone, with its metadata. */
   expectedKeys: AuthKeyEntry[]
-  /** The add-passkey implementation the SIPA clones: the factory's at prepare time. */
+  /** The add-passkey implementation the SIPA clones. */
   implementation: Address
-  /** The factory `implementation` was read from. */
+  /** The factory that clones `implementation`. */
   sipaFactory: Address
   /** The record the intent was built over; the operation rewrites only its address. */
   builtOver: UserRecordArg
@@ -255,7 +253,7 @@ export async function prepareBackupRotation(
   const [hasRecord, keys, implementation] = await Promise.all([
     hasUserRecord(client, tuple.metadataRegistry, owner),
     getAuthKeys(client, owner),
-    readAddPasskeySIPAImplementation(client, tuple.factory),
+    readAddPasskeySIPAImplementation(client, tuple.addPasskeySIPAFactory),
   ])
   if (!hasRecord) throw new AccountRecordMismatchError(recordExpected, undefined)
   const record = await getUserRecord(client, tuple.metadataRegistry, owner)
@@ -270,9 +268,7 @@ export async function prepareBackupRotation(
     throw new BackupSetConflictError("the keys are not the root key alone", [args.rootKey], keys)
   }
   const rotation = await buildAddPasskeySipa(client, {
-    sipaFactory: tuple.factory,
-    implementation,
-    forwardingTable: tuple.forwardingTable,
+    addPasskeySIPAFactory: tuple.addPasskeySIPAFactory,
     metadataRegistry: tuple.metadataRegistry,
     namePortal: tuple.namePortal,
     rollupVersion: tuple.rollupVersion,
@@ -289,7 +285,7 @@ export async function prepareBackupRotation(
     rotation,
     expectedKeys: [...keys],
     implementation,
-    sipaFactory: tuple.factory,
+    sipaFactory: tuple.addPasskeySIPAFactory,
     builtOver: record,
     add,
   }
@@ -420,17 +416,16 @@ async function readStateAt(
 }
 
 /**
- * Whether the signed operation can still run. `superseded`: the factory now clones another add-passkey
- * implementation, and the subsidy deploys only that one, so funding the SIPA would strand the
- * tokens at a clone no sweep creates. `applied` holds at the settled block (`L1_SETTLED_DEPTH` behind
+ * Whether the signed operation can still run. `superseded`: the deployment's add-passkey factory
+ * clones another implementation than the rotation's, and the subsidy deploys only through that
+ * factory, so funding the SIPA would strand the tokens at a clone no sweep creates. `applied` holds at the settled block (`L1_SETTLED_DEPTH` behind
  * the tip); `applied-pending` is applied at the latest block only.
  */
 export type RotationFundability = "fundable" | "superseded" | "applied" | "applied-pending"
 
 /**
  * The chain against the prepared rotation: fundable while nonce, keys and record are as the intent
- * was built and the factory still clones its implementation; superseded once the factory clones
- * another; applied once this very operation ran; anything else is a conflict. Read before the
+ * was built and the factory clones its implementation; superseded once it clones another; applied once this very operation ran; anything else is a conflict. Read before the
  * broadcast and before every funding attempt. A settled block that predates the account or the
  * registry reads empty, so it never counts as applied: the answer is `applied-pending` until the
  * settled block shows the operation.
@@ -445,10 +440,7 @@ export async function readRotationFundability(
   const { rotation, expectedKeys, builtOver, add, implementation, sipaFactory } = prepared
   const { intent } = rotation
   const fundable = async (): Promise<RotationFundability> =>
-    sameHex(
-      await readSIPAImplementation(client, sipaFactory, OxideSipaIntent.AddPasskey),
-      implementation,
-    )
+    sameHex(await readSIPAImplementation(client, sipaFactory), implementation)
       ? "fundable"
       : "superseded"
   const installed = [...expectedKeys, backupKeyEntry(add)]
@@ -577,25 +569,18 @@ export async function verifyPersistedRotation(
     for (const expected of record.expectedKeys) encodeAddAuthKey(expected.key, expected.metadata)
     encodeAddPasskeyIntentData(record.intent)
     encodeFunctionData({
-      abi: SIPAFactoryAbi,
+      abi: ISIPAFactoryAbi,
       functionName: "predictSIPA",
-      args: [
-        deployArgs.implementation,
-        deployArgs.intentHash,
-        deployArgs.recoveryCommitment,
-        deployArgs.rollupVersion,
-        deployArgs.resweepable,
-        deployArgs.forwardingTable,
-      ],
+      args: [deployArgs.intentHash, deployArgs.recoveryCommitment, deployArgs.resweepable],
     })
   } catch {
     return corrupt("the record's shape")
   }
 
-  const [liveKeys, blessedAs] = await Promise.all([
+  const [liveKeys, factoryImplementation] = await Promise.all([
     unavailable("the account's keys", () => getAuthKeys(client, record.owner)),
-    unavailable("the factory's blessing", () =>
-      readBlessedIntent(client, tuple.factory, record.implementation),
+    unavailable("the factory's implementation", () =>
+      readSIPAImplementation(client, tuple.addPasskeySIPAFactory),
     ),
   ])
   const rootExpected = record.expectedKeys[0]
@@ -607,9 +592,6 @@ export async function verifyPersistedRotation(
   const rootKey = liveKeys[keyIndex]!
   if (!sameHex(rootExpected.metadata, rootKey.metadata)) {
     return corrupt("the root key's metadata is not the account's")
-  }
-  if (blessedAs !== OxideSipaIntent.AddPasskey) {
-    return corrupt("the implementation is not a blessed add-passkey clone")
   }
 
   const [recipient, oneKey] = await Promise.all([
@@ -646,23 +628,18 @@ export async function verifyPersistedRotation(
     return corrupt("the deploy args' implementation")
   }
   if (!sameWord(deployArgs.intentHash, intentHash)) return corrupt("the intent hash")
-  if (
-    deployArgs.rollupVersion !== tuple.rollupVersion ||
-    deployArgs.resweepable ||
-    !sameHex(deployArgs.forwardingTable, tuple.forwardingTable)
-  ) {
-    return corrupt("the deploy args' plumbing")
+  if (deployArgs.resweepable) return corrupt("the deploy args' resweepable flag")
+  // A record built under an earlier factory is superseded, which the fundability read reports.
+  if (sameHex(factoryImplementation, record.implementation)) {
+    const sipa = computeSIPAAddress({
+      sipaFactory: EthAddress.fromString(tuple.addPasskeySIPAFactory),
+      implementation: EthAddress.fromString(record.implementation),
+      intentHash: Buffer.from(hexToBytes(intentHash)),
+      recoveryCommitment,
+      resweepable: false,
+    })
+    if (!sameHex(sipa.toString(), record.sipa)) return corrupt("the SIPA address")
   }
-  const sipa = computeSIPAAddress({
-    sipaFactory: EthAddress.fromString(tuple.factory),
-    implementation: EthAddress.fromString(record.implementation),
-    intentHash: Buffer.from(hexToBytes(intentHash)),
-    recoveryCommitment,
-    rollupVersion: tuple.rollupVersion,
-    resweepable: false,
-    forwardingTable: EthAddress.fromString(tuple.forwardingTable),
-  })
-  if (!sameHex(sipa.toString(), record.sipa)) return corrupt("the SIPA address")
 
   // The intent fields the wallet sets, against what it would build over the record's own inputs.
   const newRecord: UserRecordArg = { ...builtOver, l2Address: recipient.toString() as Hex }
@@ -832,7 +809,7 @@ export async function buildBackupSweep(
   tuple: BackupRotationTuple,
 ): Promise<BroadcastL1Operation> {
   const operation = buildAddPasskeySweep(rotation, signature, {
-    sipaFactory: tuple.factory,
+    addPasskeySIPAFactory: tuple.addPasskeySIPAFactory,
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
     depositSubsidy: tuple.depositSubsidy,
@@ -843,8 +820,7 @@ export async function buildBackupSweep(
   })
   await assertSubsidySweepsSipa(client, {
     routes: [{ portal: tuple.portal, depositSubsidy: tuple.depositSubsidy }],
-    sipaFactory: tuple.factory,
-    intent: OxideSipaIntent.AddPasskey,
+    sipaFactory: tuple.addPasskeySIPAFactory,
     deployArgs: rotation.deployArgs,
     intentData: encodeAddPasskeyIntentData(rotation.intent),
     sipa: rotation.sipa,
@@ -883,7 +859,8 @@ export async function fundingAmount(
       forwardingTable: tuple.forwardingTable,
       token: tuple.token,
       depositSubsidy: tuple.depositSubsidy,
-      intent: OxideSipaIntent.AddPasskey,
+      sipaFactory: tuple.addPasskeySIPAFactory,
+      intent: "add-passkey",
     }),
   ])
   if (!route.live) throw new RotationRouteNotLiveError(route.reason)

@@ -26,9 +26,7 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
   BroadcasterContract,
-  OxideSipaIntent,
   type ContractService,
   ensureContractRegisteredInPXE,
   type ObsidionAccount,
@@ -131,20 +129,21 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await deps.session.page.chain.feeTokenBridgeTuple.read()
   const l1 = l1PublicClient(config)
+  const sipaFactory = requireTupleField(tuple, "registrationSIPAFactory") as Address
   const routes = getSipaSweepRoutes(
     deps.session.page,
     tuple,
     payload.sipaArgs,
     "registration",
     bridgeUnderlying(tuple),
+    sipaFactory,
   )
   const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
-      if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
+      if (!deployed) {
         await assertSubsidySweepsSipa(l1, {
           routes: await routes,
-          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-          intent: OxideSipaIntent.Registration,
+          sipaFactory,
           deployArgs: payload.sipaArgs,
           intentData: payload.registrationData,
           sipa: payload.sipaAddress,
@@ -163,13 +162,10 @@ export async function registrationBroadcastCalls(
     intentHash: payload.sipaArgs.intentHash,
     sipa: payload.sipaAddress,
     deployed,
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
-    intent: OxideSipaIntent.Registration,
+    sipaFactory,
     deployArgs: payload.sipaArgs,
     intentData: payload.registrationData,
-    proofs: ("recoveryAddress" in payload.sipaArgs
-      ? encodeLegacyRegistrationProofs
-      : encodeRegistrationProofs)({
+    proofs: encodeRegistrationProofs({
       consentSig: payload.consentSig,
       bootstrap: payload.bootstrap,
       domainAuth: payload.domainAuth,

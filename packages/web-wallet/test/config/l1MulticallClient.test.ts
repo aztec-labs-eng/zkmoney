@@ -57,8 +57,9 @@ const TUPLE = {
   ensDomain: "zk.money",
   token: "0x0000000000000000000000000000000000000004",
   portal: "0x0000000000000000000000000000000000000012",
-  sipaFactory: "0x0000000000000000000000000000000000000013",
+  registrationSIPAFactory: "0x0000000000000000000000000000000000000013",
   forwardingTable: "0x0000000000000000000000000000000000000014",
+  sipaRecoveryProtocol: "account",
 } as unknown as OxideEnvTuple
 
 describe("l1MulticallClient", () => {
@@ -80,7 +81,6 @@ describe("l1MulticallClient", () => {
             nameHash: `0x${"0d".repeat(32)}`,
             l2Address: `0x${"0e".repeat(32)}`,
             fee,
-            beneficiary: "0x00000000000000000000000000000000000000f4",
             masterSecret: new Fr(7n),
             sharedSecretSalt,
           }),

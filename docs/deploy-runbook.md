@@ -178,11 +178,11 @@ Two failure modes stop a deploy by design:
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
   ClaimFPC instance. There is no adoption input and no tiebreaker.
 
-Before the steps run, the deploy reads `NameRegistry.registrationController()` and checks
-`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. Only the NameRegistry owner adds a
-beneficiary, and oxide's name-core deploy registers its funder; the wallet deploy only verifies. A
-missing funder fails the deploy, which prints the owner and the `cast send … addBeneficiary` call
-for it. A manifest without a funder skips the check.
+Before the steps run, the deploy checks that the pinned oxide tuple's funder is the forwarding
+table's `$beneficiary()`, which takes every registration fee. Only the table owner sets it, and
+oxide's deploy makes the fee token bridge's funder the beneficiary; the wallet deploy only verifies.
+Another beneficiary fails the deploy, which prints the owner and the `cast send … setBeneficiary`
+call for it. A manifest without a funder skips the check.
 
 ---
 

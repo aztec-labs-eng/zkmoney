@@ -24,7 +24,7 @@ function context() {
     recipient: AztecAddress.fromBigIntUnsafe(10n),
     recoveryAccount: `0x${"33".repeat(20)}` as Address,
     destination: {
-      factory: `0x${"44".repeat(20)}`,
+      depositSIPAFactory: `0x${"44".repeat(20)}`,
       forwardingTable: `0x${"55".repeat(20)}`,
       rollupVersion: 7n,
     },

@@ -186,7 +186,10 @@ describe("createPageChain", () => {
     vi.useFakeTimers()
     heldL1().release()
     const reads = createPageChain(config, testChain())
-    const terms = reads.sipaPortalTerms({ forwardingTable: address("fb"), intent: 1 }, undefined)
+    const terms = reads.sipaPortalTerms(
+      { forwardingTable: address("fb"), sipaFactory: address("f1"), intent: "deposit" },
+      undefined,
+    )
     const retryAt = () => (terms.get() as { retryAt?: number }).retryAt
     const off = terms.subscribe(() => {})
     await vi.waitFor(() => expect(retryAt()).toBeDefined())
@@ -251,7 +254,10 @@ describe("createPageChain", () => {
       oxideEnv: reads.oxideEnv,
       tokenImmutables: reads.tokenImmutables(PORTAL),
       tokenImmutablesOf: reads.tokenImmutablesOf(FEE_TOKEN),
-      sipaPortalTerms: reads.sipaPortalTerms({ forwardingTable: PORTAL, intent: 0 }, undefined),
+      sipaPortalTerms: reads.sipaPortalTerms(
+        { forwardingTable: PORTAL, sipaFactory: PORTAL, intent: "deposit" },
+        undefined,
+      ),
       tokenMetadata: reads.tokenMetadata(FEE_TOKEN),
       txAmountCap: reads.txAmountCap(PORTAL),
       currentTxAmountCap: reads.currentTxAmountCap,

@@ -58,8 +58,9 @@ const DAY_MS = 86_400_000
 /** A deployment an address of this account's commits to. */
 export interface SipaDeployment {
   portal: Address
+  /** The deposit SIPA factory every address the resolver hands out commits to. */
   sipaFactory: Address
-  /** The ForwardingTable every address the resolver hands out commits to. */
+  /** The ForwardingTable the factory pins. */
   forwardingTable: Address
   /** The factory's deposit implementation, which every address the resolver hands out clones. */
   implementation: Address
@@ -85,11 +86,12 @@ export function selfDeployment(
   recoveryAccount: Address,
   tokens: readonly SipaFundingToken[],
 ): SipaDeployment | undefined {
-  const { forwardingTable, accountFactory } = tuple
-  if (tuple.sipaRecoveryProtocol !== "account" || !forwardingTable || !accountFactory) return
+  const { forwardingTable, accountFactory, depositSIPAFactory } = tuple
+  if (tuple.sipaRecoveryProtocol !== "account") return
+  if (!forwardingTable || !accountFactory || !depositSIPAFactory) return
   return {
     portal: tuple.portal as Address,
-    sipaFactory: tuple.sipaFactory as Address,
+    sipaFactory: depositSIPAFactory as Address,
     forwardingTable: forwardingTable as Address,
     accountFactory: accountFactory as Address,
     implementation,
@@ -109,8 +111,8 @@ const sameKey = (a: SipaK1Point, b: SipaK1Point) => a.x === b.x && a.y === b.y
 
 /**
  * The deployments whose resolver can hand out addresses for `recoveryAccount`: per metadata
- * registry, the account's user record names one operator, and that operator's forwarding table is
- * the only one its addresses route through. Read the way the resolver gateway reads them, so the derivation
+ * registry, the account's user record names one operator, and that operator's forwarding table
+ * names the deployment whose deposit factory its addresses commit to. Read the way the resolver gateway reads them, so the derivation
  * agrees with it. A record bound to another key or L2 account derives addresses this wallet could
  * never claim, so it is skipped.
  */
@@ -145,7 +147,7 @@ export async function readResolverDeployments(deps: {
     }
     const table = resolution.operator.forwardingTable.toLowerCase()
     const source = deps.sources.find((s) => s.tuple.forwardingTable?.toLowerCase() === table)
-    const { sipaFactory, accountFactory } = source?.tuple ?? {}
+    const { depositSIPAFactory: sipaFactory, accountFactory } = source?.tuple ?? {}
     if (!source || !sipaFactory || !accountFactory) {
       logger.warn(`[resolverPayments] the resolver routes through ${table}, outside this profile`)
       continue
@@ -249,8 +251,6 @@ async function deriveCandidate(
     implementation: EthAddress.fromString(deployment.implementation),
     intentHash: Buffer.from(intentHash.slice(2), "hex"),
     recoveryCommitment,
-    forwardingTable: EthAddress.fromString(deployment.forwardingTable),
-    rollupVersion: deployment.rollupVersion,
     resweepable,
   }).toString() as Address
   return {

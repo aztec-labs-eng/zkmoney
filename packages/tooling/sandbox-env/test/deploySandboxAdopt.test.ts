@@ -10,7 +10,9 @@ const ENTRY = {
   accountMetadataRegistry: addr(10),
   accountFactory: addr(3),
   paymaster: addr(4),
-  sipaFactory: addr(5),
+  depositSIPAFactory: addr(5),
+  registrationSIPAFactory: addr(6),
+  addPasskeySIPAFactory: addr(12),
   sipaResolver: addr(11),
   resolverProofVerifier: addr(7),
   nitroValidator: addr(8),
@@ -23,8 +25,6 @@ const ADOPTED = {
   accountMetadataRegistry: addr(10),
   accountFactory: addr(3),
   paymaster: addr(4),
-  sipaFactory: addr(5),
-  sipaResolver: addr(11),
   resolverProofVerifier: addr(7),
   nitroValidator: addr(8),
   zkTranscriptLib: addr(9),
@@ -77,8 +77,15 @@ describe("extractSharedAddresses", () => {
   })
 
   it("rejects a malformed address in the source manifest", () => {
-    expect(() => extractSharedAddresses(manifest({ ...ENTRY, sipaFactory: "0xnothex" }))).toThrow(
-      /sipaFactory/,
+    expect(() => extractSharedAddresses(manifest({ ...ENTRY, paymaster: "0xnothex" }))).toThrow(
+      /paymaster/,
+    )
+  })
+
+  it("refuses a source from before the per-intent SIPA factories", () => {
+    const { depositSIPAFactory: _drop, ...single } = ENTRY
+    expect(() => extractSharedAddresses(manifest({ ...single, sipaFactory: addr(5) }))).toThrow(
+      /names the single sipaFactory/,
     )
   })
 

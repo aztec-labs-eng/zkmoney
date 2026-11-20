@@ -45,7 +45,6 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
-  sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
   sipaSweepAllowed,
@@ -56,7 +55,7 @@ import {
   type SipaSweepSubject,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { bridgeUnderlying } from "@obsidion/core/oxide"
+import { bridgeUnderlying, requireNonZeroL1Address, sipaFactoryOf } from "@obsidion/core/oxide"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
@@ -143,11 +142,11 @@ export function revertedSweepError(
 
 /** The manifest surface the derivation and the sweep bind to. */
 export interface SweepManifest {
-  sipaFactory: Address
-  /** The deployment's ForwardingTable: part of the CREATE2 preimage, and its rows route the sweep. */
+  depositSIPAFactory: Address
+  /** The ForwardingTable the deployment's factories pin: its rows route the sweep. */
   forwardingTable: Address
   portal: Address
-  /** Part of the CREATE2 preimage. */
+  /** Part of a legacy-eoa SIPA's CREATE2 preimage. */
   rollupVersion: bigint
   token: Address
 }
@@ -155,7 +154,7 @@ export interface SweepManifest {
 export interface SweepDeps {
   channel: L1ExitChannel
   manifest: SweepManifest
-  /** The deposit implementation new SIPAs clone (`SIPAFactory.implementationFor`). */
+  /** The deposit implementation new SIPAs clone (the deposit factory's `IMPLEMENTATION`). */
   implementation: Address
   /** The row portal's `TX_AMOUNT_CAP()`. */
   txAmountCap: bigint
@@ -195,16 +194,15 @@ export function sweepDeployArgs(
     const common = {
       implementation: origin.implementation,
       intentHash: origin.intentHash,
-      rollupVersion: BigInt(origin.rollupVersion),
       resweepable: origin.resweepable,
     }
     return origin.protocol === "account"
-      ? {
+      ? { ...common, recoveryCommitment: origin.recoveryCommitment }
+      : {
           ...common,
-          recoveryCommitment: origin.recoveryCommitment,
-          forwardingTable: origin.forwardingTable,
+          rollupVersion: BigInt(origin.rollupVersion),
+          recoveryAddress: origin.recoveryAddress,
         }
-      : { ...common, recoveryAddress: origin.recoveryAddress }
   }
   const { intentHash } = buildDepositIntent({
     implementation,
@@ -270,7 +268,7 @@ export async function selfSweepDeposit(record: SipaDeposit, deps: SweepDeps): Pr
 
   const call = (deps.build ?? buildSipaSweepCall)({
     deployed,
-    sipaFactory: record.origin?.sipaFactory ?? manifest.sipaFactory,
+    sipaFactory: record.origin?.sipaFactory ?? manifest.depositSIPAFactory,
     sipa: record.sipaAddress,
     deployArgs,
     sweepArgs: {
@@ -303,7 +301,7 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
     )
   }
   return {
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    depositSIPAFactory: requireTupleField(tuple, "depositSIPAFactory") as Address,
     forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
     portal: requireTupleField(tuple, "portal") as Address,
     rollupVersion: BigInt(rollupVersion),
@@ -411,9 +409,11 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   // A record that predates token tracking holds the pinned bridge's row token.
   const manifest = { ...sweepManifestFrom(tuple), token: bridgeUnderlying(tuple) as Address }
   const recorded = sipaRecordRoute(record)
+  const intent = sipaRecordIntent(record.intent)
   const route = recorded ?? {
     forwardingTable: manifest.forwardingTable,
-    intent: sipaRecordIntent(record.intent),
+    sipaFactory: requireNonZeroL1Address(sipaFactoryOf(tuple, intent), "SIPA factory") as Address,
+    intent,
   }
   // The swept token's own row prices the sweep and caps it, in the table the address was made under.
   const token = record.tokenAddress ?? manifest.token
@@ -421,7 +421,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     ? await recordedSweepRow(config.l1ChainId, token, (t) =>
         tokenMetadata(opts.session.page, t).then((m) => m.decimals),
       )
-    : sweepRowOf(await loadDepositTokens(opts.session.page, sipaIntentName(route.intent)), token)
+    : sweepRowOf(await loadDepositTokens(opts.session.page, route.intent), token)
   if (!row) {
     throw record.tokenSymbol
       ? new SweepRefusedError("sweep.noRoute", { symbol: record.tokenSymbol })
@@ -430,7 +430,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
   const [implementation, terms] = await Promise.all([
     record.origin
       ? Promise.resolve(record.origin.implementation)
-      : readDepositSIPAImplementation(publicClient, manifest.sipaFactory),
+      : readDepositSIPAImplementation(publicClient, manifest.depositSIPAFactory),
     readSipaPortalTerms(publicClient, { ...route, token: row.rowToken }),
   ])
   const cap = terms.txAmountCap
@@ -455,7 +455,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
       }),
     predict: (args) =>
       Promise.resolve(
-        sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.sipaFactory, args),
+        sipaAddressFromArgs(record.origin?.sipaFactory ?? manifest.depositSIPAFactory, args),
       ),
     store: opts.session.sipaDeposits,
     checkCapacity: (live) =>
@@ -466,7 +466,7 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
 
 /**
  * Offline create2 prediction from the viem-shaped deploy args — the deposit intent's SIPA address.
- * Mirrors `SIPAFactory.predictSIPA`, which stays the source of truth; this is the pre-deploy
+ * Mirrors the factory's `predictSIPA`, which stays the source of truth; this is the pre-deploy
  * parity check.
  */
 function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): Address {
@@ -474,19 +474,18 @@ function sipaAddressFromArgs(sipaFactory: Address, args: SipaSweepDeployArgs): A
     sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(args.implementation),
     intentHash: Buffer.from(args.intentHash.slice(2), "hex"),
-    rollupVersion: args.rollupVersion,
     resweepable: args.resweepable,
   }
   return (
     "recoveryAddress" in args
       ? computeSIPAAddress({
           ...common,
+          rollupVersion: args.rollupVersion,
           recoveryAddress: EthAddress.fromString(args.recoveryAddress),
         })
       : computeAccountSIPAAddress({
           ...common,
           recoveryCommitment: Fr.fromString(args.recoveryCommitment),
-          forwardingTable: EthAddress.fromString(args.forwardingTable),
         })
   ).toString() as Address
 }

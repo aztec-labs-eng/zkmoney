@@ -20,7 +20,8 @@ const TUPLE = {
   l2Broadcaster: `0x${"0b".repeat(32)}`,
   l2Token: `0x${"0c".repeat(32)}`,
   portal: `0x${"a0".repeat(20)}`,
-  sipaFactory: `0x${"f0".repeat(20)}`,
+  registrationSIPAFactory: `0x${"f0".repeat(20)}`,
+  forwardingTable: `0x${"fb".repeat(20)}`,
   operationExecutor: `0x${"e0".repeat(20)}`,
   depositSubsidy: `0x${"5b".repeat(20)}`,
   token: MANIFEST_TOKEN,
@@ -113,7 +114,6 @@ vi.mock("../../../src/features/registration/claimSponsorship", () => ({
   }),
 }))
 
-import { OxideSipaIntent } from "@obsidion/sdk"
 import { createWebRegistrationBroadcaster } from "../../../src/features/registration/webRegistrationBroadcast"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
@@ -202,15 +202,14 @@ describe("createWebRegistrationBroadcaster funding tokens", () => {
         routes: [
           { token: fee.underlying, portal: fee.portal, depositSubsidy: fee.tuple.depositSubsidy },
         ],
-        sipaFactory: TUPLE.sipaFactory,
-        intent: OxideSipaIntent.Registration,
+        sipaFactory: TUPLE.registrationSIPAFactory,
         deployArgs: PAYLOAD.sipaArgs,
         intentData: PAYLOAD.registrationData,
         sipa: PAYLOAD.sipaAddress,
       }),
     )
     const [, , params] = buildSipaSweepBroadcasts.mock.calls[0]
-    expect(params.intent).toBe(OxideSipaIntent.Registration)
+    expect(params.sipaFactory).toBe(TUPLE.registrationSIPAFactory)
   })
 
   it("does not publish when the subsidy would deploy another SIPA", async () => {

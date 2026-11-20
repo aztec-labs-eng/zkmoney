@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
-import { SipaIntent } from "@oxide/l1-contracts"
 
 import { readSipaPortalTerms } from "../../../src/oxide/portal/sipaPortalTerms.js"
 
 const forwardingTable = `0x${"aa".repeat(20)}` as const
 const portal = `0x${"11".repeat(20)}` as const
 const token = `0x${"22".repeat(20)}` as const
-const route = { forwardingTable, token, intent: SipaIntent.Deposit }
+const sipaFactory = `0x${"d1".repeat(20)}` as const
+const route = { forwardingTable, token, sipaFactory }
 
 function client(values: Record<string, unknown>) {
   const readContract = vi.fn(
@@ -35,10 +35,10 @@ describe("readSipaPortalTerms", () => {
       txAmountCap: 9n,
     })
     const row = readContract.mock.calls.find(([call]) => call.functionName === "rowFor")
-    expect((row?.[0] as unknown as { args: unknown[] }).args).toEqual([token, SipaIntent.Deposit])
+    expect((row?.[0] as unknown as { args: unknown[] }).args).toEqual([token, sipaFactory])
   })
 
-  it("refuses a token or intent the table does not route", async () => {
+  it("refuses a token or factory the table does not route", async () => {
     const { client: c } = client({
       [`${forwardingTable}.rowFor`]: new ContractFunctionRevertedError({
         abi: [],

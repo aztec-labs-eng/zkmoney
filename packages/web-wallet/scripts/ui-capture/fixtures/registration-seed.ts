@@ -1,7 +1,7 @@
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import { encodeRecord, registrationId, type PendingRegistrationRecord } from "@obsidion/front-core"
 import type { Session } from "../../../src/session/session"
-import { DEMO_L2_ADDRESS, DEMO_L1_TOKEN, DEMO_L1_FUNDER } from "../../../src/dev/demoFixtures"
+import { DEMO_L2_ADDRESS, DEMO_L1_TOKEN } from "../../../src/dev/demoFixtures"
 import { SIPA, field } from "./data"
 
 export async function seedRegistration(session: Session, kind: string) {
@@ -26,7 +26,6 @@ export async function seedRegistration(session: Session, kind: string) {
     l1ChainId: session.page.config.l1ChainId,
     sipaAddress: SIPA,
     fee,
-    beneficiary: DEMO_L1_FUNDER,
     depositToken: DEMO_L1_TOKEN,
     broadcast: !["retry", "passkey-mismatch", "passkey-unavailable"].includes(kind),
     phase: kind === "funded" ? "funded" : "awaiting_deposit",

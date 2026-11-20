@@ -142,7 +142,6 @@ export async function sourceSipaSources(o: SourceSipaSearch) {
     announced = await deriveRefundableSipaSources({
       events: synced.events,
       recipientL2Address: recipient,
-      stealthPublicKey: deriveStealthKey(o.masterSecret).publicKey,
       tuple,
       recoveryAccount: await sipaRecoveryAccount(o),
     })

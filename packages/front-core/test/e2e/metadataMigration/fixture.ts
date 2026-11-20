@@ -5,6 +5,7 @@ import { deployL1Contract } from "@aztec-labs/ethereum/deploy-l1-contract"
 import {
   CANONICAL_ENTRY_POINT_V08,
   claimName,
+  defaultSweepGasCeilings,
   deployAccount,
   deployDepositSubsidy,
   deployOperationExecutor,
@@ -201,7 +202,7 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
     EthAddress.fromString(d.tokenPortal),
     operationExecutor,
     feed.address,
-    EthAddress.fromString(d.sipaFactory),
+    defaultSweepGasCeilings(d),
   )
   return {
     depositSubsidy: depositSubsidy.toString() as Address,
@@ -298,10 +299,11 @@ export function migrationDestination(
     nameRegistry: d.nameRegistry,
     metadataRegistry: d.accountMetadataRegistry,
     controller: d.registrationController!,
-    factory: d.sipaFactory,
+    depositSIPAFactory: d.depositSIPAFactory,
+    addPasskeySIPAFactory: d.addPasskeySIPAFactory,
     forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
-    namePortal: d.namePortal!,
+    namePortal: d.namePortal,
     token: d.testToken,
     ...sweep,
   }
@@ -415,12 +417,15 @@ export function sandboxDepositRail(
     token: d.testToken,
     l2Token: sandbox.tokenContract.address.toString(),
     rollupVersion: sandbox.rollupVersion.toString(),
-    sipaFactory: d.sipaFactory,
+    depositSIPAFactory: d.depositSIPAFactory,
+    registrationSIPAFactory: d.registrationSIPAFactory,
+    addPasskeySIPAFactory: d.addPasskeySIPAFactory,
     forwardingTable: d.forwardingTable,
     accountFactory: d.accountFactory,
     accountMetadataRegistry: d.accountMetadataRegistry,
     depositSIPAImplementation: d.depositSIPAImplementation,
     registrationSIPAImplementation: d.registrationSIPAImplementation,
+    addPasskeySIPAImplementation: d.addPasskeySIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
   const rows = [

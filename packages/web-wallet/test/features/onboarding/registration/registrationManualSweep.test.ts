@@ -58,7 +58,6 @@ describe("registrationRecordForSipa", () => {
       l1ChainId: 11155111,
       sipaAddress: SIPA,
       fee: "1",
-      beneficiary: "0x00000000000000000000000000000000000000b5",
       depositToken: "0x00000000000000000000000000000000000000d4" as Address,
       broadcast: true,
       phase: "awaiting_deposit",

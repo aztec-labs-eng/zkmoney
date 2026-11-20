@@ -24,13 +24,12 @@ import {
   MockV3AggregatorBytecode,
   OxideAccountAbi,
   OxidePortalEventsAbi,
-  SIPAFactoryAbi,
   ADD_PASSKEY_SWEEP_FEE,
-  SipaIntent,
-  blessSIPAImplementation,
+  addForwardingTableFactories,
   claimName,
+  defaultSweepGasCeilings,
   deployAccount,
-  deployAddPasskeySIPA,
+  deployAddPasskeySIPAFactory,
   deployDepositSubsidy,
   deployOperationExecutor,
   encodeAddAuthKey,
@@ -40,6 +39,7 @@ import {
   getUserOpHash,
   handleOps,
   packU128LimbsToBytes32,
+  setSweepGasCeiling,
   setUserRecord,
   signDomainAuth,
   updateRegistrationController,
@@ -97,7 +97,7 @@ import {
   type RotationLocalTruth,
 } from "../../src/services/passkeyRotation.js"
 import {
-  readBlessedImplementations,
+  SupersededImplementationError,
   readSweepRouteLiveness,
   readAddPasskeySIPAImplementation,
 } from "../../src/services/sipa/sipaIntents.js"
@@ -119,6 +119,11 @@ const TIP = ADD_PASSKEY_SWEEP_FEE
 const MIN_CREDITED = ONE_ETH
 const SUBSIDY_CAP = 10_000n * ONE_ETH
 const SUBSIDY_FUNDS = 10_000n * ONE_ETH
+/**
+ * Oxide lists add-passkey with no ceiling, so prod sweeps it unsubsidized. This suite's subsidy lists one, so the
+ * metering test has a subsidized sweep to meter.
+ */
+const ADD_PASSKEY_SWEEP_GAS_CEILING = 820_000n
 /** A subsidy that pays: a profit the add-passkey fee caps, a cap that never binds, a credit floor. */
 const LIVE_SUBSIDY = { profit: TIP, max: SUBSIDY_CAP, minCredited: MIN_CREDITED }
 /**
@@ -193,7 +198,8 @@ const liveness = () =>
     forwardingTable: l1.forwardingTable,
     token: l1.testToken,
     depositSubsidy,
-    intent: SipaIntent.AddPasskey,
+    sipaFactory: tuple.addPasskeySIPAFactory,
+    intent: "add-passkey",
   })
 
 interface NamedAccount {
@@ -494,9 +500,11 @@ const quote = (rotation: Rotation) =>
     funding: rotation.held,
   })
 
+/** As the wallet reads it: against the deployment's add-passkey factory. */
 const fundability = (rotation: Rotation) =>
   readRotationFundability(publicClient, {
     ...rotation.prepared,
+    sipaFactory: tuple.addPasskeySIPAFactory,
     metadataRegistry: l1.accountMetadataRegistry,
   })
 
@@ -580,15 +588,21 @@ beforeAll(async () => {
       EthAddress.fromString(l1.tokenPortal),
       EthAddress.fromString(operationExecutor),
       feed.address,
-      EthAddress.fromString(l1.sipaFactory),
+      [
+        ...defaultSweepGasCeilings({
+          depositSIPAFactory: l1.depositSIPAFactory,
+          registrationSIPAFactory: l1.registrationSIPAFactory,
+        }),
+        { sipaFactory: l1.addPasskeySIPAFactory, gas: ADD_PASSKEY_SWEEP_GAS_CEILING },
+      ],
     )
   ).toString() as Address
   tuple = {
     rollupVersion,
     metadataRegistry: l1.accountMetadataRegistry,
-    factory: l1.sipaFactory,
+    addPasskeySIPAFactory: l1.addPasskeySIPAFactory,
     forwardingTable: l1.forwardingTable,
-    namePortal: l1.namePortal!,
+    namePortal: l1.namePortal,
     portal: l1.tokenPortal,
     token: l1.testToken,
     depositSubsidy,
@@ -779,8 +793,10 @@ describe("backup passkey rotation on the sandbox L1", () => {
             args,
             blockNumber: receipt.blockNumber,
           } as never) as Promise<bigint>
-        const [ceiling, allowance] = await Promise.all([
-          read("$sweepGasCeilings", [SipaIntent.AddPasskey]),
+        const [[, ceiling], allowance] = await Promise.all([
+          read("$sweepGasCeilings", [l1.addPasskeySIPAFactory]) as unknown as Promise<
+            readonly [boolean, bigint]
+          >,
           read("SWEEP_GAS_DEPLOY_ALLOWANCE"),
         ])
         // The subsidy for `gas`, priced as the sweep's own block priced it. The profit equals the fee,
@@ -1189,97 +1205,56 @@ describe("backup passkey rotation on the sandbox L1", () => {
   )
 
   it(
-    "a newer blessing keeps earlier rotations verified and marks unfunded ones superseded; their clone sweeps once deployed by hand",
+    "a newer add-passkey factory keeps earlier rotations verified and marks unfunded ones superseded; their clone still sweeps through its own factory",
     async () => {
-      const previous = l1.addPasskeySIPAImplementation
-      // Prepared on the implementation about to be superseded, not yet funded.
+      const earlier = tuple.addPasskeySIPAFactory
+      // Prepared under the factory about to be replaced, not yet funded.
       const stale = await rotationFor(await namedAccount())
-      const next = await deployAddPasskeySIPA(relayerWallet, publicClient, {
+      const next = await deployAddPasskeySIPAFactory(relayerWallet, publicClient, {
         accountFactory: l1.accountFactory!,
         nameRegistry: l1.nameRegistry,
-        namePortal: l1.namePortal!,
+        namePortal: l1.namePortal,
+        forwardingTable: l1.forwardingTable,
       })
-      await blessSIPAImplementation(relayerWallet, publicClient, l1.sipaFactory, next)
-
-      expect(same(await readAddPasskeySIPAImplementation(publicClient, l1.sipaFactory), next)).toBe(
-        true,
-      )
-      const blessed = await readBlessedImplementations(
-        publicClient,
-        l1.sipaFactory,
-        SipaIntent.AddPasskey,
-        deployBlock,
-      )
-      expect(blessed.map((a) => a.toLowerCase())).toEqual([
-        next.toLowerCase(),
-        previous.toLowerCase(),
-      ])
-      expect((await verify(one)).verdict).toBe("verified")
-
-      const fresh = await rotationFor(await namedAccount())
-      expect(same(fresh.prepared.implementation, next)).toBe(true)
-      expect((await verify(fresh)).verdict).toBe("verified")
-
-      expect((await verify(stale)).verdict).toBe("verified")
-      expect(await fundability(stale)).toBe("superseded")
-      // Funded anyway: the subsidy deploys the current implementation's clone and finds it empty.
-      await mintTestTokens(
+      await addForwardingTableFactories(
         relayerWallet,
         publicClient,
+        l1.forwardingTable,
         l1.testToken,
-        stale.prepared.rotation.sipa,
-        stale.held,
+        [{ sipaFactory: next, beneficiaryFee: 0n, sweepTip: TIP }],
       )
-      expect(await sweepRevert(stale.operation)).toBe("SIPA__EmptyBalance")
+      await setSweepGasCeiling(relayerWallet, publicClient, depositSubsidy, {
+        sipaFactory: next,
+        gas: ADD_PASSKEY_SWEEP_GAS_CEILING,
+      })
+      tuple = { ...tuple, addPasskeySIPAFactory: next }
+      try {
+        expect((await verify(one)).verdict).toBe("verified")
 
-      // Recovery: deploy the clone the rotation was prepared on, then sweep it in place.
-      const { deployArgs, sipa } = stale.prepared.rotation
-      const deployed = await relayerWallet.writeContract({
-        address: l1.sipaFactory,
-        abi: SIPAFactoryAbi,
-        functionName: "deploySIPA",
-        args: [
-          deployArgs.implementation,
-          deployArgs.intentHash,
-          deployArgs.recoveryCommitment,
-          deployArgs.rollupVersion,
-          deployArgs.resweepable,
-          deployArgs.forwardingTable,
-        ],
-        account: relayerWallet.account!,
-        chain: foundry,
-      })
-      await publicClient.waitForTransactionReceipt({ hash: deployed })
-      const { args } = decodeFunctionData({
-        abi: DepositSubsidyAbi,
-        data: toHex(stale.operation.calldata),
-      })
-      const [, , , , token, payee, intentData, proofs] = args as unknown as [
-        Address,
-        number,
-        Hex,
-        boolean,
-        Address,
-        Address,
-        Hex,
-        Hex,
-      ]
-      const swept = await relayerWallet.writeContract({
-        address: depositSubsidy,
-        abi: DepositSubsidyAbi,
-        functionName: "sweepForSubsidy",
-        args: [sipa, token, payee, intentData, proofs],
-        gas: FORCED_GAS,
-        account: relayerWallet.account!,
-        chain: foundry,
-      })
-      const receipt = await publicClient.waitForTransactionReceipt({ hash: swept })
-      expect(receipt.status).toBe("success")
-      expect(await getAuthKeys(publicClient, stale.account.owner)).toHaveLength(2)
-      expect(await tokenBalance(sipa)).toBe(0n)
-      expect(portalDeposits(receipt).map((deposit) => deposit.amount)).toEqual([stale.credited])
-      await settle()
-      expect(await fundability(stale)).toBe("applied")
+        const fresh = await rotationFor(await namedAccount())
+        const nextImplementation = await readAddPasskeySIPAImplementation(publicClient, next)
+        expect(same(fresh.prepared.implementation, nextImplementation)).toBe(true)
+        expect((await verify(fresh)).verdict).toBe("verified")
+
+        expect((await verify(stale)).verdict).toBe("verified")
+        expect(await fundability(stale)).toBe("superseded")
+        // The current factory deploys another clone, so the wallet builds no sweep for it.
+        await expect(
+          buildBackupSweep(publicClient, stale.prepared.rotation, stale.signature, tuple),
+        ).rejects.toBeInstanceOf(SupersededImplementationError)
+
+        // Funded anyway: the sweep built under the earlier factory deploys and sweeps its clone.
+        const { sipa } = stale.prepared.rotation
+        await mintTestTokens(relayerWallet, publicClient, l1.testToken, sipa, stale.held)
+        const receipt = await executeSweep(stale.operation)
+        expect(await getAuthKeys(publicClient, stale.account.owner)).toHaveLength(2)
+        expect(await tokenBalance(sipa)).toBe(0n)
+        expect(portalDeposits(receipt).map((deposit) => deposit.amount)).toEqual([stale.credited])
+        await settle()
+        expect(await fundability(stale)).toBe("applied")
+      } finally {
+        tuple = { ...tuple, addPasskeySIPAFactory: earlier }
+      }
     },
     TIMEOUT,
   )

@@ -4,7 +4,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { SIPAFactoryAbi } from "@oxide/l1-contracts"
+import { ISIPAFactoryAbi } from "@oxide/l1-contracts"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import { decodeFunctionData, multicall3Abi, type Address, type Hex } from "viem"
 import { describe, expect, it, vi } from "vitest"
@@ -13,7 +13,12 @@ import { rotationDepositOrigin } from "../../../src/engine/backup/backupRotation
 import { runSipaRecovery, sipaDeployArgCandidates } from "../../../src/oxide/sipaRecovery"
 import { addr, SIPA, storedRotation, word } from "../../__test-helpers__/backupRotation"
 
-const FACTORIES = { sipaFactory: addr(0xfa), accountFactory: addr(0xaf) }
+const DEPLOYMENT = {
+  sipaFactory: addr(0xfa),
+  accountFactory: addr(0xaf),
+  forwardingTable: addr(0xfb),
+  rollupVersion: "6",
+}
 const TOKEN = addr(0xd4)
 const TARGET = addr(0xee)
 
@@ -40,7 +45,7 @@ function recover(rotation: ReturnType<typeof storedRotation>) {
     messageSecret: rotation.sharedSecretSalt!,
     recoveryAddress: "",
     tokenAddress: TOKEN,
-    origin: rotationDepositOrigin(rotation, FACTORIES),
+    origin: rotationDepositOrigin(rotation, DEPLOYMENT),
   } as SipaDeposit
   const signAccount = vi.fn(async () => `0x${"11".repeat(65)}` as Hex)
   const sendTransaction = vi.fn(async (_to: Address, _data: Hex) => word(0xab))
@@ -74,19 +79,12 @@ describe("rotationDepositOrigin", () => {
     const [calls] = decodeFunctionData({ abi: multicall3Abi, data }).args as [
       { target: Address; callData: Hex }[],
     ]
-    expect(calls.map((c) => c.target)).toEqual([FACTORIES.sipaFactory, SIPA])
-    const deploy = decodeFunctionData({ abi: SIPAFactoryAbi, data: calls[0]!.callData })
+    expect(calls.map((c) => c.target)).toEqual([DEPLOYMENT.sipaFactory, SIPA])
+    const deploy = decodeFunctionData({ abi: ISIPAFactoryAbi, data: calls[0]!.callData })
     const { deployArgs } = rotation
     expect(deploy).toMatchObject({
       functionName: "deploySIPA",
-      args: [
-        deployArgs.implementation,
-        deployArgs.intentHash,
-        deployArgs.recoveryCommitment,
-        BigInt(deployArgs.rollupVersion),
-        false,
-        deployArgs.forwardingTable,
-      ],
+      args: [deployArgs.intentHash, deployArgs.recoveryCommitment, false],
     })
   })
 

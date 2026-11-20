@@ -16,7 +16,6 @@ import {
   type PublicClient,
 } from "viem"
 import { extractPinnedOxideEnvTuple } from "@obsidion/core/oxide"
-import { readDepositSIPAImplementation } from "../../../src/services/sipa/sipaIntents.js"
 import {
   predictSIPA,
   resolveSipaAddress,
@@ -95,29 +94,21 @@ describe("resolveSipaAddress", () => {
   })
 })
 
-describe.runIf(process.env.LIVE_OXIDE === "1")("live SIPAFactory predictSIPA", () => {
+describe.runIf(process.env.LIVE_OXIDE === "1")("live deposit SIPA factory predictSIPA", () => {
   it("the deployed factory serves the CREATE2 predictor", async () => {
     const manifest = await (await fetch(LIVE_MANIFEST_URL)).json()
     const { tuple } = extractPinnedOxideEnvTuple(manifest, { portal: LIVE_PORTAL })
-    if (!tuple.sipaFactory) {
-      throw new Error("live dev.json lacks the SIPA surface")
-    }
+    const factory = tuple.depositSIPAFactory as Address | undefined
+    if (!factory) throw new Error("live dev.json lacks the SIPA surface")
     const client = createPublicClient({
       transport: http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"),
     }) as PublicClient
 
-    if (!tuple.forwardingTable) throw new Error("live manifest lacks the forwarding table")
-    const implementation = await readDepositSIPAImplementation(client, tuple.sipaFactory as Address)
-    const predicted = await predictSIPA(
-      client,
-      tuple.sipaFactory as Address,
-      implementation,
-      `0x${"11".repeat(32)}`,
-      `0x${"22".repeat(32)}`,
-      BigInt(tuple.rollupVersion),
-      false,
-      tuple.forwardingTable as Address,
-    )
+    const predicted = await predictSIPA(client, factory, {
+      intentHash: `0x${"11".repeat(32)}`,
+      recoveryCommitment: `0x${"22".repeat(32)}`,
+      resweepable: false,
+    })
     expect(predicted).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(predicted.toLowerCase()).not.toBe(`0x${"0".repeat(40)}`)
   }, 60_000)

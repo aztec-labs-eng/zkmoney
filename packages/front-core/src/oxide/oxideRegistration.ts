@@ -1,13 +1,12 @@
 import type { Pace } from "@obsidion/core/cadence"
-import type { LegacySipaDeployArgs } from "@oxide/l1-contracts/legacy_sipa.js"
 /**
  * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
- * consent; a relayer sweeps the deposit, and the sweep runs `RegistrationController.register` — writing the
- * name, paying the fee to the selected beneficiary, deploying the owner's 4337 account, installing the
- * owner's passkey (r1) key, and bridging the rest. The wallet runs no bundler and pays no gas: it signs
- * a zero-fee install UserOp with the bootstrap key, carried in the proofs, and the controller submits it
- * to the EntryPoint inside the sweep. `/domain/sign` is bootstrap-key gated, and custody is "the L1
+ * consent; a relayer sweeps the deposit, and the sweep deploys the owner's 4337 account, checks the
+ * consent, writes the name through `RegistrationController.register`, installs the owner's passkey (r1)
+ * key, pays the fee to the forwarding table's beneficiary, and bridges the rest. The wallet runs no
+ * bundler and pays no gas: it signs a zero-fee install UserOp with the bootstrap key, carried in the
+ * proofs, and the SIPA submits it to the EntryPoint inside the sweep. `/domain/sign` is bootstrap-key gated, and custody is "the L1
  * deposit landed and was swept."
  *
  * One machine, two entry points. `startOxideRegistrationSession` prechecks the name, derives the
@@ -90,8 +89,8 @@ export interface OxideL1Reader {
   readAccountMetadataRegistry(registry: Address): Promise<Address>
   /** The account's metadata record, or null when it has none. */
   readUserRecord(accountMetadataRegistry: Address, account: Address): Promise<UserRecordArg | null>
-  /** The R1 install gas limits of the controller the registry names, which rebuilds the op it sweeps. */
-  readR1InstallGas(registry: Address): Promise<R1InstallGas>
+  /** The R1 install gas limits of a registration SIPA implementation, which rebuilds the op it sweeps. */
+  readR1InstallGas(registrationSIPA: Address): Promise<R1InstallGas>
   /** The account's installed r1 keys — the enter flow's passkey match. */
   getAuthKeys(account: Address): Promise<readonly AuthKeyEntry[]>
   /**
@@ -164,8 +163,6 @@ export interface RegistrationDerivationInput {
    *  the claim carries terms, else the controller's schedule fee. Committed into the SIPA address;
    *  the sweep pays exactly this and the controller only checks it. */
   fee: bigint
-  /** The allowlisted funder the fee goes to. Committed into the SIPA address. */
-  beneficiary: Address
   masterSecret: FieldLike
   /** A salt seeded with an address shown before the wallet's salt key, replayed in its place. */
   sharedSecretSalt?: Hex
@@ -175,7 +172,7 @@ export interface RegistrationDerivationInput {
 export interface RegistrationDerivation {
   sipaAddress: Address
   /** CREATE2 args (incl. the nonzero `registration`) a relayer deploys the clone with. */
-  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
+  sipaArgs: SipaDeployArgs
   origin: SipaOrigin
   /** ABI-encoded registration intent — the `registrationData` the sweep passes to `register`. */
   registrationData: Hex
@@ -221,14 +218,14 @@ export type RegistrationSipaDeriver = (
  *  `SIPA` event from. */
 export interface RegistrationBroadcastPayload {
   sipaAddress: Address
-  sipaArgs: SipaDeployArgs | LegacySipaDeployArgs
+  sipaArgs: SipaDeployArgs
   registrationData: Hex
   consentSig: Hex
   bootstrap: Address
   domainAuth: DomainAuthArg
   /** {@link EMPTY_SIGNED_TERMS} to register on the contract's immutable schedule. */
   signedTerms: SignedTermsArg
-  /** The passkey install the sweep bundles through the EntryPoint: the r1 key, its credential-id
+  /** The passkey install the sweep bundles through the EntryPoint: the r1 key with its credential-id
    *  metadata, and the bootstrap-key signature over the install UserOp. */
   r1Install: R1InstallArg
   /** The L2 recipient the broadcast `SIPA` event is delivered to; the contract commits it into the hash. */
@@ -314,27 +311,29 @@ function requireEntryPoint(env: OxideRegistrationEnv): Address {
 }
 
 /**
- * The passkey install the sweep bundles: an ERC-4337 UserOp calling `addAuthKey(r1Key, credentialId)`
- * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. The controller
- * rebuilds this exact op at sweep time, so any deviation fails the sweep. Deterministic in the inputs —
- * a resumed rebuild re-signs identical bytes — since the op fixes nonce 0 and zero gas fees.
+ * The passkey install the sweep bundles: an ERC-4337 UserOp batching `addAuthKey(r1Key, credentialId)`
+ * on the owner's account, signed by the bootstrap key over the EntryPoint's hash of it. The registration
+ * SIPA rebuilds this exact op at sweep time with its own gas limits, so any deviation fails the sweep.
+ * Deterministic in the inputs — a resumed rebuild re-signs identical bytes — since the op fixes nonce 0
+ * and zero gas fees. The wallet installs the one device passkey.
  */
 export async function buildRegistrationR1Install(
   masterSecret: FieldLike,
   owner: Address,
   env: OxideRegistrationEnv,
   l1: Pick<RegistrationL1Reads, "readR1InstallGas">,
+  registrationSIPA: Address,
   r1Key: R1PublicKeyArg,
   credentialId: string,
 ): Promise<R1InstallArg> {
   const entryPoint = requireEntryPoint(env)
-  const metadata = credentialIdToMetadata(credentialId)
-  const gas = await l1.readR1InstallGas(env.registry)
-  const op = buildR1InstallUserOp(owner, 0n, r1Key, metadata, gas)
+  const keys = [{ key: r1Key, metadata: credentialIdToMetadata(credentialId) }]
+  const gas = await l1.readR1InstallGas(registrationSIPA)
+  const op = buildR1InstallUserOp(owner, 0n, keys, gas)
   const userOpHash = computeUserOpHash(env.l1ChainId, entryPoint, op)
   const bootstrap = deriveBootstrapKey(masterSecret)
   const signature = await bootstrap.sign({ hash: userOpHash })
-  return { qx: r1Key.qx, qy: r1Key.qy, metadata, signature }
+  return { keys, signature }
 }
 
 /**
@@ -355,11 +354,6 @@ async function consentFor(
   passkey?: AccountPasskey,
 ): Promise<Hex> {
   const metadata = await l1.readAccountMetadataRegistry(env.registry)
-  if ("recoveryAddress" in derivation.sipaArgs) {
-    return deriveBootstrapKey(masterSecret).sign({
-      hash: consentDigest(derivation.recordData, env.l1ChainId, metadata, derivation.sipaAddress),
-    })
-  }
   return signAccountDigest({
     account,
     chainId: env.l1ChainId,
@@ -440,8 +434,6 @@ export interface OxideRegistrationDeps {
   /** The user's Aztec L2 account address, recorded as `UserRecord.l2Address`. */
   l2Address: Hex
   accountService: OxideAccountServiceRoutes
-  /** The allowlisted funder the fee is committed to (config; the sandbox seeds id 1's address). */
-  beneficiary: Address
   /** The controller's schedule fee, read live: what the intent commits when the claim carries no
    *  signed terms. Signed terms override it, which is why the claim is requested before the SIPA
    *  is derived. */
@@ -550,10 +542,7 @@ export type OxideResumeOutcome =
  * passing `sharedSecretSalt` for an address salted before the self-SIPA key.
  */
 export async function deriveRegistrationAddress(
-  deps: Pick<
-    OxideRegistrationDeps,
-    "masterSecret" | "l2Address" | "beneficiary" | "deriveRegistrationSipa"
-  >,
+  deps: Pick<OxideRegistrationDeps, "masterSecret" | "l2Address" | "deriveRegistrationSipa">,
   owner: Address,
   nameHash: Hex,
   fee: bigint,
@@ -564,7 +553,6 @@ export async function deriveRegistrationAddress(
     nameHash,
     l2Address: deps.l2Address,
     fee,
-    beneficiary: deps.beneficiary,
     masterSecret: deps.masterSecret,
     sharedSecretSalt,
   })
@@ -670,7 +658,6 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
       l1ChainId: env.l1ChainId,
       sipaAddress: derivation.sipaAddress,
       fee: fee.toString(),
-      beneficiary: deps.beneficiary,
       depositToken: env.feeToken,
       ...(deps.refundedEntry ? { refundedEntry: deps.refundedEntry } : {}),
       ...(deps.replaced ? { replaced: deps.replaced } : {}),
@@ -695,6 +682,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     oxideAccount,
     env,
     l1,
+    derivation.sipaArgs.implementation,
     deps.r1Key,
     deps.credentialId,
   )
@@ -956,7 +944,7 @@ async function rebuildBody(
   await registrations.apply(sipa, { type: "retried" })
 
   // The record's own committed payment, never a fresh quote: the SIPA address commits to it.
-  const committed = { fee: BigInt(record.fee), beneficiary: record.beneficiary as Address }
+  const committed = { fee: BigInt(record.fee) }
   const derivation = await deriveRecordedRegistrationSipa(
     signDeps.deriveRegistrationSipa,
     {
@@ -964,7 +952,6 @@ async function rebuildBody(
       nameHash,
       l2Address: record.l2Address,
       fee: committed.fee,
-      beneficiary: committed.beneficiary,
       masterSecret: signDeps.masterSecret,
     },
     record.sipaAddress as Address,
@@ -1049,6 +1036,7 @@ async function rebuildBody(
     account,
     env,
     signDeps.l1,
+    derivation.sipaArgs.implementation,
     signDeps.r1Key,
     signDeps.credentialId,
   )

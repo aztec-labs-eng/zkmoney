@@ -37,9 +37,8 @@ export interface UserRecord {
  * - `nameHash` — the wire nameHash the NameRegistry keys the claim on (`bytes32`).
  * - `record` — the metadata the controller writes to the AccountMetadataRegistry once the name is
  *   claimed.
- * - `fee` — the fee the sweep pays, in the fee token. Must equal the controller's schedule fee (or
- *   the signed terms' fee).
- * - `beneficiary` — the allowlisted funder the fee goes to. Irrelevant when `fee` is zero.
+ * - `fee` — the fee the sweep pays to the forwarding table's beneficiary, in the fee token. Must
+ *   equal the controller's schedule fee (or the signed terms' fee).
  * - `recipientCommitment` — the owner's L2 recipient the SIPA base bridges the post-fee remainder to.
  * - `namePortalRecipient` — the L2 address the NamePortal reports the claimed name to. Zero notifies
  *   nobody, which is what a deployment with no registration-gated rail commits to.
@@ -49,7 +48,6 @@ export interface RegistrationIntent {
   nameHash: `0x${string}`
   record: UserRecord
   fee: bigint
-  beneficiary: `0x${string}`
   recipientCommitment: `0x${string}`
   namePortalRecipient: `0x${string}`
 }

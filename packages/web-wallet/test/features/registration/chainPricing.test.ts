@@ -3,15 +3,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, getAddress, parseAbi, type Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { OxideSipaIntent } from "@obsidion/sdk"
 import { chainPricing } from "../../../src/features/registration/registrationPricing"
 import { defaultConfig, testPage } from "../../support/page"
 
 const TABLE = `0x${"aa".repeat(20)}` as const
 const FEE_TOKEN = `0x${"fe".repeat(20)}` as const
 const PORTAL = `0x${"11".repeat(20)}` as const
+const REGISTRATION_FACTORY = `0x${"f2".repeat(20)}` as const
 const abi = parseAbi([
-  "function rowFor(address token, uint8 intent) view returns (address, address, uint128, uint128)",
+  "function rowFor(address token, address sipaFactory) view returns (address, address, uint128, uint128)",
   "function TX_AMOUNT_CAP() view returns (uint256)",
 ])
 afterEach(() => vi.unstubAllGlobals())
@@ -43,10 +43,11 @@ describe("chainPricing", () => {
         forwardingTable: TABLE,
         token: `0x${"22".repeat(20)}`,
         feeToken: FEE_TOKEN,
+        registrationSIPAFactory: REGISTRATION_FACTORY,
       } as OxideEnvTuple,
     })
     const rows = l1Node()
     await expect(chainPricing(() => page).sweepFee()).resolves.toBe(7n)
-    expect(rows).toEqual([[getAddress(FEE_TOKEN), OxideSipaIntent.Registration]])
+    expect(rows).toEqual([[getAddress(FEE_TOKEN), getAddress(REGISTRATION_FACTORY)]])
   })
 })

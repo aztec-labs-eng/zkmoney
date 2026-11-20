@@ -10,7 +10,6 @@ import type { MetadataDestination } from "./metadataMigration.js"
 import {
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
-  OxideSipaIntent,
   type SipaOperationBroadcaster,
 } from "../sipa/sipaIntents.js"
 import type { SelfResolvedSipa, SipaSelfResolver } from "../sipa/sipaSelfResolve.js"
@@ -51,9 +50,7 @@ export function resolveMigrationDeposit(
     day,
     nonce,
     publicClient: c.client,
-    sipaFactory: c.destination.factory,
-    forwardingTable: c.destination.forwardingTable,
-    rollupVersion: c.destination.rollupVersion,
+    sipaFactory: c.destination.depositSIPAFactory,
   })
 }
 
@@ -134,9 +131,6 @@ export async function migrationDepositCalls(
   resolved: SelfResolvedSipa,
 ): Promise<FunctionCall[]> {
   const { sipaAddress: sipa, sipaArgs, intent, resolution } = resolved
-  if ("recoveryAddress" in sipaArgs) {
-    throw new Error("A migration deposit commits to the account's recovery commitment")
-  }
   // The source withdraws the destination's own asset, so the SIPA is only ever funded with that token.
   const route = {
     token: c.destination.token,
@@ -147,8 +141,7 @@ export async function migrationDepositCalls(
   if (!deployed) {
     await assertSubsidySweepsSipa(c.client, {
       routes: [route],
-      sipaFactory: c.destination.factory,
-      intent: OxideSipaIntent.Deposit,
+      sipaFactory: c.destination.depositSIPAFactory,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
       sipa,
@@ -161,8 +154,7 @@ export async function migrationDepositCalls(
     intentHash: intent.intentHash,
     sipa,
     deployed,
-    sipaFactory: c.destination.factory,
-    intent: OxideSipaIntent.Deposit,
+    sipaFactory: c.destination.depositSIPAFactory,
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,

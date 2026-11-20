@@ -5,15 +5,16 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address, Hex } from "viem"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
+  ADD_PASSKEY_FACTORY,
   DAI,
-  FACTORY,
+  DEPOSIT_FACTORY,
   FEE,
   pipelineWorld,
+  type PipelineWorld,
   PORTAL,
   RECIPIENT,
   REGISTRATION_IMPL,
   salt,
-  type PipelineWorld,
 } from "./world"
 
 const ONE = 10n ** 18n
@@ -79,7 +80,7 @@ describe("complete", () => {
   ])("is cleared by %s a stray", async (_, adopted) => {
     const w = await pipelineWorld()
     stray(w, await w.announced(1))
-    w.l1.intentOf.set(STRAY_CLONE.toLowerCase(), 1)
+    w.l1.factory(DEPOSIT_FACTORY).sipas.add(STRAY_CLONE.toLowerCase())
     if (!adopted) w.l1.failing = (c) => c.method === "eth_getTransactionReceipt"
 
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
@@ -142,13 +143,10 @@ describe("complete", () => {
     expect(claimed).toMatchObject({ claimed: 1, failed: 0 })
   })
 
-  it("is cleared when the blessed add-passkey list cannot be read", async () => {
+  it("is cleared when the add-passkey factory's implementation cannot be read", async () => {
     const w = await pipelineWorld()
     await w.announced(1, { intentHash: `0x${"88".repeat(32)}`, implementation: REGISTRATION_IMPL })
-    w.l1.failing = (c) =>
-      c.method === "eth_getLogs" &&
-      String((c.params as { address?: string }[])[0]?.address).toLowerCase() ===
-        FACTORY.toLowerCase()
+    w.l1.failing = (c) => c.fn === "IMPLEMENTATION" && c.to === ADD_PASSKEY_FACTORY.toLowerCase()
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
   })
 
@@ -176,7 +174,7 @@ describe("a stray over two recipients of one key", () => {
     await w.saved(mine, { phase: "broadcast" })
     const theirs = await w.announced(1, { recipient: OTHER })
     stray(w, theirs)
-    w.l1.intentOf.set(STRAY_CLONE.toLowerCase(), 1)
+    w.l1.factory(DEPOSIT_FACTORY).sipas.add(STRAY_CLONE.toLowerCase())
     const passes = [{}, { recipient: OTHER }]
 
     for (const recipient of recordedFirst ? passes : passes.reverse())

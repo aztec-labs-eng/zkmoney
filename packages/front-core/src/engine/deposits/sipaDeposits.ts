@@ -173,7 +173,7 @@ export interface SipaDeposit {
   netAmount?: string
   /** Deductions between the gross and L2 credit, raw token units. */
   fee?: string
-  /** Registration fee paid to the beneficiary, raw token units. */
+  /** Registration fee paid to the forwarding table's beneficiary, raw token units. */
   registrationFee?: string
   /** L1 deploy-and-sweep tx hash. */
   sweepTxHash?: Hash

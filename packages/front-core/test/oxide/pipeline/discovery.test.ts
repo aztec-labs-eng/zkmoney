@@ -10,6 +10,7 @@ import {
   L2_TOKEN,
   pipelineWorld,
   RECIPIENT,
+  REGISTRATION_FACTORY,
   REGISTRATION_IMPL,
   salt,
   TUPLE,
@@ -20,14 +21,14 @@ const ELSEWHERE = "0x00000000000000000000000000000000000000b2" as Address
 const OTHER_RECIPIENT = `0x${"09".repeat(32)}`
 const REGISTRATION_HASH = `0x${"77".repeat(32)}` as Hex
 
-/** Which intents the pass priced a fee for, in order. */
+/** Which intents' factories the pass priced a fee for, in order. */
 const pricedIntents = (w: Awaited<ReturnType<typeof pipelineWorld>>) => {
-  const intents: number[] = []
+  const factories: string[] = []
   w.l1.reverts = (_target, fn, args) => {
-    if (fn === "rowFor") intents.push(Number(args[1]))
+    if (fn === "rowFor") factories.push(String(args[1]).toLowerCase())
     return false
   }
-  return intents
+  return factories
 }
 
 describe("discovery", () => {
@@ -146,7 +147,7 @@ describe("discovery", () => {
 
   it("fails fast on a staging-shaped tuple (no SIPA surface)", async () => {
     const w = await pipelineWorld()
-    const tuple = { ...TUPLE, sipaFactory: undefined } as unknown as OxideEnvTuple
+    const tuple = { ...TUPLE, depositSIPAFactory: undefined } as unknown as OxideEnvTuple
     await expect(w.scan({ tuple })).rejects.toMatchObject({ code: "config.invalid" })
   })
 })
@@ -232,7 +233,7 @@ describe("self-initiated records", () => {
 
     await w.scan()
 
-    expect(intents).toEqual([2])
+    expect(intents).toEqual([REGISTRATION_FACTORY.toLowerCase()])
     expect(await w.get(sipa.address)).toMatchObject({ intent: "registration" })
   })
 
@@ -247,7 +248,7 @@ describe("self-initiated records", () => {
 
     await w.scan()
 
-    expect(intents).toEqual([2])
+    expect(intents).toEqual([REGISTRATION_FACTORY.toLowerCase()])
   })
 
   it("claims an event whose salt matches a local record at the recorded address, not the derived one", async () => {

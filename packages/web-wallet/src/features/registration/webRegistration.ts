@@ -30,7 +30,7 @@ import {
   type WalletIdentity,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
+import { readNameClaimLog } from "@obsidion/sdk"
 import { scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"
 
@@ -160,7 +160,7 @@ export async function buildWebDetectionDeps(
     pace: session.page.pace,
     deposits: createRegistrationDepositReader({
       publicClient,
-      registrationRoute: deploymentSipaRoute(tuple, OxideSipaIntent.Registration),
+      registrationRoute: deploymentSipaRoute(tuple, "registration"),
       registry: requireTupleField(tuple, "registry") as `0x${string}`,
       // Resolved from the registry, not the manifest: an absent or stale pin makes front-core
       // fall back to the registry, whose controller-era build has no schedule immutables.

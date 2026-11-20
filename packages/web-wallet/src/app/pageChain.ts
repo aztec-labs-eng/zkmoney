@@ -39,7 +39,6 @@ import {
   rpcOriginChain,
   savingsHolding,
   savingsHoldings,
-  sipaIntentName,
   fixed,
   type BridgeInProvider,
   type BridgeInQuote,
@@ -280,7 +279,7 @@ export function createPageChain(
         ])
         return readSipaPortalTerms(client(), {
           ...route,
-          token: recordedRowToken(config, pinned, sipaIntentName(route.intent), token),
+          token: recordedRowToken(config, pinned, route.intent, token),
         })
       },
       retry: { baseMs: TERMS_RETRY_MS, maxMs: TERMS_RETRY_MS },
@@ -430,7 +429,14 @@ export function createPageChain(
     tokenImmutables,
     tokenImmutablesOf,
     sipaPortalTerms: (route, token) =>
-      portalTerms({ forwardingTable: route.forwardingTable, intent: route.intent }, token),
+      portalTerms(
+        {
+          forwardingTable: route.forwardingTable,
+          sipaFactory: route.sipaFactory,
+          intent: route.intent,
+        },
+        token,
+      ),
     tokenMetadata: query<[Address], { symbol: string; decimals: number }>("tokenMetadata", {
       load: async (token) => {
         const publicClient = client()

@@ -168,7 +168,6 @@ function assertCurrent(c: Recovery, record: PendingRegistrationRecord): void {
     current.l2Address !== record.l2Address ||
     current.fee !== record.fee ||
     current.depositToken !== record.depositToken ||
-    current.beneficiary !== record.beneficiary ||
     current.sweptAt !== undefined ||
     current.sweepTxHash ||
     (current.phase !== "awaiting_deposit" && current.phase !== "funded")

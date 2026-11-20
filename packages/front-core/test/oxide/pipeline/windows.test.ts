@@ -8,13 +8,15 @@ import { sipaCursorKey, type SipaDeposit } from "../../../src/engine/deposits/si
 import {
   DAI,
   DAI_ROW,
+  DEPOSIT_FACTORY,
   FEE,
-  PORTAL,
   pipelineWorld,
+  type PipelineWorld,
+  PORTAL,
   RECIPIENT,
+  REGISTRATION_FACTORY,
   salt,
   USDC,
-  type PipelineWorld,
 } from "./world"
 
 const ONE = 10n ** 18n
@@ -241,7 +243,7 @@ describe("observation windows", () => {
     const { key } = w.sweep(sipa, 7n)
     await w.scan()
     expect(await w.get(sipa.address)).toMatchObject({ phase: "pendingClaim", fee: FEE.toString() })
-    w.l1.row(DAI_ROW.token.address, 1, { portal: PORTAL, sweepTip: 2n * FEE })
+    w.l1.row(DAI_ROW.token.address, DEPOSIT_FACTORY, { portal: PORTAL, sweepTip: 2n * FEE })
     w.l1.head += 1n
     await w.scan()
 
@@ -319,7 +321,7 @@ describe("observation windows", () => {
       intent: "registration",
       observedFrom: (w.l1.head - 1_000n).toString(),
     })
-    w.l1.implementations.delete(2)
+    w.l1.factory(REGISTRATION_FACTORY).implementation = undefined
 
     expect(await w.scan()).toMatchObject({ failed: 1 })
     expect(await w.get(sipa.address)).toMatchObject({

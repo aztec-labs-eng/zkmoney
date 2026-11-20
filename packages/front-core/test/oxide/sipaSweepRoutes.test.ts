@@ -98,7 +98,7 @@ describe("sipaSweepRoutes", () => {
       [SECOND, ["deposit"]],
     ])
     const earlier = (subsidy: string) => [
-      { sipaFactory: OLD_FACTORY, forwardingTable: OLD_TABLE, depositSubsidy: subsidy },
+      { depositSIPAFactory: OLD_FACTORY, forwardingTable: OLD_TABLE, depositSubsidy: subsidy },
     ]
     const rows: OxideDeploymentTable = {
       deployment: { ...current.deployment, forwardingTable: OLD_TABLE },

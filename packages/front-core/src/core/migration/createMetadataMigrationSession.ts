@@ -142,10 +142,18 @@ export async function createMetadataMigrationSession(o: MetadataMigrationSession
   const separateAsset = o.current.portal.toLowerCase() !== metadataCurrent.portal.toLowerCase()
   if (
     separateAsset &&
-    ["chainId", "rollupVersion", "forwardingTable", "accountMetadataRegistry", "sipaFactory"].some(
+    (
+      [
+        "chainId",
+        "rollupVersion",
+        "forwardingTable",
+        "accountMetadataRegistry",
+        "depositSIPAFactory",
+        "addPasskeySIPAFactory",
+      ] as const
+    ).some(
       (field) =>
-        String(o.current[field as keyof OxideEnvTuple]).toLowerCase() !==
-        String(metadataCurrent[field as keyof OxideEnvTuple]).toLowerCase(),
+        String(o.current[field]).toLowerCase() !== String(metadataCurrent[field]).toLowerCase(),
     )
   )
     throw new Error("Migration asset and registration must use the same destination deployment")

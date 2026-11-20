@@ -40,13 +40,7 @@ import {
   NATIVE_ETH,
   type SipaFundingToken,
 } from "@obsidion/front-core"
-import {
-  predictAccountAddress,
-  encodeAccountInitCode,
-  detectHistoricDeployments,
-  readDepositSIPAImplementation,
-} from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
+import { predictAccountAddress, encodeAccountInitCode } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../../session/pageChain"
 import { l1PublicClient, requireTupleField } from "../../../config/oxideTuple"
@@ -302,7 +296,7 @@ export async function recoverDeposit(
       }),
     readEthBalance: (address) => publicClient.getBalance({ address }),
     readReceipt: (hash) => publicClient.getTransactionReceipt({ hash }),
-    deployment: await recoveryDeployment(opts.session, publicClient, record, tuple),
+    deployment: await recoveryDeployment(opts.session, publicClient, record),
     store: opts.session.sipaDeposits,
     refunds: opts.session.registrationRecovery,
     stealthKey: () => webStealthKey(opts.session),
@@ -322,7 +316,6 @@ async function recoveryDeployment(
   session: Session,
   publicClient: PublicClient,
   record: SipaDeposit,
-  tuple: OxideEnvTuple,
 ): Promise<SipaRecoveryDeps["deployment"]> {
   const readDeployed = (sipa: Address) => readSipaDeployed(publicClient, sipa)
   const predict: SipaRecoveryDeps["deployment"]["predict"] = (candidate) =>
@@ -341,45 +334,13 @@ async function recoveryDeployment(
       predict,
     }
   }
-  const deployments: Parameters<typeof sipaDeployArgCandidates>[1] = []
-  if (!record.origin) {
-    const { config } = session.page
-    const { historic } = await detectHistoricDeployments({
-      ...config.oxideProfile,
-      network: config.network,
-      publicClient,
-      sourcePortals: new Set(config.sourceRollupNodes?.keys()),
-    })
-    for (const candidate of [tuple, ...historic]) {
-      if (
-        candidate.sipaRecoveryProtocol === "account" ||
-        !candidate.sipaFactory ||
-        !/^\d+$/.test(candidate.rollupVersion ?? "")
-      )
-        continue
-      const implementation =
-        (candidate.depositSIPAImplementation as Address | undefined) ??
-        (await readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address).catch(
-          () => undefined,
-        ))
-      if (implementation)
-        deployments.push({
-          sipaFactory: candidate.sipaFactory as Address,
-          rollupVersion: BigInt(candidate.rollupVersion),
-          implementation,
-        })
-    }
-  }
   const registration =
     record.origin || (await readSipaDeployed(publicClient, record.sipaAddress))
       ? null
       : await registrationCandidate(session, record)
   return {
     readDeployed,
-    candidates: [
-      ...sipaDeployArgCandidates(record, deployments),
-      ...(registration ? [registration] : []),
-    ],
+    candidates: [...sipaDeployArgCandidates(record, []), ...(registration ? [registration] : [])],
     predict,
   }
 }
@@ -395,7 +356,7 @@ async function registrationCandidate(
 ): Promise<SipaRecoverCandidate | null> {
   const pending = registrationRecordForSipa(session.registrations, record.sipaAddress)
   // Legacy records lack the payment committed into the address; do not substitute a current quote.
-  if (!pending || pending.fee === undefined || pending.beneficiary === undefined) return null
+  if (!pending || pending.fee === undefined) return null
   const msk = await session.auth.getSecretKey()
   if (!msk) throw new WalletError("account.unlockWithPasskey")
   const { tuple, env, publicClient } = await session.page.chain.oxideEnv.read()
@@ -409,13 +370,10 @@ async function registrationCandidate(
     nameHash: pending.nameHash,
     l2Address: pending.l2Address,
     fee: BigInt(pending.fee),
-    beneficiary: pending.beneficiary,
     masterSecret: msk,
   })
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
-  return "recoveryAddress" in derivation.sipaArgs
-    ? { protocol: "legacy-eoa", sipaFactory, args: derivation.sipaArgs }
-    : { protocol: "account", sipaFactory, args: derivation.sipaArgs }
+  const sipaFactory = requireTupleField(tuple, "registrationSIPAFactory") as Address
+  return { protocol: "account", sipaFactory, args: derivation.sipaArgs }
 }
 
 /** What the Settings recovery needs for a token stranded at one of this wallet's deposit addresses. */

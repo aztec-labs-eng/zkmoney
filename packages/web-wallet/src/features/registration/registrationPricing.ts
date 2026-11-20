@@ -1,6 +1,6 @@
 /** The sweep fee and the deployment's schedule: one read per session, made once something asks. */
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
+import { readDepositFee } from "@obsidion/sdk"
 import {
   deploymentSipaRoute,
   memoryStore,
@@ -27,7 +27,7 @@ export const chainPricing = (page: () => PageFacts): PricingReads => ({
   sweepFee: async () =>
     readDepositFee(
       l1PublicClient(page().config),
-      deploymentSipaRoute(await page().chain.oxideTuple.read(), OxideSipaIntent.Registration),
+      deploymentSipaRoute(await page().chain.oxideTuple.read(), "registration"),
     ),
   schedule: () => readRegistrationSchedule(page()),
 })

@@ -99,7 +99,7 @@ const record = (patch: Partial<SipaDeposit> = {}): SipaDeposit =>
   } as SipaDeposit)
 
 const manifest = {
-  sipaFactory: SIPA_FACTORY,
+  depositSIPAFactory: SIPA_FACTORY,
   forwardingTable: FORWARDING_TABLE,
   portal: PORTAL,
   rollupVersion: 4127419662n,
@@ -118,7 +118,7 @@ const tuple = {
   pcr0: "0".repeat(96),
   rollupVersion: "4127419662",
   registry: REGISTRY,
-  sipaFactory: SIPA_FACTORY,
+  depositSIPAFactory: SIPA_FACTORY,
   forwardingTable: FORWARDING_TABLE,
   depositSubsidy: SUBSIDY,
 } satisfies OxideEnvTuple
@@ -127,8 +127,8 @@ const WAGMI = {} as Config
 
 describe("sweepManifestFrom", () => {
   it("names the manifest field a thin deployment is missing", () => {
-    const { sipaFactory: _dropped, ...thin } = tuple
-    expect(() => sweepManifestFrom(thin)).toThrow(/sipaFactory/)
+    const { depositSIPAFactory: _dropped, ...thin } = tuple
+    expect(() => sweepManifestFrom(thin)).toThrow(/depositSIPAFactory/)
   })
 
   // The self-sweep claims no deposit subsidy, so a deployment that omits it still sweeps.
@@ -156,7 +156,7 @@ describe("sweepDeployArgs", () => {
     })
   })
 
-  it("keeps an account origin's forwarding table, which the address commits to", () => {
+  it("reproduces an account origin's create2 arguments", () => {
     const origin = {
       protocol: "account" as const,
       sipaFactory: SIPA_FACTORY,
@@ -173,9 +173,7 @@ describe("sweepDeployArgs", () => {
       implementation: IMPL,
       intentHash: HASH,
       recoveryCommitment: COMMITMENT,
-      rollupVersion: 4127419662n,
       resweepable: true,
-      forwardingTable: FORWARDING_TABLE,
     })
   })
 })
@@ -450,8 +448,12 @@ describe("selfSweepDeposit", () => {
         checkCapacity: (live) => observer.refreshForSweep(SIPA, live),
       })
       await expect(sweep).rejects.toBeInstanceOf(SweepRefusedError)
-      // The deposit row of the table the address commits to.
-      expect(readTerms).toHaveBeenCalledWith({ forwardingTable: FORWARDING_TABLE, intent: 1 })
+      // The row of the table and factory the address was derived under.
+      expect(readTerms).toHaveBeenCalledWith({
+        forwardingTable: FORWARDING_TABLE,
+        sipaFactory: SIPA_FACTORY,
+        intent: "deposit",
+      })
       expect(read).toHaveBeenCalledWith(
         expect.objectContaining({ portal: PORTAL, token: TUPLE_TOKEN }),
       )

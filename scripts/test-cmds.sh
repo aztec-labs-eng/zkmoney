@@ -87,7 +87,14 @@ for (const file of await vitestFiles(`${root}/packages/front-core`, ["-c", "vite
   medium.push(runTest("packages/front-core", file))
 // front-core's sandbox E2E suites that run on a light node of their own (vitest.e2e.light.config.ts). The others
 // still need what the light node lacks: the config service and relayer, a v5 generation.
-for (const file of ["fakeL2", "requestMetaFulfillment", "webWalletTransferScan", "metadataSettlement", "reorg"])
+for (const file of [
+  "fakeL2",
+  "requestMetaFulfillment",
+  "webWalletTransferScan",
+  "metadataSettlement",
+  "reorg",
+  "registrationSweep",
+])
   slow.push(runTest("packages/front-core", `test/e2e/${file}.e2e.ts`))
 // The metadata settlement suite's two-rollup modes, on the light world's second rollup: one command each, as each
 // spends most of a minute verifying refund proofs in the L1 sim.

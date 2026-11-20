@@ -19,7 +19,6 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   fetchSipaEvents,
-  OxideSipaIntent,
   readSipaBroadcastTxHashes,
   type ClaimSponsorContext,
   type ObsidionWallet,
@@ -95,19 +94,9 @@ export function publishInputsFromRecord(
   }
 }
 
-/**
- * Whether `candidate` deploys through the deployment's factory, or is of one of its earlier SIPA
- * sets.
- */
+/** Whether `candidate` deploys through a factory of the deployment's current or earlier SIPA sets. */
 export function isKnownSipaSet(candidate: SipaRecoverCandidate, tuple: OxideEnvTuple): boolean {
-  if (candidate.sipaFactory.toLowerCase() === tuple.sipaFactory?.toLowerCase()) return true
-  const forwardingTable =
-    "forwardingTable" in candidate.args ? candidate.args.forwardingTable : undefined
-  return !!sipaGenerationOf(tuple, {
-    sipaFactory: candidate.sipaFactory,
-    forwardingTable,
-    implementation: candidate.args.implementation,
-  })
+  return !!sipaGenerationOf(tuple, candidate.sipaFactory)
 }
 
 /**
@@ -192,7 +181,7 @@ async function broadcastSipa(
       ? {
           ...derived,
           messageSecret: derived.resolution.messageSecret,
-          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          sipaFactory: requireTupleField(tuple, "depositSIPAFactory") as Address,
         }
       : await recordedPublishInputs(config, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
@@ -212,7 +201,6 @@ async function broadcastSipa(
     await assertSubsidySweepsSipa(publicClient, {
       routes,
       sipaFactory,
-      intent: OxideSipaIntent.Deposit,
       deployArgs: sipaArgs,
       intentData: intent.intentData,
       sipa: address,
@@ -236,7 +224,6 @@ async function broadcastSipa(
     sipa: address,
     deployed,
     sipaFactory,
-    intent: OxideSipaIntent.Deposit,
     deployArgs: sipaArgs,
     intentData: intent.intentData,
     proofs: intent.proofs,
