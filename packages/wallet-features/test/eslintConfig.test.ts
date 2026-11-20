@@ -134,14 +134,13 @@ describe("wallet-features lint", () => {
     expect(await rulesFor(file, code)).toContain("features/no-barrel")
   })
 
-  it("accepts a Selector over its domain's files, front-core's ./headless and passkey-web", async () => {
+  it("accepts a Selector over its domain's files and front-core's ./headless", async () => {
     const code = [
       'import type { ReadonlyStore } from "@obsidion/front-core/headless"',
-      'import { selectWebPasskeyRpId } from "@obsidion/passkey-web"',
       'import { selectOther } from "./selectOther"',
       "",
       "export function selectDemo(store: ReadonlyStore<number>, now: number) {",
-      "  return { other: selectOther(now), rpId: selectWebPasskeyRpId, store }",
+      "  return { other: selectOther(now), store }",
       "}",
       "",
     ].join("\n")

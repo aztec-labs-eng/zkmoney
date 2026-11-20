@@ -20,8 +20,7 @@
   },
   "dependencies": {
     "@obsidion/core": "workspace:*",
-    "@obsidion/front-core": "workspace:*",
-    "@obsidion/passkey-web": "workspace:*"
+    "@obsidion/front-core": "workspace:*"
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",

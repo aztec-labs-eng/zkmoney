@@ -6,7 +6,7 @@ The package holds no domain yet. Domains move in from `packages/web-wallet/src/f
 
 ## Where it sits
 
-Above `@obsidion/front-core` and `@obsidion/passkey-web`, below `web-wallet`. It reaches front-core only through `@obsidion/front-core/headless`, never the root, `./react` or `./assets`. It may import `@obsidion/passkey-web`, which front-core never may. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
+Above `@obsidion/front-core`, below `web-wallet`. It reaches front-core only through `@obsidion/front-core/headless`, never the root, `./react` or `./assets`. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
 
 ## Layout
 

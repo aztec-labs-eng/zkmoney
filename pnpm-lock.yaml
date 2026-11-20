@@ -1296,9 +1296,6 @@ importers:
       '@obsidion/front-core':
         specifier: workspace:*
         version: link:../front-core
-      '@obsidion/passkey-web':
-        specifier: workspace:*
-        version: link:../passkey-web
     devDependencies:
       '@obsidion/lint-config':
         specifier: workspace:*
