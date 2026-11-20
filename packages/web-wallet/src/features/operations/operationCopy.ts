@@ -244,6 +244,36 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     ...failures(false),
   },
   // Proposed copy, pending review.
+  "flip-request-open": {
+    live: "Opening your request",
+    settled: "Request open",
+    failed: "Couldn't open the request",
+    busy: "Waiting for your request to open",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(true),
+  },
+  // Proposed copy, pending review.
+  "flip-request-flip": {
+    live: "Flipping",
+    settled: "Flipped",
+    failed: "Flip failed",
+    busy: "Waiting for your flip",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  // Proposed copy, pending review.
+  "flip-request-settle": {
+    live: "Settling flip",
+    settled: "Flip settled",
+    failed: "Couldn't settle the flip",
+    busy: "Waiting for your flip to settle",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Proposed copy, pending review.
   "doubler-withdraw": {
     live: "Withdrawing treasury",
     settled: "Treasury withdrawn",

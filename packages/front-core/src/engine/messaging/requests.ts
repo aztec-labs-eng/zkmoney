@@ -56,8 +56,10 @@ export interface StoredRequest {
   remindedAt?: number
   /** The payment's tx hash; unset while a paying send has none yet. Stored only on `paid`. */
   fulfillmentTxHash?: string
-  /** A Receive code minted without an amount: kept out of the requests the feed lists. */
+  /** A Receive code minted without an amount, or a flip request: kept out of the requests the feed lists. */
   unlisted?: boolean
+  /** The FlipRequest class its link offers the payer a flip on; its share URL carries it. */
+  flipClassId?: string
   /** Its payer was made a full contact. Set once, so a payer deleted since stays deleted. */
   payerApproved?: boolean
   /** The request's short link, once its publish landed; shared in place of the full link. */

@@ -240,6 +240,8 @@ export interface PageScreens {
   doubler?: string
   /** The full fragment of the red envelope link a mock opens. */
   envelope?: string
+  /** The full fragment of the request link a flip request mock opens. */
+  flipRequest?: string
 }
 
 /** The boot's result: the resolved config and the page built over it. */

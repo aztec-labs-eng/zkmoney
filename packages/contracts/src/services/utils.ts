@@ -30,6 +30,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.doublerBet]: () => import("../artifacts/lazy/doubler_bet.js"),
   [DEFAULT_CONTRACTS.potDoubler]: () => import("../artifacts/lazy/pot_doubler.js"),
   [DEFAULT_CONTRACTS.redEnvelope]: () => import("../artifacts/lazy/red_envelope.js"),
+  [DEFAULT_CONTRACTS.flipRequest]: () => import("../artifacts/lazy/flip_request.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {

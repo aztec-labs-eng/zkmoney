@@ -21,6 +21,9 @@ import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
 import { decodeRedEnvelopeInline } from "@obsidion/sdk"
 import { EnvelopeLinkView } from "../features/redEnvelope/EnvelopeLinkView/EnvelopeLinkView"
 import { NewEnvelopeScreen } from "../features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
+import { FlipRequestScreen } from "../features/flipRequest/FlipRequestScreen/FlipRequestScreen"
+import { NewFlipRequestScreen } from "../features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
+import { FlipRequestsSection } from "../features/flipRequest/FlipRequestsSection/FlipRequestsSection"
 import copy from "./devRoutes.copy"
 
 export type MockArea =
@@ -31,6 +34,7 @@ export type MockArea =
   | "game"
   | "envelope"
   | "envelope-new"
+  | "flip-request"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -300,6 +304,33 @@ const ENVELOPE_NEW_MOCKS = {
   empty: { group: ENVELOPE, about: "No envelopes yet" },
 } satisfies Record<string, MockListing>
 
+const PAYER = "Paying someone's request"
+const REQUESTER = "Your request"
+const FLIP_GAMES = "Games page"
+
+const FLIP_REQUEST_MOCKS = {
+  "offer": { group: PAYER, about: "Pay $20 or flip for $40: a flip lands tails (?wait=<s>)" },
+  "offer-heads": { group: PAYER, about: "Pay or flip: a flip lands heads, you pay $40" },
+  "flip-failed": { group: PAYER, about: "The flip fails after the passkey: error on the sheet" },
+  "in-the-air": { group: PAYER, about: "Your flip in the air, lands tails" },
+  "settled-tails": { group: PAYER, about: "Your flip landed tails: you pay nothing" },
+  "settled-heads": { group: PAYER, about: "Your flip landed heads: you paid $40" },
+  "not-opted-in": { group: PAYER, about: "The requester never opened the flip: pay only" },
+  "watcher": { group: PAYER, about: "Someone else flipped: the coin lands heads" },
+  "opening": { group: REQUESTER, about: "Opening your request for a flip" },
+  "waiting": { group: REQUESTER, about: "Waiting for them to pay or flip: share the link" },
+  "their-flip": { group: REQUESTER, about: "They flipped: heads, you collect $40" },
+  "their-flip-tails": { group: REQUESTER, about: "They flipped: tails, nobody pays" },
+  "collected": { group: REQUESTER, about: "Their flip landed heads: you got $40" },
+  "nobody-paid": { group: REQUESTER, about: "Their flip landed tails: nobody pays" },
+  "new": { group: FLIP_GAMES, about: "Set up a flip request and open it" },
+  "new-failed": { group: FLIP_GAMES, about: "Set up a flip request: the open fails" },
+  "games": {
+    group: FLIP_GAMES,
+    about: "Your flip requests in each state, one of an older version",
+  },
+} satisfies Record<string, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
@@ -307,6 +338,7 @@ export type DoublerMockName = keyof typeof DOUBLER_MOCKS
 export type GameMockName = keyof typeof GAME_MOCKS
 export type EnvelopeMockName = keyof typeof ENVELOPE_MOCKS
 export type EnvelopeNewMockName = keyof typeof ENVELOPE_NEW_MOCKS
+export type FlipRequestMockName = keyof typeof FLIP_REQUEST_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
   "deposit": DEPOSIT_MOCKS,
@@ -316,6 +348,7 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   "game": GAME_MOCKS,
   "envelope": ENVELOPE_MOCKS,
   "envelope-new": ENVELOPE_NEW_MOCKS,
+  "flip-request": FLIP_REQUEST_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -324,7 +357,7 @@ export function devMockRoute(
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
   const match =
-    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|envelope|envelope-new)\/([^/]+)\/?$/.exec(
+    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|envelope|envelope-new|flip-request)\/([^/]+)\/?$/.exec(
       pathname,
     )
   if (!match) return undefined
@@ -378,6 +411,23 @@ export function DevMock({
         visitor={name === "visitor"}
       />
     )
+  if (area === "flip-request" && name === "games")
+    return (
+      <GamesScreen>
+        <FlipRequestsSection />
+      </GamesScreen>
+    )
+  if (area === "flip-request" && name.startsWith("new"))
+    return (
+      <>
+        <GamesScreen>
+          <FlipRequestsSection />
+        </GamesScreen>
+        <NewFlipRequestScreen />
+      </>
+    )
+  if (area === "flip-request" && screens.flipRequest)
+    return <FlipRequestScreen fragment={screens.flipRequest} />
   if (area === "doubler" && screens.doubler)
     return (
       <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />

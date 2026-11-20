@@ -46,6 +46,9 @@ export type OperationFlow =
   | "red-envelope-share"
   | "red-envelope-sweep"
   | "red-envelope-refund"
+  | "flip-request-open"
+  | "flip-request-flip"
+  | "flip-request-settle"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

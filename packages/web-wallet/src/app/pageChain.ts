@@ -110,6 +110,9 @@ import type {
   RedEnvelopeClient,
   RedEnvelopeLink,
   RedEnvelopeParams,
+  FlipRequestClient,
+  FlipRequestLink,
+  FlipRequestSendOptions,
 } from "@obsidion/sdk"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
@@ -524,6 +527,17 @@ export function createPageChain(
   return reads
 }
 
+/** What a new request link is minted with besides its amount, note and id. */
+export interface FlipRequestMintBase {
+  requesterTag: string
+  requesterAddress: string
+  tokenAddress: string
+  tokenDecimals: number
+  tokenSymbol: string
+  networkId: string
+  baseUrl: string
+}
+
 /** What a demo page reads in place of each remote value. */
 export interface PageLoaders {
   bridgeOutQuote: (facts: PageFacts, ask: BridgeOutAsk) => Promise<BridgeOutPriced>
@@ -572,6 +586,15 @@ export interface PageLoaders {
     save: (created: CreatedRedEnvelope) => Promise<void>,
     options: DoublerSendOptions,
   ) => Promise<CreatedRedEnvelope & { txHash: string }>
+  /** A flip request's client. */
+  flipRequestClient: (link: FlipRequestLink) => FlipRequestClient
+  /** Who a new flip request asks for funds and in what: the account's tag, address and token. */
+  flipRequestMintBase: () => Promise<FlipRequestMintBase>
+  /** Opens a request's flip: the requester's opt-in. */
+  flipRequestOpen: (
+    link: FlipRequestLink,
+    options: FlipRequestSendOptions,
+  ) => Promise<{ txHash: string }>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

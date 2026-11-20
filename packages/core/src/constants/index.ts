@@ -48,6 +48,8 @@ export const DEFAULT_CONTRACTS = {
   potDoubler: "potDoubler",
   // The red envelope game. Never deployed: each link's envelope follows from its class and keys.
   redEnvelope: "redEnvelope",
+  // Double or nothing on a payment request. Never deployed: each request's flip follows from its class, keys and terms.
+  flipRequest: "flipRequest",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -65,6 +67,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.doublerBet,
   DEFAULT_CONTRACTS.potDoubler,
   DEFAULT_CONTRACTS.redEnvelope,
+  DEFAULT_CONTRACTS.flipRequest,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

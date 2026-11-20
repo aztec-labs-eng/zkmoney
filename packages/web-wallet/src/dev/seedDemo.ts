@@ -82,6 +82,7 @@ import { depositMock } from "./mockDeposit"
 import { payMock } from "./mockPay"
 import { doublerMock, gameMock } from "./mockDoubler"
 import { envelopeMock, envelopeNewMock } from "./mockRedEnvelope"
+import { flipRequestMock } from "./mockFlipRequest"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 
@@ -245,6 +246,7 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
   if (area === "game") return gameMock(name, query)
   if (area === "envelope") return envelopeMock(name, query)
   if (area === "envelope-new") return envelopeNewMock(name, query)
+  if (area === "flip-request") return flipRequestMock(name, query)
   return payMock(name, query, config)
 }
 
