@@ -53,11 +53,8 @@ import {
   type ActiveFilter,
   type ActivityFilters as Filters,
 } from "../activityView"
-import {
-  ActivityFeedEntry,
-  useVaultFaces,
-  useVaults,
-} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { useVaultFaces, useVaults } from "../../savings/vaultFaces"
 import {
   ActivityFilters,
   dateLabel,
@@ -140,6 +137,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const today = dayOf(now)
   const vaults = useVaults()
   const vaultNames = useVaultFaces()
+  const source = { vaults: vaultNames, config: session.config, ensNames: session.chain.ensName }
   const list = selectActivity(feed, pagedItems(feed.items, page), filters, now)
   const onSavings = list.account === "savings"
   const hydrated = onSavings ? feed.savings.hydrated : feed.hydrated
@@ -151,7 +149,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   // A move under the Savings filter reads as on the Wallet: unsigned, its direction in its line.
   const days = groupByDay<FeedItem>(list.items).map(({ day, items }) => ({
     day,
-    rows: items.map((item) => <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />),
+    rows: items.map((item) => <ActivityFeedEntry key={item.id} item={item} source={source} />),
   }))
 
   const apply = (next: Filters) => {
