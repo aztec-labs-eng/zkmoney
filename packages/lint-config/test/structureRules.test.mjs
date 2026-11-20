@@ -119,6 +119,9 @@ test("text a component writes into its JSX is reported: a child, a copy attribut
     'export const A = ({ ok }: { ok: boolean }) => <p>{ok ? "Sent" : null}</p>\n',
     "export const A = ({ ok }: { ok: boolean }) => <p>{ok && `Sent`}</p>\n",
     'export const A = ({ t }: { t?: string }) => <input placeholder={t ?? "Amount"} />\n',
+    'export const A = ({ t }: { t?: string }) => <p>{t || "Sent"}</p>\n',
+    "export const A = () => <p>{`Send funds`}</p>\n",
+    "export const A = () => <input title={`Amount`} />\n",
   ])
     assert.equal(await count(code), 1, code)
   for (const code of [
@@ -140,4 +143,16 @@ test("a component that copyBaseline lists keeps its text, and no other rule repo
   }
   assert.deepEqual(await rules("src/ui/Old.tsx"), [])
   assert.deepEqual(await rules("src/ui/New.tsx"), ["local/view-copy"])
+})
+
+test("copyBaseline switches off only local/view-copy, so a listed component keeps the other rules", async () => {
+  const eslint = linter(import.meta.dirname, {
+    views: ["src/**/*.tsx"],
+    copyBaseline: ["src/ui/Old.tsx"],
+  })
+  const code = 'export const A = () => {\n  throw new Error("no")\n}\n'
+  const [result] = await eslint.lintText(code, {
+    filePath: path.join(import.meta.dirname, "src/ui/Old.tsx"),
+  })
+  assert.ok(result.messages.some((m) => m.ruleId === "no-restricted-syntax"))
 })
