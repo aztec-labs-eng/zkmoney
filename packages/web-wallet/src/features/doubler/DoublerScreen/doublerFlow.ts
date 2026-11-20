@@ -1,4 +1,8 @@
-/** The doubler screen's commands: play, settle a flip whose round is out, and sweep winnings. */
+/**
+ * The doubler screen's commands: play, and follow a flip until its side is known. The bet proves and sends after the
+ * passkey approves it, under its own operation, while the coin is already in the air. A flip's side is read off its
+ * drand round the moment it is published, before any settle.
+ */
 import { bestEffort, memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
@@ -8,7 +12,15 @@ import {
   runBackgroundOperation,
   runOperation,
 } from "../../operations/operations"
-import { doublerAmount, flipLandsAt, flipOutcome } from "../doubler"
+import {
+  doublerAmount,
+  flipLandsAt,
+  flipOutcome,
+  playablePot,
+  predictedLandsAt,
+  revealedOutcome,
+  winPayout,
+} from "../doubler"
 import sides from "../doubler.copy"
 import { sendOptions, type DoublerSnapshot } from "../doublerReads"
 import copy from "./DoublerScreen.copy"
@@ -18,11 +30,6 @@ import {
   type DoublerEvent,
   type DoublerFlowState,
 } from "./doublerTransition"
-
-/** drand publishes a round at its time; the settle waits this much past it. */
-const SETTLE_GRACE_MS = 2_000
-/** A failed settle is tried again after this. */
-const SETTLE_RETRY_MS = 15_000
 
 export interface DoublerFlow {
   state: ReadonlyStore<DoublerFlowState>
@@ -40,7 +47,7 @@ export interface DoublerFlow {
 export function openDoublerFlow(
   session: Pick<Session, "operations" | "page" | "doubler">,
   fragment: string,
-  /** A signed-in account: only it plays, settles and sweeps, since each sends a transaction. */
+  /** A signed-in account: only it plays, and only its own flips are followed to their claim. */
   account: boolean,
 ): DoublerFlow {
   const { page, doubler } = session
@@ -51,59 +58,48 @@ export function openDoublerFlow(
     const s = entry.get()
     return s.status === "ready" ? s.value : undefined
   }
-  const operationId = () => crypto.randomUUID()
-
-  const sweep = () =>
-    runBackgroundOperation(
-      session,
-      { operationId: operationId(), flow: "doubler-sweep", summary: copy.sweepSummary },
-      async (op) => {
-        const client = await doubler.client(fragment)
-        const options = sendOptions(op)
-        let moved = 0n
-        for (
-          let batch = await client.sweep(options);
-          batch > 0n;
-          batch = await client.sweep(options)
-        )
-          moved += batch
-        return moved
-      },
-    )
-
-  const settle = async () => {
-    dispatch({ type: "settling" })
-    try {
-      const result = await runOperation(
-        session,
-        { operationId: operationId(), flow: "doubler-settle", summary: copy.settleSummary },
-        async (op) => (await doubler.client(fragment)).settle(sendOptions(op)),
-      )
-      const placed = state.get().flip
-      if (placed?.flip === result.flip) {
-        dispatch({
-          type: "outcome",
-          flip: result.flip,
-          outcome: {
-            won: result.won,
-            landedHeads: result.heads,
-            stake: placed.stake,
-            payout: result.payout,
-          },
-        })
-        if (result.won) void bestEffort("unknown", sweep())
-      }
-      dispatch({ type: "settled" })
-    } catch {
-      dispatch({ type: "settleFailed", retryAt: page.now() + SETTLE_RETRY_MS })
-    }
-    entry.refresh()
+  /** The reveal this screen holds: one round at a time. */
+  let revealing: { round: bigint; off: () => void } | undefined
+  const stopRevealing = () => {
+    revealing?.off()
+    revealing = undefined
   }
 
-  /** On each read and each second: follow this wallet's flip, and settle any whose round is out. */
+  /** The pot a bet would play, readied before the player picks; play readies it again when this fails. */
+  let prepared: bigint | undefined
+  const prepare = (snapshot: DoublerSnapshot) => {
+    const pot = playablePot(snapshot, state.get().revealed)
+    if (!account || pot === undefined || pot === prepared) return
+    prepared = pot
+    void bestEffort(
+      "unknown",
+      doubler.client(fragment).then((client) => client.prepare(pot)),
+    )
+  }
+
+  /** Shows the side the pending flip's round landed on, and, for this wallet's own flip, its outcome. */
+  const showReveal = (snapshot: DoublerSnapshot, landedHeads: boolean) => {
+    const { pending, config } = snapshot
+    if (!pending) return
+    const placed = state.get().flip
+    if (placed?.flip === pending.flip)
+      dispatch({
+        type: "outcome",
+        flip: placed.flip,
+        outcome: revealedOutcome(placed, landedHeads, config),
+      })
+    dispatch({
+      type: "revealed",
+      revealed: { flip: pending.flip, landedHeads, playerWon: landedHeads === pending.heads },
+    })
+    prepare(snapshot)
+  }
+
+  /** On each read and each second: follow this wallet's flip, and read any flip's side once its round is out. */
   const check = () => {
     const snapshot = read()
     if (!snapshot) return
+    prepare(snapshot)
     const s = state.get()
     const { pending } = snapshot
     if (pending?.mine && !s.flip)
@@ -121,28 +117,67 @@ export function openDoublerFlow(
       const outcome = flipOutcome(placed, snapshot.game, snapshot.config)
       if (outcome) dispatch({ type: "outcome", flip: placed.flip, outcome })
     }
-    const landsAt = flipLandsAt(snapshot, placed?.at)
-    const now = page.now()
-    if (
-      account &&
-      pending &&
-      pending.betBlock !== undefined &&
-      landsAt !== undefined &&
-      now >= landsAt + SETTLE_GRACE_MS &&
-      !s.settling &&
-      now >= s.settleAfter
-    )
-      void settle()
+    const landsAt = flipLandsAt(snapshot)
+    if (!pending || pending.targetRound === undefined || landsAt === undefined)
+      return stopRevealing()
+    const round = pending.targetRound
+    if (account && pending.mine)
+      doubler.follow(fragment, {
+        flip: pending.flip,
+        heads: pending.heads,
+        round,
+        at: landsAt,
+        payout: winPayout(pending.stake, snapshot.config),
+      })
+    if (page.now() < landsAt || revealing?.round === round) return
+    stopRevealing()
+    const reveal = doubler.reveal(String(round))
+    const shown = () => {
+      const r = reveal.get()
+      if (r.status !== "ready") return
+      const now = read()
+      if (now?.pending?.flip === pending.flip) showReveal(now, r.value)
+    }
+    revealing = { round, off: reveal.subscribe(shown) }
+    shown()
   }
+
+  /** A win someone else's settle paid to a bet account waits there for this. */
+  const sweep = () =>
+    void bestEffort(
+      "unknown",
+      runBackgroundOperation(
+        session,
+        { operationId: crypto.randomUUID(), flow: "doubler-sweep", summary: sides.sweepSummary },
+        async (op) => {
+          const client = await doubler.client(fragment)
+          const options = sendOptions(op)
+          let moved = 0n
+          for (
+            let batch = await client.sweep(options);
+            batch > 0n;
+            batch = await client.sweep(options)
+          )
+            moved += batch
+          return moved
+        },
+      ),
+    )
 
   return {
     state: state.readonly,
     start(signal) {
       const offs = [entry.subscribe(check), page.seconds.subscribe(check)]
-      signal.addEventListener("abort", () => offs.forEach((off) => off()))
+      signal.addEventListener("abort", () => {
+        offs.forEach((off) => off())
+        stopRevealing()
+        // A sweep holds the prover, and a bet tapped meanwhile would wait it out: it runs once the player leaves.
+        if (account) sweep()
+      })
       check()
-      // A win settled while this screen was closed is still on its bet address.
-      if (account) void bestEffort("unknown", sweep())
+      if (!account) return
+      // Ready for the countdown a bet shows the moment its passkey approves it.
+      void bestEffort("unknown", page.slotGrid.read())
     },
     openSheet: (pot) => dispatch({ type: "open", pot }),
     closeSheet: () => dispatch({ type: "close" }),
@@ -165,36 +200,60 @@ export function openDoublerFlow(
     showPot: () => dispatch({ type: "showPot" }),
     landed: () => dispatch({ type: "landed" }),
     async play() {
-      const { offered, heads, paying } = state.get()
-      if (paying || offered === undefined) return
-      const now = read()?.game
-      if (now && (now.stake > 0n || now.pot !== offered))
-        return dispatch({ type: "moved", pot: now.pot })
+      const { offered, heads, paying, revealed } = state.get()
+      const snapshot = read()
+      if (paying || offered === undefined || !snapshot) return
+      const { game } = snapshot
+      const pot = playablePot(snapshot, revealed)
+      if (pot !== offered) return dispatch({ type: "moved", pot: pot ?? game.pot })
+      // A flip still pending, its round out, is settled by this bet's batch, which then plays the next flip.
+      const flip = game.stake > 0n ? game.flips + 1n : game.flips
       dispatch({ type: "paying" })
+      let tossed = false
       try {
         const side = (heads ? sides.heads : sides.tails).toLowerCase()
-        const at = page.now()
-        const placed = await runOperation(
+        const grid = page.slotGrid.get()
+        await runOperation(
           session,
           {
-            operationId: operationId(),
+            operationId: crypto.randomUUID(),
             flow: "doubler-play",
             summary: fmt(copy.playSummary, { amount: doublerAmount(offered), side }),
           },
-          async (op) => (await doubler.client(fragment)).play(heads, offered, sendOptions(op)),
+          async (op) => {
+            // The row files beside the passkey prompt, never ahead of it: the prompt needs the click's window.
+            const row = doubler
+              .payload(fragment, offered, { flip, heads })
+              .then((payload) => op.transfer({ kind: "doubler-bet", payload }))
+            const client = await doubler.client(fragment)
+            const placed = await client.play(heads, offered, {
+              ...sendOptions(op),
+              // The coin goes up once the passkey approves; the bet proves and sends behind it.
+              onAuthorized: () => {
+                tossed = true
+                const predictedAt =
+                  grid.status === "ready"
+                    ? predictedLandsAt(snapshot.config, grid.value, page.now())
+                    : undefined
+                dispatch({
+                  type: "played",
+                  flip: { flip, pot: offered, stake: offered, heads, predictedAt },
+                })
+              },
+            })
+            await row
+            return placed
+          },
           (r) => r.txHash,
         )
-        dispatch({
-          type: "played",
-          flip: { flip: placed.flip, pot: offered, stake: offered, heads, at },
-        })
         entry.refresh()
       } catch (e) {
         if (isFlowCancelled(e)) return dispatch({ type: "cancelled" })
         entry.refresh()
-        const game = (await bestEffort("unknown", entry.read()))?.game
-        if (game && (game.stake > 0n || game.pot !== offered))
-          return dispatch({ type: "moved", pot: game.pot })
+        if (tossed) return dispatch({ type: "betFailed", flip, code: failureCodeOf(e) })
+        const now = await bestEffort("unknown", entry.read())
+        const next = now && playablePot(now, state.get().revealed)
+        if (now && next !== offered) return dispatch({ type: "moved", pot: next ?? now.game.pot })
         dispatch({ type: "playFailed", code: failureCodeOf(e) })
       }
     },

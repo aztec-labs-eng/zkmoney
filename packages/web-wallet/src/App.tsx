@@ -47,7 +47,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
-import { YourGamesScreen } from "./features/doubler/YourGamesScreen/YourGamesScreen"
+import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -449,6 +449,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ClaimPendingGate />}>
                                       {/* A picker: each way out is gated on its own. */}
                                       <Route path="send" element={<SendScreen />} />
+                                      <Route path="games" element={<GamesScreen />} />
                                       <Route path="contacts" element={<ContactsScreen />} />
                                       <Route element={<ActionGate action="requests" />}>
                                         <Route path={REQUESTS_PATH} element={<RequestsScreen />} />
@@ -487,17 +488,8 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="doubler/new"
                                         element={
                                           <>
-                                            <SendScreen />
+                                            <GamesScreen />
                                             <NewDoublerScreen />
-                                          </>
-                                        }
-                                      />
-                                      <Route
-                                        path="doubler/games"
-                                        element={
-                                          <>
-                                            <SendScreen />
-                                            <YourGamesScreen />
                                           </>
                                         }
                                       />

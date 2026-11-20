@@ -4,6 +4,7 @@ import { bn254 } from "@noble/curves/bn254"
 import { bytesToNumberBE, numberToBytesBE } from "@noble/curves/utils"
 import { keccak_256 } from "@noble/hashes/sha3"
 import { hexToBytes } from "@noble/hashes/utils"
+import { headsFromSignature } from "./doublerGame.js"
 import type { DrandBeacon, SettleWitness } from "./types.js"
 
 /**
@@ -280,4 +281,14 @@ function modInverse(a: bigint, m: bigint): bigint {
     ;[r0, r1, s0, s1] = [r1, r0 - q * r1, s1, s0 - q * s1]
   }
   return ((s0 % m) + m) % m
+}
+
+/**
+ * The side round `round` lands a flip on, read off its beacon before any settle: `fetchBeacon` checks the signature
+ * against drand's key, and the side is the contract's own rule. It skips the settle witness, which costs several
+ * times the check. Throws until the round is published.
+ */
+export async function revealRound(round: bigint, fetchFn: typeof fetch = fetch): Promise<boolean> {
+  const [sx, sy] = decodeSignature(await fetchBeacon(round, fetchFn))
+  return headsFromSignature(limbs(sx), limbs(sy))
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { NO_DOUBLER_GAMES, useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
@@ -23,10 +23,6 @@ export function SendScreen() {
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
   const { contactActivity, device } = session
-  const hasGames = useStore(
-    session.doublerGames?.view ?? NO_DOUBLER_GAMES,
-    (set) => set.records.length > 0,
-  )
   const sources = useStore(contactActivity)
   const latest = useMemo(() => recentPeople(contacts, sources, RECENT_COUNT), [contacts, sources])
   const ready = (hydrated || failed) && !!sources.hydrated
@@ -88,42 +84,6 @@ export function SendScreen() {
             {copy.howto}
             <span className={styles.sendHowtoCta}>{copy.open}</span>
           </button>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-send-option"
-            onClick={() => navigate("/doubler/new")}
-            data-testid="send-doubler"
-          >
-            <span className={styles.sendOptionBody}>
-              <span className="ww-send-option__icon">
-                <Icon name="coins" size={24} color="#fff" />
-              </span>
-              <span className="ww-send-option__text">
-                <span>{copy.doubler}</span>
-                <span>{copy.doublerLine}</span>
-              </span>
-            </span>
-            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-          </button>
-          {hasGames && (
-            <button
-              type="button"
-              className="zkm-btn-reset ww-send-option"
-              onClick={() => navigate("/doubler/games")}
-              data-testid="send-doubler-games"
-            >
-              <span className={styles.sendOptionBody}>
-                <span className="ww-send-option__icon">
-                  <Icon name="coins" size={24} color="#fff" />
-                </span>
-                <span className="ww-send-option__text">
-                  <span>{copy.doublerGames}</span>
-                  <span>{copy.doublerGamesLine}</span>
-                </span>
-              </span>
-              <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-            </button>
-          )}
         </div>
 
         <div className={styles.sendOr}>

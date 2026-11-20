@@ -1,0 +1,14 @@
+export default {
+  // Proposed copy, pending review.
+  title: "Games",
+  start: "Start a game",
+  // Moved verbatim from the Send screen's doubler row.
+  startLine: "Fund a pot from your balance and share its link. Anyone can play.",
+  // Proposed copy, pending review.
+  yours: "Your games",
+  empty: "No games yet. Start one, then share its link.",
+  opened: "Opened {date}",
+  open: "See its pot and treasury",
+  opening: "Opening…",
+  older: "Made with an older version",
+} as const

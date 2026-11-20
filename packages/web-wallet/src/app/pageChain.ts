@@ -52,6 +52,7 @@ import {
   type QueryFactory,
   type RegistryTagResolution,
   type SipaRecordRoute,
+  type DoublerPayload,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
@@ -551,6 +552,10 @@ export interface PageLoaders {
     save: (created: CreatedDoublerGame) => Promise<void>,
     options: DoublerSendOptions,
   ) => Promise<CreatedDoublerGame & { txHash: string }>
+  /** The side a drand round lands a flip on. */
+  doublerReveal: (round: bigint) => Promise<boolean>
+  /** The network and token a doubler operation's row files under. */
+  doublerRowBase: () => Promise<Pick<DoublerPayload, "networkId" | "token">>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

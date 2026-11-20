@@ -5,7 +5,11 @@ import {
   doublerScene,
   flipLandsAt,
   flipOutcome,
+  playablePot,
   POT_TTL_S,
+  predictedLandsAt,
+  roundAtOrAfter,
+  revealedOutcome,
   roundAt,
   winPayout,
   type PlacedFlip,
@@ -71,13 +75,47 @@ describe("doubler reads", () => {
     expect(flipOutcome(placed, game({ flips: 5n, pot: 10n * E }), config)).toBeUndefined()
   })
 
-  it("lands a flip at its target round, else the round its bet time gives", () => {
-    const at = roundAt(config, 100n)
-    expect(flipLandsAt({ config, pending: pending({ targetRound: 100n }) })).toBe(at)
-    // Round 100 is published at genesis + 297 s: a bet 30 s before lands on it.
-    const bet = GENESIS + 297n - 30n
-    expect(flipLandsAt({ config, pending: pending({ betTimestamp: Number(bet) }) })).toBe(at)
-    expect(flipLandsAt({ config, pending: pending() }, Number(bet) * 1000)).toBe(at)
+  it("reads a revealed side as this wallet's win or loss, paying the pot and the stake less the fee", () => {
+    expect(revealedOutcome(placed, placed.heads, config)).toEqual({
+      won: true,
+      landedHeads: placed.heads,
+      stake: placed.stake,
+      payout: winPayout(placed.pot, config),
+    })
+    expect(revealedOutcome(placed, !placed.heads, config)).toMatchObject({ won: false, payout: 0n })
+  })
+
+  it("stakes the open pot, or once a pending flip's round is out, the pot its settle leaves", () => {
+    const open = { game: game(), config, pending: undefined }
+    expect(playablePot(open, undefined)).toBe(open.game.pot)
+    expect(playablePot({ ...open, game: game({ pot: 0n }) }, undefined)).toBeUndefined()
+    const flipping = { game: game({ stake: 40n * E }), config, pending: pending({ flip: 4n }) }
+    expect(playablePot(flipping, undefined)).toBeUndefined()
+    const lost = { flip: 4n, landedHeads: false, playerWon: false }
+    expect(playablePot(flipping, lost)).toBe(flipping.game.pot + 40n * E)
+    expect(playablePot(flipping, { ...lost, playerWon: true })).toBeUndefined()
+    const funded = { ...flipping, game: game({ stake: 40n * E, treasury: config.seed }) }
+    expect(playablePot(funded, { ...lost, playerWon: true })).toBe(config.seed)
+    expect(playablePot(flipping, { ...lost, flip: 3n })).toBeUndefined()
+  })
+
+  it("predicts a bet's round from the slot it is sent in", () => {
+    const grid = { l1GenesisTime: Number(GENESIS), slotDuration: 72 }
+    // Sent 50 s into a slot: its block carries the slot's start, and its round is the first a settle delay later.
+    const slotStart = GENESIS + 72n * 10n
+    const sent = Number(slotStart + 50n) * 1000
+    expect(predictedLandsAt(config, grid, sent)).toBe(
+      roundAt(config, roundAtOrAfter(config, slotStart + config.settleDelay)),
+    )
+  })
+
+  it("lands a flip at its target round, and gives no time while its bet is landing", () => {
+    expect(flipLandsAt({ config, pending: pending({ targetRound: 100n }) })).toBe(
+      roundAt(config, 100n),
+    )
+    expect(flipLandsAt({ config, pending: pending({ betTimestamp: Number(GENESIS) }) })).toBe(
+      undefined,
+    )
     expect(flipLandsAt({ config, pending: pending() })).toBeUndefined()
     expect(flipLandsAt({ config, pending: undefined })).toBeUndefined()
   })
@@ -123,11 +161,37 @@ describe("doublerTransition", () => {
     expect(run([{ type: "showPot" }], shown)).toMatchObject({ view: "pot", flip: undefined })
   })
 
-  it("resumes a held flip without losing its send time", () => {
-    const flipping = run([{ type: "played", flip: { ...placed, at: 5 } }, { type: "showPot" }])
-    expect(run([{ type: "resume", flip: placed }], flipping)).toMatchObject({
+  it("resumes a held flip without replacing it", () => {
+    const flipping = run([{ type: "played", flip: placed }, { type: "showPot" }])
+    expect(run([{ type: "resume", flip: { ...placed, pot: 1n } }], flipping)).toMatchObject({
       view: "flip",
-      flip: { at: 5 },
+      flip: { pot: placed.pot },
     })
+  })
+
+  it("takes a bet that failed after the coin went up back to the pot, with its code", () => {
+    const flipping = run([
+      { type: "open", pot: placed.pot },
+      { type: "paying" },
+      { type: "played", flip: placed },
+    ])
+    expect(run([{ type: "betFailed", flip: 9n, code: "tx.failed" }], flipping)).toEqual(flipping)
+    expect(
+      run([{ type: "betFailed", flip: placed.flip, code: "tx.failed" }], flipping),
+    ).toMatchObject({
+      view: "pot",
+      flip: undefined,
+      sheet: true,
+      offered: placed.pot,
+      error: "tx.failed",
+    })
+  })
+
+  it("keeps the first side revealed for another player's flip", () => {
+    const revealed = { flip: 4n, landedHeads: true, playerWon: false }
+    const shown = run([{ type: "revealed", revealed }])
+    expect(
+      run([{ type: "revealed", revealed: { ...revealed, landedHeads: false } }], shown).revealed,
+    ).toBe(revealed)
   })
 })

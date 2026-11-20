@@ -8,5 +8,8 @@ export default {
   otherFlip: "A flip lands in {time}",
   landing: "A flip is landing",
   busy: "Flip in progress",
+  revealedWon: "Landed {side}. They won the pot.",
+  revealedYouWon: "Landed {side}. You won the pot.",
+  revealedLost: "Landed {side}. The pot doubles to {pot}.",
   open: "›",
 } as const

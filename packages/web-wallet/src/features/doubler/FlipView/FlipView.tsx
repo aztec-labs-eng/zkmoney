@@ -1,4 +1,4 @@
-/** The flip in the air: a countdown to its drand round, then the coin lands. */
+/** The flip in the air: the bet landing, then a countdown to its drand round, then the coin lands. */
 import { PrimaryGradientButton, ScreenNavBar } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { CoinToss } from "../CoinToss/CoinToss"
@@ -18,6 +18,7 @@ export function FlipView({
 }: {
   /** The side this wallet picked. */
   heads: boolean
+  /** When its round is out, ms; undefined while the bet is landing. */
   landsAt: number | undefined
   now: number
   /** The side it landed on, once known. */
@@ -32,9 +33,15 @@ export function FlipView({
       <div className={styles.stage}>
         <CoinToss landing={landing} onLanded={onLanded} />
         <div className={styles.title}>{copy.headsOrTails}</div>
-        <div className={styles.count} data-testid="doubler-countdown">
-          {countdown(left)}
-        </div>
+        {landsAt === undefined && !landing ? (
+          <div className={shared.muted} data-testid="doubler-bet-landing">
+            {copy.betLanding}
+          </div>
+        ) : (
+          <div className={styles.count} data-testid="doubler-countdown">
+            {countdown(left)}
+          </div>
+        )}
         <div className={shared.muted}>
           {fmt(copy.picked, { side: (heads ? sides.heads : sides.tails).toLowerCase() })}
         </div>

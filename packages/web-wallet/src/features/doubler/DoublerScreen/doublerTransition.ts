@@ -1,5 +1,6 @@
+/** The doubler screen's state machine: pure, so its tests drive it with events. */
 import type { ErrorCode } from "@obsidion/front-core"
-import type { FlipOutcome, PlacedFlip } from "../doubler"
+import type { FlipOutcome, PlacedFlip, RevealedFlip } from "../doubler"
 
 /** The doubler screen's own state; the game's comes from its Query. */
 export interface DoublerFlowState {
@@ -10,14 +11,14 @@ export interface DoublerFlowState {
   offered?: bigint
   /** The pot moved under the sheet to this: offer it instead. */
   moved?: bigint
+  /** The passkey prompt is up; the coin is tossed once it approves. */
   paying: boolean
   error?: ErrorCode
   /** The flip this wallet placed that the screen shows. */
   flip?: PlacedFlip
   outcome?: FlipOutcome
-  settling: boolean
-  /** No settle starts before this wall time, ms: the last one failed. */
-  settleAfter: number
+  /** The pending flip's side, once its round is out, whoever placed it. */
+  revealed?: RevealedFlip
 }
 
 export type DoublerEvent =
@@ -30,11 +31,10 @@ export type DoublerEvent =
   | { type: "cancelled" }
   | { type: "moved"; pot: bigint }
   | { type: "playFailed"; code: ErrorCode }
+  | { type: "betFailed"; flip: bigint; code: ErrorCode }
   | { type: "resume"; flip: PlacedFlip }
-  | { type: "settling" }
-  | { type: "settled" }
-  | { type: "settleFailed"; retryAt: number }
   | { type: "outcome"; flip: bigint; outcome: FlipOutcome }
+  | { type: "revealed"; revealed: RevealedFlip }
   | { type: "landed" }
   | { type: "showPot" }
 
@@ -43,8 +43,6 @@ export const INITIAL_DOUBLER: DoublerFlowState = {
   sheet: false,
   heads: true,
   paying: false,
-  settling: false,
-  settleAfter: 0,
 }
 
 export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): DoublerFlowState {
@@ -78,19 +76,19 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
       return { ...s, paying: false, moved: e.pot }
     case "playFailed":
       return { ...s, paying: false, error: e.code }
+    case "betFailed":
+      // The coin went up on the passkey's approval; the bet then never landed. Back to the pot, with why.
+      if (s.flip?.flip !== e.flip || s.outcome) return s
+      return { ...s, view: "pot", flip: undefined, sheet: true, offered: s.flip.pot, error: e.code }
     case "resume":
       // Only a flip the screen does not hold yet: a shown one keeps its send time.
       if (s.flip?.flip === e.flip.flip) return { ...s, view: "flip" }
       return { ...s, view: "flip", flip: e.flip, outcome: undefined }
-    case "settling":
-      return { ...s, settling: true }
-    case "settled":
-      return { ...s, settling: false }
-    case "settleFailed":
-      return { ...s, settling: false, settleAfter: e.retryAt }
     case "outcome":
       if (s.flip?.flip !== e.flip || s.outcome) return s
       return { ...s, outcome: e.outcome }
+    case "revealed":
+      return s.revealed?.flip === e.revealed.flip ? s : { ...s, revealed: e.revealed }
     case "landed":
       return s.outcome && s.view === "flip" ? { ...s, view: "result" } : s
     case "showPot":

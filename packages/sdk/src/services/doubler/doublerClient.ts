@@ -99,6 +99,7 @@ import type {
   DoublerGame,
   DoublerGameParams,
   DoublerLink,
+  DoublerPlayOptions,
   DoublerSendOptions,
   FlipResult,
   PendingFlip,
@@ -484,7 +485,7 @@ export async function createDoublerClient(
   const play = async (
     heads: boolean,
     expectedPot: bigint,
-    options?: DoublerSendOptions,
+    options?: DoublerPlayOptions,
   ): Promise<{ txHash: string; flip: bigint }> => {
     const game = await readGame()
     // A flip nobody settled yet (a loss, or a win its bettor has not claimed) settles first, inside this batch.
@@ -537,6 +538,7 @@ export async function createDoublerClient(
       [fundIntent],
       chainInfo,
     )
+    options?.onAuthorized?.()
     const { playCall } = await ready
     const txHash = await sendTeeBatch(
       signedDeps,

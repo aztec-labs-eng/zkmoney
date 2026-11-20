@@ -21,7 +21,7 @@ export default {
     pots: "Pots it seeds",
   },
   openFor: "Open game for {amount}",
-  openSummary: "with {amount}",
+  openSummary: "{amount} treasury",
   openedTitle: "Your game is open",
   openedNote: "Anyone with this link can play. Share it.",
   share: "Share the link",

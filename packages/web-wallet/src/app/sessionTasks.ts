@@ -62,6 +62,7 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
+  resolveAssetConstants,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -963,13 +964,14 @@ export function sessionTasks(session: Core) {
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
       /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
-      doubler: sessionDoubler(
-        page.query,
-        async () => ({
+      doubler: sessionDoubler({
+        query: page.query,
+        read: async () => ({
           wallet: await wallet.ready(),
           contractService: await contractService.ready(),
         }),
-        account &&
+        signer:
+          account &&
           (async () => {
             const kit = await sponsorDeps({ ...session, sipaDiscovery })
             const [sponsor, teeSigner, masterSecret] = await Promise.all([
@@ -987,10 +989,28 @@ export function sessionTasks(session: Core) {
               teeSigner,
             }
           }),
-        session.doublerGames,
-        page.now,
-        page.loaders,
-      ),
+        games: session.doublerGames,
+        now: page.now,
+        seconds: page.seconds,
+        operator: token && {
+          operations: session.operations,
+          prover: page.prover,
+          rowBase:
+            page.loaders.doublerRowBase ??
+            (async () => {
+              const [w, info] = await Promise.all([
+                wallet.ready(),
+                token.ready().then((t) => t.fetchTokenInformation()),
+              ])
+              const asset = resolveAssetConstants(deps.page.config.network).DAI
+              return {
+                networkId: w.networkId.toLowerCase(),
+                token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+              }
+            }),
+        },
+        fakes: page.loaders,
+      }),
     },
     close() {
       for (const stop of stops) stop()

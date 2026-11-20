@@ -86,6 +86,11 @@ export interface DoublerSendOptions {
   onTxHash?: (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
 }
 
+/** A play's options: a send's, and a call once the passkey approves the funding, before the proof begins. */
+export interface DoublerPlayOptions extends DoublerSendOptions {
+  onAuthorized?: () => void
+}
+
 /** A new game's terms: its first pot, the protocol's cut of each winning pot, and the treasury that funds both. */
 export interface DoublerGameParams {
   /** The pot every round opens with, paid from the treasury. */
@@ -120,7 +125,7 @@ export interface DoublerClient {
   play(
     heads: boolean,
     expectedPot: bigint,
-    options?: DoublerSendOptions,
+    options?: DoublerPlayOptions,
   ): Promise<{ txHash: string; flip: bigint }>
   /** Settles the pending flip once its round is out. Anyone holding the link can. */
   settle(options?: DoublerSendOptions): Promise<FlipResult>

@@ -17,8 +17,7 @@ import { claimChosenName } from "../features/onboarding/oxideOnboarding"
 import { decodeDoublerInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
-import { YourGamesScreen } from "../features/doubler/YourGamesScreen/YourGamesScreen"
-import { SendScreen } from "../features/contacts/SendScreen/SendScreen"
+import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game"
@@ -226,16 +225,20 @@ const DOUBLER_MOCKS = {
   "lost": { group: DOUBLER, about: "Play, flip, and lose: the pot doubles" },
   "beaten": { group: DOUBLER, about: "Someone flips first: the new pot is offered" },
   "pending-mine": { group: DOUBLER, about: "This wallet's flip in the air" },
-  "pending-other": { group: DOUBLER, about: "Another player's flip: the screen settles it" },
+  "pending-other": {
+    group: DOUBLER,
+    about: "Another player's flip: its side shows once its round is out",
+  },
   "expired": { group: DOUBLER, about: "Nobody played for 48h" },
   "admin": { group: DOUBLER, about: "Your game: its treasury shows, and a withdrawal lands" },
   "admin-failed": { group: DOUBLER, about: "Your game: the treasury withdrawal fails" },
-  "games": { group: DOUBLER, about: "Your games, one made with an older version" },
 } satisfies Record<string, MockListing>
 
 const GAME_MOCKS = {
   open: { group: DOUBLER, about: "Set up a game and open it (?wait=<s> sets the open's wait)" },
   failed: { group: DOUBLER, about: "Set up a game: the open fails" },
+  games: { group: DOUBLER, about: "Your games, one made with an older version" },
+  empty: { group: DOUBLER, about: "No games yet" },
 } satisfies Record<string, MockListing>
 
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
@@ -285,18 +288,12 @@ export function DevMock({
   if (area === "deposit")
     return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
+  if (area === "game" && (name === "games" || name === "empty")) return <GamesScreen />
   if (area === "game")
     return (
       <>
-        <SendScreen />
+        <GamesScreen />
         <NewDoublerScreen />
-      </>
-    )
-  if (area === "doubler" && name === "games")
-    return (
-      <>
-        <SendScreen />
-        <YourGamesScreen />
       </>
     )
   if (area === "doubler" && screens.doubler)

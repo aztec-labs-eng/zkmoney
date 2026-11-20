@@ -10,6 +10,7 @@ import {
 } from "@obsidion/front-core"
 import {
   decodeLinkFragment,
+  encodeDoublerInline,
   encodeLinkFragment,
   LinkKind,
   type DoublerGameParams,
@@ -18,12 +19,50 @@ import {
   sessionDoubler,
   type OpenedDoublerGame,
   type SessionDoubler,
+  type SessionDoublerDeps,
 } from "../../../src/features/doubler/doublerReads"
 import { openNewDoublerFlow } from "../../../src/features/doubler/NewDoublerScreen/newDoublerFlow"
 import { operationRecord, testSession } from "../../support/operations"
 
 /** These tests build no client: a read would fail them. */
 const noReads = () => Promise.reject(new WalletError("invariant", "no reads in this test"))
+
+/** A session doubler over the test page's queries, with nothing to read or sign unless a test gives it. */
+const doublerOver = (deps: Partial<SessionDoublerDeps>) =>
+  sessionDoubler({
+    query: testSession().page.query,
+    read: noReads,
+    signer: null,
+    games: null,
+    now: () => 0,
+    seconds: memoryStore(0).readonly,
+    operator: null,
+    ...deps,
+  })
+
+const TOKEN = {
+  address: "0x01",
+  name: "Dai",
+  symbol: "DAI",
+  decimals: 18,
+  logo: "",
+  price: 1,
+  amount: 0,
+}
+/** The test operator: the test session's operations, proving at once, filing rows on the test network. */
+const operatorOf = () => ({
+  operations: testSession().operations,
+  prover: { runBackground: <T>(start: () => Promise<T>) => start() },
+  rowBase: async () => ({ networkId: "test", token: TOKEN }),
+})
+/** An operation handle that keeps the rows it is given. */
+const handle = (operationId: string, rows: unknown[] = []) => ({
+  operationId,
+  sent: async () => {},
+  transfer: async (row: unknown) => {
+    rows.push(row)
+  },
+})
 
 const GAME: DoublerGameParams = { seed: 10n, feeBps: 500n, treasury: 1_000n }
 const SEED = Uint8Array.from({ length: 16 }, (_, i) => i)
@@ -103,15 +142,21 @@ describe("sessionDoubler.open", () => {
       },
     }
     let savedAtSend: number | undefined
-    const doubler = sessionDoubler(testSession().page.query, noReads, null, games, () => 1_000, {
-      async doublerOpen(_game, save) {
-        const created = await opened()
-        await save(created)
-        savedAtSend = saved.length
-        return created
+    const rows: unknown[] = []
+    const doubler = doublerOver({
+      games,
+      operator: operatorOf(),
+      now: () => 1_000,
+      fakes: {
+        async doublerOpen(_game, save) {
+          const created = await opened()
+          await save(created)
+          savedAtSend = saved.length
+          return created
+        },
       },
     })
-    const created = await doubler.open(GAME, { operationId: "op-1" })
+    const created = await doubler.open(GAME, handle("op-1", rows))
     expect(saved).toEqual([
       expect.objectContaining({
         game: created.game.toString().toLowerCase(),
@@ -120,10 +165,21 @@ describe("sessionDoubler.open", () => {
       }),
     ])
     expect(savedAtSend).toBe(1)
+    expect(rows).toEqual([
+      {
+        kind: "doubler-open",
+        payload: expect.objectContaining({
+          game: encodeDoublerInline(created.link),
+          amountAtomic: String(GAME.treasury),
+        }),
+      },
+    ])
   })
 
   it("refuses a visitor, who has no account to play from", async () => {
-    const doubler = sessionDoubler(testSession().page.query, noReads, null, null, () => 0)
-    await expect(doubler.open(GAME, {})).rejects.toMatchObject({ code: "wallet.notReady" })
+    const doubler = doublerOver({})
+    await expect(doubler.open(GAME, handle("op-2"))).rejects.toMatchObject({
+      code: "wallet.notReady",
+    })
   })
 })

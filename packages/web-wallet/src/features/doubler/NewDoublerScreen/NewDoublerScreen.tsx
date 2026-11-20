@@ -34,7 +34,7 @@ const icon = (
 )
 
 export function NewDoublerScreen() {
-  const back = useBack("/send")
+  const back = useBack("/games")
   const session = useSession()
   const flow = useScreenFlow({}, () => openNewDoublerFlow(session))
   const s = useStore(flow.state)

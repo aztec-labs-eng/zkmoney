@@ -4,7 +4,6 @@ import type { DoublerGameParams } from "@obsidion/sdk"
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
 import { failureCodeOf, isFlowCancelled, runOperation } from "../../operations/operations"
-import { sendOptions } from "../doublerReads"
 import { doublerAmount } from "../doubler"
 import { shortDoublerUrl } from "../../shortLinks"
 import copy from "./NewDoublerScreen.copy"
@@ -49,7 +48,7 @@ export function openNewDoublerFlow(
             flow: "doubler-open",
             summary: fmt(copy.openSummary, { amount: doublerAmount(confirming.treasury) }),
           },
-          (op) => session.doubler.open(confirming, sendOptions(op)),
+          (op) => session.doubler.open(confirming, op),
           (r) => r.txHash,
         )
         state.set({

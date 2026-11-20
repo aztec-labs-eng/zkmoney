@@ -577,6 +577,7 @@ export default migrated({
     "test/dev/captureSavings.test.ts",
     "test/features/savings/holdingRows.test.ts",
     "test/features/doubler/doubler.test.ts",
+    "test/features/doubler/doublerFollow.test.ts",
     "test/features/doubler/newDoublerFlow.test.ts",
   ],
 })

@@ -21,3 +21,4 @@ export {
 export { deriveBetAccount, type BetAccount, type BetTerms } from "./doublerBets.js"
 export * from "./doublerLinkCodec.js"
 export * from "./shortDoubler.js"
+export { revealRound } from "./drandWitness.js"

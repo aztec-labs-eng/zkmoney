@@ -3,7 +3,9 @@ import {
   DrandBeaconError,
   computeSettleWitness,
   fetchBeacon,
+  revealRound,
 } from "../../src/services/doubler/drandWitness.js"
+import { headsFromSignature } from "../../src/services/doubler/doublerGame.js"
 import type { DrandBeacon, SettleWitness } from "../../src/services/doubler/types.js"
 import { BEACONS, ROUND_2000000 } from "./drandVectors.js"
 
@@ -66,5 +68,21 @@ describe("fetchBeacon", () => {
     await expect(
       fetchBeacon(first.round, relay(second.round, signatureOf(second))),
     ).rejects.toBeInstanceOf(DrandBeaconError)
+  })
+})
+
+describe("revealRound", () => {
+  it.each(BEACONS.map((w) => [w.round, w] as const))(
+    "reads round %s's side off its verified beacon, as settle will",
+    async (round, witness) => {
+      expect(await revealRound(round, relay(round, signatureOf(witness)))).toBe(
+        await headsFromSignature(witness.sigX, witness.sigY),
+      )
+    },
+  )
+
+  it("throws while the round is not published", async () => {
+    const notYet = (async () => new Response("", { status: 404 })) as typeof fetch
+    await expect(revealRound(BEACONS[0].round, notYet)).rejects.toBeInstanceOf(DrandBeaconError)
   })
 })

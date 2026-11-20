@@ -1,7 +1,7 @@
 /** What the doubler screens read off a game's state; every clock is an argument. */
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import type { DoublerConfig, DoublerGame } from "@obsidion/sdk"
+import { type DoublerConfig, type DoublerGame, potAfterSettle } from "@obsidion/sdk"
 import { usdFigure } from "../../ui/format"
 import type { DoublerSnapshot } from "./doublerReads"
 
@@ -16,8 +16,8 @@ export interface PlacedFlip {
   pot: bigint
   stake: bigint
   heads: boolean
-  /** Wall time it was sent, ms; stands in for its block's time until that is found. */
-  at?: number
+  /** When its round is predicted out, ms, from the slot it was sent in: shown until its block is found. */
+  predictedAt?: number
 }
 
 export interface FlipOutcome {
@@ -26,6 +26,14 @@ export interface FlipOutcome {
   stake: bigint
   /** What the bettor got back, 0n on a loss. */
   payout: bigint
+}
+
+/** A pending flip whose round is out: the side it landed on, read before any settle. */
+export interface RevealedFlip {
+  flip: bigint
+  landedHeads: boolean
+  /** Whether the flip's player won. */
+  playerWon: boolean
 }
 
 export type DoublerScene =
@@ -67,44 +75,64 @@ export function roundAtOrAfter(config: Pick<DoublerConfig, "drandGenesis">, t: b
   return (t - config.drandGenesis + DRAND_PERIOD_S - 1n) / DRAND_PERIOD_S + 1n
 }
 
-/**
- * When the pending flip's round is out, ms: from its target round once its block is found, else
- * from `placedAt`, the send time of a flip this wallet placed. Undefined for another's flip whose
- * block is not found yet.
- */
-export function flipLandsAt(
-  { config, pending }: Pick<DoublerSnapshot, "config" | "pending">,
-  placedAt?: number,
-): number | undefined {
-  if (!pending) return undefined
-  if (pending.targetRound !== undefined) return roundAt(config, pending.targetRound)
-  const at =
-    pending.betTimestamp !== undefined
-      ? BigInt(pending.betTimestamp)
-      : placedAt !== undefined
-      ? BigInt(Math.ceil(placedAt / 1000))
-      : undefined
-  return at === undefined
-    ? undefined
-    : roundAt(config, roundAtOrAfter(config, at + config.settleDelay))
+/** When the pending flip's round is out, ms: undefined until its bet's block, and so its target round, is found. */
+export function flipLandsAt({
+  config,
+  pending,
+}: Pick<DoublerSnapshot, "config" | "pending">): number | undefined {
+  return pending?.targetRound === undefined ? undefined : roundAt(config, pending.targetRound)
 }
 
 /** What the pot screen shows at `now`, ms. */
-export function doublerScene(
-  snapshot: DoublerSnapshot,
-  now: number,
-  placedAt?: number,
-): DoublerScene {
+export function doublerScene(snapshot: DoublerSnapshot, now: number): DoublerScene {
   const { game, pending } = snapshot
   if (game.stake > 0n)
     return {
       kind: "pending",
       mine: pending?.mine ?? false,
-      landsAt: flipLandsAt(snapshot, placedAt),
+      landsAt: flipLandsAt(snapshot),
     }
   const endsAt = Number(game.openedAt + POT_TTL_S) * 1000
   if (game.pot === 0n || now >= endsAt) return { kind: "expired" }
   return { kind: "open", pot: game.pot, endsAt }
+}
+
+/**
+ * The pot a bet stakes now: the open pot, or, once the pending flip's round is out, the pot its settle leaves (the
+ * bet's batch settles it first): doubled after a loss, a fresh seed after a win. Undefined while a flip is in the air.
+ */
+export function playablePot(
+  { game, config, pending }: Pick<DoublerSnapshot, "game" | "config" | "pending">,
+  revealed: RevealedFlip | undefined,
+): bigint | undefined {
+  if (game.stake === 0n) return game.pot > 0n ? game.pot : undefined
+  if (!pending || revealed?.flip !== pending.flip) return undefined
+  const pot = potAfterSettle(game, config, revealed.playerWon)
+  return pot > 0n ? pot : undefined
+}
+
+/**
+ * When a flip sent at `now`, ms, is predicted to land: its block carries the start of the slot it lands in, taken as
+ * the current slot, and its round is the first at or after that plus the settle delay.
+ */
+export function predictedLandsAt(
+  config: Pick<DoublerConfig, "drandGenesis" | "settleDelay">,
+  grid: { l1GenesisTime: number; slotDuration: number },
+  now: number,
+): number {
+  const t = Math.floor(now / 1000)
+  const slotStart = t - ((t - grid.l1GenesisTime) % grid.slotDuration)
+  return roundAt(config, roundAtOrAfter(config, BigInt(slotStart) + config.settleDelay))
+}
+
+/** How `placed` lands on `landedHeads`: a win pays the pot and the stake less the fee. */
+export function revealedOutcome(
+  placed: PlacedFlip,
+  landedHeads: boolean,
+  config: Pick<DoublerConfig, "feeBps">,
+): FlipOutcome {
+  const won = landedHeads === placed.heads
+  return { won, landedHeads, stake: placed.stake, payout: won ? winPayout(placed.pot, config) : 0n }
 }
 
 /**

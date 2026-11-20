@@ -35,7 +35,7 @@ export type OperationFlow =
   | "migration-arrival"
   | "savings"
   | "doubler-play"
-  | "doubler-settle"
+  | "doubler-claim"
   | "doubler-sweep"
   | "doubler-open"
   | "doubler-withdraw"

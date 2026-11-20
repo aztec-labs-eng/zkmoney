@@ -8,7 +8,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { doublerShareUrl } from "../../shortLinks"
-import { doublerAmount, doublerScene, flipLandsAt, winPayout } from "../doubler"
+import { doublerAmount, doublerScene, flipLandsAt, playablePot, winPayout } from "../doubler"
 import shared from "../doubler.module.css"
 import { FlipView } from "../FlipView/FlipView"
 import { PotView } from "../PotView/PotView"
@@ -61,16 +61,18 @@ export function DoublerScreen({
     })
     void shareDoublerLink({ title: copy.title, text, url })
   }
+  const revealed = s.revealed?.flip === snapshot.pending?.flip ? s.revealed : undefined
+  const playPot = playablePot(snapshot, revealed)
   const again = () => {
     flow.showPot()
-    if (game.pot > 0n && game.stake === 0n) flow.openSheet(game.pot)
+    if (playPot !== undefined) flow.openSheet(playPot)
   }
 
   if (s.view === "result" && s.outcome)
     return (
       <ResultView
         outcome={s.outcome}
-        pot={game.stake === 0n ? game.pot : 0n}
+        pot={playPot ?? 0n}
         shareUrl={url}
         onShare={share}
         onAgain={again}
@@ -81,7 +83,7 @@ export function DoublerScreen({
     return (
       <FlipView
         heads={s.flip.heads}
-        landsAt={s.outcome ? undefined : flipLandsAt(snapshot, s.flip.at)}
+        landsAt={s.outcome ? undefined : flipLandsAt(snapshot) ?? s.flip.predictedAt}
         now={now}
         landing={s.outcome && { heads: s.outcome.landedHeads }}
         onLanded={flow.landed}
@@ -89,7 +91,7 @@ export function DoublerScreen({
       />
     )
 
-  const scene = doublerScene(snapshot, now, s.flip?.at)
+  const scene = doublerScene(snapshot, now)
   return (
     <>
       <PotView
@@ -97,7 +99,9 @@ export function DoublerScreen({
         pot={game.pot}
         config={config}
         now={now}
-        onPlay={() => (account ? flow.openSheet(game.pot) : navigate("/"))}
+        revealed={revealed}
+        playPot={playPot}
+        onPlay={() => (!account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot))}
         onShowFlip={flow.showFlip}
       />
       {account && <TreasurySection fragment={fragment} game={game} config={config} />}

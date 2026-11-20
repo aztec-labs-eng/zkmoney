@@ -151,11 +151,20 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(true),
   },
-  "doubler-settle": {
-    live: "Landing the coin",
-    settled: "Coin landed",
-    failed: "Couldn't land the coin",
-    busy: "Waiting for the coin to land",
+  "doubler-claim": {
+    live: "Claiming your winnings",
+    settled: "Winnings received",
+    failed: "Couldn't claim your winnings",
+    busy: "Waiting for your winnings",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Background: nothing lists it. It moves winnings someone else's settle left on a bet account.
+  "doubler-sweep": {
+    live: "Moving winnings",
+    failed: "Couldn't move winnings",
+    busy: "Waiting for your winnings",
     icon: "arrow.down.left",
     outcome: "operation",
     ...failures(false),
@@ -175,15 +184,6 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     settled: "Treasury withdrawn",
     failed: "Couldn't withdraw the treasury",
     busy: "Waiting for your treasury withdrawal",
-    icon: "arrow.down.left",
-    outcome: "operation",
-    ...failures(false),
-  },
-  // Background: nothing lists it.
-  "doubler-sweep": {
-    live: "Moving winnings",
-    failed: "Couldn't move winnings",
-    busy: "Waiting for your winnings",
     icon: "arrow.down.left",
     outcome: "operation",
     ...failures(false),
