@@ -40,6 +40,11 @@ export type OperationFlow =
   | "doubler-open"
   | "doubler-withdraw"
   | "doubler-withdraw-pot"
+  | "longshot-bet"
+  | "longshot-claim"
+  | "longshot-sweep"
+  | "longshot-open"
+  | "longshot-withdraw"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

@@ -198,6 +198,52 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(false),
   },
+  // Proposed copy, pending review: the Long shot game's operations.
+  "longshot-bet": {
+    live: "Taking your shot",
+    settled: "Shot taken",
+    failed: "Shot failed",
+    busy: "Waiting for your shot",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "longshot-claim": {
+    live: "Claiming your winnings",
+    settled: "Winnings received",
+    failed: "Couldn't claim your winnings",
+    busy: "Waiting for your winnings",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Background: nothing lists it. It moves winnings someone else's settle left on a bet account.
+  "longshot-sweep": {
+    live: "Moving winnings",
+    failed: "Couldn't move winnings",
+    busy: "Waiting for your winnings",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "longshot-open": {
+    live: "Opening a game",
+    settled: "Game open",
+    failed: "Couldn't open the game",
+    busy: "Waiting for your game to open",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "longshot-withdraw": {
+    live: "Withdrawing treasury",
+    settled: "Treasury withdrawn",
+    failed: "Couldn't withdraw the treasury",
+    busy: "Waiting for your treasury withdrawal",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

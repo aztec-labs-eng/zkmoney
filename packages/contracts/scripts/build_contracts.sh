@@ -107,7 +107,7 @@ find packages/contracts -name "codegenCache.json" -type f -delete
 # Define directories to skip codegen
 # link_locator, and the doubler and its bet account: only their artifacts are used; a typed wrapper would offer a
 # deploy nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "doubler/contracts/")
+SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "doubler/contracts/" "long_shot/contracts/")
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
@@ -194,6 +194,9 @@ SEARCH_ROOTS=()
 [[ -d "packages/contracts/doubler/contracts/doubler_contract" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_contract")
 [[ -d "packages/contracts/doubler/contracts/pot_doubler" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/pot_doubler")
 [[ -d "packages/contracts/doubler/contracts/doubler_bet" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_bet")
+# Long shot and its bet account, which reuse the doubler's drand verifier.
+[[ -d "packages/contracts/long_shot/contracts/long_shot_contract" ]] && SEARCH_ROOTS+=("packages/contracts/long_shot/contracts/long_shot_contract")
+[[ -d "packages/contracts/long_shot/contracts/long_shot_bet" ]] && SEARCH_ROOTS+=("packages/contracts/long_shot/contracts/long_shot_bet")
 
 # `aztec compile` arguments for a contract package.
 #

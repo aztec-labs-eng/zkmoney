@@ -2,7 +2,12 @@
 import { describe, expect, it } from "vitest"
 import { encodeRequestInline } from "@obsidion/front-core"
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { encodeDoublerInline, encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import {
+  encodeDoublerInline,
+  encodeLinkFragment,
+  encodeLongShotInline,
+  LinkKind,
+} from "@obsidion/sdk"
 import { pastedLinkRoute } from "../../../src/features/paylink/pastedLink"
 import { PAYLINK_FRAGMENT as VALID } from "../../fixtures/scanPayloads"
 
@@ -36,6 +41,18 @@ describe("pastedLinkRoute", () => {
     expect(pastedLinkRoute(`https://zk.money/pay/alice#${request}`)).toBe(`/request#${request}`)
     const doubler = encodeLinkFragment(LinkKind.Doubler, seed)
     expect(pastedLinkRoute(`https://wallet.zk.money/link#${doubler}`)).toBe(`/link#${doubler}`)
+    const longShot = encodeLinkFragment(LinkKind.LongShot, seed)
+    expect(pastedLinkRoute(`https://wallet.zk.money/link#${longShot}`)).toBe(`/link#${longShot}`)
+  })
+
+  it("routes a full Long shot link to /link", () => {
+    const fragment = encodeLongShotInline({
+      secret: Fr.random(),
+      classId: Fr.random(),
+      chainId: 1,
+      rollupVersion: 1,
+    })
+    expect(pastedLinkRoute(`https://wallet.zk.money/link#${fragment}`)).toBe(`/link#${fragment}`)
   })
 
   it("routes a full doubler link to /link", () => {

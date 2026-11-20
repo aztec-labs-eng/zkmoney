@@ -4,12 +4,21 @@
  */
 import { useMemo, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
-import { decodeDoublerInline, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import {
+  decodeDoublerInline,
+  decodeLinkFragment,
+  decodeLongShotInline,
+  LinkKind,
+} from "@obsidion/sdk"
 import { useSession } from "../../session/session"
 import {
   DoublerLinkView,
   ShortDoublerView,
 } from "../../features/doubler/DoublerLinkView/DoublerLinkView"
+import {
+  LongShotLinkView,
+  ShortLongShotView,
+} from "../../features/longShot/LongShotLinkView/LongShotLinkView"
 import { InvitationChrome } from "../../features/onboarding/InvitationChrome"
 import { LinkViewScreen } from "../../features/paylink/LinkViewScreen"
 import styles from "./LinkRoute.module.css"
@@ -20,6 +29,13 @@ export function LinkRoute() {
   const doubler = useMemo(() => {
     try {
       return decodeDoublerInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
+  const longShot = useMemo(() => {
+    try {
+      return decodeLongShotInline(fragment)
     } catch {
       return undefined
     }
@@ -36,6 +52,8 @@ export function LinkRoute() {
         <DoublerLinkView link={doubler} fragment={fragment} />
       </GameLinkFrame>
     )
+  if (short?.kind === LinkKind.LongShot) return <ShortLongShotView seed={short.seed} />
+  if (longShot) return <LongShotLinkView link={longShot} fragment={fragment} />
   return <LinkViewScreen />
 }
 
