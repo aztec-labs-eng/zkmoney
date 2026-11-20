@@ -101,7 +101,8 @@ export type Screenings = Query<[address: string, chainId: number | undefined], S
 export function screenings(query: QueryFactory, screener: AddressScreener): Screenings {
   return query<[address: string, chainId: number | undefined], ScreeningVerdict>("screening", {
     load: (address, chainId) => screener.screen(address, chainId),
-    stale: (verdict, ageMs) => !verdict.compliant && ageMs >= BLOCKED_TTL_MS,
+    stale: BLOCKED_TTL_MS,
+    final: (verdict) => verdict.compliant,
   })
 }
 

@@ -235,7 +235,8 @@ export function createSubscriptionChecks(query: QueryFactory) {
   return {
     held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
       load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
-      stale: (held) => !held,
+      stale: 0,
+      final: (held) => held,
     }),
     /** A subscribe of `key` landed. */
     landed: (key: string) => void landed.add(key),

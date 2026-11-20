@@ -515,7 +515,6 @@ function storeFor(
   const polls = options.query("portalCapacity", {
     load: refresh,
     poll: policy.refreshMs,
-    stale: (_, age) => state.get().status !== "fresh" || age >= policy.refreshMs,
   })(portalCapacityKeyId(key))
 
   return {
