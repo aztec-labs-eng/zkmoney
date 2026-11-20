@@ -1,12 +1,13 @@
 import type { ReactNode } from "react"
+import { Icon } from "./Icon"
 import { PillButton } from "./PillButton"
 
 export interface SectionHeaderProps {
   title: string
   /** Beside the title, such as a `SegmentedControl`. */
   accessory?: ReactNode
-  /** A "View all" pill at the end. */
-  action?: { label: string; onClick: () => void }
+  /** A "View all" at the end: a pill by default, or an underlined text link with `style: "link"`. */
+  action?: { label: string; onClick: () => void; style?: "pill" | "link" }
   /** Default "h2". */
   as?: "h2" | "h3"
   /** "muted" sets a smaller title in the secondary color, as a group label. */
@@ -31,12 +32,23 @@ export function SectionHeader({
         <Heading className="zkm-section-header__title">{title}</Heading>
         {accessory}
       </div>
-      {action && (
-        <PillButton
-          label={action.label}
-          trailingIcon="arrow-right-s-line"
+      {action?.style === "link" ? (
+        <button
+          type="button"
+          className="zkm-btn-reset zkm-pressable zkm-section-header__link"
           onClick={action.onClick}
-        />
+        >
+          {action.label}
+          <Icon name="arrow-right-s-line" size={16} />
+        </button>
+      ) : (
+        action && (
+          <PillButton
+            label={action.label}
+            trailingIcon="arrow-right-s-line"
+            onClick={action.onClick}
+          />
+        )
       )}
     </div>
   )

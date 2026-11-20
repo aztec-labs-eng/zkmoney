@@ -44,3 +44,11 @@ export const Hidden: Story = {
 export const WithBack: Story = {
   args: { title: "New request", back: { label: "Back", onClick: () => {} } },
 }
+
+/** A page reached from Savings, with the way back above its title. */
+export const BackLink: Story = {
+  args: {
+    title: "Earnings calculator",
+    back: { label: "Savings", onClick: () => {}, style: "link" },
+  },
+}

@@ -309,7 +309,7 @@ describe("MoveFundsSheet", () => {
       readAt: 1,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    expect(host.textContent).toContain("Move to Main Account")
+    expect(host.textContent).toContain("Move to Wallet")
     expect(host.textContent).toContain("Available: $714.28")
     act(() => button("MAX").click())
     await settle()

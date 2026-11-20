@@ -97,7 +97,7 @@ const layout = (page) =>
   })
 
 test(
-  "opening Add funds on a Savings page that scrolls leaves the page behind where it was",
+  "opening Add to Savings on a Savings page that scrolls leaves the page behind where it was",
   { timeout: 180_000 },
   async () => {
     for (const viewport of [
@@ -122,7 +122,7 @@ test(
         assert.ok(shut.scrolls, `${size}: Savings is taller than the screen`)
         assert.ok(shut.bar > 0, `${size}: this Chromium draws a scroll bar that takes room`)
 
-        await page.getByRole("button", { name: "Add funds", exact: true }).click()
+        await page.getByRole("button", { name: "Add to Savings", exact: true }).click()
         await page.locator("dialog.ww-modal-overlay[open]").waitFor()
         const open = await layout(page)
         assert.equal(open.overflow, "hidden", `${size}: the sheet stops the page scrolling`)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
@@ -8,9 +8,11 @@ import {
   MenuListRow,
   PageHeader,
   PrimaryGradientButton,
+  RatePill,
   SectionHeader,
   Shimmer,
   SkeletonBlock,
+  VaultCard,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
 import type { SavingsDirection } from "@obsidion/front-core"
@@ -22,7 +24,7 @@ import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
-import { EarningsCalculatorSheet, apyPercent } from "../../savings/EarningsCalculator"
+import { SAVINGS_CALCULATOR_PATH } from "../../savings/EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { SavingsArt } from "../../savings/SavingsArt"
@@ -34,6 +36,7 @@ import {
   selectHoldingRows,
   selectSavingsRate,
   selectVaultSwappable,
+  type HoldingRowView,
   type SavingsLine,
 } from "@obsidion/front-core"
 import { splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
@@ -58,12 +61,10 @@ import styles from "./SavingsScreen.module.css"
 /** Rows the activity section shows before its "View all". */
 const PREVIEW_ROWS = 3
 
-type Sheet =
-  | SavingsDirection
-  | { vault: string }
-  | { move: SavingsDirection; holdingId: string }
-  | { amount: string }
-  | "calculator"
+/** Digits that tick past the cents: four small decimals in all, as the frame draws them. */
+const TICKING_DIGITS = 2
+
+type Sheet = SavingsDirection | { vault: string } | { move: SavingsDirection; holdingId: string }
 
 /** A dollar figure split at its cents, as the hero sets them. */
 const splitCents = (text: string) => {
@@ -71,7 +72,7 @@ const splitCents = (text: string) => {
   return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
 }
 
-/** The Savings account: its worth and rate, its actions, each position, and its moves. */
+/** The Savings account: its worth, its actions, each vault, its moves, and the calculator. */
 export function SavingsScreen() {
   return (
     <ActivityDetailHost>
@@ -107,46 +108,20 @@ function SavingsHero({
     : estimate.value === undefined
     ? undefined
     : estimate.value + arriving
-  const apy = selectSavingsRate(savings, useActivityHost().feed.arriving.savingsInto)
-  const { earned } = estimate
-  const calculating =
-    estimate.value !== undefined && earned === undefined && selectEarnedPending(savings)
-  // Nothing in the slot: the console says why, with every input, once per change.
-  const unexplained =
-    !hidden && earned === undefined && !calculating
-      ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
-      : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (unexplained !== undefined) console.info(`[savings] earnings hidden: ${unexplained}`)
-  }, [unexplained])
-
   const figure = (() => {
     if (hidden) return { amount: HIDDEN_BALANCE }
     if (value === undefined) return { amount: "" }
     if (!estimate.ticking || held) return splitCents(usdAtomicFloor(value))
-    const { whole, ticking } = splitTicking(value)
+    const { whole, ticking } = splitTicking(value, TICKING_DIGITS)
     const { amount, fraction } = splitCents(whole)
     return { amount, fraction: `${fraction ?? ""}${ticking}` }
   })()
-  const parts = [
-    apy === undefined ? copy.noRate : fmt(copy.earning, { apy: apyPercent(apy) }),
-    ...(hidden
-      ? []
-      : earned !== undefined && earned > 0n
-      ? [fmt(copy.earned, { amount: usdAtomicFloor(earned) })]
-      : calculating
-      ? [copy.calculating]
-      : []),
-  ]
-
   return (
     <BalanceHeroCard
       {...figure}
       loading={!hidden && value === undefined}
       amountTestId="savings-balance"
-      caption={<span title={copy.earnedTitle}>{parts.join(copy.separator)}</span>}
-      captionTone={apy === undefined ? "default" : "positive"}
+      caption={copy.total}
       actions={actions}
     >
       {children}
@@ -154,14 +129,54 @@ function SavingsHero({
   )
 }
 
+/** A vault's card: its worth, and what it has earned or that it holds nothing. */
+function SavingsVaultCard({
+  row,
+  hidden,
+  onOpen,
+}: {
+  row: HoldingRowView
+  hidden: boolean
+  onOpen: () => void
+}) {
+  const face = holdingFace(row)
+  const empty = !row.held && (row.value ?? 0n) === 0n
+  const note = hidden
+    ? undefined
+    : empty
+    ? copy.empty
+    : row.earned !== undefined && row.earned > 0n
+    ? fmt(copy.earnedSoFar, { amount: usdAtomicFloor(row.earned) })
+    : undefined
+  return (
+    <VaultCard
+      icon={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
+      title={face.title}
+      badge={row.isNew ? <ComingSoonPill size="sm" label={copy.new} /> : undefined}
+      subtitle={face.subtitle}
+      rate={face.rate && <RatePill size="sm" label={face.rate} />}
+      value={
+        hidden
+          ? HIDDEN_BALANCE
+          : row.value === undefined
+          ? copy.unvalued
+          : usdAtomicFloor(row.value)
+      }
+      note={note}
+      noteTone={empty ? "muted" : "positive"}
+      ariaLabel={fmt(copy.openVault, { name: face.title })}
+      testId="savings-vault"
+      onClick={onOpen}
+    />
+  )
+}
+
 function Savings() {
   const navigate = useNavigate()
   const guard = useActionGuard()
-  const { database, device, page, balances, vaultSwapTargets } = useSession()
+  const { database, device, page, vaultSwapTargets } = useSession()
   const hidden = useStore(device, (s) => s.hideBalances)
-  const balance = useStore(balances.view)
   const savings = useSavings()
-  const savingsOffered = useSavingsAvailable()
   const { feed } = useActivityHost()
   const totals = useAccountTotals(feed)
   const { items, hydrated } = feed.savings
@@ -170,26 +185,23 @@ function Savings() {
     selectVaultSwappable(savings, targets),
   )
   const rows = selectHoldingRows(savings, page.config.holdingCopy, feed.arriving.vaultSwapping)
-  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  // A move in needs a vault the profile still lists; with none, only a move out can go.
+  const canAdd = savings.lines.length === 0 || moveInLine(savings) !== undefined
   const [sheet, setSheet] = useState<Sheet | null>(null)
-  const openMove = (direction: SavingsDirection, amount?: string) =>
-    guard("savings", () =>
-      setSheet(direction === "in" && amount !== undefined ? { amount } : direction),
-    )
+  const openMove = (direction: SavingsDirection) => guard("savings", () => setSheet(direction))
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
 
-  const add: HomeQuickAction = {
-    title: copy.actions.add,
-    icon: "arrow-down-line",
-    onClick: () => openMove("in"),
-  }
-  const moveOut: HomeQuickAction = {
-    title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
-    icon: "arrow-left-right-fill",
-    onClick: () => openMove("out"),
-  }
-  const actions = [...(savingsOffered ? [add] : []), ...(savings.lines.length > 0 ? [moveOut] : [])]
+  const actions: HomeQuickAction[] = [
+    ...(canAdd
+      ? [{ title: copy.actions.add, icon: "arrow-down-line", onClick: () => openMove("in") }]
+      : []),
+    {
+      title: vaultSwappable ? copy.actions.moveFunds : copy.actions.moveOut,
+      icon: "arrow-left-right-fill",
+      onClick: () => openMove("out"),
+    },
+  ]
 
   return (
     <>
@@ -220,55 +232,24 @@ function Savings() {
           className={styles.section}
           data-testid="savings-holdings"
           data-hydrated={rows.length > 0 || undefined}
-          aria-busy={savingsOffered && rows.length === 0}
+          aria-busy={rows.length === 0}
         >
-          <SectionHeader title={copy.position} />
-          <div className={styles.lists}>
+          <SectionHeader title={copy.vaults} />
+          <div className={styles.vaults}>
             {rows.length > 0 ? (
-              <MenuList ariaLabel={copy.position}>
-                {rows.map((row) => {
-                  const face = holdingFace(row)
-                  const rateName = row.words?.rateName
-                  const subtitle = [
-                    row.exitOnly ? face.subtitle : rateName && row.symbol,
-                    face.rate,
-                  ]
-                    .filter(Boolean)
-                    .join(copy.separator)
-                  return (
-                    <MenuListRow
-                      key={row.id}
-                      leading={<CoinIcon token={{ icon: face.icon }} size={COIN} />}
-                      title={rateName ?? face.title}
-                      badge={row.isNew ? <ComingSoonPill size="sm" label={copy.new} /> : undefined}
-                      subtitle={subtitle || undefined}
-                      value={
-                        hidden
-                          ? HIDDEN_BALANCE
-                          : row.value === undefined
-                          ? copy.unvalued
-                          : usdAtomicFloor(row.value)
-                      }
-                      onClick={() => setSheet({ vault: row.id })}
-                    />
-                  )
-                })}
-              </MenuList>
+              rows.map((row) => (
+                <SavingsVaultCard
+                  key={row.id}
+                  row={row}
+                  hidden={hidden}
+                  onOpen={() => setSheet({ vault: row.id })}
+                />
+              ))
             ) : (
-              savingsOffered && (
-                <Shimmer active>
-                  <SkeletonBlock width="100%" height={72} radius={16} />
-                </Shimmer>
-              )
+              <Shimmer active>
+                <SkeletonBlock width="100%" height={178} radius={16} />
+              </Shimmer>
             )}
-            <MenuList ariaLabel={copy.calculator.title}>
-              <MenuListRow
-                icon="calculator"
-                title={copy.calculator.title}
-                subtitle={copy.calculator.subtitle}
-                onClick={() => setSheet("calculator")}
-              />
-            </MenuList>
           </div>
         </section>
         <section className={styles.section}>
@@ -278,6 +259,7 @@ function Savings() {
               hydrated && items.length > 0
                 ? {
                     label: copy.viewAll,
+                    style: "link",
                     onClick: () => navigate(`${ACTIVITY_PATH}?account=savings`),
                   }
                 : undefined
@@ -288,28 +270,29 @@ function Savings() {
           ) : items.length === 0 ? (
             <div className={styles.cta}>
               <SavingsArt />
-              {savingsOffered && (
+              {canAdd && (
                 <PrimaryGradientButton title={copy.addToSavings} onClick={() => openMove("in")} />
               )}
             </div>
           ) : (
             <div className={styles.rows}>
               {items.slice(0, PREVIEW_ROWS).map((item) => (
-                <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} />
+                <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} unsigned />
               ))}
             </div>
           )}
         </section>
+        <MenuList ariaLabel={copy.calculator.title}>
+          <MenuListRow
+            icon="line-chart-line"
+            title={copy.calculator.title}
+            subtitle={copy.calculator.subtitle}
+            onClick={() => navigate(SAVINGS_CALCULATOR_PATH)}
+          />
+        </MenuList>
       </div>
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
-      )}
-      {sheet !== null && typeof sheet === "object" && "amount" in sheet && (
-        <MoveFundsSheet
-          direction="in"
-          initialAmount={sheet.amount}
-          onClose={() => setSheet(null)}
-        />
       )}
       {sheet !== null && typeof sheet === "object" && "vault" in sheet && (
         <VaultDetails
@@ -323,17 +306,6 @@ function Savings() {
         <MoveFundsSheet
           direction={sheet.move}
           holdingId={sheet.holdingId}
-          onClose={() => setSheet(null)}
-        />
-      )}
-      {sheet === "calculator" && (
-        <EarningsCalculatorSheet
-          apy={apy ?? moveInLine(savings)?.price?.rate}
-          balances={{
-            savings: savingsTotal(savings),
-            main: balance.known ? balance.main?.atomic ?? 0n : undefined,
-          }}
-          onMove={(amount) => (savingsOffered ? openMove("in", String(amount)) : setSheet(null))}
           onClose={() => setSheet(null)}
         />
       )}

@@ -41,6 +41,39 @@ export function projectValueAtomic(
   return valueAtomic + (valueAtomic * BigInt(Math.round(growth * 1e18))) / SHARE
 }
 
+/**
+ * The years `amount` takes at `rate`, compounding, to earn back `fee`: what a move in costs against
+ * what it earns. Undefined when it never does: no amount, or a rate at or below zero. Zero for no
+ * fee.
+ */
+export function savingsFeePaybackYears(
+  amount: bigint,
+  fee: bigint,
+  rate: bigint,
+): number | undefined {
+  if (fee <= 0n) return 0
+  const apy = yearly(rate)
+  if (amount <= 0n || !(apy > 0)) return undefined
+  return Math.log1p(Number(fee) / Number(amount)) / Math.log1p(apy)
+}
+
+/** A move in whose fee its first year's earnings would not cover gets a heads-up. */
+export const SAVINGS_FEE_PAYBACK_NOTICE_YEARS = 1
+
+/**
+ * The years a move in takes to earn back its fee, when that is past
+ * `SAVINGS_FEE_PAYBACK_NOTICE_YEARS`: the case the move sheet warns of. Undefined when it pays
+ * back sooner, and when it never can, since a rate unread or at zero says nothing about the vault.
+ */
+export function savingsFeePaybackNotice(
+  amount: bigint,
+  fee: bigint,
+  rate: bigint,
+): number | undefined {
+  const years = savingsFeePaybackYears(amount, fee, rate)
+  return years !== undefined && years > SAVINGS_FEE_PAYBACK_NOTICE_YEARS ? years : undefined
+}
+
 export interface SavingsProjectionYear {
   year: number
   /** The start amount plus every top-up so far. */

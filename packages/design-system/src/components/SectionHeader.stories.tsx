@@ -19,6 +19,14 @@ export const WithViewAll: Story = {
   args: { title: "Transactions", action: { label: "View all", onClick: () => {} } },
 }
 
+/** "View all" as a text link, as Savings' Transactions. */
+export const WithViewAllLink: Story = {
+  args: {
+    title: "Transactions",
+    action: { label: "View all", onClick: () => {}, style: "link" },
+  },
+}
+
 export const WithAccessory: Story = {
   args: {
     title: "Requests",

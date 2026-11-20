@@ -14,8 +14,11 @@ export interface SegmentedControlProps<T extends string> {
   value: T
   onChange: (value: T) => void
   ariaLabel: string
-  /** "brand" is the larger control a setting uses, as Light and Dark: the selected segment takes the brand gradient. */
-  variant?: "default" | "brand"
+  /**
+   * "brand" is the larger control a setting uses, as Light and Dark: the selected segment takes the
+   * brand gradient. "pills" sets each option apart as its own 40px pill, as the calculator's 1Y to 30Y.
+   */
+  variant?: "default" | "brand" | "pills"
   /** Spans its container, each segment an equal share, as New request's "Who from?". */
   fill?: boolean
 }
@@ -33,7 +36,7 @@ export function SegmentedControl<T extends string>({
     <div
       className={[
         "zkm-segmented",
-        variant === "brand" && "zkm-segmented--brand",
+        variant !== "default" && `zkm-segmented--${variant}`,
         fill && "zkm-segmented--fill",
       ]
         .filter(Boolean)

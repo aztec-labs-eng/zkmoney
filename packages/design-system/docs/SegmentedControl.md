@@ -1,12 +1,23 @@
 ---
 category: Navigation
 ---
-A capsule of two or three segments that switches the list under it, as Received and Sent beside the Requests heading. The selected segment sits on a lighter capsule; the others read in the secondary color. It renders as a `tablist`, so each segment is a `tab` with `aria-selected`.
 
-An option can lead with an `icon`, and `selectedIcon` swaps it while the option is selected (an outline sun, a filled moon).
+A capsule of two or three segments that switches the list under it, as Received and Sent beside the
+Requests heading. The selected segment sits on a lighter capsule; the others read in the secondary
+color. It renders as a `tablist`, so each segment is a `tab` with `aria-selected`.
 
-`variant="brand"` is the larger control a setting uses, as Appearance's Light and Dark: a 2px-padded track, 14px labels, and the selected segment on the brand gradient.
+An option can lead with an `icon`, and `selectedIcon` swaps it while the option is selected (an
+outline sun, a filled moon).
 
-`fill` spans the control across its container, each segment an equal share with its label centered, as New request's "Who from?" (`A contact` / `Anyone`). With `variant="brand"` it is 40px tall.
+`variant="brand"` is the larger control a setting uses, as Appearance's Light and Dark: a 2px-padded
+track, 14px labels, and the selected segment on the brand gradient.
 
-Use it to switch between views of one list, or between a setting's two or three values. To filter a long list by several categories, use `FilterChips`.
+`fill` spans the control across its container, each segment an equal share with its label centered,
+as New request's "Who from?" (`A contact` / `Anyone`). With `variant="brand"` it is 40px tall.
+
+Use it to switch between views of one list, or between a setting's two or three values. To filter a
+long list by several categories, use `FilterChips`.
+
+`variant="pills"` sets each option apart as its own 40px pill on `--surface-faint`, spanning the
+container in equal shares, the selected one on `--surface-segment-selected`, as the earnings
+calculator's 1Y, 5Y, 10Y and 30Y.

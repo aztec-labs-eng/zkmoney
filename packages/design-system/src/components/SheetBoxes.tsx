@@ -17,6 +17,8 @@ export interface Fact {
   value: ReactNode
   /** Breakdown behind an info icon beside the label. */
   hint?: FactHint
+  /** A line under the fact, across the box, as what a fee includes. */
+  note?: ReactNode
 }
 
 export interface FactBoxProps {
@@ -25,6 +27,8 @@ export interface FactBoxProps {
   head?: ReactNode
   /** `columns` sets each value beside its label, for facts that read as sentences. */
   layout?: "split" | "columns"
+  /** Facts under the others, past a divider, such as the total a move costs. */
+  summary?: Fact[]
 }
 
 /**
@@ -124,23 +128,44 @@ function FactHintButton({ hint }: { hint: FactHint }) {
 }
 
 /** Label and value lines in a bordered box: cost, time, what was charged. */
-export function FactBox({ facts, head, layout = "split" }: FactBoxProps) {
+export function FactBox({ facts, head, layout = "split", summary }: FactBoxProps) {
   const columns = layout === "columns" ? " zkm-fact-box--columns" : ""
-  const rows = facts.map((fact, i) => (
-    <div key={i} className="zkm-fact-box__row">
-      <dt className="zkm-fact-box__label">
-        {fact.label}
-        {fact.hint && <FactHintButton hint={fact.hint} />}
-      </dt>
-      <dd className="zkm-fact-box__value">{fact.value}</dd>
-    </div>
-  ))
-  if (head === undefined) return <dl className={`zkm-sheet-card zkm-fact-box${columns}`}>{rows}</dl>
+  const rowsOf = (list: Fact[]) =>
+    list.map((fact, i) => (
+      <div
+        key={i}
+        className={
+          fact.note === undefined
+            ? "zkm-fact-box__row"
+            : "zkm-fact-box__row zkm-fact-box__row--noted"
+        }
+      >
+        <dt className="zkm-fact-box__label">
+          {fact.label}
+          {fact.hint && <FactHintButton hint={fact.hint} />}
+        </dt>
+        <dd className="zkm-fact-box__value">{fact.value}</dd>
+        {fact.note !== undefined && <dd className="zkm-fact-box__note">{fact.note}</dd>}
+      </div>
+    ))
+  const rows = rowsOf(facts)
+  if (head === undefined && summary === undefined)
+    return <dl className={`zkm-sheet-card zkm-fact-box${columns}`}>{rows}</dl>
   return (
     <div className="zkm-sheet-card zkm-fact-box">
-      {head}
-      <hr className="zkm-fact-box__divider" />
+      {head !== undefined && (
+        <>
+          {head}
+          <hr className="zkm-fact-box__divider" />
+        </>
+      )}
       <dl className={`zkm-fact-box__list${columns}`}>{rows}</dl>
+      {summary !== undefined && summary.length > 0 && (
+        <>
+          <hr className="zkm-fact-box__divider" />
+          <dl className={`zkm-fact-box__list${columns}`}>{rowsOf(summary)}</dl>
+        </>
+      )}
     </div>
   )
 }

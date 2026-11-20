@@ -9,9 +9,9 @@
   display: flex;
   flex-direction: column;
 }
-.lists {
-  display: flex;
-  flex-direction: column;
+.vaults {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: var(--space-12);
 }
 .rows {

@@ -132,10 +132,26 @@ export function ActivityFeedEntry({ item, source }: { item: FeedItem; source: En
 }
 
 /** One Savings move, as the Savings account sees it. */
-export function SavingsFeedEntry({ item, vaults }: { item: MoveItem; vaults: VaultFaces }) {
+export function SavingsFeedEntry({
+  item,
+  vaults,
+  unsigned = false,
+}: {
+  item: MoveItem
+  vaults: VaultFaces
+  /** The amount without its sign, as the Savings page lists its moves; the line says which way. */
+  unsigned?: boolean
+}) {
   const host = useActivityHost()
   const words = moveWords(item, "savings", { host, vaults })
-  return <Entry item={item} words={{ ...words, amount: rowFigure(words.amount) }} type="moves" />
+  const amount = rowFigure(words.amount)
+  return (
+    <Entry
+      item={item}
+      words={{ ...words, amount: unsigned ? amount.replace(/^[+-]/, "") : amount }}
+      type="moves"
+    />
+  )
 }
 
 /**

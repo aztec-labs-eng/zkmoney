@@ -296,3 +296,13 @@ export {
   type ActiveFilter,
   type ActiveFiltersProps,
 } from "./components/ActiveFilters"
+// ---- Savings ----
+export { VaultCard, type VaultCardProps } from "./components/VaultCard"
+export {
+  StackedBarChart,
+  chartTicks,
+  type StackedBar,
+  type StackedBarChartProps,
+  type StackedBarSeries,
+} from "./components/StackedBarChart"
+export { StepperField, type StepperFieldProps } from "./components/StepperField"
