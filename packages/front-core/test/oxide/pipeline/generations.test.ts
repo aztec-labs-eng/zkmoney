@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { sipaCursorKey, sipaSetsKey } from "../../../src/engine/sipaDeposits"
+import { sipaCursorKey, sipaSetsKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   L2_TOKEN,

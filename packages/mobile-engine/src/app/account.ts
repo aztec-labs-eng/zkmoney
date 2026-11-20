@@ -30,7 +30,7 @@ import {
   type QueryFactory,
   type ReadonlyStore,
   type SipaRow,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   DEFAULT_CONTRACTS,
   PaylinkService,

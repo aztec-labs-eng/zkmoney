@@ -22,9 +22,9 @@ import {
   paylinkRowView,
   truncateMiddle,
   type PaylinkRowStatusLabel,
-  useStore,
   withOperation,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,

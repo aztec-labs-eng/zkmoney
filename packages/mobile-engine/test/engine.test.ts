@@ -6,7 +6,7 @@ import {
   memoryStore,
   openDatabase,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"

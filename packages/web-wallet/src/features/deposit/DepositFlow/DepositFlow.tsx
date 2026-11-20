@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { Icon, PrimaryGradientButton, RowChevron } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"

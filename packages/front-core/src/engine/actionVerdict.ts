@@ -6,9 +6,9 @@
  * registration that owes it. Withdraw refunds an old version's funds to L1 before anything else,
  * since that needs none of them.
  */
-import { balanceMoving, rerootPending, type BackupRotationRecord } from "./backupRotations"
-import type { RecordSet } from "./persistentStore"
-import { derived, type ReadonlyStore } from "./store"
+import { balanceMoving, rerootPending, type BackupRotationRecord } from "./backup/backupRotations"
+import type { RecordSet } from "./store/persistentStore"
+import { derived, type ReadonlyStore } from "./store/store"
 
 export type WalletAction =
   | "send"

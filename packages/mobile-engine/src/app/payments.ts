@@ -16,7 +16,7 @@ import {
   RequestLinkMintError,
   type Contacts,
   type RegistryTagResolution,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   DEFAULT_CONTRACTS,
   encodeLinkFragment,

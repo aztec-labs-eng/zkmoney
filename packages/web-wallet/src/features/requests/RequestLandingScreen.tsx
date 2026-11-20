@@ -22,9 +22,9 @@ import {
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useStore,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {

@@ -12,15 +12,15 @@ import {
   sweepLinks,
 } from "../core/services/paylink/PaylinkClaimReconciler"
 import { rebuildPaylinks, type PaylinkRescanDeps } from "../core/services/paylink/paylinkRescan"
-import type { Database } from "./database"
+import type { Database } from "./store/database"
 import { bestEffort } from "./errors"
-import type { After } from "./milestones"
-import type { Operations } from "./operations"
-import type { Paylinks } from "./paylinks"
-import { task, within, type Task } from "./runtime"
-import type { Service } from "./service"
-import { memoryStore, type ReadonlyStore } from "./store"
-import type { Transfers } from "./transfers"
+import type { After } from "./runtime/milestones"
+import type { Operations } from "./operations/operations"
+import type { Paylinks } from "./paylinks/paylinks"
+import { task, within, type Task } from "./runtime/runtime"
+import type { Service } from "./runtime/service"
+import { memoryStore, type ReadonlyStore } from "./store/store"
+import type { Transfers } from "./transfers/transfers"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }

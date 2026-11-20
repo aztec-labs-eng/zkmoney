@@ -2,8 +2,8 @@
 /** The claim half: the pending sweeps the scan half left, claimed with no L1 read of its own. */
 import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { arrivingFunds } from "../../../src/engine/activityFeed"
-import { sipaSweepsReceived } from "../../../src/engine/sipaDeposits"
+import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
+import { sipaSweepsReceived } from "../../../src/engine/deposits/sipaDeposits"
 import { FEE, L2_TOKEN, pipelineWorld } from "./world"
 
 const ONE = 10n ** 18n

@@ -6,7 +6,8 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import { useStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import type { QueryState, ReadonlyStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { claimSponsorContext } from "./claimSponsorship"
 import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
 import { RAIL_REGISTERED } from "./rails"

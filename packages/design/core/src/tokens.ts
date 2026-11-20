@@ -553,8 +553,7 @@ export const textStyles = {
     font: "font-body",
     size: 17,
     weight: 600,
-    leading: 20,
-    note: "the balance's cents, after its dollars",
+    note: "the balance's cents, inside their dollars' line. No line height, because Android gives a nested span's line height to its whole line",
     platforms: ["native"],
   },
   "app-amount": {

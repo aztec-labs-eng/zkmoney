@@ -6,9 +6,9 @@ import {
   actionVerdicts,
   type ActionReads,
 } from "../../src/engine/actionVerdict"
-import type { BackupRotationRecord } from "../../src/engine/backupRotations"
-import type { RecordSet } from "../../src/engine/persistentStore"
-import { memoryStore } from "../../src/engine/store"
+import type { BackupRotationRecord } from "../../src/engine/backup/backupRotations"
+import type { RecordSet } from "../../src/engine/store/persistentStore"
+import { memoryStore } from "../../src/engine/store/store"
 
 type State = Parameters<typeof actionVerdict>[1]
 type Action = Parameters<typeof actionVerdict>[0]
