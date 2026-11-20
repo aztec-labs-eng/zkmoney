@@ -27,6 +27,7 @@ const cases = [
     ["deviceStorage:webwallet.hide"],
   ],
   ["allowed device key", WEB, `deviceStorage.setItem("webwallet.endpoints", v)`, []],
+  ["the theme is a device key", WEB, `localStorage.getItem("webwallet.theme")`, []],
   ["localStorage literal", WEB, `window.localStorage.removeItem('a.b')`, ["localStorage:a.b"]],
   ["allowed tab prefix", WEB, "const key = `zkm.once.${name}`\nsessionStorage.getItem(key)", []],
   [

@@ -269,7 +269,7 @@ ranking, and nothing in it imports web-wallet. It holds no domain yet: each move
 `web-wallet/src/features/`.
 
 **6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
-Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
+Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
 
 ### Where the config-client leaf sits
 

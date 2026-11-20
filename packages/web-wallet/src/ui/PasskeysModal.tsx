@@ -29,6 +29,7 @@ import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
 import { fmt } from "../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">
@@ -181,7 +182,7 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       state.status === "ready" &&

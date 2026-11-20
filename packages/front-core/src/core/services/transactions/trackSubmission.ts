@@ -88,6 +88,7 @@ export function trackSubmission(
       if (!txHash) return null
       try {
         if (isFailedSubmission(await node.getTxReceipt(TxHash.fromString(txHash)))) return null
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       } catch {
         // No receipt is not evidence of failure.
       }

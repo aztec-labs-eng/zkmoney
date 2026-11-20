@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
+import { COPIED_MS } from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
 import { testScreenings } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -221,10 +222,11 @@ describe("DepositScreen after an unresolved desktop send", () => {
     )
   /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     try {
       await act(async () => byTestId("deposit-copy")!.click())
-      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)))
+      // The copied note ends on the first Page clock second past its two.
+      await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     } finally {
       vi.useRealTimers()
     }
@@ -508,8 +510,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
       fee,
       floor: fee + 1n,
       ask: 10n ** 18n,
-      onFunded: () => {},
-      onShown: () => {},
     }
     await renderRouted()
     await openSheet(SECOND)

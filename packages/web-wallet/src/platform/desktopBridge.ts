@@ -146,6 +146,7 @@ export interface DesktopL1SubmitParams {
  */
 export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Promise<Hex> {
   const bridge = getDesktopL1Bridge()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!bridge) throw new Error("Desktop L1 bridge is not available")
   // An older launcher would ignore `recheck` and let the helper send unchecked.
   if (params.recheck && !bridge.capabilities.includes("recheck")) {
@@ -163,6 +164,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
   })
   if (createResponse.status === 409) throw new DesktopSendOpenError()
   if (!createResponse.ok) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`Desktop bridge refused the transaction: ${await createResponse.text()}`)
   }
   const { id, submitUrl } = (await createResponse.json()) as { id: string; submitUrl?: string }
@@ -178,6 +180,7 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
       if (Date.now() >= deadline) break
       const status = await byDeadline(deadline, async (signal) => {
         const response = await fetch(`${bridge.l1SubmitPath}/${id}`, { signal })
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         if (!response.ok) throw new Error("The transaction request expired — try again")
         return (await response.json()) as SubmissionStatus
       })
@@ -204,15 +207,19 @@ export async function submitViaDesktopBridge(params: DesktopL1SubmitParams): Pro
         continue
       }
       if (status.state === "refused") {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(status.message ?? "This transaction request was stopped — try again")
       }
       if (status.state === "superseded") {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error("This transaction request was replaced by a newer one")
       }
       if (status.state === "error") {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(status.message ?? "The browser page reported an error")
       }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
     )
@@ -263,13 +270,16 @@ async function answerCheck(
   onApprove: () => void,
 ): Promise<CheckAnswer> {
   const post = (body: object) =>
-    byDeadline(deadline, (signal) =>
-      fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ check, ...body }),
-        signal,
-      }),
+    byDeadline(
+      deadline,
+      (signal) =>
+        fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ check, ...body }),
+          signal,
+        }),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     ).catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
   const budget = new Promise<CheckAnswer>((resolve) => {

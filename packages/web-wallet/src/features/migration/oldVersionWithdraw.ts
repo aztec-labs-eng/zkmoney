@@ -98,6 +98,7 @@ export async function openOldVersionExit(
     client.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
   if (!(session.source instanceof FrozenMetadataMigrationSource))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("This version's funds can't be withdrawn yet")
   return {
     runtime: session.source.runtime,

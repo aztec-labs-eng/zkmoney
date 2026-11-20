@@ -4,6 +4,8 @@ import { migrated } from "@obsidion/lint-config"
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
+  // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
+  allowBarrels: true,
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
   pageTime: [
     "src/engine/**/*.ts",
@@ -32,10 +34,10 @@ const lint = migrated({
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
   ],
-  react: ["src/react/useStore.ts", "src/react/useResource.ts", "src/react/useAfter.ts"],
+  react: ["src/**/*.ts", "src/**/*.tsx"],
+  views: ["src/**/*.tsx"],
   tests: [
     "test/engine/**/*.ts",
-    "test/hooks/useStore.test.tsx",
     "test/core/failureReason.test.ts",
     "test/types/networkStamp.test.ts",
     "test/paymentRequest/requestLinkMint.test.ts",

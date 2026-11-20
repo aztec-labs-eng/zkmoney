@@ -38,6 +38,7 @@ export async function readInstalledPasskeyKey(
 ): Promise<InstalledKeyOutcome> {
   const wanted = new Set(pubkeyCandidates.map(normalized))
   const throwIfStopped = () => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (deps.stop?.aborted) throw new Error("installed passkey key read stopped")
   }
   type Holding = { matched: string[]; passkeys: string[]; incomplete: boolean }

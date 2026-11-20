@@ -142,6 +142,7 @@ export function openWalletStore(
 function inLifecycle(task: () => Promise<void>): Promise<void> {
   store.lifecycleBusy++
   const run = store.lifecycle.then(task).finally(() => store.lifecycleBusy--)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   store.lifecycle = run.catch(() => {})
   return run
 }
@@ -181,6 +182,7 @@ async function openNow(version: string, persistent: boolean): Promise<void> {
     testHook?.opened()
   } catch (e) {
     if (store.db === db) resetState()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     await db.close().catch(() => {})
     throw e
   }
@@ -292,6 +294,7 @@ function commitEntry(entry: Entry): Promise<void> {
         throw e
       },
     )
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   store.chain = settled.catch(() => {})
   return settled
 }
@@ -357,6 +360,7 @@ export const walletStorage = {
    * queued before it, to the persistent stores' keys too, is removed with the rest.
    */
   commitRemoveUnder(prefix: string): Promise<void> {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (store.batch) throw new Error("walletStorage.commitRemoveUnder runs outside a batch")
     const shown: WalletOp[] = this.keys()
       .filter((key) => key.startsWith(prefix))
@@ -388,6 +392,7 @@ export const walletStorage = {
     let settle!: { resolve: () => void; reject: (e: unknown) => void }
     const settled = new Promise<void>((resolve, reject) => (settle = { resolve, reject }))
     // A nested caller that never awaits must not surface as an unhandled rejection.
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     settled.catch(() => {})
     const entry: Entry = { ops: [], settled }
     store.pending.push(entry)
@@ -395,7 +400,9 @@ export const walletStorage = {
     try {
       const result = write() as unknown
       if (result instanceof Promise) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         result.catch(() => {})
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
           "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
         )
@@ -442,6 +449,7 @@ let otherWork: Promise<unknown> = Promise.resolve()
 
 function onOtherDatabases<T>(work: () => Promise<T>): Promise<T> {
   const run = otherWork.then(work, work)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   otherWork = run.catch(() => {})
   return run
 }
@@ -461,6 +469,7 @@ export function removeFromOtherDatabases(keys: readonly string[]): Promise<void>
       const ops = keys.map((key): WalletOp => [key, null])
       for (const db of opened) await db.apply(ops)
     } finally {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       await Promise.all(opened.map((db) => db.close().catch(() => {})))
     }
   })
@@ -566,6 +575,7 @@ async function visitOtherDatabases<T>(
       if (!isWalletOpenElsewhere(error))
         console.warn(`[wallet-store] could not read wallet_${version}:`, error)
     } finally {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       await db?.close().catch(() => {})
     }
   }
@@ -594,6 +604,7 @@ async function flushForExit(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   let stall!: () => void
   const stalled = new Promise<never>((_, reject) => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
   })
   const arm = () => {
@@ -647,6 +658,7 @@ const testHook =
 async function withOther<T>(version: string, use: (db: WalletDb) => Promise<T>): Promise<T> {
   const db = await store.backend.open(version, true)
   try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1945
     return await use(db)
   } finally {
     await db.close()
@@ -708,6 +720,7 @@ async function applyTestSeed(): Promise<void> {
   await enqueue(Object.entries(seed))
 }
 
+// eslint-disable-next-line local/test-export -- ZKM-1625
 export function __setWalletDbBackendForTests(backend: WalletDbBackend | undefined): void {
   store.backend = backend ?? opfsDatabases
 }
