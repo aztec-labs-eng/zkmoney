@@ -421,11 +421,13 @@ function mergeProfileConfig(
   const node = resolveEndpoint(stored.node, env.VITE_NODE_URL || boot.nodeUrl)
   const l1Rpc = resolveEndpoint(stored.l1Rpc, env.VITE_L1_RPC_URL || boot.version.l1RpcUrl)
   const enclave = resolveEndpoint(stored.enclave, defaultEnclaveUrl(env, base.network))
-  // The retired rollup is read through the old-network node saved in Settings, else the v5 archive
-  // node the build names, over the node its profile document recorded: anchor-block reads need a
-  // node that keeps all historical state. The saved node is the default when it matches the one
-  // node the retired rollups would otherwise share.
-  const archiveNode = env.VITE_V5_ARCHIVE_NODE_URL || undefined
+  // The retired rollup is read through the old-network node saved in Settings, else the
+  // `v5Snapshot` feature's node, else the v5 archive node the build names, over the node its
+  // profile document recorded: anchor-block reads need a node that keeps all historical state. The
+  // saved node is the default when it matches the one node the retired rollups would otherwise
+  // share. The snapshot takes no gateway key.
+  const snapshotNode = features.v5Snapshot?.nodeUrl
+  const archiveNode = snapshotNode ?? (env.VITE_V5_ARCHIVE_NODE_URL || undefined)
   const sharedSourceNode = new Set(
     boot.sourceRollups.map((source) => archiveNode ?? source.nodeUrl),
   )
@@ -448,9 +450,10 @@ function mergeProfileConfig(
     nodeApiKey:
       (node.provenance.source === "settings" ? stored.nodeApiKey : undefined) ??
       (node.provenance.isDefault ? env.VITE_NODE_API_KEY || undefined : undefined),
-    sourceRollupApiKey: sourceNode.provenance.isDefault
-      ? env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined
-      : undefined,
+    sourceRollupApiKey:
+      sourceNode.provenance.isDefault && !snapshotNode
+        ? env.VITE_V5_ARCHIVE_NODE_API_KEY || env.VITE_NODE_API_KEY || undefined
+        : undefined,
     l1RpcUrl: l1Rpc.url,
     enclaveUrl: enclave.url,
     endpoints: {
