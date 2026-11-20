@@ -40,33 +40,26 @@ test("a sheet the page opens is presented, and follows the page's updates", () =
   assert.deepEqual(p.render(updated), { element: updated, presented: true, round: 0 })
 })
 
-test("a swipe reported as closed and then dismissed frees the next sheet once both arrive", () => {
-  const p = presence()
-  const old = sheet("TxDetail")
-  p.render(old)
-  p.mount()
-  assert.deepEqual(p.render(undefined), { element: old, presented: false, round: 0 })
-  const freed = p.dismiss()
-  assert.equal(freed.element, undefined)
-  assert.equal(freed.round, 1)
-  p.unmount()
-  const reopened = sheet("TxDetail")
-  assert.deepEqual(p.render(reopened), { element: reopened, presented: true, round: 1 })
-})
-
-test("a swipe reported as dismissed and then closed, as on a phone, frees the next sheet too", () => {
-  const p = presence()
-  const old = sheet("TxDetail")
-  p.render(old)
-  p.mount()
-  assert.deepEqual(p.dismiss(), { element: old, presented: false, round: 0 })
-  const freed = p.render(undefined)
-  assert.equal(freed.element, undefined)
-  assert.equal(freed.round, 1)
-  p.unmount()
-  const reopened = sheet("TxDetail")
-  assert.deepEqual(p.render(reopened), { element: reopened, presented: true, round: 1 })
-})
+for (const [order, first, second] of [
+  ["closed then dismissed", "close", "dismiss"],
+  ["dismissed then closed, as on a phone,", "dismiss", "close"],
+] as const) {
+  test(`a swipe reported ${order} frees the next sheet once both arrive`, () => {
+    const p = presence()
+    const old = sheet("TxDetail")
+    p.render(old)
+    p.mount()
+    const step = (event: "close" | "dismiss") =>
+      event === "close" ? p.render(undefined) : p.dismiss()
+    assert.deepEqual(step(first), { element: old, presented: false, round: 0 })
+    const freed = step(second)
+    assert.equal(freed.element, undefined)
+    assert.equal(freed.round, 1)
+    p.unmount()
+    const reopened = sheet("TxDetail")
+    assert.deepEqual(p.render(reopened), { element: reopened, presented: true, round: 1 })
+  })
+}
 
 test("a sheet like the one sliding away waits for it, then rises as a sheet of its own", () => {
   const p = presence()
