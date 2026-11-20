@@ -14,7 +14,8 @@ bash/
   infra/              prepare_infra.sh, deploy_infra.sh and their steps
   backend/            prepare_backend.sh, deploy_backend.sh and their steps
   contracts/          prepare_contracts.sh, deploy_contracts.sh and their steps
-  web/                prepare_web.sh, deploy_web.sh and their steps
+  web/                prepare_web.sh, deploy_web.sh and their steps; upload_wallet_source_maps.sh,
+                      which the deploy workflow runs after a deploy
   config_profile/     the config profile and its class release: snapshot, compose, publish, promote
 src/
   target/             resolves a target into its settings
