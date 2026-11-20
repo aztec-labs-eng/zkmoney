@@ -5,7 +5,6 @@ import {
   assetUsd,
   bestEffort,
   holdingUsd,
-  savingsFeePaybackNotice,
   savingsVaultSwapGain,
   UNREAD,
   type MoveQuote,
@@ -490,26 +489,6 @@ export function MoveFundsSheet({
     feeOnTop
       ? { label: fmt(copy.pays, { account: from }), value: shown(quoted?.value) }
       : { label: fmt(copy.receives, { account: to }), value: `≈ ${figure(quoted?.net)}` }
-  // A move in its first year's earnings would not pay the fee back says how long it takes.
-  const paybackYears =
-    direction === "in" && !quoting && quoted && rate !== undefined
-      ? savingsFeePaybackNotice(quoted.net, quoted.fee, rate)
-      : undefined
-  const payback =
-    paybackYears === undefined || quoted === undefined || rate === undefined
-      ? undefined
-      : fmt(copy.payback, {
-          apy: apyPercent(rate),
-          amount: usdAtomic(quoted.net),
-          years:
-            paybackYears > 100
-              ? copy.paybackYears.over
-              : Math.round(paybackYears) <= 1
-              ? copy.paybackYears.one
-              : fmt(copy.paybackYears.many, { n: String(Math.round(paybackYears)) }),
-          fee: usdAtomic(quoted.fee),
-        })
-
   const run = async () => {
     if (!valid || quoted === undefined || !line) return
     outcome.start("building")
@@ -769,7 +748,6 @@ export function MoveFundsSheet({
             {rateNote && (
               <Warning tone={gain === undefined ? "warning" : "info"} title={rateNote} />
             )}
-            {payback && <Warning tone="warning" title={payback} testId="move-payback" />}
           </div>
           <PrimaryGradientButton
             title={copy.review}
