@@ -5,7 +5,8 @@ import {
   avatarColors,
   type ActivityTileTone,
 } from "@obsidion/web-ds"
-import { useEnsName, type FeedItem, type MoveItem } from "@obsidion/front-core"
+import { type FeedItem, type MoveItem } from "@obsidion/front-core"
+import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { selectHoldingRows } from "../../../features/savings/holdingRows"
