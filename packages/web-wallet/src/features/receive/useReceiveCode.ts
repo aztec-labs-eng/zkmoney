@@ -176,6 +176,7 @@ export function useReceiveCode(enabled: boolean) {
         return !!record && !isUnfundedSipaDeposit(record)
       },
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [
     enabled,
     tag,
@@ -204,6 +205,7 @@ export function useReceiveCode(enabled: boolean) {
   const queue = useRef<Promise<unknown>>(Promise.resolve())
   const run = useCallback(<T>(task: () => Promise<T>): Promise<T> => {
     const next = queue.current.then(task, task)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     queue.current = next.catch(() => {})
     return next
   }, [])
@@ -292,6 +294,7 @@ export function useReceiveCode(enabled: boolean) {
 
   const setAmount = useCallback(
     async (form: CodeForm) => {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!deps) throw new Error("wallet not ready")
       setCode(await run(() => setCodeAmount(deps, form)))
     },

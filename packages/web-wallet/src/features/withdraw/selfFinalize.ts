@@ -156,12 +156,14 @@ export async function selfFinalizeWithdrawal(
   deps: SelfFinalizeDeps,
 ): Promise<Hex> {
   if (!record.l2TxHash) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal hasn't been submitted to Aztec yet, so there is nothing to finalize.",
     )
   }
   const isSpent = deps.isSpent ?? isWithdrawalSpent
   if (record.withdrawalId && (await isSpent(deps.l1, deps.portal, record.withdrawalId))) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(ALREADY_RELEASED)
   }
 
@@ -169,15 +171,19 @@ export async function selfFinalizeWithdrawal(
   try {
     call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(finalizationFailureMessage(err), { cause: err })
   }
 
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
     // A relayer that released it while this transaction was in flight is the likely revert.
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     if (await isSpent(deps.l1, deps.portal, call.withdrawalId).catch(() => false)) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(ALREADY_RELEASED)
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `Finalization transaction ${hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.`,
     )
@@ -295,9 +301,11 @@ export async function selfFinalize(
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
   if (!wiring) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Finalizing by hand isn't available on this network.")
   }
   if (!canBuildRelease(record)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("A relayer releases a link's withdrawal. Try again in a little while.")
   }
   const ctx = { portal: wiring.portal, l1: publicClient }
@@ -340,6 +348,7 @@ function legacyWiring(
 ): WithdrawalWiring | null {
   const portal = record.deployment?.portal
   if (listed && portal && portal.toLowerCase() !== listed.portal.toLowerCase()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal was made on an earlier deployment, so it can't be finalized by hand here.",
     )
@@ -349,6 +358,7 @@ function legacyWiring(
 
 function needWallet(wallet: FinalizeWallet | null): FinalizeWallet {
   if (!wallet) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Unlock your wallet with your passkey and try again.")
   }
   return wallet

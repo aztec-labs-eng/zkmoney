@@ -36,6 +36,7 @@ export function resetApprovals(): void {
   const pending = waiter
   waiter = undefined
   asked.set(null)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   pending?.reject(new Error("Cancelled"))
 }
 
@@ -50,6 +51,7 @@ export function beforeApproval(
     grants--
     return Promise.resolve()
   }
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   waiter?.reject(new Error("Cancelled"))
   return new Promise((resolve, reject) => {
     const entry = { resolve, reject }

@@ -84,6 +84,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
     try {
       await copyErrorReport(payload, network)
       setCopyLabel("Copied")
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // Clipboard denied — leave the label alone.
     }

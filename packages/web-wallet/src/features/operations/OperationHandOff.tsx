@@ -86,6 +86,7 @@ export function OperationHandOff({
     if (left.current) return
     left.current = true
     if (rootId.current)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       void operations.apply(rootId.current, { type: "handedOff", at: Date.now() }).catch(() => {})
     leaveRef.current()
   }, [operations])

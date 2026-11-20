@@ -93,6 +93,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
       void inline.resolveTag(query)
     }, 300)
     return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
   }, [query, contacts, inline.resolveTag])
 
   const save = async (tag: string): Promise<InlineAddedContact | null> => {

@@ -22,7 +22,9 @@ export interface SpanContext {
 const SPAN_KEY = "profiler:span"
 
 /** Access zone.js through globalThis so bundlers don't tree-shake it away. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function getZone(): any {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
   return (globalThis as any).Zone
 }
 
@@ -80,10 +82,12 @@ export function runInSpan<T>(span: SpanContext, fn: () => T): T {
  * in the root zone and processes items in place — lose it. Capturing the zone at enqueue time is
  * what rescues it.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 export function bindCurrentZone<F extends (...args: any[]) => any>(fn: F): F {
   const Zone = getZone()
   if (!Zone || !Zone.current) return fn
   const captured = Zone.current
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
   const bound: any = (...args: any[]) => captured.run(() => fn(...args))
   bound.__zoneBound = true
   return bound as F

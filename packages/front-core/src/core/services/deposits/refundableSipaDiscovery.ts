@@ -42,22 +42,26 @@ export async function deriveRefundableSipaSources(args: {
   const { sipaFactory, rollupVersion, depositSIPAImplementation } = args.tuple
   const accountProtocol = args.tuple.sipaRecoveryProtocol === "account"
   if (accountProtocol && !args.recoveryAccount) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide tuple for portal ${args.tuple.portal} uses the account recovery protocol; SIPA ` +
         "discovery needs the owner's recovery account",
     )
   }
   if (!sipaFactory || !/^\d+$/.test(rollupVersion)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("oxide tuple lacks sipaFactory / numeric rollupVersion")
   }
   const { forwardingTable } = args.tuple
   if (accountProtocol && (!forwardingTable || isAllZeroHex(forwardingTable))) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide tuple for portal ${args.tuple.portal} publishes no forwardingTable — its SIPA ` +
         "addresses cannot be derived",
     )
   }
   if (!depositSIPAImplementation || isAllZeroHex(depositSIPAImplementation)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide tuple for portal ${args.tuple.portal} publishes no depositSIPAImplementation — its ` +
         "SIPA addresses cannot be derived, and the factory's version pointer names another " +
@@ -87,6 +91,7 @@ export async function deriveRefundableSipaSources(args: {
       ? [depositImplementation]
       : otherImplementations
     if (!derivations.length) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         `oxide tuple for portal ${args.tuple.portal} publishes no registration SIPA ` +
           "implementation, so a SIPA announced with another intent cannot be derived",

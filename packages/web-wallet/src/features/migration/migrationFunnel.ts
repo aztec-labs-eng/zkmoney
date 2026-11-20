@@ -11,6 +11,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
 import { fireEvent } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
+// eslint-disable-next-line no-restricted-imports -- ZKM-1625
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { lap } from "../registration/registrationFunnel"
 
@@ -137,6 +138,7 @@ function save(account: string, funnel: Funnel | undefined): void {
   try {
     if (funnel) walletStorage.setItem(key(account), JSON.stringify(funnel))
     else walletStorage.removeItem(key(account))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // The next step then reports without the times.
   }
@@ -146,6 +148,7 @@ function save(account: string, funnel: Funnel | undefined): void {
 function safely(report: () => void): void {
   try {
     report()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Dropped.
   }

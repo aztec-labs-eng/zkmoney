@@ -77,6 +77,7 @@ export class PredicateScreeningService implements AddressScreener {
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     if (!response.ok) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`Predicate attestation returned ${response.status}`)
     }
     const body = (await response.json()) as PredicateAttestationResponse

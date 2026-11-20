@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react"
 import { UpgradeActivity, type MetadataMigrationRecord, memoryStore } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
+// eslint-disable-next-line no-restricted-imports -- ZKM-1625
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { useSession } from "../../session/session"
@@ -94,6 +95,7 @@ export function releaseUpgradeLock(config: WebWalletConfig, account: string): Pr
   if (lock.state === "released") return Promise.resolve()
   const saved = (async () => {
     if (await unfinishedRun(config, account))
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("An upgrade run on this version is unfinished")
     await walletStorage.commitTransaction([
       [lockKey(account), null],

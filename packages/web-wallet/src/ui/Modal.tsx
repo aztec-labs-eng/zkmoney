@@ -636,6 +636,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     })
     observer.observe(next)
     detach.current = () => observer.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1945
   }, [dialog, enabled])
   useDomLayoutEffect(sync)
   useDomLayoutEffect(

@@ -110,6 +110,7 @@ export class UpgradeActivity {
       const runs = await this.runs(storage)
       if (!runs.includes(key)) await storage.setItem(RUNS_KEY, JSON.stringify([...runs, key]))
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     this.registering = register.catch(() => {})
     return register
   }
