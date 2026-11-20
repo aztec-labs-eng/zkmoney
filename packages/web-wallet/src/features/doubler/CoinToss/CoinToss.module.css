@@ -1,10 +1,12 @@
+/* The coin rests low, so the toss rises within the scene rather than over the heading above it. */
 .scene {
   position: relative;
   width: 260px;
-  height: 260px;
+  height: 340px;
+  padding-bottom: 30px;
   perspective: 900px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
 }
 
