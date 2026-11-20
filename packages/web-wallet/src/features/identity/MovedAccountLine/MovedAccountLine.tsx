@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { clearMovedAccountMark, movedAccountMark } from "../movedAccount"
 import copy from "./MovedAccountLine.copy"

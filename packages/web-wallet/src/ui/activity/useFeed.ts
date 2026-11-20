@@ -2,7 +2,6 @@ import { useMemo } from "react"
 import {
   balanceToMove,
   selectFeed,
-  useStore,
   type Feed,
   type FeedSources,
   type ReadonlyStore,
@@ -10,12 +9,15 @@ import {
   type Registrations,
   type Transaction,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
 import { selectBackupShares } from "../../features/savings/savingsLine"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "../../features/migration/oldVersionBalance"
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession, type Session } from "../../session/session"
 import { feedSources, mergedRows } from "./feedSources"
 

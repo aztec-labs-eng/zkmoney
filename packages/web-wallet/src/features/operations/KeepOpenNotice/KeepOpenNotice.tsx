@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { useState, type CSSProperties } from "react"
 import { fmt } from "../../../lib/fmt"

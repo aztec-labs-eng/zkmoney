@@ -25,6 +25,7 @@ export function deadline(ms: number, expired: () => Error) {
   const passed = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(expired()), ms)
   })
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   passed.catch(() => {})
   return {
     within: <T>(step: Promise<T>): Promise<T> => Promise.race([step, passed]),

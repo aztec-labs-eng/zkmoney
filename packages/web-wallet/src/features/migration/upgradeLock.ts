@@ -10,13 +10,13 @@ import {
   selectSourceCandidate,
   selectSourceSettled,
   selectUpgradeLock,
-  useStore,
   type L1Tip,
   type RecordSet,
   type RetiredSourceRead,
   type UpgradeLock,
   type UpgradeLockRecord,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { useSession, type Session } from "../../session/session"

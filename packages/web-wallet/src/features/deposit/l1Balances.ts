@@ -18,6 +18,5 @@ export function l1Balances(
   return query<Key, L1TokenBalance>("l1TokenBalance", {
     load: (account, token) => read(account, token),
     poll: L1_BALANCE_REFRESH_MS,
-    stale: L1_BALANCE_REFRESH_MS,
   })
 }

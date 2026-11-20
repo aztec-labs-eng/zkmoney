@@ -182,23 +182,31 @@ describe("createPageChain", () => {
     expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
   })
 
+  /** When each failed load of `entry` lands, while the returned stop is not called. */
+  const failures = (entry: QueryEntry<unknown>) => {
+    const at: number[] = []
+    const off = entry.subscribe(() => {
+      const s = entry.get()
+      if (s.status === "failed" && !s.refreshing) at.push(Date.now())
+    })
+    return { at, off }
+  }
+
   it("reads a SIPA's failed terms again every 15 s while subscribed, and stops after", async () => {
     vi.useFakeTimers()
-    heldL1().release()
+    const l1 = heldL1()
+    l1.release()
     const reads = createPageChain(config, testChain())
     const terms = reads.sipaPortalTerms({ forwardingTable: address("fb"), intent: 1 }, undefined)
-    const retryAt = () => (terms.get() as { retryAt?: number }).retryAt
-    const off = terms.subscribe(() => {})
-    await vi.waitFor(() => expect(retryAt()).toBeDefined())
-    const first = retryAt()!
+    const failed = failures(terms)
+    await vi.waitFor(() => expect(failed.at).toHaveLength(1))
     await vi.advanceTimersByTimeAsync(15_000)
-    await vi.waitFor(() => expect(retryAt()).toBeGreaterThan(first))
-    off()
-    const stopped = terms.get()
-    expect(stopped).toMatchObject({ status: "failed" })
-    expect(retryAt()).toBeUndefined()
+    await vi.waitFor(() => expect(failed.at).toHaveLength(2))
+    failed.off()
+    const requests = l1.requests
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(terms.get()).toBe(stopped)
+    expect(terms.get()).toMatchObject({ status: "failed" })
+    expect(l1.requests).toBe(requests)
   })
 
   it("reads a failed capacity key again from 15 s, doubling, only while subscribed", async () => {
@@ -206,17 +214,20 @@ describe("createPageChain", () => {
     const reads = createPageChain(config, testChain())
     // The pinned deployment has no bridge for this row.
     const key = reads.capacityKey(address("0b"))
-    const retryAt = () => (key.get() as { retryAt?: number }).retryAt
-    const off = key.subscribe(() => {})
-    await vi.waitFor(() => expect(retryAt()).toBeDefined())
-    const first = retryAt()!
-    expect(first - Date.now()).toBeLessThanOrEqual(15_000)
-    await vi.advanceTimersByTimeAsync(first - Date.now())
-    await vi.waitFor(() => expect(retryAt()).toBeGreaterThan(first))
-    expect(retryAt()! - first).toBeGreaterThan(29_000)
-    off()
+    const failed = failures(key)
+    await vi.waitFor(() => expect(failed.at).toHaveLength(1))
+    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.waitFor(() => expect(failed.at).toHaveLength(2))
+    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.waitFor(() => expect(failed.at).toHaveLength(3))
+    const [first, second, third] = failed.at as [number, number, number]
+    expect(second - first).toBeGreaterThanOrEqual(15_000)
+    expect(second - first).toBeLessThan(29_000)
+    expect(third - second).toBeGreaterThan(29_000)
+    failed.off()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(failed.at).toHaveLength(3)
     expect(key.get()).toMatchObject({ status: "failed" })
-    expect(retryAt()).toBeUndefined()
   })
 
   it("reads the slot grid off the page's node, with no wallet up", async () => {

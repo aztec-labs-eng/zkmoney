@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { loadRecords, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
 import {
   CLAIM_IO,
+  DETECT_BUDGET_MS,
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
@@ -287,7 +288,10 @@ describe("Home's claim sheet", () => {
     vi.useFakeTimers()
     const deciding = await sheet({ detecting: true })
     const decided = await sheet({ detecting: false })
-    await vi.advanceTimersByTimeAsync(15_000)
+    // A 4x-throttled phone decided 16.2 s after the sheet opened (ZKM-2201).
+    await vi.advanceTimersByTimeAsync(16_200)
+    expect(deciding.flow.state.get().detectExpired).toBe(false)
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS - 16_200)
     expect(deciding.flow.state.get().detectExpired).toBe(true)
     expect(decided.flow.state.get().detectExpired).toBe(false)
   })

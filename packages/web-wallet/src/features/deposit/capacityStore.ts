@@ -36,6 +36,7 @@ export async function activeCapacityKey(
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
   const bridge = bridgeByToken((await chain.oxideDeployment.read()).deployment, rowToken)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
 }

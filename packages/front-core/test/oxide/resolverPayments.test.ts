@@ -9,7 +9,7 @@ import { encodeDepositIntentData } from "@oxide/l1-contracts"
 import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 
 const mocks = vi.hoisted(() => ({ readAccountResolution: vi.fn() }))
 

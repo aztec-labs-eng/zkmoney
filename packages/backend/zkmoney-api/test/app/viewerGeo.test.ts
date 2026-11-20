@@ -115,7 +115,7 @@ describe("eligible events", () => {
   it("are exactly the wallet's consent-gated events, all exported", () => {
     for (const event of WALLET_USAGE_EVENTS) expect(FORWARDED_EVENTS.has(event), event).toBe(true)
     for (const event of [
-      "paylink_landing_view",
+      "marketing_landing_view",
       "campaign_landing_view",
       "campaign_wallet_handoff",
       "campaign_reserved",

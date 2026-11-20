@@ -5,7 +5,7 @@
  * Crediting.
  */
 import type { SIPADepositPhase } from "@obsidion/core/types"
-import { isUnfundedSipaDeposit, type SipaDeposit } from "../../../engine/sipaDeposits"
+import { isUnfundedSipaDeposit, type SipaDeposit } from "../../../engine/deposits/sipaDeposits"
 
 export interface DepositPhaseCopy {
   /** Activity pill. Undefined where the row carries no status. */
