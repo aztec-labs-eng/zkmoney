@@ -1,5 +1,5 @@
 // @vitest-environment node
-// An upgraded device's Savings rows show the figures the base build showed for the same store.
+// An upgraded device's retired Savings rows show the figures the base build showed for the same store.
 import {
   createMoveStore,
   createWithdrawals,
@@ -13,19 +13,18 @@ import { describe, expect, it, vi } from "vitest"
 import base from "../../../../front-core/test/fixtures/savingsStore.base.json"
 import { savingsMoveFigure } from "../../../src/features/savings/savingsMove"
 
-const SKY = { id: "fea-sky-v6", factory: base.addresses.factory as Address, fromBlock: 0n }
-/** No move of the store lacks its search floor, so none reads L1. */
-const noL1 = async (): Promise<bigint> => Promise.reject(new Error("the conversion read L1"))
+const SKY = { id: "fea-sky-v6", factory: base.addresses.factory as Address }
+/** The moves the base build's historic import carried from a retired rollup. */
+const RETIRED = new Set(["case-retired-open", "case-retired-claimed"])
 
-describe("an upgraded device's Savings rows", () => {
-  it("show each converted move's figure on both sides as the base build did", async () => {
+describe("an upgraded device's retired Savings rows", () => {
+  it("show each retired move's figure on both sides as the base build did", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const db = openDatabase(memoryBackend(new Map(Object.entries(base.databases.current))))
     const withdrawals = createWithdrawals({ db, now: () => base.now })
     const moves = createMoveStore(db, {
       withdrawals: withdrawals.ready,
       sky: async () => SKY,
-      blockAt: noL1,
     })
     const records = await loadRecords(moves.view)
     const price = {
@@ -43,7 +42,9 @@ describe("an upgraded device's Savings rows", () => {
       ]),
     )
     const was = Object.fromEntries(
-      Object.entries(base.base.rows).map(([id, row]) => [id, row.figure]),
+      Object.entries(base.base.rows).flatMap(([id, row]) =>
+        RETIRED.has(id) ? [[id, row.figure]] : [],
+      ),
     )
     expect(shown).toEqual(was)
   })
