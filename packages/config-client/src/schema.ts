@@ -106,6 +106,8 @@ export const PER_INSTANCE_CONTRACTS = [
   "doubler",
   "doublerBet",
   "potDoubler",
+  "longShot",
+  "longShotBet",
 ] as const
 
 export type ConfigContractEntry = z.infer<typeof contractEntry>

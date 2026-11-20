@@ -182,6 +182,48 @@
       }
     }
   },
+  "long_shot_bet": {
+    "dir": "packages/contracts/long_shot/contracts/long_shot_bet",
+    "source": "113167e884a19e705321eaaaa568630b3ce285d0b069afb8522dcc0f3e202ef2",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "long_shot_bet-LongShotBet.json": {
+        "sha256": "b294119f450f913a80326c8f39e3850216bbbebaba57c3eec326cd5f247bd0c4",
+        "classId": "0x2757007d73863b2f02432fa016fa5b4e0121a124ed9c1b299cc3a4afae8531fc"
+      }
+    }
+  },
+  "long_shot_contract": {
+    "dir": "packages/contracts/long_shot/contracts/long_shot_contract",
+    "source": "cea8870a9b3cb3aa46619b04acc0185cd71386c154ce449347a2b31a0f035848",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "long_shot_contract-LongShot.json": {
+        "sha256": "79a6c9ae15bfb98f31abc787f30bcaccfb84585e89e14ead27d561c21939613f",
+        "classId": "0x07934991a1a5687a4544a4f49cb90db35c5b62114b2cb09172758a457daab4d6"
+      }
+    }
+  },
   "oidc_key_registry": {
     "dir": "packages/contracts/contracts/oidc_key_registry",
     "source": "6958a0a0f0042bb0706b0e59c3052864e7bdce5fd30f4442b0d9c4a9232ed4eb",
