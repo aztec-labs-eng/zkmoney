@@ -8,6 +8,7 @@ export async function paylinkTuple(page: PageFacts, tokenAddress: string): Promi
   const active = await page.chain.oxideTuple.read()
   if (active.l2Token.toLowerCase() === tokenAddress.toLowerCase()) return active
   const source = await findHistoricTuple(page.config, tokenAddress)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!source) throw new Error("This link's token deployment is unavailable")
   return source
 }
@@ -32,6 +33,7 @@ export function assertPaylinkSwapSource(
     (swap.source.portal.toLowerCase() !== tuple.portal.toLowerCase() ||
       swap.source.l2Token.toLowerCase() !== tuple.l2Token.toLowerCase())
   ) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("The swap plan belongs to another token deployment")
   }
 }

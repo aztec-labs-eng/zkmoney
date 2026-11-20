@@ -22,7 +22,13 @@ const CHANNEL_IMPLEMENTATIONS = [
 // a prefix. DEVICE mirrors `DeviceStorageKey` in packages/web-wallet/src/platform/storage/
 // rollupStorage.ts, and TAB mirrors `TabKey` in packages/web-wallet/src/platform/storage/tabStash.ts.
 const DEVICE = {
-  keys: ["webwallet.endpoints", "zkm_bid", "webwallet.attribution", "webwallet.inbound-invite"],
+  keys: [
+    "webwallet.endpoints",
+    "zkm_bid",
+    "webwallet.attribution",
+    "webwallet.inbound-invite",
+    "webwallet.theme",
+  ],
   type: "DeviceStorageKey",
 }
 const TAB = {

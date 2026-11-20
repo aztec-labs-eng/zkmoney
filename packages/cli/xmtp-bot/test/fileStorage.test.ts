@@ -2,11 +2,9 @@ import { afterAll, describe, expect, it } from "vitest"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createTransfers } from "@obsidion/front-core/dist/engine/transfers.js"
-import { createXmtpCursors } from "@obsidion/front-core/dist/engine/xmtpCursors.js"
-import { LEGACY_XMTP_CURSORS_KEY } from "@obsidion/front-core/dist/storageMigrations/xmtpCursors.js"
-import { scannedRow } from "@obsidion/front-core/dist/core/services/transactions/TransferEventScanner.js"
+import { createTransfers, createXmtpCursors, scannedRow } from "@obsidion/front-core/headless"
 import { FileStorageAdapter } from "../src/pipeline/fileStorage.ts"
+import { LEGACY_XMTP_CURSORS_KEY } from "../../../front-core/src/storageMigrations/xmtpCursors.ts"
 import { backendContract } from "../../../front-core/test/engine/backendContract.ts"
 
 const dir = mkdtempSync(join(tmpdir(), "xmtp-bot-kv-"))

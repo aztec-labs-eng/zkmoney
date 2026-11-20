@@ -8,8 +8,8 @@ import {
   TxInFlightError,
   NO_SERVICE,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   base64UrlToBytes,
   buildClaimSponsorPayload,
@@ -116,6 +116,10 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
   })
 }
 
+/** A request link as an operation's one line, after its verb ("Publishing"). */
+export const requestLinkSummary = (amount: number) =>
+  amount > 0 ? `${requestAmountLabel(amount)} request link` : "Request link for any amount"
+
 /** Publish a code as an operation the bell lists; resolves once the chain includes it. */
 export async function publishCode(
   session: Pick<Session, "operations" | "page">,
@@ -126,7 +130,7 @@ export async function publishCode(
   amount: number,
 ): Promise<void> {
   const operationId = requestLinkOperationId(requestId)
-  const summary = `Request for ${amount > 0 ? requestAmountLabel(amount) : "any amount"}`
+  const summary = requestLinkSummary(amount)
   const { operations } = session
   try {
     await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
@@ -167,7 +171,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const [, rerender] = useReducer((n: number) => n + 1, 0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     listeners.add(rerender)
     return () => void listeners.delete(rerender)
@@ -227,7 +231,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
 function useShortLinksEnabled(contracts: boolean): boolean {
   const { contractService } = useSession()
   const [enabled, setEnabled] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!contracts) return
     let stopped = false

@@ -21,7 +21,7 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-// Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
+// Mirrors app.ts: text/plain parses as JSON for the marketing-web page pings.
 app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
@@ -69,19 +69,19 @@ describe("POST /events", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  it("accepts the text/plain body the landing ping arrives as", async () => {
+  it("accepts the text/plain body a marketing page ping arrives as", async () => {
     const res = await fetch(`${baseUrl}/events`, {
       method: "POST",
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({
-        event: "paylink_landing_view",
-        platform: "paylink-web",
-        props: { path: "/claim" },
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        props: { source: "direct" },
       }),
     })
     expect(res.status).toBe(204)
     const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
-    expect(params[0]).toBe("paylink_landing_view")
+    expect(params[0]).toBe("marketing_landing_view")
     expect(params[1]).toBeNull() // no session id, by design
   })
 
@@ -205,7 +205,7 @@ describe("POST /events", () => {
       }
 
       // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
-      // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
+      // A 0x address is not a UUID; "marketing-web/1"-style versions and free-text platforms drop.
       capture.mockClear()
       await post2({
         event: "send_submitted",
@@ -1418,8 +1418,8 @@ describe("POST /events", () => {
         forwarded: { platform: "web", app_version: "dev" },
       },
       {
-        name: "the paylink-web platform",
-        body: { platform: "paylink-web", session_id: sid, app_version: "1" },
+        name: "the marketing-web platform",
+        body: { platform: "marketing-web", session_id: sid, app_version: "1" },
         stored: [null, null, null],
         forwarded: null,
       },

@@ -205,7 +205,6 @@ export function createPageChain(
       )
     },
     poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) =>
@@ -250,7 +249,8 @@ export function createPageChain(
       if (!listedAll) partial.add(list)
       return list
     },
-    stale: (list) => partial.has(list),
+    stale: 0,
+    final: (list) => !partial.has(list),
   })()
   const txAmountCap = query<[Address], bigint>("txAmountCap", {
     load: (portal) => readWithRetry(() => portalContract(client(), portal).getTxAmountCap()),
@@ -328,13 +328,20 @@ export function createPageChain(
     load: (rowToken) => activeCapacityKey({ config, chain: reads }, rowToken),
     retry: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 },
   })
+  const paylinkTuples = query<[string], OxideEnvTuple>("paylinkTuple", {
+    load: async (token) => (await paylinkSource()).paylinkTuple({ config, chain: reads }, token),
+  })
   const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
     load: async (token) => {
       const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
         paylinkSource(),
         withdrawalFee(),
       ])
-      return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
+      return withdrawalExecutor(
+        reads,
+        await paylinkTuple({ config, chain: reads }, token),
+        "stablecoin",
+      )
     },
   })
   const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
@@ -456,10 +463,11 @@ export function createPageChain(
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
       load: async (signal) => {
         const { withdrawalExecutor } = await withdrawalFee()
-        return withdrawalExecutor(reads, await tuple.read(signal))
+        return withdrawalExecutor(reads, await tuple.read(signal), "stablecoin")
       },
     })(),
     paylinkExecutor: paylinkExecutors,
+    paylinkTuple: paylinkTuples,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
     async teeSignerOfToken(token) {
       const [bridge, { portal }] = await Promise.all([
@@ -488,7 +496,6 @@ export function createPageChain(
         return holding ? { ...(await holdingPrice(holding).read(signal)), holding } : null
       },
       poll: HOLDING_PRICE_EVERY_MS,
-      stale: HOLDING_PRICE_EVERY_MS,
     })(),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
     retiredRollupMajor: retiredMajors,
@@ -624,7 +631,6 @@ export function createPageReads(
             throw new WalletError("price.unavailable", "ETH/USD feed read failed", { cause: e })
           })),
       poll: ETH_USD_REFRESH_MS,
-      stale: ETH_USD_REFRESH_MS,
     })(),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,

@@ -27,7 +27,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { acrossBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
 import { fillReader } from "../deposit/bridgeChains"
-import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
+import { SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
 import { withdrawalExecutor } from "./withdrawalFee"
 
 type BridgeConfig = Pick<WebWalletConfig, "features">
@@ -161,7 +161,7 @@ export async function quoteBridgeOut(
   const { proverTip } = args
   const route = acrossBridgeRoute(args.token, args.chainId)
   if (!route) throw new WalletError("invariant", "Across has no route there")
-  const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple)
+  const { fee: withdrawalFee } = await withdrawalExecutor(chain, tuple, "plain")
   const quote = await price(
     l1PublicClient(config),
     {
@@ -307,7 +307,6 @@ export function bridgeOutQueries(
           },
         ),
       poll: SWAP_QUOTE_REFRESH_MS,
-      stale: SWAP_QUOTE_MAX_AGE_MS,
     }),
     /** The bridge-out routes of the deployment that holds `token`. */
     bridgeOutRoutes: query<[string], BridgeOutChain[]>("bridgeOutRoutes", { load: routes }),

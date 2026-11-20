@@ -2,9 +2,9 @@
  * Storage migration: the burn durations older builds kept as one list. Remove when no supported
  * build older than the one that writes `acct/burnDurations` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
+import { encodeRecord } from "../engine/store/persistentStore"
 
 export const BURN_DURATIONS_KEY = "burnDurations"
 

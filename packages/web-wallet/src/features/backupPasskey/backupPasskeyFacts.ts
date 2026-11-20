@@ -8,8 +8,6 @@ import {
   isMoveSettled,
   operationIndex,
   unreadDeposits,
-  useAfter,
-  useStore,
   withNotes,
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
@@ -24,6 +22,7 @@ import {
   type WithdrawalRecord,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useAfter, useStore } from "@obsidion/front-core/react"
 import {
   fundingAmount,
   readBridgeDestination,
@@ -238,7 +237,7 @@ export function useBackupEntryFacts(active: boolean): {
   const moves = useStore(useSession().moves.view)
   // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
   const balance = useStore(useSession().balances.view, (view) => view.main?.atomic)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (!active || !built || !synced) return
     let stale = false

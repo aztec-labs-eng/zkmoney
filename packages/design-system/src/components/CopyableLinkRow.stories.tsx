@@ -11,14 +11,14 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
   args: {
-    url: "https://paylink.test.zk.money/request#abc123",
+    url: "https://wallet.staging.zk.money/request#abc123",
     onCopy: () => {},
   },
 }
 
 export const Copied: Story = {
   args: {
-    url: "https://paylink.test.zk.money/request#abc123",
+    url: "https://wallet.staging.zk.money/request#abc123",
     copied: true,
     onCopy: () => {},
   },

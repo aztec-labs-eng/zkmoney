@@ -11,18 +11,18 @@ import { formatUnits } from "viem"
 import { PaylinkActionEnum, displayTokenSymbol } from "@obsidion/core/constants"
 import type { SIPADepositPhase, WithdrawalPhase } from "@obsidion/core/types"
 import type { Transaction, TransactionStatus } from "../../../types/transactions"
-import type { PaylinkRecord } from "../../../engine/paylinkTransition"
-import { fundingKeys, isLinkFunding } from "../../../engine/paylinks"
-import type { PaymentRequest } from "../../../engine/requests"
-import type { ActivityItem } from "../../../engine/feedRules"
-import { bridgeInPaying } from "../../../engine/bridgeIns"
-import { depositFunder } from "../../../engine/depositFunding"
+import type { PaylinkRecord } from "../../../engine/paylinks/paylinkTransition"
+import { fundingKeys, isLinkFunding } from "../../../engine/paylinks/paylinks"
+import type { PaymentRequest } from "../../../engine/messaging/requests"
+import type { ActivityItem } from "../../../engine/feed/feedRules"
+import { bridgeInPaying } from "../../../engine/deposits/bridgeIns"
+import { depositFunder } from "../../../engine/deposits/depositFunding"
 import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
-import { withdrawalAmounts } from "../bridge/withdrawalAmounts"
+import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
-import type { SipaDeposit, SIPASweep } from "../../../engine/sipaDeposits"
-import type { MoveRecord } from "../../../engine/moveTransition"
+import type { SipaDeposit, SIPASweep } from "../../../engine/deposits/sipaDeposits"
+import type { MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
 
@@ -457,7 +457,9 @@ function withdrawalRow(record: WithdrawalRecord): ActivityCsvRow {
   const network = !recovered && record.bridgeOut ? record.bridgeOut.chainName : "Ethereum"
   // Only a direct withdrawal arrives in the burned token, so only its difference is a fee.
   const received =
-    record.receivedAmount != null && !record.swapOutput ? BigInt(record.receivedAmount) : undefined
+    record.receivedAmount != null && !withdrawalOutput(record)
+      ? BigInt(record.receivedAmount)
+      : undefined
   return {
     timestampMs: record.endTime ?? record.startTime,
     type: WITHDRAWAL_TYPE[withdrawalKind(record)],

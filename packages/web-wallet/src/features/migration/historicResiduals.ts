@@ -272,6 +272,7 @@ export async function probeHistoricResiduals(
           if (eligible) paylinkEscrows++
           else if (reason === "within-window") lockedPaylinks.push(p)
         }
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       } catch {
         // Under-report; next boot retries.
       }

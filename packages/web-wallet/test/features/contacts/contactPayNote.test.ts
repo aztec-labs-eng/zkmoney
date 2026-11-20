@@ -40,7 +40,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   RequestBroadcaster: class {
     announce = h.announce
   },
-  resolveAssetConstants: () => ({ DAI: { logo: "", price: 1 } }),
   trackSubmission: () => ({
     get txHash() {
       return h.survivingHash

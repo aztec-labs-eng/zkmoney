@@ -43,6 +43,7 @@ export async function demoContactResolution(
 ): Promise<RegistryTagResolution> {
   await wait(tag === "slowfriend" ? 2200 : fresh ? 900 : 450)
   if (fresh && tag === "retryfriend" && retryVerification++ === 0)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Demo verification unavailable")
   if (tag === "dmitri" || tag === LONG_STALE_TAG) return { status: "staleRollup" }
   if (!["newfriend", "slowfriend", "retryfriend", "mismatchfriend"].includes(tag))

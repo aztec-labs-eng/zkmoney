@@ -4,11 +4,11 @@ import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import {
   deploymentSipaRoute,
   memoryStore,
-  useStore,
   type QueryEntry,
   type QueryFactory,
   type QueryState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
@@ -58,7 +58,7 @@ export function retryPricing(pricing: RegistrationPricing): void {
     if (r.get().status === "failed") r.refresh()
 }
 
-const UNREAD = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+const UNREAD = memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
 /**

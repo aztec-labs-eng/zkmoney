@@ -22,9 +22,9 @@ import {
   normalizeTag,
   type RegistryTagResolution,
   type RequestInlinePacket,
-  useStore,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { bundledLinkLocator, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import {
@@ -274,7 +274,7 @@ function SignedInRequest({
   const [problem, setProblem] = useState<PayProblem | null>(null)
   const [error, setError] = useState<string>()
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     let cancelled = false
     ;(async () => {
@@ -323,6 +323,7 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
@@ -425,7 +426,7 @@ function AccountlessRequest({
     if (!own) fireRequestOpened(source, packet.requestId, amount, packet.requesterTag)
   })
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (inFlight.current?.packet !== packet || inFlight.current.attempt !== attempt) {
       const stub = page.loaders.accountlessRequest
@@ -452,6 +453,7 @@ function AccountlessRequest({
               }),
             )
           const early = standing ? resolve() : undefined
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
             rollupAddressOf(config, node, chainIdentity),
@@ -499,6 +501,7 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [packet, standing, attempt, config, chain])
 
   const result = state.kind === "resolved" ? state.result : undefined

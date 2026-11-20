@@ -1,13 +1,8 @@
 import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
-import {
-  ScreeningProvider,
-  serviceStatus,
-  useStore,
-  type ReadonlyStore,
-  type ServiceState,
-} from "@obsidion/front-core"
+import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
+import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,
@@ -140,7 +135,7 @@ export function BootHold() {
   const { page } = useSession()
   const { bootStatus, bootError, retryBoot, startBoot } = usePxeBoot(page)
   const ready = useBootReady()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(startBoot, [startBoot])
   if (bootStatus === "error")
     return <BootErrorScreen error={bootError} onRetry={retryBoot} walletOpen config={page.config} />
@@ -268,7 +263,7 @@ export function ActionGate({ action }: { action: WalletAction }) {
 
 /** Leaves an action's route for `to`, asking for the upgrade first. */
 function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => openMigrationDialog({ action }), [action])
   return <Navigate to={to} replace />
 }

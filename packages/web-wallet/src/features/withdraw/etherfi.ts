@@ -1,9 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
-import {
-  updateSavedL1WalletContact,
-  upsertSavedL1WalletContact,
-  useStore,
-} from "@obsidion/front-core"
+import { updateSavedL1WalletContact, upsertSavedL1WalletContact } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { Contact, Contacts, RecordSet } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { contactBook } from "../../session/contacts"

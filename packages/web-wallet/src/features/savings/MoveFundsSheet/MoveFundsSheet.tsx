@@ -7,12 +7,12 @@ import {
   holdingUsd,
   savingsVaultSwapGain,
   UNREAD,
-  useStore,
   type MoveQuote,
   type SavingsDirection,
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -23,7 +23,7 @@ import {
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
-import { PickerList, type PickerItem } from "../../../ui/PickerList/PickerList"
+import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
 import { failureCode, fireEvent } from "../../../lib/analytics"
 import {
@@ -200,7 +200,7 @@ export function MoveFundsSheet({
   )
   const wallet = useStore(session.balances.view)
   const [maxed, setMaxed] = useState(false)
-  const [phase, setPhase] = useState<"amount" | "vault" | "confirm" | "working">("amount")
+  const [phase, setPhase] = useState<"amount" | "confirm" | "working">("amount")
   /** Which asset chip's choices are open. The From and To labels stay labels. */
   const [menu, setMenu] = useState<"from" | "to">()
   const [priced, setPriced] = useState<{
@@ -285,7 +285,7 @@ export function MoveFundsSheet({
       ? ""
       : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       !key ||
@@ -331,7 +331,7 @@ export function MoveFundsSheet({
       }
       throw new WalletError("savings.feeUnsettled")
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(() => {
       priceMove()
         .then(
@@ -535,21 +535,18 @@ export function MoveFundsSheet({
     outcome.finish()
     onClose()
   }
-  const dismiss =
-    phase === "working" ? undefined : phase === "vault" ? () => setPhase("amount") : onClose
+  const dismiss = phase === "working" ? undefined : onClose
   // Out of a vault that can swap, the move picks where it lands.
   const routed = destinations.length > 0
   // The swap's amount step brings its own head.
   const widget = phase === "amount" && routed
-  const title =
-    phase === "vault" ? copy.title.vault : routed ? copy.title.route : copy.title[direction]
+  const title = routed ? copy.title.route : copy.title[direction]
   const pickSource = (id: string) => {
     setChosen(id)
     // A destination the new source cannot swap into is dropped, not kept for later.
     if (into && !session.vaultSwapTargets.get().get(id)?.includes(into)) setInto(undefined)
     setMaxed(false)
     setMenu(undefined)
-    setPhase("amount")
   }
   const pickDestination = (id: string) => {
     setInto(id === MAIN ? undefined : id)
@@ -566,8 +563,7 @@ export function MoveFundsSheet({
     testId: `move-change-${side}`,
     onPick: () => setMenu((open) => (open === side ? undefined : side)),
     onDismiss: () => setMenu(undefined),
-    menu:
-      menu === side ? <PickerList selected={selected} onPick={onPick} items={items} /> : undefined,
+    menu: menu === side ? { label: copy[side], items, selected, onPick } : undefined,
   })
   const toItems: PickerItem[] = [
     {
@@ -675,7 +671,7 @@ export function MoveFundsSheet({
       {phase === "amount" && !routed && (
         <>
           <div className="ww-fund__fields">
-            <MoveVault row={row} choices={choices} onChange={() => setPhase("vault")} />
+            <MoveVault row={row} choices={choices} onPick={pickSource} />
             <span className="ww-fund__label ww-withdraw__amount-label">
               <span>{fmt(copy.amountFrom, { account: from })}</span>
               <span>
@@ -756,8 +752,6 @@ export function MoveFundsSheet({
           />
         </>
       )}
-
-      {phase === "vault" && <MoveVault row={row} choices={choices} onPick={pickSource} />}
 
       {phase === "confirm" && (
         <>

@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { changesIn, ratchetCounts, rises } from "./debtTags.mjs"
+import { addedTo, layoutFolders } from "./debt-check-layout.mjs"
 import { classUsersOf, hasOwnStyles } from "./debt-check-styles.mjs"
 import { readTree } from "./storeMap.mjs"
 
@@ -238,10 +239,12 @@ const hits = []
 const hit = (where, slug, reason, text) =>
   hits.push(`${where} ${slug}: ${reason}${text === undefined ? "" : `\n    ${text.trim()}`}`)
 const NO_REASON = why(`Say why this line is exempt, after "// ${NAME}-ignore:"`)
+// A line in a hunk that changes only comments or layout, such as a Prettier reflow, is not new code.
+const changed = changesIn(diff)
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
   if (ignore && !ignore[2]) hit(`${file}:${line}`, "ignore-without-reason", NO_REASON, text)
-  if (ignore) continue
+  if (ignore || !changed.code(file, line)) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
     if (!/\.tsx?$/.test(file) || !rule.applies(file) || !rule.match.test(text)) continue
@@ -251,13 +254,16 @@ for (const [i, { file, line, text }] of added.entries()) {
 
 // Layout (preamble "Layout"): a feature imports only features ranked below it, session/ imports no
 // feature and nothing from app/, platform/ imports only platform/, no import joins two features
-// into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Engine code
-// (stores, selectors, transitions, tasks) stays out of ui/ and component folders, and a component on
-// a lint list has its folder, copy file and CSS module.
+// into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Every source
+// file sits in one of the Layout block's top-level folders, and under features/ in a domain's
+// folder. Engine code (stores, selectors,
+// transitions, tasks) stays out of ui/ and component folders, and a component on a lint list has its
+// folder, copy file and CSS module.
 const SRC = "packages/web-wallet/src"
 const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
-const order = /The order: (.*?)\. A slice/s.exec(readFileSync(PREAMBLE, "utf8"))?.[1]
+const preamble = readFileSync(PREAMBLE, "utf8")
+const order = /The order: (.*?)\. A slice/s.exec(preamble)?.[1]
 if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)
 const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
 
@@ -274,6 +280,12 @@ const featureOf = (area) => (area.startsWith("features/") ? area.slice(9) : unde
 const IMPORT =
   /(?:import|export)\s[^'"]*?from\s*["'](\.[^"']+)["']|import\(\s*["'](\.[^"']+)["']\s*\)|import\s+["'](\.[^"']+)["']/g
 const layout = new Set()
+const folders = layoutFolders(preamble)
+for (const file of srcFiles) {
+  const where = path.posix.relative(SRC, file)
+  const [top, ...rest] = where.split("/")
+  if (!folders.has(top) || rest.length < (top === "features" ? 2 : 1)) layout.add(`outside ${where}`)
+}
 const featureEdges = new Map()
 const unranked = new Set()
 for (const [file, text] of contents) {
@@ -401,6 +413,12 @@ const LAYOUT_WHY = {
   platform: why("Move the code platform/ needs into platform/, or have its caller pass it in", STRUCTURE),
   dev: why("Move the imported code out of dev/, since production imports only dev/demoFlag.ts", STRUCTURE),
   cycle: why("Move the code both features share into the lower-ranked one", STRUCTURE),
+  outside: why(
+    `Move the file into one of the preamble's Layout folders: ${[...folders]
+      .map((name) => (name === "features" ? "features/<x>/" : `${name}/`))
+      .join(", ")}`,
+    STRUCTURE,
+  ),
   engine: why("Move this store, selector, transition or task out of ui/ and component folders", "Component structure"),
   "no-folder": why("Move the component into a folder named after it", "Component structure"),
   "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
@@ -415,6 +433,13 @@ for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layou
   hit(SRC, `layout-${entry}`, LAYOUT_WHY[kind])
 }
 
+// A folder in CLOSED takes no new file, added or moved in from outside it: front-core's older
+// generation of services, which ZKM-1989 moves onto the engine.
+const CLOSED = ["packages/front-core/src/core/services/"]
+const CLOSED_WHY = why("Build this on the engine in src/engine/, since this folder takes no new file", "The engine")
+const nameStatus = git("diff", "--name-status", "-M", `${mergeBase}..HEAD`, "--", "packages/front-core/src")
+for (const file of addedTo(CLOSED, nameStatus.split("\n"))) hit(file, "closed-folder", CLOSED_WHY)
+
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
 // counts once per rule for each issue it names, and no issue's count may rise over the merge base.
 // A tag the change adds over a line whose code the base already had is old debt made visible, and
@@ -424,7 +449,7 @@ const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|ba
 const disableSources = (rev) =>
   readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
 const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
-const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
+const { before, after, total } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
 for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
   console.log(
     `${NAME}: ${issue} tagged disables: ${before.get(issue) ?? 0} at the base, ${after.get(issue) ?? 0} at HEAD`,
@@ -437,6 +462,16 @@ if (tagged)
       `rose from ${was} to ${now}`,
       why("Fix the code the new disables silence, so the count does not rise", "Removing debt"),
     )
+
+// A slice's debt number (preamble "Slice scope and size"): its tagged disables plus layout entries.
+const entries = (text) => (text ?? "").split("\n").filter(Boolean).length
+const atBase = [
+  [...before.values()].reduce((a, b) => a + b, 0),
+  entries(tryGit("show", `${mergeBase}:${LAYOUT_BASELINE}`)),
+]
+const atHead = [total, entries(readFileSync(LAYOUT_BASELINE, "utf8"))]
+const debt = ([tags, layout]) => `${tags + layout} (${tags} tagged disables, ${layout} layout entries)`
+console.log(`${NAME}: debt ${debt(atBase)} at the base, ${debt(atHead)} at HEAD`)
 
 for (const line of hits) console.log(line)
 console.log(

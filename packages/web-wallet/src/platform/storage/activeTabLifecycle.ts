@@ -107,6 +107,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   takeOver = (): void => {
     const state = this.current.get()
     if (state.kind !== "inactive" || state.claiming) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         `Cannot take over while ${state.kind === "inactive" ? "claiming" : state.kind}`,
       )
@@ -180,6 +181,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
   private async openWhenFree(attempt: Attempt<T>): Promise<T | undefined> {
     while (attempt.live) {
       const opening = this.deps.open()
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       attempt.opening = opening.catch(() => undefined)
       try {
         const opened = await opening
@@ -241,6 +243,7 @@ export class ActiveTabLifecycle<T extends OpenedStorage> {
       .then((opened) => opened?.close())
       .then(
         () => true,
+        // eslint-disable-next-line local/no-swallow -- ZKM-1671
         () => false,
       )
     return attempt.closing

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe } from "vitest"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
-import { createWithdrawals } from "../../../src/engine/withdrawals"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   DAI,
   DAI_PORTAL,

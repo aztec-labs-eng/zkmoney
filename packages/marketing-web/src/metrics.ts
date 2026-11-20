@@ -41,7 +41,7 @@ export function trafficSource(href: string, referrer: string): string {
 
 /**
  * The wallet attributes a visit from its own URL, and this page is its referrer, so wallet links
- * carry the visit's utm tags, or without one the referrer's host as `ref` (as paylink-web does).
+ * carry the visit's utm tags, or without one the referrer's host as `ref`.
  * `via=site` gives the wallet its `site` channel: the visit came through this page.
  */
 export function walletHref(href: string, pageHref: string, referrer: string): string {

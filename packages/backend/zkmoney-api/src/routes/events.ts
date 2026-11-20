@@ -144,8 +144,6 @@ const PASSKEY_PROVIDERS = [
  */
 export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   ...WALLET_USAGE_EVENTS,
-  // paylink-web's identifier-free landing beacon.
-  "paylink_landing_view",
   // marketing-web's identifier-free page pings.
   "marketing_landing_view",
   "marketing_cta_clicked",
@@ -238,8 +236,7 @@ const INT: ForwardedPropSpec = { kind: "int" }
  * listed — or a value outside its domain — reaches Postgres (full fidelity, under our control)
  * but never PostHog. A new wallet prop or value must be added here to forward. Sources:
  * packages/web-wallet/src/lib/analytics.ts (buckets, codes, viewport), txTimingAnalytics.ts
- * (phases, status, BenchmarkFlow), the per-flow stage unions, the useAsyncAction names, and the
- * landing beacon.
+ * (phases, status, BenchmarkFlow), the per-flow stage unions, and the useAsyncAction names.
  */
 export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // campaign_wallet_handoff: `new` hands an unregistered tag to the claim wizard; `existing` is a
@@ -644,7 +641,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // campaign_landing_view: the plain landing vs the invite-redirect arrival.
   page: enumOf("landing", "invite"),
-  path: enumOf("/claim", "/request"),
   // campaign_wallet_handoff with transport=plain: why the link carries no sealed material.
   plain_reason: enumOf(
     "sign_in",
@@ -918,7 +914,6 @@ export const FORWARDED_DISTINCT_ID =
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
-  "paylink-web",
   "marketing-web",
   "campaign-web",
   "ios",
