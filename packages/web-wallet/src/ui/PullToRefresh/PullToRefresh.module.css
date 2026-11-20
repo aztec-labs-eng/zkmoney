@@ -1,4 +1,4 @@
-/* Under the header's bottom edge, or the status bar without a header, centered on the page. Above the page,
+/* Under the shell's or the page's header, or the status bar without one, centered on the page. Above the page,
    beneath the header and its search results. It slides out from its top edge and never takes a tap. */
 .pull {
   position: fixed;

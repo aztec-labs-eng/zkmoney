@@ -15,6 +15,8 @@ const MAX_TRAVEL = 120
 const SLOP = 10
 /** A touch on one of these belongs to the overlay, not to the page beneath it. */
 const OVERLAY = "dialog, [role='dialog']"
+/** A page that draws its own header on phones, in place of the shell's, draws it as this. */
+const PAGE_HEAD = ".ww-panel__head"
 
 type Phase = "idle" | "pulling" | "settling" | "refreshing"
 /** Where the indicator slides out: under the header, across the page's width. */
@@ -32,7 +34,10 @@ export function PullToRefresh({
   disabled,
 }: {
   scroller: RefObject<HTMLElement | null>
-  /** The header the indicator slides out from under. Without one, it slides from the top of the screen. */
+  /**
+   * The header the indicator slides out from under. Without one, it slides out from under the page's own
+   * header, or from the top of the screen.
+   */
   header: RefObject<HTMLElement | null>
   /** Set while leaving would lose a transaction: the pull then does nothing. */
   disabled: boolean
@@ -94,7 +99,9 @@ export function PullToRefresh({
         }
         pull = true
         const page = main.getBoundingClientRect()
-        const top = header.current?.getBoundingClientRect().bottom ?? page.top
+        const top =
+          (header.current ?? main.querySelector(PAGE_HEAD))?.getBoundingClientRect().bottom ??
+          page.top
         setFrame({ top, left: page.left, width: page.width })
         setPhase("pulling")
       }

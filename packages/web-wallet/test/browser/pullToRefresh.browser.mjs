@@ -13,6 +13,7 @@ import {
 // input through real layout and scrolling, which jsdom cannot check.
 const REQUESTS = "/requests?demo=fresh&flowFixture=success&savingsFixture=funded"
 const HOME = "/?demo=activity"
+const CONTACTS = "/contacts?demo=fresh"
 // The first load of a fresh checkout, which waits for Vite to bundle the dependencies.
 const WARM_TIMEOUT = 240_000
 // Any later load: Vite serves the wallet's two thousand modules one by one, 20 seconds' work on CI's two CPUs.
@@ -81,7 +82,11 @@ async function warm() {
 }
 
 /** `route` on a phone, marked so that a reload shows: the mark goes with the page it was set on. */
-async function open(route, { width = 402, height = 874, installed = true }, report) {
+async function open(
+  route,
+  { width = 402, height = 874, installed = true, ready = ".ww-shell-header + *" },
+  report,
+) {
   const context = await phone({ width, height, installed })
   await installCaptureGuard(context, base, report)
   const page = await context.newPage()
@@ -90,7 +95,7 @@ async function open(route, { width = 402, height = 874, installed = true }, repo
     waitUntil: "domcontentloaded",
     timeout: LOAD_TIMEOUT,
   })
-  await page.locator(".ww-shell-header + *").waitFor({ state: "visible", timeout: LOAD_TIMEOUT })
+  await page.locator(ready).waitFor({ state: "visible", timeout: LOAD_TIMEOUT })
   await page.evaluate(() => (window.__notReloaded = true))
   const cdp = await context.newCDPSession(page)
   return { context, page, cdp }
@@ -169,6 +174,35 @@ test(
       await lift(cdp)
       await load
       assert.equal(await reloaded(page), true)
+      assert.deepEqual(verificationErrors(report), [])
+    } finally {
+      await context.close()
+    }
+  },
+)
+
+test(
+  "on a page that draws its own header, the indicator slides out from under that header",
+  { timeout: 120_000 },
+  async () => {
+    const report = {}
+    const { context, page, cdp } = await open(CONTACTS, { ready: ".ww-contacts__head" }, report)
+    try {
+      assert.equal(
+        await page.locator(".ww-shell-header").count(),
+        0,
+        "Contacts draws its own header",
+      )
+      await drag(cdp, 400, 80)
+      const header = await page
+        .locator(".ww-contacts__head")
+        .evaluate((el) => el.getBoundingClientRect().bottom)
+      const below = await page.locator(INDICATOR).evaluate((el) => el.getBoundingClientRect().top)
+      assert.equal(below, header, "the indicator slides out from under the page's header")
+      assert.deepEqual(await shown(page), { out: 40, whole: true })
+      await lift(cdp)
+      await page.locator(INDICATOR).waitFor({ state: "detached" })
+      assert.equal(await reloaded(page), false)
       assert.deepEqual(verificationErrors(report), [])
     } finally {
       await context.close()
