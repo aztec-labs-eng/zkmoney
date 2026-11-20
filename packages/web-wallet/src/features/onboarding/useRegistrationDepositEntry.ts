@@ -4,13 +4,13 @@ import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/con
 import {
   currentRegistration,
   selectSipaDeposit,
-  useStore,
   depositOwed,
   fundsIn,
   isUnfundedSipaDeposit,
   registrationAt,
   type PendingRegistrationRecord,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useFundingTransfer } from "../registration/registrationFunding"
 import { useSession, type Session } from "../../session/session"

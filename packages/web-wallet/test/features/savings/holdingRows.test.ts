@@ -125,7 +125,12 @@ describe("selectHoldingRows", () => {
   })
 
   it("lists nothing until every line's shares and the prices are read", () => {
-    expect(rows({ status: "pending" }, { [SKY.l2Token]: WAD, [NEW_VAULT.l2Token]: 0n })).toEqual([])
+    expect(
+      rows(
+        { status: "pending", refreshing: false },
+        { [SKY.l2Token]: WAD, [NEW_VAULT.l2Token]: 0n },
+      ),
+    ).toEqual([])
     expect(rows(ready([skyPrice, usdcPrice(NEW_VAULT)]), { [SKY.l2Token]: WAD })).toEqual([])
   })
 })

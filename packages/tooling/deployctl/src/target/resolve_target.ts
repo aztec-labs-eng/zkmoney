@@ -74,7 +74,7 @@ export function resolveTarget(
       walletOrigin: `https://wallet.${domain}`,
       configProfileUrl: `https://cdn.${domain}/profiles/${selectedGeneration}/current.json`,
       expectedProfileId: `${selection}-${selectedGeneration}`,
-      paylinkDomain: `https://paylink.${domain}`,
+      paylinkDomain: `https://wallet.${domain}`,
       accountServiceUrl: `https://account.${domain}`,
       zkmoneyApiUrl: base.zkmoneyApi ? `https://api.${domain}` : null,
     }

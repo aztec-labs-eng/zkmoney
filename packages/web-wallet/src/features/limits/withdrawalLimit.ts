@@ -60,6 +60,7 @@ export function assertWithinWithdrawalLimit(
   decimals?: number,
 ): void {
   const problem = withdrawalLimitProblem(debitAtomic, txAmountCap, decimals)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (problem) throw new Error(withdrawalLimitRefusal(problem, subject))
 }
 

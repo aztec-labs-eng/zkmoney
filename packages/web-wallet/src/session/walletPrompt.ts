@@ -5,7 +5,8 @@
  * closes and reopens while the wallet still holds it sees the same request.
  */
 import { useEffect, useState } from "react"
-import { memoryStore, useStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "./session"
 
 export const WALLET_PROMPT_STALL_MS = 30_000
@@ -24,13 +25,13 @@ export class WalletPromptOpenError extends Error {
 /** True once `waiting` has held for `ms` without a break. */
 export function useWalletPromptStall(waiting: boolean, ms = WALLET_PROMPT_STALL_MS): boolean {
   const [stalled, setStalled] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (!waiting) {
       setStalled(false)
       return
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     const timer = setTimeout(() => setStalled(true), ms)
     return () => clearTimeout(timer)
   }, [waiting, ms])

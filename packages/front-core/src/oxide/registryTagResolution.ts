@@ -50,6 +50,7 @@ async function buildResolver(
       expectedGitSha: opts.expectedGitSha,
     }))
   if (!tuple.registry || !tuple.accountMetadataRegistry || !tuple.ensDomain) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "oxide manifest lacks the Registry surface " +
         "(registry / accountMetadataRegistry / ensDomain) — " +
@@ -59,6 +60,7 @@ async function buildResolver(
   // rollupVersion scopes the resolved record to the live rollup (a record on a different rollup
   // surfaces as staleRollup), so a missing/blank value must fail hard rather than coerce to 0n.
   if (!/^\d+$/.test(tuple.rollupVersion ?? "")) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `oxide manifest has a missing or non-numeric rollupVersion ("${tuple.rollupVersion}") — ` +
         "forward tag resolution needs it to scope the record to the rollup",

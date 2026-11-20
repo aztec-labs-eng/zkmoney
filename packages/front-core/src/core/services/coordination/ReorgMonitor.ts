@@ -1,8 +1,8 @@
 // Receipt-driven reorg layer. One serialized pass rewrites every non-finalized txHash-bearing
 // record on the active network from its receipt: demote on regression (with a grace-window alert
 // debounce), quiet re-confirm on re-inclusion, terminal-fail on drop/revert, anchor + tier rewrite
-// as the chain advances. The session's reorg task (engine/reorg.ts) runs the passes — the receipt is
-// the source of truth, so reorgs need no separate detection channel.
+// as the chain advances. The session's reorg task (engine/runtime/reorg.ts) runs the passes — the
+// receipt is the source of truth, so reorgs need no separate detection channel.
 
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
@@ -12,14 +12,14 @@ import {
   type ReorgNodeLike,
   type ReorgTxReceiptLike,
 } from "../chain/receiptTypes"
-import { loadRecords, timeKey } from "../../../engine/persistentStore"
+import { loadRecords, timeKey } from "../../../engine/store/persistentStore"
 // type-only store imports: value imports here would close an import cycle through the
 // services barrel (a store → services index → coordination → this file). `activity` reaches no
 // services module.
-import { PENDING, type Transfers } from "../../../engine/transfers"
-import type { Withdrawals } from "../../../engine/withdrawals"
-import type { Operations } from "../../../engine/operations"
-import type { OperationRecord } from "../../../engine/operationTransition"
+import { PENDING, type Transfers } from "../../../engine/transfers/transfers"
+import type { Withdrawals } from "../../../engine/withdrawals/withdrawals"
+import type { Operations } from "../../../engine/operations/operations"
+import type { OperationRecord } from "../../../engine/operations/operationTransition"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { Transaction } from "../../../types"
 import { stampedOn } from "../../../types/networkStamp"

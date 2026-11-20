@@ -53,4 +53,4 @@ export const shownOffer = (s: QueryState<GoldenTicketOffer | null>) =>
 
 /** The last read failed, first or again: nothing is confirmed either way. */
 export const offerFailed = (s: QueryState<GoldenTicketOffer | null>) =>
-  s.status === "failed" || (s.status === "ready" && s.error !== undefined)
+  s.status === "failed" || s.error !== undefined

@@ -9,8 +9,8 @@ import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,
   memoryStore,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ReadonlyStore } from "@obsidion/front-core"
 import type { Session } from "../../session/session"
 import type { LinkStatus, PaymentLink } from "./types"
@@ -147,7 +147,7 @@ export function useClaimCountdown(
   // says "about" until then.
   const [lead, setLead] = useState<number>()
   const firstRead = useRef<number>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (chainNow === undefined) return
     if (firstRead.current === undefined) firstRead.current = chainNow

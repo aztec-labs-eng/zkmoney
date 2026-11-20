@@ -76,7 +76,7 @@ function channelOf(url: URL): Channel {
 /**
  * The link from the path, the source from a known utm_source, else the referrer. An unknown
  * utm_source is still a tagged visit, so it counts as `other`. `ref` is the referrer's host as a
- * hop that became the referrer saw it (paylink-web). `inX`: X's own browser, which can send no
+ * hop that became the referrer saw it (marketing-web). `inX`: X's own browser, which can send no
  * referrer. Only the resolved values leave this function.
  */
 export function attribution(href: string, referrer: string, inX = false): Attribution {
