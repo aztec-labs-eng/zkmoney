@@ -194,6 +194,8 @@ vi.mock("../../../src/session/session", async () => {
       subscribe: (listener: () => void) => core.UNREAD.subscribe(listener),
       read: () => h.recordState(),
     }),
+    // A transfer refresh the mount asks for lands in the test's `loadAssets`.
+    refreshTransfers: () => h.asset.current.loadAssets(),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -204,10 +206,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
   return {
     ...real,
-    // A sync the mount asks for lands in the test's `loadAssets`.
-    WalletSyncCoordinator: Object.assign(Object.create(real.WalletSyncCoordinator), {
-      refresh: () => h.asset.current.loadAssets(),
-    }),
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
   }
