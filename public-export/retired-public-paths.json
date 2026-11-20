@@ -1,5 +1,6 @@
 [
   ".gitmodules",
+  "packages/auth-web/vercel.json",
   "packages/core/src/types/exitBundle.ts",
   "packages/core/src/types/generationStack.ts",
   "packages/front-core/src/contexts/index.ts",
