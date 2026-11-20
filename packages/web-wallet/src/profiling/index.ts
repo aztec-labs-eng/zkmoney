@@ -285,8 +285,7 @@ class Profiler {
    * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are
    * not attributed to clones.
    */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
-  readonly facades = new WeakMap<object, any>()
+  readonly facades = new WeakMap<object, object>()
   /**
    * Generation counter — incremented on each start() so leaked zones from a previous recording
    * cannot pollute the current one, and spans that started during the current recording can still
