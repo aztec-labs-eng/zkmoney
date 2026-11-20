@@ -13,6 +13,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { NoteStatus } from "@aztec-labs/stdlib/note"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import { WalletError } from "@obsidion/core/errors"
@@ -150,9 +151,15 @@ export async function createRedEnvelopeClient(
     const [config, greeting] = await Promise.all([
       envelope.methods.get_config!().simulate(utility),
       envelope.methods.get_greeting!().simulate(utility),
-    ]).catch((e: unknown) => {
-      // aztec-nr's utility guard: the open's initialization nullifier is not in the synced tree.
-      if (String((e as Error)?.message).includes("Not initialized"))
+    ]).catch(async (e: unknown) => {
+      // The utilities refuse until the open's initialization nullifier lands.
+      const [leaf] = await wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
+        await computeSiloedPrivateInitializationNullifier(
+          envelopeAddress,
+          instance.initializationHash,
+        ),
+      ])
+      if (leaf?.data === undefined)
         throw new WalletError("redEnvelope.notOpenYet", envelopeAddress.toString(), { cause: e })
       throw e
     })
