@@ -34,7 +34,6 @@ import {
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "../operations/operations"
-import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { RAIL_VOUCHER } from "../registration/rails"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
@@ -77,14 +76,12 @@ async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string
   return { ...chain, sponsor, ...source }
 }
 
-/** Bound on the escrow read; the visitor page holds its CTAs until this settles. */
-const VOUCHER_READ_TIMEOUT_MS = 10_000
-
 /**
  * Sponsored transactions this link's escrow still holds — how many cash-outs it can pay for. Zero
  * for a link created without a voucher, and for one whose voucher has been spent. Registering the
- * escrow in this PXE is part of the read, so it is slower than a plain simulation. `tokenAddress`:
- * the note's token as a read already found it, so the note is not read again for it.
+ * escrow in this PXE is part of the read, so it is slower than a plain simulation, and its caller
+ * bounds the wait. `tokenAddress`: the note's token as a read already found it, so the note is not
+ * read again for it.
  */
 export async function linkVoucherUses(
   session: ChainSession & Pick<Session, "page">,
@@ -97,7 +94,7 @@ export async function linkVoucherUses(
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple
   const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
-  return withTimeout(paylinkVoucherUses({ ...chain, sponsor }, params), VOUCHER_READ_TIMEOUT_MS)
+  return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 
 /** Stable recovery identity of a link's withdrawal record. */
