@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is less code with the same product: each slice deletes more app source than it adds (see "Slice scope and size"), and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -124,9 +124,9 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 - Three numbers are measured at the slice's start and end:
   - The open issues in the refactor's Linear project, sub-issues included, counted before the slice's PR sub-issues exist and after they close. It must fall.
   - The debt `node scripts/debt-check.mjs` prints: tagged disables plus layout-baseline entries. It must fall. A tag the slice adds over a line the merge base already had is old debt made visible, and does not count, as the checks table below says. A layout entry that a check the slice adds seeds is old debt made visible too. `debt-check` counts it, so the slice asks the owner to sign off on the rise.
-  - The slice's own net app-source diff, without `storageMigrations/`: the total app-source delta from `node scripts/slice-loc.mjs --base <merge base>`. It must be negative.
+  - The slice's own net app-source diff, without `storageMigrations/`, from `node scripts/slice-loc.mjs --base <merge base>`. It is reported, not gated: a larger diff is fine when it makes the code better, and the PR body says why in one line.
 
-  A slice that would miss one needs the owner's sign-off before it starts, and the slice plan records the reason. The legacy store count from `scripts/store-map.mjs` measures ZKM-1625 alone, the slice that removes the legacy stores.
+  A slice that would not lower the open issues or the debt needs the owner's sign-off before it starts, and the slice plan records the reason. The legacy store count from `scripts/store-map.mjs` measures ZKM-1625 alone, the slice that removes the legacy stores.
 - `slice-loc` counts each `storageMigrations/` directory apart from app source. The v5→v6 rollup migration is separate: it stays where it is, fenced for the generations slice.
 
 **Before a PR opens**
