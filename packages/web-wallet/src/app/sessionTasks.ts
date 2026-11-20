@@ -882,6 +882,21 @@ export function sessionTasks(session: Core) {
         teeSigner,
       }
     })
+  /** The network and token an envelope's row files under; null without a token. */
+  const envelopeRowBase =
+    token &&
+    (page.loaders.redEnvelopeRowBase ??
+      (async () => {
+        const [w, info] = await Promise.all([
+          wallet.ready(),
+          token.ready().then((t) => t.fetchTokenInformation()),
+        ])
+        const asset = resolveAssetConstants(deps.page.config.network).DAI
+        return {
+          networkId: w.networkId.toLowerCase(),
+          token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+        }
+      }))
   /** What the link games' operations run on, filing rows under the account's network and token. */
   const gameOperator = token && {
     operations: session.operations,

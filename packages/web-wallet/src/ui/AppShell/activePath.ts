@@ -5,7 +5,8 @@ export function activePath(pathname: string): string {
   // Receive and Contacts have no nav item: Requests and Send are the ways in.
   if (pathname.startsWith("/receive") || pathname.startsWith(REQUESTS_PATH)) return REQUESTS_PATH
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/send"
-  if (["/games", "/doubler", "/long-shot", "/hot-potato"].some((p) => pathname.startsWith(p))) return "/games"
+  if (["/games", "/doubler", "/long-shot", "/hot-potato"].some((p) => pathname.startsWith(p)))
+    return "/games"
   for (const p of [
     "/savings",
     "/activity",
