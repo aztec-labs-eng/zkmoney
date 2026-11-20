@@ -4,9 +4,7 @@ import { useEffect, useState } from "react"
 import { AccessibilityInfo, Alert, Share, View } from "react-native"
 import {
   AmountField,
-  Announced,
   Button,
-  DetailRows,
   Disc,
   Field,
   GradientSpinner,
@@ -38,8 +36,6 @@ import { copy } from "./PaySheet.copy"
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
 export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
 
-type Step = "amount" | "review" | "working"
-
 interface Props {
   engine: EngineClient
   to: PayTo
@@ -47,21 +43,22 @@ interface Props {
   account: EngineAccount
   /** The page holds no account any more: iOS ended its process. */
   signedOut: boolean
+  /** The balance shows as dots, as the wallet page's eye hides it. */
+  hidden: boolean
   onClose(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
 
-/** The web wallet's pay sheet: amount, review, the passkey, and what the payment made. */
-export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
+/** The pay sheet: the amount, the passkey, and what the payment made. */
+export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Props) {
   const styles = useStyles()
-  const [step, setStep] = useState<Step>("amount")
+  const [working, setWorking] = useState(false)
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   const [kept, setKept] = useState(false)
-  const working = step === "working"
 
   // A form has nothing to send from. An outcome stays: its link exists nowhere else.
   useEffect(() => {
@@ -70,7 +67,6 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
 
   const { balance } = account
   const toTag = to.kind === "tag"
-  const words = toTag ? copy.tag : copy.link
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
     "send",
@@ -82,7 +78,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
 
   const onConfirm = async () => {
     if (!request) return
-    setStep("working")
+    setWorking(true)
     setFailure(undefined)
     // Only a payment may ask the passkey, and only from this tap.
     const reply =
@@ -92,7 +88,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     const next = afterPay(request, reply)
     setFailure(next.failure)
     setOutcome(next.outcome)
-    setStep("review")
+    setWorking(false)
   }
 
   if (outcome) {
@@ -139,45 +135,6 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
     )
   }
 
-  if (step === "review") {
-    const rows: [string, string][] = toTag
-      ? [
-          [copy.rows.type, copy.send],
-          [copy.rows.amount, figure],
-        ]
-      : [
-          [copy.rows.amount, figure],
-          [copy.rows.fee, copy.free],
-          [copy.rows.expiry, copy.expiry],
-        ]
-    if (note.trim()) rows.push([copy.rows.note, note.trim()])
-    if (!toTag && account.tag) rows.push([copy.rows.from, `@${account.tag}`])
-    if (!toTag) rows.push([copy.rows.recipient, copy.needsAccount])
-    // The balance can drop under the amount while the review is open.
-    const over = checkAmount(amount, balance) === "over"
-    return (
-      <Sheet onClose={onClose}>
-        <SheetHead
-          title={title}
-          subtitle={subtitle}
-          onBack={() => {
-            setFailure(undefined)
-            setStep("amount")
-          }}
-          onClose={onClose}
-        />
-        <DetailRows rows={rows} />
-        {over && (
-          <Announced variant="caption" tone="bad">
-            {copy.overspent}
-          </Announced>
-        )}
-        {failure && <FailureMessage failure={failure} />}
-        <Button title={words.confirm} isDisabled={!request} onPress={() => void onConfirm()} />
-      </Sheet>
-    )
-  }
-
   const problem = amountProblem(amount)
   const error =
     checkAmount(amount, balance) === "over"
@@ -192,8 +149,9 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
         onChangeText={(text) => setAmount(amountText(text))}
         autoFocus
         note={fill(copy.balance, {
-          amount: balance ? dollars(balance.atomic, balance.decimals) : "…",
+          amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
+        noteLabel={hidden ? fill(copy.balance, { amount: copy.hiddenSpoken }) : undefined}
         action={
           balance && {
             label: copy.max,
@@ -210,11 +168,19 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
         onChangeText={setNote}
         autoCorrect
       />
-      {!toTag && <DetailRows rows={[[copy.rows.fee, copy.free]]} />}
+      {failure && <FailureMessage failure={failure} />}
       <Button
-        title={balance ? words.submit : copy.checking}
+        title={
+          !balance
+            ? copy.checking
+            : toTag
+            ? request
+              ? fill(copy.tag.submitAmount, { amount: figure })
+              : copy.tag.submit
+            : copy.link.submit
+        }
         isDisabled={!request}
-        onPress={() => setStep("review")}
+        onPress={() => void onConfirm()}
       />
     </Sheet>
   )
@@ -262,6 +228,7 @@ function Ready({
   const styles = useStyles()
   const [copied, setCopied] = useState(false)
   const lead = fill(copy.ready.lead, { amount })
+  const shown = url.replace(/^https?:\/\//, "")
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead}`)
   }, [lead])
@@ -302,16 +269,11 @@ function Ready({
         ellipsizeMode="middle"
         style={styles.link}
       >
-        {url}
+        {shown}
       </Text>
       <View style={styles.buttons}>
         <View style={styles.half}>
-          <Button
-            buttonStyle="secondary"
-            icon="share-forward"
-            title={copy.ready.share}
-            onPress={() => void onShare()}
-          />
+          <Button buttonStyle="secondary" title={copy.ready.share} onPress={() => void onShare()} />
         </View>
         <View style={styles.half}>
           <Button

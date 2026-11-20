@@ -3,39 +3,27 @@ export const copy = {
   tag: {
     title: "Send to @{tag}",
     subtitle: "{tag}.zk.money",
-    submit: "Send funds",
-    confirm: "Confirm & send",
+    submit: "Send",
+    submitAmount: "Send {amount}",
   },
   link: {
     title: "Send a paylink",
-    subtitle: "Anyone with the link can claim it.",
-    submit: "Next",
-    confirm: "Create paylink",
+    subtitle: "Anyone with the link can claim it, no address needed.",
+    submit: "Create paylink",
   },
   amount: "Amount",
   /** Under the amount, `{amount}` in dollars. */
   balance: "Balance: {amount}",
+  /** The balance while the wallet page's eye hides it. */
+  hidden: "$••••••",
+  /** What VoiceOver says for it. */
+  hiddenSpoken: "Hidden",
   checking: "Checking balance…",
   max: "Max",
   note: "Message",
   notePlaceholder: "Add a message (optional)",
   overspent: "Balance not enough",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  rows: {
-    type: "Type",
-    amount: "Amount",
-    fee: "Fee",
-    expiry: "Expiry",
-    note: "Note",
-    from: "From",
-    recipient: "Recipient",
-  },
-  send: "Send",
-  free: "Free",
-  /** How long a paylink can be claimed: the engine's `CLAIM_WINDOW_SECONDS` (mobile-engine payments.ts). */
-  expiry: "30 days",
-  /** A paylink with no sponsored cash-out to Ethereum. */
-  needsAccount: "Needs a zk.money account",
   working: {
     stage: "Preparing transaction…",
     hint: "Confirm with your passkey when asked.",
@@ -47,7 +35,7 @@ export const copy = {
   sent: { title: "On its way", lead: "To {tag}" },
   ready: {
     title: "Paylink ready",
-    lead: "Anyone with this link can claim {amount}. Share it now: the app doesn't keep your paylinks.",
+    lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",
     /** What VoiceOver calls the paylink's code. */
     code: "Paylink code",
     share: "Share",

@@ -9,9 +9,8 @@ import { redesignIcons } from "../../core/src/icons.ts"
 
 /** Each tab icon by the name the app's screens use, and the glyph it is drawn from, as Icon draws it. */
 const glyphs = {
-  "home": "house",
-  "arrow-down-left": "arrow-down-left",
-  "arrow-up-right": "arrow-up-right",
+  "wallet": "wallet",
+  "history-clock": "clock-counter-clockwise",
 }
 /** The icon's size in points, which both platforms' tab bars draw it at. */
 const SIZE = 24

@@ -4,6 +4,7 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { BackHandler } from "react-native"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
@@ -15,7 +16,6 @@ import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
-import { PaylinkInfoSheet } from "../PaylinkInfoSheet/PaylinkInfoSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -35,19 +35,21 @@ export function Root({ engine, testPasskey }: Props) {
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
-  const [tab, setTab] = useState<Tab>("home")
+  const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
   const [person, setPerson] = useState<Person>()
   /** Where Contacts' back goes: the page it was opened from. */
   const [contactsFrom, setContactsFrom] = useState<Tab>("send")
+  /** Where a page that opens over Wallet goes back to: Wallet, or the page Contacts was opened from. */
+  const back = tab === "contacts" ? contactsFrom : "wallet"
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
-  const [explaining, setExplaining] = useState(false)
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
   const screen = screenFor(state, signIn.busy)
+  const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
   useEffect(() => {
@@ -57,9 +59,8 @@ export function Root({ engine, testPasskey }: Props) {
   const onSignIn = async () => {
     if (!route) return
     setSignIn({ busy: true })
-    setTab("home")
+    setTab("wallet")
     setPerson(undefined)
-    setExplaining(false)
     setDetail(undefined)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
@@ -88,6 +89,17 @@ export function Root({ engine, testPasskey }: Props) {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
+  /** Android's back closes someone's page, then a page opened over Wallet. */
+  const pushed = !!person || tab === "request" || tab === "send" || tab === "contacts"
+  useEffect(() => {
+    if (screen.name !== "home" || signOut.leaving || !pushed || paying || detail) return
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (person) setPerson(undefined)
+      else open(back)
+      return true
+    })
+    return () => handler.remove()
+  })
 
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
@@ -124,7 +136,7 @@ export function Root({ engine, testPasskey }: Props) {
         }
         onOpen={setPerson}
         onContacts={openContacts}
-        bare={tab === "contacts" && !person}
+        bare={tab !== "wallet" && tab !== "activity" && !person}
         toEnd={!!person}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
@@ -136,10 +148,9 @@ export function Root({ engine, testPasskey }: Props) {
               to={paying.to}
               account={state?.account ?? paying.account}
               signedOut={!state?.account}
+              hidden={hidden}
               onClose={closePay}
             />
-          ) : explaining ? (
-            <PaylinkInfoSheet onClose={() => setExplaining(false)} />
           ) : (
             opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
           )
@@ -159,9 +170,11 @@ export function Root({ engine, testPasskey }: Props) {
             />
           ) : (
             <>
-              {page === "home" && (
+              {page === "wallet" && (
                 <HomeScreen
                   account={account}
+                  hidden={hidden}
+                  onHide={(hide) => void engine.request("savePrefs", { hideBalances: hide })}
                   onReceive={() => open("request")}
                   onSend={() => open("send")}
                   onOpen={setDetail}
@@ -173,21 +186,22 @@ export function Root({ engine, testPasskey }: Props) {
               )}
               {page === "send" && (
                 <SendScreen
-                  contacts={account.contacts}
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("wallet")}
                   onPaylink={() => pay({ kind: "link" })}
-                  onExplain={() => setExplaining(true)}
                   onPick={(tag) => pay({ kind: "tag", tag })}
                   onAll={openContacts}
                 />
               )}
               {page === "request" && (
-                <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
+                <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
               )}
               {page === "contacts" && (
                 <ContactsScreen
                   engine={engine}
                   account={account}
-                  onBack={() => open(contactsFrom)}
+                  onBack={() => open(back)}
                   onOpen={setPerson}
                 />
               )}

@@ -1,20 +1,31 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
-import { ActivityIndicator, StyleSheet, View } from "react-native"
-import { Button, space, Text, type, usePalette } from "@obsidion/mobile-ds"
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native"
+import { Button, Icon, opacity, size, space, Text, type, usePalette } from "@obsidion/mobile-ds"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 
 interface Props {
   account: EngineAccount
+  /** The figure shows as dots, as the web wallet's eye hides it. */
+  hidden: boolean
+  onHide(hidden: boolean): void
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
   onViewAll(): void
 }
 
-/** The home page: the balance, Receive and Send, and the newest activity. */
-export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Props) {
+/** The wallet page: the balance, Receive and Send, and the newest activity. */
+export function HomeScreen({
+  account,
+  hidden,
+  onHide,
+  onReceive,
+  onSend,
+  onOpen,
+  onViewAll,
+}: Props) {
   const { color } = usePalette()
   const { balance } = account
   const figure = balance && dollars(balance.atomic, balance.decimals)
@@ -22,27 +33,44 @@ export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Pr
   const incomplete = balance && !balance.complete
   return (
     <>
-      <View
-        style={styles.balance}
-        accessible
-        accessibilityLabel={[
-          copy.balance,
-          figure ?? copy.balanceLoading,
-          incomplete && copy.incomplete,
-        ]
-          .filter(Boolean)
-          .join(", ")}
-        accessibilityState={{ busy: !balance?.complete }}
-      >
+      <View style={styles.balance}>
         <View style={styles.label}>
           <Text variant="stage">{copy.wallet}</Text>
           <Text variant="stage" tone="secondary">
             {copy.currency}
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={hidden ? copy.show : copy.hide}
+            hitSlop={space[12]}
+            onPress={() => onHide(!hidden)}
+            style={({ pressed }) => pressed && styles.pressed}
+          >
+            <Icon
+              name={hidden ? "eye-off" : "eye"}
+              size={size.balanceEye}
+              color={color.textSecondary}
+            />
+          </Pressable>
         </View>
         {/* One height for the spinner and the figure, so the page keeps it when the figure arrives. */}
-        <View style={styles.figureBox}>
-          {parts ? (
+        <View
+          style={styles.figureBox}
+          accessible
+          accessibilityLabel={[
+            copy.balance,
+            hidden ? copy.hiddenSpoken : figure ?? copy.balanceLoading,
+            incomplete && copy.incomplete,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          accessibilityState={{ busy: !balance?.complete }}
+        >
+          {hidden ? (
+            <Text variant="heroFit" numberOfLines={1}>
+              {copy.hidden}
+            </Text>
+          ) : parts ? (
             <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
               {parts.whole}
               <Text variant="cents" tone="secondary">
@@ -82,7 +110,8 @@ export function HomeScreen({ account, onReceive, onSend, onOpen, onViewAll }: Pr
 
 const styles = StyleSheet.create({
   balance: { alignItems: "center", gap: space[12], paddingTop: space[8] },
-  label: { flexDirection: "row", gap: space[6] },
+  label: { flexDirection: "row", alignItems: "center", gap: space[6] },
+  pressed: { opacity: opacity.pressed },
   figureBox: {
     minHeight: type.hero.lineHeight,
     justifyContent: "center",

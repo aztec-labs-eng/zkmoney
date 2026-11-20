@@ -1,4 +1,4 @@
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   createCatchUp,
   createMilestones,
@@ -31,6 +31,7 @@ import type {
   BusyWork,
   EngineFailure,
   EngineMethod,
+  EnginePrefs,
   EngineRequests,
   EngineState,
   PasskeyAssertion,
@@ -109,6 +110,8 @@ export interface EngineDeps {
   ceremony: PasskeyCeremony | undefined
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
+  /** The phone's settings, kept apart from the data a sign-out deletes. */
+  prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
 }
 
 /** The page's wallet, as the app sees it. */
@@ -167,6 +170,7 @@ export function createEngine(deps: EngineDeps): Engine {
     () => deps.boot(),
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  const prefs = memoryStore(deps.prefs.read())
   const account = service(
     "account",
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
@@ -242,8 +246,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy],
-    (booted, held, read, complete, list, people, busy): EngineState => ({
+    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy, prefs],
+    (booted, held, read, complete, list, people, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -274,6 +278,7 @@ export function createEngine(deps: EngineDeps): Engine {
         },
       }),
       ...(busy && { busy }),
+      prefs: set,
     }),
     sameState,
   )
@@ -380,6 +385,12 @@ export function createEngine(deps: EngineDeps): Engine {
     send: (payment) => pay("send", (held) => held.send(payment)),
     createPaylink: (payment) => pay("createPaylink", (held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async savePrefs(changes) {
+      const next = { ...prefs.get(), ...changes }
+      prefs.set(next)
+      bestEffortSync(() => deps.prefs.write(next), undefined)
+      return null
+    },
   }
   return {
     state,

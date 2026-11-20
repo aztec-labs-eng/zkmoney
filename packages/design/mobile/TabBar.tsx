@@ -8,9 +8,8 @@ import { usePalette } from "./theme"
 
 /** The tab icons, drawn from design-core's glyphs by `pnpm tab-icons`, under the names Icon gives them. */
 const icons = {
-  "home": require("./assets/tabs/home.png"),
-  "arrow-down-left": require("./assets/tabs/arrow-down-left.png"),
-  "arrow-up-right": require("./assets/tabs/arrow-up-right.png"),
+  "wallet": require("./assets/tabs/wallet.png"),
+  "history-clock": require("./assets/tabs/history-clock.png"),
 }
 
 export type TabIconName = keyof typeof icons

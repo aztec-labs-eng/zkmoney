@@ -38,7 +38,11 @@ test("a transfer's row names its verified name, a sent-to address, else the web'
   ]
   for (const [item, title, amount] of cases) {
     const row = rowView(item)
-    assert.deepEqual([row.counterparty, row.amount, row.status], [title, amount, undefined])
+    const word = item.direction === "in" ? copy.title.received : copy.title.sent
+    assert.deepEqual(
+      [row.counterparty, row.amount, row.status],
+      [title, amount, { label: word, tone: "paid" }],
+    )
     assert.deepEqual(row.avatar, { name: title })
     assert.deepEqual(
       row.mark,
@@ -51,7 +55,9 @@ test("a transfer's row names its verified name, a sent-to address, else the web'
 
 test("a pending or failed transfer carries its badge, and a pending one the clock", () => {
   const pending = rowView(transfer("out", { tag: "bob" }, "pending"))
-  assert.deepEqual(pending.status, { label: copy.status.pending, tone: "pending" })
+  assert.deepEqual(pending.status, { label: copy.status.sending, tone: "pending" })
+  const coming = rowView(transfer("in", { tag: "bob" }, "pending"))
+  assert.deepEqual(coming.status, { label: copy.status.receiving, tone: "pending" })
   assert.deepEqual(pending.avatar, { icon: "clock-outline" })
   assert.deepEqual(pending.mark, { icon: "arrow-up-right", tone: "pending" })
   const failed = rowView(transfer("out", { tag: "bob" }, "failed"))
