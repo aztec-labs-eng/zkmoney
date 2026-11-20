@@ -1,4 +1,6 @@
 export default {
+  walletPromptOpen:
+    "Your wallet still has the previous request open. Approve or reject it there first.",
   stage: {
     sweep: {
       signing: "Approve the sweep in your wallet",
