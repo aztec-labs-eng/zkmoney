@@ -155,9 +155,7 @@ export function SettingsScreen() {
           title={copy.tag}
           value={identity?.handle ? fmt(copy.tagValue, { handle: identity.handle }) : copy.noTag}
           control={
-            tagChangeable && (
-              <PillButton label={copy.changeTag} onClick={() => setModal("name")} />
-            )
+            tagChangeable && <PillButton label={copy.changeTag} onClick={() => setModal("name")} />
           }
         />
         <MenuListRow
@@ -260,11 +258,7 @@ export function SettingsScreen() {
           value={allowanceRowValue(allowance.snapshot)}
           onClick={() => setModal("allowance")}
         />
-        <MenuListRow
-          icon="shield-check"
-          title={copy.limits}
-          onClick={() => setModal("limits")}
-        />
+        <MenuListRow icon="shield-check" title={copy.limits} onClick={() => setModal("limits")} />
       </Section>
 
       <Section title={copy.socials}>
