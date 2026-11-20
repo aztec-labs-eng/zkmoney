@@ -252,6 +252,9 @@
 .zkm-confirm-detail-row__label {
   font-family: var(--font-body);
   font-size: 14px;
+  /* Whole pixels like the value, so a row is a whole number of pixels tall and the card that
+     holds the rows rounds alike with the sheet as it finishes opening (ZKM-2220). */
+  line-height: 20px;
   color: var(--text-secondary);
   flex: none;
 }
