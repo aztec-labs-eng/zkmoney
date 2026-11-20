@@ -187,6 +187,15 @@ export default {
   "doubler.overTreasury": "Enter an amount up to the treasury.",
   // Proposed copy, pending review.
   "doubler.notHolder": "Only whoever holds this pot can withdraw it.",
+  // Proposed copy for the flip request refusals, pending review.
+  "flipRequest.invalid": "This request's double-or-nothing terms can't be read.",
+  "flipRequest.notOptedIn": "This request didn't opt in to double or nothing.",
+  "flipRequest.alreadyFlipped": "This request was already settled by a flip.",
+  "flipRequest.unsafe":
+    "This flip doesn't use the coin zk.money trusts, so it can't be played here.",
+  "flipRequest.noFlipPending": "There is no flip waiting to settle on this request.",
+  "flipRequest.betNotFound": "The flip's transaction hasn't landed yet. Try again in a moment.",
+  "flipRequest.roundNotOut": "The coin hasn't landed yet. Try again in a few seconds.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

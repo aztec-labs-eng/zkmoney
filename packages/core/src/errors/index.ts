@@ -212,6 +212,19 @@ export type ErrorCode =
   | "doubler.overTreasury"
   /** Only the pot's holder withdraws it: the player who won it, or the admin while the treasury holds it. */
   | "doubler.notHolder"
+  /** A request's flip terms do not decode, or name a class this build does not know. */
+  | "flipRequest.invalid"
+  /** The request has no flip: its requester never opted it in, or opted in to other terms. */
+  | "flipRequest.notOptedIn"
+  /** The request already flipped, so it takes no second flip and no payment. */
+  | "flipRequest.alreadyFlipped"
+  /** The flip's drand clock or settle delay is not the one this wallet trusts, so it refuses to escrow. */
+  | "flipRequest.unsafe"
+  | "flipRequest.noFlipPending"
+  /** The flip's block is not on chain yet. */
+  | "flipRequest.betNotFound"
+  /** The drand round that decides the flip is not published yet. */
+  | "flipRequest.roundNotOut"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

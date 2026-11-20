@@ -87,6 +87,13 @@ export interface RequestInlinePacket {
   requesterPin?: string
   /** A code's stand-in for the preimage: `sipaDeploymentTag` of the deployment `sipaAddress` is from. */
   sipaDeployment?: string
+  /**
+   * The FlipRequest class (0x-hex) of the flip the requester opened for this request: the payer may flip for twice
+   * the amount instead of paying it. A full link only, and only with a fixed amount and the requester's address, which
+   * the flip's address commits to. The link is unsigned: what proves the opt-in is the flip itself, which only the
+   * requester can open.
+   */
+  flipClassId?: string
 }
 
 /**
@@ -126,6 +133,7 @@ const KEY_REQUESTER_ADDRESS = 11
 const KEY_SIPA_ADDRESS = 12
 const KEY_SIPA_PREIMAGE = 13
 const KEY_SIPA_DEPLOYMENT = 14
+const KEY_FLIP_CLASS = 15
 
 /** Every key a given wire format knows. An unknown key fails closed. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
@@ -147,6 +155,7 @@ const KNOWN_KEYS_V3 = new Set<number>([
   KEY_REQUESTER_ADDRESS,
   KEY_SIPA_ADDRESS,
   KEY_SIPA_PREIMAGE,
+  KEY_FLIP_CLASS,
 ])
 
 // Unknown keys fail closed, so a build that predates a key rejects every code that carries it.
@@ -229,6 +238,12 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
       throw new RequestEncodeError("sipaPreimage without sipaAddress")
     map.set(KEY_SIPA_PREIMAGE, preimageToBytes(packet.sipaPreimage))
   }
+  if (packet.flipClassId !== undefined) {
+    if (packet.amountAtomic <= 0n) throw new RequestEncodeError("A flip needs an amount")
+    if (packet.requesterAddress === undefined)
+      throw new RequestEncodeError("A flip needs the requester's address")
+    map.set(KEY_FLIP_CLASS, hexToFieldBytes(packet.flipClassId))
+  }
   if (packet.tokenSymbol !== undefined) map.set(KEY_TOKEN_SYMBOL, packet.tokenSymbol)
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
@@ -245,6 +260,7 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
 
 /** Format 4. The amount is its minimal big-endian bytes and needs its decimals. */
 function encodeCode(packet: RequestInlinePacket): string {
+  if (packet.flipClassId !== undefined) throw new RequestEncodeError("A code takes no flip")
   if (!packet.requestId) throw new RequestEncodeError("Missing requestId")
   if (!packet.requesterTag) throw new RequestEncodeError("Missing requesterTag")
   const id = BigInt(packet.requestId)
@@ -335,6 +351,12 @@ function decodeStrict(b64url: string): RequestInlinePacket {
     if (preimage !== undefined) {
       if (sipaAddress === undefined) throw new RequestDecodeError()
       packet.sipaPreimage = bytesToPreimage(preimage)
+    }
+    const flipClass = readField(decoded, KEY_FLIP_CLASS)
+    if (flipClass !== undefined) {
+      if (packet.amountAtomic <= 0n || packet.requesterAddress === undefined)
+        throw new RequestDecodeError()
+      packet.flipClassId = fieldBytesToHex(flipClass)
     }
   }
 

@@ -1,0 +1,23 @@
+.optionBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.status {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-24) 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-align: center;
+}

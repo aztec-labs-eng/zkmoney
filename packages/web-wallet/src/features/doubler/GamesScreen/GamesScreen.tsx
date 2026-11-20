@@ -29,7 +29,8 @@ async function gameFragment(record: DoublerGameRecord): Promise<string> {
   return encodeDoublerInline(link)
 }
 
-export function GamesScreen() {
+/** `children`: the other games' rows, below Doubler's. */
+export function GamesScreen({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
   const session = useSession()
   const games = useStore(session.doublerGames?.view ?? NO_DOUBLER_GAMES)
@@ -108,6 +109,7 @@ export function GamesScreen() {
           <span className="ww-contacts__label">{copy.yours}</span>
           {yours}
         </section>
+        {children}
       </div>
     </div>
   )
