@@ -52,7 +52,7 @@ interface MockDef {
   mine?: "pending" | "opened" | "late"
   /** This wallet's share is the biggest the split allows. */
   lucky?: boolean
-  /** Seconds to a waiting claim's round; the page's `wait` when unset. */
+  /** Seconds to a waiting claim's round, negative once it is out; the page's `wait` when unset. */
   roundIn?: number
   /** This wallet sent the envelope. */
   fromMe?: true
@@ -66,7 +66,7 @@ export const ENVELOPE_MOCKS: Record<EnvelopeMockName, MockDef> = {
   "closed": { taken: 3, hoursLeft: 20 },
   "visitor": { taken: 3, hoursLeft: 20 },
   "opening": { taken: 3, hoursLeft: 20, mine: "pending", roundIn: 600 },
-  "reveal": { taken: 3, hoursLeft: 20, mine: "pending", lucky: true, roundIn: 3 },
+  "reveal": { taken: 3, hoursLeft: 20, mine: "pending", lucky: true, roundIn: -3 },
   "best": { taken: 4, hoursLeft: 20, mine: "opened", lucky: true },
   "opened": { taken: 4, hoursLeft: 20, mine: "opened" },
   "too-late": { taken: SHARES, hoursLeft: 20 },
@@ -163,7 +163,7 @@ function fakeEnvelope(def: MockDef, wait: number): RedEnvelopeClient {
     settleOne(def.mine === "opened" && i === (def.taken === SHARES ? 3 : def.taken - 1))
   if (def.mine === "late") settleOne(true)
   if (def.refunded) state = { ...state, refunded: state.remaining, remaining: 0n }
-  /** A claim of this wallet's, its block found from `foundAt`, ms, and its round `roundIn` seconds after it lands. */
+  /** A claim of this wallet's in a block stamped `blockTime`, s, found from `foundAt`, ms. */
   const place = (blockTime: bigint, foundAt: number) =>
     pending.push({
       mine: true,
@@ -171,10 +171,7 @@ function fakeEnvelope(def: MockDef, wait: number): RedEnvelopeClient {
       targetRound: roundAtOrAfter(config.drandGenesis, blockTime + config.settleDelay),
       foundAt,
     })
-  if (def.mine === "pending") {
-    config.settleDelay = BigInt(def.roundIn ?? wait)
-    place(nowS(), 0)
-  }
+  if (def.mine === "pending") place(nowS() + BigInt(def.roundIn ?? wait) - config.settleDelay, 0)
   const shown = (): PendingClaim[] =>
     pending.map(({ foundAt, ...c }) => (Date.now() >= foundAt ? c : { mine: c.mine }))
   const nextRound = () => {

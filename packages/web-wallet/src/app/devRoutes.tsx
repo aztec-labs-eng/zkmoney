@@ -259,7 +259,7 @@ const ENVELOPE_MOCKS = {
   "closed": { group: ENVELOPE, about: "3 of 8 opened: Open claims a share (?wait=<s> sets its round's wait)" },
   "visitor": { group: ENVELOPE, about: "Nobody signed in: sign up to open a share" },
   "opening": { group: ENVELOPE, about: "This wallet's claim waits for its drand round" },
-  "reveal": { group: ENVELOPE, about: "The round comes out in seconds: the settle reveals the luckiest share" },
+  "reveal": { group: ENVELOPE, about: "The claim's round is out: the settle reveals the luckiest share" },
   "best": { group: ENVELOPE, about: "This wallet's share is the best so far" },
   "opened": { group: ENVELOPE, about: "This wallet's share, not the best" },
   "too-late": { group: ENVELOPE, about: "Every share was taken before this wallet opened one" },
