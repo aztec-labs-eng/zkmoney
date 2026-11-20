@@ -236,6 +236,8 @@ export const reviewCopy = {
 /** Figma W6 392:2569, W7 392:2757, F1 Approve 392:3204. */
 export const withdrawingCopy = {
   title: "Withdrawing...",
+  /** An old version's withdrawal as an operation's one line, after its verb ("Withdrawing"). */
+  summary: (amount: string) => `${amount} from an old version`,
   body: "Sending your funds to Ethereum",
   onItsWay: (to: string) => `On its way to ${to}`,
   approveBody: (wallet: string) => `Approve the transfer in ${wallet}`,

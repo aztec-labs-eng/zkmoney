@@ -1,13 +1,8 @@
 import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
-import {
-  ScreeningProvider,
-  serviceStatus,
-  useStore,
-  type ReadonlyStore,
-  type ServiceState,
-} from "@obsidion/front-core"
+import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
+import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,

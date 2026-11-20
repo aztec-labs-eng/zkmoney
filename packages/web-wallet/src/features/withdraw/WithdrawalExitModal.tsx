@@ -13,8 +13,8 @@ import {
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"

@@ -1,11 +1,6 @@
 import { useMemo } from "react"
-import {
-  UNREAD,
-  useDebouncedKey,
-  useStore,
-  type QueryState,
-  type ReadonlyStore,
-} from "@obsidion/front-core"
+import { UNREAD, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS, Network, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {

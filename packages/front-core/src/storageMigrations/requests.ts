@@ -3,10 +3,10 @@
  * when no supported build older than the one that writes `acct/requests` v3 remains.
  */
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
-import type { Database, Reads, Write } from "../engine/database"
+import type { Database, Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { decodeRecord, encodeRecord } from "../engine/persistentStore"
-import type { RequestStatus, StoredRequest } from "../engine/requests"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+import type { RequestStatus, StoredRequest } from "../engine/messaging/requests"
 import { LEGACY_UNLISTED_KEY } from "./receiveCodes"
 
 type LegacyRequest = Omit<StoredRequest, "status"> & { status: RequestStatus }

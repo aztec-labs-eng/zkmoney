@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import {
   passThroughScreener,
-  ScreeningProvider,
   type AddressScreener,
   type PendingRegistrationRecord,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Address, Hex } from "viem"
 import { sepolia } from "viem/chains"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"

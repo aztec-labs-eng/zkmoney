@@ -62,8 +62,8 @@ import {
   type SponsoredAllowance,
   type UpgradePricing,
   valueOf,
-  resolveAssetConstants,
 } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import {
   PaylinkService,
   createTransferEventSource,

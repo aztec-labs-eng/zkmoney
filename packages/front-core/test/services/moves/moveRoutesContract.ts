@@ -9,7 +9,7 @@ import type {
   MoveDirection,
   MoveQuote,
   MoveRecord,
-} from "../../../src/engine/moveTransition"
+} from "../../../src/engine/moves/moveTransition"
 import type {
   BuiltBurn,
   L1Call,

@@ -1,4 +1,4 @@
-import { useEnsName } from "@obsidion/front-core"
+import { useEnsName } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
 import { shortL1Addr } from "./format"
 import { Blockie } from "./L1AddressText"

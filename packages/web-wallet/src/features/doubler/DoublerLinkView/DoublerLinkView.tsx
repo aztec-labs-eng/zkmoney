@@ -1,7 +1,8 @@
 /** `/link#…` for a doubler: a short link is looked up on chain, a full one opens the game. */
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { serviceStatus, useStore } from "@obsidion/front-core"
+import { serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { encodeDoublerInline, resolveShortDoubler, type DoublerLink } from "@obsidion/sdk"
 import { enteredIdentity } from "../../../session/account"
 import { chainOf, useSession } from "../../../session/session"

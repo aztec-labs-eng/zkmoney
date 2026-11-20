@@ -1,6 +1,6 @@
 /** The game's settled flips, newest first, read off its notes: anyone holding the link sees them. */
 import { useState } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ListRow, PrimaryGradientButton, StatusBadge } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"

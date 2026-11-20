@@ -3,7 +3,8 @@ import { useState } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { parseEscrowAmount, useStore } from "@obsidion/front-core"
+import { parseEscrowAmount } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { DoublerConfig, DoublerGame } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,

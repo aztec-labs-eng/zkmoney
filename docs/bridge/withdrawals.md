@@ -10,7 +10,7 @@ The behavior below was verified against
 [`TokenService.exitToL1Private`](../../packages/sdk/src/services/token/TokenService.ts),
 [`planWithdrawal`](../../packages/sdk/src/services/withdrawal/plainWithdrawal.ts),
 [`buildTeeOperation`](../../packages/sdk/src/services/tee/teeOperation.ts),
-[`withdrawalTracker`](../../packages/front-core/src/engine/withdrawalTracker.ts),
+[`withdrawalTracker`](../../packages/front-core/src/engine/withdrawals/withdrawalTracker.ts),
 the persisted [withdrawal types](../../packages/front-core/src/core/services/bridge/types.ts),
 the sdk's
 [`L1WithdrawalFinalizationReader`](../../packages/sdk/src/oxide/withdrawal/withdrawalFinalization.ts),
@@ -169,7 +169,7 @@ The burn, gas share and floor included, is one withdrawal under the per-withdraw
 
 After mining, the record follows the phase machine above and the exits of a USDC or USDT payout. Once released, the done screen and the detail sheet show the ETH the release bought, or that the gas share arrived on the route. Older fresh-address records whose gas share rode a swap escrow keep the exits of a swap-on-withdraw.
 
-A store can also hold fresh-address withdrawals run as two burns: a gas leg to an ETH escrow, then a funds leg, each a `WithdrawalRecord` sharing a `groupId` (16 random bytes) with `groupLeg` `gas` or `funds`. The wallet writes no new groups and reads the stored ones: the activity feed shows one row per group with the worst leg's status (or "Funds not sent" while the gas leg went out and no funds leg followed), its detail sheet lists both legs and opens each leg's detail and exits, and the bell shows one row per group (front-core `engine/notificationBridge.ts`). A rescan rebuilds each burn as its own record and never regroups them. A group whose funds leg never went out says the funds stayed in the balance; a new withdrawal sends them.
+A store can also hold fresh-address withdrawals run as two burns: a gas leg to an ETH escrow, then a funds leg, each a `WithdrawalRecord` sharing a `groupId` (16 random bytes) with `groupLeg` `gas` or `funds`. The wallet writes no new groups and reads the stored ones: the activity feed shows one row per group with the worst leg's status (or "Funds not sent" while the gas leg went out and no funds leg followed), its detail sheet lists both legs and opens each leg's detail and exits, and the bell shows one row per group (front-core `engine/notifications/notificationBridge.ts`). A rescan rebuilds each burn as its own record and never regroups them. A group whose funds leg never went out says the funds stayed in the balance; a new withdrawal sends them.
 
 Before the amount step the wallet reads the pasted address on the L1 public client and against local records and names one verdict: looks fresh (zero nonce, zero balance, no code; token transfers are not read, and the card says so), onchain history (a nonce or a balance), contract (code, since the ETH leg pays it with a plain call), withdrew here before (a withdrawal record or a saved recipient names it), or linked to your deposits (it funded one of the wallet's deposits, on Ethereum or as the depositor of a bridge-in, or a deposit-attested contact names it). A read that fails, on Ethereum or in the wallet's own stores, leaves the address unknown instead of fresh, unless another read found a link. Every verdict warns and none blocks; the recipient screener that runs on every withdrawal still does.
 

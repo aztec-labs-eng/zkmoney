@@ -16,7 +16,7 @@ import type {
   SipaDepositEvent,
   SipaDeposits,
   SIPAPendingSweep,
-} from "../engine/sipaDeposits"
+} from "../engine/deposits/sipaDeposits"
 import { logger } from "../utils/logger"
 import { sipaLedgerEntry, stopIfAborted } from "./sipaScan"
 import { sipaSweepRow, type SipaRow } from "./sipaRows"

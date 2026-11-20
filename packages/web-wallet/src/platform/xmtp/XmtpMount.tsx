@@ -15,13 +15,12 @@ import {
   importHistory,
   startArchivePublisher,
   startHistoryImporter,
-  useAfter,
   type After,
   type Contacts,
   type XmtpCursors,
   type XmtpInbox,
-  useStore,
 } from "@obsidion/front-core"
+import { useAfter, useStore } from "@obsidion/front-core/react"
 import { useSession, type Session } from "../../session/session"
 import {
   createRequestBindingResolver,

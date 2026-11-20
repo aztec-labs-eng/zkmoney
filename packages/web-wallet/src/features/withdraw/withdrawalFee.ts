@@ -1,4 +1,5 @@
-import { UNREAD, useStore } from "@obsidion/front-core"
+import { UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { assertExecutorServesPortal, type WithdrawalExecutor } from "@obsidion/sdk"
 import type { Address } from "viem"

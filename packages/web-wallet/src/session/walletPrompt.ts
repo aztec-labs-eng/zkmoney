@@ -5,7 +5,8 @@
  * closes and reopens while the wallet still holds it sees the same request.
  */
 import { useEffect, useState } from "react"
-import { memoryStore, useStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type ReadonlyStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "./session"
 
 export const WALLET_PROMPT_STALL_MS = 30_000

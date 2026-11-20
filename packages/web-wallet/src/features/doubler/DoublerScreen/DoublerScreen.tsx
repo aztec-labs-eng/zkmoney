@@ -1,5 +1,5 @@
 /** A doubler link's screen: the pot, the side sheet, the flip in the air, and how it landed. */
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { DoublerLink } from "@obsidion/sdk"
 import { Spinner } from "@obsidion/web-ds"
 import { useNavigate } from "react-router-dom"

@@ -2,7 +2,8 @@
 import { useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { exceedsBalance, parseEscrowAmount, useStore } from "@obsidion/front-core"
+import { exceedsBalance, parseEscrowAmount } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   ConfirmationSheetShell,

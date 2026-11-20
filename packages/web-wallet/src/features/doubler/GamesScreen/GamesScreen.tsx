@@ -7,9 +7,9 @@ import {
   doublerGameRows,
   formatDateLabel,
   NO_DOUBLER_GAMES,
-  useStore,
   type DoublerGameRecord,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { base64UrlToBytes, doublerLinkOfSeed, encodeDoublerInline } from "@obsidion/sdk"
 import { GradientText, Icon, RowChevron, SettingsRow, Spinner } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
