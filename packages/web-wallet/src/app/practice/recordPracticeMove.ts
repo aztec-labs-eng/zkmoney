@@ -2,8 +2,8 @@ import { WalletError } from "@obsidion/core/errors"
 import { zeroAddress, zeroHash } from "viem"
 import { practiceRecordId } from "./practiceRecordId"
 import { adjustPracticeBalance } from "./adjustPracticeBalance"
-import type { Session } from "../session/session"
-import type { SavingsLineFigures } from "../features/savings/savingsLine"
+import type { Session } from "../../session/session"
+import type { SavingsLineFigures } from "../../features/savings/savingsLine"
 
 export function practiceMoveShares(
   assets: bigint,

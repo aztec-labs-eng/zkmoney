@@ -1,6 +1,6 @@
 import copy from "./PracticeContactPay.copy"
 import { useRef, useState } from "react"
-import { recordPracticePayment } from "../../../../demo/recordPracticePayment"
+import { recordPracticePayment } from "../../../../app/practice/recordPracticePayment"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"

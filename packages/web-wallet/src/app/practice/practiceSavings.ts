@@ -1,5 +1,5 @@
 import { deploymentOfTuples } from "@obsidion/core/oxide"
-import type { PrimedReads } from "../app/pageChain"
+import type { PrimedReads } from "../pageChain"
 import { DEMO_OXIDE_TUPLE } from "./demoFixtures"
 
 export const practiceShares = {

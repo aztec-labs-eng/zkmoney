@@ -13,7 +13,7 @@ async function boot() {
     (isPracticeWallet || location.pathname === "/demo-signup")
   ) {
     if (isPracticeWallet) {
-      const { isolatePracticeDocument } = await import("./demo/isolatePracticeDocument")
+      const { isolatePracticeDocument } = await import("./app/practice/isolatePracticeDocument")
       try {
         isolatePracticeDocument()
       } catch {
@@ -22,7 +22,7 @@ async function boot() {
         return
       }
     }
-    const { mountDemo } = await import("./demo/mountDemo")
+    const { mountDemo } = await import("./app/practice/mountDemo/mountDemo")
     await mountDemo()
     return
   }

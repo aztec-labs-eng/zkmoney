@@ -1,4 +1,4 @@
-import { blockPracticeAction } from "../../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import {
   createContext,
   useCallback,

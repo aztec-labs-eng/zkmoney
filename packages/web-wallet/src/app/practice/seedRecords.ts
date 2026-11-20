@@ -8,10 +8,10 @@ import {
   type Transaction,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import type { Page } from "../app/sessionDeps"
-import { saveIdentity } from "../session/account"
-import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
-import { signedInAccount, type Session } from "../session/session"
+import type { Page } from "../sessionDeps"
+import { saveIdentity } from "../../session/account"
+import { WebPasskeyIdentityMap } from "../../platform/auth/WebPasskeyIdentityMap"
+import { signedInAccount, type Session } from "../../session/session"
 import {
   DEMO_COMPLETE_ADDRESS,
   DEMO_CREDENTIAL_ID,

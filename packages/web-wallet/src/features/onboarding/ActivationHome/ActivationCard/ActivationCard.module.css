@@ -1,0 +1,13 @@
+.explore {
+  position: relative;
+  color: inherit;
+  padding: 8px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+:global(.ww-activation__hero) :global(.zkm-hero-card__footer):has(.explore) {
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  padding-right: 20px;
+}

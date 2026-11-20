@@ -1,4 +1,4 @@
-import { blockPracticeAction } from "../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"

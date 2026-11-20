@@ -1,4 +1,4 @@
-import practiceCopy from "../demo/DemoWallet.copy"
+import practiceCopy from "../app/practice/DemoWallet.copy"
 import { useMemo } from "react"
 import { isPracticeWallet } from "../platform/practiceMode"
 import { Spinner } from "@obsidion/web-ds"

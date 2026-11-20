@@ -1,5 +1,5 @@
 import { isPracticeWallet } from "../../platform/practiceMode"
-import { blockPracticeAction } from "../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
@@ -90,7 +90,8 @@ export function SettingsScreen() {
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
-  const setConsent = (granted: boolean) => !blockPracticeAction() && void saveSetting(database, "analyticsConsent", granted)
+  const setConsent = (granted: boolean) =>
+    !blockPracticeAction() && void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
@@ -244,7 +245,9 @@ export function SettingsScreen() {
             onClick={() => setModal("allowance")}
             trailing={
               <>
-                <Trailing>{isPracticeWallet ? "Not used in demo" : allowanceRowValue(allowance.snapshot)}</Trailing>
+                <Trailing>
+                  {isPracticeWallet ? "Not used in demo" : allowanceRowValue(allowance.snapshot)}
+                </Trailing>
                 <RowChevron />
               </>
             }
@@ -394,9 +397,9 @@ export function SettingsScreen() {
       {!isPracticeWallet && import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}
-      {!isPracticeWallet && import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "features" && (
-        <FeaturesModal onClose={() => setModal(undefined)} />
-      )}
+      {!isPracticeWallet &&
+        import.meta.env.VITE_CONFIG_EDITOR === "true" &&
+        modal === "features" && <FeaturesModal onClose={() => setModal(undefined)} />}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
       {modal === "name" && identity?.handle && (
         <ChooseNameSheet

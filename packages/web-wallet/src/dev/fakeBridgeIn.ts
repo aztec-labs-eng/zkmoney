@@ -1,4 +1,4 @@
-import { DEMO_PENDING_BRIDGE_IN } from "../demo/demoFixtures"
+import { DEMO_PENDING_BRIDGE_IN } from "../app/practice/demoFixtures"
 import { encodeFunctionData, erc20Abi, type Hex } from "viem"
 import type {
   BridgeInProvider,

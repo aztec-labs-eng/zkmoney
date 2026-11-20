@@ -5,7 +5,7 @@ import { tabStash } from "../../../src/platform/storage/tabStash"
 import { closeWalletStore, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { removeOldWalletKeys } from "../../../src/platform/storage/storageMigrations/oldLocalStorage"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
-import { demoBootInput } from "../../../src/demo/demoProfile"
+import { demoBootInput } from "../../../src/app/practice/demoProfile"
 
 const FIXTURE_VERSION = sandboxProfile().shared.rollupVersion
 

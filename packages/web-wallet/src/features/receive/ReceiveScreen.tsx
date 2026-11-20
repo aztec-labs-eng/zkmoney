@@ -1,6 +1,6 @@
-import practiceCopy from "../../demo/DemoWallet.copy"
+import practiceCopy from "../../app/practice/DemoWallet.copy"
 import { isPracticeWallet } from "../../platform/practiceMode"
-import { blockPracticeAction } from "../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
@@ -39,13 +39,24 @@ export function ReceiveScreen() {
   const back = useBack(REQUESTS_PATH)
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed()
-  const { tag, code: liveCode, payment, setAmount, clearAmount, showCode } = useReceiveCode(
-    !isPracticeWallet && !awaitingActivation,
-  )
+  const {
+    tag,
+    code: liveCode,
+    payment,
+    setAmount,
+    clearAmount,
+    showCode,
+  } = useReceiveCode(!isPracticeWallet && !awaitingActivation)
   const form = useCodeForm(liveCode, setAmount)
   const amount = parseRequestAmount(form.amount)
   const code = isPracticeWallet
-    ? { requestId: "practice", expiresAt: 0, url: practiceCopy.inertCode, amount: amount ?? 0, note: form.note }
+    ? {
+        requestId: "practice",
+        expiresAt: 0,
+        url: practiceCopy.inertCode,
+        amount: amount ?? 0,
+        note: form.note,
+      }
     : liveCode
   const shortLink = useShortRequestLink(liveCode)
   const publishing = shortLink.status === "publishing"
@@ -252,7 +263,11 @@ export function ReceiveScreen() {
             </button>
             <span className="ww-request-anyone__text">
               <b>Scan or share</b>
-              <span>{isPracticeWallet ? "Practice code only. It cannot accept funds." : "Pay from zk.money or any Ethereum wallet"}</span>
+              <span>
+                {isPracticeWallet
+                  ? "Practice code only. It cannot accept funds."
+                  : "Pay from zk.money or any Ethereum wallet"}
+              </span>
               <button
                 type="button"
                 className="zkm-btn-reset ww-receive__full"
@@ -342,7 +357,9 @@ export function ReceiveScreen() {
                 />
               </div>
               <span className="ww-receive-full__note">
-                {isPracticeWallet ? "Practice codes cannot be saved or printed." : `Save and Print use ${printedCodeHost(tag)}, which never expires.`}
+                {isPracticeWallet
+                  ? "Practice codes cannot be saved or printed."
+                  : `Save and Print use ${printedCodeHost(tag)}, which never expires.`}
               </span>
             </div>
             {!isPracticeWallet && <PrintedCard tag={tag} />}

@@ -1,6 +1,6 @@
 import * as actual from "../../../src/features/deposit/fundDeposit"
 import { formatUnits } from "viem"
-import { DEMO_DEPOSIT_FEE } from "../../../src/demo/fakeL1Rpc"
+import { DEMO_DEPOSIT_FEE } from "../../../src/app/practice/fakeL1Rpc"
 import { fixtureState, operation, pause } from "./control"
 import { SIPA, TX_HASH } from "./data"
 import { desktopState, sendUnresolved } from "./desktop"

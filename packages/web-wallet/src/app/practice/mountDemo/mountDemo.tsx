@@ -1,12 +1,15 @@
 import { useState } from "react"
 import { createRoot } from "react-dom/client"
-import { ActivationSteps, DepositHero } from "../features/onboarding/ActivationHome/ActivationCard"
-import copy from "../features/onboarding/ActivationHome/ActivationHome.copy"
-import { activationSteps } from "../features/onboarding/activationSteps"
-import { fmt } from "../lib/fmt"
-import { SignupFixtureShell } from "./SignupFixtureShell/SignupFixtureShell"
-import { isPracticeWallet } from "../platform/practiceMode"
-import demoCopy from "./DemoWallet.copy"
+import {
+  ActivationSteps,
+  DepositHero,
+} from "../../../features/onboarding/ActivationHome/ActivationCard/ActivationCard"
+import copy from "../../../features/onboarding/ActivationHome/ActivationHome.copy"
+import { activationSteps } from "../../../features/onboarding/activationSteps"
+import { fmt } from "../../../lib/fmt"
+import { SignupFixtureShell } from "../SignupFixtureShell/SignupFixtureShell"
+import { isPracticeWallet } from "../../../platform/practiceMode"
+import demoCopy from "../DemoWallet.copy"
 
 function SignupFixture() {
   const [notice, setNotice] = useState(false)
@@ -37,6 +40,6 @@ export async function mountDemo() {
   const root = createRoot(document.getElementById("root")!)
   if (!isPracticeWallet) return root.render(<SignupFixture />)
   root.render(demoCopy.loading)
-  const { mountPracticeWallet } = await import("./PracticeWallet")
+  const { mountPracticeWallet } = await import("../PracticeWallet/PracticeWallet")
   await mountPracticeWallet(root)
 }

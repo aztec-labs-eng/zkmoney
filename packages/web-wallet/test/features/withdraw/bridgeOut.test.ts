@@ -5,7 +5,7 @@ import type { BridgeOutBroadcaster } from "@obsidion/sdk"
 import { getAddress } from "viem"
 import { bridgeLeg } from "../../../src/features/withdraw/bridgeOut"
 import type { BridgeOutPriced } from "../../../src/features/withdraw/bridgeOutQuote"
-import { DEMO_OXIDE_TUPLE } from "../../../src/demo/demoFixtures"
+import { DEMO_OXIDE_TUPLE } from "../../../src/app/practice/demoFixtures"
 
 const address = (byte: string) => getAddress(`0x${byte.repeat(20)}`)
 /** Builds every broadcast call as an empty interaction. */

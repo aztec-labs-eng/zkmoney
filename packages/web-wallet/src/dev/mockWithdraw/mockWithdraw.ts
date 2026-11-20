@@ -38,7 +38,7 @@ import type { WithdrawStart } from "../../features/withdraw/WithdrawFlow/withdra
 import type { WithdrawSent } from "../../features/withdraw/WithdrawFlow/withdrawTransition"
 import type { WithdrawStage } from "../../features/withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
-import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE, demoAcrossExit } from "../../demo/demoFixtures"
+import { DEMO_NETWORK_ID, DEMO_OXIDE_TUPLE, demoAcrossExit } from "../../app/practice/demoFixtures"
 import { playJourney, savedWallet, seedSavedWallets, type DemoMock } from "../demoMock"
 import type { WithdrawMockName } from "../../app/devRoutes"
 

@@ -4,7 +4,7 @@ import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { linkIdFor, linkedActivity, operationRows, valueOf, type PaylinkTransaction } from "@obsidion/front-core"
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
-import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/demo/demoFixtures"
+import { demoClaimFragments, demoEscrowAmount, demoFundingTxHash } from "../../../src/app/practice/demoFixtures"
 import type { OperationHandle } from "../../../src/features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 

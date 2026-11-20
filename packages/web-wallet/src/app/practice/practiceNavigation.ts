@@ -1,3 +1,5 @@
+import { reloadPage } from "../../platform/storage/walletStorage"
+
 interface Entry {
   index: number
   url?: string
@@ -21,7 +23,6 @@ export function preparePracticeNavigation() {
 
 export async function retryPracticeStartup() {
   if (enteredFromSignup) history.replaceState(history.state, "", `/?=demo${entryHash}`)
-  const { reloadPage } = await import("../platform/storage/walletStorage")
   await reloadPage()
 }
 

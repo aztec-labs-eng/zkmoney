@@ -144,7 +144,11 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
       live = false
     }
   }, [missedTag, session.page])
-  const held = isPracticeWallet ? false : answer !== null && answer.tag === missedTag ? answer.reserved : null
+  const held = isPracticeWallet
+    ? false
+    : answer !== null && answer.tag === missedTag
+    ? answer.reserved
+    : null
 
   return {
     panel: inlinePanelState(contacts, query, inline.lastResolved, ownTag, held),

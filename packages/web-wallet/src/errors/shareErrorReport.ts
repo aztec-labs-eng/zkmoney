@@ -1,5 +1,5 @@
 import { writeClipboard } from "../ui/hooks"
-import { blockPracticeAction } from "../demo/blockPracticeAction"
+import { blockPracticeAction } from "../app/practice/blockPracticeAction"
 import type { Network } from "@obsidion/core/constants"
 import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
 import { isDemoMode } from "../dev/demoFlag"

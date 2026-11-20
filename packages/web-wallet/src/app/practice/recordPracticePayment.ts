@@ -1,7 +1,7 @@
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { loadRecords } from "@obsidion/front-core"
-import type { Session } from "../session/session"
+import type { Session } from "../../session/session"
 import { adjustPracticeBalance } from "./adjustPracticeBalance"
 import { practiceRecordId } from "./practiceRecordId"
 

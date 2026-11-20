@@ -1,4 +1,4 @@
-import { blockPracticeAction } from "../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 /** The withdrawal's screens (Figma "Migration" page, LobEQ1bmcPDw0ahexKy1iI: W2 to W8 and F1). */
 import { useState, type ReactNode } from "react"
 import type { Hex } from "viem"
@@ -282,7 +282,8 @@ export function WithdrawDone(props: {
   const { l1TxUrl } = useL1Links()
   const [shown] = useState(useCutoverAccount())
   const where = props.wallet ? `${props.wallet} (${shortL1Addr(props.to)})` : shortL1Addr(props.to)
-  const open = (hash: Hex) => !blockPracticeAction() && window.open(l1TxUrl(hash), "_blank", "noopener")
+  const open = (hash: Hex) =>
+    !blockPracticeAction() && window.open(l1TxUrl(hash), "_blank", "noopener")
   return (
     <CutoverPage account={shown} testId="cutover-withdraw-done" center>
       <span className="ww-cutover__hero" aria-hidden>

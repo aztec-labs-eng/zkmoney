@@ -1,4 +1,4 @@
-import { blockPracticeAction } from "../../../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../../../app/practice/blockPracticeAction"
 import { useState } from "react"
 import { isAddress, type Address } from "viem"
 import {

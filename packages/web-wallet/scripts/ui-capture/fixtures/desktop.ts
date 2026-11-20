@@ -9,7 +9,7 @@ import {
   DEMO_L1_TOKEN,
   DEMO_L2_ADDRESS,
   demoStealthKey,
-} from "../../../src/demo/demoFixtures"
+} from "../../../src/app/practice/demoFixtures"
 import type { Session } from "../../../src/session/session"
 import { captureSession } from "./control"
 import { ROLLUP, SIPA, SIPA_NEXT } from "./data"

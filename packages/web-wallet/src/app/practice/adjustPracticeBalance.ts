@@ -1,6 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import { balanceScope, type Write } from "@obsidion/front-core"
-import type { Session } from "../session/session"
+import type { Session } from "../../session/session"
 import { DEMO_COMPLETE_ADDRESS } from "./demoFixtures"
 
 export async function adjustPracticeBalance(

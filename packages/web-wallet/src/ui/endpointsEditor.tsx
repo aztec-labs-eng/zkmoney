@@ -135,7 +135,9 @@ export type EndpointEditor = ReturnType<typeof useEndpointEditor>
  * unknown until the record is read again.
  */
 export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
-  const [baseline, setBaseline] = useState<EndpointOverrides>(() => isPracticeWallet ? {} : readEndpointOverrides())
+  const [baseline, setBaseline] = useState<EndpointOverrides>(() =>
+    isPracticeWallet ? {} : readEndpointOverrides(),
+  )
   const [values, setValues] = useState<Values>(() => valuesOf(baseline))
   const [keyTyped, setKeyTyped] = useState(false)
 

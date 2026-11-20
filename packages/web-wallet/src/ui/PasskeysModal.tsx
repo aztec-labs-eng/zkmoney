@@ -1,4 +1,4 @@
-import practiceCopy from "../demo/DemoWallet.copy"
+import practiceCopy from "../app/practice/DemoWallet.copy"
 import { isPracticeWallet } from "../platform/practiceMode"
 import { useEffect, useState } from "react"
 import {
@@ -153,7 +153,9 @@ export function PasskeysModal({
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
   const address = useStore(identity, (s) => s.value?.address)
   const entry =
-    !isPracticeWallet && contracts === "ready" && walletBuilt && address ? session.accountKeys(address) : undefined
+    !isPracticeWallet && contracts === "ready" && walletBuilt && address
+      ? session.accountKeys(address)
+      : undefined
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
   // The state a read the user asked for waits to see replaced.
@@ -267,15 +269,17 @@ export function PasskeysModal({
               )}
             </section>
           )}
-          {!isPracticeWallet && <BackupPasskeyHost
-            keys={read}
-            {...(typeof keys === "object" && { owner: keys.owner })}
-            {...(refreshing && { refreshing })}
-            {...(onAction && { onAction })}
-            onReadKeys={readAgain}
-            onClose={onClose}
-            {...(from && { from })}
-          />}
+          {!isPracticeWallet && (
+            <BackupPasskeyHost
+              keys={read}
+              {...(typeof keys === "object" && { owner: keys.owner })}
+              {...(refreshing && { refreshing })}
+              {...(onAction && { onAction })}
+              onReadKeys={readAgain}
+              onClose={onClose}
+              {...(from && { from })}
+            />
+          )}
         </div>
       </Modal>
       {/* A sibling: nested, it would be copied open into this sheet's closing animation. */}

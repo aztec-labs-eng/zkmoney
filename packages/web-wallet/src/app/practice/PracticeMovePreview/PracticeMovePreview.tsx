@@ -1,17 +1,20 @@
 import { useRef, useState } from "react"
 import { parseUnits, formatUnits } from "viem"
 import { practiceMoveShares, recordPracticeMove } from "../recordPracticeMove"
-import { moveLine } from "../../features/savings/savingsLine"
+import { moveLine } from "../../../features/savings/savingsLine"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
-import { AmountStep } from "../../ui/flow/AmountStep/AmountStep"
-import { Modal } from "../../ui/Modal"
-import { MoveReview } from "../../ui/MoveReview/MoveReview"
-import { parseAmount, usd } from "../../ui/format"
-import { mainTransferAsset, withdrawalReceiveAsset } from "../../features/withdraw/withdrawAssets"
-import { OriginTokenIcon } from "../../ui/CoinIcon/CoinIcon"
-import { fmt } from "../../lib/fmt"
+import { useSession } from "../../../session/session"
+import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
+import { Modal } from "../../../ui/Modal"
+import { MoveReview } from "../../../ui/MoveReview/MoveReview"
+import { parseAmount, usd } from "../../../ui/format"
+import {
+  mainTransferAsset,
+  withdrawalReceiveAsset,
+} from "../../../features/withdraw/withdrawAssets"
+import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
+import { fmt } from "../../../lib/fmt"
 import copy from "./PracticeMovePreview.copy"
 
 export function PracticeMovePreview({

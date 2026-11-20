@@ -13,7 +13,7 @@ import {
   seedIdentityRecords,
   seedTransactions,
   seedWithdrawals,
-} from "../demo/seedRecords"
+} from "../app/practice/seedRecords"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
 import { WalletError, readIdentity, type SipaDeposit } from "@obsidion/front-core"
@@ -53,13 +53,17 @@ import {
   DEMO_OXIDE_DEPLOYMENT,
   DEMO_OXIDE_TUPLE,
   DEMO_SIGNING_KEY_HEX,
-} from "../demo/demoFixtures"
+} from "../app/practice/demoFixtures"
 import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
-import { fakeL1Wallet } from "../demo/fakeL1Wallet"
-import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "../demo/fakeL1Rpc"
+import { fakeL1Wallet } from "../app/practice/fakeL1Wallet"
+import {
+  createL1RpcHandler,
+  installL1RpcStub,
+  registerDemoSipaPrediction,
+} from "../app/practice/fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
-import { demoDepositAddress } from "../demo/demoDeposit"
+import { demoDepositAddress } from "../app/practice/demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
 import { depositMock } from "./mockDeposit"

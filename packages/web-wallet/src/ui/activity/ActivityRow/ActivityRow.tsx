@@ -1,4 +1,4 @@
-import { blockPracticeAction } from "../../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {

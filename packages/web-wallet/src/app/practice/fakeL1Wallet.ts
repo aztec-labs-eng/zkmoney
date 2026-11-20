@@ -4,8 +4,8 @@ import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore } from "@obsidion/front-core"
-import type { L1Wallet, L1WalletView } from "../session/l1Wallet"
-import { walletChainFor } from "../session/walletChains"
+import type { L1Wallet, L1WalletView } from "../../session/l1Wallet"
+import { walletChainFor } from "../../session/walletChains"
 import { DEMO_L1_ACCOUNT } from "./fakeL1Rpc"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }

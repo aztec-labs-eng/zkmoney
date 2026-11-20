@@ -1,6 +1,6 @@
 import type { Contact, RegistryTagResolution } from "@obsidion/front-core"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { demoContacts } from "../demo/demoFixtures"
+import { demoContacts } from "../app/practice/demoFixtures"
 
 /** A tag at the length limit, still on a retired rollup. */
 export const LONG_STALE_TAG = "mslongtag".padEnd(MAX_TAG_LENGTH, "x")

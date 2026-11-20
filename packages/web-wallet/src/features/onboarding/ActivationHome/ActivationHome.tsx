@@ -1,5 +1,10 @@
 import { signupDemoEnabled } from "../../../platform/practiceMode"
-import { ActivationSteps, StepHero, WithPastUser, DepositHero } from "./ActivationCard"
+import {
+  ActivationSteps,
+  StepHero,
+  WithPastUser,
+  DepositHero,
+} from "./ActivationCard/ActivationCard"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { useState } from "react"
 import type { InviteNotice } from "../../registration/TagAvailabilityNotes/TagAvailabilityNotes"

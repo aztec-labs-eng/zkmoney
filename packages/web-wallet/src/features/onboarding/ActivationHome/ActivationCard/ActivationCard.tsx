@@ -1,13 +1,14 @@
+import styles from "./ActivationCard.module.css"
 import type { ReactNode } from "react"
 import { GradientHeroCard, Icon, TopNavIconButton } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
+import { fmt } from "../../../../lib/fmt"
 import {
   ACTIVATION_STEP_COUNT,
   activationStepNumber,
   activationStepsLeft,
   type ActivationStep,
-} from "../activationSteps"
-import copy from "./ActivationHome.copy"
+} from "../../activationSteps"
+import copy from "../ActivationHome.copy"
 
 /**
  * The welcome card: done steps and the ones after it as rows, the current step as `current`.
@@ -142,7 +143,7 @@ export function DepositHero(props: {
             <Icon name="arrow-right" size={14} />
           </button>
           {props.explore && (
-            <a className="ww-activation__explore" href={`/?=demo#from-${props.explore}`}>
+            <a className={styles.explore} href={`/?=demo#from-${props.explore}`}>
               {copy.explore}
             </a>
           )}

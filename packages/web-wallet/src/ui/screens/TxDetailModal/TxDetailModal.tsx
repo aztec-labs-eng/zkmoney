@@ -1,4 +1,4 @@
-import { blockPracticeAction } from "../../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 /**
  * Transaction detail modal: counterparty
  * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator

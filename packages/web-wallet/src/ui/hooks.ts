@@ -1,5 +1,5 @@
 import { isPracticeWallet } from "../platform/practiceMode"
-import { blockPracticeAction } from "../demo/blockPracticeAction"
+import { blockPracticeAction } from "../app/practice/blockPracticeAction"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"

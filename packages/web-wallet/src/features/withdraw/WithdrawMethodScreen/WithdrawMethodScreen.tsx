@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { isPracticeWallet } from "../../../platform/practiceMode"
-import { PracticeMovePreview } from "../../../demo/PracticeMovePreview/PracticeMovePreview"
+import { PracticeMovePreview } from "../../../app/practice/PracticeMovePreview/PracticeMovePreview"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"

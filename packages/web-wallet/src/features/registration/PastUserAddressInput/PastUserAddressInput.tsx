@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { blockPracticeAction } from "../../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { L1AddressText } from "../../../ui/L1AddressText"
 import copy from "./PastUserAddressInput.copy"

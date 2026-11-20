@@ -1,5 +1,5 @@
 import { isPracticeWallet } from "../../../platform/practiceMode"
-import { blockPracticeAction } from "../../../demo/blockPracticeAction"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import { useEffect, useRef } from "react"
 import {
   ConfirmationSheetDetailRow,

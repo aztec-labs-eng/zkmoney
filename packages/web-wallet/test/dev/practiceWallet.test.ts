@@ -3,9 +3,9 @@ import { createPace } from "@obsidion/core/cadence"
 import { selectEntry } from "@obsidion/front-core"
 import { afterEach, expect, it, vi } from "vitest"
 import { resolveBootConfig } from "../../src/config/env"
-import { demoBootInput } from "../../src/demo/demoProfile"
-import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../src/demo/demoFixtures"
-import { seedPracticeWallet } from "../../src/demo/seedPracticeWallet"
+import { demoBootInput } from "../../src/app/practice/demoProfile"
+import { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } from "../../src/app/practice/demoFixtures"
+import { seedPracticeWallet } from "../../src/app/practice/seedPracticeWallet"
 import { closeSession, openedSession } from "../../src/session/session"
 import {
   closeWalletStore,

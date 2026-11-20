@@ -1,5 +1,5 @@
 import { memoryStore } from "@obsidion/front-core"
-import { DEMO_COMPLETE_ADDRESS } from "../../../src/demo/demoFixtures"
+import { DEMO_COMPLETE_ADDRESS } from "../../../src/app/practice/demoFixtures"
 import * as actual from "../../../src/features/savings/savingsLine"
 import { savingsFixture } from "./savings-seed"
 export * from "../../../src/features/savings/savingsLine"
