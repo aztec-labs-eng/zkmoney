@@ -71,8 +71,8 @@ vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
 
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
 const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
-const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
-  planSwapLeg: vi.fn(async (_reads: unknown, _recoverer: unknown, receiveAsset: string) =>
+const { planPayoutLeg, linkSecret } = vi.hoisted(() => ({
+  planPayoutLeg: vi.fn(async (_reads: unknown, _recoverer: unknown, receiveAsset: string) =>
     receiveAsset === "DAI"
       ? undefined
       : {
@@ -93,7 +93,7 @@ const { planSwapLeg, linkSecret } = vi.hoisted(() => ({
 }))
 vi.mock("../../../../src/features/withdraw/withdrawGateway", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/features/withdraw/withdrawGateway")>()),
-  planSwapLeg,
+  planPayoutLeg,
 }))
 
 const { exitPaylinkWithVoucher, paylinkVoucherUses, readPaylinkEscrowNote } = vi.hoisted(() => ({
@@ -183,19 +183,19 @@ describe("cashOutLink", () => {
 
   it("burns a swap cash-out to the planned escrow, with its escrow args for the sdk's broadcast", async () => {
     const quote = { relayerTip: 5n, amountOut: 24_500_000n, decimals: 6 as const }
-    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "USDC", quote)
+    const record = await cashOutLink(deps(), "fragment", RECIPIENT, undefined, "ETH", quote)
     // A bearer has no account: recovery commits to the destination, salted from the link secret.
-    expect(planSwapLeg).toHaveBeenCalledWith(
+    expect(planPayoutLeg).toHaveBeenCalledWith(
       expect.anything(),
       expect.any(Function),
-      "USDC",
+      "ETH",
       RECIPIENT,
       ESCROW,
       quote,
       SOURCE,
     )
     // The bearer recovers with the link's secret, whatever the deployment.
-    const [, recoverer] = vi.mocked(planSwapLeg).mock.calls[0] as unknown as [
+    const [, recoverer] = vi.mocked(planPayoutLeg).mock.calls[0] as unknown as [
       unknown,
       () => Promise<unknown>,
     ]
@@ -218,7 +218,7 @@ describe("cashOutLink", () => {
     })
     expect(record).toMatchObject({
       recipient: RECIPIENT,
-      swapOutput: "USDC",
+      swapOutput: "ETH",
       swapEscrow: SWAP_ESCROW,
       swapRecoveryCommitment: COMMITMENT,
       swapEstimatedOut: "24500000",

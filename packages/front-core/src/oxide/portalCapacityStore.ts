@@ -9,8 +9,8 @@ import {
   type PortalCapacitySnapshot,
   type PortalCapacityUnsupportedReason,
 } from "@obsidion/sdk"
-import type { QueryFactory } from "../engine/query"
-import { memoryStore } from "../engine/store"
+import type { QueryFactory } from "../engine/runtime/query"
+import { memoryStore } from "../engine/store/store"
 
 /**
  * One capacity bucket: a portal on a chain, metered in the portal's settlement token. The bucket lives in the portal

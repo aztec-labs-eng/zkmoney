@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { serviceStatus, useStore } from "@obsidion/front-core"
+import { serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,

@@ -4,9 +4,13 @@
  */
 import { TxInFlightError } from "../core/services/transactions/trackSubmission"
 import { bestEffort, isPasskeyCancelled, WalletError, type ErrorCode } from "./errors"
-import type { Operations } from "./operations"
-import type { OperationEvent, OperationKind, OperationRecord } from "./operationTransition"
-import type { Prover } from "./prover"
+import type { Operations } from "./operations/operations"
+import type {
+  OperationEvent,
+  OperationKind,
+  OperationRecord,
+} from "./operations/operationTransition"
+import type { Prover } from "./runtime/prover"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */
 export type OperationFlow =

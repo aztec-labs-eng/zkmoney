@@ -12,10 +12,10 @@ import {
   RequestBroadcaster,
   trackSubmission,
   TxInFlightError,
-  resolveAssetConstants,
   WalletError,
   type Contacts,
 } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../operations/operations"
 import { accountKitOf, type AccountKit, type Session } from "../../session/session"

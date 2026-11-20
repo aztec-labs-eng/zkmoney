@@ -11,7 +11,7 @@ import {
   openDatabase,
   RegistrationPendingError,
   type RegistryTagResolution,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   DEFAULT_CONTRACTS,
   decodeLinkFragment,

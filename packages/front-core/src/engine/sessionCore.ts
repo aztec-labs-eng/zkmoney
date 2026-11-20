@@ -1,11 +1,15 @@
-import type { CatchUp } from "./catchUp"
-import { createContacts, type Contacts } from "./contacts"
-import type { Database } from "./database"
-import { createMilestones, type Milestones } from "./milestones"
-import { createOperations, type Operations } from "./operations"
-import { createPaylinks, type Paylinks } from "./paylinks"
-import { createSipaDeposits, type SipaDeposits, type SipaDepositsDeps } from "./sipaDeposits"
-import { createTransfers, type Transfers } from "./transfers"
+import type { CatchUp } from "./store/catchUp"
+import { createContacts, type Contacts } from "./contacts/contacts"
+import type { Database } from "./store/database"
+import { createMilestones, type Milestones } from "./runtime/milestones"
+import { createOperations, type Operations } from "./operations/operations"
+import { createPaylinks, type Paylinks } from "./paylinks/paylinks"
+import {
+  createSipaDeposits,
+  type SipaDeposits,
+  type SipaDepositsDeps,
+} from "./deposits/sipaDeposits"
+import { createTransfers, type Transfers } from "./transfers/transfers"
 
 export interface SessionCoreDeps {
   /**

@@ -1,6 +1,6 @@
 import { createLogger } from "@aztec-labs/foundation/log"
 import { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
-import { kvBackend, memoryBackend, type DatabaseBackend } from "@obsidion/front-core"
+import { kvBackend, memoryBackend, type DatabaseBackend } from "@obsidion/front-core/headless"
 import { opfsAvailable } from "./pxeStore"
 
 export interface WalletStore {

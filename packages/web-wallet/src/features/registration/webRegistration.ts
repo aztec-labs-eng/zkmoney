@@ -19,7 +19,6 @@ import {
   registrationUiState,
   resumeOxideRegistration,
   stageIdentity,
-  useStore,
   type NameClaimRecord,
   type OxideResume,
   type OxideResumeDeps,
@@ -30,6 +29,7 @@ import {
   type ResumeOptions,
   type WalletIdentity,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import { scheduleSource, signedSchedule } from "./registrationTerms"
 import type { Address, Hex, PublicClient } from "viem"

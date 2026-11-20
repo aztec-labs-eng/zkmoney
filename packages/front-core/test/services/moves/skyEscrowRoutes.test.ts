@@ -10,7 +10,7 @@ import { decodePlainWithdrawalPayload } from "@oxide/oxide-lib/plain_withdrawal_
 import { decodeFunctionData, getAddress, isAddressEqual, multicall3Abi } from "viem"
 import type { Address, Hex } from "viem"
 import { describe, expect, it } from "vitest"
-import type { MoveDirection } from "../../../src/engine/moveTransition"
+import type { MoveDirection } from "../../../src/engine/moves/moveTransition"
 import {
   l1ExecutorReads,
   skyEscrowExecutors,

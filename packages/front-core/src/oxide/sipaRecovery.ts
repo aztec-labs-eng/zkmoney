@@ -20,7 +20,7 @@ import {
   deriveRecoveryPrivateKey,
   type SipaK1Point,
 } from "../core/services/deposits/sipa/stealth"
-import type { SipaDeposit, SipaDeposits } from "../engine/sipaDeposits"
+import type { SipaDeposit, SipaDeposits } from "../engine/deposits/sipaDeposits"
 
 export interface SipaRecoveryDeps {
   record: Pick<

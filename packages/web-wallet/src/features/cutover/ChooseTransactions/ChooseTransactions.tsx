@@ -3,10 +3,10 @@ import { useMemo } from "react"
 import {
   transferPages,
   formatDateLabel,
-  useStore,
   type TransferPages,
   type FeedItem,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
