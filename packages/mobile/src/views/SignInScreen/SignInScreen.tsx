@@ -1,22 +1,25 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { StyleSheet, View } from "react-native"
+import { Linking, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Announced,
-  Backdrop,
   BrandLockup,
   Button,
   Card,
-  color,
   GradientSpinner,
+  LinkRow,
   size,
   space,
   Text,
+  themedStyles,
 } from "@obsidion/mobile-ds"
 import { debugText } from "../../logic/failure/failure"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./SignInScreen.copy"
+
+const TERMS_URL = "https://docs.zk.money/terms"
+const PRIVACY_URL = "https://docs.zk.money/privacy-policy"
 
 interface Props {
   /** Absent when this build cannot sign in. */
@@ -28,19 +31,19 @@ interface Props {
   onSignIn(): void
 }
 
-/** The web wallet's landing, with its log in: signs in the account of a passkey. */
+/** The landing, with its log in: signs in the account of a passkey. */
 export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Props) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   if (busy) {
     return (
       <View style={styles.screen}>
-        <Backdrop kind="landing" />
         <View style={[styles.corner, { top: insets.top + space[20] }]}>
           <BrandLockup />
         </View>
         <View style={styles.center}>
-          <Card tone="sheet" style={styles.card} accessible accessibilityLabel={copy.signingIn}>
+          <Card style={styles.card} accessible accessibilityLabel={copy.signingIn}>
             <GradientSpinner size={size.cardSpinner} />
             <Text variant="stage">{copy.signingIn}</Text>
           </Card>
@@ -50,8 +53,7 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
   }
   return (
     <View style={styles.screen}>
-      <Backdrop kind="landing" />
-      <View style={[styles.center, { paddingBottom: insets.bottom }]}>
+      <View style={[styles.center, { paddingBottom: insets.bottom + space[40] }]}>
         <View style={styles.hero}>
           <BrandLockup />
           <Text variant="landing" align="center" style={styles.title} accessibilityRole="header">
@@ -82,14 +84,29 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
           )}
         </View>
       </View>
+      <View style={[styles.legal, { bottom: insets.bottom + space[24] }]}>
+        <LinkRow
+          links={[
+            { label: copy.terms, onPress: () => void Linking.openURL(TERMS_URL) },
+            { label: copy.privacy, onPress: () => void Linking.openURL(PRIVACY_URL) },
+          ]}
+        />
+      </View>
     </View>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   corner: { position: "absolute", left: space[16] },
-  center: { flex: 1, justifyContent: "center", paddingHorizontal: space[16], gap: space[32] },
+  center: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: space[16],
+    paddingTop: space[40],
+    gap: space[32],
+  },
+  legal: { position: "absolute", left: 0, right: 0 },
   hero: { alignItems: "center", gap: space[12] },
   title: { marginTop: space[20] },
   actions: { gap: space[16] },
@@ -100,4 +117,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[24],
     paddingVertical: space[32],
   },
-})
+}))

@@ -215,6 +215,8 @@ export const FORWARDED_EVENTS: ReadonlySet<string> = new Set([
   // each control tapped.
   "onboarding_in_app_shown",
   "onboarding_in_app_exit",
+  // The all-user daily count: at most one per browser per UTC day, from a wallet holding an account.
+  "wallet_opened",
 ])
 
 type ForwardedPropSpec =
@@ -1223,9 +1225,10 @@ const ATTRIBUTION = {
 const LOGIN_METHOD = enumOf("chooser", "pinned")
 
 /**
- * The onboarding stream (docs/analytics/signup-funnel-events.md) and the wallet's hand-off
- * diagnostics: each event's props and their domains. Sent before any consent answer, so they are
- * kept like a signup passkey result: no identifier, no user agent, the UTC hour.
+ * The onboarding stream (docs/analytics/signup-funnel-events.md), the wallet's hand-off diagnostics
+ * and its daily wallet ping: each event's props and their domains. Sent before any consent answer,
+ * or whatever it is, so they are kept like a signup passkey result: no identifier, no user agent,
+ * the UTC hour.
  */
 export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   string,
@@ -1329,6 +1332,9 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
       screen: enumOf("enter", "onboarding"),
       control: enumOf("open_link", "copy_link", "update_link"),
     },
+    // At most one per browser per UTC day, once a wallet's account opens, whatever the consent
+    // answer: the all-user count of daily wallets. It carries no props.
+    wallet_opened: {},
   }),
 )
 

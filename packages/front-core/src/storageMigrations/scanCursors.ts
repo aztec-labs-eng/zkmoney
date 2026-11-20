@@ -3,7 +3,7 @@
  * namespace's root, copied under `acct/` on first read. Remove when no supported build older than
  * the one that keeps them under `acct/` remains.
  */
-import type { Database } from "../engine/database"
+import type { Database } from "../engine/store/database"
 
 /** Where older builds kept each scan's cursor; the key after it is the same in both layouts. */
 export const LEGACY_TRANSFER_SCAN_CURSOR = "@obsidion/transfer-scan/cursor/v1/"

@@ -714,8 +714,8 @@ export async function buildBackupFlowDeps(input: {
         tokenService.fetchTokenInformation(),
         tokenMetadata({ chain }, bridgeUnderlying(envTuple) as Address),
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
-        currentDeployment(envTuple),
-        withdrawalExecutorFee(chain, envTuple),
+        currentDeployment(envTuple, "plain"),
+        withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
       const { result } = await runOperation(
         session,

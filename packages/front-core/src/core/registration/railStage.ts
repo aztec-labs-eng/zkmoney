@@ -1,6 +1,6 @@
-import type { RecordSet } from "../../engine/persistentStore"
-import type { PendingRegistrationRecord } from "../../engine/registrationRecord"
-import { selectSipaDeposit, type SipaDeposit } from "../../engine/sipaDeposits"
+import type { RecordSet } from "../../engine/store/persistentStore"
+import type { PendingRegistrationRecord } from "../../engine/registration/registrationRecord"
+import { selectSipaDeposit, type SipaDeposit } from "../../engine/deposits/sipaDeposits"
 import { sipaReasonShown, type SipaProcessingState } from "../services/deposits/sipaProcessing"
 import { isStuckSweep } from "../services/deposits/sipaStuck"
 

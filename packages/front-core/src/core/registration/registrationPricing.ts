@@ -2,7 +2,7 @@
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
-import type { QueryEntry, QueryFactory } from "../../engine/query"
+import type { QueryEntry, QueryFactory } from "../../engine/runtime/query"
 import { deploymentSipaRoute } from "../../oxide/sipaRoute"
 import { readRegistrationSchedule, type SchedulePage } from "./registrationTerms"
 

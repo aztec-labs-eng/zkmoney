@@ -6,7 +6,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import type { SipaDeposit, SIPASweep } from "../engine/sipaDeposits"
+import type { SipaDeposit, SIPASweep } from "../engine/deposits/sipaDeposits"
 import { depositTokenRoutes } from "./depositTokenRoutes"
 import type { SipaFundingToken } from "./sipaFunding"
 import { sipaIntentName, sipaRecordIntent } from "./sipaRoute"

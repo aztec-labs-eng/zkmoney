@@ -20,7 +20,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
-import type { NameClaimRecord, NameClaims } from "../../engine/nameClaims"
+import type { NameClaimRecord, NameClaims } from "../../engine/account/nameClaims"
 import { buildClaimSubscribeWitness } from "../../oxide/metadataMigrationBinding"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { createOxideL1Reader, resolveOxideAccountFactory } from "../../oxide/oxideRegistrationDeps"

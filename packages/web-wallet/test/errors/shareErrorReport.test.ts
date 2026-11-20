@@ -116,9 +116,10 @@ describe("sendErrorReport", () => {
       { message: "seal/failed/TypeError for [hex]" },
     ],
   ])("sends %s", async (_case, payload, expected) => {
-    const body = await sent(payload())
-    expect(JSON.parse(body)).toMatchObject(expected)
-    expect(body).not.toMatch(/alice|rpc\.example|chrome-extension|abab/)
+    // The report id is random hex, which can spell part of ADDRESS.
+    const { session_id: _, ...report } = JSON.parse(await sent(payload()))
+    expect(report).toMatchObject(expected)
+    expect(JSON.stringify(report)).not.toMatch(/alice|rpc\.example|chrome-extension|abab/)
   })
 
   it("sends the report without frames when the stack cannot be parsed", async () => {

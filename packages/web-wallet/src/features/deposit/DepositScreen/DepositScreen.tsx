@@ -10,12 +10,12 @@ import {
   selectSipaDeposit,
   sipaSweepsReceived,
   unresolvedSendState,
-  useStore,
   type AddressRoute,
   type SIPADepositPhase,
   type SipaDeposit,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   ContactRow,
@@ -130,6 +130,7 @@ import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
+import { spottedFunds } from "./spottedFunds"
 import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
@@ -819,11 +820,19 @@ function DepositScreenBody({
           token.decimals,
         )
       : undefined
+  const spotted =
+    funded == null
+      ? undefined
+      : spottedFunds(coins, token, funded, addressRecord?.fundingTokenSymbol)
+  const sentCoin = spotted?.coin ?? token
+  const sentFunded = spotted?.funded
   const arriving =
-    !swap && funded != null && depositFee != null
+    !sentCoin.swapped && sentFunded != null && depositFee != null
       ? tokenFigure(
-          String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
-          token.symbol,
+          String(
+            Math.max(0, Number(formatUnits(sentFunded, sentCoin.decimals)) - Number(depositFee)),
+          ),
+          sentCoin.symbol,
         )
       : undefined
   const bridgeRecipient = async () =>
@@ -950,7 +959,7 @@ function DepositScreenBody({
   }
   const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
-      token={token}
+      token={sentCoin}
       chainId={l1ChainId}
       chainName={chainName}
       phase={phase}
@@ -966,9 +975,9 @@ function DepositScreenBody({
       lastReadAt={lastReadAt}
       checking={refreshing}
       onCheck={refresh}
-      funded={funded}
+      funded={sentFunded}
       arriving={arriving}
-      swapInto={swap ? settlement : undefined}
+      swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
       limitNow={limitNow}
       limits={limitsDrawer}
       capacityNote={capacityNote}

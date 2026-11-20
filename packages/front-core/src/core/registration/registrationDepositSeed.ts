@@ -9,16 +9,16 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import type { IdentityView } from "../../engine/identity"
-import type { QueryEntry } from "../../engine/query"
-import { loadRecords } from "../../engine/persistentStore"
+import type { IdentityView } from "../../engine/account/identity"
+import type { QueryEntry } from "../../engine/runtime/query"
+import { loadRecords } from "../../engine/store/persistentStore"
 import {
   isTerminalRegistrationPhase,
   type PendingRegistrationRecord,
-} from "../../engine/registrationRecord"
-import type { RegistrationStore } from "../../engine/registrations"
-import type { SipaDeposits } from "../../engine/sipaDeposits"
-import type { ReadonlyStore } from "../../engine/store"
+} from "../../engine/registration/registrationRecord"
+import type { RegistrationStore } from "../../engine/registration/registrations"
+import type { SipaDeposits } from "../../engine/deposits/sipaDeposits"
+import type { ReadonlyStore } from "../../engine/store/store"
 import type { RegistrationSipaSeed } from "../../oxide/oxideRegistration"
 import { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps"
 import type { RegistrationEnvRead } from "./registrationDeps"

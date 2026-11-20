@@ -1,10 +1,11 @@
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, View } from "react-native"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, font, gradient, radius, shadow, space, type } from "./tokens"
+import { radius, space } from "./tokens"
+import { themedStyles } from "./theme"
 
-/** A filter of the Activity page: the one that is on sits on the brand gradient. */
+/** A filter of the Activity page: the one that is on sits on the action gradient. */
 export function Chip({
   label,
   active,
@@ -14,6 +15,7 @@ export function Chip({
   active: boolean
   onPress(): void
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -21,7 +23,7 @@ export function Chip({
       onPress={onPress}
       style={({ pressed }) => [styles.chip, active && styles.on, pressed && pressable.pressed]}
     >
-      <Text variant="chip" tone={active ? "primary" : "secondary"} style={active && styles.bold}>
+      <Text variant="chip" tone={active ? "white" : "secondary"}>
         {label}
       </Text>
     </Pressable>
@@ -30,18 +32,17 @@ export function Chip({
 
 /** The chips' row, which wraps onto a second line when they run out of room. */
 export function ChipRow({ children }: { children: ReactNode }) {
+  const styles = useStyles()
   return <View style={styles.row}>{children}</View>
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color, gradient }) => ({
   row: { flexDirection: "row", flexWrap: "wrap", gap: space[8] },
   chip: {
-    paddingVertical: space[10],
-    paddingHorizontal: space[32],
+    paddingVertical: space[8],
+    paddingHorizontal: space[16],
     borderRadius: radius.full,
-    backgroundColor: color.glass,
-    boxShadow: shadow.chip,
+    backgroundColor: color.tile,
   },
-  on: { backgroundImage: gradient.brand },
-  bold: { fontFamily: font.bold },
-})
+  on: { backgroundColor: color.action, backgroundImage: gradient.brand },
+}))

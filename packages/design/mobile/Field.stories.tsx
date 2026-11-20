@@ -13,7 +13,7 @@ function Live(props: Omit<FieldProps, "value" | "onChangeText"> & { initial?: st
 const meta = {
   title: "Payments/Field",
   component: Live,
-  args: { label: "Add note (optional)", placeholder: "e.g. dinner" },
+  args: { label: "Note (optional)", placeholder: "For example, dinner on Friday" },
 } satisfies Meta<typeof Live>
 
 export default meta
@@ -23,15 +23,11 @@ export const Note: Story = {}
 
 export const Amount: Story = {
   args: {
-    label: "Amount",
-    placeholder: "$0.00",
+    label: "Amount (optional)",
+    leading: "$",
+    placeholder: "0.00",
     keyboardType: "decimal-pad",
-    aside: (
-      <Text variant="caption" tone="secondary">
-        Available: <Text variant="captionBold">$25.75</Text>
-      </Text>
-    ),
-    trailing: <TextButton label="MAX" onPress={() => {}} />,
+    trailing: <Pill label="USD" />,
   },
 }
 
@@ -39,12 +35,19 @@ export const Error: Story = {
   args: { label: "Amount", initial: "1.234", error: "Use up to 2 decimal places" },
 }
 
-export const Large: Story = {
+export const Pill_: Story = {
+  name: "Pill",
+  args: { label: "Add a note (optional)", placeholder: "Add a note (optional)", pill: true },
+}
+
+export const Aside: Story = {
   args: {
     label: "Amount",
-    large: true,
-    leading: "$",
-    placeholder: "0.00",
-    trailing: <Pill label="USD" />,
+    aside: (
+      <Text variant="caption" tone="secondary">
+        Available: <Text variant="captionBold">$25.75</Text>
+      </Text>
+    ),
+    trailing: <TextButton label="Max" onPress={() => {}} />,
   },
 }

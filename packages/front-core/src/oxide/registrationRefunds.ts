@@ -9,10 +9,21 @@ import {
 } from "viem"
 import { DEFAULT_DECIMALS, WALLET_TOKEN_SYMBOL, registrationFloor } from "@obsidion/core/constants"
 import { WalletError, bestEffort } from "../engine/errors"
-import { loadRecords } from "../engine/persistentStore"
-import type { PendingRegistrationRecord, RegistrationTerms } from "../engine/registrationRecord"
-import { latestRegistration, registrationAt, type RegistrationStore } from "../engine/registrations"
-import { selectSipaDeposit, type SipaDeposit, type SipaDeposits } from "../engine/sipaDeposits"
+import { loadRecords } from "../engine/store/persistentStore"
+import type {
+  PendingRegistrationRecord,
+  RegistrationTerms,
+} from "../engine/registration/registrationRecord"
+import {
+  latestRegistration,
+  registrationAt,
+  type RegistrationStore,
+} from "../engine/registration/registrations"
+import {
+  selectSipaDeposit,
+  type SipaDeposit,
+  type SipaDeposits,
+} from "../engine/deposits/sipaDeposits"
 import { sweepsInto } from "./depositTokenRoutes"
 import { inRowUnits, readSipaBalance, readSipaHolding, type SipaFundingToken } from "./sipaFunding"
 

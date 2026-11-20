@@ -6,8 +6,8 @@ import { createPace } from "@obsidion/core/cadence"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import { registrationPricing, retryPricing } from "../../src/core/registration/registrationPricing"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 import { fakeClock, flush } from "../engine/taskTable"
 
 const PAID = REGISTRATION_SCHEDULE_DEFAULTS.standard

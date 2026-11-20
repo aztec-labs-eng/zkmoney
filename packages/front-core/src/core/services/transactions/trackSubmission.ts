@@ -3,8 +3,8 @@ import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Hex } from "viem"
 import { isRevertedInclusion, type ReorgTxReceiptLike } from "../chain/receiptTypes"
-import type { ProvingProgress } from "../../../engine/prover"
-import type { ReadonlyStore } from "../../../engine/store"
+import type { ProvingProgress } from "../../../engine/runtime/prover"
+import type { ReadonlyStore } from "../../../engine/store/store"
 
 /** Only node receipt evidence, never a computed hash or a transport error, determines failure. */
 export function isFailedSubmission(

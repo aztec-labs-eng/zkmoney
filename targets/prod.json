@@ -20,10 +20,16 @@
         "portal": "0x2EbFEE284bABf94869FAC44BC85eDb3C34e536D8",
         "base": "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042",
         "conversion": "DaiUsds"
+      },
+      {
+        "id": "steakhouse-usdc",
+        "portal": "0x4a29C4b0ED569621f0B38Aa2EF7633A950207bDf",
+        "base": "0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042",
+        "conversion": "Psm"
       }
     ]
   },
-  "holdings": ["fea-sky-v6"],
+  "holdings": ["fea-sky-v6", "steakhouse-usdc"],
   "holdingCopy": {
     "fea-sky-v6": {
       "rateName": "Sky Savings Rate",
@@ -39,6 +45,24 @@
         {
           "label": "User Risks",
           "url": "https://docs.sky.money/legal/skybase-international/user-risks"
+        }
+      ]
+    },
+    "steakhouse-usdc": {
+      "rateName": "Steakhouse Prime on Morpho",
+      "new": true,
+      "yieldFrom": "Interest from USDC loans on Morpho",
+      "moveBack": "Any time",
+      "risk": "Medium · lent against BTC and ETH collateral, curated by Steakhouse",
+      "provider": "Morpho",
+      "terms": [
+        {
+          "label": "Terms of Use",
+          "url": "https://morpho.org/terms-of-use"
+        },
+        {
+          "label": "Risks",
+          "url": "https://docs.morpho.org/learn/resources/risks/"
         }
       ]
     }

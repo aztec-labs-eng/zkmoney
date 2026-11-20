@@ -1,8 +1,9 @@
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native"
+import { ActivityIndicator, Pressable } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { color, opacity, radius, size, space } from "./tokens"
+import { opacity, radius, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
 
 export interface MenuItemProps {
   icon: IconName
@@ -15,8 +16,10 @@ export interface MenuItemProps {
   onPress(): void
 }
 
-/** A row of the phone menu: a page to go to, or an action such as log out. */
+/** A row of the menu: a page to go to, or an action such as log out. */
 export function MenuItem({ icon, label, active, busy, disabled, onPress }: MenuItemProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
   const tint = active ? color.textPrimary : color.textSecondary
   return (
     <Pressable
@@ -31,9 +34,11 @@ export function MenuItem({ icon, label, active, busy, disabled, onPress }: MenuI
         pressed && pressable.pressed,
       ]}
     >
-      <View style={styles.icon}>
-        {busy ? <ActivityIndicator color={tint} /> : <Icon name={icon} size={24} color={tint} />}
-      </View>
+      {busy ? (
+        <ActivityIndicator size="small" color={tint} style={styles.icon} />
+      ) : (
+        <Icon name={icon} size={16} color={tint} />
+      )}
       <Text variant="nav" tone={active ? "primary" : "secondary"}>
         {label}
       </Text>
@@ -41,16 +46,15 @@ export function MenuItem({ icon, label, active, busy, disabled, onPress }: MenuI
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   item: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space[16],
-    minHeight: size.row,
-    paddingHorizontal: space[16],
+    gap: space[12],
+    padding: space[12],
     borderRadius: radius[12],
   },
-  active: { backgroundColor: color.group },
+  active: { backgroundColor: color.control },
   off: { opacity: opacity.off },
-  icon: { width: 24, alignItems: "center" },
-})
+  icon: { width: 16, height: 16 },
+}))

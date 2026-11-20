@@ -4,9 +4,9 @@
 
 import { registrationFloor } from "@obsidion/core/constants"
 import { formatUnits, parseUnits, type Hex } from "viem"
-import type { RecordSet } from "../../engine/persistentStore"
-import type { PendingRegistrationRecord } from "../../engine/registrationRecord"
-import type { SIPASweep, SipaDeposit, SipaDeposits } from "../../engine/sipaDeposits"
+import type { RecordSet } from "../../engine/store/persistentStore"
+import type { PendingRegistrationRecord } from "../../engine/registration/registrationRecord"
+import type { SIPASweep, SipaDeposit, SipaDeposits } from "../../engine/deposits/sipaDeposits"
 import { signedSchedule, type RegistrationAsks } from "./registrationAsk"
 
 /**

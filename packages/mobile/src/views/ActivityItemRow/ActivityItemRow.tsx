@@ -15,7 +15,7 @@ export async function sharePaylink(url: string, amount: string) {
   }
 }
 
-/** An activity item's row, as the web wallet's feed draws it on a phone. */
+/** An activity item's row in a feed. */
 export function ActivityItemRow({
   item,
   now,
@@ -26,9 +26,13 @@ export function ActivityItemRow({
   onOpen(item: ActivityItem): void
 }) {
   const url = item.kind === "paylink" ? item.url : undefined
+  const { counterparty, amount, status, mark } = rowView(item)
   return (
     <ActivityRow
-      {...rowView(item)}
+      counterparty={counterparty}
+      amount={amount}
+      status={status}
+      mark={mark}
       timestamp={rowTime(item.ts, now)}
       actions={
         url

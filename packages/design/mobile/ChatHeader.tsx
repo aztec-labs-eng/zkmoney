@@ -13,7 +13,7 @@ interface Action {
 export interface ChatHeaderProps {
   title: string
   subtitle: string
-  avatar: { name: string; colorKey?: string }
+  avatar: { name: string }
   backLabel: string
   onBack(): void
   /** A saved contact's: the pencil, which the title also opens. */
@@ -34,7 +34,7 @@ export function ChatHeader({
 }: ChatHeaderProps) {
   return (
     <View style={styles.head}>
-      <RoundButton icon="arrow-left" iconSize={18} label={backLabel} onPress={onBack} />
+      <RoundButton icon="chevron-left" label={backLabel} onPress={onBack} />
       <View style={styles.who}>
         <Pressable
           accessibilityRole={rename ? "button" : "header"}
@@ -43,7 +43,7 @@ export function ChatHeader({
           onPress={rename?.onPress}
           style={({ pressed }) => pressed && pressable.pressed}
         >
-          <Text variant="cta" align="center">
+          <Text variant="page" align="center">
             {title}
           </Text>
         </Pressable>
@@ -70,7 +70,7 @@ export function ChatHeader({
             onPress={remove.onPress}
           />
         )}
-        <Avatar name={avatar.name} colorKey={avatar.colorKey} size={size.chatAvatar} />
+        <Avatar name={avatar.name} size={size.chatAvatar} />
       </View>
     </View>
   )

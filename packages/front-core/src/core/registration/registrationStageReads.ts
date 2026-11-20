@@ -3,16 +3,16 @@
  * whether to ask for the deposit, show progress or step aside read it here, and combine it with the
  * facts a stage does not cover.
  */
-import type { Loaded } from "../../engine/recordSource"
+import type { Loaded } from "../../engine/store/recordSource"
 import {
   registrationAddressPublished,
   routeConfirmsTag,
   type PendingRegistrationRecord,
-} from "../../engine/registrationRecord"
-import { currentRegistration } from "../../engine/registrations"
-import type { RecordSet } from "../../engine/persistentStore"
-import type { SipaDeposit, SipaDeposits } from "../../engine/sipaDeposits"
-import { derived, type ReadonlyStore } from "../../engine/store"
+} from "../../engine/registration/registrationRecord"
+import { currentRegistration } from "../../engine/registration/registrations"
+import type { RecordSet } from "../../engine/store/persistentStore"
+import type { SipaDeposit, SipaDeposits } from "../../engine/deposits/sipaDeposits"
+import { derived, type ReadonlyStore } from "../../engine/store/store"
 import {
   depositOwed,
   registrationStage,

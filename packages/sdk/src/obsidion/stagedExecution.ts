@@ -6,6 +6,7 @@ import {
 import { Gas } from "@aztec-labs/stdlib/gas"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import type { TxSimulationResultWithAppOffset } from "@aztec-labs/aztec.js/wallet"
+import type { Hex } from "viem"
 
 /**
  * Staged execution: the generic wallet-side primitive that lets a payload be
@@ -96,6 +97,11 @@ export interface FinalizedPayload {
    * {@link priceDeclaredEffectDeltas}.
    */
   gasDelta?: Gas
+  /**
+   * The finalization request of each withdrawal `payload` makes, in declared order, as oxide-lib's
+   * `encodeFinalizationData` encodes it. `sendTx` hands them to `onTxHash`.
+   */
+  finalizationRequests?: Hex[]
 }
 
 /**

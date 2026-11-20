@@ -29,9 +29,9 @@ import {
 } from "../../src/core/sponsorship/rails"
 import { createSubscriptionChecks } from "../../src/core/sponsorship/subscriptions"
 import { composeWireNameHash } from "../../src/core/services/wireDomain"
-import type { NameClaimRecord } from "../../src/engine/nameClaims"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import type { NameClaimRecord } from "../../src/engine/account/nameClaims"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 import { metadataMigrationBinding } from "../../src/oxide/metadataMigrationBinding"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 

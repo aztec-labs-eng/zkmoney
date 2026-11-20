@@ -3,7 +3,7 @@ import {
   registrationAddressPublished,
   type PendingRegistrationRecord,
   type RegistrationTerms,
-} from "../../engine/registrationRecord"
+} from "../../engine/registration/registrationRecord"
 import { registrationNeedsRefund } from "../../oxide/registrationRefunds"
 import {
   depositOwed,

@@ -6,8 +6,8 @@ type Tab = "home" | "request" | "send"
 
 const TABS: readonly TabBarItem<Tab>[] = [
   { name: "home", icon: "home", label: "Home" },
-  { name: "request", icon: "payments-arrows", label: "Requests" },
-  { name: "send", icon: "send", label: "Send" },
+  { name: "request", icon: "arrow-down-left", label: "Requests" },
+  { name: "send", icon: "arrow-up-right", label: "Send" },
 ]
 
 function Bar({ initial }: { initial: Tab }) {
