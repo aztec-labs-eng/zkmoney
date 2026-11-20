@@ -14,7 +14,7 @@ import { useOriginWasFresh } from "../platform/storage/freshOrigin"
 import { tabStash } from "../platform/storage/tabStash"
 import { ShellRoot } from "./AppShell/AppShell"
 import type { PreBoot } from "../session/preBoot"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { LandingRate } from "../features/savings/landingRate"
 import { useFirstScreenShown, type BootPage } from "./PxeBoot"
 

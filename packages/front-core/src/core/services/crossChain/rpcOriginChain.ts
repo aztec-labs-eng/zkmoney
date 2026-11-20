@@ -4,7 +4,7 @@ import {
   TransactionReceiptNotFoundError,
   type PublicClient,
 } from "viem"
-import type { OriginChain } from "../../../engine/bridgeInTracker"
+import type { OriginChain } from "../../../engine/deposits/bridgeInTracker"
 
 export type OriginClient = Pick<
   PublicClient,

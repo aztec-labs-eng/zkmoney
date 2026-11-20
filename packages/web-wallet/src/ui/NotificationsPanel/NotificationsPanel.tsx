@@ -5,11 +5,11 @@ import {
   bestEffort,
   notificationsStamped,
   selectNotifications,
-  useStore,
   type NotificationEntry,
   type NotificationState,
   type OperationRecord,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../lib/fmt"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"

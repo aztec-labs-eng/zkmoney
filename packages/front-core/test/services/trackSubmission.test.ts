@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { ProvingStage } from "@obsidion/core/types"
-import { createProver } from "../../src/engine/prover"
+import { createProver } from "../../src/engine/runtime/prover"
 import {
   conflictingPendingTx,
   trackSubmission,

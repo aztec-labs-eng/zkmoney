@@ -6,7 +6,7 @@
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import { isSpendEnvelopeRefusal, type SpendShape, type TxHashCallback } from "@obsidion/sdk"
 import { WalletError } from "../../engine/errors"
-import type { SavedPreviousAccount } from "../../engine/savedPreviousAccount"
+import type { SavedPreviousAccount } from "../../engine/account/savedPreviousAccount"
 import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust } from "./previousAccount"

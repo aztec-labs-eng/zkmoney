@@ -14,7 +14,7 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
-  - vezenovm: &vezenovm "U03N5DEJUCV"
+  - madztheo: &madztheo "U0AS0NYGHM5"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -37,10 +37,18 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2176: the phone header check's warm-up never sees Home within 240 s on a cold Vite cache. Remove this entry once the
-  # test passes 20 runs in a row on main with no flake post.
-  - regex: 'scripts/run_test\.sh packages/web-wallet test/browser/shellHeader\.browser\.mjs'
-    error_regex: "waiting for locator\\('\\.ww-shell-header \\+ \\*'\\) to be visible"
+  # ZKM-2208: the e2e harness's analytics stub (support/outside.ts:58) can find its request already handled, and
+  # route.fulfill throws. Remove this entry once ZKM-2208 finds and fixes the cause.
+  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
+    error_regex: 'route\.fulfill: Route is already handled!'
     retry: true
     channel: *ci_channel
-    owners: [*vezenovm]
+    owners: [*Cheetah0x]
+  # ZKM-2213: claimTicket.test.ts's tests pass, then Vitest exits 1 because a console log is still pending as the
+  # worker closes. This entry lives on the mobile branch until a fix or #4027 brings it to main. Remove it once
+  # ZKM-2213 finds and fixes the cause.
+  - regex: 'scripts/run_test\.sh packages/web-wallet test/features/registration/claimTicket\.test\.ts'
+    error_regex: 'Closing rpc while "onUserConsoleLog" was pending'
+    retry: true
+    channel: *ci_channel
+    owners: [*madztheo]

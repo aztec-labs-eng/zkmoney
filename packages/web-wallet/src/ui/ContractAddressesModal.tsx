@@ -1,5 +1,6 @@
 import { GradientText } from "@obsidion/web-ds"
-import { serviceStatus, UNREAD, useStore } from "@obsidion/front-core"
+import { serviceStatus, UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { errorMessage } from "../errors/catalog"
 import { fmt } from "../lib/fmt"
 import copy from "./ContractAddressesModal.copy"

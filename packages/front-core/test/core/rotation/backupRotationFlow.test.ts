@@ -33,7 +33,7 @@ import {
   moveProgress,
   type BackupPublish,
   type BackupRotationRecord,
-} from "../../../src/engine/backupRotations"
+} from "../../../src/engine/backup/backupRotations"
 import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
 import { WalletError } from "../../../src/engine/errors"
 import {

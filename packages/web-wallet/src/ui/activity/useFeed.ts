@@ -2,7 +2,6 @@ import { useMemo } from "react"
 import {
   balanceToMove,
   selectFeed,
-  useStore,
   type Feed,
   type FeedSources,
   type ReadonlyStore,
@@ -10,6 +9,7 @@ import {
   type Registrations,
   type Transaction,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { rotationView } from "../../features/backupPasskey/backupRotations"
 import { selectBackupShares } from "../../features/savings/savingsLine"
 import { useHoldingPrices, useSavingsTokens } from "../../features/savings/useSavings"

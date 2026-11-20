@@ -4,9 +4,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletSyncCoordinator } from "../../../src/core/services/transactions/WalletSyncCoordinator"
-import { createBalanceStore, selectEntry } from "../../../src/engine/balances"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { createBalanceStore, selectEntry } from "../../../src/engine/balances/balances"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { seededActivity } from "../../utils/transferFixture"
 
 const E18 = 10n ** 18n

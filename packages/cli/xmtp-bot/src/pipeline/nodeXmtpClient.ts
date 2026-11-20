@@ -10,8 +10,8 @@ import type {
   InboxConversation,
   InboxMessage,
   XmtpClientManagerLike,
-} from "@obsidion/front-core/dist/xmtp/types.js"
-import type { IXmtpSender } from "@obsidion/front-core/dist/xmtp/types.js"
+  IXmtpSender,
+} from "@obsidion/front-core/headless"
 import {
   AztecPaymentRequestCodec,
   ConnectBackCodec,

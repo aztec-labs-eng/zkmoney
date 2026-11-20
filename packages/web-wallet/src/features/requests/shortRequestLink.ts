@@ -8,8 +8,8 @@ import {
   TxInFlightError,
   NO_SERVICE,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   base64UrlToBytes,
   buildClaimSponsorPayload,
