@@ -14,7 +14,7 @@ import { GOOGLE_CALLBACK_PATH } from "./platform/googleRelay"
 import { pagePace } from "./platform/pagePace"
 import { documentVisible } from "./platform/browserPlatform"
 import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOrigin"
-import { BootScreenContext, createBootScreen, type BootScreen } from "./ui/bootScreen"
+import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
 import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/dialogLayers"
 
 // Design-system styles + the Sen brand font (source CSS; the vite alias maps the

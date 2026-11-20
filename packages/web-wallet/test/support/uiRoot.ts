@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { BootScreenContext, createBootScreen, type BootScreen } from "../../src/ui/bootScreen"
+import { BootScreenContext, createBootScreen, type BootScreen } from "../../src/app/bootScreen"
 import {
   createDialogLayers,
   DialogLayersContext,

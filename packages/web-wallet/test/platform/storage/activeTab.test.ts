@@ -18,7 +18,7 @@ describe("active tab", () => {
     activateTab(tab)
     expect(isActiveTab(tab)).toBe(true)
     revokeTab(tab)
-    expect(() => activateTab(tab)).toThrow("activateTab called on a revoked tab")
+    expect(() => activateTab(tab)).toThrow(expect.objectContaining({ code: "invariant" }))
     expect(isActiveTab(tab)).toBe(false)
   })
 

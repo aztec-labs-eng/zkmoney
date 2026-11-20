@@ -21,7 +21,7 @@ import type { Hex } from "viem"
 import { useLocation } from "react-router-dom"
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo } from "react"
 import type { WebWalletConfig } from "../config/env"
-import { useBootScreen } from "./bootScreen"
+import { useBootScreen } from "../app/bootScreen"
 import { l1PublicClient } from "../config/oxideTuple"
 import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
