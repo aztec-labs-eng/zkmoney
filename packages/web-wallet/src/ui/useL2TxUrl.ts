@@ -1,4 +1,5 @@
-import { l2ExplorerTxEffectsBase, UNREAD, useStore } from "@obsidion/front-core"
+import { l2ExplorerTxEffectsBase, UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
 
 /**

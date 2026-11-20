@@ -6,7 +6,7 @@ import {
   memoryStore,
   queries,
   subscriptionKey,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { ClaimSponsorContext, FpcRefuelTarget, ObsidionAccount } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { sponsorMined } from "../src/app/sponsorMined"

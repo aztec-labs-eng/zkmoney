@@ -26,7 +26,7 @@ import {
   type Runtime,
   type RuntimeDeps,
   type Task,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   PasskeyPolicyError,
   decodeUserHandle,

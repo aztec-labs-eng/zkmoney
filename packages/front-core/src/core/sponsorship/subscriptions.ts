@@ -12,7 +12,7 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import type { QueryFactory } from "../../engine/query"
+import type { QueryFactory } from "../../engine/runtime/query"
 
 /** One subscription read: it keys by its (account, ClaimFPC, rail), and `read` asks the PXE. */
 export interface SubscriptionRead {

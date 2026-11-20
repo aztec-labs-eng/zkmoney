@@ -7,8 +7,8 @@ import { describe, expect, it, vi } from "vitest"
 import type { OxideDeployment } from "@obsidion/core/oxide"
 import type { PublicClient } from "viem"
 import { rollupScanFloor } from "../../src/oxide/deploymentScanRange"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 const testQuery = () =>
   queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })

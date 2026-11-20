@@ -15,7 +15,7 @@ import {
   sponsorshipRefusal,
   type Contacts,
   type RegistryTagResolution,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   encodeLinkFragment,
   encodePaylinkInline,

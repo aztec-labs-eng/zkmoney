@@ -7,7 +7,7 @@ import {
   type MigrationSendGate,
 } from "@obsidion/sdk"
 import { WalletError } from "../../engine/errors"
-import { within } from "../../engine/runtime"
+import { within } from "../../engine/runtime/runtime"
 import { logger } from "../../utils/logger"
 
 /** An observe still running after this has stalled: its pass ends, and the next observes again. */

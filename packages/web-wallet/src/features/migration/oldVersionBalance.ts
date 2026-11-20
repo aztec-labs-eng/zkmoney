@@ -5,13 +5,8 @@
  * the profile pins, so a repoint never mixes another deployment's old versions in.
  */
 import { useMemo, useSyncExternalStore } from "react"
-import {
-  balanceScope,
-  memoryStore,
-  useStore,
-  type BalanceEntry,
-  type RecordSet,
-} from "@obsidion/front-core"
+import { balanceScope, memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 import { walletStorage } from "../../platform/storage/walletStorage"

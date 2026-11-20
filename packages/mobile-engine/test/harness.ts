@@ -17,7 +17,7 @@ import {
   type CatchUp,
   type Database,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { expect, vi } from "vitest"
 import type { AccountActivity } from "../src/app/activity"
 import { mainFigure } from "../src/app/balance"
