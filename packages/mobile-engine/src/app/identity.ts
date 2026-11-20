@@ -7,7 +7,7 @@ import {
   profileRollupSkew,
   type BootIdentity,
   type NodeIdentityInfo,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /**
  * The identity the page boots on. Its node is always the build's own, so the node may stand in for

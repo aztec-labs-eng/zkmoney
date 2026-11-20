@@ -7,7 +7,8 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
+import { type SavingsDirection, selectHome, selectHomeMain } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"

@@ -5,8 +5,8 @@
  */
 import { afterEach, expect, it, vi } from "vitest"
 import { paylinkSweep, type SweepPass } from "../../src/engine/paylinkTasks"
-import { startRuntime, type Task } from "../../src/engine/runtime"
-import type { ReadonlyStore } from "../../src/engine/store"
+import { startRuntime, type Task } from "../../src/engine/runtime/runtime"
+import type { ReadonlyStore } from "../../src/engine/store/store"
 import { later, periodicSteps, sessions, table } from "./taskTable"
 
 const ends: (() => void)[] = []

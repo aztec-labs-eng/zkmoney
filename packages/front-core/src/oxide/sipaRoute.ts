@@ -8,7 +8,7 @@ import {
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
-import type { SipaDeposit } from "../engine/sipaDeposits"
+import type { SipaDeposit } from "../engine/deposits/sipaDeposits"
 
 const INTENT_NAMES: Record<SipaIntent, SipaIntentName | undefined> = {
   [SipaIntent.None]: undefined,

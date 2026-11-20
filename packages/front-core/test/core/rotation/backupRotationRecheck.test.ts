@@ -10,7 +10,7 @@ import {
   watchRotation,
   type SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import type { BackupRotationRecord } from "../../../src/engine/backupRotations"
+import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import { funding, OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
 import { finish, harness } from "./rotationFlowHarness"
 

@@ -6,10 +6,10 @@ import {
   memoryStore,
   profileRollupSkew,
   readNodeIdentity,
-  useStore,
   type NodeIdentityField,
   type IdentityView,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { readPortalChainIdentity } from "@obsidion/sdk"
 import { L1RpcSimulationUnsupportedError, assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"

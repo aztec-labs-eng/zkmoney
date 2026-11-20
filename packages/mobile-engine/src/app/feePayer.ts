@@ -11,7 +11,7 @@ import {
   type SponsorAccounts,
   type SponsorSession,
   type SubscriptionChecks,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type {
   AlphaAuthProvider,
   ClaimSponsorContext,

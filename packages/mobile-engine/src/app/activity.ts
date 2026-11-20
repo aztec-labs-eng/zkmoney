@@ -39,7 +39,7 @@ import {
   type Transaction,
   type Transfers,
   type TransferScan,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   createWalletSyncSource,
   type ContractService,

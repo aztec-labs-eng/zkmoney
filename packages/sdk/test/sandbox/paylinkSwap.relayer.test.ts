@@ -43,8 +43,8 @@ import { shareStackTokenImmutables } from "../utils/oxide/oxideTokenSandbox.js"
 import { quoteFundedSandboxSwap } from "../utils/relayer/quoteFundedSandboxSwap.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
 
-it("account holder claims a direct paylink as USDC through the running relayer", async () => {
-  const { tuple, portal, token, client, factory, usdc, balance } = await liveSwapSandbox()
+it("account holder claims a direct paylink as ETH through the running relayer", async () => {
+  const { tuple, portal, token, client, factory, balance } = await liveSwapSandbox()
   shareStackTokenImmutables(client, tuple)
   const { wallet, node, accounts, contractService, sponsoredFeePaymentMethod } = await setupTest()
   try {
@@ -106,7 +106,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
         operationExecutor: tuple.operationExecutor as `0x${string}`,
         token,
       }),
-      { output: "USDC", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
+      { output: "ETH", amount: 20n * 10n ** 18n, recipient: l1Recipient, deductions },
     )
     const deposit = await fundOxideDeposit(creator.account.getAddress().toString(), amount)
     await (
@@ -133,7 +133,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
     await waitForPaylinkDepositMined(node, link)
     const plan = planSwapOnWithdraw({
       swapEscrowFactoryV2: factory,
-      output: "USDC",
+      output: "ETH",
       l1Recipient,
       recovery: { account: l1Recipient, salt: Fr.random() },
       nonce: Fr.random().toString() as `0x${string}`,
@@ -142,7 +142,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       relayerTip: quote.relayerTip,
     })
     expect(quote.amountOut).toBeGreaterThan(0n)
-    const before = await balance(usdc, l1Recipient)
+    const before = await client.getBalance({ address: l1Recipient })
     const sent = await recipient.paylink.claimSponsoredPaylinkToL1(
       link,
       EthAddress.fromString(plan.escrow),
@@ -163,7 +163,7 @@ it("account holder claims a direct paylink as USDC through the running relayer",
       .poll(
         async () => {
           await advanceChain(wallet, accounts[0]!, sponsoredFeePaymentMethod)
-          return (await balance(usdc, l1Recipient)) - before
+          return (await client.getBalance({ address: l1Recipient })) - before
         },
         { timeout: 240_000, interval: 10_000 },
       )

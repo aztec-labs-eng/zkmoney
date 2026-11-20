@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react"
-import { useLookup, useScreener, useScreenings, type ScreeningReason } from "@obsidion/front-core"
+import type { ScreeningReason } from "@obsidion/front-core"
+import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
 import { fireEvent } from "../lib/analytics"
 
 /** `error` means the verdict is unknown: gate flows on "compliant", never on "not blocked". */

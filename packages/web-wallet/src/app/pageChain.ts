@@ -328,13 +328,20 @@ export function createPageChain(
     load: (rowToken) => activeCapacityKey({ config, chain: reads }, rowToken),
     retry: { baseMs: DEFAULT_PORTAL_CAPACITY_POLICY.refreshMs, maxMs: 300_000 },
   })
+  const paylinkTuples = query<[string], OxideEnvTuple>("paylinkTuple", {
+    load: async (token) => (await paylinkSource()).paylinkTuple({ config, chain: reads }, token),
+  })
   const paylinkExecutors = query<[string], WithdrawalExecutor>("paylinkExecutor", {
     load: async (token) => {
       const [{ paylinkTuple }, { withdrawalExecutor }] = await Promise.all([
         paylinkSource(),
         withdrawalFee(),
       ])
-      return withdrawalExecutor(reads, await paylinkTuple({ config, chain: reads }, token))
+      return withdrawalExecutor(
+        reads,
+        await paylinkTuple({ config, chain: reads }, token),
+        "stablecoin",
+      )
     },
   })
   const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
@@ -456,10 +463,11 @@ export function createPageChain(
     activeWithdrawalExecutor: query<[], WithdrawalExecutor>("activeWithdrawalExecutor", {
       load: async (signal) => {
         const { withdrawalExecutor } = await withdrawalFee()
-        return withdrawalExecutor(reads, await tuple.read(signal))
+        return withdrawalExecutor(reads, await tuple.read(signal), "stablecoin")
       },
     })(),
     paylinkExecutor: paylinkExecutors,
+    paylinkTuple: paylinkTuples,
     /** Its deployment's fleet, sealing to the domain of the portal its immutables name. */
     async teeSignerOfToken(token) {
       const [bridge, { portal }] = await Promise.all([

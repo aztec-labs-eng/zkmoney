@@ -15,9 +15,9 @@ Concrete examples already in this package:
 - `createSipaDeposits` — the session's SIPA deposit records on the `Database`.
 - `selectFeed` — the activity feed as a pure selector over the stores.
 - `openAccount`, `openToken`, `openTeeSigner` — **Services** over the wallet, built with
-  `service` (`engine/service.ts`).
-- `queries` — builds each **Query**, a remote value cached by its arguments (`engine/query.ts`).
-- `startRuntime` — runs a **Session**'s **Tasks** (`engine/runtime.ts`).
+  `service` (`engine/runtime/service.ts`).
+- `queries` — builds each **Query**, a remote value cached by its arguments (`engine/runtime/query.ts`).
+- `startRuntime` — runs a **Session**'s **Tasks** (`engine/runtime/runtime.ts`).
 
 What does NOT belong here:
 

@@ -7,7 +7,7 @@ import {
   type BalanceView,
   type Milestones,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /** Where the transfer scan stores Main's reads, and the figure front-core makes of them. */
 export function mainFigure(
