@@ -110,8 +110,8 @@ const NAV = {
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
-/** Phone tab bar: the accounts and the page every payment starts from. */
-const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.payments, NAV.savings, NAV.activity]
+/** Phone tab bar (Figma 3263:2289). Payments is reached from Wallet and the drawer. */
+const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
 /** Wallet's own pages, under it in the navigation. */
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
@@ -484,9 +484,10 @@ export function SidebarLayout({
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
         tabs={tabs.map((item) => ({ name: item.path, label: item.label, icon: item.icon }))}
-        activeTab={WALLET_PAGES.includes(active) && active !== PAYMENTS_PATH ? WALLET_PATH : active}
+        activeTab={WALLET_PAGES.includes(active) ? WALLET_PATH : active}
         onTabChange={go}
-        gap={4}
+        gap={0}
+        docked
       />
     </nav>
   )

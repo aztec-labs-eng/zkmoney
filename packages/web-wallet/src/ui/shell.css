@@ -1670,23 +1670,24 @@ dialog.ww-modal-overlay[data-closing] {
       calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
+  /* The docked bar's 75px plus 24px of air above it. */
   .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(87px + max(4px, var(--ww-safe-area-bottom)));
+    padding-bottom: calc(99px + var(--ww-safe-area-bottom));
   }
-  /* The tab bar floats over the page's foot, above the browser bar. Only the pill takes taps. */
+  /* The tab bar is docked to the bottom edge; its background runs into the safe areas and its tabs
+     sit inside them. */
   .ww-tabbar {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 20;
-    padding: 0 calc(12px + var(--ww-safe-area-right)) max(4px, var(--ww-safe-area-bottom))
-      calc(12px + var(--ww-safe-area-left));
-    pointer-events: none;
   }
   .ww-tabbar > .zkm-tab-bar {
     width: 100%;
-    pointer-events: auto;
+    padding-right: calc(var(--space-8) + var(--ww-safe-area-right));
+    padding-bottom: calc(var(--space-10) + var(--ww-safe-area-bottom));
+    padding-left: calc(var(--space-8) + var(--ww-safe-area-left));
   }
   /* Pinned from the first pixel: margins cancel the content's top padding, so the row never moves.
      The glass follows the page sliding under it (SidebarLayout sets --ww-header-glass). */
