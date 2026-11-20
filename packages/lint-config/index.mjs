@@ -289,6 +289,9 @@ function readsError(context, member) {
 // The modules that hold and switch the page's current session.
 const SESSION_HOLDER = /[\\/]session[\\/](session|currentSession)\.ts$/
 const calledAt = (node) => node.parent.type === "CallExpression" && node.parent.callee === node
+// `page` or `x.page`: what a bound holder hangs off, so a React ref's `current` is never one.
+const pageAt = (node) =>
+  (node.type === "Identifier" && node.name === "page") || (node.type === "MemberExpression" && memberKey(node) === "page")
 // `x.current` or a binding named `current`: a page's `CurrentSession`.
 const currentHolder = (node) =>
   (node.type === "MemberExpression" && memberKey(node) === "current") ||
@@ -597,15 +600,32 @@ const local = {
       create: (context) => {
         if (SESSION_HOLDER.test(context.filename)) return {}
         const report = (node) => context.report({ node, messageId: "current" })
+        // Each use of a variable a holder was bound to.
+        const aliases = new Set()
+        const holder = (node) => currentHolder(node) || aliases.has(node)
+        const bind = (declarator, name) => {
+          const variable = context.sourceCode.getDeclaredVariables(declarator).find((v) => v.name === name)
+          for (const { identifier } of variable?.references ?? []) aliases.add(identifier)
+        }
+        // A page's holder bound to another name: `page.current`, `x.page.current`, a `current` or an alias.
+        const bound = (node) =>
+          aliases.has(node) ||
+          (node.type === "Identifier" && node.name === "current") ||
+          (node.type === "MemberExpression" && memberKey(node) === "current" && pageAt(node.object))
+        const keyOf = (prop) => prop.type === "Property" && (prop.key.name ?? prop.key.value)
         return {
           MemberExpression(node) {
-            if (memberKey(node) === "open" && currentHolder(node.object) && !calledAt(node)) report(node)
+            if (memberKey(node) === "open" && holder(node.object) && !calledAt(node)) report(node)
           },
-          // `const { open } = page.current`.
+          // `const { open } = page.current`, `const held = page.current` and `const { current: held } = page`.
           VariableDeclarator(node) {
-            if (node.id.type !== "ObjectPattern" || !node.init || !currentHolder(node.init)) return
-            for (const prop of node.id.properties)
-              if (prop.type === "Property" && (prop.key.name ?? prop.key.value) === "open") report(prop)
+            if (!node.init) return
+            if (bound(node.init) && node.id.type === "Identifier") bind(node, node.id.name)
+            if (node.id.type !== "ObjectPattern") return
+            for (const prop of node.id.properties) {
+              if (keyOf(prop) === "open" && holder(node.init)) report(prop)
+              if (keyOf(prop) === "current" && pageAt(node.init) && prop.value.type === "Identifier") bind(node, prop.value.name)
+            }
           },
         }
       },

@@ -226,6 +226,10 @@ test("code outside the session modules reaches for no current session", async ()
     ['export const a = (session: any) => session.page.current?.open.subscribe(() => {})\n', 1],
     ['export const a = (page: any) => {\n  const { open } = page.current\n  return open\n}\n', 1],
     ['export const a = (current: any) => current.open.get()\n', 1],
+    ['export const a = (page: any) => {\n  const held = page.current\n  return held.open.get()\n}\n', 1],
+    ['export const a = (page: any) => {\n  const { current: c } = page\n  return c.open.get()\n}\n', 1],
+    ['export const a = (page: any) => {\n  const held = page.current\n  const again = held\n  return again.open.get()\n}\n', 1],
+    ['export const a = (page: any) => {\n  const held = page.current\n  const { open } = held\n  return open\n}\n', 1],
   ])
     assert.equal(count(await lintAt("src/flow.ts", code), CURRENT), reads, code)
   const script = 'export const a = (page: any) => page.current.open.get()\n'
@@ -237,6 +241,8 @@ test("a holder passed on, a ref's open call, the session modules and a test reac
   for (const [file, code] of [
     ["src/flow.ts", 'import { stopSession } from "../session/currentSession"\nexport const a = (page: any) => stopSession(page.current)\n'],
     ["src/flow.ts", 'export const a = (latest: any, link: string) => latest.current.open(link)\n'],
+    ["src/flow.ts", 'import { useRef } from "react"\nexport const useA = () => {\n  const overlay = useRef<HTMLDialogElement>(null)\n  const dialog = overlay.current\n  return dialog?.open\n}\n'],
+    ["src/flow.ts", 'import type { RefObject } from "react"\nexport const a = (overlay: RefObject<HTMLDialogElement>) => {\n  const { current: dialog } = overlay\n  return dialog?.open\n}\n'],
     ["src/session/currentSession.ts", 'export const a = (current: any) => current.open.get()\n'],
     ["src/session/session.ts", 'export const a = (sessions: any) => sessions.current.open.get()\n'],
     ["test/flow.test.ts", 'export const a = (page: any) => page.current.open.get()\n'],
