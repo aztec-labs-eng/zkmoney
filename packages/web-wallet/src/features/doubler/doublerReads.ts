@@ -14,6 +14,7 @@ import {
   type DoublerClient,
   type DoublerConfig,
   type DoublerDeps,
+  type DoublerReadDeps,
   type DoublerGame,
   type DoublerGameParams,
   type DoublerSendOptions,
@@ -52,16 +53,18 @@ const DOUBLER_POLL_MS = 10_000
 
 export function sessionDoubler(
   query: QueryFactory,
-  /** The account's client deps; null for a visitor, who has no account to play from. */
-  deps: (() => Promise<DoublerDeps>) | null,
+  /** What reading a game takes; a visitor has it too. */
+  read: () => Promise<DoublerReadDeps>,
+  /** The account's send deps; null for a visitor, who reads games and plays none. */
+  signer: (() => Promise<DoublerDeps>) | null,
   games: DoublerGames | null,
   now: () => number,
   fakes?: Partial<Pick<PageLoaders, "doublerClient" | "doublerOpen">>,
 ): SessionDoubler {
   const clients = new Map<string, Promise<DoublerClient>>()
-  const ready = () => {
-    if (!deps) throw new WalletError("wallet.notReady", "the doubler needs a signed-in account")
-    return deps()
+  const signed = () => {
+    if (!signer) throw new WalletError("wallet.notReady", "opening a game needs an account")
+    return signer()
   }
   const client = (fragment: string) => {
     let held = clients.get(fragment)
@@ -69,7 +72,7 @@ export function sessionDoubler(
       const link = decodeDoublerInline(fragment)
       held = fakes?.doublerClient
         ? Promise.resolve(fakes.doublerClient(link))
-        : ready().then((d) => createDoublerClient(d, link))
+        : read().then((d) => createDoublerClient(d, link, signer ?? undefined))
       // A failed build is built again on the next read.
       held.catch(() => clients.delete(fragment))
       clients.set(fragment, held)
@@ -85,7 +88,7 @@ export function sessionDoubler(
     open: async (game, options) => {
       const keep = (created: CreatedDoublerGame) => save(created, options.operationId)
       if (fakes?.doublerOpen) return fakes.doublerOpen(game, keep, options)
-      return createDoublerGame(await ready(), game, keep, options)
+      return createDoublerGame(await signed(), game, keep, options)
     },
     snapshot: query<[fragment: string], DoublerSnapshot>("doublerGame", {
       load: async (fragment) => {

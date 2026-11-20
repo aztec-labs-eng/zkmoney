@@ -40,7 +40,7 @@ export interface DoublerFlow {
 export function openDoublerFlow(
   session: Pick<Session, "operations" | "page" | "doubler">,
   fragment: string,
-  /** A signed-in account: only it plays and sweeps. */
+  /** A signed-in account: only it plays, settles and sweeps, since each sends a transaction. */
   account: boolean,
 ): DoublerFlow {
   const { page, doubler } = session
@@ -124,6 +124,7 @@ export function openDoublerFlow(
     const landsAt = flipLandsAt(snapshot, placed?.at)
     const now = page.now()
     if (
+      account &&
       pending &&
       pending.betBlock !== undefined &&
       landsAt !== undefined &&

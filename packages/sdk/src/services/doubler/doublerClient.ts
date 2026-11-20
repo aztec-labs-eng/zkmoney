@@ -118,6 +118,9 @@ export interface DoublerDeps {
   teeSigner: RegisteredTeeSigner
 }
 
+/** What reading a game takes: the wallet and its contract service. A visitor has these and no account. */
+export type DoublerReadDeps = Pick<DoublerDeps, "wallet" | "contractService">
+
 /** Where a bet landed: the block whose nullifier range holds its marker, and that block's time. */
 interface BetBlock {
   block: number
@@ -129,7 +132,7 @@ interface BetBlock {
  * account, so it syncs the game's notes.
  */
 async function gameOf(
-  deps: DoublerDeps,
+  deps: DoublerReadDeps,
   link: DoublerLink,
 ): Promise<{ instance: ContractInstanceWithAddress; game: Contract; register(): Promise<void> }> {
   const classId = link.classId.toString()
@@ -168,7 +171,7 @@ async function gameOf(
 }
 
 /** The token at `address`, registered in this PXE with its immutables stored. */
-async function tokenAt(deps: DoublerDeps, address: AztecAddress): Promise<Contract> {
+async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Contract> {
   const { wallet, contractService } = deps
   const artifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
@@ -265,26 +268,42 @@ function txHashOf(sent: unknown): string {
   return txHash
 }
 
+/**
+ * A link's game. Reads (`game`, `config`, `pending`) need only `deps`, so a visitor with no account sees the game.
+ * Every send and this wallet's own bets need `signer`, resolved on the first call that does: `play`, `settle` and
+ * `sweep` refuse without it, and `pending` reads no flip as this wallet's.
+ */
 export async function createDoublerClient(
-  deps: DoublerDeps,
+  deps: DoublerReadDeps,
   link: DoublerLink,
+  signer?: () => Promise<DoublerDeps>,
 ): Promise<DoublerClient> {
-  const { wallet, contractService, account, sponsor } = deps
+  const { wallet } = deps
   const { instance, game: doubler, register } = await gameOf(deps, link)
   await register()
   const gameAddress = instance.address
-  const main = account.getAddress()
   const bets = new Map<string, Promise<BetAccount>>()
+  let signed: Promise<DoublerDeps> | undefined
   let configRead: Promise<DoublerConfig> | undefined
   let tokenRead: Promise<Contract> | undefined
+
+  /** The account's deps, resolved once; a failed resolve is tried again. */
+  const signing = (): Promise<DoublerDeps> => {
+    if (!signer) {
+      return Promise.reject(new WalletError("wallet.notReady", "a doubler send needs an account"))
+    }
+    signed ??= signer()
+    signed.catch(() => (signed = undefined))
+    return signed
+  }
 
   const betAccount = (flip: bigint, pot: bigint, heads: boolean): Promise<BetAccount> => {
     const key = `${flip}:${pot}:${heads}`
     let known = bets.get(key)
     if (!known) {
-      known = readConfig().then(({ token }) =>
-        deriveBetAccount(deps, deps.masterSecret, flip, {
-          owner: main,
+      known = Promise.all([signing(), readConfig()]).then(([signedDeps, { token }]) =>
+        deriveBetAccount(signedDeps, signedDeps.masterSecret, flip, {
+          owner: signedDeps.account.getAddress(),
           game: gameAddress,
           token,
           pot,
@@ -337,6 +356,8 @@ export async function createDoublerClient(
     scopes: AztecAddress[],
     options: DoublerSendOptions | undefined,
   ): Promise<string> => {
+    const { sponsor, account } = await signing()
+    const main = account.getAddress()
     const paying = sponsoredAccounts(sponsor, main)
     const innerCalls = (await interaction.request()).calls
     const common = {
@@ -367,14 +388,14 @@ export async function createDoublerClient(
     const [game, config] = await Promise.all([readGame(), readConfig()])
     if (game.stake === 0n) return undefined
     const [bet, found] = await Promise.all([
-      betAccount(game.flips, game.stake, game.heads),
+      signer ? betAccount(game.flips, game.stake, game.heads) : undefined,
       findBet(game.flips),
     ])
     return {
       flip: game.flips,
       stake: game.stake,
       heads: game.heads,
-      mine: game.player.equals(bet.address),
+      mine: bet !== undefined && game.player.equals(bet.address),
       ...(found && {
         betBlock: found.block,
         betTimestamp: Number(found.timestamp),
@@ -394,6 +415,9 @@ export async function createDoublerClient(
       throw new WalletError("doubler.potMoved", `pot ${game.pot}, expected ${expectedPot}`)
     }
     const flip = game.flips
+    const signedDeps = await signing()
+    const { contractService, account, sponsor } = signedDeps
+    const main = account.getAddress()
     const [bet, token, chainInfo] = await Promise.all([
       betAccount(flip, expectedPot, heads),
       tokenContract(),
@@ -457,7 +481,7 @@ export async function createDoublerClient(
       transferNonce: Fr.ZERO,
     })
     const txHash = await sendTeeBatch(
-      deps,
+      signedDeps,
       await tokenContract(),
       {
         operations: [
@@ -510,7 +534,7 @@ export async function createDoublerClient(
     const won = (await headsFromSignature(witness.sigX, witness.sigY)) === before.heads
     if (won) {
       await sendTeeBatch(
-        deps,
+        await signing(),
         await tokenContract(),
         {
           operations: [
@@ -556,6 +580,9 @@ export async function createDoublerClient(
   const betsPerSweep = MAX_SPONSORED_CALLS - 1
 
   const sweep = async (options?: DoublerSendOptions): Promise<bigint> => {
+    const signedDeps = await signing()
+    const { sponsor } = signedDeps
+    const main = signedDeps.account.getAddress()
     const token = await tokenContract()
     const funded: { bet: BetAccount; amount: bigint }[] = []
     for (const bet of await placedBets()) {
@@ -590,7 +617,7 @@ export async function createDoublerClient(
       }),
     )
     await sendTeeBatch(
-      deps,
+      signedDeps,
       await tokenContract(),
       {
         operations: transfers,

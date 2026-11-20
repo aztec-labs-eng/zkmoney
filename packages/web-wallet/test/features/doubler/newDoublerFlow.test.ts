@@ -22,6 +22,9 @@ import {
 import { openNewDoublerFlow } from "../../../src/features/doubler/NewDoublerScreen/newDoublerFlow"
 import { operationRecord, testSession } from "../../support/operations"
 
+/** These tests build no client: a read would fail them. */
+const noReads = () => Promise.reject(new WalletError("invariant", "no reads in this test"))
+
 const GAME: DoublerGameParams = { seed: 10n, feeBps: 500n, treasury: 1_000n }
 const SEED = Uint8Array.from({ length: 16 }, (_, i) => i)
 
@@ -100,7 +103,7 @@ describe("sessionDoubler.open", () => {
       },
     }
     let savedAtSend: number | undefined
-    const doubler = sessionDoubler(testSession().page.query, null, games, () => 1_000, {
+    const doubler = sessionDoubler(testSession().page.query, noReads, null, games, () => 1_000, {
       async doublerOpen(_game, save) {
         const created = await opened()
         await save(created)
@@ -120,7 +123,7 @@ describe("sessionDoubler.open", () => {
   })
 
   it("refuses a visitor, who has no account to play from", async () => {
-    const doubler = sessionDoubler(testSession().page.query, null, null, () => 0)
+    const doubler = sessionDoubler(testSession().page.query, noReads, null, null, () => 0)
     await expect(doubler.open(GAME, {})).rejects.toMatchObject({ code: "wallet.notReady" })
   })
 })

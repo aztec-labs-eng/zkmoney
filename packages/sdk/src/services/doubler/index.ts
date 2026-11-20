@@ -1,5 +1,10 @@
 export * from "./types.js"
-export { createDoublerClient, createDoublerGame, type DoublerDeps } from "./doublerClient.js"
+export {
+  createDoublerClient,
+  createDoublerGame,
+  type DoublerDeps,
+  type DoublerReadDeps,
+} from "./doublerClient.js"
 export {
   betMarkerNullifier,
   decodeFlipResult,

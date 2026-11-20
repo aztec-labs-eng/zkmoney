@@ -965,6 +965,10 @@ export function sessionTasks(session: Core) {
       /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
       doubler: sessionDoubler(
         page.query,
+        async () => ({
+          wallet: await wallet.ready(),
+          contractService: await contractService.ready(),
+        }),
         account &&
           (async () => {
             const kit = await sponsorDeps({ ...session, sipaDiscovery })
