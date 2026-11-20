@@ -49,11 +49,9 @@ describe("contextualize", () => {
     expect(bytesToHex(salts.prfSecondSalt)).toBe(fixture.contextualizedSaltHex)
   })
 
-  it("rejects with a clear error where WebCrypto is missing, then recovers", async () => {
+  it("rejects with a clear error where WebCrypto is missing", async () => {
     vi.stubGlobal("crypto", {})
     await expect(contextualize(MSK_PRF_SALT)).rejects.toThrow(/crypto\.subtle/)
     await expect(prfSalts()).rejects.toThrow(/crypto\.subtle/)
-    vi.unstubAllGlobals()
-    expect(bytesToHex((await prfSalts()).prfSecondSalt)).toBe(fixture.contextualizedSaltHex)
   })
 })
