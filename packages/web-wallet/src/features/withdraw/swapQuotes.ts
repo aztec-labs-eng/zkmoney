@@ -46,7 +46,6 @@ export const swapQuotes = (query: QueryFactory, deps: SwapQuoteDeps): SwapQuotes
         source === ACTIVE_SOURCE ? await deps.active(signal) : await deps.token(source),
       ),
     poll: SWAP_QUOTE_REFRESH_MS,
-    stale: SWAP_QUOTE_MAX_AGE_MS,
   })
 
 /** Whether the key's route runs a swap: anything but DAI with no gas share. */

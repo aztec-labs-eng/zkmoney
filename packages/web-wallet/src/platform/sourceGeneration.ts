@@ -57,6 +57,7 @@ export async function retiredRollupMajor(
       (error: unknown) => void (unanswered ??= error),
     )
     if (identity?.rollupAddress !== address) continue
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     const active = await identityOf(config.nodeUrl).catch(() => undefined)
     return identity.major !== active?.major ? identity.major : undefined
   }
@@ -92,6 +93,7 @@ export function loadSourceGeneration(major: string): Promise<SourceGenerationMod
 
 async function importBundle(major: string): Promise<SourceGenerationModule> {
   const path = BUNDLES[major]
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!path) throw new Error(`This build cannot read an Aztec ${major} network`)
   // From the app's root, not the current route's.
   const root = new URL(import.meta.env.BASE_URL, window.location.origin)
@@ -104,11 +106,13 @@ async function importBundle(major: string): Promise<SourceGenerationModule> {
 /** `module`, if it serves this build's protocol for Aztec `major`. */
 export function checkedModule(major: string, module: SourceGenerationModule) {
   if (module.protocol !== SOURCE_GENERATION_PROTOCOL)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `The Aztec ${major} bundle speaks protocol ${module.protocol}, ` +
         `not ${SOURCE_GENERATION_PROTOCOL}`,
     )
   if (majorOf(module.aztecVersion) !== major)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`The Aztec ${major} bundle is built for Aztec ${module.aztecVersion}`)
   return module
 }
@@ -136,6 +140,7 @@ export function withSourceSigner<T>(
       signThrough = undefined
     }
   })
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   signerTurn = run.catch(() => {})
   return run
 }
@@ -148,9 +153,11 @@ export async function sourceAccountKeys(
   keys: SecretKey,
 ): Promise<SourceAccountKeys> {
   const secretKey = await keys.getSecretKey()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!secretKey) throw new Error("Unlock the wallet to read the old network")
   const auth = account.getAuthProvider()
   if (!(auth instanceof WebAuthnAlphaAuthProvider))
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("The old network is read with the account's passkey")
   const [x, y] = await auth.getPubkeys()
   const sign: SourceSign = (challenge) => auth.signChallenge(Buffer.from(challenge))
@@ -190,6 +197,7 @@ async function open(
   auth: SecretKey,
 ) {
   const rollup = config.sourceRollups?.find((r) => r.nodeUrl === nodeUrl)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!rollup) throw new Error(`No profile version names the node ${nodeUrl}`)
   const module = await loadSourceGeneration(await nodeAztecMajor(config, nodeUrl))
   return module.open({

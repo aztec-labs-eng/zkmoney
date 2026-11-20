@@ -1,7 +1,7 @@
 /** A scan's cursor moves under `acct/` on its first read; the older build's key is never written. */
 import { describe, expect, it } from "vitest"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { carriedScanCursor } from "../../src/storageMigrations/scanCursors"
 
 const KEY = "acct/transferScanCursor/net/0xme"

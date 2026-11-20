@@ -22,9 +22,9 @@ import {
   paylinkRowView,
   truncateMiddle,
   type PaylinkRowStatusLabel,
-  useStore,
   withOperation,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -50,6 +50,7 @@ import { HashRow } from "../../detailRows"
 import { useCopy } from "../../hooks"
 import { linkFragmentOf, type ActivityRowView } from "../activityView"
 import { StatusWithReason } from "../DepositStatusValue"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "./TxDetailModal.copy"

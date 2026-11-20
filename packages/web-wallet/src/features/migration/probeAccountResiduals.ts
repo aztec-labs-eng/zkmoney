@@ -94,6 +94,7 @@ function pendingPaylinkService(own: ProbeSession, checkSpent?: CheckSpent) {
   }
 }
 
+// eslint-disable-next-line local/no-swallow -- ZKM-1671
 const chainSeconds = (wallet: ObsidionWallet) => latestChainSeconds(wallet.node).catch(() => null)
 
 export async function reconcilePendingPaylinks(
@@ -329,6 +330,7 @@ export async function probeAccountResiduals(
       consumed: async (tuple, deposits) => {
         const chain = await chainFor(tuple)
         // Another generation's deployment is read only once frozen, and a frozen scan skips this.
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         if (chain.kind !== "pxe") throw new Error("A live source of another generation is not read")
         return readSipaDepositsConsumed(
           chain.wallet.node as never,
@@ -397,6 +399,7 @@ export async function probeAccountResiduals(
     awaiting.map(async (tuple) => {
       try {
         const chain = await chainFor(tuple)
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         if (chain.kind !== "generation") throw new Error("A live source of this generation is read")
         return awaitingFreezeResidual(tuple, BigInt(await chain.session.balance({ tuple })), false)
       } catch (error) {

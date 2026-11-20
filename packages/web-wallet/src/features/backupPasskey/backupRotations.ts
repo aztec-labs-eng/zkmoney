@@ -3,11 +3,11 @@ import {
   balanceMoving,
   memoryStore,
   rerootPending,
-  useStore,
   type BackupRotationRecord,
   type BackupRotations,
   type RecordSet,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession, type Session } from "../../session/session"
 
 /** The saved records; `loading` until the first read lands, `unreadable` once a read failed. */

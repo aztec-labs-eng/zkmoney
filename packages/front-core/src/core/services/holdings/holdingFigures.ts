@@ -6,18 +6,18 @@ import { bestEffort } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import { ContractFunctionZeroDataError, erc20Abi, erc4626Abi } from "viem"
 import type { Address, BaseError, PublicClient } from "viem"
-import type { BalanceEntry } from "../../../engine/balances"
+import type { BalanceEntry } from "../../../engine/balances/balances"
 import {
   holdingEarned,
   holdingEarnedPending,
   holdingLedger,
   lineMoves,
-} from "../../../engine/holdingLedger"
-import type { LedgerBurn, LedgerMove } from "../../../engine/holdingLedger"
-import { heldShares } from "../../../engine/holdings"
-import type { HoldingLine } from "../../../engine/holdings"
-import type { RecordSet } from "../../../engine/persistentStore"
-import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/query"
+} from "../../../engine/balances/holdingLedger"
+import type { LedgerBurn, LedgerMove } from "../../../engine/balances/holdingLedger"
+import { heldShares } from "../../../engine/balances/holdings"
+import type { HoldingLine } from "../../../engine/balances/holdings"
+import type { RecordSet } from "../../../engine/store/persistentStore"
+import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/runtime/query"
 import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
@@ -150,7 +150,6 @@ export function holdingPrices(
         }
       }),
     poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
   })
   return (holding) => price(holding.held.underlying)
 }

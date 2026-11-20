@@ -1,5 +1,5 @@
 /** Guards: no action starts while the upgrade runs or is not known, then it opens. */
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { act } from "react"
 import type { UpgradeStatus } from "../../../../src/features/migration/migrationDialog"
 import { createRoot, type Root } from "react-dom/client"

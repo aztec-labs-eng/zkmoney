@@ -1,4 +1,5 @@
-import { serviceStatus, useStore, type QueryState } from "@obsidion/front-core"
+import { serviceStatus, type QueryState } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { formatGwei, parseGwei } from "viem"
 import { fmt } from "../../../lib/fmt"
 import { Warning } from "../../../ui/Warning"

@@ -9,12 +9,12 @@ import { setupOxideTokenSandbox } from "../../../sdk/test/utils/oxide/oxideToken
 import type { DepositSpendMetadataResolver } from "../../../sdk/src/oxide/index.js"
 import type { TokenService } from "../../../sdk/src/index.js"
 
-import { createRequests, type Requests, type StoredRequest } from "../../src/engine/requests"
-import { createTransfers, type Transfers } from "../../src/engine/transfers"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
+import { createRequests, type Requests, type StoredRequest } from "../../src/engine/messaging/requests"
+import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { scannedRow } from "../../src/core/services/transactions/TransferEventScanner"
-import { derived } from "../../src/engine/store"
+import { derived } from "../../src/engine/store/store"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 /**

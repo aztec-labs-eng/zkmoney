@@ -53,6 +53,7 @@ function brandNames(brands: unknown): string[] {
     try {
       const brand = (entry as { brand?: unknown } | null)?.brand
       if (typeof brand === "string") names.push(brand)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     } catch {
       // A brand that cannot be read is no evidence either way.
     }

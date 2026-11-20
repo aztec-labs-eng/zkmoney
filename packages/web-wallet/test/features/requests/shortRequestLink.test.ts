@@ -25,6 +25,7 @@ import {
   announceCode,
   codePayload,
   publishCode,
+  requestLinkSummary,
 } from "../../../src/features/requests/shortRequestLink"
 import { closeSession, type Session } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
@@ -251,6 +252,8 @@ describe("publishCode", () => {
     await publish("0x02", 5)
     expect(publishOf("0x02").summary).toContain(requestAmountLabel(5))
     expect(publishOf("0x01").summary).not.toContain(requestAmountLabel(5))
+    expect(publishOf("0x02").summary).toBe(requestLinkSummary(5))
+    expect(publishOf("0x01").summary).toBe(requestLinkSummary(0))
   })
 
   it("rejects a failed publish, and the bell reports it on the request", async () => {

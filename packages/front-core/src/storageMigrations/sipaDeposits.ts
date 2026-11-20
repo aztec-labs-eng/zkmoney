@@ -3,10 +3,10 @@
  * no supported build older than the one that writes `acct/sipaDeposits` v3 remains and the rollup
  * migration (ZKM-1625) reads no deposit blob.
  */
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { decodeRecord, encodeRecord } from "../engine/persistentStore"
-import { broadcastStub, sipaDepositId } from "../engine/sipaDepositTransition"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+import { broadcastStub, sipaDepositId } from "../engine/deposits/sipaDepositTransition"
 import type {
   BroadcastSource,
   SipaBroadcast,
@@ -14,7 +14,7 @@ import type {
   SipaDeposit,
   SipaDepositsDeps,
   SipaSlot,
-} from "../engine/sipaDeposits"
+} from "../engine/deposits/sipaDeposits"
 import { logger } from "../utils/logger"
 
 /** The blob older builds kept every SIPA deposit in, one JSON object keyed by lowercase address. */

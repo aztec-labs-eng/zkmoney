@@ -1,6 +1,6 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { closeSession, openedSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"

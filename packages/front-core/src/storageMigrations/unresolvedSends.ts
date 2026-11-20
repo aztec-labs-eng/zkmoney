@@ -2,10 +2,10 @@
  * Storage migration: the desktop-send marker older builds saved under the page's root. Remove when
  * no supported build older than the one that writes `acct/unresolved-send` v1 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { decodeRecord, encodeRecord } from "../engine/persistentStore"
-import type { UnresolvedSend } from "../engine/unresolvedSends"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+import type { UnresolvedSend } from "../engine/registration/unresolvedSends"
 
 /**
  * The legacy marker an older build saved under the page's root, as the store keeps it under `hold`;

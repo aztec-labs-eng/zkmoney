@@ -90,7 +90,7 @@ describe("fasterOffers", () => {
     const entry = await offer(
       () => new Promise((resolve) => (answer = () => resolve(quotes(1_200)()))),
     )
-    expect(entry.get()).toEqual({ status: "pending" })
+    expect(entry.get()).toEqual({ status: "pending", refreshing: true })
     answer()
     await flush()
     expect(offered(entry)?.proverTip).toBe(TIP)
@@ -181,16 +181,21 @@ describe("shownOffer", () => {
       undefined,
       { offer: undefined, current: false, loading: false },
     ],
-    ["no quote yet", { status: "pending" }, undefined, { current: false, loading: true }],
+    [
+      "no quote yet",
+      { status: "pending", refreshing: false },
+      undefined,
+      { current: false, loading: true },
+    ],
     [
       "no quote before the view's wait ends",
-      { status: "pending" },
+      { status: "pending", refreshing: false },
       NOW + 1,
       { current: false, loading: true },
     ],
     [
       "no quote once the view's wait ends",
-      { status: "pending" },
+      { status: "pending", refreshing: false },
       NOW,
       { current: false, loading: false },
     ],

@@ -34,7 +34,6 @@ import {
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "../operations/operations"
-import { withTimeout } from "../../lib/withTimeout"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { RAIL_VOUCHER } from "../registration/rails"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
@@ -77,14 +76,12 @@ async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string
   return { ...chain, sponsor, ...source }
 }
 
-/** Bound on the escrow read; the visitor page holds its CTAs until this settles. */
-const VOUCHER_READ_TIMEOUT_MS = 10_000
-
 /**
  * Sponsored transactions this link's escrow still holds — how many cash-outs it can pay for. Zero
  * for a link created without a voucher, and for one whose voucher has been spent. Registering the
- * escrow in this PXE is part of the read, so it is slower than a plain simulation. `tokenAddress`:
- * the note's token as a read already found it, so the note is not read again for it.
+ * escrow in this PXE is part of the read, so it is slower than a plain simulation, and its caller
+ * bounds the wait. `tokenAddress`: the note's token as a read already found it, so the note is not
+ * read again for it.
  */
 export async function linkVoucherUses(
   session: ChainSession & Pick<Session, "page">,
@@ -97,7 +94,7 @@ export async function linkVoucherUses(
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple
   const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
-  return withTimeout(paylinkVoucherUses({ ...chain, sponsor }, params), VOUCHER_READ_TIMEOUT_MS)
+  return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 
 /** Stable recovery identity of a link's withdrawal record. */
@@ -110,6 +107,9 @@ export function cashOutNet(amountAtomic: bigint, withdrawalFee: bigint): bigint 
   const net = amountAtomic - withdrawalFee - WITHDRAW_RELAYER_TIP
   return net > 0n ? net : 0n
 }
+
+/** A cash-out as an operation's one line, after its verb ("Withdrawing"). */
+export const cashOutSummary = (chain = "Ethereum") => `Paylink to ${chain}`
 
 /**
  * Burn the link's escrow to `recipient`, swap route included (an ETH output burns to the planned
@@ -131,23 +131,19 @@ export function cashOutLink(
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  return runLinkBurn(
-    deps.session,
-    fragment,
-    `Cash-out to ${bridge?.chain.name ?? "Ethereum"}`,
-    (op) =>
-      cashOutLinkFlow(
-        op,
-        deps,
-        fragment,
-        recipient,
-        onStage,
-        receiveAsset,
-        quote,
-        zkProof,
-        swap,
-        bridge,
-      ),
+  return runLinkBurn(deps.session, fragment, cashOutSummary(bridge?.chain.name), (op) =>
+    cashOutLinkFlow(
+      op,
+      deps,
+      fragment,
+      recipient,
+      onStage,
+      receiveAsset,
+      quote,
+      zkProof,
+      swap,
+      bridge,
+    ),
   )
 }
 
@@ -167,6 +163,7 @@ export async function planCashOutSwap(
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
   const recoverer = { account: recipient, secret: params.secret }
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
@@ -191,6 +188,7 @@ async function cashOutLinkFlow(
   // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 

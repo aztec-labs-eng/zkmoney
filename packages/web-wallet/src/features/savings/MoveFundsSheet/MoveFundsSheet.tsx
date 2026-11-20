@@ -7,12 +7,12 @@ import {
   holdingUsd,
   savingsVaultSwapGain,
   UNREAD,
-  useStore,
   type MoveQuote,
   type SavingsDirection,
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   GradientText,
@@ -285,7 +285,7 @@ export function MoveFundsSheet({
       ? ""
       : `${line?.id}:${intoFigures?.line.id ?? direction}:${burnAtomic}:${feeOnTop ? "top" : "off"}`
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       !key ||
@@ -331,7 +331,7 @@ export function MoveFundsSheet({
       }
       throw new WalletError("savings.feeUnsettled")
     }
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(() => {
       priceMove()
         .then(

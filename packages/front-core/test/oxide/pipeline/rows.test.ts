@@ -5,9 +5,9 @@ import { formatUnits, type Address } from "viem"
 import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFigures"
 import { sipaCredits } from "../../../src/core/services/deposits/sipaCredits"
 import { savingsValue } from "../../../src/core/services/savings/savingsMath"
-import { arrivingFunds } from "../../../src/engine/activityFeed"
-import { selectHomeMain, type BalanceView } from "../../../src/engine/balances"
-import { sipaCursorKey } from "../../../src/engine/sipaDeposits"
+import { arrivingFunds } from "../../../src/engine/feed/activityFeed"
+import { selectHomeMain, type BalanceView } from "../../../src/engine/balances/balances"
+import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   DAI_ROW,

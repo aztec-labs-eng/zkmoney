@@ -325,7 +325,9 @@ function postJson(path: string, body: Record<string, unknown>): void {
       keepalive: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     }).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Never let analytics break the app.
   }
@@ -340,7 +342,9 @@ function postWithoutCookies(path: string, body: Record<string, unknown>): void {
       credentials: "omit",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     }).catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Never let analytics break the app.
   }
@@ -368,6 +372,7 @@ export function fireSignupEvent({ event, props }: SignupEvent): void {
       app_version: appVersion,
       props,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Optional analytics must never break the wallet action that fired it.
   }
@@ -423,6 +428,7 @@ export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
       app_version: appVersion,
       props: { viewport: viewportBucket(), ...props },
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Optional analytics must never break the wallet action that fired it.
   }
@@ -474,9 +480,11 @@ export async function paylinkPh(input: {
   secret: { toBuffer(): Uint8Array }
 }): Promise<string> {
   const addr = input.rollupAddress.toLowerCase()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!/^0x[0-9a-f]{40}$/.test(addr)) throw new Error("malformed rollup address")
   const keyBytes = input.secret.toBuffer()
   if (keyBytes.length !== SECRET_BYTES) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("paylink secret must be a 32-byte field")
   }
   const prefix = new TextEncoder().encode(PAYLINK_PH_DOMAIN)
@@ -518,6 +526,7 @@ export function firePaylinkEvent(event: PaylinkEvent) {
   try {
     if (!analyticsEnabled()) return
     postJson("/paylink-events", { ...event, app_version: appVersion })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Same guarantee as fireEvent.
   }

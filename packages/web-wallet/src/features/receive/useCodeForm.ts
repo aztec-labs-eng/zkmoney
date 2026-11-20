@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
-import { useLookup } from "@obsidion/front-core"
+import { useLookup } from "@obsidion/front-core/react"
 import type { ReceiveCode } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import type { CodeForm } from "./receiveCode"
@@ -32,7 +32,7 @@ export function useCodeForm(
   const applied = useRef(keyOf(0, ""))
 
   // A code from elsewhere (a fresh visit, the next one after a payment) resets the form.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!code) return
     const key = keyOf(code.amount, code.note ?? "")

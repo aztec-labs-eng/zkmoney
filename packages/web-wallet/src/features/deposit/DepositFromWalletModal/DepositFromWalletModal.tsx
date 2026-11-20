@@ -8,10 +8,10 @@ import { errorMessage } from "../../../errors/catalog"
 import {
   admitDeposit,
   floorToTypeable,
-  useStore,
   type DepositLanding,
   type UsdValuation,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import {
   amountError,

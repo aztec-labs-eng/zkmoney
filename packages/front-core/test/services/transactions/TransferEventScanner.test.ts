@@ -6,8 +6,8 @@ import {
   type ScannedTransferEvent,
   scannedRow,
 } from "../../../src/core/services/transactions/TransferEventScanner"
-import type { MemoryBackend } from "../../../src/engine/memoryBackend"
-import { syncCatchUp } from "../../../src/engine/catchUp"
+import type { MemoryBackend } from "../../../src/engine/store/memoryBackend"
+import { syncCatchUp } from "../../../src/engine/store/catchUp"
 import {
   ALICE,
   event,
