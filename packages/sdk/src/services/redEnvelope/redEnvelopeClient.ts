@@ -23,18 +23,7 @@ import {
   contractClassWitness,
   linkChainInfo,
 } from "../claimFpc/claimSponsor.js"
-import {
-  type DoublerDeps,
-  type DoublerReadDeps,
-  gameOf,
-  intentFor,
-  noTransferMeta,
-  resolverByOwner,
-  sendPlainBatch,
-  sendTeeBatch,
-  sweepBetAccounts,
-  tokenAt,
-} from "../doubler/doublerClient.js"
+import type { DoublerDeps, DoublerReadDeps } from "../doubler/doublerClient.js"
 import { type BetAccount, deriveBetAccount, keyedSpendMetadata } from "../doubler/doublerBets.js"
 import {
   DRAND_EVMNET_GENESIS,
@@ -51,6 +40,16 @@ import {
   randomLinkKey,
 } from "../paylink/link/linkLocator.js"
 import { encodeRedEnvelopeLocatorPayload } from "./redEnvelopeLink.js"
+import {
+  envelopeOf,
+  intentFor,
+  noTransferMeta,
+  resolverByOwner,
+  sendPlainBatch,
+  sendTeeBatch,
+  sweepClaimAddress,
+  tokenAt,
+} from "./redEnvelopeParts.js"
 import {
   assertEnvelopeTerms,
   type ClaimBlock,
@@ -117,11 +116,7 @@ export async function createRedEnvelopeClient(
   signer?: () => Promise<DoublerDeps>,
 ): Promise<RedEnvelopeClient> {
   const { wallet } = deps
-  const {
-    instance,
-    game: envelope,
-    register,
-  } = await gameOf(deps, link, DEFAULT_CONTRACTS.redEnvelope)
+  const { instance, envelope, register } = await envelopeOf(deps, link)
   await register()
   const envelopeAddress = instance.address
   const utility = { from: NO_FROM, additionalScopes: [envelopeAddress] }
@@ -415,7 +410,7 @@ export async function createRedEnvelopeClient(
   }
 
   const sweep = async (options?: RedEnvelopeSendOptions): Promise<bigint> =>
-    sweepBetAccounts(await signing(), await tokenContract(), [await claimAccount()], options)
+    sweepClaimAddress(await signing(), await tokenContract(), await claimAccount(), options)
 
   return { read, claim, settle, refund, sweep }
 }
@@ -449,7 +444,7 @@ export async function createRedEnvelope(
     ...(await linkChainInfo(wallet)),
     seed: key.seed,
   }
-  const { instance, game, register } = await gameOf(deps, link, DEFAULT_CONTRACTS.redEnvelope)
+  const { instance, envelope, register } = await envelopeOf(deps, link)
   const [token, chainInfo] = await Promise.all([
     tokenAt(deps, tokenAddress),
     chainInfoFields(wallet),
@@ -489,7 +484,7 @@ export async function createRedEnvelope(
     envelope: instance.address,
     shortFragment: encodeLinkFragment(LinkKind.RedEnvelope, key.seed),
   }
-  const openCall = game.methods.open!(
+  const openCall = envelope.methods.open!(
     tokenAddress,
     main,
     params.total,

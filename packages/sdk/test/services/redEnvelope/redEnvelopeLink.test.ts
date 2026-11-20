@@ -16,7 +16,8 @@ import {
 import type { RedEnvelopeLink } from "../../../src/services/redEnvelope/types.js"
 
 const SEED = Uint8Array.from({ length: 16 }, (_, i) => i)
-const INVALID = expect.objectContaining({ code: "doubler.invalidLink" })
+const ENVELOPE_INVALID = expect.objectContaining({ code: "redEnvelope.invalidLink" })
+const DOUBLER_INVALID = expect.objectContaining({ code: "doubler.invalidLink" })
 
 const makeLink = (overrides: Partial<RedEnvelopeLink> = {}): RedEnvelopeLink => ({
   secret: Fr.random(),
@@ -46,8 +47,8 @@ describe("redEnvelopeLink", () => {
 
   it("never decodes as a doubler link, nor a doubler link as an envelope", () => {
     const link = makeLink()
-    expect(() => decodeDoublerInline(encodeRedEnvelopeInline(link))).toThrow(INVALID)
-    expect(() => decodeRedEnvelopeInline(encodeDoublerInline(link))).toThrow(INVALID)
+    expect(() => decodeDoublerInline(encodeRedEnvelopeInline(link))).toThrow(DOUBLER_INVALID)
+    expect(() => decodeRedEnvelopeInline(encodeDoublerInline(link))).toThrow(ENVELOPE_INVALID)
   })
 
   it("derives an envelope's secret under its own kind", async () => {

@@ -210,6 +210,10 @@ export type ErrorCode =
   | "doubler.notAdmin"
   /** A treasury withdrawal of nothing, or of more than the treasury holds. */
   | "doubler.overTreasury"
+  /** A red envelope link's fragment or locator payload does not decode. */
+  | "redEnvelope.invalidLink"
+  /** A red envelope link made with a class this build does not know. */
+  | "redEnvelope.unknownClass"
   /** A red envelope's total, shares, message or deadline that the contract would refuse. */
   | "redEnvelope.invalidTerms"
   /** The envelope's drand clock or settle delay is not the one this wallet trusts, so it refuses to claim. */
