@@ -34,3 +34,9 @@ variable "response_headers_policy_id" {
   type        = string
   default     = null
 }
+
+variable "http_version" {
+  description = "HTTP versions offered to viewers; match other distributions sharing the certificate."
+  type        = string
+  default     = "http2and3"
+}

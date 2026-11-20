@@ -9,9 +9,9 @@ One Terraform root for staging and production static hosting. Each environment h
 
 ## Auth hosting
 
-Auth is production-only. A staging plan checks the shared configuration and proposes no auth resources. Production composes `../modules/lib/static-site` with `obsidion-prod-auth-web`, the `auth.zk.money` alias, and a dedicated DNS-validated certificate in `us-east-1`.
+Auth is production-only. A staging plan checks the shared configuration and proposes no auth resources. Production composes `../modules/lib/static-site` with `obsidion-prod-auth-web`, the `auth.zk.money` alias, and the existing issued `*.zk.money` certificate in `us-east-1`. The root reads that certificate without managing it. HTTP/2 matches the other distributions sharing it; the TLS policy remains unchanged.
 
-Terraform owns hosting infrastructure only: the private versioned bucket, CloudFront distribution, certificate, response headers, and destination facts. Apply the entire root locally with one plan and one apply per environment, matching `iac/apex`. There are no per-site roots, states, or targeted applies. Site files are published separately after human approval; Terraform never owns S3 objects. The response policy preserves public CORS and HSTS headers.
+Terraform owns hosting infrastructure only: the private versioned bucket, CloudFront distribution, response headers, and destination facts. Apply the entire root locally with one plan and one apply per environment, matching `iac/apex`. There are no per-site roots, states, or targeted applies. Site files are published separately after human approval; Terraform never owns S3 objects. The response policy preserves public CORS through CloudFront's native CORS configuration and keeps HSTS. The app tier owns the wildcard certificate and its validation records (`iac/modules/app-tier/dns.tf`); preserve those records for automatic renewal.
 
 The `auth_web` output exposes the production bucket and distribution details, or null in staging. Facts are `/obsidion/prod/facts/static-sites/auth-web/{bucket,distribution-id,distribution-domain}`. Marketing remains in `../apex` until separately migrated.
 

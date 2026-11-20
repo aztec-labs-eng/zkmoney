@@ -46,6 +46,7 @@ module "auth_web" {
   source                     = "../modules/lib/static-site"
   bucket_name                = "obsidion-prod-auth-web"
   aliases                    = ["auth.zk.money"]
-  acm_certificate_arn        = aws_acm_certificate_validation.auth_web[0].certificate_arn
+  acm_certificate_arn        = data.aws_acm_certificate.auth_web[0].arn
+  http_version               = "http2"
   response_headers_policy_id = aws_cloudfront_response_headers_policy.auth_web[0].id
 }
