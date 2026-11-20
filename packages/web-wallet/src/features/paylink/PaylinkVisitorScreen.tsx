@@ -58,7 +58,10 @@ import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 
 const NO_CLOCK = memoryStore(0).readonly
-const NO_TIMING = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
+const NO_TIMING = memoryStore<QueryState<SavingsMoveTiming>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {

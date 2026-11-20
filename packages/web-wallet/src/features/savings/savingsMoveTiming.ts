@@ -48,7 +48,10 @@ export const savingsMoveTimings = (query: QueryFactory, page: () => TimingPage) 
 
 export type SavingsMoveTimings = ReturnType<typeof savingsMoveTimings>
 
-const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
+const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {

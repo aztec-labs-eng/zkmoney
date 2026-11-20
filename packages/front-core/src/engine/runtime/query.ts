@@ -8,20 +8,26 @@ import { memoryStore, type ReadonlyStore } from "../store/store"
 /**
  * A remote value per key, read once and cached. Subscribing to an entry starts its read when it is
  * pending or stale, and polls it while subscribed. `read()` returns a fresh value,
- * and every reader in the meantime shares one load. A value stays on screen, marked refreshing,
- * while it is read again or the next subscribe would read it again. A failed re-read keeps it and
- * sets `error`, which the next good read clears.
+ * and every reader in the meantime shares one load. An entry shows as refreshing while it is read
+ * again, or when the next subscribe would read it again. A failed re-read keeps the value and sets
+ * `error`, which the next good read clears.
  */
 
-export type QueryState<T> =
-  | { status: "pending" }
+/** What an entry holds, and whether a newer read is on its way. */
+interface Held {
   /**
-   * `refreshing`: a read is out, or the next subscribe reads again. `error`: the last re-read
-   * failed, so `value` is from an earlier read.
+   * A newer read is on its way: a load is out, or the subscribe a view is about to make starts
+   * one. It applies to whatever the entry holds, a failure included. Only views read it.
    */
-  | { status: "ready"; value: T; refreshing: boolean; error?: unknown }
-  /** `retryAt`: a backoff retry is scheduled. */
-  | { status: "failed"; error: unknown; retryAt?: number }
+  refreshing: boolean
+  /** The last load failed. A good load clears it, and a ready entry keeps its value beside it. */
+  error?: unknown
+}
+
+export type QueryState<T> =
+  | (Held & { status: "pending" })
+  | (Held & { status: "ready"; value: T })
+  | (Held & { status: "failed"; error: unknown })
 
 export interface QueryEntry<T> extends ReadonlyStore<QueryState<T>> {
   readonly name: string
@@ -61,6 +67,7 @@ export type Query<A extends unknown[], T> = (...args: A) => QueryEntry<T>
 /** The state of a read no view starts: for a view with nothing to read yet. */
 export const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore<QueryState<never>>({
   status: "pending",
+  refreshing: false,
 }).readonly
 
 const HEX = /^0x[0-9a-f]*$/i
@@ -107,7 +114,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
 
     function createEntry(entryName: string, args: A): QueryEntry<T> {
       // The read a subscribe starts reaches the first subscriber, which is listening by then.
-      const state = subscribedStore<QueryState<T>>({ status: "pending" }, () => {
+      const state = subscribedStore<QueryState<T>>({ status: "pending", refreshing: false }, () => {
         subscribed = true
         onSubscribed()
         return onUnsubscribed
@@ -152,12 +159,10 @@ export function queries({ pace, visible, now }: QueryDeps) {
         stopPoll()
       }
 
-      /** The backoff retry due at `dueAt`, while subscribed; shown on a failed entry. */
+      /** The backoff retry due at `dueAt`, while subscribed. */
       const arm = () => {
         if (dueAt === undefined || !subscribed || run) return
         retryTimer = setTimeout(load, Math.max(0, dueAt - now()))
-        const s = state.get()
-        if (s.status === "failed") state.set({ status: "failed", error: s.error, retryAt: dueAt })
       }
 
       /** The next poll, `since` the pace mark the last load began at. */
@@ -182,8 +187,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
         const current = (run = new AbortController())
         const since = pace.mark()
         const before = state.get()
-        if (before.status === "ready" && !before.refreshing)
-          state.set({ ...before, refreshing: true })
+        if (!before.refreshing) state.set({ ...before, refreshing: true })
         new Promise<T>((resolve) => resolve(spec.load(...args, current.signal))).then(
           (value) => {
             if (current.signal.aborted) return
@@ -213,7 +217,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
             state.set(
               held.status === "ready"
                 ? { ...held, refreshing: false, error }
-                : { status: "failed", error },
+                : { status: "failed", error, refreshing: false },
             )
             settle(false, error)
             if (backoff) arm()
@@ -241,17 +245,14 @@ export function queries({ pace, visible, now }: QueryDeps) {
         offVisible?.()
         offVisible = undefined
         disarm()
-        const s = state.get()
-        if (s.status === "failed" && s.retryAt !== undefined)
-          state.set({ status: "failed", error: s.error })
       }
 
       return {
         ...state.readonly,
-        /** A value a subscribe reads again shows as refreshing from the first `get()`. */
+        /** An entry a subscribe reads again shows as refreshing from the first `get()`. */
         get() {
           const s = state.get()
-          if (s.status !== "ready" || s.refreshing || subscribed || !due(s)) return s
+          if (s.refreshing || subscribed || !due(s)) return s
           if (marked?.from !== s) marked = { from: s, to: { ...s, refreshing: true } }
           return marked.to
         },
