@@ -21,6 +21,7 @@
   /* ---- Surfaces ---- */
   --surface-canvas: #181818; /* AppTheme.background */
   --surface-dark: #070707; /* AppTheme.surfaceDark — card/modal base, radial stop */
+  --surface-tabbar: #141414; /* the docked tab bar: --surface-card composited over --surface-dark */
   --surface-sheet: #212121; /* AppTheme.sheetSurface — bottom sheets */
   --surface-card: rgba(255, 255, 255, 0.05); /* AppTheme.cardSurface — cards, row groups */
   --surface-faint: rgba(255, 255, 255, 0.03); /* searchBar / sendFunds button bg */
@@ -205,6 +206,7 @@
 
   --surface-canvas: #f7f6fb;
   --surface-dark: #f4f3f9;
+  --surface-tabbar: #fdfdfe;
   --surface-sheet: #fbfbfe;
   --surface-card: rgba(255, 255, 255, 0.8);
   --surface-faint: rgba(255, 255, 255, 0.72);
@@ -1405,7 +1407,7 @@
   padding: var(--space-10) var(--space-8);
   border-radius: 0;
   border-top: 1px solid rgba(var(--ink-rgb), 0.06);
-  background: linear-gradient(var(--surface-card), var(--surface-card)), var(--surface-canvas);
+  background: var(--surface-tabbar);
 }
 .zkm-tab-bar--docked .zkm-tab-bar__tab {
   justify-content: flex-start;
