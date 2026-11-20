@@ -40,6 +40,12 @@ export type OperationFlow =
   | "doubler-open"
   | "doubler-withdraw"
   | "doubler-withdraw-pot"
+  | "red-envelope-open"
+  | "red-envelope-claim"
+  | "red-envelope-settle"
+  | "red-envelope-share"
+  | "red-envelope-sweep"
+  | "red-envelope-refund"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

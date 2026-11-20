@@ -23,6 +23,10 @@ export default {
     doublerClaim: "Double-or-nothing winnings",
     // Proposed copy, pending review.
     doublerWithdrawPot: "Pot withdrawn",
+    // Proposed copy for the red envelope rows, pending review.
+    redEnvelopeOpen: "Red envelope sent",
+    redEnvelopeShare: "Red envelope share",
+    redEnvelopeRefund: "Red envelope returned",
     heads: "heads",
     tails: "tails",
   },

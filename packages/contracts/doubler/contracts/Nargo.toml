@@ -1,2 +1,2 @@
 [workspace]
-members = ["mock_oxide_token", "doubler_contract", "pot_doubler", "doubler_bet"]
+members = ["mock_oxide_token", "doubler_contract", "pot_doubler", "doubler_bet", "red_envelope"]
