@@ -62,7 +62,8 @@ const features = {
     })),
     "no-jsx": rule(VIEWS, (report) => ({ [JSX]: (node) => report(node) })),
     "copy-imports-nothing": rule(COPY, (report) => ({ [ANY_IMPORT]: (node) => report(node) })),
-    // An import() call or an import() type, held to the static imports' patterns.
+    // An import() call or an import() type, held to the static imports' patterns. A template literal
+    // with no expression names its module as plainly as a string does.
     "no-restricted-dynamic-imports": {
       meta: { type: "problem", schema: [] },
       create(context) {
@@ -71,8 +72,12 @@ const features = {
           const hit = IMPORTS.find(({ regex }) => new RegExp(regex).test(source))
           if (hit) context.report({ node, message: hit.message })
         }
+        const named = (source) =>
+          source.type === "TemplateLiteral" && source.expressions.length === 0
+            ? source.quasis[0].value.cooked
+            : source.value
         return {
-          ImportExpression: (node) => check(node, node.source.value),
+          ImportExpression: (node) => check(node, named(node.source)),
           TSImportType: (node) => check(node, node.argument.literal?.value),
         }
       },

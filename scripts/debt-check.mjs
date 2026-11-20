@@ -291,8 +291,9 @@ const folderOf = (file) =>
     : `${SRC}/${areaOf(file)}`
 // A web-wallet file by its path under src/, a wallet-features file by its repository path.
 const where = (file) => (file.startsWith(`${SRC}/`) ? path.posix.relative(SRC, file) : file)
+// An import() of a template literal with no expression names its module as a string does.
 const IMPORT =
-  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']/g
+  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)|import\s+["']([^"']+)["']/g
 const layout = new Set()
 const featureEdges = new Map()
 const unranked = new Set()
@@ -301,7 +302,7 @@ for (const [file, text] of [...contents, ...featureContents]) {
   const own = featureOf(from)
   if (own && !rank.has(own)) unranked.add(folderOf(file))
   for (const m of text.matchAll(IMPORT)) {
-    const spec = m[1] ?? m[2] ?? m[3]
+    const spec = m[1] ?? m[2] ?? m[3] ?? m[4]
     const target = spec.startsWith(FEATURES_PACKAGE)
       ? `${FEATURES}/${spec.slice(FEATURES_PACKAGE.length)}.ts`
       : resolveMock(spec, file, headFiles)

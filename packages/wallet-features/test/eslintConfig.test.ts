@@ -77,6 +77,7 @@ describe("wallet-features lint", () => {
   it.each([
     ["front-core's ./react", 'export const load = () => import("@obsidion/front-core/react")\n'],
     ["react", 'export const load = () => import("react")\n'],
+    ["react, named by a template literal", "export const load = () => import(`react`)\n"],
     ["a barrel", 'export const load = () => import("./other/index")\n'],
     [
       "front-core's root as a type",
