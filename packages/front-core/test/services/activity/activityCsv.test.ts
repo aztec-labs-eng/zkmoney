@@ -44,6 +44,9 @@ const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
   "red_envelope_open": { type: "Red envelope sent", side: "sent" },
   "red_envelope_share": { type: "Red envelope share", side: "received" },
   "red_envelope_refund": { type: "Red envelope returned", side: "received" },
+  "longshot_open": { type: "Long shot game opened", side: "sent" },
+  "longshot_bet": { type: "Long shot bet", side: "sent" },
+  "longshot_claim": { type: "Long shot winnings", side: "received" },
 }
 
 const TRANSACTION_STATUSES: Record<string, boolean> = {

@@ -140,6 +140,12 @@ const RED_ENVELOPE = {
   "red-envelope-refund": "red_envelope_refund",
 } as const
 
+const LONG_SHOT = {
+  "longshot-open": "longshot_open",
+  "longshot-bet": "longshot_bet",
+  "longshot-claim": "longshot_claim",
+} as const
+
 const PAYOUT = {
   "paylink-claim": PaylinkActionEnum.CLAIM,
   "paylink-refund": PaylinkActionEnum.CLAIM_BACK,
@@ -182,6 +188,11 @@ export function operationRow(op: TransferOperation): Transaction {
     op.kind === "red-envelope-refund"
   )
     return { ...base, action: RED_ENVELOPE[op.kind], envelope: op.payload.envelope } as Transaction
+  if (op.kind === "longshot-open" || op.kind === "longshot-bet" || op.kind === "longshot-claim") {
+    const { game, pot, outcome } = op.payload
+    const staked = pot === undefined ? {} : { pot: BigInt(pot) }
+    return { ...base, action: LONG_SHOT[op.kind], game, ...staked, outcome } as Transaction
+  }
   const action = PAYOUT[op.kind]
   const { flavor } = op.payload
   return { ...base, action, emailPaymentAction: action, kind: op.kind, flavor } as Transaction

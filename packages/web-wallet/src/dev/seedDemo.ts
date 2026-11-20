@@ -84,6 +84,7 @@ import { doublerMock, gameMock } from "./mockDoubler"
 import { envelopeMock, envelopeNewMock } from "./mockRedEnvelope"
 import { flipRequestMock } from "./mockFlipRequest"
 import { hotPotatoGamesMock, hotPotatoMock } from "./mockHotPotato"
+import { longShotGameMock, longShotMock } from "./mockLongShot"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 
@@ -250,6 +251,8 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
   if (area === "flip-request") return flipRequestMock(name, query)
   if (area === "potato") return hotPotatoMock(name, query)
   if (area === "potatoes") return hotPotatoGamesMock(name, query)
+  if (area === "long-shot") return longShotMock(name, query)
+  if (area === "long-shot-game") return longShotGameMock(name, query)
   return payMock(name, query, config)
 }
 

@@ -1,0 +1,114 @@
+/** A game this account opened: its treasury beside the live pot, and withdrawing from it. */
+import { useState } from "react"
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
+import { parseEscrowAmount } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import type { LongShotConfig, LongShotGame } from "@obsidion/sdk"
+import {
+  ConfirmationSheetDetailRow,
+  ConfirmationSheetShell,
+  FactBox,
+  PrimaryGradientButton,
+  TextField,
+} from "@obsidion/web-ds"
+import { errorMessage } from "../../../errors/catalog"
+import { fmt } from "../../../lib/fmt"
+import { useSession } from "../../../session/session"
+import { decimalInput, parseAmount } from "../../../ui/format"
+import { Modal } from "../../../ui/Modal"
+import { useScreenFlow } from "../../../ui/useScreenFlow"
+import { longShotAmount } from "../longShot"
+import copy from "./LongShotTreasury.copy"
+import styles from "./LongShotTreasury.module.css"
+import { openTreasuryFlow } from "./treasuryFlow"
+
+/** `amount` in atomic units; 0n for anything but a positive amount. */
+function atomicOf(amount: string): bigint {
+  const value = parseAmount(amount)
+  return Number.isFinite(value) && value > 0
+    ? parseEscrowAmount(amount, DEFAULT_DECIMALS).atomic
+    : 0n
+}
+
+export function LongShotTreasury({
+  fragment,
+  game,
+  config,
+}: {
+  /** The full link's fragment. */
+  fragment: string
+  game: LongShotGame
+  config: LongShotConfig
+}) {
+  const session = useSession()
+  const address = useStore(session.identity, (s) => s.value?.address)
+  const flow = useScreenFlow({}, () => openTreasuryFlow(session, fragment))
+  const s = useStore(flow.state)
+  const [amount, setAmount] = useState("")
+  if (!address || config.admin.toString().toLowerCase() !== address.toLowerCase()) return null
+
+  const atomic = atomicOf(amount)
+  const over = atomic > game.treasury
+  const canWithdraw = atomic > 0n && !over && !s.withdrawing
+  const withdraw = () => canWithdraw && void flow.withdraw(atomic)
+  const open = () => {
+    setAmount(formatUnits(game.treasury, DEFAULT_DECIMALS))
+    flow.openSheet()
+  }
+  const close = s.withdrawing ? undefined : flow.closeSheet
+  const facts = [
+    { label: copy.treasury, value: longShotAmount(game.treasury) },
+    { label: copy.pot, value: longShotAmount(game.pot) },
+  ]
+
+  return (
+    <section className={styles.section} data-testid="longshot-treasury">
+      <span className={styles.title}>{copy.title}</span>
+      <FactBox facts={facts} />
+      <PrimaryGradientButton
+        title={copy.withdraw}
+        buttonStyle="secondary"
+        isDisabled={game.treasury === 0n}
+        onClick={open}
+        testId="longshot-withdraw"
+      />
+      {s.sheet && (
+        <Modal variant="bare" label={copy.sheetTitle} onClose={close}>
+          <ConfirmationSheetShell
+            title={copy.sheetTitle}
+            onClose={close}
+            primaryAction={
+              <PrimaryGradientButton
+                title={fmt(copy.withdrawFor, { amount: longShotAmount(atomic) })}
+                isDisabled={!canWithdraw && !s.withdrawing}
+                isLoading={s.withdrawing}
+                onClick={withdraw}
+                testId="longshot-withdraw-confirm"
+              />
+            }
+          >
+            <TextField
+              label={copy.amount}
+              inputMode="decimal"
+              value={amount}
+              onChange={(v) => setAmount(decimalInput(v))}
+              onSubmit={withdraw}
+              error={over ? copy.overTreasury : undefined}
+            />
+            <div>
+              {facts.map((f) => (
+                <ConfirmationSheetDetailRow key={f.label} label={f.label} value={f.value} />
+              ))}
+            </div>
+            <p className={styles.note}>{copy.note}</p>
+            {s.error && (
+              <div className={styles.error}>{errorMessage(new WalletError(s.error))}</div>
+            )}
+          </ConfirmationSheetShell>
+        </Modal>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,3 @@
+[workspace]
+# mock_oxide_token is Doubler's test stand-in for OxideToken: a member here so the tests can deploy it.
+members = ["long_shot_contract", "long_shot_bet", "../../doubler/contracts/mock_oxide_token"]

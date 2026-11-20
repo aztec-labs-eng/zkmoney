@@ -184,6 +184,25 @@ export function isRedEnvelopeTransaction(tx: Transaction): tx is RedEnvelopeTran
   return tx.action.startsWith("red_envelope_")
 }
 
+/** Opening a Long shot game, a bet on one, and a won bet's claim. */
+export type LongShotAction = "longshot_open" | "longshot_bet" | "longshot_claim"
+
+/** A Long shot operation's row: the operation is its only record. */
+export type LongShotTransaction = BaseTransaction & {
+  action: LongShotAction
+  token: TokenInTxService
+  /** The game's full link fragment. */
+  game: string
+  /** The pot a bet staked against: with its stake, the multiple it played for. */
+  pot?: bigint
+  /** A bet's result, once its round revealed it. */
+  outcome?: "won" | "lost"
+}
+
+export function isLongShotTransaction(tx: Transaction): tx is LongShotTransaction {
+  return tx.action.startsWith("longshot_")
+}
+
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction
   accountAddress?: string
@@ -200,3 +219,4 @@ export type Transaction =
   | ContractCallTransaction
   | DoublerTransaction
   | RedEnvelopeTransaction
+  | LongShotTransaction

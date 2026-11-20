@@ -117,6 +117,16 @@ export function usdFigure(display: string): string {
   return `$${n.toFixed(2)}`.replace(/\.00$/, "")
 }
 
+/** `1,001` / `2.5`: a Long shot's odds against, a whole number from 10 up. */
+export function oddsFigure(multiple: number): string {
+  return multiple.toLocaleString("en-US", { maximumFractionDigits: multiple < 10 ? 1 : 0 })
+}
+
+/** `1,001x`: what a Long shot pays back for what it stakes. */
+export function multipleFigure(multiple: number): string {
+  return `${oddsFigure(multiple)}x`
+}
+
 /** `0.25 USDC` / `1,200 DAI`: a token amount by {@link groupedCents}. */
 export function tokenFigure(display: string, symbol: string): string {
   return `${groupedCents(display) ?? display} ${symbol}`

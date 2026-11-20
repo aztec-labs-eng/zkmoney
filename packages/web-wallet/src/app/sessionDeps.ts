@@ -244,6 +244,8 @@ export interface PageScreens {
   flipRequest?: string
   /** The full fragment of the hot potato link a mock opens. */
   hotPotato?: string
+  /** The full fragment of the Long shot link a mock opens. */
+  longShot?: string
 }
 
 /** The boot's result: the resolved config and the page built over it. */

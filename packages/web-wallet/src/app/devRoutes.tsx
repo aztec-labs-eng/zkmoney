@@ -14,7 +14,7 @@ import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { claimChosenName } from "../features/onboarding/oxideOnboarding"
-import { decodeDoublerInline } from "@obsidion/sdk"
+import { decodeDoublerInline, decodeLongShotInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
@@ -27,6 +27,8 @@ import { FlipRequestsSection } from "../features/flipRequest/FlipRequestsSection
 import { decodeHotPotatoInline } from "@obsidion/sdk"
 import { HotPotatoLinkView } from "../features/doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
 import { NewHotPotatoScreen } from "../features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
+import { LongShotLinkView } from "../features/longShot/LongShotLinkView/LongShotLinkView"
+import { NewLongShotScreen } from "../features/longShot/NewLongShotScreen/NewLongShotScreen"
 import copy from "./devRoutes.copy"
 
 export type MockArea =
@@ -40,6 +42,8 @@ export type MockArea =
   | "flip-request"
   | "potato"
   | "potatoes"
+  | "long-shot"
+  | "long-shot-game"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -376,6 +380,30 @@ const POTATO_GAME_MOCKS = {
 
 export type PotatoMockName = keyof typeof POTATO_MOCKS
 export type PotatoGameMockName = keyof typeof POTATO_GAME_MOCKS
+const LONG_SHOT = "Long shot"
+
+const LONG_SHOT_MOCKS = {
+  "pot": { group: LONG_SHOT, about: "A $10 pot, 47h left: pick odds from 2x to 1,001x" },
+  "won": { group: LONG_SHOT, about: "Play, spin, and win (?wait=<s> sets the shot's wait)" },
+  "lost": { group: LONG_SHOT, about: "Play, spin, and lose: the pot grows by the stake" },
+  "beaten": { group: LONG_SHOT, about: "Someone plays first: the same odds on the new pot" },
+  "pending-mine": { group: LONG_SHOT, about: "This wallet's 100x shot in the air" },
+  "pending-other": {
+    group: LONG_SHOT,
+    about: "Another player's shot: how it landed shows once its round is out",
+  },
+  "expired": { group: LONG_SHOT, about: "Nobody played for 48h" },
+  "too-small": { group: LONG_SHOT, about: "A $2 pot: 1,000x is out of reach until $9.99" },
+  "admin": { group: LONG_SHOT, about: "Your game: its treasury shows, and a withdrawal lands" },
+  "history": { group: LONG_SHOT, about: "Six past shots under the pot, two of them yours" },
+} satisfies Record<string, MockListing>
+
+const LONG_SHOT_GAME_MOCKS = {
+  open: { group: LONG_SHOT, about: "Set up a game and open it (?wait=<s> sets the open's wait)" },
+  failed: { group: LONG_SHOT, about: "Set up a game: the open fails" },
+  games: { group: LONG_SHOT, about: "Your games: Long shots beside a doubler" },
+} satisfies Record<string, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
@@ -384,6 +412,8 @@ export type GameMockName = keyof typeof GAME_MOCKS
 export type EnvelopeMockName = keyof typeof ENVELOPE_MOCKS
 export type EnvelopeNewMockName = keyof typeof ENVELOPE_NEW_MOCKS
 export type FlipRequestMockName = keyof typeof FLIP_REQUEST_MOCKS
+export type LongShotMockName = keyof typeof LONG_SHOT_MOCKS
+export type LongShotGameMockName = keyof typeof LONG_SHOT_GAME_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
   "deposit": DEPOSIT_MOCKS,
@@ -396,6 +426,8 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   "flip-request": FLIP_REQUEST_MOCKS,
   "potato": POTATO_MOCKS,
   "potatoes": POTATO_GAME_MOCKS,
+  "long-shot": LONG_SHOT_MOCKS,
+  "long-shot-game": LONG_SHOT_GAME_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -404,7 +436,7 @@ export function devMockRoute(
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
   const match =
-    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|envelope|envelope-new|flip-request|potato|potatoes)\/([^/]+)\/?$/.exec(
+    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|envelope|envelope-new|flip-request|potato|potatoes|long-shot|long-shot-game)\/([^/]+)\/?$/.exec(
       pathname,
     )
   if (!match) return undefined
@@ -493,6 +525,18 @@ export function DevMock({
         link={decodeHotPotatoInline(screens.hotPotato)}
         fragment={screens.hotPotato}
       />
+    )
+  if (area === "long-shot-game" && name === "games") return <GamesScreen />
+  if (area === "long-shot-game")
+    return (
+      <>
+        <GamesScreen />
+        <NewLongShotScreen />
+      </>
+    )
+  if (area === "long-shot" && screens.longShot)
+    return (
+      <LongShotLinkView link={decodeLongShotInline(screens.longShot)} fragment={screens.longShot} />
     )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }

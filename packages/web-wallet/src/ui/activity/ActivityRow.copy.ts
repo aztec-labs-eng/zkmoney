@@ -27,6 +27,13 @@ export default {
     redEnvelopeOpen: "Red envelope sent",
     redEnvelopeShare: "Red envelope share",
     redEnvelopeRefund: "Red envelope returned",
+    // Proposed copy, pending review: the Long shot rows.
+    longShotOpen: "New Long shot game",
+    longShotBet: "Long shot at {multiple}",
+    longShotWon: "Won a {multiple} long shot",
+    longShotLost: "Lost a {multiple} long shot",
+    longShotClaim: "Long shot winnings",
+    longShot: "Long shot",
     heads: "heads",
     tails: "tails",
   },

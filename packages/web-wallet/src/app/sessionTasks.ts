@@ -145,6 +145,7 @@ import { sessionRedEnvelope } from "../features/redEnvelope/redEnvelopeReads"
 import { sessionFlipRequests } from "../features/flipRequest/flipRequestReads"
 import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
 import { sessionHotPotato } from "../features/doubler/hotPotato/hotPotatoReads"
+import { sessionLongShot } from "../features/longShot/longShotReads"
 import { WalletError } from "@obsidion/core/errors"
 import { claimSponsorContext, noteSubscribed } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
@@ -881,6 +882,24 @@ export function sessionTasks(session: Core) {
         teeSigner,
       }
     })
+  /** What the link games' operations run on, filing rows under the account's network and token. */
+  const gameOperator = token && {
+    operations: session.operations,
+    prover: page.prover,
+    rowBase:
+      page.loaders.doublerRowBase ??
+      (async () => {
+        const [w, info] = await Promise.all([
+          wallet.ready(),
+          token.ready().then((t) => t.fetchTokenInformation()),
+        ])
+        const asset = resolveAssetConstants(deps.page.config.network).DAI
+        return {
+          networkId: w.networkId.toLowerCase(),
+          token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+        }
+      }),
+  }
   const doubler = sessionDoubler({
     query: page.query,
     read: gameReads,
@@ -1111,6 +1130,17 @@ export function sessionTasks(session: Core) {
         now: page.now,
         fakes: page.loaders,
       }),
+      /** Each Long shot link's client and game, and opening new games; a visitor cannot play. */
+      longShot: sessionLongShot({
+        query: page.query,
+        read: gameReads,
+        signer: gameSigner,
+        games: session.longShotGames,
+        now: page.now,
+        seconds: page.seconds,
+        operator: gameOperator,
+        fakes: page.loaders,
+      }),
     },
     close() {
       for (const stop of stops) stop()
@@ -1169,5 +1199,6 @@ declare module "../session/session" {
     redEnvelope: Services["redEnvelope"]
     flipRequest: Services["flipRequest"]
     hotPotato: Services["hotPotato"]
+    longShot: Services["longShot"]
   }
 }

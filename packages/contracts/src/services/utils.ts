@@ -32,6 +32,8 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.redEnvelope]: () => import("../artifacts/lazy/red_envelope.js"),
   [DEFAULT_CONTRACTS.flipRequest]: () => import("../artifacts/lazy/flip_request.js"),
   [DEFAULT_CONTRACTS.hotPotato]: () => import("../artifacts/lazy/hot_potato.js"),
+  [DEFAULT_CONTRACTS.longShot]: () => import("../artifacts/lazy/long_shot_contract.js"),
+  [DEFAULT_CONTRACTS.longShotBet]: () => import("../artifacts/lazy/long_shot_bet.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {

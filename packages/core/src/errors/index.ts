@@ -279,6 +279,29 @@ export type ErrorCode =
   | "hotPotato.feesTooHigh"
   /** The ClaimFPC has too little fee juice to sponsor right now. */
   | "hotPotato.sponsorshipPaused"
+  /** A Long shot link's fragment or locator payload does not decode. */
+  | "longShot.invalidLink"
+  /** A Long shot link made with a class this build does not know. */
+  | "longShot.unknownClass"
+  /** The game's drand clock or settle delay is not the one this wallet trusts, so it refuses to stake. */
+  | "longShot.unsafeGame"
+  /** The pot moved since the screen read it, so the odds it showed are gone. */
+  | "longShot.potMoved"
+  /** A stake below the game's minimum: a longer shot than the pot offers. */
+  | "longShot.stakeBelowMinimum"
+  /** A stake above the pot: a shorter shot than an even 2x. */
+  | "longShot.stakeAbovePot"
+  | "longShot.noBetPending"
+  /** The pending bet's block is not on chain yet. */
+  | "longShot.betNotFound"
+  /** The drand round that decides the bet is not published yet. */
+  | "longShot.roundNotOut"
+  /** Only the game's admin, the account that opened it, withdraws its treasury. */
+  | "longShot.notAdmin"
+  /** A treasury withdrawal of nothing, or of more than the treasury holds. */
+  | "longShot.overTreasury"
+  /** A new game's terms no pot could be played on: no minimum stake, a seed below it, or a treasury below the seed. */
+  | "longShot.invalidTerms"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

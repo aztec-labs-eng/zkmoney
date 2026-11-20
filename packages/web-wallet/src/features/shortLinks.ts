@@ -55,6 +55,16 @@ export function redEnvelopeShareUrl(seed: Uint8Array | undefined, fragment: stri
   return shortDoublerUrl(seed ? encodeLinkFragment(LinkKind.RedEnvelope, seed) : fragment)
 }
 
+/** A Long shot game's short link from its fragment. */
+export function shortLongShotUrl(shortFragment: string): string {
+  return `${location.origin}/link#${shortFragment}`
+}
+
+/** The URL to pass a Long shot game on: its short link when the link carries a seed. */
+export function longShotShareUrl(seed: Uint8Array | undefined, fragment: string): string {
+  return shortLongShotUrl(seed ? encodeLinkFragment(LinkKind.LongShot, seed) : fragment)
+}
+
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
 export function shortRequestUrl(seed: Uint8Array, network: Network): string {
   const fragment = encodeLinkFragment(LinkKind.Request, seed)

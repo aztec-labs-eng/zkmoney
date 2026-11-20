@@ -8,6 +8,7 @@ import {
   decodeHotPotatoInline,
   decodeLinkFragment,
   decodeRedEnvelopeInline,
+  decodeLongShotInline,
   encodePaylinkInline,
   getHardcodedArtifact,
   LINK_CLASS_REFUSAL,
@@ -38,6 +39,7 @@ import {
   HotPotatoLinkView,
   ShortHotPotatoView,
 } from "../doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
+import { LongShotLinkView, ShortLongShotView } from "../longShot/LongShotLinkView/LongShotLinkView"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -68,13 +70,22 @@ export function LinkViewScreen() {
       return undefined
     }
   }, [fragment])
+  const longShot = useMemo(() => {
+    try {
+      return decodeLongShotInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
   if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
   if (short?.kind === LinkKind.Doubler) return <ShortDoublerView seed={short.seed} />
   if (short?.kind === LinkKind.RedEnvelope) return <ShortEnvelopeView seed={short.seed} />
+  if (short?.kind === LinkKind.HotPotato) return <ShortHotPotatoView seed={short.seed} />
+  if (short?.kind === LinkKind.LongShot) return <ShortLongShotView seed={short.seed} />
   if (doubler) return <DoublerLinkView link={doubler} fragment={fragment} />
   if (envelope) return <EnvelopeLinkView link={envelope} fragment={fragment} />
-  if (short?.kind === LinkKind.HotPotato) return <ShortHotPotatoView seed={short.seed} />
   if (hotPotato) return <HotPotatoLinkView link={hotPotato} fragment={fragment} />
+  if (longShot) return <LongShotLinkView link={longShot} fragment={fragment} />
   return <FullLinkView fragment={fragment} />
 }
 

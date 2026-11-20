@@ -3,6 +3,7 @@
  * dollars from base units.
  */
 import { formatUnits } from "viem"
+import { multipleOf } from "@obsidion/sdk"
 import { DEFAULT_DECIMALS, PaylinkActionEnum } from "@obsidion/core/constants"
 import type { StatusLabel } from "@obsidion/web-ds"
 import {
@@ -29,13 +30,15 @@ import {
   isRedEnvelopeTransaction,
   type DoublerTransaction,
   type RedEnvelopeTransaction,
+  isLongShotTransaction,
+  type LongShotTransaction,
   type TokenTransaction,
   type TransactionStatus,
   type UpgradeRun,
 } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import copy from "../activity/ActivityRow.copy"
-import { fixedCents, rowTimestamp, tokenAmount, usdFigure } from "../format"
+import { fixedCents, multipleFigure, rowTimestamp, tokenAmount, usdFigure } from "../format"
 import { contactDisplayName } from "../../features/contacts/contactsView"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
@@ -215,6 +218,20 @@ const RED_ENVELOPE_LABEL: Record<RedEnvelopeTransaction["action"], string> = {
   red_envelope_refund: copy.counterparty.redEnvelopeRefund,
 }
 
+/** A Long shot row's title: the game opened, the shot and how it landed, or the winnings claimed. */
+function longShotLabel(tx: LongShotTransaction): string {
+  if (tx.action === "longshot_open") return copy.counterparty.longShotOpen
+  if (tx.action === "longshot_claim") return copy.counterparty.longShotClaim
+  if (tx.pot === undefined || tx.amountAtomic === 0n) return copy.counterparty.longShot
+  const label =
+    tx.outcome === "won"
+      ? copy.counterparty.longShotWon
+      : tx.outcome === "lost"
+      ? copy.counterparty.longShotLost
+      : copy.counterparty.longShotBet
+  return fmt(label, { multiple: multipleFigure(multipleOf(tx.pot, tx.amountAtomic)) })
+}
+
 function sendLabel(tx: TokenTransaction, contact: ContactRow | undefined): string {
   if (contact) return contactDisplayName(contact)
   if (tx.toTag) return fmt(copy.counterparty.tag, { tag: tx.toTag })
@@ -271,12 +288,15 @@ export function txRowView(item: TxItem): ActivityRowView {
   const { tx, link } = item
   const doubler = isDoublerTransaction(tx)
   const envelope = isRedEnvelopeTransaction(tx)
+  const longShot = isLongShotTransaction(tx)
   const counterparty = link
     ? link.title
     : doubler
     ? doublerLabel(tx)
     : envelope
     ? RED_ENVELOPE_LABEL[tx.action]
+    : longShot
+    ? longShotLabel(tx)
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
@@ -303,6 +323,8 @@ export function txRowView(item: TxItem): ActivityRowView {
       ? "coins"
       : envelope
       ? "gift"
+      : longShot
+      ? "diamond"
       : undefined,
     timestamp: rowTimestamp(tx.timestamp),
     timestampMs: tx.timestamp,

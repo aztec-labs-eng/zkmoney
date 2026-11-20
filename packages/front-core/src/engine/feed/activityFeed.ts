@@ -57,11 +57,16 @@ import type {
   PaylinkTransaction,
   DoublerTransaction,
   RedEnvelopeTransaction,
+  LongShotTransaction,
   TokenTransaction,
   Transaction,
   TransactionStatus,
 } from "../../types/transactions"
-import { isDoublerTransaction, isRedEnvelopeTransaction } from "../../types/transactions"
+import {
+  isDoublerTransaction,
+  isLongShotTransaction,
+  isRedEnvelopeTransaction,
+} from "../../types/transactions"
 import { FUNDING_STATUS, operationIndex, withOperation } from "../operations/operations"
 import type { Funding, OperationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
@@ -209,6 +214,7 @@ export type FeedItem = Base &
           | PaylinkTransaction
           | DoublerTransaction
           | RedEnvelopeTransaction
+          | LongShotTransaction
         amount: Money
         contact?: ContactRow
         /** The counterparty's tag, saved or not: its conversation opens by it. */
@@ -449,14 +455,19 @@ const VISIBLE_ACTIONS = new Set<string>([
   "red_envelope_open",
   "red_envelope_share",
   "red_envelope_refund",
+  "longshot_open",
+  "longshot_bet",
+  "longshot_claim",
 ])
 
-/** Doubler rows spend from the account, except a claim, which pays it; so does opening a red envelope. */
+/** Doubler and Long shot rows spend from the account, except a claim, which pays it; so does opening a red envelope. */
 const isOutgoing = (action: string) =>
   action === "send" ||
   action === "doubler_open" ||
   action === "doubler_bet" ||
-  action === "red_envelope_open"
+  action === "red_envelope_open" ||
+  action === "longshot_open" ||
+  action === "longshot_bet"
 
 type VisibleTx =
   | TokenTransaction
@@ -464,6 +475,7 @@ type VisibleTx =
   | PaylinkTransaction
   | DoublerTransaction
   | RedEnvelopeTransaction
+  | LongShotTransaction
 
 const isVisible = (tx: Transaction): tx is VisibleTx =>
   "token" in tx && tx.token != null && VISIBLE_ACTIONS.has(tx.action)
@@ -568,7 +580,8 @@ function txItems(
         !view &&
         tx.action !== "faucet" &&
         !isDoublerTransaction(tx) &&
-        !isRedEnvelopeTransaction(tx)
+        !isRedEnvelopeTransaction(tx) &&
+        !isLongShotTransaction(tx)
       ) {
         const { from, senderL2Address } = tx as TokenTransaction
         contact =

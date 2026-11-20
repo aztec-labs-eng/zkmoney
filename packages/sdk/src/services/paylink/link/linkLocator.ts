@@ -36,6 +36,7 @@ export enum LinkKind {
   Paylink = 1,
   Request = 2,
   Doubler = 3,
+  LongShot = 4,
   RedEnvelope = 5,
   HotPotato = 6,
 }
@@ -190,7 +191,8 @@ export function decodeLinkFragment(
     kind !== LinkKind.Request &&
     kind !== LinkKind.Doubler &&
     kind !== LinkKind.RedEnvelope &&
-    kind !== LinkKind.HotPotato
+    kind !== LinkKind.HotPotato &&
+    kind !== LinkKind.LongShot
   ) {
     return undefined
   }

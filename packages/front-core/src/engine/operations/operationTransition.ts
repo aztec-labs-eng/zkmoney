@@ -74,6 +74,25 @@ export interface RedEnvelopePayload {
   memo?: undefined
 }
 
+/**
+ * What a Long shot operation's row shows: opening a game (its treasury), a bet (its stake against its pot, then how it
+ * landed), or a claim (the payout it moved). The chain files no row for any of them.
+ */
+export interface LongShotPayload {
+  networkId: string
+  token: TokenInTxService
+  /** Base units, as a decimal string: a bet's stake. */
+  amountAtomic: string
+  /** The game's full link fragment: the row reopens it. */
+  game: string
+  /** A bet's number, and the pot it stakes against, base units as a decimal string. */
+  bet?: string
+  pot?: string
+  /** A bet's result, once its round revealed it. */
+  outcome?: "won" | "lost"
+  memo?: undefined
+}
+
 /** An operation that is a transfer's only record carries what its row shows. */
 export type OperationKind =
   | { kind?: undefined; payload?: undefined }
@@ -89,6 +108,9 @@ export type OperationKind =
   | { kind: "red-envelope-open"; payload: RedEnvelopePayload }
   | { kind: "red-envelope-share"; payload: RedEnvelopePayload }
   | { kind: "red-envelope-refund"; payload: RedEnvelopePayload }
+  | { kind: "longshot-open"; payload: LongShotPayload }
+  | { kind: "longshot-bet"; payload: LongShotPayload }
+  | { kind: "longshot-claim"; payload: LongShotPayload }
 
 /**
  * The fields only an operation holds. A domain record that names its operation by `operationId`
@@ -183,6 +205,8 @@ export type OperationEvent =
   | { type: "noted"; memo: string }
   /** A bet's round revealed how it landed, before any settle. */
   | { type: "flipLanded"; won: boolean }
+  /** A Long shot bet's round revealed how it landed, before any settle. */
+  | { type: "shotLanded"; won: boolean }
   /** `quiet`: no notification reports it, e.g. a transfer that failed before its proof. */
   | {
       type: "failed"
@@ -252,10 +276,15 @@ export function operationTransition(
       return r.kind === "doubler-bet" && !r.payload.outcome
         ? { ...r, payload: { ...r.payload, outcome: e.won ? "won" : "lost" } }
         : undefined
+    case "shotLanded":
+      return r.kind === "longshot-bet" && !r.payload.outcome
+        ? { ...r, payload: { ...r.payload, outcome: e.won ? "won" : "lost" } }
+        : undefined
     case "noted":
       return r.kind &&
         !r.kind.startsWith("doubler-") &&
         !r.kind.startsWith("red-envelope-") &&
+        !r.kind.startsWith("longshot-") &&
         !r.payload.memo
         ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)
         : undefined

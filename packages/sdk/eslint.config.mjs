@@ -8,6 +8,7 @@ export default migrated({
     "src/services/doubler/*.ts",
     "src/services/redEnvelope/*.ts",
     "src/services/hotPotato/*.ts",
+    "src/services/longShot/*.ts",
   ],
   tests: ["test/**/*.ts"],
 })
