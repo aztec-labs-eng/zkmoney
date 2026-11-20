@@ -229,7 +229,7 @@ export function contactActivity(
   )
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     reads: ActivityReads
     feedBase: ReturnType<typeof feedBase>

@@ -25,6 +25,7 @@ import {
   type BackupRotations,
   type BroadcastExecutor,
   type BroadcastJobOf,
+  type Session,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -49,7 +50,6 @@ import {
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
-import type { Session } from "../../session/session"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">

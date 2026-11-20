@@ -334,7 +334,7 @@ export function sponsoredRail(
   })()
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts extends RegistrationPricing {
     signup: SignupStash
     pastUser: PastUser
@@ -345,7 +345,6 @@ declare module "../../session/session" {
     subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   }
   interface SessionTasks {
-    registrationDetection: Task
     registrationIdentity: Task
     registrationRefunds: Task
   }

@@ -103,7 +103,7 @@ export function fpcRefuels(deps: {
   })
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }

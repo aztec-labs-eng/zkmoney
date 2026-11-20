@@ -34,6 +34,7 @@ import {
   paylinkRefundEligibility,
   type ResidualItem,
   WalletSyncCoordinator,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -79,7 +80,7 @@ import {
   watchForFreeze,
 } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
-import { useSession, type Session } from "../../../session/session"
+import { useSession } from "../../../session/session"
 import {
   isFlowCancelled,
   runListedOperation,

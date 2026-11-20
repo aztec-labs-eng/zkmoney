@@ -41,7 +41,7 @@ export interface DepositTarget {
   held?: bigint
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     demoDepositAddress: ((tag: string) => ShownAddress) | undefined
   }

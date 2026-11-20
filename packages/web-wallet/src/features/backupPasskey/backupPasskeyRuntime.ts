@@ -23,6 +23,7 @@ import {
   type PaylinkRecord,
   type RotationFlowDeps,
   type SignInput,
+  type Session,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -97,7 +98,7 @@ import {
   seedRotationDeposit,
 } from "./rotationPublish"
 import { accountRotations } from "./backupRotations"
-import { activeNamespace, signedInAccount, type Session } from "../../session/session"
+import { activeNamespace, signedInAccount } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */

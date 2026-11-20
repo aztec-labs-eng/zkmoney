@@ -8,9 +8,9 @@ import {
   type RecordSet,
   type SipaDeposit,
   type SipaProcessingObserver,
+  type Session,
 } from "@obsidion/front-core"
 import { isDemoMode } from "../../dev/demoFlag"
-import type { Session } from "../../session/session"
 import { depositCapacityStore } from "./capacityStore"
 
 /** Undefined in demo mode, which has no L1 chain to read. */

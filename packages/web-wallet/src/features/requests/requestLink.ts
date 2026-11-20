@@ -33,7 +33,7 @@ export function requestAmountDisplay(packet: RequestInlinePacket): string {
   return formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
   }

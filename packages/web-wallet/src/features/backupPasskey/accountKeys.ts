@@ -14,6 +14,7 @@ import {
   type QueryFactory,
   type ReadonlyStore,
   type RecordSet,
+  type Session,
 } from "@obsidion/front-core"
 import { isPhysicalOnly, providerNameFor } from "@obsidion/passkey-web"
 import type { Address } from "viem"
@@ -22,7 +23,6 @@ import {
   authenticatorFor,
   type AuthenticatorRecord,
 } from "../../platform/auth/WebPasskeyIdentityMap"
-import type { Session } from "../../session/session"
 import { generationAddresses } from "../registration/generationAddresses"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import type { AccountHistory } from "./accountHistory"
@@ -148,7 +148,7 @@ export function readKeysOnDone(
   })
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     accountKeys: ReturnType<typeof accountKeys>
     backupAddRelease: ReturnType<typeof backupAddReleases>

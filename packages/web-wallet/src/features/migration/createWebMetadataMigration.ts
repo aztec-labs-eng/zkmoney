@@ -5,6 +5,7 @@ import {
   savingsValue,
   UpgradeActivity,
   type SipaDeposits,
+  type Session,
 } from "@obsidion/front-core"
 import {
   createLocalMetadataMigrationSource,
@@ -24,7 +25,6 @@ import { withSourceSigner } from "../../platform/sourceGeneration"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { collectOnboardingKeys } from "../../session/account"
-import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { portalContract } from "@obsidion/front-core"
 import { historicTokenContext, sourceChain } from "./historicTokenContext"

@@ -162,7 +162,7 @@ async function addressGroups(
   ]
 }
 
-declare module "./session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     contractAddresses: ReturnType<typeof contractAddresses>
   }

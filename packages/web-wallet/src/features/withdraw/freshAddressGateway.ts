@@ -26,7 +26,7 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { accountKitOf } from "../../session/session"
+import { accountKitOf } from "@obsidion/front-core"
 
 /** What the confirmed quote commits to: the escrow tip, the estimate the record keeps, and the route's floor. */
 export interface FreshQuote extends SwapCommit {

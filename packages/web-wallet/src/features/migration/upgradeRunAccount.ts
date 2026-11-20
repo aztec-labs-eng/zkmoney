@@ -56,7 +56,7 @@ export function upgradePricing({ config, chain }: PageFacts): ReadonlyStore<Upgr
   })
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     upgradePricing: ReadonlyStore<UpgradePricing>
     metadataRecordState: ReturnType<typeof metadataRecordStates> | null

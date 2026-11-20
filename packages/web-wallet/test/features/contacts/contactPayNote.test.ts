@@ -4,11 +4,10 @@
  * and the send's operation, which takes what its row shows before proving and advances in place.
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
-import { operationRows } from "@obsidion/front-core"
+import { operationRows, type Session } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { operationRecord, testOperations } from "../../support/operations"
-import type { Session } from "../../../src/session/session"
 
 const h = vi.hoisted(() => ({
   announce: vi.fn(async (_input: object) => ({ status: "sent", messageId: "m1" })),

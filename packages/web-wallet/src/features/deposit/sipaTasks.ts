@@ -37,6 +37,7 @@ import {
   type SipaRow,
   type Task,
   type Service,
+  type Session,
 } from "@obsidion/front-core"
 import {
   migrationDirectCommitment,
@@ -48,7 +49,6 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
-import type { Session } from "../../session/session"
 import { fireEvent } from "../../lib/analytics"
 import { registrationScheduleForSipa, type Registrations } from "../registration/webRegistration"
 import { l2TokenService } from "../token/l2TokenService"
@@ -456,7 +456,7 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
   }
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     sipaKeys: ReturnType<typeof openSipaKeys> | null
     sipaDiscovery: ReturnType<typeof openSipaDiscovery>

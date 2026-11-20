@@ -21,6 +21,7 @@ import {
   type MoveRecord,
   type WithdrawalRecord,
   serviceStatus,
+  type Session,
 } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import {
@@ -32,7 +33,7 @@ import {
 } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/oldVersionBalance"
 import { useUpgradeLock } from "../migration/upgradeLock"
 import { unlockedSessionKeys } from "../registration/registrationResume"

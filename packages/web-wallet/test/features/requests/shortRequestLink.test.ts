@@ -6,7 +6,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError } from "@obsidion/front-core"
+import { TxInFlightError, type Session } from "@obsidion/front-core"
 import {
   bundledLinkLocator,
   bytesToBase64Url,
@@ -27,7 +27,7 @@ import {
   publishCode,
   requestLinkSummary,
 } from "../../../src/features/requests/shortRequestLink"
-import { closeSession, type Session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import { requestAmountLabel } from "../../../src/ui/format"
 import { operationEntry, operationRecord } from "../../support/operations"
 import { openTestSession } from "../../support/session"

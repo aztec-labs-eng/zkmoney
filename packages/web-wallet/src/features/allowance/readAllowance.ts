@@ -24,7 +24,7 @@ import {
 } from "../registration/claimSponsorship"
 import { RegistrationPendingError } from "../registration/registrationRail"
 import { RAIL_REGISTERED } from "../registration/rails"
-import { signerKitOf } from "../../session/session"
+import { signerKitOf } from "@obsidion/front-core"
 
 /** The services an account session's allowance reads over. */
 interface SignerServices {
@@ -66,7 +66,7 @@ export async function readSponsoredAllowance(deps: ClaimSponsorDeps): Promise<Al
   }
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     sponsoredAllowance: SponsoredAllowance | null
   }

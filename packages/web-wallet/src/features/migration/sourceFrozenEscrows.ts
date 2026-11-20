@@ -13,6 +13,7 @@ import {
   storedTransfers,
   type PaylinkTransaction,
   type Transaction,
+  type Session,
 } from "@obsidion/front-core"
 import {
   createTransferEventSource,
@@ -26,7 +27,6 @@ import {
 } from "@obsidion/sdk"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 

@@ -185,7 +185,7 @@ export function registrationExecutor(
   }
 }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     registrationPayloads: RegistrationPayloads
     oweRegistrationBroadcast: NonNullable<OxideResumeDeps["oweBroadcast"]>

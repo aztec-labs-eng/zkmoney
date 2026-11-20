@@ -25,6 +25,7 @@ import {
   type NameClaimRecord,
   type NameClaims,
   type VerifiedOxideIdentity,
+  type Session,
 } from "@obsidion/front-core"
 import {
   type ContractService,
@@ -63,7 +64,6 @@ import {
 import { loadOxideGenerations } from "./oxideGenerations"
 import { generationAddresses } from "./generationAddresses"
 import { cacheNameClaimFromLog } from "./webRegistration"
-import type { Session } from "../../session/session"
 
 /**
  * What a sponsored batch uses of its session: the page's sponsors name the payer, and the batch owes

@@ -8,6 +8,8 @@ import {
   TxInFlightError,
   NO_SERVICE,
   serviceStatus,
+  signerKitOf,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -34,7 +36,7 @@ import {
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { shortRequestUrl } from "../shortLinks"
-import { signerKitOf, useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
 /** What a short link publishes: a request, its full link and its amount. A Receive code is one. */

@@ -49,6 +49,7 @@ import {
   type moveQuotes,
   type openMoves,
   type vaultSwapQuotes,
+  type Session,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -80,7 +81,6 @@ import {
   type BurnSession,
   type RescanToken,
 } from "../withdraw/withdrawGateway"
-import type { Session } from "../../session/session"
 import { moveSummary } from "./moveSummary"
 
 const RETRY = { baseMs: 30_000, maxMs: 30_000 }
@@ -490,7 +490,7 @@ export async function moveFinalizeDeployment(
 /** A move's operation id: one per `add` or `withdraw`. */
 export const moveOperationId = (): string => nextOperationId("withdraw")
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     moveCommands: ReturnType<typeof openMoves> | null
     moveQuote: ReturnType<typeof moveQuotes> | null

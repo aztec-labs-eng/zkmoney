@@ -30,6 +30,10 @@ import {
   paylinkIdentity,
   type PaylinkRecord,
   type Write,
+  chainOf,
+  type Chain,
+  type ChainSession,
+  type Session,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -99,8 +103,6 @@ import {
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { chainOf } from "../../session/session"
-import type { Chain, ChainSession, Session, SessionDeps } from "../../session/session"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
@@ -381,7 +383,7 @@ export type PaylinkSession = Pick<
 > &
   Pick<Session, "wallet" | "contractService" | "account" | "token" | "teeSigner"> &
   RegistrationBroadcastStores &
-  Pick<SessionDeps, "auth" | "database" | "device"> & {
+  Pick<Session, "auth" | "database" | "device"> & {
     holdBroadcast(address: string): () => void
   }
 

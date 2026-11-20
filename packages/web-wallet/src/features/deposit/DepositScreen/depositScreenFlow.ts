@@ -4,10 +4,10 @@ import {
   type ReadonlyStore,
   type SipaDeposit,
   type UnresolvedSend,
+  type Session,
 } from "@obsidion/front-core"
 import { amountBucket, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
 import type { L1Wallet } from "../../../session/l1Wallet"
-import type { Session } from "../../../session/session"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"

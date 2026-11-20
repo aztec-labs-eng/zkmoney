@@ -31,6 +31,9 @@ import {
   paylinkIdentity,
   type AddressScreener,
   type WithdrawalRecord,
+  chainOf,
+  type ChainSession,
+  type Session,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "../operations/operations"
@@ -59,7 +62,6 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import { chainOf, type ChainSession, type Session } from "../../session/session"
 
 /** What a bearer exit needs beside the session's wallet and contracts: no account. */
 export interface PaylinkExitDeps {

@@ -3,7 +3,12 @@
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AccountEvent, AccountRecord, RecoveredCandidates } from "@obsidion/front-core"
+import type {
+  AccountEvent,
+  AccountRecord,
+  RecoveredCandidates,
+  Session,
+} from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, PrfSlot, RecoverPasskeyResult } from "@obsidion/sdk"
 import { PasskeyPolicyError, type PasskeyRequestScope } from "@obsidion/passkey-web"
 import { SessionChangedError } from "../../platform/auth/sessionErrors"
@@ -18,7 +23,7 @@ import {
 import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
 import { noteBackupSignIn } from "./backupSignIn"
 import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
-import { commitSecret, handOffAccount, type CommitScope, type Session } from "../../session/session"
+import { commitSecret, handOffAccount, type CommitScope } from "../../session/session"
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "apply">

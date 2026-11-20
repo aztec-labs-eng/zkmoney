@@ -58,6 +58,9 @@ import {
   type Prover,
   type ReadonlyStore,
   type SipaBroadcastsDeps,
+  type SessionDeps,
+  type SessionFeatures,
+  type SignInDeps,
   type SipaProcessingState,
   type Service,
   type SponsoredAllowance,
@@ -154,7 +157,6 @@ import { saveIdentity } from "../session/account"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
-import type { SessionDeps, SessionFeatures, SignInDeps } from "../session/session"
 import {
   activityReads,
   contactActivity,
@@ -322,9 +324,12 @@ export function sessionTasks(core: Core): SessionFeatures {
   const { account, token, wake, contacts, balanceStore, page } = core
   /** The FPCs this session's sponsored flows owe a refuel check, by address. */
   const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
-  /** The core, and what its sponsored flows use: the subscription checks and the refuels owed. */
+  /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,
+    auth: page.auth,
+    device: page.device,
+    sessionLock: page.sessionLock,
     subscriptionChecks: createSubscriptionChecks(page.query),
     /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
     oweFpcRefuel(fpc: FpcRefuelTarget) {
@@ -352,7 +357,7 @@ export function sessionTasks(core: Core): SessionFeatures {
   const metadataRecordState =
     account &&
     metadataRecordStates(page.query, account, (own) =>
-      webAccountRecordState({ auth: deps.auth, page }, own),
+      webAccountRecordState({ auth: page.auth, page }, own),
     )
 
   /** The views' notification sources: undefined until the views open, a visitor's on first read. */
@@ -407,9 +412,9 @@ export function sessionTasks(core: Core): SessionFeatures {
       { wallet, account, tokenService: token, teeSigner: session.teeSigner, contractService },
       {
         ...session,
-        auth: deps.auth,
+        auth: page.auth,
         database: deps.database,
-        device: deps.device,
+        device: page.device,
         namespace,
         claims: page.claims,
         signup: page.signup,
@@ -457,7 +462,7 @@ export function sessionTasks(core: Core): SessionFeatures {
     const sighted = memoryStore(false)
     const ports = movesPorts({
       ...session,
-      auth: deps.auth,
+      auth: page.auth,
       account,
       token,
       balances: balanceStore.view,
@@ -480,7 +485,7 @@ export function sessionTasks(core: Core): SessionFeatures {
         paylinks: session.paylinks,
         operations: session.operations,
         db,
-        secretKey: () => deps.auth.getSecretKey(),
+        secretKey: () => page.auth.getSecretKey(),
         endpointScope: () => deps.page.config.nodeEndpointDigest,
       }),
       wake,
@@ -535,17 +540,17 @@ export function sessionTasks(core: Core): SessionFeatures {
       ...historicImports(
         wallet,
         { storageId: signIn.storageId, contacts },
-        { ...session, namespace, device: deps.device, sessionLock: deps.sessionLock },
+        { ...session, namespace, device: page.device, sessionLock: page.sessionLock },
       ),
       paylinks.task,
       claim,
       movedAccountCatchUp({
         session: {
           ...session,
-          auth: deps.auth,
-          device: deps.device,
+          auth: page.auth,
+          device: page.device,
           database: deps.database,
-          sessionLock: deps.sessionLock,
+          sessionLock: page.sessionLock,
           namespace,
           page,
         },
@@ -589,7 +594,7 @@ export function sessionTasks(core: Core): SessionFeatures {
               catchUp: createCatchUp(),
             }),
           links: async ({ wallet, account, token, contractService }, address, signal) => {
-            const masterSecret = await deps.auth.getSecretKey()
+            const masterSecret = await page.auth.getSecretKey()
             if (!masterSecret) return false
             const { complete } = await rebuildPaylinks({
               source: createTransferEventSource({
@@ -626,7 +631,7 @@ export function sessionTasks(core: Core): SessionFeatures {
       ? accountWork(signIn, account, token, contacts, balanceStore)
       : null
   const sipaKeys = account
-    ? openSipaKeys(deps.page, wallet, account, () => deps.auth.getSecretKey())
+    ? openSipaKeys(deps.page, wallet, account, () => page.auth.getSecretKey())
     : null
   const sipaDiscovery = openSipaDiscovery(deps.page, wallet, session.contractService)
   // The account's sponsored allowance, read over its services once they are up.
@@ -709,7 +714,7 @@ export function sessionTasks(core: Core): SessionFeatures {
     accountRecord: session.accountRecord,
     namespace,
     database: deps.database,
-    device: deps.device,
+    device: page.device,
     identity: session.identity,
     auth: session.auth,
     signup: page.signup,
@@ -730,7 +735,7 @@ export function sessionTasks(core: Core): SessionFeatures {
     sipaDeposits,
     identity: session.identity,
     signedIn: () => {
-      const { storageId, msk } = deps.device.get()
+      const { storageId, msk } = page.device.get()
       return storageId === namespace.id && msk !== null
     },
     save: (identity) => saveIdentity(deps.page, identity),
@@ -851,8 +856,8 @@ export function sessionTasks(core: Core): SessionFeatures {
   const backupAddRelease = backupAddReleases(page.query, session.burnDurations, () => session.page)
   const keys = accountKeys(page.query, {
     page: deps.page,
-    auth: deps.auth,
-    device: deps.device,
+    auth: page.auth,
+    device: page.device,
     wallet,
     contractService,
   })
@@ -891,6 +896,9 @@ export function sessionTasks(core: Core): SessionFeatures {
       }
     },
     parts: {
+      auth: page.auth,
+      device: page.device,
+      sessionLock: page.sessionLock,
       signup: page.signup,
       pastUser: page.pastUser,
       claims: page.claims,

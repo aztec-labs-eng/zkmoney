@@ -111,7 +111,7 @@ const { activeNamespace, closeSession, switchSession } = await import(
   "../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
-type Session = import("../../../src/session/session").Session
+type Session = import("@obsidion/front-core").Session
 afterEach(closeSession)
 const { executeSwapWithdrawal, recoverStablecoinPayout, recoverSwapWithdrawal } = await import(
   "../../../src/features/withdraw/swapRecovery"

@@ -9,7 +9,7 @@ import {
   type OperationInput,
 } from "../operations/operations"
 import type { MigrationSendGate } from "@obsidion/sdk"
-import type { Session } from "../../session/session"
+import type { Session } from "@obsidion/front-core"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
 
 /**

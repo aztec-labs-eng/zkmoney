@@ -42,7 +42,7 @@ export function fasterOffers(
 
 export type FasterOffer = ReturnType<typeof fasterOffers>
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     fasterOffer: FasterOffer
   }

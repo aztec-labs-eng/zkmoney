@@ -161,7 +161,7 @@ export const chainPass =
     }
   }
 
-declare module "../../session/session" {
+declare module "@obsidion/front-core" {
   interface SessionParts {
     claims: Claims
     paylinkSweep: Omit<PaylinkSweep, "task">

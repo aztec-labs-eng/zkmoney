@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import type { Session } from "../../../src/session/session"
+import type { Session } from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
