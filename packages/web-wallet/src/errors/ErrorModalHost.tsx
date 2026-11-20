@@ -94,97 +94,103 @@ export function ErrorModalHost({ network }: { network: Network }) {
   }
 
   return (
-    <Modal variant="bare" role="alertdialog" label={payload.title} className="ww-error-modal" onClose={dismiss}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-          }}
+    <Modal
+      variant="bare"
+      role="alertdialog"
+      label={payload.title}
+      className="ww-error-modal"
+      onClose={dismiss}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <span
+          className="zkm-type-title-sm"
+          style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
         >
-          <span
-            className="zkm-type-title-sm"
-            style={{ color: "var(--text-primary)", fontFamily: "var(--font-display)" }}
-          >
-            {payload.title}
-          </span>
-          <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
-        </div>
+          {payload.title}
+        </span>
+        <TopNavIconButton icon="x" ariaLabel="Close" onClick={dismiss} />
+      </div>
+      <span
+        style={{
+          color: "var(--text-secondary)",
+          fontFamily: "var(--font-body)",
+          fontSize: 15,
+          // RPC and viem messages routinely carry a URL or a 66-character hash.
+          overflowWrap: "anywhere",
+        }}
+      >
+        {payload.message}
+      </span>
+      {payload.link && (
+        <a
+          href={payload.link.href}
+          target="_blank"
+          rel="noreferrer"
+          style={{ color: "var(--text-primary)", fontFamily: "var(--font-body)", fontSize: 15 }}
+        >
+          {payload.link.label}
+        </a>
+      )}
+      {payload.detail && (
         <span
           style={{
             color: "var(--text-secondary)",
+            opacity: 0.7,
             fontFamily: "var(--font-body)",
-            fontSize: 15,
-            // RPC and viem messages routinely carry a URL or a 66-character hash.
-            overflowWrap: "anywhere",
+            fontSize: 12,
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+            maxHeight: 120,
+            overflowY: "auto",
           }}
         >
-          {payload.message}
+          {payload.detail}
         </span>
-        {payload.link && (
-          <a
-            href={payload.link.href}
-            target="_blank"
-            rel="noreferrer"
-            style={{ color: "var(--text-primary)", fontFamily: "var(--font-body)", fontSize: 15 }}
-          >
-            {payload.link.label}
-          </a>
-        )}
-        {payload.detail && (
+      )}
+      {payload.retry && (
+        <PrimaryGradientButton
+          title={payload.retry.label}
+          onClick={() => {
+            const { run } = payload.retry!
+            dismiss()
+            run()
+          }}
+        />
+      )}
+      {payload.showReport && (
+        <>
+          <div style={{ display: "flex", gap: 12 }}>
+            <PrimaryGradientButton
+              title={copyLabel}
+              buttonStyle="secondary"
+              onClick={() => void copy()}
+              style={{ flex: 1 }}
+            />
+            <PrimaryGradientButton
+              title={reportLabel}
+              isDisabled={reportLabel !== "Report"}
+              onClick={() => void report()}
+              style={{ flex: 1 }}
+            />
+          </div>
           <span
             style={{
               color: "var(--text-secondary)",
-              opacity: 0.7,
               fontFamily: "var(--font-body)",
               fontSize: 12,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-              maxHeight: 120,
-              overflowY: "auto",
             }}
           >
-            {payload.detail}
+            The report includes your device type, OS, browser and passkey provider.
           </span>
-        )}
-        {payload.retry && (
-          <PrimaryGradientButton
-            title={payload.retry.label}
-            onClick={() => {
-              const { run } = payload.retry!
-              dismiss()
-              run()
-            }}
-          />
-        )}
-        {payload.showReport && (
-          <>
-            <div style={{ display: "flex", gap: 12 }}>
-              <PrimaryGradientButton
-                title={copyLabel}
-                buttonStyle="secondary"
-                onClick={() => void copy()}
-                style={{ flex: 1 }}
-              />
-              <PrimaryGradientButton
-                title={reportLabel}
-                isDisabled={reportLabel !== "Report"}
-                onClick={() => void report()}
-                style={{ flex: 1 }}
-              />
-            </div>
-            <span
-              style={{
-                color: "var(--text-secondary)",
-                fontFamily: "var(--font-body)",
-                fontSize: 12,
-              }}
-            >
-              The report includes your device type, OS, browser and passkey provider.
-            </span>
-          </>
-        )}
+        </>
+      )}
     </Modal>
   )
 }

@@ -239,10 +239,12 @@ const hits = []
 const hit = (where, slug, reason, text) =>
   hits.push(`${where} ${slug}: ${reason}${text === undefined ? "" : `\n    ${text.trim()}`}`)
 const NO_REASON = why(`Say why this line is exempt, after "// ${NAME}-ignore:"`)
+// A line in a hunk that changes only comments or layout, such as a Prettier reflow, is not new code.
+const changed = changesIn(diff)
 for (const [i, { file, line, text }] of added.entries()) {
   const ignore = IGNORE.exec(text)
   if (ignore && !ignore[2]) hit(`${file}:${line}`, "ignore-without-reason", NO_REASON, text)
-  if (ignore) continue
+  if (ignore || !changed.code(file, line)) continue
   const next = added[i + 1]?.file === file ? added[i + 1].text : undefined
   for (const rule of RULES) {
     if (!/\.tsx?$/.test(file) || !rule.applies(file) || !rule.match.test(text)) continue

@@ -80,6 +80,15 @@ test("a hunk that changes only comments or layout adds no code line", () => {
   ])
 })
 
+test("a trailing comma is layout, so a reflow that adds one changes no code", () => {
+  const was = "export const a = f((x) => {\n  run(x)\n}, [y])"
+  const now = ["export const a = f(", "  (x) => {", "    run(x)", "  },", "  [y],", ")"]
+  const changes = changesIn(diff(hunk(1, now, was.split("\n"))))
+  assert.deepEqual(now.map((_, i) => changes.code(F, i + 1)), now.map(() => false))
+  const call = changesIn(diff(hunk(1, ["f(a, b)"], ["f(a)"])))
+  assert.equal(call.code(F, 1), true)
+})
+
 test("a changed string is changed code, spaces and slashes included", () => {
   for (const [was, now] of [
     ['export const a = "bad request"', 'export const a = "badrequest"'],

@@ -29,7 +29,11 @@ import {
 } from "../../oxide/metadataMigrationBinding"
 import type { DeploymentScans } from "../../oxide/resolverOperatorRecords"
 import type { IStorageAdapter, StorageLock } from "../storages/adapter"
-import { claimedSweepsTotal, directDepositKey, type SipaDeposits } from "../../engine/deposits/sipaDeposits"
+import {
+  claimedSweepsTotal,
+  directDepositKey,
+  type SipaDeposits,
+} from "../../engine/deposits/sipaDeposits"
 import { MetadataMigrationController } from "./MetadataMigrationController"
 import type { MetadataMigrationSteps } from "./metadataMigrationFlow"
 import { MigrationFundingStore } from "./MigrationFundingStore"
