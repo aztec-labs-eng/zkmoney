@@ -28,6 +28,7 @@ beforeAll(() => rulesFor("src/demo/selectDemo.ts", "export {}\n"), 60_000)
 
 const IMPORT = "@typescript-eslint/no-restricted-imports"
 const GLOBAL = "no-restricted-globals"
+const DYNAMIC = "features/no-restricted-dynamic-imports"
 
 describe("wallet-features lint", () => {
   it.each([
@@ -71,6 +72,23 @@ describe("wallet-features lint", () => {
     ],
   ])("rejects an import of %s", async (_, code) => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
+  })
+
+  it.each([
+    ["front-core's ./react", 'export const load = () => import("@obsidion/front-core/react")\n'],
+    ["react", 'export const load = () => import("react")\n'],
+    ["a barrel", 'export const load = () => import("./other/index")\n'],
+    [
+      "front-core's root as a type",
+      'export type Store = import("@obsidion/front-core").ReadonlyStore<number>\n',
+    ],
+  ])("rejects a dynamic import of %s", async (_, code) => {
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
+  })
+
+  it("accepts a dynamic import of front-core's ./headless", async () => {
+    const code = 'export const load = () => import("@obsidion/front-core/headless")\n'
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
   })
 
   it.each([

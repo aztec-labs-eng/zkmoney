@@ -28,6 +28,7 @@ This package's lint rules:
 
 - No React, React DOM, React Native or `@obsidion/web-ds` import, and no JSX.
 - No import of front-core but `./headless`, and no import of this package by its own name.
+- An `import()` call or an `import()` type meets the same import rules.
 - No browser global (`window`, `document`, `navigator`, `localStorage` and the rest), bare or through `globalThis`.
 - A `.copy.ts` file imports nothing.
 - No barrel: no file named `index`, no re-export, and no import of a folder or an `index` file.

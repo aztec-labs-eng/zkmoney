@@ -62,6 +62,21 @@ const features = {
     })),
     "no-jsx": rule(VIEWS, (report) => ({ [JSX]: (node) => report(node) })),
     "copy-imports-nothing": rule(COPY, (report) => ({ [ANY_IMPORT]: (node) => report(node) })),
+    // An import() call or an import() type, held to the static imports' patterns.
+    "no-restricted-dynamic-imports": {
+      meta: { type: "problem", schema: [] },
+      create(context) {
+        const check = (node, source) => {
+          if (typeof source !== "string") return
+          const hit = IMPORTS.find(({ regex }) => new RegExp(regex).test(source))
+          if (hit) context.report({ node, message: hit.message })
+        }
+        return {
+          ImportExpression: (node) => check(node, node.source.value),
+          TSImportType: (node) => check(node, node.argument.literal?.value),
+        }
+      },
+    },
   },
 }
 
@@ -85,6 +100,7 @@ export default [
       ],
       "features/no-barrel": "error",
       "features/no-jsx": "error",
+      "features/no-restricted-dynamic-imports": "error",
     },
   },
   { files: ["src/**/*.copy.ts"], rules: { "features/copy-imports-nothing": "error" } },
