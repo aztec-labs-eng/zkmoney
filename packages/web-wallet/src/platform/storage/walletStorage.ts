@@ -10,31 +10,18 @@
  * at a time: the active tab's. Without OPFS (Safari Private Browsing) and in demo mode the database
  * is in memory and nothing persistent is touched.
  */
-import { createLogger } from "@aztec-labs/foundation/log"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import {
-  AztecSQLiteOPFSStore,
-  listStores,
-  storePoolDirectory,
-} from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
-import { kvBackend } from "@obsidion/front-core/kvBackend"
-import { openPooledStore } from "./openPooledStore"
+import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
 
 /** One write: a value, or `null` for a removal. */
 export type WalletOp = readonly [key: string, value: string | null]
 
 /** The database surface the module uses; the test suite substitutes an in-memory one. */
-export interface WalletDb {
+export interface WalletDb extends DatabaseBackend {
   readonly persistent: boolean
   load(): Promise<{ state: Map<string, string> }>
-  get(key: string): Promise<string | undefined>
-  getMany(keys: readonly string[]): Promise<(string | undefined)[]>
-  /** `DatabaseBackend.range`, read as one transaction. */
-  range(prefix: string, opts?: RangeOptions): Promise<[string, string][]>
-  /** Applies `ops` as one transaction. */
-  apply(ops: readonly WalletOp[]): Promise<void>
   close(): Promise<void>
 }
 
@@ -44,16 +31,9 @@ export interface WalletDbBackend {
   list(): Promise<string[]>
 }
 
-const DB_PREFIX = "wallet_"
-
 const opfsDatabases: WalletDbBackend = {
   async open(version, persistent) {
-    const log = createLogger("web-wallet:wallet-store")
-    const name = `${DB_PREFIX}${version}`
-    const store = persistent
-      ? await openPooledStore(log, name, storePoolDirectory(name))
-      : await AztecSQLiteOPFSStore.open(log, undefined, true)
-    const state = store.openMap<string, string>("state")
+    const { state, ...db } = await openWalletDatabase(version, persistent)
     return {
       persistent,
       async load() {
@@ -61,15 +41,10 @@ const opfsDatabases: WalletDbBackend = {
         for await (const [key, value] of state.entriesAsync()) entries.set(key, value)
         return { state: entries }
       },
-      ...kvBackend(store, state),
-      close: () => store.close(),
+      ...db,
     }
   },
-  async list() {
-    return (await listStores())
-      .filter((name) => name.startsWith(DB_PREFIX))
-      .map((name) => name.slice(DB_PREFIX.length))
-  },
+  list: listWalletDatabases,
 }
 
 /** Another document holds this database. */

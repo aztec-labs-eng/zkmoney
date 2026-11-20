@@ -1,15 +1,16 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
   type ScrollViewInstance,
 } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Divider,
   type IconName,
@@ -19,6 +20,7 @@ import {
   MenuItem,
   radius,
   RoundButton,
+  Sheet,
   size,
   space,
   TabBar,
@@ -80,7 +82,7 @@ interface Props {
   onEnd?(): void
   /** The page has its own head, as Contacts does, so the top bar and the tab bar step aside. */
   bare?: boolean
-  /** The page keeps its end in view as it grows, as a chat does. */
+  /** The page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
   toEnd?: boolean
 }
 
@@ -185,7 +187,7 @@ export function Shell({
           />
         </TopBar>
       )}
-      {sheet}
+      <Sheet.Presence>{sheet}</Sheet.Presence>
       {menu && (
         <Menu
           account={account}
@@ -218,16 +220,20 @@ function Page({
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const keyboard = useAndroidKeyboardOverlap()
   const endedAt = useRef(0)
   const scroll = useRef<ScrollViewInstance>(null)
   return (
     <ScrollView
       ref={scroll}
-      style={styles.page}
+      style={[styles.page, { marginBottom: keyboard }]}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       scrollEventThrottle={16}
+      onLayout={() => {
+        if (toEnd) scroll.current?.scrollToEnd({ animated: false })
+      }}
       onContentSizeChange={(_, height) => {
         // A shorter page, such as another page or filter, starts the paging over.
         if (height < endedAt.current) endedAt.current = 0
@@ -253,6 +259,26 @@ function Page({
       {children}
     </ScrollView>
   )
+}
+
+/**
+ * How far the keyboard reaches up over the page on Android, where it neither resizes the page nor
+ * insets the page's ScrollView, so the page has to end above it. The page's frame is its tab's, which
+ * ends at the tab bar, or at the navigation bar while the bar is hidden.
+ */
+function useAndroidKeyboardOverlap() {
+  const frame = useSafeAreaFrame()
+  const [top, setTop] = useState<number>()
+  useEffect(() => {
+    if (Platform.OS !== "android") return
+    const shown = Keyboard.addListener("keyboardDidShow", (e) => setTop(e.endCoordinates.screenY))
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setTop(undefined))
+    return () => {
+      shown.remove()
+      hidden.remove()
+    }
+  }, [])
+  return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
 /** The menu, dropped from its button: who is signed in, the pages, and log out. */

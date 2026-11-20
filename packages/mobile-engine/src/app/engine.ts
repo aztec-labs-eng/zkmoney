@@ -16,7 +16,7 @@ import {
   type QueryFactory,
   type ReadonlyStore,
   type RuntimeDeps,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   PasskeyPolicyError,
   decodeUserHandle,
