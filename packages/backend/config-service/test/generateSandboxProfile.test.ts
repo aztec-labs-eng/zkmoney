@@ -124,7 +124,7 @@ const ENDPOINTS: SandboxEndpoints = {
   l1RpcUrl: "http://localhost:8545",
   accountServiceUrl: "http://localhost:5060",
   zkmoneyApiUrl: "http://localhost:5090",
-  paylinkDomain: "https://paylink.zk.money",
+  paylinkDomain: "http://localhost:5173",
   oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
 }
 
@@ -438,7 +438,7 @@ describe("sandbox endpoints", () => {
       l1RpcUrl: "http://localhost:8545",
       accountServiceUrl: "http://localhost:5160",
       zkmoneyApiUrl: "http://localhost:5090",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://localhost:5173",
       oxideManifestUrl: "http://localhost:8083/oxide/sandbox.json",
     })
     expect(sandboxEndpoints({}, join(dir, "absent")).accountServiceUrl).toBe(
@@ -508,6 +508,55 @@ describe("assets", () => {
       },
     } as (typeof deployment.features)[string]
     expect(liveVersion(await build({ manifest, readSymbol })).holdings).toEqual(["savings"])
+  })
+
+  /** {@link twoBridges} with its Sky feature usable, under the id `fea-sky-<label>`. */
+  const skyListed = () => {
+    const manifest = twoBridges()
+    const [deployment] = manifest.deployments
+    const [sky, dai] = deployment!.bridges
+    deployment!.bridges = [
+      { ...sky!, bridgeId: "brg-susds-v4" },
+      { ...dai!, bridgeId: "brg-dai-v4" },
+    ] as typeof deployment.bridges
+    deployment!.features = {
+      [`fea-sky-${deployment!.label}`]: {
+        project: "sky",
+        bridges: { sUsds: "brg-susds-v4", dai: "brg-dai-v4" },
+        contracts: {
+          skyEscrowFactory: SKY_FACTORY,
+          skyWithdrawalExecutor: "0x5555555555555555555555555555555555555555",
+        },
+      },
+    } as typeof deployment.features
+    return { manifest, id: `fea-sky-${deployment!.label}` }
+  }
+
+  const FACTS = {
+    yieldFrom: "Yield",
+    moveBack: "Any time",
+    risk: "Low",
+    provider: "Sky",
+    terms: [{ label: "Terms of Use", url: "https://example.com/terms" }],
+  }
+
+  it("names each listed holding with its words, found by its id without the label", async () => {
+    const { manifest, id } = skyListed()
+    const words = { rateName: "Sky Savings Rate", new: true, ...FACTS }
+    const holdingCopy = { "fea-sky": words, "fea-vault-other": { rateName: "Other", ...FACTS } }
+    const version = liveVersion(await build({ manifest, readSymbol, holdingCopy }))
+    expect(version.holdingCopy).toEqual({ [id]: words })
+  })
+
+  it("refuses a listed holding without words", async () => {
+    const { manifest, id } = skyListed()
+    await expect(
+      build({
+        manifest,
+        readSymbol,
+        holdingCopy: { "fea-vault-other": { rateName: "Other", ...FACTS } },
+      }),
+    ).rejects.toThrow(id)
   })
 
   it("lists no holding without a usable Sky feature, and warns of the one it leaves out", async () => {

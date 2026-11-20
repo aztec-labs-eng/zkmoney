@@ -1,5 +1,7 @@
 # cloud-console-reader
 
+> **Deprecated.** The cloud console is no longer used, and no tier has a console reader.
+
 Lets the cloud console read one tier's error reports, and nothing else. The console (repo `aztec-labs-eng/cloud-console`) reads through the restricted `cloud_console_error_reports` view in the tier's `zkmoney_api` database. `app-tier` creates this module only when `cloud_console_reader` is set; how a tier turns it on is in the [zkmoney-app README](../../../../zkmoney-app/README.md#cloud-console-reader).
 
 ## What it creates

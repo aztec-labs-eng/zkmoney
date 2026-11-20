@@ -46,7 +46,9 @@ TASKS=/sys/fs/cgroup/pids.current
     prev=$busy; prevall=$all
   done ) &
 SAMPLER=$!
-parallel --jobs "$JOBS" --joblog "$OUT/joblog.raw" --results "$OUT/results/{#}/" < "$OUT/commands" > /dev/null
+# A leading `:KEY=VAL:...` is CI3's settings for the command (its container and resources); here it runs as written.
+sed -E 's/^:[^ ]* //' "$OUT/commands" |
+  parallel --jobs "$JOBS" --joblog "$OUT/joblog.raw" --results "$OUT/results/{#}/" > /dev/null
 T3=$(date +%s.%N)
 cp "$OUT/joblog.raw" "$OUT/joblog"
 kill "$SAMPLER" 2>/dev/null

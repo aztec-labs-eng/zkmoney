@@ -4,10 +4,14 @@ import { REGISTRATION_SCHEDULE_DEFAULTS, tokenDecimalsForNetwork } from "@obsidi
 import {
   canSelfFinalizeWithdrawal,
   withdrawalAmounts,
+  withdrawalReleaseEta,
+  type QueryState,
+  type SavingsMoveTiming,
+  serviceStatus,
   type WithdrawalRecord,
   memoryStore,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { fireEvent, fireOnboardingEvent, reportLanding } from "../../lib/analytics"
 import { markTicketChannel } from "../../lib/trafficSource"
@@ -23,7 +27,6 @@ import { SwapExitModal } from "../withdraw/SwapExitModal"
 import { swapExitReasonFor, type SwapExitReason } from "@obsidion/front-core"
 import { WithdrawalExitModal } from "../withdraw/WithdrawalExitModal"
 import { InvitationChrome } from "../onboarding/InvitationChrome"
-import type { BootPage } from "../../ui/PxeBoot"
 import {
   clearTicketSignup,
   peekTicketSignup,
@@ -33,7 +36,6 @@ import {
 } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { useGoldenTicketOffer } from "./goldenTicketOffer"
-import type { GoldenTicketOffer } from "./ticketOffer"
 import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
@@ -56,6 +58,7 @@ import { useSession } from "../../session/session"
 import { useOpened } from "../../ui/useScreenFlow"
 
 const NO_CLOCK = memoryStore(0).readonly
+const NO_TIMING = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
 
 /** A typed name's own schedule, base units: what a link with no ticket pays for it. */
 const NAME_SCHEDULE = {
@@ -118,6 +121,9 @@ export function PaylinkVisitorScreen({
   const burned = !!withdrawal?.l2TxHash
   const { wallClock } = useSession().page
   const now = useStore(burned ? wallClock : NO_CLOCK, (t) => (burned ? t : openedAt))
+  // The release estimate the Savings moves share, read once the burn is sent and the wallet is up.
+  const walletUp = useStore(session.wallet, serviceStatus) === "ready"
+  const timing = useStore(burned && walletUp ? session.page.savingsMoveTiming() : NO_TIMING)
   // The network's ticket offer decides what "Receive to zk.money" means: the link paying for the
   // account (the three-step signup), or an ordinary signup with the link claimed on Home after. A
   // read that failed decides neither, so the choice retries it instead.
@@ -307,7 +313,13 @@ export function PaylinkVisitorScreen({
           {summary}
           <p className="ww-invite-modal-foot">
             <TabLine operationId={withdrawal.operationId} place="page" />
-            {releaseNote(withdrawal, now)}
+            {releaseNote(
+              withdrawal,
+              now,
+              timing.status === "ready"
+                ? withdrawalReleaseEta(withdrawal, timing.value.releaseSeconds, now)
+                : undefined,
+            )}
           </p>
           {canFinalize && (
             <PrimaryGradientButton
@@ -473,42 +485,6 @@ export function PaylinkVisitorScreen({
 
 const ACCOUNT_CHECKING_NOTE = "Checking what this link pays for…"
 const EXTERNAL_CHECKING_NOTE = "Checking availability…"
-
-/**
- * The page before any of its reads, as the wallet first renders it: shown while the wallet starts,
- * so it paints before the PXE without looking different once the page itself takes over. Taps that
- * need the wallet wait for it.
- */
-export function PaylinkVisitorPending({
-  link,
-  offer,
-  bell,
-  onLogIn,
-  page,
-}: {
-  link: PaymentLink
-  /** The network's ticket offer, once read. */
-  offer: GoldenTicketOffer | null | undefined
-  bell: ReactNode
-  onLogIn: () => void
-  page: BootPage
-}) {
-  return (
-    <InvitationChrome actions={bell} page={page}>
-      <div className="ww-invite__content ww-invite__content--landing ww-invite__content--visitor">
-        <VisitorSummary link={link} statusSettled={false} noVoucher={false} />
-        {link.status === "unclaimed" && (
-          <VisitorChoices
-            privateFlag={offer !== undefined}
-            account={{ disabled: true, pending: true, note: ACCOUNT_CHECKING_NOTE }}
-            external={{ disabled: true, pending: true, note: EXTERNAL_CHECKING_NOTE }}
-            onLogIn={onLogIn}
-          />
-        )}
-      </div>
-    </InvitationChrome>
-  )
-}
 
 /** What the link pays, or why it no longer can, or the cash-out this browser made with it. */
 function VisitorSummary({

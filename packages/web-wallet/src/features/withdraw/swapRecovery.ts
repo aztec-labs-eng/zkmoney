@@ -7,22 +7,26 @@
  * store write; this file supplies the browser collaborators — the L1 channel shared with the
  * deposit exits, the escrow reader, and the account, salt and passkey the recovery opens with.
  */
+import { displayTokenSymbol } from "@obsidion/core/constants"
 import { isAddress, type Address, type Hex } from "viem"
 import type { Config } from "wagmi"
-import { decodePaylinkInline, L1SwapEscrowReader } from "@obsidion/sdk"
+import {
+  buildBurnReleaseArgs,
+  decodePaylinkInline,
+  L1SwapEscrowReader,
+  type WithdrawArgs,
+} from "@obsidion/sdk"
 import {
   createOxideL1Reader,
-  deriveSkyEscrowSalts,
+  deriveStablecoinPayoutRecoverySalt,
   deriveSwapEscrowRecoverySalt,
-  runSkyEscrow,
-  runSkyEscrowRecovery,
   escrowLeg,
+  canBuildRelease,
+  runStablecoinPayoutRecovery,
   runSwapEscrowExecute,
   runSwapEscrowRecovery,
   signAccountDigestWithPasskey,
-  skyEscrowLeg,
-  type SavingsMoveRecord,
-  type SavingsMoves,
+  WalletError,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
@@ -53,6 +57,12 @@ export interface SwapExitOptions {
   session: Pick<Session, "withdrawals" | "auth" | "page">
 }
 
+/** The helper page's line for what a burn took. */
+const amountLine = (burn: Pick<WithdrawalRecord, "amount" | "tokenSymbol">): [string, string] => [
+  "Amount",
+  `${burn.amount} ${displayTokenSymbol(burn.tokenSymbol)}`,
+]
+
 /**
  * Where the transaction is signed. Neither exit asks who is paid by the submitter: the swap pays
  * the recipient the escrow committed to and tips whoever submits, and the recovery pays the signed
@@ -79,10 +89,7 @@ async function swapExitChannel(
     publicClient: l1PublicClient(config),
     display: {
       title,
-      lines: [
-        ["Amount", `${record.amount} ${record.tokenSymbol}`],
-        [paid.label, paid.address],
-      ],
+      lines: [amountLine(record), [paid.label, paid.address]],
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
@@ -163,79 +170,113 @@ export async function recoverSwapWithdrawal(
   })
 }
 
-/** A Savings move's escrow, rebuilt from its burn's Sky meta. */
-function moveEscrow(burn: WithdrawalRecord) {
-  const leg = skyEscrowLeg(burn)
-  if (!leg) {
-    throw new Error("This move's escrow details weren't stored, so this wallet can't act on it.")
-  }
-  return leg
-}
-
-/** Run a Savings move's escrow yourself: its deposit lands and the tip comes back. Resolves to the L1 tx hash. */
-export async function runSkyEscrowMove(
-  burn: WithdrawalRecord,
-  opts: SwapExitOptions,
+/**
+ * Send a delayed swapped payout's DAI to `opts.destination` (the recipient by default): the stablecoin
+ * withdrawal executor's `recover` releases the withdrawal itself. The account's passkey signs, or with
+ * `opts.linkFragment` the recipient's connected wallet.
+ */
+export async function recoverStablecoinPayout(
+  record: WithdrawalRecord,
+  opts: SwapExitOptions & { session: Session },
 ): Promise<Hex> {
-  const leg = moveEscrow(burn)
-  const { reader, dai } = await escrowReader(opts.session.page)
+  const target = opts.destination ?? record.recipient
+  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
+  const nonce = record.stablecoinPayout?.nonce
+  if (!nonce || !record.l2TxHash || !record.deployment?.executor || !canBuildRelease(record)) {
+    throw new WalletError("withdraw.detailsUnstored", record.localId)
+  }
+  const { config } = opts.session.page
+  const l1 = l1PublicClient(config)
+  const { account, secret, signAccount } = opts.linkFragment
+    ? bearerRecoverer(record, opts.linkFragment, config.l1ChainId, opts)
+    : await walletRecoverer(opts.session, l1)
   const channel = await swapExitChannel(
-    burn,
-    { label: "Escrow", address: leg.escrow },
-    "Run your zk.money move",
+    record,
+    { label: "Recovered to", address: target },
+    "Recover your zk.money withdrawal",
     opts,
   )
-  return await runSkyEscrow({ leg, dai, channel, reader })
+  return await runStablecoinPayoutRecovery({
+    record,
+    release: () => payoutRelease(record, target, opts.session),
+    recovery: { account, salt: deriveStablecoinPayoutRecoverySalt(secret, nonce) },
+    signAccount,
+    target,
+    chainId: config.l1ChainId,
+    chainNow: async () => (await l1.getBlock()).timestamp,
+    channel,
+    store: opts.session.withdrawals,
+  })
 }
 
 /**
- * Send a Savings move's escrowed DAI to `opts.destination`, signed by the account's installed
- * passkey, and mark the move recovered.
+ * A payout's release arguments: from the finalization request its record kept, else from the account's recovery data
+ * for its burn. The enclave signer is the one of the deployment the burn named, which may no longer be the active one.
  */
-export async function recoverSkyEscrowMove(
-  moves: Pick<SavingsMoves, "update">,
-  move: SavingsMoveRecord,
-  burn: WithdrawalRecord,
-  opts: SwapExitOptions,
-): Promise<Hex> {
-  const to = opts.destination
-  if (!to || !isAddress(to)) {
-    throw new Error("Enter the Ethereum address that should receive the recovered funds.")
+async function payoutRelease(
+  record: WithdrawalRecord,
+  tipRecipient: Address,
+  session: Session,
+): Promise<WithdrawArgs> {
+  const {
+    portal: portalAddress,
+    l2Token,
+    executor,
+  } = record.deployment as Required<NonNullable<WithdrawalRecord["deployment"]>>
+  const l1 = l1PublicClient(session.page.config)
+  const [portal, signer] = await Promise.all([
+    session.page.chain.portalDomain(portalAddress).read(),
+    session.page.chain.teeSignerOfToken(l2Token),
+  ])
+  const args = { burnTxHash: record.l2TxHash!, tipRecipient }
+  if (record.finalizationRequest) {
+    const { node } = await session.wallet.ready()
+    return buildBurnReleaseArgs(
+      { node, signer, portal, executor, l1 },
+      { ...args, finalizationRequest: record.finalizationRequest },
+    )
   }
-  const leg = moveEscrow(burn)
-  const { config } = opts.session.page
-  const l1 = l1PublicClient(config)
-  const { account, secret, signAccount } = await walletRecoverer(opts.session, l1)
-  const { reader, dai } = await escrowReader(opts.session.page)
-  const channel = await swapExitChannel(
-    burn,
-    { label: "Recovered to", address: to },
-    "Recover your zk.money move",
-    opts,
+  const [wallet, account] = await Promise.all([session.wallet.ready(), session.account!.ready()])
+  return buildBurnReleaseArgs(
+    { node: wallet.node, wallet, signer, portal, executor, l1 },
+    { ...args, owner: account.getAddress() },
   )
-  const hash = await runSkyEscrowRecovery(
-    {
-      leg,
-      channel,
-      reader,
-      recovery: { account, salt: deriveSkyEscrowSalts(secret, move.nonce).recovery },
-      signAccount,
-      dai,
-      chainId: config.l1ChainId,
-      chainNow: async () => (await l1.getBlock()).timestamp,
-    },
-    to,
-  )
-  await moves.update(move.withdrawalLocalId, (current) => ({
-    ...(current ?? move),
-    recovered: { to, txHashes: [hash] },
-  }))
-  return hash
+}
+
+/** What a sheet follows a move's L1 send by: the account it sends from, and the channel's progress. */
+export type MoveSendWatch = Pick<SwapExitOptions, "from" | "onHelperOpened" | "onStage"> & {
+  /** The move's burn, where this device holds its record. */
+  burn?: Pick<WithdrawalRecord, "amount" | "tokenSymbol">
+}
+
+/**
+ * The channel a move's L1 call goes out on; the desktop helper page shows `paid`, under the
+ * amount of `watch.burn`. It reports to `watch` as a swap exit's channel does.
+ */
+export async function l1ExitChannel(
+  session: Pick<Session, "page">,
+  title: string,
+  paid: { label: string; address: Address },
+  watch: MoveSendWatch = {},
+): Promise<L1ExitChannel> {
+  const { config, pace, wagmi } = session.page
+  const { from, onHelperOpened, onStage, burn } = watch
+  if (!isDesktopL1SubmitActive())
+    return await injectedWalletChannel(config, { pace, wagmi, from, onStage })
+  return desktopBridgeChannel({
+    destination: paid.address,
+    chainId: config.l1ChainId,
+    publicClient: l1PublicClient(config),
+    display: { title, lines: [...(burn ? [amountLine(burn)] : []), [paid.label, paid.address]] },
+    onHelperOpened,
+    onStage,
+    pace,
+  })
 }
 
 type Recoverer = SwapRecoverer & { signAccount: (account: Address, digest: Hex) => Promise<Hex> }
 
-async function walletRecoverer(
+export async function walletRecoverer(
   session: Pick<Session, "auth" | "page">,
   l1: ReturnType<typeof l1PublicClient>,
 ): Promise<Recoverer> {

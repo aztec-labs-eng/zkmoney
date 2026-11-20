@@ -90,8 +90,7 @@ oxide-build: deps
 web-deps: contracts oxide-build
 	$(call build,$@,web_deps)
 
-# The other web apps' production builds: auth-web, desktop-download-web, marketing-web, paylink-web, web-bench and
-# web-faucet.
+# The other web apps' production builds: auth-web, desktop-download-web, marketing-web, web-bench and web-faucet.
 app-builds: web-deps
 	$(call build,$@,app_builds)
 
@@ -123,7 +122,7 @@ unit-tests: web-deps desktop-deps
 chain-tests: web-deps e2e-runtime
 	$(call test,$@,chain)
 
-# The web wallet E2E tests, each in its own world.
+# The web wallet E2E tests and sandbox-env's sandbox suites, each in its own world.
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 

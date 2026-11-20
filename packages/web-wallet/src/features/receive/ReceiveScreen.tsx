@@ -2,7 +2,8 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { NO_SERVICE, serviceStatus, useStore } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -313,14 +314,14 @@ export function ReceiveScreen() {
               <div className="ww-receive__actions">
                 <PrimaryGradientButton
                   title="Save"
-                  buttonStyle="dark"
+                  buttonStyle="secondary"
                   leadingIcon="download"
                   isLoading={card.saving}
                   onClick={() => void card.save()}
                 />
                 <PrimaryGradientButton
                   title="Print"
-                  buttonStyle="dark"
+                  buttonStyle="secondary"
                   leadingIcon="print"
                   onClick={() => window.print()}
                 />

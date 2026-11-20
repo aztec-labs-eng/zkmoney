@@ -13,7 +13,8 @@
 # PROD's backend (environment `preview-prod`: mainnet, admission gate on), hosted on staging under
 # preview.zk.money so no prod passkey is reachable from PR code; it cannot coexist with any staging
 # preview label. Both build environments hold variables only — a pull_request job could mint an OIDC token from any
-# environment attached here; the publish roles live in default-branch-only environments.
+# environment attached here; the publish roles live in default-branch-only environments. Neither job
+# records a GitHub deployment (`deployment: false`); the publish records one with the preview's URL.
 #
 # One-time setup: set the environment variables .github/scripts/web-wallet-preview-config.sh checks.
 
@@ -81,8 +82,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
-      ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' ||
-      'Preview' }}
+      name:
+        ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'preview-prod' ||
+        'Preview' }}
+      deployment: false
     env:
       TARGET:
         ${{ contains(github.event.pull_request.labels.*.name, 'preview-prod') && 'prod-preview' ||
@@ -135,7 +138,9 @@ jobs:
     if: needs.guard.outputs.provisioned == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: ${{ needs.guard.outputs.target == 'prod-preview' && 'preview-prod' || 'Preview' }}
+    environment:
+      name: ${{ needs.guard.outputs.target == 'prod-preview' && 'preview-prod' || 'Preview' }}
+      deployment: false
     env:
       TARGET: ${{ needs.guard.outputs.target }}
     steps:
@@ -203,9 +208,11 @@ jobs:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Staging-backed previews show the backup-passkey work (settings row, Windows Hello at
-          # sign-up); prod-backed ones use real accounts and keep it off like the canonical wallet.
+          # sign-up). Prod-backed ones opt in only once mainnet can run the backup-passkey add
+          # (iac/docs/web-wallet-hosting.md).
           VITE_BACKUP_PASSKEY_SETTINGS:
-            ${{ needs.guard.outputs.target == 'staging' && 'true' || 'false' }}
+            ${{ (needs.guard.outputs.target == 'staging' ||
+            vars.WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS == 'true') && 'true' || 'false' }}
           VITE_ADMISSION_GATE: ${{ needs.guard.outputs.admission_gate }}
         run: |
           pnpm --filter @obsidion/web-wallet build

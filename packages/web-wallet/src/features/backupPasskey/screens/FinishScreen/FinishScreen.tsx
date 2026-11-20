@@ -1,24 +1,96 @@
-import { SheetShell } from "@obsidion/web-ds"
+import { InfoBox, SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
-import type { BackupProgress, BackupScreenProps } from "../../backupScreen"
+import { MoveSteps, type MoveStepRow } from "../../../../ui/MoveSteps/MoveSteps"
+import stepsCopy from "../../../../ui/MoveSteps/MoveSteps.copy"
+import { relandingCopy } from "../../backupPasskeyCopy"
+import {
+  offersClose,
+  promptsLeft,
+  promptsLine,
+  type BackupMoveRow,
+  type BackupScreenProps,
+} from "../../backupScreen"
 import trackerCopy from "../AddTracker/AddTracker.copy"
 import {
   AddTracker,
-  approveLabel,
-  approverOf,
   closeAction,
+  failedLine,
   retryAction,
+  type StepLine,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
 import copy from "./FinishScreen.copy"
 
-/**
- * The prompts step 4 still asks for. Paylinks are taken back before the move, whose parts are
- * counted only once it is planned.
- */
-function promptsLeft({ refunds, moved }: BackupProgress): number | "several" {
-  if (refunds) return "several"
-  return moved ? moved.total - moved.included : 1
+type Finish = BackupScreenProps<"finish">["screen"]
+
+/** The line of `lines` for the prompts left; `one` stands for `none` where `lines` has none. */
+const byLeft = (
+  lines: { none?: string; one: string; count: `${string}{count}${string}`; several: string },
+  left: number | "several",
+) => {
+  const line = promptsLine(left)
+  return line === "count" ? fmt(lines.count, { count: left }) : lines[line] ?? lines.one
+}
+
+const rowLabel = (row: BackupMoveRow) =>
+  row.kind !== "links"
+    ? copy.rows[row.kind]
+    : row.count === 1
+    ? copy.rows.link
+    : fmt(copy.rows.links, { count: row.count })
+
+/** What holds the move: the attempt's failure first, as on the add's tracker, else a pause. */
+const warningOf = ({ failure, paused }: Finish) =>
+  failure ? failedLine(failure).detail : paused ? copy.paused.detail : undefined
+
+/** The line of a row the move works on; none while it waits on the button, which says it. */
+function rowLine(screen: Finish, row: BackupMoveRow): string | undefined {
+  if (row.kind === "links" && screen.linkExpiring) return copy.working.linkExpiring
+  if (row.state === "confirming") return stepsCopy.confirming
+  if (row.state === "sending" || screen.busy || screen.approving) return stepsCopy.preparing
+  return screen.ask === "approve" ? undefined : copy.working.detail
+}
+
+/** Step 4 as the move's rows; while something holds the move, no row works. */
+function moveRows(screen: Finish, rows: readonly BackupMoveRow[], held: boolean): MoveStepRow[] {
+  return rows.map((row) => {
+    const label = rowLabel(row)
+    if (row.state === "done" || row.state === "todo") return { label, state: row.state }
+    if (held)
+      return {
+        label,
+        state: "todo",
+        ...(row.state === "confirming" && { detail: stepsCopy.confirming }),
+      }
+    const line = rowLine(screen, row)
+    return { label, state: "current", ...(line && { detail: line }) }
+  })
+}
+
+/** Step 4's list: the move's rows once they are read, else the add's four steps with `line`. */
+function FinishSteps({
+  screen,
+  line,
+  prompt,
+}: {
+  screen: Finish
+  line?: StepLine
+  prompt?: StepLine
+}) {
+  const { rows, relanding } = screen.progress
+  if (!rows)
+    return <AddTracker screen={screen} {...(line && { line })} {...(prompt && { prompt })} />
+  const warning = warningOf(screen)
+  return (
+    <>
+      <MoveSteps
+        caption={copy.step}
+        rows={moveRows(screen, rows, warning !== undefined)}
+        {...(warning && { warning })}
+      />
+      {relanding && <InfoBox title={relandingCopy.title}>{relandingCopy.line}</InfoBox>}
+    </>
+  )
 }
 
 /**
@@ -26,7 +98,6 @@ function promptsLeft({ refunds, moved }: BackupProgress): number | "several" {
  * a closed prompt, shown on the step.
  */
 export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
-  const approver = approverOf(screen)
   const { ask, failure } = screen
   const loading = screen.busy || screen.approving
   if (screen.delay && !ask) return <DelayedSheet screen={screen} actions={actions} />
@@ -35,41 +106,38 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
     return (
       <SheetShell
         hero="warning"
-        title={copy.title}
+        title={screen.declined ? copy.finishTitle : copy.title}
         lead={screen.declined ? copy.closed : copy.paused.lead}
         primary={{
-          label: screen.declined ? approveLabel(screen) : trackerCopy.tryAgain,
+          label: screen.declined ? copy.finish : trackerCopy.tryAgain,
           onClick: actions.retryMove,
           loading: loading || screen.checking,
           testId: "backup-move-retry",
         }}
       >
-        <AddTracker
+        <FinishSteps
           screen={screen}
           {...(screen.paused && {
-            line: { detail: copy.paused.detail, tone: "warning", failed: true },
+            prompt: { detail: copy.paused.detail, tone: "warning", failed: true },
           })}
         />
       </SheetShell>
     )
+  const left = promptsLeft(screen.progress)
   if (ask === "approve" || screen.approving) {
-    const left = promptsLeft(screen.progress)
-    const more = left === "several" || left > 1
-    const prompts =
-      left === "several" ? copy.several : more ? fmt(copy.count, { count: left }) : copy.one
     return (
       <SheetShell
         hero={failure ? "warning" : "key"}
-        title={copy.title}
-        lead={fmt(more ? copy.leadMore : copy.lead, { approver })}
+        title={copy.finishTitle}
+        lead={byLeft(copy.lead, left)}
         primary={{
-          label: approveLabel(screen),
+          label: copy.finish,
           onClick: actions.approveMove,
           loading,
           testId: "backup-move-approve",
         }}
       >
-        <AddTracker screen={screen} line={{ detail: prompts }} />
+        <FinishSteps screen={screen} />
       </SheetShell>
     )
   }
@@ -84,14 +152,16 @@ export function FinishScreen({ screen, actions }: BackupScreenProps<"finish">) {
         <AddTracker screen={screen} />
       </SheetShell>
     )
+  // While an approval is still to come the sheet asks to stay open, and offers no Close.
+  const closes = offersClose(screen)
   return (
     <SheetShell
       hero="key"
       title={copy.working.title}
-      lead={copy.working.lead}
-      primary={closeAction(actions, "plain")}
+      lead={closes ? copy.working.lead : byLeft(copy.working.keepOpen, left)}
+      primary={closes ? closeAction(actions, "plain") : undefined}
     >
-      <AddTracker
+      <FinishSteps
         screen={screen}
         line={{
           detail: screen.linkExpiring ? copy.working.linkExpiring : copy.working.detail,

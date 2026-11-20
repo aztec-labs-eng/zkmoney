@@ -10,41 +10,45 @@ import {
   TimeoutError,
   type Address,
   type Chain,
+  type Hex,
   type PublicClient,
   type Transport,
   formatUnits,
   zeroAddress,
 } from "viem"
 import {
-  acrossFillIn,
   AcrossBridgeIn,
+  bridgeFillIn,
   WalletError,
   type AcrossContracts,
   type BridgeInDepositLookup,
   type BridgeInProvider,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type BridgeFillDetector,
   type FillReader,
+  type ReceiptLog,
   type OriginChain,
   type QueryFactory,
   type Service,
   type TokenDecimals,
   type UsdValuation,
 } from "@obsidion/front-core"
-import type { ConfigBridge, ConfigBridgeChain } from "@obsidion/config-client"
+import type { AcrossBridge, AcrossChain } from "@obsidion/config-client"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { amountError, usdFigure } from "../../ui/format"
 import { coinFigure } from "../../ui/coinDecimals"
 import { groupedCents } from "../../ui/groupedCents"
-import { bridgeChainFor, profileBridge } from "../../session/walletChains"
+import { bridgeFillDetectors } from "../../session/bridgeFillDetectors"
+import { bridgeChainFor, acrossBridge } from "../../session/walletChains"
 import type { DepositTokenOption } from "../sipa/loadDepositFacts"
 
-export type OriginToken = ConfigBridgeChain["in"][number]
+export type OriginToken = AcrossChain["in"][number]
 
 /** A chain a wallet can bridge in from, with the tokens it lists there. */
 export interface BridgeRoute {
-  chain: ConfigBridgeChain
+  chain: AcrossChain
   tokens: OriginToken[]
 }
 
@@ -60,7 +64,7 @@ export const isNativeToken = (address: Address) => isAddressEqual(address, zeroA
  * the tokens that land as themselves, the only ones that can land an exact amount.
  */
 export function bridgeRoutes(
-  bridge: ConfigBridge,
+  bridge: AcrossBridge,
   coins: DepositTokenOption[],
   { sameToken = false }: { sameToken?: boolean } = {},
 ): BridgeRoute[] {
@@ -381,11 +385,11 @@ export function firstDepositNetwork({
  * where the profile names no bridge.
  */
 export function bridgeInSource(
-  config: Pick<WebWalletConfig, "bridge">,
+  config: Pick<WebWalletConfig, "features">,
   decimals: TokenDecimals,
   fake?: BridgeInProvider,
 ): { provider: BridgeInProvider | null; deposits: BridgeInDepositLookup | null } {
-  const bridge = profileBridge(config)
+  const bridge = acrossBridge(config)
   if (!bridge) return { provider: null, deposits: null }
   if (fake) return { provider: fake, deposits: null }
   const contracts: AcrossContracts = {
@@ -408,13 +412,13 @@ export function bridgeInSource(
 
 /** A bridge chain's public client, one per chain of `config`'s profile; an unlisted chain throws. */
 export function bridgeChainClients(
-  config: Pick<WebWalletConfig, "bridge">,
+  config: Pick<WebWalletConfig, "features">,
 ): (chainId: number) => PublicClient<Transport, Chain> {
   const clients = new Map<number, PublicClient<Transport, Chain>>()
   return (chainId) => {
     let client = clients.get(chainId)
     if (!client) {
-      const chain = profileBridge(config)?.chains.find((c) => c.chainId === chainId)
+      const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
       if (!chain) throw new WalletError("invariant", `No bridge chain ${chainId} to read`)
       client = createPublicClient({ chain: bridgeChainFor(chain), transport: http() })
       clients.set(chainId, client)
@@ -494,27 +498,38 @@ export function bridgeBelowFee(e: unknown): { amount: bigint; fee: bigint } | un
 
 /** The symbol the profile lists for `token` on bridge chain `chainId`. */
 export function listedBridgeSymbol(
-  config: Pick<WebWalletConfig, "bridge">,
+  config: Pick<WebWalletConfig, "features">,
   chainId: number,
   token: Address,
 ): string | undefined {
-  const chain = profileBridge(config)?.chains.find((c) => c.chainId === chainId)
+  const chain = acrossBridge(config)?.chains.find((c) => c.chainId === chainId)
   return chain?.in.find((t) => isAddressEqual(tokenAddress(t), token))?.symbol
 }
 
-/** Reads bridge fills from funding receipts on `client`'s L1. */
-export function fillReader(client: Pick<PublicClient, "getTransactionReceipt">): FillReader {
+/** Reads `detectors`' fills from funding receipts on `client`'s L1. */
+export function fillReader(
+  client: Pick<PublicClient, "getTransactionReceipt">,
+  detectors: readonly BridgeFillDetector[],
+): FillReader {
   return {
     fill: async (hash, recipient) =>
-      acrossFillIn((await client.getTransactionReceipt({ hash })).logs, recipient),
+      bridgeFillIn(detectors, (await client.getTransactionReceipt({ hash })).logs, recipient),
   }
 }
 
-/** Bridge fills on `config`'s L1, over a client built on the first read. */
-export function bridgeFills(config: WebWalletConfig): FillReader {
-  let reader: FillReader | undefined
+/**
+ * The profile's bridge fills on `config`'s L1. Each receipt is read once a page: a mined one does
+ * not change. Undefined where the profile names no bridge to read: a fill would read as a plain
+ * transfer.
+ */
+export function bridgeFills(config: WebWalletConfig, query: QueryFactory): FillReader | undefined {
+  const detectors = bridgeFillDetectors(config)
+  if (detectors.length === 0) return undefined
+  const logs = query<[Hex], readonly ReceiptLog[]>("fundingReceiptLogs", {
+    load: async (hash) => (await l1PublicClient(config).getTransactionReceipt({ hash })).logs,
+    final: () => true,
+  })
   return {
-    fill: (hash, recipient) =>
-      (reader ??= fillReader(l1PublicClient(config))).fill(hash, recipient),
+    fill: async (hash, recipient) => bridgeFillIn(detectors, await logs(hash).read(), recipient),
   }
 }

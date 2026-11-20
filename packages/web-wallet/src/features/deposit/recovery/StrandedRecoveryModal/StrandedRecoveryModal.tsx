@@ -7,7 +7,7 @@ import {
   SettingsRow,
   TextField,
 } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../../session/session"
 import { Modal } from "../../../../ui/Modal"
 import { DepositExitModal } from "../../DepositExitModal/DepositExitModal"
@@ -104,7 +104,7 @@ export function StrandedRecoveryModal({ onClose }: { onClose: () => void }) {
         isDisabled={!valid || checking}
         onClick={() => void check()}
       />
-      <PrimaryGradientButton title={copy.cancel} buttonStyle="dark" onClick={onClose} />
+      <PrimaryGradientButton title={copy.cancel} buttonStyle="secondary" onClick={onClose} />
     </Modal>
   )
 }

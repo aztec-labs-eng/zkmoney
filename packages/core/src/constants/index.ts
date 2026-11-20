@@ -488,6 +488,14 @@ export function tokenDecimalsForNetwork(network: Network): number {
 /** Display symbol for the wallet's single asset. Never a `ContractName` — that is `oxideToken`. */
 export const WALLET_TOKEN_SYMBOL = "DAI"
 
+/**
+ * The symbol a token shows as: an Oxide L2 token's (`OXDAI`) shows as its asset's (`DAI`), since
+ * Oxide's `OX` prefix is a bridge detail users never see.
+ */
+export function displayTokenSymbol(symbol: string): string {
+  return symbol.replace(/^ox(?=[a-z])/i, "")
+}
+
 /** What the UI calls the wallet balance; the asset itself stays `WALLET_TOKEN_SYMBOL`. */
 export const WALLET_DISPLAY_CURRENCY = "USD"
 
@@ -516,10 +524,13 @@ export const PROVER_TIP_GAS_PRICE_BUFFER_BPS = 15_000n
 
 /**
  * Blocks behind the Ethereum tip at which the backup add reads a block as settled: the sweep, the
- * install, a funding's release and a recovery count once this deep. Three covers every reorg depth
- * measured on Ethereum since the merge; docs/account/l1-settled-depth.md has the data.
+ * install, a funding's release and a recovery count once this deep. One block, because the add
+ * re-checks the sweep after the re-root instead of waiting; docs/account/l1-settled-depth.md.
  */
-export const L1_SETTLED_DEPTH = 3n
+export const L1_SETTLED_DEPTH = 1n
+
+/** Blocks the settled block must be past the sweep's before the backup add stops re-checking it. */
+export const L1_SWEEP_RECHECK_DEPTH = 32
 
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
@@ -647,7 +658,7 @@ const _env = (name: string): string | undefined =>
   typeof process !== "undefined" ? process.env[name] : undefined
 
 // TODO: This is annoying we have all of these, they need to be cleaned and unified
-export const TESTNET_NODE_URL = "https://testnet-v5-archive.rpc2.aztec-labs.com"
+export const TESTNET_V6_NODE_URL = "https://testnet-v6.rpc2.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 

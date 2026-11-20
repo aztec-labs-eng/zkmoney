@@ -1,9 +1,9 @@
 import {
-  BACKUP_ADD_TAKES_MS,
   fundingLocalId,
   RootPasskeyRequiredError,
   WalletError,
   type AllowanceSnapshot,
+  type BackupAddRelease,
   type BackupRotationRecord,
   type BackupRotationStored,
   type ResumeAnswer,
@@ -14,11 +14,13 @@ import {
   type BackupAddOptions,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
+import { GPM_AAGUID } from "@obsidion/core/constants"
 import { EcdsaK256AlphaAuthProvider, pubkeyHexOf, RotationRouteNotLiveError } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { isDemoMode } from "../../../src/dev/demoFlag"
 import { DEMO_SIGNING_KEY_HEX } from "../../../src/dev/demoFixtures"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+import { CAPTURE_OFFER } from "./faster-offer"
 import type {
   BackupScreenId,
   BackupScreenInput,
@@ -54,6 +56,8 @@ export interface FixtureKey {
   role: "sign-up" | "backup"
   session: boolean
   name?: string
+  /** The manager id this browser recorded at the key's creation. */
+  aaguid?: string
 }
 
 /** What the sheet's key read answers. */
@@ -65,9 +69,13 @@ interface BackupFixture {
   keys: FixtureKeys
   /** What overrides the host's own input. */
   input: Partial<BackupScreenInput>
+  /** The session passkey lives on one device: Settings shows its card and badge. */
+  oneDevice?: true
 }
 
 const SIGN_UP: FixtureKey = { role: "sign-up", session: true, name: "This Mac" }
+/** Unnamed, so the key list names its manager. */
+const SIGN_UP_GPM: FixtureKey = { role: "sign-up", session: true, aaguid: GPM_AAGUID }
 const BOTH: readonly FixtureKey[] = [SIGN_UP, { role: "backup", session: false, name: "iPhone" }]
 /** A session signed in with a key the account doesn't list as installed here. */
 const ELSEWHERE: readonly FixtureKey[] = [{ ...SIGN_UP, session: false }]
@@ -87,11 +95,16 @@ const ALLOWANCE: AllowanceSnapshot = {
   state: { kind: "available", available: 10, renews: false },
   refreshing: false,
 }
+/** A funding with fractions of a cent, so figures rounded apart would disagree, over a one-unit credit. */
+const CREDITED = 1n
+const FUNDING = (5547n * DAI) / 10000n + CREDITED
 const FACTS: EntryFacts = {
   routeLive: true,
   balance: 120n * DAI,
-  fundingAmount: 2n * DAI,
+  fundingAmount: FUNDING,
+  credited: CREDITED,
   chunk: { kind: "fits" },
+  fits: () => true,
   plan: true,
   moves: 2,
   savingsMoving: false,
@@ -99,11 +112,17 @@ const FACTS: EntryFacts = {
   links: 0,
   historicBalance: false,
   quote: {
-    total: (6n * DAI) / 10n,
+    total: FUNDING - CREDITED,
     fixed: (35n * DAI) / 100n,
-    network: (25n * DAI) / 100n,
-    takesMs: BACKUP_ADD_TAKES_MS,
+    network: FUNDING - CREDITED - (35n * DAI) / 100n,
   },
+}
+/** A funding's release read: a minute to land, a 20 minute release, 3 minutes with a tip. */
+const RELEASE: BackupAddRelease = {
+  landingSeconds: 60,
+  standardEtaSeconds: 20 * 60,
+  tippedEtaSeconds: 3 * 60,
+  l1SlotSeconds: 12,
 }
 const DEVICE: UserAgentInfo = {
   osFamily: "macos",
@@ -128,6 +147,13 @@ const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   ...over,
 })
 const WITHDRAWING = entry({ facts: { ...FACTS, withdrawalInFlight: true } })
+const SHORT = entry({ facts: { ...FACTS, balance: (3n * DAI) / 10n } })
+const SHORT_WITHDRAWING = entry({
+  facts: { ...FACTS, balance: (3n * DAI) / 10n, withdrawalInFlight: true },
+})
+/** Enough for the add, not for Faster's tip on top. */
+const fitsUntipped = (amount: bigint) => amount <= FUNDING
+const TIP_SHORT = entry({ facts: { ...FACTS, fits: fitsUntipped } })
 const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
@@ -141,9 +167,9 @@ const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput
 const ATTEMPT = "capture-attempt"
 const PLAN = {
   address: TWO_KEY,
-  fundingAmount: (2n * DAI).toString(),
-  deposited: ((18n * DAI) / 10n).toString(),
-  credited: ((14n * DAI) / 10n).toString(),
+  fundingAmount: FUNDING.toString(),
+  deposited: ((3496n * DAI) / 10000n + CREDITED).toString(),
+  credited: CREDITED.toString(),
   approvals: 1,
   moves: 2,
 }
@@ -225,12 +251,57 @@ const funding = (
     },
   ],
 })
+/** The funding landed a minute after it went out. */
+const LANDED: Pick<BackupScreenInput, "funding" | "release"> = {
+  funding: {
+    phase: "awaiting_proven",
+    startTime: STARTED + 4 * 60_000,
+    minedAt: STARTED + 5 * 60_000,
+  },
+  release: RELEASE,
+}
 const moving = (over: Partial<BackupRotationRecord> = {}) =>
   signed({ phase: "moved", ...funding("swept"), ...over })
+const MAIN = word(0x7a)
+const SAVINGS = word(0x7b)
+/** A second holding's share token. */
+const VAULT = word(0x7c)
+const TOKENS = { main: MAIN, savings: [SAVINGS, VAULT] }
+type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
+type Chunk = Run["chunks"][number]
+const chunk = (token: string, state: Chunk["state"]): Chunk => ({
+  token,
+  amount: (60n * DAI).toString(),
+  state,
+  ...(state !== "planned" && state !== "claimed" && { txHash: word(0x201) }),
+})
+/** One paylink taken back, as a run finds it. */
+const TAKEN: Pick<BackupRotationRecord, "refunds"> = {
+  refunds: { links: [{ link: "capture-link", state: "mined", txHash: word(0x200) }] },
+}
+/** A move at its latest run, with the driver's answer and the tokens read. */
+const run = (chunks: Chunk[], resume: ResumeAnswer, over: Partial<Run> = {}) =>
+  saved(
+    moving({
+      phase: "rerooted",
+      ...TAKEN,
+      move: { runs: [{ plannedAt: 1, m: chunks.length, depositBound: false, chunks, ...over }] },
+    }),
+    resume,
+    { tokens: TOKENS },
+  )
 const parked = (
   attention: BackupRotationRecord["attention"],
   over: Partial<BackupRotationRecord> = {},
 ) => signed({ phase: "attention", ...(attention && { attention }), suspended: "funded", ...over })
+/** A sweep a reorg dropped, while the relayer's re-sweep has yet to settle. */
+const GONE: BackupRotationRecord["sweep"] = {
+  index: "3",
+  blockNumber: 90,
+  blockHash: word(0x90),
+  credited: ((14n * DAI) / 10n).toString(),
+  recheck: "gone",
+}
 
 /** The saved record, with the driver's answer for it. */
 const saved = (
@@ -255,18 +326,38 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: { saved: signed(), deps: "building" },
   },
-  // A1
-  "keys": { screen: "keys", keys: [SIGN_UP], input: start() },
+  // A1. Only Settings reads the one-device flag; `keys` names the sign-up key's manager.
+  "keys": { screen: "keys", keys: [SIGN_UP_GPM], input: start() },
+  "keys-one-device": { screen: "keys", keys: [SIGN_UP], input: start(), oneDevice: true },
   "keys-two": { screen: "keys", keys: BOTH, input: { saved: null } },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
   // A2, A3
-  "intro": { screen: "intro", keys: [SIGN_UP], input: start({ start: "intro" }) },
+  "intro": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER }),
+  },
+  "intro-tip-short": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER, entry: TIP_SHORT }),
+  },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
   // B1-B4
   "blocked": {
     screen: "blocked",
     keys: [SIGN_UP],
     input: start({ start: "intro", entry: WITHDRAWING }),
+  },
+  "blocked-balance": {
+    screen: "blocked",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", entry: SHORT_WITHDRAWING }),
+  },
+  "low-balance": {
+    screen: "lowBalance",
+    keys: [SIGN_UP],
+    input: start({ start: "intro", entry: SHORT }),
   },
   "unavailable": {
     screen: "unavailable",
@@ -301,7 +392,16 @@ export const BACKUP_FIXTURES = {
   "approve-pay": {
     screen: "approve",
     keys: [SIGN_UP],
-    input: saved(signed({ phase: "published" }), { wait: "funding" }),
+    input: saved(signed({ phase: "published" }), { wait: "funding" }, { release: RELEASE }),
+  },
+  "approve-pay-tip-short": {
+    screen: "approve",
+    keys: [SIGN_UP],
+    input: saved(
+      signed({ phase: "published" }),
+      { wait: "funding" },
+      { release: RELEASE, fit: { fits: fitsUntipped, done: true } },
+    ),
   },
   "approve-declined": {
     screen: "approve",
@@ -312,12 +412,17 @@ export const BACKUP_FIXTURES = {
   "adding": {
     screen: "adding",
     keys: [SIGN_UP],
-    input: saved(signed({ phase: "funded", ...funding() })),
+    input: saved(signed({ phase: "funded", ...funding() }), {}, LANDED),
   },
   "adding-delayed": {
     screen: "adding",
     keys: [SIGN_UP],
     input: saved(parked("route", funding())),
+  },
+  "adding-relanding": {
+    screen: "adding",
+    keys: [SIGN_UP],
+    input: saved(signed({ phase: "swept", ...funding("swept"), sweep: GONE }), { watch: true }),
   },
   // A6, C6, C7
   "finish": {
@@ -345,8 +450,71 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: saved(parked("move", { suspended: "moved", ...funding("swept") })),
   },
+  "finish-relanding": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(moving({ sweep: GONE }), { watch: true }),
+  },
+  "finish-relanding-approve": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(moving({ sweep: GONE }), { wait: "approval", watch: true }),
+  },
+  // Step 4 as the move's rows.
+  "finish-links": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: saved(
+      moving({
+        phase: "rerooted",
+        refunds: { links: [{ link: "capture-link", state: "planned" }] },
+      }),
+      { wait: "approval" },
+      { tokens: TOKENS },
+    ),
+  },
+  "finish-main-confirming": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run([chunk(MAIN, "submitted"), chunk(SAVINGS, "planned")], { wait: "chunk" }),
+  },
+  "finish-savings-asking": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run([chunk(MAIN, "mined"), chunk(SAVINGS, "planned")], { wait: "approval" }),
+  },
+  "finish-vaults": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run([chunk(MAIN, "mined"), chunk(SAVINGS, "mined"), chunk(VAULT, "planned")], {
+      wait: "approval",
+    }),
+  },
+  "finish-upper-bound": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run(
+      [chunk(MAIN, "planned"), chunk(MAIN, "planned"), chunk(SAVINGS, "planned")],
+      { wait: "approval" },
+      { depositBound: true },
+    ),
+  },
+  "finish-rows-declined": {
+    screen: "finish",
+    keys: [SIGN_UP],
+    input: run(
+      [chunk(MAIN, "mined"), chunk(SAVINGS, "planned")],
+      { wait: "declined" },
+      { declined: true },
+    ),
+  },
   // A7
   "done": { screen: "done", keys: BOTH, input: saved(signed({ phase: "done" })) },
+  "done-relanding": {
+    screen: "done",
+    keys: BOTH,
+    input: saved(signed({ phase: "done", sweep: GONE }), { watch: true }),
+  },
   // C1, C2, C4, C5, C8
   "failed-closed": {
     screen: "failed",

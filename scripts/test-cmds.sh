@@ -6,10 +6,11 @@
 #
 #   scripts/test-cmds.sh                 every command
 #   scripts/test-cmds.sh sdk e2e         only the commands containing one of these words
-#   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (web wallet)
+#   scripts/test-cmds.sh --kind unit     one kind: unit (no chain), chain (light node or L1 sim) or e2e (an E2E
+#                                        world: the web wallet's tests and sandbox-env's sandbox suites)
 #   scripts/test-cmds.sh --kind v5       the v5 migration suite (ci-full only, never in the default listing). It
-#                                        starts a local network, so its line starts with CI3's variables for a
-#                                        container of its own, which bootstrap.sh's test_cmds joins to the hash
+#                                        starts a local network, so its line starts with CI3's variables for its
+#                                        resources, which bootstrap.sh's test_cmds joins to the hash
 #   scripts/test-cmds.sh --kind isolated the reader provisioner's suites (ci-full only, never in the default listing),
 #                                        which install psql and a server in a container of their own
 #
@@ -107,6 +108,11 @@ medium.push(runTest("packages/web-wallet", "test:reports"))
 medium.push(runTest("packages/web-wallet", "test/browser/scanQrCard.browser.tsx"))
 // The web wallet's browser checks: passkeys over the related origins, and RainbowKit above the native sheets.
 for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.push(runTest("packages/web-wallet", check))
+// The phone header's glass against real layout (ZKM-2162), on a Vite server and Chromium in a container with only
+// loopback, as the E2E tests run.
+medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHeader.browser.mjs")}`)
+// The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
+medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
@@ -117,19 +123,24 @@ medium.push("CI3_CACHE=disabled-cache scripts/run_test.sh debt-check")
 }
 
 if (want("e2e")) {
-// The web wallet E2E suite, one test per command, each in its own in-process world.
+// The web wallet E2E suite, one test per command, each in its own in-process world. Each runs in a container with only
+// loopback (CI3's ISOLATE=1): Chromium aborts in-flight requests with ERR_NETWORK_CHANGED whenever a Docker network
+// appears or goes on the host.
 const listed = execFileSync("npx", ["playwright", "test", "-c", "playwright.light.config.ts", "--list"], {
   cwd: `${root}/packages/web-wallet`,
   encoding: "utf8",
   env: { ...process.env, E2E_WORLD_SNAPSHOT: process.env.E2E_WORLD_SNAPSHOT ?? `${root}/.test-all/e2e-world` },
 })
 for (const m of listed.matchAll(/^\s+\[wallet\] › (\S+?\.spec\.ts):(\d+):\d+ › /gm))
-  slow.push(runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`))
+  slow.push(`:ISOLATE=1:CPUS=4:TMPFS_SIZE=4g ${runTest("packages/web-wallet", `e2e/${m[1]}:${m[2]}`)}`)
+// sandbox-env's sandbox suites, each file in an E2E world of its own.
+for (const file of await vitestFiles(`${root}/packages/tooling/sandbox-env`, ["-c", "vitest.world.config.ts"]))
+  slow.push(runTest("packages/tooling/sandbox-env", file))
 }
 
 if (kind === "v5")
   // Its own container's local network: the one test not limited to stand-ins (scripts/stand-ins-only.sh).
-  slow.push(`:ISOLATE=1:NET=1:CPUS=16:TMPFS_SIZE=8g:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
+  slow.push(`:CPUS=16:TIMEOUT=1800s scripts/run_test.sh packages/front-core v5-migration`)
 
 if (kind === "isolated")
   // The reader provisioner's suites fetch Postgres 16 into their container and start a server there.

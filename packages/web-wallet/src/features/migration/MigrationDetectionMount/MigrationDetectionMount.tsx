@@ -26,19 +26,16 @@ import {
   type After,
   dataKey,
   loadRecords,
-  useStore,
   retryableStop,
-  readSavingsPrice,
-  readSavingsVault,
   runMetadataMigration,
   savingsValue,
   type MetadataMigrationRecord,
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
-  useResource,
   WalletSyncCoordinator,
 } from "@obsidion/front-core"
+import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   PaylinkService,
@@ -56,7 +53,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
-import { l1PublicClient } from "../../../config/oxideTuple"
 import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../../ui/PxeBoot"
 import { fireEvent } from "../../../lib/analytics"
@@ -68,6 +64,7 @@ import {
   useMigrationFunnel,
 } from "../migrationFunnel"
 import { webStorage } from "../../../platform/storage/WebStorageAdapter"
+import { saveSetting } from "../../../platform/storage/deviceKeys"
 import type { HistoricResidualSummary } from "../historicResiduals"
 import {
   migrationFeatureListed,
@@ -129,7 +126,6 @@ import "../migration.css"
 import {
   createWebMetadataMigration,
   createWebMetadataMigrationQuietly,
-  webAccountRecordStale,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
 import {
@@ -160,6 +156,7 @@ import {
   releaseUpgradeLock,
   useUpgradeLock,
 } from "../upgradeLock"
+import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
@@ -294,6 +291,7 @@ export function MigrationDetectionMount() {
   const [leaving, setLeaving] = useState(false)
   const [errorClosed, setErrorClosed] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
+  const analyticsConsent = useStore(device, (s) => s.analyticsConsent)
   const [celebrate, setCelebrate] = useState(false)
   // Whether the run the user started here moves no funds, fixed at its start: a funded run's
   // sources read empty once its funds land, before Done shows.
@@ -330,7 +328,8 @@ export function MigrationDetectionMount() {
   const [bootChoice, setBootChoice] = useState<{ account: string; choose: boolean }>()
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (!obsidionAccount) return
+    const record = session.metadataRecordState
+    if (!obsidionAccount || !record) return
     const account = obsidionAccount.getAddress().toString()
     let live = true
     const decide = (choose: boolean) => {
@@ -340,10 +339,11 @@ export function MigrationDetectionMount() {
     if (answered !== undefined) decide(answered)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    webAccountRecordStale(session, obsidionAccount)
-      .then((stale) => {
-        console.info(`[migration] record stale=${stale} at ${Math.round(performance.now())}ms`)
-        decide(stale)
+    record()
+      .read()
+      .then((state) => {
+        console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
+        decide(state === "other")
       })
       .catch((error) => {
         console.warn("[migration] record check failed:", error)
@@ -367,7 +367,7 @@ export function MigrationDetectionMount() {
   useEffect(() => {
     if (!oldHoldings.pending) milestones.mark("oldVersionsRead")
   }, [oldHoldings.pending, milestones])
-  const savings = useStore(useSession().savingsHolding)
+  const savings = useStore(useSession().savingsLine)
 
   // A source moves into the pinned deployment, or into the product of its asset.
   const destinationOf = useCallback(
@@ -715,9 +715,7 @@ export function MigrationDetectionMount() {
         const portal = destination.portal.toLowerCase()
         if (destination === current || prices.has(portal)) continue
         try {
-          const client = l1PublicClient(config)
-          const vault = await readSavingsVault(client, destination.portal as `0x${string}`)
-          prices.set(portal, (await readSavingsPrice(client, vault)).sharePrice)
+          prices.set(portal, await sharePriceAt(session.page.chain, destination.portal))
         } catch (error) {
           failed = true
           console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
@@ -1219,9 +1217,10 @@ export function MigrationDetectionMount() {
       ? (mainBalance.main?.atomic ?? 0n) + oldHoldings.recordedMain - lost.main
       : undefined
   const heldMain = landing !== undefined && landing < 0n ? 0n : landing
+  const savingsHeld = savingsTotal(savings)
   const savingsLanding =
-    oldHoldings.recordedSavings > 0n && !oldHoldings.pending && savings.position
-      ? savings.position.value + oldHoldings.recordedSavings - lost.savings
+    oldHoldings.recordedSavings > 0n && !oldHoldings.pending && savingsHeld !== undefined
+      ? savingsHeld + oldHoldings.recordedSavings - lost.savings
       : undefined
   const heldSavings = savingsLanding !== undefined && savingsLanding < 0n ? 0n : savingsLanding
   // A fresh start takes the lock at that figure, so it waits until the figure is known.
@@ -1342,9 +1341,8 @@ export function MigrationDetectionMount() {
         state,
         phase: runPhase,
         registration,
-        keepOpen: keepOpen || undefined,
       }),
-    [state, runPhase, registration, keepOpen],
+    [state, runPhase, registration],
   )
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => () => setUpgradeStatus({ state: "checking", registration: false }), [])
@@ -1618,6 +1616,17 @@ export function MigrationDetectionMount() {
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {
         const jobs = await queueJobs(lead, run.signal)
+        const handle = identity.get().value?.handle
+        // What the queued old versions move, in DAI: a source that couldn't be opened moves nothing.
+        const queued = jobs.map((job) => job.tuple.portal.toLowerCase())
+        const legsMoving = residuals
+          .filter((r) => {
+            const portal = r.tuple.portal.toLowerCase()
+            return (
+              queued.includes(portal) && legSources.some((t) => t.portal.toLowerCase() === portal)
+            )
+          })
+          .reduce((total, r) => total + valueOf(r, quoteOf(r)?.movable ?? 0n), 0n)
         const count = () => {
           const records = jobs.map((job) => job.controller.getSnapshot())
           setQueueRecords(records)
@@ -1633,7 +1642,10 @@ export function MigrationDetectionMount() {
             {
               operationId: `migration_${crypto.randomUUID()}`,
               flow: "migration",
-              summary: copy.summary,
+              summary:
+                legsMoving > 0n || !handle
+                  ? migrationSummary(formatUnits(legsMoving, DEFAULT_DECIMALS))
+                  : fmt(copy.summary, { handle }),
             },
             jobs,
             {
@@ -1832,7 +1844,7 @@ export function MigrationDetectionMount() {
           <div className="ww-logout__actions">
             <PrimaryGradientButton
               title={copy.repoint.later}
-              buttonStyle="dark"
+              buttonStyle="secondary"
               onClick={() => setRepointDismissed(true)}
             />
             <PrimaryGradientButton title={copy.repoint.action} onClick={() => void reloadPage()} />
@@ -1847,7 +1859,7 @@ export function MigrationDetectionMount() {
   const held = lock.state === "held" ? lock : undefined
   const balance = {
     main: held?.main ?? heldMain,
-    savings: held?.savings ?? heldSavings ?? savings.position?.value,
+    savings: held?.savings ?? heldSavings ?? savingsHeld,
   }
   // Before the quotes, the probe's figure: fees aside, and without deposits still waiting, as `lost`
   // leaves them out. A deposit or Savings source it cannot value leaves it loading.
@@ -1858,7 +1870,7 @@ export function MigrationDetectionMount() {
     counted.every((r) => r.sweptDeposits === 0 && destinationOf(r.tuple) === current)
       ? {
           main: counted.reduce((total, r) => total + r.balance, mainBalance.main?.atomic ?? 0n),
-          savings: savings.position?.value,
+          savings: savingsHeld,
         }
       : {}
   const flowApprovals = metadataRecord?.approvals && (upgradeCount ?? metadataRecord.approvals)
@@ -1978,7 +1990,15 @@ export function MigrationDetectionMount() {
   const reopen = state === "stopped" && metadataRecord ? reopenScreen(metadataRecord) : undefined
   if (metadataFlow && reopen && metadataRecord && !actionAsked && !withdrawing) {
     const resume = () => void onMigrate()
-    const support = supportOpen && <BugReportModal onClose={() => setSupportOpen(false)} />
+    const support = supportOpen && (
+      <BugReportModal
+        analyticsConsent={analyticsConsent}
+        onAnalyticsConsent={(granted) =>
+          void saveSetting(session.database, "analyticsConsent", granted)
+        }
+        onClose={() => setSupportOpen(false)}
+      />
+    )
     if (reopen === "finish") {
       return (
         <>

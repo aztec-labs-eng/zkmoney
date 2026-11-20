@@ -2,7 +2,12 @@ import { mkdtempSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { describe, expect, it } from "vitest"
-import { extractPinnedOxideEnvTuple, migrationSources } from "@obsidion/core/oxide"
+import {
+  deploymentHoldings,
+  extractPinnedOxideEnvTuple,
+  migrationSources,
+  pinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import {
   newestPortal,
   nextSandboxLabel,
@@ -12,6 +17,7 @@ import {
   sandboxManifest,
   sandboxPortal,
   sandboxTuple,
+  skyOutputs,
   upsertDeployment,
   withDeploymentFeature,
   type OxideSandboxOutputs,
@@ -323,8 +329,9 @@ describe("a deployment with two bridges", () => {
   const SKY_FACTORY = A("61")
   const twoRows = (n = "1"): OxideSandboxOutputs => ({
     ...outputs(n),
-    bridges: [
-      {
+    ...skyOutputs({
+      daiRow: "dai",
+      bridge: {
         key: "susds",
         token: A("5d"),
         portal: A(`5${n}`),
@@ -335,14 +342,9 @@ describe("a deployment with two bridges", () => {
         proverSubsidy: A("60"),
         plainWithdrawalExecutor: A("5a"),
       },
-    ],
-    features: {
-      sky: {
-        project: "sky",
-        bridges: { sUsds: "susds", dai: "dai" },
-        contracts: { skyWithdrawalExecutor: A("5e"), skyEscrowFactory: SKY_FACTORY },
-      },
-    },
+      skyWithdrawalExecutor: A("5e"),
+      skyEscrowFactory: SKY_FACTORY,
+    }),
   })
 
   it("serves one schema 5 deployment whose bridges are the table's rows, the fee token's last", () => {
@@ -411,6 +413,39 @@ describe("a deployment with two bridges", () => {
     expect(
       migrationSources(doc, dai, new Set([A("51").toLowerCase()])).map((t) => t.portal),
     ).toEqual([A("51")])
+  })
+
+  it("serves the stablecoin withdrawal executor and subsidy on the fee token's bridge alone", () => {
+    const outputs = {
+      ...twoRows(),
+      stablecoinWithdrawalExecutor: A("5b"),
+      stablecoinWithdrawalSubsidy: A("5c"),
+    }
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(outputs, META)))
+    const dai = extractPinnedOxideEnvTuple(doc, { portal: L1("1") }).tuple
+    const sky = extractPinnedOxideEnvTuple(doc, { portal: A("51") }).tuple
+    expect(dai).toMatchObject({
+      stablecoinWithdrawalExecutor: A("5b"),
+      stablecoinWithdrawalSubsidy: A("5c"),
+    })
+    expect(sky.stablecoinWithdrawalExecutor).toBeUndefined()
+    expect(sky.stablecoinWithdrawalSubsidy).toBeUndefined()
+  })
+
+  it("reads as one Sky escrow holding of the sUSDS bridge, moved to and from the fee token's", () => {
+    const doc = sandboxManifestDocument(sandboxManifest(sandboxBridges(twoRows(), META)))
+    const { deployment } = pinnedOxideDeployment(doc, { portal: L1("1") })
+    const { holdings, rejected } = deploymentHoldings(deployment)
+    expect(rejected).toEqual([])
+    expect(holdings).toHaveLength(1)
+    expect(holdings[0]).toMatchObject({
+      id: "fea-sky-sandbox",
+      rail: "skyEscrow",
+      l2Token: L2("5"),
+      held: { underlying: A("5d"), portal: A("51") },
+      base: { underlying: L1("2"), portal: L1("1") },
+      escrow: { factory: SKY_FACTORY, withdrawalExecutor: A("5e") },
+    })
   })
 
   it("reads its own edit document as the document it serves", () => {

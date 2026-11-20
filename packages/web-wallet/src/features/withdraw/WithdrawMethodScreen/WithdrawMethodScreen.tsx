@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -249,7 +249,7 @@ export function WithdrawMethodScreen({
               <div className="ww-method-banners">
                 {available && (
                   <MethodOption
-                    glow="green"
+                    banner
                     title={copy.fresh.title}
                     body={copy.fresh.body}
                     testId="withdraw-fresh"
@@ -257,14 +257,14 @@ export function WithdrawMethodScreen({
                   >
                     <IconStack front>
                       {WITHDRAWAL_RECEIVE_ASSETS.map((asset) => (
-                        <CoinIcon key={asset.id} token={asset} size={26} badge={false} />
+                        <CoinIcon key={asset.id} token={asset} size={26} />
                       ))}
                     </IconStack>
                   </MethodOption>
                 )}
                 {routes.length > 0 && (
                   <MethodOption
-                    glow="blue"
+                    banner
                     title={copy.bridge.title}
                     body={copy.bridge.body}
                     testId="withdraw-bridge-out"
@@ -302,7 +302,7 @@ export function WithdrawMethodScreen({
               onClick={() => void landing.connectThenPick()}
             >
               <span className="ww-move-landing__plus">
-                <Icon name="wallet" size={20} color="#fff" />
+                <Icon name="wallet" size={20} />
               </span>
               <span>
                 <b>{copy.connect}</b>
@@ -319,7 +319,7 @@ export function WithdrawMethodScreen({
                 onClick={() => setFlow({})}
               >
                 <span className="ww-move-landing__plus">
-                  <Icon name="plus" size={20} color="#fff" />
+                  <Icon name="plus" size={20} />
                 </span>
                 <span>
                   <b>{copy.newAddress}</b>

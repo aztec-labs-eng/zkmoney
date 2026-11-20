@@ -7,8 +7,8 @@ import {
   normalizeTag,
   pendingRecordState,
   selectPendingEntry,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
@@ -539,7 +539,7 @@ export function OnboardingScreen({
   const ctaStyle =
     (inAppRefusal && currentOpenInBrowserHref(window.location.href)) ||
     (step === "create" && modalRefusal && leadsWithPhone(modalRefusal))
-      ? "dark"
+      ? "secondary"
       : "gradient"
   // The card takes the idle sheet. A running attempt keeps its spinner.
   const inAppWait = inAppHold && s.modalBusy

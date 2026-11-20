@@ -3,10 +3,10 @@
  * supported build older than the one that writes `acct/identity` v1 remains.
  */
 import { ACCOUNT_STORAGE_KEY } from "../core/storages/constants"
-import type { Reads, Write } from "../engine/database"
+import type { Reads, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import type { WalletIdentity } from "../engine/identity"
-import { encodeRecord } from "../engine/persistentStore"
+import type { WalletIdentity } from "../engine/account/identity"
+import { encodeRecord } from "../engine/store/persistentStore"
 import { ownAddress } from "./registrations"
 
 /** Where older builds kept the identity. This build reads it once to carry it, and writes it on. */

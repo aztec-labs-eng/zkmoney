@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "fs"
 import { resolve } from "path"
 import dotenv from "dotenv"
 import {
+  SKY_PROJECT,
+  SKY_ROLES,
   bridgeUnderlying,
   extractPinnedOxideEnvTuple,
   oxideManifestEntries,
@@ -38,6 +40,8 @@ const BRIDGE_FIELDS = new Set([
   "proverSubsidy",
   "withdrawalSubsidy",
   "plainWithdrawalExecutor",
+  "stablecoinWithdrawalExecutor",
+  "stablecoinWithdrawalSubsidy",
   "firstProverProofSubmitter",
   "frozenNotesRefundVerifier",
   "frozenDepositsRefundVerifier",
@@ -102,6 +106,9 @@ export type SandboxBridgeOutputs = {
   withdrawalSubsidy: string
   proverSubsidy: string
   plainWithdrawalExecutor: string
+  /** The Portal's second executor and the subsidy that relays its withdrawals: the fee token's bridge has them. */
+  stablecoinWithdrawalExecutor?: string
+  stablecoinWithdrawalSubsidy?: string
 }
 
 /** Contracts that serve bridges beside their Portals, as oxide's deployment entry lists them. */
@@ -112,6 +119,32 @@ export type SandboxFeature = {
   contracts: Record<string, string>
   /** Values the feature's contracts were deployed with, such as a migration's `sourcePortal`. */
   variables?: Record<string, string>
+}
+
+/** The sUSDS bridge and the Sky feature of a deployment's outputs, as core's holdings reader takes them. */
+export function skyOutputs(sky: {
+  /** The fee token's row key. */
+  daiRow: string
+  /** The sUSDS bridge. */
+  bridge: SandboxBridgeOutputs
+  skyWithdrawalExecutor: string
+  skyEscrowFactory: string
+  variables?: Record<string, string>
+}): { bridges: SandboxBridgeOutputs[]; features: Record<string, SandboxFeature> } {
+  return {
+    bridges: [sky.bridge],
+    features: {
+      sky: {
+        project: SKY_PROJECT,
+        bridges: { [SKY_ROLES.held]: sky.bridge.key, [SKY_ROLES.base]: sky.daiRow },
+        contracts: {
+          skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
+          skyEscrowFactory: sky.skyEscrowFactory,
+        },
+        variables: sky.variables,
+      },
+    },
+  }
 }
 
 /** A deployment's contracts. The top-level bridge fields are the fee token's bridge. */
@@ -144,6 +177,8 @@ export type OxideSandboxOutputs = {
   withdrawalSubsidy: string
   proverSubsidy: string
   plainWithdrawalExecutor: string
+  stablecoinWithdrawalExecutor?: string
+  stablecoinWithdrawalSubsidy?: string
   operationExecutor: string
   registrationController?: string
   namePortal?: string
@@ -192,14 +227,31 @@ type BridgeContract =
   | "withdrawalSubsidy"
   | "proverSubsidy"
   | "plainWithdrawalExecutor"
+  | "stablecoinWithdrawalExecutor"
+  | "stablecoinWithdrawalSubsidy"
 
 function requireContract(bridge: SandboxBridgeOutputs, key: BridgeContract): string {
-  if (isZero(bridge[key])) {
+  const address = bridge[key]
+  if (address === undefined || isZero(address)) {
     throw new Error(
       `sandbox deployment ${bridge.portal} has no ${key} — the relayer refuses a zero address`,
     )
   }
-  return bridge[key]
+  return address
+}
+
+/** A bridge's stablecoin withdrawal executor and subsidy, which come as a pair. */
+function stablecoinContracts(bridge: SandboxBridgeOutputs): Record<string, string> {
+  if (
+    bridge.stablecoinWithdrawalExecutor === undefined &&
+    bridge.stablecoinWithdrawalSubsidy === undefined
+  ) {
+    return {}
+  }
+  return {
+    stablecoinWithdrawalExecutor: requireContract(bridge, "stablecoinWithdrawalExecutor"),
+    stablecoinWithdrawalSubsidy: requireContract(bridge, "stablecoinWithdrawalSubsidy"),
+  }
 }
 
 const bridgeId = (key: string, label: string): string => `brg-${key}-${label}`
@@ -213,6 +265,8 @@ const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs =>
   withdrawalSubsidy: outputs.withdrawalSubsidy,
   proverSubsidy: outputs.proverSubsidy,
   plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
+  stablecoinWithdrawalExecutor: outputs.stablecoinWithdrawalExecutor,
+  stablecoinWithdrawalSubsidy: outputs.stablecoinWithdrawalSubsidy,
 })
 
 /** Every bridge of the deployment, the fee token's last. */
@@ -317,6 +371,7 @@ export function sandboxDeployment(
     withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),
     proverSubsidy: requireContract(bridge, "proverSubsidy"),
     plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
+    ...stablecoinContracts(bridge),
     // The relayer's manifest reader requires the key; the sandbox runs no FPCFunder.
     fpcFunder: ZERO_L1,
     fpcBeneficiary: meta.fpcBeneficiary,

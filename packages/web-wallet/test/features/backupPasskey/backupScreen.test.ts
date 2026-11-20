@@ -1,10 +1,12 @@
 // @vitest-environment node
 /** Which screen each saved rotation, driver answer, entry read and failure picks, and its props. */
+import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
-  BACKUP_ADD_TAKES_MS,
   RootPasskeyRequiredError,
   RotationFlowError,
   type AllowanceSnapshot,
+  type BackupAddRelease,
+  type BackupFundingRow,
   type BackupRotationRecord,
   type ResumeAnswer,
 } from "@obsidion/front-core"
@@ -13,13 +15,21 @@ import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
+import type { FasterWithdrawal } from "../../../src/features/withdraw/useFasterWithdrawal"
 import {
+  pendingRecord,
+  promptsLine,
   recoveryKey,
+  selectAddBadge,
+  selectAddStep,
   selectBackupScreen,
+  selectSheetClose,
+  type AddStep,
   type BackupScreen,
   type BackupScreenInput,
   type EntryInput,
   type KeysRead,
+  type MoveTokens,
 } from "../../../src/features/backupPasskey/backupScreen"
 import { createdRecord, PLAN, sent, signedRecord, SIPA, word } from "../../support/backupAdd"
 
@@ -46,7 +56,9 @@ const FACTS: EntryFacts = {
   routeLive: true,
   balance: 10n * DAI,
   fundingAmount: 2n * DAI,
+  credited: (14n * DAI) / 10n,
   chunk: { kind: "fits" },
+  fits: (amount) => amount <= 10n * DAI,
   plan: true,
   moves: 2,
   savingsMoving: false,
@@ -103,10 +115,23 @@ const tapped = (error: unknown, step: BackupStep, record?: BackupRotationRecord)
 
 const declined = () => new DOMException("closed", "NotAllowedError")
 const landing = sent()
+/** The release read for a funding: 2 min to land, a 10 min release, 3 min with a tip. */
+const RELEASE: BackupAddRelease = {
+  landingSeconds: 120,
+  standardEtaSeconds: 600,
+  tippedEtaSeconds: 180,
+  l1SlotSeconds: 12,
+}
+/** The wait after the release, in seconds: two relayer pickups of two slots, then the settle. */
+const TAIL = (2 * 2 + Number(L1_SETTLED_DEPTH)) * RELEASE.l1SlotSeconds
 const parked = (attention: BackupRotationRecord["attention"], over = {}) =>
   signedRecord({ phase: "attention", attention, suspended: "funded", ...over })
 const movedRecord = (over: Partial<BackupRotationRecord> = {}) =>
   signedRecord({ phase: "moved", ...sent(5, { outcome: "swept" }), ...over })
+/** A sweep a reorg dropped, the relayer's re-sweep yet to settle. */
+const gone: Pick<BackupRotationRecord, "sweep"> = {
+  sweep: { index: "3", blockNumber: 90, blockHash: word(0x90), credited: "1400", recheck: "gone" },
+}
 
 describe("selectBackupScreen, a saved rotation", () => {
   it("acts on no record while the key read is out, and waits on the record's dependencies", () => {
@@ -158,12 +183,21 @@ describe("selectBackupScreen, a saved rotation", () => {
         sent: 2n * DAI,
         fees: { withdrawal: DAI / 5n, accountChange: (4n * DAI) / 10n },
         credited: (14n * DAI) / 10n,
-        takesMs: BACKUP_ADD_TAKES_MS,
         approvals: 1,
         refunds: 0,
         moves: 2,
       },
     })
+    // The time at either speed, once the release is read: the landing, the release and the tail.
+    expect(at(published, { wait: "funding" })).not.toHaveProperty("pay.eta")
+    const etas = { pay: { eta: { standard: 120 + 600 + TAIL, tipped: 120 + 180 + TAIL } } }
+    expect(at(published, { wait: "funding" }, { release: RELEASE })).toMatchObject(etas)
+    // A send that failed, or carried another speed's tip, leaves the next send's quote alone.
+    for (const funding of [
+      { phase: "failed", startTime: 0 },
+      { phase: "submitting", startTime: 0, proverTip: "5" },
+    ] as const)
+      expect(at(published, { wait: "funding" }, { release: RELEASE, funding })).toMatchObject(etas)
   })
 
   it("waits on the network once a funding may land, through the sweep and the install", () => {
@@ -191,6 +225,30 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(movedRecord(), { wait: "link" })).toMatchObject({ linkExpiring: true })
     expect(at(movedRecord(), { wait: "uses" })).toMatchObject({ delay: "uses" })
     expect(at(movedRecord())).not.toHaveProperty("ask")
+  })
+
+  it("says the network is confirming the backup again while a reorg dropped the sweep", () => {
+    expect(at(signedRecord({ phase: "swept", ...landing, ...gone }))).toMatchObject({
+      id: "adding",
+      progress: { stage: "final", relanding: true },
+    })
+    expect(at(signedRecord({ phase: "rerooted", ...gone }))).toMatchObject({
+      id: "finish",
+      progress: { stage: "installing", relanding: true },
+    })
+    expect(at(movedRecord(gone), { wait: "approval" })).toMatchObject({
+      id: "finish",
+      ask: "approve",
+      progress: { relanding: true },
+    })
+    expect(at(signedRecord({ phase: "done", ...gone }))).toMatchObject({
+      id: "done",
+      relanding: true,
+    })
+    expect(at(movedRecord())).toMatchObject({
+      progress: expect.not.objectContaining({ relanding: true }),
+    })
+    expect(at(signedRecord({ phase: "done" }))).not.toHaveProperty("relanding")
   })
 
   it("counts the refunds and the move's parts it is on", () => {
@@ -238,44 +296,62 @@ describe("selectBackupScreen, a saved rotation", () => {
     const manager = createdRecord({ backup: { ...createdRecord().backup, prfAaguid: BITWARDEN } })
     expect(at(manager, null)).toMatchObject({ savedIn: { manager: providerNameFor(BITWARDEN) } })
     expect(at(signedRecord({ phase: "funded", ...landing }))).toMatchObject({
-      paid: (6n * DAI) / 10n,
+      paid: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
     })
   })
 
-  it("counts the time left from the funding against the add's quote, late well past it", () => {
+  it("counts the time left from the funding's row and release, late well past the quote", () => {
     const record = signedRecord({
       phase: "funded",
       ...sent(0),
       plan: { ...PLAN, takesMs: 40 * MIN },
     })
-    expect(at(record, {}, { now: 15 * MIN })).toMatchObject({
-      timing: { takesMs: 40 * MIN, leftMs: 25 * MIN },
+    const release = RELEASE
+    const tail = TAIL * 1000
+    const landed: BackupFundingRow = { phase: "awaiting_proven", startTime: 0, minedAt: 2 * MIN }
+    const timed = { funding: landed, release }
+    expect(at(record, {}, { now: 5 * MIN, ...timed })).toMatchObject({
+      timing: { leftMs: 2 * MIN + 600_000 + tail - 5 * MIN },
     })
-    expect(at(record, {}, { now: 15 * MIN })).not.toHaveProperty("delay")
-    expect(at(record, {}, { now: 60 * MIN })).toMatchObject({
+    expect(at(record, {}, { now: 5 * MIN, ...timed })).not.toHaveProperty("delay")
+    // Run out well before the quote: nothing left, and not yet late.
+    expect(at(record, {}, { now: 25 * MIN, ...timed })).toMatchObject({ timing: { leftMs: 0 } })
+    expect(at(record, {}, { now: 25 * MIN, ...timed })).not.toHaveProperty("delay")
+    // The row's own tip picks the faster release.
+    expect(
+      at(record, {}, { now: 5 * MIN, funding: { ...landed, proverTip: "5" }, release }),
+    ).toMatchObject({ timing: { leftMs: 2 * MIN + 180_000 + tail - 5 * MIN } })
+    // No row or no release read yet: no time, while the delay still follows the quote.
+    expect(at(record, {}, { now: 5 * MIN, release })).not.toHaveProperty("timing")
+    expect(at(record, {}, { now: 5 * MIN, funding: landed })).not.toHaveProperty("timing")
+    expect(at(record, {}, { now: 60 * MIN, ...timed })).toMatchObject({
       timing: { leftMs: 0 },
       delay: "late",
     })
+    expect(at(record, {}, { now: 60 * MIN })).toMatchObject({ delay: "late" })
     // Reopened long after paying: the driver's first answer may find the add done.
-    expect(at(record, null, { now: 60 * MIN })).not.toHaveProperty("delay")
-    // A phase the add moved to keeps the delay the page already knew of.
+    expect(at(record, null, { now: 60 * MIN, ...timed })).not.toHaveProperty("delay")
+    // A phase the add moved to keeps the delay the page already knew of, with nothing left to wait.
     const swept = { ...record, phase: "swept" as const }
     expect(
       select({
         saved: swept,
         drive: { record: swept, approving: false, checkedAt: 0 },
         now: 60 * MIN,
+        ...timed,
       }),
-    ).toMatchObject({ delay: "late" })
+    ).toMatchObject({ timing: { leftMs: 0 }, delay: "late" })
     // The user's recheck keeps the sheet it was tapped on, spinning.
     const rechecking = { record, resume: {}, approving: false, rechecking: true as const }
     expect(select({ saved: record, drive: rechecking, now: 60 * MIN })).toMatchObject({
       delay: "late",
       checking: true,
     })
-    // A funding sent before the clock's tick never reads as more than the quote.
-    expect(at(record, {}, { now: -MIN })).toMatchObject({ timing: { leftMs: 40 * MIN } })
-    expect(at(signedRecord({ phase: "published", ...landing }))).not.toHaveProperty("timing")
+    // Before the funding lands there is nothing to count from.
+    const sending: BackupFundingRow = { phase: "submitting", startTime: 0 }
+    expect(
+      at(signedRecord({ phase: "published", ...landing }), {}, { funding: sending, release }),
+    ).not.toHaveProperty("timing")
   })
 
   it("keeps the pay step while the funding's prompt or proof is out, with nothing paid", () => {
@@ -319,7 +395,7 @@ describe("selectBackupScreen, a saved rotation", () => {
     expect(at(done, {}, { keys: both })).toEqual({
       id: "done",
       keys: both.keys,
-      paid: (6n * DAI) / 10n,
+      paid: { sent: 2n * DAI, credited: (14n * DAI) / 10n },
     })
     expect(at(signedRecord({ phase: "done" }))).toEqual({
       id: "done",
@@ -336,6 +412,148 @@ describe("selectBackupScreen, a saved rotation", () => {
         drive: { record: other, resume: { wait: "funding" }, approving: false },
       }),
     ).toMatchObject({ id: "approve", checking: true })
+  })
+})
+
+describe("selectBackupScreen, the move's rows", () => {
+  const TOKENS = { main: "0xMAIN", savings: ["0xsave", "0xVAULT"] }
+  type Run = NonNullable<BackupRotationRecord["move"]>["runs"][number]
+  type Chunk = Run["chunks"][number]
+  type Link = NonNullable<BackupRotationRecord["refunds"]>["links"][number]
+  const chunk = (token: string, state: Chunk["state"], over: Partial<Chunk> = {}): Chunk => ({
+    token,
+    amount: "1",
+    state,
+    ...over,
+  })
+  const run = (chunks: Chunk[]): Run => ({
+    plannedAt: 1,
+    m: chunks.length,
+    depositBound: false,
+    chunks,
+  })
+  const links = (...states: Link["state"][]) => ({
+    refunds: { links: states.map((state, i) => ({ link: `l${i}`, state })) },
+  })
+  const rows = (over: Partial<BackupRotationRecord>, tokens: MoveTokens | null = TOKENS) => {
+    const screen = at(movedRecord(over), {}, tokens ? { tokens } : {})
+    return screen.id === "finish" ? screen.progress.rows : undefined
+  }
+
+  it("takes the paylinks back first, one row standing for the balances until planned", () => {
+    expect(rows(links("planned", "mined", "skipped"))).toEqual([
+      { kind: "links", count: 2, state: "next" },
+      { kind: "funds", state: "todo" },
+    ])
+    expect(rows(links("submitted", "planned"))).toMatchObject([{ state: "confirming" }, {}])
+    expect(rows(links("claimed"))).toMatchObject([{ state: "sending" }, {}])
+  })
+
+  it("shows no rows with no link left to take back and no run, or before the tokens are read", () => {
+    expect(rows({})).toBeUndefined()
+    expect(rows(links("skipped", "skipped"))).toBeUndefined()
+    expect(rows(links("mined"))).toBeUndefined()
+    expect(rows(links("planned"), null)).toBeUndefined()
+    const planned = { move: { runs: [run([chunk("0xmain", "planned")])] } }
+    expect(rows(planned, null)).toBeUndefined()
+  })
+
+  it("decides each balance from its own chunks, Main first, two active at once", () => {
+    const move = (...chunks: Chunk[]) => rows({ move: { runs: [run(chunks)] } })
+    // The next send goes out while an earlier one is included.
+    expect(move(chunk("0xSAVE", "claimed"), chunk("0xmain", "included"))).toEqual([
+      { kind: "main", state: "confirming" },
+      { kind: "savings", state: "sending" },
+    ])
+    expect(move(chunk("0xmain", "included"), chunk("0xsave", "planned"))).toEqual([
+      { kind: "main", state: "confirming" },
+      { kind: "savings", state: "next" },
+    ])
+    expect(
+      move(chunk("0xmain", "mined"), chunk("0xmain", "mined"), chunk("0xsave", "planned")),
+    ).toEqual([
+      { kind: "main", state: "done" },
+      { kind: "savings", state: "next" },
+    ])
+    // Nothing is sent while a send is out, or while a reverted inclusion is read again.
+    expect(move(chunk("0xmain", "submitted"), chunk("0xsave", "planned"))).toEqual([
+      { kind: "main", state: "confirming" },
+      { kind: "savings", state: "todo" },
+    ])
+    expect(
+      move(chunk("0xmain", "included", { effect: "reverted" }), chunk("0xmain", "planned")),
+    ).toEqual([{ kind: "main", state: "confirming" }])
+    expect(move(chunk("0xmain", "mined"), chunk("0xmain", "planned"))).toEqual([
+      { kind: "main", state: "next" },
+    ])
+  })
+
+  it("names a token that is neither Main's nor Savings' as another balance, last", () => {
+    expect(
+      rows({ move: { runs: [run([chunk("0xelse", "planned"), chunk("0xmain", "mined")])] } }),
+    ).toEqual([
+      { kind: "main", state: "done" },
+      { kind: "other", state: "next" },
+    ])
+    const savings = { move: { runs: [run([chunk("0xsave", "mined")])] } }
+    expect(rows(savings, { main: "0xmain", savings: [] })).toEqual([
+      { kind: "other", state: "done" },
+    ])
+  })
+
+  it("counts every vault's shares in the one Savings row", () => {
+    const move = (...chunks: Chunk[]) => rows({ move: { runs: [run(chunks)] } })
+    expect(move(chunk("0xsave", "mined"), chunk("0xvault", "planned"))).toEqual([
+      { kind: "savings", state: "next" },
+    ])
+    expect(move(chunk("0xsave", "mined"), chunk("0xvault", "mined"))).toEqual([
+      { kind: "savings", state: "done" },
+    ])
+  })
+
+  it("keeps the paylinks row done beside a run only when a link was taken back", () => {
+    const move = { runs: [run([chunk("0xmain", "planned")])] }
+    expect(rows({ ...links("mined", "skipped"), move })).toEqual([
+      { kind: "links", count: 1, state: "done" },
+      { kind: "main", state: "next" },
+    ])
+    expect(rows({ ...links("skipped"), move })).toEqual([{ kind: "main", state: "next" }])
+  })
+
+  it("builds the rows from the latest run, and for a paused move", () => {
+    const move = {
+      runs: [run([chunk("0xmain", "mined")]), run([chunk("0xsave", "submitted")])],
+    }
+    expect(rows({ move })).toEqual([{ kind: "savings", state: "confirming" }])
+    const paused = parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }), move })
+    expect(at(paused, {}, { tokens: TOKENS })).toMatchObject({
+      paused: true,
+      progress: { rows: [{ kind: "savings", state: "confirming" }] },
+    })
+  })
+
+  it("leaves the counts of refunds and chunks as they are beside the rows", () => {
+    const record = {
+      ...links("mined", "planned"),
+      move: { runs: [{ ...run([chunk("0xmain", "mined")]), m: 3 }] },
+    }
+    expect(at(movedRecord(record), {}, { tokens: TOKENS })).toMatchObject({
+      progress: { refunds: { landed: 1, total: 2 }, moved: { included: 1, total: 3 } },
+    })
+  })
+
+  it("counts the chunks sent that no block holds yet, apart from the chunks in", () => {
+    const progress = (...chunks: Chunk[]) => {
+      const screen = at(movedRecord({ move: { runs: [run(chunks)] } }))
+      return screen.id === "finish" ? screen.progress : undefined
+    }
+    expect(progress(chunk("0xmain", "submitted"), chunk("0xsave", "planned"))).toMatchObject({
+      moved: { included: 0, total: 2 },
+      out: 1,
+    })
+    expect(progress(chunk("0xmain", "included"), chunk("0xsave", "claimed"))).not.toHaveProperty(
+      "out",
+    )
   })
 })
 
@@ -412,6 +630,155 @@ describe("selectBackupScreen, a parked or ended rotation", () => {
       at(signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } })),
     ).toMatchObject({ id: "recovery", state: "recovered" })
     expect(at(parked("stranded", { suspended: "done" }))).toMatchObject({ extra: true })
+  })
+
+  it("shows no finished record the user left, unless it parked over its funding since", () => {
+    const left = signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) })
+    expect(pendingRecord(KEYS, left)).toBeNull()
+    expect(at(left)).toMatchObject({ id: "keys" })
+    expect(at(parked("stranded", { suspended: "done", dismissed: true }))).toMatchObject({
+      id: "recovery",
+      extra: true,
+    })
+  })
+})
+
+describe("selectAddStep", () => {
+  /** The driver's lane for `record`, as `at` builds it. */
+  const drive = (record: BackupRotationRecord, resume: ResumeAnswer = {}) => ({
+    record,
+    resume,
+    approving: false,
+  })
+  /**
+   * Each phase, with the screen its sheet opens on, the step Home and Settings show, and how the
+   * Passkeys sheet closes.
+   */
+  type Row = [
+    BackupRotationRecord,
+    ResumeAnswer,
+    BackupScreen["id"],
+    AddStep["kind"] | undefined,
+    ReturnType<typeof selectSheetClose>,
+  ]
+  const phases: Row[] = [
+    [createdRecord(), {}, "approve", "resume", "asks"],
+    [signedRecord(), {}, "approve", "resume", "asks"],
+    [signedRecord({ phase: "published" }), { wait: "funding" }, "approve", "resume", "asks"],
+    [signedRecord({ phase: "published", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "funded", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "swept", ...landing }), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "installed" }), {}, "adding", "adding", "holds"],
+    [parked("route", landing), {}, "adding", "adding", "holds"],
+    [signedRecord({ phase: "rerooted" }), {}, "finish", "adding", "asks"],
+    [movedRecord(), { wait: "approval" }, "finish", "finish", "asks"],
+    [movedRecord(), { wait: "uses" }, "finish", "adding", "holds"],
+    [movedRecord(), { wait: "link" }, "finish", "adding", "holds"],
+    [
+      parked("move", { suspended: "moved", ...sent(5, { outcome: "swept" }) }),
+      {},
+      "finish",
+      "finish",
+      "asks",
+    ],
+    [signedRecord({ phase: "done" }), {}, "done", undefined, "closes"],
+    [signedRecord({ phase: "conflict" }), {}, "failed", undefined, "closes"],
+    [parked("route", { suspended: "signed" }), {}, "failed", undefined, "closes"],
+    [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", undefined, "closes"],
+    [
+      signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
+      {},
+      "recovery",
+      undefined,
+      "closes",
+    ],
+  ]
+
+  it("follows the screen the add's sheet opens on, for every phase", () => {
+    for (const [record, resume, screen, step, closing] of phases) {
+      expect(at(record, resume).id).toBe(screen)
+      expect(selectAddStep(record, { drive: drive(record, resume) })?.kind).toBe(step)
+      expect(selectSheetClose(record, drive(record, resume))).toBe(closing)
+    }
+  })
+
+  it("says a payment already going out, or a step the sheet calls late, is with the network", () => {
+    const paying = signedRecord({
+      phase: "published",
+      fundings: sent(5).fundings.map(({ txHash: _, ...f }) => f),
+    })
+    expect(at(paying, null)).toMatchObject({ id: "approve", sending: true })
+    expect(selectAddStep(paying, { drive: drive(paying) })).toEqual({ kind: "adding" })
+    const delayed = { kind: "adding", delayed: true }
+    expect(selectAddStep(parked("route", landing))).toEqual(delayed)
+    expect(selectAddStep(movedRecord(), { drive: drive(movedRecord(), { wait: "uses" }) })).toEqual(
+      delayed,
+    )
+  })
+
+  it("asks for the last approval only while the move waits on the user's tap", () => {
+    const record = movedRecord()
+    const approving = { ...drive(record, { wait: "approval" }), approving: true }
+    expect(selectAddStep(record, { drive: approving })).toEqual({ kind: "adding" })
+    // The driver's answer for another attempt has no say.
+    const other = drive({ ...record, attemptId: "attempt-2" }, { wait: "approval" })
+    expect(selectAddStep(record, { drive: other })).toEqual({ kind: "adding" })
+  })
+
+  it("names no step for a finished add the user left, nor while the records do not read", () => {
+    expect(selectAddStep(signedRecord({ phase: "done", dismissed: true }))).toBeUndefined()
+    for (const saved of [null, "loading", "unreadable"] as const)
+      expect(selectAddStep(saved)).toBeUndefined()
+  })
+
+  it("counts the time left the sheet shows, and none once the add is late", () => {
+    const record = signedRecord({
+      phase: "funded",
+      ...sent(0),
+      plan: { ...PLAN, takesMs: 40 * MIN },
+    })
+    const funding: BackupFundingRow = { phase: "awaiting_proven", startTime: 0, minedAt: 2 * MIN }
+    const timed = { drive: drive(record), funding, release: RELEASE }
+    const sheet = at(record, {}, { now: 5 * MIN, funding, release: RELEASE })
+    expect(sheet).toMatchObject({ id: "adding", timing: { leftMs: expect.any(Number) } })
+    expect(selectAddStep(record, { ...timed, now: 5 * MIN })).toEqual({
+      kind: "adding",
+      leftMs: sheet.id === "adding" ? sheet.timing?.leftMs : undefined,
+    })
+    expect(selectAddStep(record, { ...timed, now: 60 * MIN })).toEqual({
+      kind: "adding",
+      delayed: true,
+    })
+    // Without the clock or the release there is nothing to count.
+    expect(selectAddStep(record, timed)).toEqual({ kind: "adding" })
+    expect(selectAddStep(record, { drive: drive(record), now: 5 * MIN })).toEqual({
+      kind: "adding",
+    })
+  })
+})
+
+describe("selectAddBadge", () => {
+  it.each([
+    ["on its tracker", signedRecord(), "finishSetup"],
+    ["off its tracker", signedRecord({ phase: "conflict" }), "pending"],
+    [
+      "finished and left",
+      signedRecord({ phase: "done", dismissed: true, ...sent(5, { outcome: "swept" }) }),
+      undefined,
+    ],
+  ] as const)("badges Settings' Passkeys row for a saved add %s", (_, saved, badge) => {
+    expect(selectAddBadge(saved)).toBe(badge)
+  })
+})
+
+describe("promptsLine", () => {
+  it.each([
+    [3, "count"],
+    [1, "one"],
+    [0, "none"],
+    ["several", "several"],
+  ] as const)("counts %s prompts left with the %s line", (left, line) => {
+    expect(promptsLine(left)).toBe(line)
   })
 })
 
@@ -511,6 +878,18 @@ describe("selectBackupScreen, the add", () => {
     }
   })
 
+  it("checks while the keys read again, and leaves a saved attempt as it is", () => {
+    expect(select({ entry: entry() })).toMatchObject({ id: "keys", add: { kind: "ready" } })
+    expect(select({ keysRefreshing: true, entry: entry() })).toMatchObject({
+      id: "keys",
+      add: { kind: "checking" },
+    })
+    const published = signedRecord({ phase: "published" })
+    expect(at(published, {}, { keysRefreshing: true, entry: entry() })).toEqual(
+      at(published, {}, { entry: entry() }),
+    )
+  })
+
   it("lists every condition, and routes the first passkey and the network to theirs", () => {
     const facts = { ...FACTS, balance: DAI, withdrawalInFlight: true }
     const low = select({ entry: entry({ facts }), start: "intro" })
@@ -577,11 +956,47 @@ describe("selectBackupScreen, the add", () => {
     })
   })
 
-  it("quotes the add's cost and time on A2", () => {
-    const quote = { total: DAI, fixed: DAI / 2n, network: DAI / 2n, takesMs: 45 * 60_000 }
-    expect(select({ entry: entry({ facts: { ...FACTS, quote } }), start: "intro" })).toMatchObject({
-      id: "intro",
-      quote,
+  it("quotes the add's cost and time on A2 at the speed the pay step opens on", () => {
+    const quote = { total: (6n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 10n }
+    const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
+    const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
+      select({ entry: entry({ facts: { ...FACTS, quote, ...facts } }), start: "intro", ...over })
+    const cost = { funding, fixed: quote.fixed }
+    expect(intro()).toMatchObject({ id: "intro", cost })
+    expect(intro()).not.toHaveProperty("eta")
+    expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
+    // Faster where the offer's tip is worth it, its tip in the cost.
+    const tip = DAI / 10n
+    const offer: FasterWithdrawal = {
+      proverTip: tip,
+      standardEtaSeconds: 600,
+      tippedEtaSeconds: 180,
+      worstSpeedupSeconds: 420,
+      measured: true,
+    }
+    expect(intro({ release: RELEASE, offer })).toMatchObject({
+      eta: 120 + 180 + TAIL,
+      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
+    })
+    const standard = { eta: 120 + 600 + TAIL, cost }
+    expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
+      standard,
+    )
+    // A balance that funds the add but not the tip on top opens the pay step on Standard.
+    const short = { fits: (amount: bigint) => amount <= funding.sent }
+    expect(intro({ release: RELEASE, offer }, short)).toMatchObject(standard)
+  })
+
+  it("shows the balance's own sheet when a short balance is all that holds the add", () => {
+    const short = { ...FACTS, balance: DAI }
+    expect(select({ entry: entry({ facts: short }), start: "intro" })).toEqual({
+      id: "lowBalance",
+      need: 2n * DAI,
+      have: DAI,
+    })
+    const more = { ...short, withdrawalInFlight: true }
+    expect(select({ entry: entry({ facts: more }), start: "intro" })).toMatchObject({
+      id: "blocked",
     })
   })
 

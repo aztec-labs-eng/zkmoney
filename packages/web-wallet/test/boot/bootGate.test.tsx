@@ -12,26 +12,27 @@ import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
-const h = vi.hoisted(() => ({
-  app: vi.fn(),
-  store: { close: vi.fn(async () => {}) },
-  createPxeStore: vi.fn(),
-  nodeRollup: "",
-  profileRollup: "",
-  nodeDigest: undefined as string | undefined,
-  readPortal: vi.fn(),
-  reload: vi.fn(async () => {}),
-}))
+const h = vi.hoisted(() => {
+  const createPxeStore = vi.fn()
+  return {
+    app: vi.fn(),
+    store: { close: vi.fn(async () => {}) },
+    createPxeStore,
+    opfs: { createPxeStore, opfsAvailable: async () => false },
+    nodeRollup: "",
+    profileRollup: "",
+    nodeDigest: undefined as string | undefined,
+    readPortal: vi.fn(),
+    reload: vi.fn(async () => {}),
+  }
+})
 vi.mock("../../src/App", () => ({
   App: (props: unknown) => {
     h.app(props)
     return <div>Wallet ready</div>
   },
 }))
-vi.mock("../../src/platform/storage/createPxeStore", () => ({
-  createPxeStore: h.createPxeStore,
-  opfsAvailable: async () => false,
-}))
+vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createNode: () => ({
@@ -283,16 +284,19 @@ describe("BootGate", () => {
 
   it("retries a configuration failure", async () => {
     stubLocks(new FakeLocks())
+    // Build the retry's page up front: importing its modules inside the retry can outlast a flush.
+    const ready = await booted()
     const resolveBoot = vi
       .fn<() => Promise<PageBoot>>()
       .mockRejectedValueOnce(new Error("profile unreachable"))
-      .mockImplementationOnce(booted)
+      .mockResolvedValueOnce(ready)
     await render(resolveBoot)
     expect(container.textContent).toContain("profile unreachable")
     expect(h.app).not.toHaveBeenCalled()
     await act(async () => container.querySelector<HTMLButtonElement>("button")!.click())
-    await flush()
     expect(resolveBoot).toHaveBeenCalledTimes(2)
+    await act(() => resolveBoot.mock.results[1]!.value)
+    await flush()
     expect(container.textContent).toContain("Wallet ready")
   })
 })

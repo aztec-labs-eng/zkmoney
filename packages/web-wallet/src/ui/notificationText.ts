@@ -13,13 +13,16 @@ import {
   truncateMiddle,
   shortenAddressSm,
   type BridgeActivityItem,
+  type BurnMove,
+  type MoveDirection,
   type NotificationAbout,
   type NotificationEntry,
   type PaylinkRecord,
   type TokenTransaction,
   type WithdrawalPhase,
+  bridgeInReturned,
 } from "@obsidion/front-core"
-import type { ConfigBridge } from "@obsidion/config-client"
+import type { AcrossBridge } from "@obsidion/config-client"
 import { itemNote } from "../features/migration/residualNotes"
 import { operationText } from "../features/operations/operationEntries"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
@@ -62,8 +65,22 @@ function receiveFrom(tx: TokenTransaction): string {
 const paylinkAmount = (tx: PaylinkRecord | undefined) =>
   tx?.token ? fmt(copy.paylink.amount, { amount: dollars(tx.amountAtomic, tx.token.decimals) }) : ""
 
-const savingsOf = (item: BridgeActivityItem) =>
-  item.kind === "bridge.withdrawal" ? item.record.skyMove : undefined
+/**
+ * The Savings move a burn funds, on either rail: a Sky burn's record names it, a vault burn's move
+ * does. `value` is the dollars a move out burns, where its record holds them.
+ */
+const savingsOf = ({
+  item,
+  move,
+}: {
+  item: BridgeActivityItem
+  move?: BurnMove
+}): { direction: MoveDirection; value?: string; intoHoldingId?: string } | undefined =>
+  item.kind === "bridge.withdrawal" ? item.record.skyMove ?? move : undefined
+
+/** A swap stays in Savings, so it is not named a move to Main. */
+const savingsLabel = (savings: { direction: MoveDirection; intoHoldingId?: string }) =>
+  savings.intoHoldingId === undefined ? savingsMoveLabel(savings.direction) : copy.bridge.switching
 
 const bridgeOutOf = (item: BridgeActivityItem) =>
   item.kind === "bridge.withdrawal" ? item.record.bridgeOut : undefined
@@ -72,8 +89,9 @@ const bridgeOutOf = (item: BridgeActivityItem) =>
  * The figure a bridge entry names: a withdrawal its burn, a deposit what credits the balance (a
  * recovery returns the whole balance), ETH in ETH, a move out of Savings its dollar value.
  */
-function bridgeAmount(item: BridgeActivityItem): string {
-  const savings = savingsOf(item)
+function bridgeAmount(about: { item: BridgeActivityItem; move?: BurnMove }): string {
+  const { item } = about
+  const savings = savingsOf(about)
   if (savings?.direction === "out")
     return savings.value === undefined ? copy.bridge.fromSavings : dollars(BigInt(savings.value))
   if (item.kind === "bridge.withdrawal") return dollarsOf(item.record.amount)
@@ -84,6 +102,15 @@ function bridgeAmount(item: BridgeActivityItem): string {
   return isNativeEth(item.record.tokenAddress)
     ? fmt(copy.bridge.eth, { amount: tokenAmount(figure) })
     : dollarsOf(figure)
+}
+
+/** What a bridge-out landed: the fill's amount, else the quote's floor, in its output token. */
+function bridgeOutArrived(item: BridgeActivityItem): string | undefined {
+  if (item.kind !== "bridge.withdrawal") return undefined
+  const { bridgeOut, swapOutput, swapOutputDecimals } = item.record
+  if (!bridgeOut || swapOutput === undefined || swapOutputDecimals === undefined) return undefined
+  const atomic = BigInt(bridgeOut.filledAmount ?? bridgeOut.minReceived)
+  return `${tokenAmount(formatUnits(atomic, swapOutputDecimals))} ${swapOutput}`
 }
 
 /** The phases a withdrawal spends releasing its burn on Ethereum. */
@@ -102,13 +129,13 @@ function withdrawalLive(phase: WithdrawalPhase, destination: string | undefined)
 
 function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): NotificationText {
   const { item, migration, reason } = about
-  const savings = savingsOf(item)
+  const savings = savingsOf(about)
   const withdrawal = item.kind === "bridge.withdrawal"
   const bridgeOut = bridgeOutOf(item)
   const title = migration
     ? copy.bridge.upgrading
     : savings
-    ? savingsMoveLabel(savings.direction)
+    ? savingsLabel(savings)
     : bridgeOut
     ? fmt(copy.bridge.bridgeOutLive, { chain: bridgeOut.chainName })
     : withdrawal
@@ -116,7 +143,7 @@ function bridgeLive(about: Extract<NotificationAbout, { kind: "bridgeLive" }>): 
       ? copy.bridge.paylinkWithdrawalLive
       : copy.bridge.withdrawalLive
     : copy.bridge.depositLive
-  const amount = bridgeAmount(item)
+  const amount = bridgeAmount(about)
   if (savings) return { title, description: amount }
   const label = reason
     ? SIPA_PROCESSING_COPY[reason].short
@@ -130,7 +157,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
   const { item, outcome, migration } = about
   const done = outcome === "done"
   const recovered = item.record.phase === "recovered"
-  const savings = savingsOf(item)
+  const savings = savingsOf(about)
   const bridgeOut = bridgeOutOf(item)
   const what = bridgeOut
     ? copy.bridge.bridgeOut
@@ -144,7 +171,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
         : copy.bridge.upgradeFailed
       : savings
       ? done
-        ? savingsMoveLabel(savings.direction)
+        ? savingsLabel(savings)
         : copy.bridge.moveFailed
       : item.kind === "bridge.withdrawal"
       ? fmt(recovered ? copy.bridge.recovered : done ? copy.bridge.complete : copy.bridge.failed, {
@@ -157,14 +184,17 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
       : copy.bridge.depositFailed
   const failure = item.kind === "bridge.withdrawal" ? withdrawalFailureText(item.record) : undefined
   if (!done) return { title, description: failure ?? copy.bridge.tapForDetails }
-  const amount = bridgeAmount(item)
+  const amount = bridgeAmount(about)
   // A move's release is in; the move itself finishes when the destination claims the deposit.
   const description = recovered
     ? fmt(copy.bridge.returned, { amount })
     : savings
     ? amount
     : bridgeOut
-    ? fmt(copy.bridge.arrivedOn, { amount, chain: bridgeOut.chainName })
+    ? fmt(copy.bridge.arrivedOn, {
+        amount: bridgeOutArrived(item) ?? amount,
+        chain: bridgeOut.chainName,
+      })
     : item.kind === "bridge.withdrawal"
     ? fmt(copy.bridge.sentToEthereum, { amount })
     : fmt(copy.bridge.arrived, { amount })
@@ -174,7 +204,7 @@ function bridgeEnded(about: Extract<NotificationAbout, { kind: "bridgeEnded" }>)
 /** Origin amounts in the origin token's decimals. A payment to someone else names its payee. */
 function bridgeInEnded(
   about: Extract<NotificationAbout, { kind: "bridgeInEnded" | "paymentBridgeEnded" }>,
-  bridge?: ConfigBridge,
+  bridge?: AcrossBridge,
 ): NotificationText {
   const { record } = about
   const words = copy.bridgeIn
@@ -193,24 +223,35 @@ function bridgeInEnded(
         }
       : { title: words.filled, description: fmt(words.filledDescription, { amount }) }
   }
-  const amount = tokenFigure(
+  // What comes back is what Across bridged, which an origin swap or wrap makes another token: the
+  // refund then names both.
+  const sent = tokenFigure(
     formatUnits(BigInt(record.inputAmount), record.inputDecimals),
     record.symbol,
   )
+  const back = bridgeInReturned(record)
+  const returned = tokenFigure(formatUnits(back.amount, back.decimals), back.symbol)
   const network =
     bridge?.chains.find((c) => c.chainId === record.originChainId)?.name ?? words.otherChain
+  const figures = { amount: sent, returned, network }
   switch (record.status) {
     case "refunded":
       return {
         title: words.refunded,
-        description: fmt(words.refundedDescription, { amount, network }),
+        description: fmt(
+          back.other ? words.refundedAsDescription : words.refundedDescription,
+          figures,
+        ),
       }
     case "failed":
-      return { title: words.failed, description: fmt(words.failedDescription, { amount, network }) }
+      return { title: words.failed, description: fmt(words.failedDescription, figures) }
     default:
       return {
         title: words.expired,
-        description: fmt(words.expiredDescription, { amount, network }),
+        description: fmt(
+          back.other ? words.expiredAsDescription : words.expiredDescription,
+          figures,
+        ),
       }
   }
 }
@@ -281,7 +322,7 @@ function eventText(about: Extract<NotificationAbout, { kind: "event" }>): Notifi
 /** `bridge` names a bridge-in's origin chain. */
 export function notificationText(
   entry: Pick<NotificationEntry, "about">,
-  bridge?: ConfigBridge,
+  bridge?: AcrossBridge,
 ): NotificationText {
   const { about } = entry
   switch (about.kind) {

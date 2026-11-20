@@ -11,12 +11,11 @@ import {
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
-  useScreener,
   type PendingRegistrationRecord,
   type RegistrationStage,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { useSipaRecord } from "../../sipa/useDepositWatch"

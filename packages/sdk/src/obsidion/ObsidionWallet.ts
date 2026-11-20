@@ -33,9 +33,11 @@ import {
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
 import {
   createPXE as createPXELazy,
+  type NotesFilter,
   type PXE,
   type PXECreationOptions,
 } from "@aztec-labs/pxe/client/lazy"
+import type { NoteDao } from "@aztec-labs/stdlib/note"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import {
   ObsidionAccountContractManager,
@@ -84,6 +86,7 @@ import {
   type DefaultAccountEntrypointOptions,
 } from "@aztec-labs/entrypoints/account"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
+import type { Hex } from "viem"
 import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
@@ -213,8 +216,12 @@ export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsase
 /**
  * Awaited with the proven tx's hash and its expiry before the node takes it; a rejection sends
  * nothing. `expiresAtMs` is the kernel expiry as {@link txExpiresAtMs} caps it.
+ * `finalizationRequests` are the staged finalizer's, one per withdrawal the tx makes.
  */
-export type TxHashCallback = (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
+export type TxHashCallback = (
+  txHash: string,
+  tx: { expiresAtMs: number; finalizationRequests?: Hex[] },
+) => Promise<void>
 
 /**
  * When a tx is dead for sure: the kernel's `expirationTimestamp` (UInt64 seconds) capped at 24h
@@ -740,6 +747,16 @@ export class ObsidionWallet extends BaseWallet {
     return this.readAtOneAnchor(read, {})
   }
 
+  /**
+   * `PXE.debug.getNotes`, the one note-preimage read. It syncs PXE whatever the wallet holds, so it
+   * runs between snapshots, never inside one. Do not await it inside a snapshot's read.
+   */
+  getNotes(filter: NotesFilter): Promise<NoteDao[]> {
+    const turn = this.snapshots.then(() => this.pxe.debug.getNotes(filter))
+    this.snapshots = turn.catch(() => {})
+    return turn
+  }
+
   /** Queued behind any snapshot in flight, so each one's entry sync follows the call. */
   private readAtOneAnchor<P>(
     read: () => Promise<P>,
@@ -967,6 +984,7 @@ export class ObsidionWallet extends BaseWallet {
       // A throw here is a plain rejection: nothing was proven.
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
+      let finalizationRequests: Hex[] | undefined
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
         // Fee options were derived from the simulated feePayer and are not recomputed.
@@ -984,6 +1002,7 @@ export class ObsidionWallet extends BaseWallet {
           )
         }
         effectivePayload = finalized.payload
+        finalizationRequests = finalized.finalizationRequests
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
           // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
@@ -1144,7 +1163,7 @@ export class ObsidionWallet extends BaseWallet {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
           }
           const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
-          await opts.onTxHash?.(txHash.toString(), { expiresAtMs })
+          await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
 
           // The op id and the client-side txHash let the caller stamp the real hash on its row
           // before submit (`trackSubmission`), without waiting for the post-mining patch.

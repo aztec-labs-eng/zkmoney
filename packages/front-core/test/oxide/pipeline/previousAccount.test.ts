@@ -2,8 +2,8 @@
 /** A rotated wallet's old account: what the sign-in's history pass and a later check do with it. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { STUCK_SWEEP_MS } from "../../../src/core/services/deposits/sipaStuck"
-import { selectFeed, type FeedSources } from "../../../src/engine/activityFeed"
-import type { SipaDeposit } from "../../../src/engine/sipaDeposits"
+import { selectFeed, type FeedSources } from "../../../src/engine/feed/activityFeed"
+import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import { DAI, pipelineWorld, RECIPIENT } from "./world"
 
 const ONE = 10n ** 18n
@@ -18,7 +18,8 @@ const feed = (deposit: SipaDeposit, now: number) => {
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set(), loaded: true },
-    moves: { records: [], hydrated: true },
+    moves: { records: [], loaded: true, failed: false },
+    movesReplayed: true,
     oldVersionWithdrawals: [],
     processing: new Map(),
     catchingUp: false,
@@ -50,7 +51,7 @@ describe("a payment to the old account while signed out", () => {
     expect(kept).toMatchObject({ phase: "claimed", amount: "0.9" })
     const later = Date.now() + STUCK_SWEEP_MS
     // A replayed deposit shows once the bridge-in rebuild has read its funding receipt.
-    expect(feed({ ...kept, funding: "transfer" }, later)).toMatchObject([
+    expect(feed({ ...kept, funding: "plain" }, later)).toMatchObject([
       { kind: "deposit", offer: null },
     ])
 

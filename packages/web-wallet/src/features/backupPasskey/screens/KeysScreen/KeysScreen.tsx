@@ -1,4 +1,5 @@
 import { InfoBox, KeyStatusRow, SheetCard, SheetShell } from "@obsidion/web-ds"
+import { reportAddTapped } from "../../backupFunnel"
 import { panelCopy } from "../../backupPasskeyCopy"
 import type { BackupKey, BackupScreenProps } from "../../backupScreen"
 import copy from "./KeysScreen.copy"
@@ -13,7 +14,7 @@ const keyDetail = (key: BackupKey): string =>
   [key.name, key.provider].filter(Boolean).join(" · ") ||
   (key.signsHere ? copy.current : copy.added)
 
-/** A1: the account's keys with the backup missing, and the button that starts the add. */
+/** A1: the account's keys, the backup missing among them, and the button that starts the add. */
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, add, busy } = screen
   // The modal lists these keys itself.
@@ -31,7 +32,10 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
       {...(add.kind !== "none" && {
         primary: {
           label: copy.add,
-          onClick: () => actions.start("intro"),
+          onClick: () => {
+            reportAddTapped(add)
+            actions.start("intro")
+          },
           loading: add.kind === "checking" || busy,
           testId: "backup-start",
         },
@@ -51,7 +55,7 @@ export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
               status="added"
             />
           ))}
-          <KeyStatusRow name={copy.roles.backup} detail={copy.notAdded} status="missing" />
+          <KeyStatusRow name={copy.roles.backup} detail={copy.notAdded} />
         </SheetCard>
       )}
     </SheetShell>

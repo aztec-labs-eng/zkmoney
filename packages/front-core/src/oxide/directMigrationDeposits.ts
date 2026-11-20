@@ -12,7 +12,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { MigrationDirectDeposit } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { directDepositKey, type SipaDeposits } from "../engine/sipaDeposits"
+import { directDepositKey, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
 import { logger } from "../utils/logger"
 import { sipaRowByPortal, type SipaRow } from "./sipaRows"

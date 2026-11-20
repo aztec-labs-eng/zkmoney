@@ -97,7 +97,6 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "deposit_swept",
   "deposit_self_swept",
   "deposit_recovered",
-  "paylink_landing_view",
   "marketing_landing_view",
   "marketing_cta_clicked",
   "marketing_film_opened",
@@ -172,6 +171,27 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "migration_step_failed",
   "migration_resumed",
   "migration_completed",
+  // The backup passkey flow (consented).
+  "backup_passkey_add",
+  "backup_passkey_sign_in",
+  "backup_rotation_unreadable",
+  "backup_nudge_shown",
+  "backup_nudge_exit",
+  "backup_sheet_opened",
+  "backup_add_tapped",
+  "backup_intro_answered",
+  "backup_place_chosen",
+  "backup_pay_submitted",
+  "backup_rotation_phase",
+  "backup_step_failed",
+  "backup_cancelled",
+  "backup_failure_answered",
+  "backup_leave_prompted",
+  "backup_block_action",
+  "backup_delayed",
+  "backup_recovery",
+  "account_history_checked",
+  "account_history_move_ended",
 ])
 
 /** Event properties referenced by seeded analytics panels. */
@@ -204,7 +224,6 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "named",
   "outcome",
   "page",
-  "path",
   "phase",
   "pooled",
   "address_source",
@@ -274,6 +293,14 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "sessions",
   "since_start_ms",
   "step",
+  "answer",
+  "block",
+  "default",
+  "delay",
+  "faster",
+  "prev_phase_ms",
+  "result",
+  "state",
   // Set by the API on consented wallet events only (routes/events.ts VIEWER_GEO_PROPS).
   "geo_country",
   "geo_region",
@@ -320,6 +347,7 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "1_10s",
   "10_60s",
   "over_60s",
+  "backup",
 ])
 
 /** Wallet usage prop values that seeded HogQL quotes, from zkmoney-api's FORWARDED_PROPS. */
@@ -520,6 +548,8 @@ export const trends = (
 
 interface FunnelOpts {
   breakdown?: string
+  /** The step, from 0, whose value the breakdown takes; the first step's when unset. */
+  breakdownStep?: number
   windowDays?: number
 }
 
@@ -536,6 +566,9 @@ const funnel = (
       funnelVizType: "steps",
       funnelWindowInterval: opts.windowDays ?? 14,
       funnelWindowIntervalUnit: "day",
+      ...(opts.breakdownStep !== undefined
+        ? { breakdownAttributionType: "step", breakdownAttributionValue: opts.breakdownStep }
+        : {}),
     },
     ...(opts.breakdown
       ? { breakdownFilter: { breakdown: opts.breakdown, breakdown_type: "event" } }
@@ -847,6 +880,12 @@ group by method, code order by failures desc`,
     },
   ],
 }
+
+const UPGRADE_DIGEST_URL = "https://aztecprotocol.slack.com/archives/C0C9C1PE3KR"
+
+/** The dashboard defaults to all environments, where its panels show staging's test token. */
+const UPGRADE_GRAFANA_URL =
+  "https://grafana.aztec-labs.com/d/oxide-observability/oxide-e28094-observability?var-env=prod&from=now-14d&to=now"
 
 export const DASHBOARDS: DashboardSpec[] = [
   {
@@ -1501,7 +1540,7 @@ group by week order by week desc`,
   {
     name: "Paylink",
     description:
-      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Landing page views carry no identifier and need no consent. Exact numbers are in the Postgres k=5 views.",
+      "Data sources that are never joined (docs/analytics/dashboards.md §5). The delayed panels read paylink_funnel: one event per link stage, about 24 hours late, under a hashed link id, dated to its UTC day and with no platform, so a Today or platform=web filter hides them. The device events are live. Both need analytics consent. Exact numbers are in the Postgres k=5 views.",
     insights: [
       {
         name: "Lifecycle funnel (delayed)",
@@ -1593,14 +1632,6 @@ group by week order by week desc`,
         query: trends([ev("paylink_ticket_paused", { label: "Paused ticket signups" })], {
           interval: "week",
           dateFrom: "-90d",
-        }),
-      },
-      {
-        name: "Landing page views (request and legacy claim links)",
-        description:
-          "Views of the paylink-web landing page; they carry no identifier. /request is payment requests; /claim is older paylinks shared through the landing page. Current paylinks open at the wallet's /link and never reach this page, so do not use it to count paylink opens.",
-        query: trends([ev("paylink_landing_view", { label: "Landing views" })], {
-          breakdown: ["path"],
         }),
       },
       {
@@ -1749,7 +1780,7 @@ order by week desc`,
   {
     name: "Wallet geography",
     description:
-      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, paylink page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
+      "Country and first-level region of consented wallet events (docs/analytics/dashboards.md §8). The API adds them from the wallet's edge; campaign, marketing page, signup and delayed paylink streams carry none, and events before the rollout have none. unknown rows are events with no recorded country. Groups under 5 devices are hidden on screen only.",
     insights: [
       {
         name: "Active wallet devices by country",
@@ -3023,24 +3054,20 @@ from (
   },
   {
     name: "Upgrade",
-    description:
-      "The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only.",
+    description: `The v5 to v6 upgrade in the wallet (docs/analytics/dashboards.md). Consenting devices only. Production chain numbers: [daily digest](${UPGRADE_DIGEST_URL}), [v5 DAI portal in Grafana](${UPGRADE_GRAFANA_URL}).`,
     insights: [
       {
         name: "Upgrade funnel",
         description:
-          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days, by old deployment.",
-        query: funnel(
-          [
-            ev("migration_prompted", {
-              label: "Prompt shown",
-              filters: [where("action", "shown")],
-            }),
-            ev("migration_started", { label: "Started" }),
-            ev("migration_completed", { label: "Completed" }),
-          ],
-          { breakdown: "source" },
-        ),
+          "The upgrade prompt shown, an upgrade started and the upgrade completed, within 14 days.",
+        query: funnel([
+          ev("migration_prompted", {
+            label: "Prompt shown",
+            filters: [where("action", "shown")],
+          }),
+          ev("migration_started", { label: "Started" }),
+          ev("migration_completed", { label: "Completed" }),
+        ]),
       },
       {
         name: "Upgrade prompt answers",
@@ -3104,6 +3131,267 @@ from (
             }),
           ],
           { breakdown: ["stage"] },
+        ),
+      },
+    ],
+  },
+  {
+    name: "Backup passkey",
+    description:
+      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the card, the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+    insights: [
+      {
+        name: "Backup prompt to protected",
+        description:
+          "From a backup card shown to the account protected, within 30 days, by the card's kind: the card opened, Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
+        query: funnel(
+          [
+            ev("backup_nudge_shown", { label: "Card shown" }),
+            ev("backup_nudge_exit", { label: "Card opened", filters: [where("control", "open")] }),
+            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+            ev("backup_pay_submitted", { label: "Paid" }),
+            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
+          ],
+          { breakdown: "kind", windowDays: 30 },
+        ),
+      },
+      {
+        name: "Backup sheet to protected",
+        description:
+          "The same from the Passkeys sheet opening on its keys screen, card or not, within 30 days: Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
+        query: funnel(
+          [
+            ev("backup_sheet_opened", {
+              label: "Sheet opened",
+              filters: [where("screen", "keys")],
+            }),
+            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+            ev("backup_pay_submitted", { label: "Paid" }),
+            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
+          ],
+          { windowDays: 30 },
+        ),
+      },
+      {
+        name: "Backup add, step by step",
+        description:
+          "From Add tapped on a ready sheet to the change done, within 14 days, by where the passkey is saved (the add step's choice): the intro passed, the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
+        query: funnel(
+          [
+            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
+            ev("backup_intro_answered", {
+              label: "Intro passed",
+              filters: [where("action", "continue")],
+            }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+            ev("backup_rotation_phase", { label: "Signed", filters: [where("phase", "signed")] }),
+            ev("backup_pay_submitted", { label: "Paid" }),
+            ev("backup_rotation_phase", { label: "Funded", filters: [where("phase", "funded")] }),
+            ev("backup_rotation_phase", {
+              label: "Rerooted",
+              filters: [where("phase", "rerooted")],
+            }),
+            ev("backup_rotation_phase", { label: "Done", filters: [where("phase", "done")] }),
+          ],
+          { breakdown: "choice", breakdownStep: 2 },
+        ),
+      },
+      {
+        name: "Backup unblocking",
+        description:
+          "From Add tapped on a blocked or low-balance sheet to the passkey added, within 7 days, by what blocked it: a way out taken, Add tapped on a ready sheet, the passkey added.",
+        query: funnel(
+          [
+            ev("backup_add_tapped", {
+              label: "Blocked add",
+              filters: [where("entry", "blocked", "low_balance")],
+            }),
+            ev("backup_block_action", { label: "Way out taken" }),
+            ev("backup_add_tapped", { label: "Ready add", filters: [where("entry", "ready")] }),
+            ev("backup_passkey_add", {
+              label: "Passkey added",
+              filters: [where("outcome", "succeeded")],
+            }),
+          ],
+          { breakdown: "block", windowDays: 7 },
+        ),
+      },
+      {
+        name: "Backup card performance",
+        description:
+          "Backup cards shown and tapped, by kind (one_key, one_device, resume, adding, finish, move_funds) and the control tapped (open or not_now). Filter surface for Home or Settings.",
+        query: trends(
+          [
+            ev("backup_nudge_shown", { label: "Cards shown" }),
+            ev("backup_nudge_exit", { label: "Card taps" }),
+          ],
+          { breakdown: ["kind", "control"] },
+        ),
+      },
+      {
+        name: "Where backups are saved",
+        description:
+          "Places picked for the backup passkey, by the pick (choice) and the place the picker opened on (default). A pick equal to its default kept it.",
+        query: trends([ev("backup_place_chosen", { label: "Places picked" })], {
+          breakdown: ["choice", "default"],
+        }),
+      },
+      {
+        name: "Backup add outcome by place",
+        description:
+          "Backup passkey adds by where the passkey is saved, stacked to 100% by outcome. none is an add with no picker. Adds from builds that send no place are left out.",
+        query: hogql(
+          `
+select properties.choice as choice,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed
+from events
+where event = 'backup_passkey_add' and properties.choice is not null and {filters}
+group by choice
+order by choice`,
+          "-30d",
+          {
+            display: "stackedBar100",
+            x: "choice",
+            y: ["succeeded", "cancelled", "refused", "failed"],
+          },
+        ),
+      },
+      {
+        name: "Backup speed",
+        description:
+          "Backup payments by the speed picked (standard or faster) and whether faster was offered, blocked or not on offer (none).",
+        query: trends([ev("backup_pay_submitted", { label: "Payments" })], {
+          breakdown: ["speed", "faster"],
+        }),
+      },
+      {
+        name: "Backup entry blocks",
+        description:
+          "Add taps by the screen they were on (entry: ready, blocked, low_balance, unavailable, first_passkey, unreadable) and, on a blocked screen, what held the backup back (block).",
+        query: trends([ev("backup_add_tapped", { label: "Add taps" })], {
+          breakdown: ["entry", "block"],
+        }),
+      },
+      {
+        name: "Backup failures",
+        description:
+          "Failed backup steps by step and kind, and the failure sheet's answers by the control tapped (retry, phone, back, cancel, keys, check, report).",
+        query: trends(
+          [
+            ev("backup_step_failed", { label: "Failed steps" }),
+            ev("backup_failure_answered", { label: "Failure sheet answers" }),
+          ],
+          { breakdown: ["step", "kind", "control"] },
+        ),
+      },
+      {
+        name: "Backup abandonment",
+        description:
+          "Leave prompts by kind (leave the sheet or cancel the backup) and answer (stay or confirm), and cancelled backups, both by the rotation's phase.",
+        query: trends(
+          [
+            ev("backup_leave_prompted", { label: "Leave prompts" }),
+            ev("backup_cancelled", { label: "Cancelled" }),
+          ],
+          { breakdown: ["kind", "answer", "phase"] },
+        ),
+      },
+      {
+        name: "Backup approval prompts",
+        description:
+          "Passkey approvals the backup asks for (the account change, its funding and the move), per day, stacked by outcome. Only browsers that agreed to analytics report.",
+        query: hogql(
+          `
+select toStartOfDay(timestamp) as day,
+  countIf(properties.outcome = 'succeeded') as succeeded,
+  countIf(properties.outcome = 'cancelled') as cancelled,
+  countIf(properties.outcome = 'refused') as refused,
+  countIf(properties.outcome = 'failed') as failed,
+  countIf(properties.outcome = 'abandoned') as abandoned
+from events
+where event = 'passkey_ceremony' and properties.platform = 'web'
+  and properties.ceremony = 'approve_tx' and properties.flow = 'backup' and {filters}
+group by day order by day`,
+          "-30d",
+          {
+            display: "stackedBar",
+            x: "day",
+            y: ["succeeded", "cancelled", "refused", "failed", "abandoned"],
+          },
+        ),
+      },
+      {
+        name: "Time to protected",
+        description:
+          "The median and p90 time from the add's start to the account protected (phase done), and the median time since the previous phase, by phase. A phase reported after a gap sends neither time.",
+        query: trends(
+          [
+            ev("backup_rotation_phase", {
+              math: "median",
+              mathProperty: "since_start_ms",
+              filters: [where("phase", "done")],
+              label: "Start to done, median ms",
+            }),
+            ev("backup_rotation_phase", {
+              math: "p90",
+              mathProperty: "since_start_ms",
+              filters: [where("phase", "done")],
+              label: "Start to done, p90 ms",
+            }),
+            ev("backup_rotation_phase", {
+              math: "median",
+              mathProperty: "prev_phase_ms",
+              label: "Since previous phase, median ms",
+            }),
+          ],
+          { breakdown: ["phase"] },
+        ),
+      },
+      {
+        name: "Backup delays and stranded funding",
+        description:
+          "Paid adds held up, by delay (the route, the sponsor's uses, or late); stranded backup fundings, by where they stand (held, sent, recovered, empty); and saved rotations this device could not read.",
+        query: trends(
+          [
+            ev("backup_delayed", { label: "Delays" }),
+            ev("backup_recovery", { label: "Stranded fundings" }),
+            ev("backup_rotation_unreadable", { label: "Unreadable rotations" }),
+          ],
+          { breakdown: ["delay", "state"] },
+        ),
+      },
+      {
+        name: "Backup sign-ins",
+        description:
+          "Sign-ins whose passkey is a backup, by outcome and route: the sign-in screen (enter) or the unlock.",
+        query: trends([ev("backup_passkey_sign_in", { label: "Sign-ins" })], {
+          breakdown: ["outcome", "route"],
+        }),
+      },
+      {
+        name: "Funds at the earlier address",
+        description:
+          "Checks of the account's earlier address for funds sent after the backup, by result (empty, found, unclaimed, incomplete), and moves of those funds, by how they ended (moved, partial, declined, refused, stuck, failed).",
+        query: trends(
+          [
+            ev("account_history_checked", { label: "Checks" }),
+            ev("account_history_move_ended", { label: "Moves ended" }),
+          ],
+          { breakdown: ["result", "outcome"] },
         ),
       },
     ],

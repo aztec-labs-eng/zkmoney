@@ -1,6 +1,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   backupLinks,
   deriveBootstrapKey,
@@ -11,6 +12,7 @@ import {
   observeSipas,
   operationIndex,
   pubkeyToR1KeyArg,
+  RootPasskeyRequiredError,
   signAccountUserOp,
   stampWithdrawal,
   unreadDeposits,
@@ -69,6 +71,7 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "../operations/operations"
+import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
   linkRefundable,
@@ -86,6 +89,7 @@ import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
+import { fundingSummary } from "./backupPasskeyCopy"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -115,13 +119,13 @@ export function depositedAmount(live: FundingAmount, withdrawn: bigint): bigint 
 
 /**
  * What the deposit address holds once the funding is released: the withdrawal of `saved` (the live
- * amount before a plan is saved) less the withdrawal's current charges. Undefined once that no longer
- * covers the route's own charges and minimum credit, so the saved funding cannot be swept.
+ * amount before a plan is saved) less the withdrawal's current charges. Undefined once that leaves
+ * nothing to bridge past the route's own charges, so the saved funding cannot be swept.
  */
 export function sweepFunding(live: FundingAmount, saved: string | undefined): bigint | undefined {
   const b = live.breakdown
   const held = depositedAmount(live, saved === undefined ? live.amount : BigInt(saved))
-  return held >= b.sweepTip + b.beneficiaryFee + b.minCredited ? held : undefined
+  return held > b.sweepTip + b.beneficiaryFee ? held : undefined
 }
 
 /** The token's service for `account` with the co-signer its sponsored sends go through. */
@@ -175,6 +179,8 @@ export async function buildBackupAddDeps(input: {
   session: Session
   owner: Address
   choice?: BackupAddChoice
+  /** The add's try in this sheet, from 1; the add's report carries it. */
+  attempt?: number
 }): Promise<BackupAddDeps> {
   const { auth, identity } = input.session
   const { keys } = await sessionRootKey(input.session, await input.session.wallet.ready())
@@ -189,7 +195,11 @@ export async function buildBackupAddDeps(input: {
         ...(input.choice ? { choice: input.choice } : {}),
         ...(signal ? { signal } : {}),
       }),
-    track: trackBackupPasskeyAdd,
+    track: (run) =>
+      trackBackupPasskeyAdd(run, {
+        choice: input.choice ?? "none",
+        attempt: (input.attempt ?? 1) > 1 ? "2+" : "1",
+      }),
     store: accountRotations(input.session),
   }
 }
@@ -240,9 +250,7 @@ export function signedChangeFor(
 ): { source: string; add: string } {
   if (!rotation) throw new Error("nothing signed to move")
   const root = rotation.expectedKeys[0]?.key
-  if (!root || !sameHex(keyHex(root), rootPubkeyHex)) {
-    throw new Error("the first passkey must be signed in to move the balance")
-  }
+  if (!root || !sameHex(keyHex(root), rootPubkeyHex)) throw new RootPasskeyRequiredError()
   return { source: rotation.builtOver.l2Address, add: keyHex(rotation.add.pubkey) }
 }
 
@@ -703,18 +711,19 @@ export async function buildBackupFlowDeps(input: {
       const amount = BigInt(plan.fundingAmount)
       const proverTip = BigInt(plan.proverTip ?? 0)
       const tokenService = await sponsoredTokenService(session.page, keys.account, l2Token)
-      const [token, sponsor, deployment, withdrawalFee] = await Promise.all([
+      const [token, unit, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
+        tokenMetadata({ chain }, bridgeUnderlying(envTuple) as Address),
         claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
-        currentDeployment(envTuple),
-        withdrawalExecutorFee(chain, envTuple),
+        currentDeployment(envTuple, "plain"),
+        withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
       const { result } = await runOperation(
         session,
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",
-          summary: "Backup passkey funding",
+          summary: fundingSummary(amount),
         },
         (op) =>
           runBurn({
@@ -731,7 +740,7 @@ export async function buildBackupFlowDeps(input: {
               // What the add's cost is checked against: the release is the gross less these.
               withdrawalFee: withdrawalFee.toString(),
               ...(proverTip ? { proverTip: proverTip.toString() } : {}),
-              tokenSymbol: token.symbol,
+              tokenSymbol: unit.symbol,
               tokenDecimals: token.decimals,
               phase: "submitting",
               startTime: Date.now(),
@@ -780,7 +789,7 @@ export async function buildBackupFlowDeps(input: {
           (await oneKeyAccount(source)).getAddress(),
         )
       },
-      // Stored deposits are not enumerated: a balance held in them moves as note-only chunks, then one attempt.
+      // Stored deposits are not enumerated: they ride with the last notes where one transfer carries both.
       deposits: async (_token, shape) => unreadDeposits(shape),
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.

@@ -128,12 +128,6 @@
     "phase": "ordinary"
   },
   {
-    "id": "bridge-withdraw-fresh",
-    "runner": "playwright",
-    "path": "bridge/withdraw-fresh.spec.ts",
-    "phase": "ordinary"
-  },
-  {
     "id": "savings-balances",
     "runner": "playwright",
     "path": "savings/balances.spec.ts",
@@ -155,6 +149,12 @@
     "id": "sdk-forwarding-table",
     "runner": "vitest",
     "path": "test/sandbox/forwardingTable.relayer.test.ts",
+    "phase": "ordinary"
+  },
+  {
+    "id": "sdk-vault-moves",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultMoves.relayer.test.ts",
     "phase": "ordinary"
   },
   {
@@ -186,6 +186,13 @@
     "order": 4
   },
   {
+    "id": "sdk-vault-swap",
+    "runner": "vitest",
+    "path": "test/sandbox/vaultSwap.relayer.test.ts",
+    "phase": "expiry",
+    "order": 5
+  },
+  {
     "id": "migration",
     "runner": "playwright",
     "path": "migration/detection.spec.ts",
@@ -207,6 +214,12 @@
     "id": "preflight-error-modal",
     "runner": "playwright",
     "path": "preflight/error-modal.spec.ts",
+    "phase": "preflight"
+  },
+  {
+    "id": "preflight-page-state",
+    "runner": "playwright",
+    "path": "preflight/page-state.spec.ts",
     "phase": "preflight"
   }
 ]

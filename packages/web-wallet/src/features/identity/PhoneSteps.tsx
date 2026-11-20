@@ -13,7 +13,7 @@ import {
 } from "@obsidion/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
@@ -111,15 +111,21 @@ function WarningMark() {
 export function KeyWarningLine({
   warning,
   testId = "phone-steps-key-warning",
+  link = false,
 }: {
   warning: { label: string; note: string; models?: string }
   testId?: string
+  /** Drawn as a help link, beside another one in a picker card. */
+  link?: boolean
 }) {
   return (
     <TipRow
       testId={testId}
-      className="ww-phone-steps__tiprow"
-      mark={<Icon name="info-circle" size={14} />}
+      className={
+        link ? "ww-phone-steps__tiprow ww-phone-steps__tiprow--link" : "ww-phone-steps__tiprow"
+      }
+      {...(link && { labelClassName: "zkm-sheet-link" })}
+      mark={link ? null : <Icon name="info-circle" size={14} />}
       label={warning.label}
     >
       <strong>{warning.label}</strong>

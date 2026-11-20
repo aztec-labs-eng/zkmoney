@@ -1,6 +1,7 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import { useStore, type QueryEntry } from "@obsidion/front-core"
+import type { QueryEntry } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ActiveTabGate } from "./ActiveTabGate/ActiveTabGate"
 import type { PageBoot } from "./app/sessionDeps"
 import { GoogleCallbackScreen } from "./features/paylink/googleAuth"
@@ -55,7 +56,6 @@ export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
         preBoot={boot.page.preBoot}
         page={boot.page}
         landingRate={boot.page.landingRate}
-        ticketOffer={boot.page.ticketOffer}
       />
     </>
   )

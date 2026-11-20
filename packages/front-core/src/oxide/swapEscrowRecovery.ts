@@ -28,7 +28,7 @@ import {
   escrowRunCall,
 } from "../core/services/bridge/escrowLeg"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { Withdrawals } from "../engine/withdrawals"
+import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 
 /** How long a recovery signature stays valid after signing, in chain seconds. */
 export const SWAP_ESCROW_RECOVERY_DEADLINE_S = 60n * 60n
@@ -131,7 +131,7 @@ export type EscrowRecoverySigning = Omit<SwapEscrowRecoveryDeps, "record" | "sto
  * not open `recoveryCommitment` (a guaranteed revert) or the escrow holds none of `token`.
  */
 export async function signEscrowRecovery(
-  deps: EscrowRecoverySigning,
+  deps: Omit<EscrowRecoverySigning, "channel" | "dai">,
   escrow: Address,
   recoveryCommitment: Hex,
   token: Address,

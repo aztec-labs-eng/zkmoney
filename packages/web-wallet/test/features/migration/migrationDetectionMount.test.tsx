@@ -7,6 +7,8 @@ import type { HistoricResidualSummary } from "../../../src/features/migration/hi
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
+import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
@@ -26,12 +28,12 @@ const h = vi.hoisted(() => ({
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
   balance: { main: 0n, known: true },
-  savings: { position: null as { value: bigint } | null },
+  savings: { lines: [] as { position: { value: bigint; assetDecimals: number } }[] },
   registrations: [] as { l2Address: string }[],
   demo: false,
   tokenCreate: vi.fn(),
   featureListed: vi.fn(async () => false),
-  recordStale: vi.fn(),
+  recordState: vi.fn(),
   oldVersionsRead: vi.fn(),
   event: vi.fn(),
   /** A saved run's storage key by source portal; one key for every source when absent. */
@@ -75,6 +77,7 @@ vi.mock("../../../src/session/session", async () => {
     withdrawals: { records: [], hydrated: true },
     bridgeIns: { records: [], hydrated: true },
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
+    moves: [],
     upgradePricing: { settled: true },
     processing: new Map(),
     registrations: [],
@@ -138,6 +141,16 @@ vi.mock("../../../src/session/session", async () => {
       config: h.config,
       liveProfilePortal: h.live,
       pace: (await import("@obsidion/core/cadence")).createPace(),
+      // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
+      chain: {
+        holdings: {
+          read: async () => ({
+            holdings: ["03", "05"].map((byte) => ({ held: { portal: "0x" + byte.repeat(20) } })),
+            rejected: [],
+          }),
+        },
+        holdingPrice: () => ({ read: async () => ({ sharePrice: 12n * 10n ** 17n }) }),
+      },
     },
     notifications: bell,
     milestones,
@@ -156,7 +169,10 @@ vi.mock("../../../src/session/session", async () => {
     },
     balanceStore: stored.balances,
     registrations,
-    savingsHolding: { get: () => h.savings, subscribe: () => () => {} },
+    // The bug report sheet reads the usage data consent.
+    device: core.memoryStore({ analyticsConsent: false }).readonly,
+    savingsLine: { get: () => h.savings, subscribe: () => () => {} },
+    metadataRecordState: () => ({ read: () => h.recordState() }),
   }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
@@ -173,9 +189,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
     }),
     checkSpentViaPaylinkService: () => async () => new Map(),
     runMetadataMigration: h.runMetadata,
-    readSavingsVault: async () => "0x" + "0e".repeat(20),
-    // One sUSDS is worth 1.2 DAI.
-    readSavingsPrice: async () => ({ sharePrice: 12n * 10n ** 17n }),
   }
 })
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about the sheet's content.
@@ -201,6 +214,9 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   TopNavIconButton: () => null,
   Icon: () => null,
+  GlassRowCard: () => null,
+  SettingsRow: () => null,
+  GradientToggle: () => null,
   GradientSpinner: () => null,
   ProgressSpinner: () => null,
   Shimmer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -253,7 +269,6 @@ vi.mock("../../../src/features/migration/createWebMetadataMigration", () => {
         }
       }
     },
-    webAccountRecordStale: () => h.recordStale(),
     webMetadataMigrationKey: (current: { portal: string }, historic: { portal: string }) =>
       h.keyFor?.(historic.portal) ??
       (historic.portal.toLowerCase() === current.portal.toLowerCase()
@@ -301,7 +316,9 @@ const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS }
 const { openMigrationDialog, useUpgradeStatus } = await import(
   "../../../src/features/migration/migrationDialog"
 )
-const { UpgradeKeepOpenBanner } = await import("../../../src/features/migration/UpgradeIntro")
+const { KeepOpenNotice } = await import(
+  "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
+)
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
@@ -343,12 +360,12 @@ beforeEach(() => {
   h.registrations = []
   h.demo = false
   h.keyFor = undefined
-  h.savings = { position: null }
+  h.savings = { lines: [] }
   h.account.obsidionAccount = ACCOUNT
   walletStorage.removeItem("webwallet.upgradeLock/0xabc")
   walletStorage.removeItem("webwallet.version/0xabc")
   h.probe.mockResolvedValue(null)
-  h.recordStale.mockResolvedValue(false)
+  h.recordState.mockResolvedValue("none")
   // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
@@ -1050,7 +1067,7 @@ describe("MigrationDetectionMount — frozen sources", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000)
     })
-    expect(h.featureListed).toHaveBeenCalledWith(undefined, [
+    expect(h.featureListed).toHaveBeenCalledWith(expect.anything(), [
       { source: waiting.tuple, destination: current },
     ])
     expect(h.probe.mock.calls.length).toBe(probes)
@@ -1670,6 +1687,34 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     expect(h.runMetadata.mock.calls[0]?.[1]).toMatchObject({ prepareOnly: true })
     h.runMetadata.mockReset()
   })
+
+  it("leaves a source that can't be opened out of the upgrade's line", async () => {
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    movable.mockResolvedValue(true)
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    const open = h.metadataSession.getMockImplementation()!
+    h.metadataSession.mockImplementation(async (params) => {
+      if (params.historic.portal !== current.portal) throw new Error("manifest unreadable")
+      return open(params)
+    })
+    h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) =>
+      opts.prepareOnly
+        ? { phase: "broadcasting", plan: "plan" }
+        : { phase: "arriving", plan: "plan" },
+    )
+    const before = new Set(
+      testOperations()
+        .view.get()
+        .records.map((r) => r.operationId),
+    )
+    await startUpgrade()
+    const run = testOperations()
+      .view.get()
+      .records.find((r) => r.flow === "migration" && !before.has(r.operationId))
+    expect(run?.summary).toBe(fmt(upgradeCopy.summary, { handle: "taga" }))
+    h.runMetadata.mockReset()
+  })
 })
 
 describe("MigrationDetectionMount — metadata resume", () => {
@@ -1911,11 +1956,13 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
     const shellRoot = createRoot(shell)
-    await act(async () => shellRoot.render(<UpgradeKeepOpenBanner />))
+    await act(async () => shellRoot.render(<KeepOpenNotice />))
+    const line = () =>
+      shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
     expect(detectedModal()?.textContent).toContain("Upgrading...")
-    expect(shell.textContent).toContain("Keep zk.money open")
+    expect(line()).toBe("keep")
     await act(async () => finish({ phase: "arriving", plan: "p" }))
-    expect(shell.textContent).toBe("")
+    expect(line()).not.toBe("keep")
     expect(detectedModal()?.textContent).toContain("Moving your funds")
     await act(async () => shellRoot.unmount())
   })
@@ -2741,20 +2788,20 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     })
 
     it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
-      let stale = (_: boolean) => {}
-      h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
+      let stale = (_: string) => {}
+      h.recordState.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       await reboot()
 
       await act(async () => vi.advanceTimersByTimeAsync(RECORD_CHECK_WAIT_MS))
       expect(splash()).toBe(false)
 
-      await act(async () => stale(true))
+      await act(async () => stale("other"))
       expect(choose()).toBeNull()
     })
 
     it("keeps the boot screen up through a failed check until the record answers", async () => {
-      let stale = (_: boolean) => {}
-      h.recordStale.mockReturnValue(new Promise((resolve) => (stale = resolve)))
+      let stale = (_: string) => {}
+      h.recordState.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       act(() => root.unmount())
       root = createRoot(container)
       h.probe.mockRejectedValue(new Error("node unreachable"))
@@ -2764,7 +2811,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(upgradeStatus().state).toBe("failed")
       expect(splash()).toBe(true)
 
-      await act(async () => stale(true))
+      await act(async () => stale("other"))
 
       expect(splash()).toBe(false)
       expect(choose()).toBeNull()
@@ -2799,7 +2846,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     it("shows the probe's figure while it reads what moves, when a stale record chose it", async () => {
       withTokenService()
       session()
-      h.recordStale.mockResolvedValue(true)
+      h.recordState.mockResolvedValue("other")
       let quoted = () => {}
       quote.mockImplementationOnce(
         () =>
@@ -2829,7 +2876,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     it("leaves deposits still waiting out of the probe's figure", async () => {
       withTokenService()
       session()
-      h.recordStale.mockResolvedValue(true)
+      h.recordState.mockResolvedValue("other")
       quote.mockImplementationOnce(() => new Promise(() => {}))
       h.probe.mockResolvedValue({
         ...found,
@@ -3145,12 +3192,17 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
       await render()
       expect(upgradeButton()!.disabled).toBe(true)
       expect(h.runMetadata).not.toHaveBeenCalled()
-      h.savings.position = { value: 3n * wad }
+      // 3 in the listed vault, and 2 in one the profile no longer lists.
+      h.savings = {
+        lines: [3n, 2n].map((dollars) => ({
+          position: { value: dollars * wad, assetDecimals: 18 },
+        })),
+      }
       await render()
       await startUpgrade()
 
-      // Main: 2 + 20 - 1. Savings: 3 + 60 - (5 shares at 1.2 DAI).
-      expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 57n * wad })
+      // Main: 2 + 20 - 1. Savings: 3 + 2 + 60 - (5 shares at 1.2 DAI).
+      expect(atStart).toEqual({ state: "held", main: 21n * wad, savings: 59n * wad })
       await act(async () =>
         stored.balances.write(
           oldVersionScope(h.config, savingsSource.tuple.portal, "0xabc"),

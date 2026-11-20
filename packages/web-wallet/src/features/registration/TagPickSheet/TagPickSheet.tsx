@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
@@ -63,6 +63,10 @@ export function TagPickSheet(props: {
             value={typed}
             autoFocus
             disabled={busy}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             onChange={(e) => flow.type(e.target.value)}
           />
           {props.adornment?.(view)}

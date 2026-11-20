@@ -13,6 +13,8 @@ export interface PickerItem {
   /** One detail line: the chain and contract, or how long it takes. */
   detail?: string
   comingSoon?: boolean
+  /** Sits at the row's right, before the check. */
+  trailing?: ReactNode
   /** Replaces the row's `picker-{id}` test id. */
   testId?: string
 }
@@ -24,6 +26,7 @@ export function PickerList({
   onPick,
   searchLabel,
   section,
+  label,
   inPane = false,
 }: {
   items: readonly PickerItem[]
@@ -33,6 +36,8 @@ export function PickerList({
   searchLabel?: string
   /** A label over the rows; a function gets the count of rows the search leaves. */
   section?: string | ((shown: number) => string)
+  /** The list's name for a screen reader, in place of `section` or `searchLabel`. */
+  label?: string
   /** Sits in a flow's pane. */
   inPane?: boolean
 }) {
@@ -85,7 +90,7 @@ export function PickerList({
           {fmt(copy.noResults, { query: query.trim() })}
         </p>
       ) : (
-        <div className={styles.rows} role="listbox" aria-label={heading ?? searchLabel}>
+        <div className={styles.rows} role="listbox" aria-label={label ?? heading ?? searchLabel}>
           {heading && <span className={styles.section}>{heading}</span>}
           {shown.map((item) => (
             <button
@@ -106,12 +111,13 @@ export function PickerList({
                 </b>
                 {item.detail && <small>{item.detail}</small>}
               </span>
+              {item.trailing && <span className={styles.trailing}>{item.trailing}</span>}
               {item.comingSoon ? (
                 <ComingSoonPill />
               ) : (
                 item.id === selected && (
                   <span className={styles.check}>
-                    <Icon name="check" size={12} color="#212121" />
+                    <Icon name="check" size={12} />
                   </span>
                 )
               )}

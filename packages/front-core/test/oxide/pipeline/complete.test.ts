@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address, Hex } from "viem"
-import { sipaCursorKey } from "../../../src/engine/sipaDeposits"
+import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   FACTORY,
@@ -150,20 +150,6 @@ describe("complete", () => {
       String((c.params as { address?: string }[])[0]?.address).toLowerCase() ===
         FACTORY.toLowerCase()
     expect(await w.scan()).toMatchObject({ failed: 0, complete: false })
-  })
-
-  it("is cleared when funding attribution fails", async () => {
-    const w = await pipelineWorld()
-    await swept(w)
-    const { scanned, claimed } = await w.pass({
-      scan: {
-        onFundingWalletDetected: async () => {
-          throw new Error("contacts down")
-        },
-      },
-    })
-    expect(scanned).toMatchObject({ failed: 0, complete: false })
-    expect(claimed.claimed).toBe(1)
   })
 
   it("is cleared on the claim side when the balance refresh fails", async () => {

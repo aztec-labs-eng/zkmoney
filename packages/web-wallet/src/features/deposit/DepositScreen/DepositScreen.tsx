@@ -10,12 +10,12 @@ import {
   selectSipaDeposit,
   sipaSweepsReceived,
   unresolvedSendState,
-  useStore,
   type AddressRoute,
   type SIPADepositPhase,
   type SipaDeposit,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   ContactRow,
@@ -92,8 +92,9 @@ import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
+import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { bridgeRoutes } from "../bridgeChains"
-import { profileBridge } from "../../../session/walletChains"
+import { acrossBridge } from "../../../session/walletChains"
 import {
   DepositFlow,
   type DepositFlowNav,
@@ -102,6 +103,7 @@ import {
   type WalletKind,
 } from "../DepositFlow/DepositFlow"
 import { useSavedL1WalletList } from "../../../session/savedL1Wallets"
+import { balanceAccount } from "../coinBalance"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import { tokenName } from "../../token/tokenName"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
@@ -128,6 +130,7 @@ import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
+import { spottedFunds } from "./spottedFunds"
 import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
@@ -331,7 +334,7 @@ function DepositScreenBody({
   const [infoOpen, setInfoOpen] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [aboutLimits, setAboutLimits] = useState(start?.aboutLimits)
-  const bridge = profileBridge(config)
+  const bridge = acrossBridge(config)
   const bridgeIn = useStore(session.page.bridgeInProvider, serviceStatus) === "ready"
   const savedWallets = useSavedL1WalletList(Infinity).wallets
   // A desktop send may have been approved without a known hash: that address may still be funded, so
@@ -817,11 +820,19 @@ function DepositScreenBody({
           token.decimals,
         )
       : undefined
+  const spotted =
+    funded == null
+      ? undefined
+      : spottedFunds(coins, token, funded, addressRecord?.fundingTokenSymbol)
+  const sentCoin = spotted?.coin ?? token
+  const sentFunded = spotted?.funded
   const arriving =
-    !swap && funded != null && depositFee != null
+    !sentCoin.swapped && sentFunded != null && depositFee != null
       ? tokenFigure(
-          String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
-          token.symbol,
+          String(
+            Math.max(0, Number(formatUnits(sentFunded, sentCoin.decimals)) - Number(depositFee)),
+          ),
+          sentCoin.symbol,
         )
       : undefined
   const bridgeRecipient = async () =>
@@ -948,7 +959,7 @@ function DepositScreenBody({
   }
   const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
-      token={token}
+      token={sentCoin}
       chainId={l1ChainId}
       chainName={chainName}
       phase={phase}
@@ -964,9 +975,9 @@ function DepositScreenBody({
       lastReadAt={lastReadAt}
       checking={refreshing}
       onCheck={refresh}
-      funded={funded}
+      funded={sentFunded}
       arriving={arriving}
-      swapInto={swap ? settlement : undefined}
+      swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
       limitNow={limitNow}
       limits={limitsDrawer}
       capacityNote={capacityNote}
@@ -1062,7 +1073,7 @@ function DepositScreenBody({
   /** A sent deposit's status, or its detail once it needs recovery. */
   const sentSheet = (record: SipaDeposit, onDone: () => void) =>
     SENT_ENDED.includes(record.phase) ? (
-      <DepositDetailModal record={record} onClose={onDone} />
+      <DepositDetailModal readsFills={readsBridgeFills(config)} record={record} onClose={onDone} />
     ) : (
       <Modal
         variant="bare"
@@ -1087,6 +1098,7 @@ function DepositScreenBody({
     <>
       {arrivedShown && (
         <DepositDetailModal
+          readsFills={readsBridgeFills(config)}
           record={arrivedShown}
           onClose={() => {
             steps.arrivalClosed(arrivedShown.sipaAddress)
@@ -1112,6 +1124,7 @@ function DepositScreenBody({
       {sentRecord &&
         (target ? (
           <DepositDetailModal
+            readsFills={readsBridgeFills(config)}
             record={sentRecord}
             onClose={() => {
               steps.shut("sent")
@@ -1365,7 +1378,7 @@ function DepositScreenBody({
               <div className="ww-method-banners">
                 {bridgeChains.length > 0 && (
                   <MethodOption
-                    glow="blue"
+                    banner
                     title={depositCopy.landing.bridgeTitle}
                     body={depositCopy.landing.bridgeBody}
                     testId="deposit-bridge-in"
@@ -1383,7 +1396,7 @@ function DepositScreenBody({
                   </MethodOption>
                 )}
                 <MethodOption
-                  glow="purple"
+                  banner
                   title={depositCopy.landing.addressTitle}
                   body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
                   testId="deposit-show-address"
@@ -1408,7 +1421,7 @@ function DepositScreenBody({
               onClick={connectThenPick}
             >
               <span className="ww-move-landing__plus">
-                <Icon name="wallet" size={20} color="#fff" />
+                <Icon name="wallet" size={20} />
               </span>
               <span>
                 <b>{depositCopy.landing.connect}</b>
@@ -1459,6 +1472,7 @@ function DepositScreenBody({
                 ? l1.chainId ?? undefined
                 : undefined
             }
+            account={balanceAccount(entry.saved, l1.account)}
             intent={entry.intent}
             fundReady={fee != null && !(claiming && !target)}
             addressReady={!(busy && !shown)}
@@ -1482,6 +1496,7 @@ function DepositScreenBody({
                       saved={savedWallets}
                       onSaved={(saved) => {
                         done()
+                        steps.sender(saved)
                         if (permittedAccount(l1.accounts, saved.address))
                           return void pickAccount(l1, saved.address)
                         // An account of another wallet connects that wallet first.
@@ -1490,7 +1505,17 @@ function DepositScreenBody({
                         else l1.connectAnother()
                         steps.awaitAccount({ kind: fundOpen ? "fund" : "bridge", saved })
                       }}
-                      onPicked={done}
+                      onPicked={(changed) => {
+                        // A new account is not known yet; the connected one is its saved wallet, if any.
+                        steps.sender(
+                          changed
+                            ? undefined
+                            : savedWallets.find(
+                                (w) => w.address.toLowerCase() === l1.account?.toLowerCase(),
+                              ),
+                        )
+                        done()
+                      }}
                     />
                   )
             }
@@ -1551,7 +1576,7 @@ function DepositScreenBody({
                         disabled={!offering || (busy && !shown)}
                         onClick={() => openSheet(t)}
                       >
-                        <CoinIcon token={t} />
+                        <CoinIcon token={t} badge={l1Chain} />
                         <span className="ww-deposit__coin-name">
                           {t.symbol}
                           <small>{coinName(t)}</small>

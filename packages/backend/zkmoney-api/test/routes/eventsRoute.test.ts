@@ -4,11 +4,13 @@ import type { Server } from "node:http"
 import express from "express"
 
 import {
+  FORWARDED_EVENTS,
   FORWARDED_PROPS,
   PASSKEY_CEREMONY_ENUM_PROPS,
   STORED_ONLY_PROPS,
   WALLET_USAGE_EVENTS,
   createEventsRouter,
+  sanitizeForwardedProps,
 } from "../../src/routes/events.js"
 import type { Pool } from "../../src/db/pool.js"
 import { PosthogForwarder, type FetchLike, type PosthogEvent } from "../../src/posthog/forwarder.js"
@@ -19,7 +21,7 @@ const query = vi.fn(async () => ({ rows: [] }))
 const pool = { query } as unknown as Pool
 
 const app = express()
-// Mirrors app.ts: text/plain parses as JSON for the paylink-web landing ping.
+// Mirrors app.ts: text/plain parses as JSON for the marketing-web page pings.
 app.use(express.json({ limit: "16kb", type: ["application/json", "text/plain"] }))
 app.use("/events", createEventsRouter(pool))
 
@@ -67,19 +69,19 @@ describe("POST /events", () => {
     expect(query).not.toHaveBeenCalled()
   })
 
-  it("accepts the text/plain body the landing ping arrives as", async () => {
+  it("accepts the text/plain body a marketing page ping arrives as", async () => {
     const res = await fetch(`${baseUrl}/events`, {
       method: "POST",
       headers: { "content-type": "text/plain" },
       body: JSON.stringify({
-        event: "paylink_landing_view",
-        platform: "paylink-web",
-        props: { path: "/claim" },
+        event: "marketing_landing_view",
+        platform: "marketing-web",
+        props: { source: "direct" },
       }),
     })
     expect(res.status).toBe(204)
     const [, params] = query.mock.calls[0] as unknown as [string, unknown[]]
-    expect(params[0]).toBe("paylink_landing_view")
+    expect(params[0]).toBe("marketing_landing_view")
     expect(params[1]).toBeNull() // no session id, by design
   })
 
@@ -203,7 +205,7 @@ describe("POST /events", () => {
       }
 
       // Hostile envelope: forged identifiers degrade to anonymous / drop, never smuggle content.
-      // A 0x address is not a UUID; "paylink-web/1"-style versions and free-text platforms drop.
+      // A 0x address is not a UUID; "marketing-web/1"-style versions and free-text platforms drop.
       capture.mockClear()
       await post2({
         event: "send_submitted",
@@ -651,7 +653,7 @@ describe("POST /events", () => {
           sheet_route: "phone_qr",
           os: "windows 11",
           close_answer: "my phone died",
-          control: "back",
+          control: "dismiss",
         },
       })
       // A phone's page load reached from the card's link, and its reservation.
@@ -1017,6 +1019,149 @@ describe("POST /events", () => {
       }
     })
 
+    it("forwards every prop and value the backup funnel sends", () => {
+      const reached = [
+        "signed",
+        "published",
+        "funded",
+        "swept",
+        "installed",
+        "rerooted",
+        "moved",
+        "done",
+        "conflict",
+        "recovered",
+        "attention",
+      ]
+      const phase = ["created", ...reached, "none"]
+      const places = ["phone", "phone-or-key", "key", "1password", "proton", "computer"]
+      const approvals = ["1", "2-3", "4+"]
+      const block = [
+        "first_passkey",
+        "registered",
+        "route",
+        "savings",
+        "withdrawal",
+        "link",
+        "migration",
+        "balance",
+        "pieces",
+        "synced",
+        "uses",
+      ]
+      const sent: Record<string, Record<string, unknown[]>> = {
+        backup_nudge_shown: {
+          surface: ["home", "settings"],
+          kind: ["one_key", "one_device", "resume", "adding", "finish", "move_funds"],
+          threshold: ["100", "1k", "10k", "100k+"],
+        },
+        backup_nudge_exit: { control: ["open", "not_now"] },
+        backup_sheet_opened: {
+          from: ["home_card", "settings_card", "settings_row", "activity"],
+          screen: [
+            "keys",
+            "blocked",
+            "low_balance",
+            "unavailable",
+            "first_passkey",
+            "approve",
+            "adding",
+            "finish",
+            "done",
+            "recovery",
+            "failed",
+            "unreadable",
+          ],
+        },
+        backup_add_tapped: {
+          entry: ["ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"],
+          block,
+          blocks: ["1", "2", "3+"],
+          links: ["0", "1", "2+"],
+        },
+        backup_intro_answered: {
+          action: ["continue", "back"],
+          picker: [true, false],
+          eta: ["<5m", "<15m", "<30m", ">=30m"],
+        },
+        backup_place_chosen: {
+          choice: places,
+          default: places,
+          options: [4],
+          windows10_warning: [true, false],
+        },
+        backup_pay_submitted: {
+          speed: ["standard", "faster"],
+          faster: ["offered", "blocked", "none"],
+          amount_bucket: ["<5", "<10", "<50", "<100", "<500", "<1k", ">=1k"],
+          approvals,
+        },
+        backup_rotation_phase: {
+          phase: reached,
+          attention: ["stranded", "route", "corrupt", "move"],
+          since_start_ms: [184_000],
+          prev_phase_ms: [12_000],
+        },
+        backup_step_failed: {
+          step: ["add", "approve", "fund", "move", "cancel", "recover", "finish"],
+          kind: [
+            "declined",
+            "refused",
+            "credential-too-long",
+            "changed",
+            "first-passkey",
+            "route-not-live",
+            "route",
+            "corrupt",
+            "funding-open",
+            "not-cancellable",
+            "deposit-read",
+            "unknown",
+          ],
+          charged: ["nothing", "funding"],
+          leftover: [true, false],
+          phase,
+        },
+        backup_cancelled: {
+          phase,
+          from: ["cancel", "failure_sheet", "check_passkeys"],
+          charged: ["nothing", "funding"],
+        },
+        backup_failure_answered: {
+          sheet: ["closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"],
+          control: ["retry", "phone", "back", "cancel", "keys", "check", "report"],
+        },
+        backup_leave_prompted: { kind: ["leave", "cancel"], answer: ["stay", "confirm"], phase },
+        backup_block_action: {
+          block,
+          action: ["deposit", "activity", "savings", "migration", "sign_out"],
+        },
+        backup_delayed: { delay: ["route", "uses", "late"], phase },
+        backup_recovery: { state: ["held", "sent", "recovered", "empty"], extra: [true, false] },
+        account_history_checked: {
+          result: ["empty", "found", "unclaimed", "incomplete"],
+          holdings: ["main", "savings", "both"],
+        },
+        account_history_move_ended: {
+          outcome: ["moved", "partial", "declined", "refused", "stuck", "failed"],
+          approvals,
+        },
+        backup_passkey_add: { choice: [...places, "none"], attempt: ["1", "2+"] },
+        backup_passkey_sign_in: { route: ["enter", "unlock"] },
+      }
+      for (const [event, props] of Object.entries(sent)) {
+        expect(WALLET_USAGE_EVENTS.has(event), event).toBe(true)
+        expect(FORWARDED_EVENTS.has(event), event).toBe(true)
+        for (const [key, values] of Object.entries(props)) {
+          for (const value of values) {
+            expect(sanitizeForwardedProps({ [key]: value }), `${event}.${key}=${value}`).toEqual({
+              [key]: value,
+            })
+          }
+        }
+      }
+    })
+
     it("names stored-only props that no export rule could forward", () => {
       expect([...STORED_ONLY_PROPS.keys()].sort()).toEqual([
         "backup_passkey_add",
@@ -1273,8 +1418,8 @@ describe("POST /events", () => {
         forwarded: { platform: "web", app_version: "dev" },
       },
       {
-        name: "the paylink-web platform",
-        body: { platform: "paylink-web", session_id: sid, app_version: "1" },
+        name: "the marketing-web platform",
+        body: { platform: "marketing-web", session_id: sid, app_version: "1" },
         stored: [null, null, null],
         forwarded: null,
       },
@@ -1469,9 +1614,11 @@ describe("POST /events", () => {
         ["a wallet session id", { platform: "web", session_id: sid }],
         ["a non-string session id", { session_id: 7, app_version: 3 }],
       ])("stores %s at the hour with no ids and no inline capture", async (_, envelope) => {
-        for (const [event, props] of [
-          ["handoff_received", received],
-          ["handoff_adopted", adopted],
+        for (const [event, props, stored] of [
+          ["handoff_received", received, received],
+          ["handoff_adopted", adopted, adopted],
+          // The daily wallet ping keeps nothing but its name and envelope.
+          ["wallet_opened", { has_account: true, viewport: "sm" }, {}],
         ] as const) {
           query.mockClear()
           const res = await postHandoff({ event, app_version: sha, ...envelope, props })
@@ -1488,7 +1635,7 @@ describe("POST /events", () => {
             kept ? "web-signup" : null,
             kept ? sha : null,
             null,
-            JSON.stringify(props),
+            JSON.stringify(stored),
             clock,
           ])
         }

@@ -1,6 +1,5 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import {
-  BACKUP_FUNDING_MARGIN,
   BackupSetConflictError,
   VerificationUnavailableError,
   type TxHashCallback,
@@ -34,7 +33,7 @@ import {
   moveProgress,
   type BackupPublish,
   type BackupRotationRecord,
-} from "../../../src/engine/backupRotations"
+} from "../../../src/engine/backup/backupRotations"
 import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
 import { WalletError } from "../../../src/engine/errors"
 import {
@@ -187,12 +186,21 @@ describe("the happy path", () => {
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     const swept = (await watchRotation(deps, funded)).record
     expect(swept.phase).toBe("swept")
-    expect(swept.sweep).toEqual({ index: "3", blockHash: word(0x60), credited: "1400" })
+    expect(swept.sweep).toEqual({
+      index: "3",
+      blockNumber: 60,
+      blockHash: word(0x60),
+      credited: "1400",
+    })
     expect(swept.fundings[0]?.outcome).toBe("swept")
 
     const rerooted = await rerootRotation(deps, swept)
     expect(rerooted.phase).toBe("rerooted")
-    expect(rerooted.reroot).toEqual({ switched: true, rebound: true })
+    expect(rerooted.reroot).toEqual({
+      switched: true,
+      rebound: true,
+      oneKeyBalances: [{ token: "tok", amount: `${3n * DAI}` }],
+    })
 
     const first = await moveRotation(deps, rerooted)
     expect(first.wait).toBe("chunk")
@@ -222,8 +230,12 @@ describe("the happy path", () => {
     expect(done.phase).toBe("done")
     expect(done.rotation?.signature).toBeUndefined()
     expect(done.backup.envelopeHex).toBeUndefined()
-    expect(done.rotation?.sharedSecretSalt).toBeUndefined()
+    // The salt stays while the sweep is re-read; the settled block is already past the bound.
+    expect(done.rotation?.sharedSecretSalt).toBe(word(9))
     expect(done.rotation?.sipa).toBe(SIPA)
+    const settled = (await resumeRotation(deps, done)).record
+    expect(settled.sweep?.recheck).toBe("deep")
+    expect(settled.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
   it("resume at each phase runs exactly the next step", async () => {
@@ -569,18 +581,6 @@ describe("funding", () => {
     expect(deps.fund).toHaveBeenCalledTimes(1)
     world.balance = FLOOR
     await store.put(signedRecord("published", { plan: DEPOSITING }))
-    expect((await fundRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
-    expect(deps.fund).toHaveBeenCalledTimes(1)
-  })
-
-  it("sends the funding over nothing, and none over any money, for a plan whose deposit is within the margin", async () => {
-    const { deps, store, world } = harness()
-    const plan = { ...PLAN, deposited: BACKUP_FUNDING_MARGIN.toString() }
-    await store.put(signedRecord("published", { plan }))
-    expect((await fundRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
-    expect(deps.fund).toHaveBeenCalledTimes(1)
-    world.balance = 1n
-    await store.put(signedRecord("published", { plan }))
     expect((await fundRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     expect(deps.fund).toHaveBeenCalledTimes(1)
   })

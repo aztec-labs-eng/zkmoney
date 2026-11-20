@@ -1,6 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"
 import {
@@ -59,7 +59,7 @@ export function LostRegistrationNoticeCard() {
         </span>
         <PrimaryGradientButton
           title={text.cta}
-          buttonStyle="dark"
+          buttonStyle="secondary"
           onClick={() => {
             dismiss()
             navigate(text.to)

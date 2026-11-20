@@ -59,8 +59,9 @@ import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/sig
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
+import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
-import { liveSavingsApy, type LandingRate } from "../features/savings/savingsGateway"
+import { landingRate, type LandingRate } from "../features/savings/landingRate"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -227,7 +228,6 @@ export interface Page extends PageSessions, PageWallet, PageReads {
   noirWasm: NoirWasm
   /** A ticket signup's witness, read in the visitor's session and redeemed in the account's. */
   preparedTicket: PreparedTicket
-  /** The claim server's ticket offer, which the pre-boot visitor page reads early. */
   ticketOffer: PageTicketOffer
   theme: PageTheme
 }
@@ -277,7 +277,7 @@ export function openPage(
   const query = queries({ pace, visible: documentVisible, now })
   const chain = createPageChain(
     config,
-    { query, database },
+    { query, database, now },
     contractServiceOptions.resolveClassArtifact,
     primed,
   )
@@ -330,12 +330,15 @@ export function openPage(
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
     sponsors: pageSponsors(auth),
-    landingRate: liveSavingsApy(query, { config, chain }),
+    landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
-    theme: pageTheme(document.documentElement),
+    theme: pageTheme(
+      document.documentElement,
+      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'),
+    ),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
@@ -422,6 +425,7 @@ export const pageSessionDeps =
               auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
               createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,
+              backupRotationUnreadable: reportBackupRotationUnreadable,
               previousAccount: getPreviousAccountWatcher(),
             },
           }

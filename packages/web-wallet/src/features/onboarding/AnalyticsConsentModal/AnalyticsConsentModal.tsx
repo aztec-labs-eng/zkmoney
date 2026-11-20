@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Card, PrimaryGradientButton } from "@obsidion/web-ds"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { ANALYTICS_CONSENT_COPY } from "../../../lib/analytics"
@@ -50,7 +50,7 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
         padding={24}
         style={{
           background: "var(--surface-sheet)",
-          boxShadow: "0 24px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.06)",
+          boxShadow: "var(--ww-shadow-consent), inset 0 0 0 1px rgba(var(--ink-rgb), 0.06)",
         }}
       >
         <h2
@@ -73,7 +73,7 @@ export function AnalyticsConsentModal({ onChoose }: { onChoose: (granted: boolea
           <PrimaryGradientButton title={copy.accept} onClick={() => onChoose(true)} />
           <PrimaryGradientButton
             title={copy.decline}
-            buttonStyle="dark"
+            buttonStyle="secondary"
             onClick={() => onChoose(false)}
           />
         </div>

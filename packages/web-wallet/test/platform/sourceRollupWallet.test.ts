@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   create: vi.fn(),
   createObsidionAccount: vi.fn(),
   stop: vi.fn(async () => {}),
+  opfs: { createPxeStore: async () => ({ close: async () => {} }) },
 }))
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
@@ -20,9 +21,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
   ObsidionWallet: { create: h.create },
 }))
-vi.mock("../../src/platform/storage/createPxeStore", () => ({
-  createPxeStore: async () => ({ close: async () => {} }),
-}))
+vi.mock("@obsidion/front-core/opfs", async (load) => ({ ...(await load<object>()), ...h.opfs })) // debt-check-ignore: the base mocked web's createPxeStore.ts, now behind ./opfs
 
 const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")

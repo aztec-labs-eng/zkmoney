@@ -4,7 +4,7 @@ import { shortL1Addr } from "../../../ui/format"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import { WalletPill } from "../../../ui/flow/WalletPill/WalletPill"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { useSession } from "../../../session/session"
 import { openChangeWalletFlow } from "./changeWalletFlow"
@@ -72,7 +72,7 @@ export function ChangeWalletPicker({
       onClick={onClick}
     >
       <span className="ww-move-landing__plus">
-        {busy ? <Spinner size={20} /> : <Icon name={icon} size={20} color="#fff" />}
+        {busy ? <Spinner size={20} /> : <Icon name={icon} size={20} />}
       </span>
       <span>
         <b>{title}</b>

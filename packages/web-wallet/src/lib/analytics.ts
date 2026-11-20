@@ -96,6 +96,28 @@ export type AnalyticsEvent =
   // One per backup passkey add attempt and per backup passkey sign-in (lib/backupPasskeyTelemetry.ts).
   | "backup_passkey_add"
   | "backup_passkey_sign_in"
+  // Sent when a saved backup rotation fails its check (lib/backupPasskeyTelemetry.ts).
+  | "backup_rotation_unreadable"
+  // ── Backup passkey funnel (features/backupPasskey/backupFunnel.ts) ── The cards, the sheet's
+  // screens and taps, and Account history. `backup_rotation_phase` and `backup_recovery` ride the
+  // saved attempt, so a step reached with the sheet closed still reports.
+  | "backup_nudge_shown"
+  | "backup_nudge_exit"
+  | "backup_sheet_opened"
+  | "backup_add_tapped"
+  | "backup_intro_answered"
+  | "backup_place_chosen"
+  | "backup_pay_submitted"
+  | "backup_rotation_phase"
+  | "backup_step_failed"
+  | "backup_cancelled"
+  | "backup_failure_answered"
+  | "backup_leave_prompted"
+  | "backup_block_action"
+  | "backup_delayed"
+  | "backup_recovery"
+  | "account_history_checked"
+  | "account_history_move_ended"
   // ── v5 to v6 upgrade funnel (features/migration/migrationFunnel.ts) ──
   | "migration_prompted"
   | "migration_started"
@@ -155,6 +177,9 @@ export type OnboardingEvent =
   // load per moment, and each control tapped.
   | "onboarding_in_app_shown"
   | "onboarding_in_app_exit"
+  // The all-user daily count (app/walletOpenedReport.ts): at most one per browser per UTC day, once
+  // a wallet's account opens. No props.
+  | "wallet_opened"
 
 export type AnalyticsProps = Record<string, string | number | boolean | undefined>
 
@@ -170,9 +195,9 @@ export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefine
 /**
  * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
  * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
- * pass through it: an onboarding event and a passkey result the signup flow opened, which carry no
- * identifier (see `fireSignupEvent`), and a report the user submits by hand, which is its own
- * consent.
+ * pass through it: an onboarding event, the daily wallet ping among them, and a passkey result the
+ * signup flow opened, which carry no identifier (see `fireSignupEvent`), and a report the user
+ * submits by hand, which is its own consent.
  */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 let consentGranted: () => boolean = () => false
@@ -187,12 +212,12 @@ export function analyticsEnabled(): boolean {
 }
 
 /**
- * Consent disclosure. Paylink events carry amount ranges and a hashed link identifier (derived from
- * the link's tagging public key), so it may not promise that amounts are never sent — "anonymized
- * link identifier" is the honest phrasing. It names the onboarding counts, which no answer turns off.
+ * Consent prompt. What a yes shares and what no answer turns off (the onboarding counts and the daily
+ * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
+ * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
  */
 export const ANALYTICS_CONSENT_COPY =
-  "Share anonymous data on how you use the wallet — like timings and paylink activity shown in amount ranges (e.g., “under $50”) linked to an anonymized ID. Exact amounts, addresses, or tags are never shared. Signup and login steps are always counted, with no ID. You can update this anytime in settings."
+  "Help us to improve this product by sharing anonymous usage data."
 
 const BASE_ID_KEY = "zkm_bid"
 
@@ -330,9 +355,9 @@ const SIGNUP_FLOWS: ReadonlySet<string> = new Set(["onboarding"])
 export type SignupEvent = { event: "passkey_ceremony" | OnboardingEvent; props?: AnalyticsProps }
 
 /**
- * An event the signup flow sends before it can ask for consent, on the footing the campaign's
- * pings have always used: no session id, no viewport, no cookie, and no consent answer consulted.
- * The build version rides along and the API keeps it off the export.
+ * An event the signup flow sends before it can ask for consent, or the daily wallet ping, on the
+ * footing the campaign's pings have always used: no session id, no viewport, no cookie, and no
+ * consent answer consulted. The build version rides along and the API keeps it off the export.
  */
 export function fireSignupEvent({ event, props }: SignupEvent): void {
   try {

@@ -1,8 +1,7 @@
 /**
  * account-service configuration.
  *
- * Env names follow oxide's `@oxide/account-service` reference for the contract / key vars, plus the
- * generic operational knobs the plan §6 specifies.
+ * The contract and key vars, plus the generic operational knobs the plan §6 specifies.
  *
  * `ENABLED_SERVICES` gates which sub-services mount; "domain" (the only sub-service today) is the
  * claim server itself.

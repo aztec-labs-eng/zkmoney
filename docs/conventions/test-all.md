@@ -34,8 +34,20 @@ What every change to the build or the tests holds to. A change that breaks one s
   makes the suite fast. The aim is one snapshot, built only when its inputs change, that initialises
   every test's state.
 - **A real network is the exception.** A test that needs one (today only the v5 migration suite) runs
-  in a container of its own (CI3's `ISOLATE=1`) and only under `ci-full`. Every test runner sources
+  in a container of its own and only under `ci-full`. Every test runner sources
   `scripts/stand-ins-only.sh`, whose `anvil`, `aztec` and `docker` refuse to run and say why.
+- **A browser test runs in a container with only loopback.** The web wallet's Playwright tests run
+  under CI3's `ISOLATE=1` on every run, though they need no network. Chromium aborts its in-flight requests with
+  `ERR_NETWORK_CHANGED` whenever a network interface appears or goes on the host, as another test's
+  Docker network does, and its flags cannot turn that off. A container of its own hides the host's
+  interfaces from the browser. The test inside is unchanged: everything it needs is still in its process.
+- **A test keeps what explains its failure in `$TEST_ARTIFACTS_DIR`.** CI3 gives each test that directory and
+  publishes what it holds afterwards, with a link in the test's log. A browser test's Playwright output goes there
+  (`packages/web-wallet/scripts/run_test.sh`), so a failed test's screenshots and page snapshot are one click away.
+- **No test reaches the internet.** A browser test's every request beyond its world and the wallet's origin is
+  answered by `packages/web-wallet/e2e/support/outside.ts`, one entry per host: bb.js's CRS from the local cache
+  (`localCrs.ts`, a port of aztec-packages#25767), and a stand-in answer for every other service the wallet calls.
+  A request to an unlisted host fails the test, naming the URL.
 - **`ci-full` runs on the `ci-full` label and on every push to the default branch.**
 - **Tests share no state.** A test writes only to memory or to a temporary directory of its own: never
   a tracked file, a build output or another test's input. Fixtures are part of the build (a target
@@ -83,7 +95,7 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
 | `oxide-build` | the vendored oxide packages the workspace imports: L1 contracts and ABIs, each package's `dest`, the refund circuits | the `vendor/oxide` pin and `packages/oxide-build` |
 | `web-deps` | `pnpm build:web-deps` but `oxide-build`: the workspace packages' dists | its closure's sources |
-| `app-builds` | the other web apps' production builds: auth-web, desktop-download-web, marketing-web, paylink-web, web-bench, web-faucet; nothing reads them | their sources and `web-deps`' |
+| `app-builds` | the other web apps' production builds: auth-web, desktop-download-web, marketing-web, web-bench, web-faucet; nothing reads them | their sources and `web-deps`' |
 | `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | `vendor/oxide`, `packages/contracts`, and sandbox-env's prepare script, resolver and relayer |
 | `e2e-world` | the world snapshot each E2E test restores | every package but the wallet |
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |
@@ -126,8 +138,8 @@ the thread of the session's card in #obsidion-ci.
 When a CI3 run on `main` fails, `.github/scripts/file-main-failures.mjs` files each failed test command in
 Linear ZKM, from the `ci/<command>` failure statuses that CI3 posts. Each command has one open
 issue, found by the command's key at the end of its description, and a later failure adds a comment
-to it. A new issue is labeled `test-failure` and assigned to the commit's author, who is pinged in
-#obsidion-ci. When the command names a test file, the new issue is related to the open ZKM issues
+to it. A new issue is labeled `test-failure` and assigned to the person responsible for the commit's
+PR, who is pinged in #obsidion-ci. That person is the commit's author, else the assignee of an issue the PR links, else whoever merged it, the same chain as the deflake ping. When the command names a test file, the new issue is related to the open ZKM issues
 that name the same file, and the ping lists them. `.github/ci-people.json` maps GitHub logins to Slack member ids and Linear users. Add
 yourself there to be tagged and assigned. The failed run also starts a LabsBox session, which tells
 a flake from a real break. For a flake it opens a retry entry PR, and for a break a fix PR that
@@ -137,7 +149,9 @@ says "Fixes ZKM-<n>". When LabsBox opens a PR that fixes an issue,
 ## The commands
 
 `scripts/test-cmds.sh` lists every test as a bash command, one per line, each runnable on its own
-from the repository root: `scripts/run_test.sh` with a package and a test file or package script,
+from the repository root once any leading `:KEY=VAL:...` is dropped. That prefix is CI3's settings for the
+command, such as `ISOLATE=1` and its resources, which `scripts/test-all.sh` drops too. The command is
+`scripts/run_test.sh` with a package and a test file or package script,
 such as `scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts` or
 `scripts/run_test.sh packages/core typecheck`, or with one of the repository's own checks
 (`graph-check`, `debt-check`, `tf-check`, `stand-ins-only`). `debt-check` checks the refactor's
@@ -157,11 +171,12 @@ with GNU parallel, slowest kinds first, and writes each command's output and exi
 | A unit test file of a vitest package | None: the package's vitest, one worker. |
 | An SDK `*.sandbox.test.ts`, a deployer FPC suite or a front-core `test/e2e/*.e2e.ts` suite | Its own light node and L1, in the test process. |
 | A front-core `*.l1.test.ts` | Its own [L1 sim](../../packages/tooling/l1-sim). |
-| A web wallet E2E test | Its own E2E world in the Playwright worker. |
+| A web wallet E2E test | Its own E2E world in the Playwright worker, in a container with only loopback (CI3's `ISOLATE=1`), so a Docker network appearing on the host cannot make its browser drop requests. |
+| A sandbox-env `*.sandbox.test.ts` | Its own E2E world in the test process, which also mines its L2 blocks on a timer. |
 | A package typecheck, a repository check | As the package defines it. |
 | A Postgres suite (`test:pg`, the web wallet's `test:reports`) | A disposable Postgres 16 beside it, as a CI3 compose project (`scripts/postgres-suite.sh`), on the host's network: a project network's interface would make the E2E tests' browsers drop requests. The suite reads `TEST_DATABASE_URL` and runs no docker. |
 | The reader provisioner's suites (`zkmoney-api`'s `test:provisioner`, `ci-full` only) | Postgres 16's server and `psql`, fetched without root into a temporary directory of a container of its own (CI3's `ISOLATE=1`). |
-| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own (CI3's `ISOLATE=1`), with the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
+| The v5 migration suite (`ci-full` and pushes to `main` only) | A local network (`aztec start --local-network`) in a container of its own: a CI3 compose project on the host's network, like the Postgres suites (`packages/front-core/scripts/v5-migration`). It reads the v5 bundle and Oxide's v5 source runner that the `v5-deps` target fetches. |
 
 Vitest runs with `--experimental.fsModuleCache`, so a source file is transformed once for every
 process that imports it, not once per test file, and without its results cache, which every process
@@ -182,10 +197,12 @@ would rewrite.
   the next mine as anvil does, and answers anvil's cheat codes.
 - **The E2E world** (`packages/tooling/sandbox-env/scripts/e2e-world`) is the sandbox's services
   (enclave, config service, account service on PGlite, resolver, relayer, fixture coordinator)
-  around a light node, all in the Playwright worker at placeholder origins (`*.e2e.invalid`).
+  around a light node, all in the test's process at placeholder origins (`*.e2e.invalid`): a
+  Playwright worker, or the Vitest worker of a sandbox-env sandbox suite.
   The `e2e-world` target generates its snapshot once (its deploys write their files under a
   directory of their own, `SANDBOX_STATE_ROOT`, never over a local sandbox's); each test restores
-  it. The worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of its own.
+  it. A Playwright worker also serves the wallet `wallet-dist` built, from `dist/`, on a port of
+  its own.
 
 The PXE and kv-store patches these rely on change nothing unless a test sets their switches; see
 [Local patches to dependencies](./dependency-patches.md).
@@ -209,4 +226,5 @@ After `./bootstrap.sh` (or the one `make` target a test needs):
 scripts/run_test.sh packages/sdk test/token/token.sandbox.test.ts
 scripts/run_test.sh packages/front-core test/oxide/sipaRecovery.l1.test.ts
 scripts/run_test.sh packages/web-wallet e2e/payments/send.spec.ts:64 --headed
+scripts/run_test.sh packages/tooling/sandbox-env test/holdings/moves.sandbox.test.ts
 ```

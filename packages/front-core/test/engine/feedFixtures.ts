@@ -1,21 +1,22 @@
 /** The feed's sources and records, as the feed tests build them. */
+import type { MoveRecord } from "../../src/engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../src/core/migration/upgradeActivity"
 import type { OldVersionWithdrawal } from "../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../src/core/services/bridge/types"
 import type { BridgeInRecord } from "../../src/core/services/crossChain/types"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import type { BackupRotationRecord } from "../../src/engine/backupRotations"
-import type { ContactRow } from "../../src/engine/contacts"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import type { BackupRotationRecord } from "../../src/engine/backup/backupRotations"
+import type { ContactRow } from "../../src/engine/contacts/contacts"
 import {
   selectFeed,
   type FeedContext,
   type FeedItem,
   type FeedSources,
-} from "../../src/engine/activityFeed"
-import type { PaymentRequest } from "../../src/engine/requests"
+} from "../../src/engine/feed/activityFeed"
+import type { PaymentRequest } from "../../src/engine/messaging/requests"
 import type { Transaction } from "../../src/types/transactions"
-import type { OperationRecord } from "../../src/engine/operationTransition"
-import type { PaylinkRecord } from "../../src/engine/paylinkTransition"
+import type { OperationRecord } from "../../src/engine/operations/operationTransition"
+import type { PaylinkRecord } from "../../src/engine/paylinks/paylinkTransition"
 
 export const NOW = 1_800_000_000_000
 export const HOUR = 3_600_000
@@ -112,6 +113,8 @@ export function feedOf(
     oldVersionWithdrawals: OldVersionWithdrawal[]
     rotations: BackupRotationRecord[] | "unread"
     catchingUp: boolean
+    moves: MoveRecord[]
+    movesReplayed: boolean
   }> = {},
   ctx: Partial<FeedContext> = {},
 ) {
@@ -128,7 +131,8 @@ export function feedOf(
       recipients: new Set((over.upgrades ?? []).map((b) => b.recipient.toLowerCase())),
       loaded: over.upgradesLoaded ?? true,
     },
-    moves: { records: [], hydrated: true },
+    moves: { records: over.moves ?? [], loaded: true, failed: false },
+    movesReplayed: over.movesReplayed ?? true,
     oldVersionWithdrawals: over.oldVersionWithdrawals ?? [],
     processing: new Map(),
     rotations: over.rotations ?? [],

@@ -16,12 +16,15 @@ import {
   createBackupRotations,
   createBalanceStore,
   createContacts,
-  createSavingsMoves,
+  createMoveStore,
+  savingsHoldingRef,
+  findBlockAtTime,
   createReceiveCodes,
   createXmtpCursors,
   createXmtpInbox,
   createOwedClaims,
   createWithdrawFunnel,
+  createBackupFunnel,
   createBurnDurations,
   createIdentity,
   type AccountRecord,
@@ -44,7 +47,6 @@ import {
   startRuntime,
   openTeeSigner,
   openToken,
-  useStore,
   withdrawalTracker,
   type AccountService,
   type Balances,
@@ -59,13 +61,14 @@ import {
   type Runtime,
   type Service,
   type SavedPreviousAccount,
-  type SavingsSource,
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
   type QueryFactory,
+  type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -79,6 +82,7 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
+import { l1PublicClient } from "../config/oxideTuple"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -111,8 +115,11 @@ export interface PreviousAccountParts {
     ): Promise<{ completed: boolean }>
     historyFor(recipient: AztecAddress): Promise<{ completed: boolean }>
   } | null
-  /** Prices Savings' shares; null where the session has none. */
-  savings: Service<SavingsSource | null> | null
+  /**
+   * What `shares` of the holding whose share token is `token` redeem for, in dollars; undefined
+   * where the deployment has no such holding.
+   */
+  savingsValue(token: string, shares: bigint): Promise<bigint | undefined>
 }
 
 /** What an account's session reads beside what every session does. */
@@ -122,6 +129,8 @@ export interface SignInDeps {
   createToken(wallet: ObsidionWallet, account: ObsidionAccount): Promise<TokenService>
   /** The account a sign-in just built: the unlock returns it. */
   handoff?: ObsidionAccount
+  /** Hears a saved backup rotation that fails its check: telemetry's source. */
+  backupRotationUnreadable?(row: UnreadableRotationRow): void
   /** A rotated wallet's previous account, whose history its own scans read. */
   previousAccount?: {
     /** Serves the session whose parts these are; the answer lets go of it. */
@@ -299,9 +308,21 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
   const accountRecord = signIn ? createAccountRecord({ db, now }) : null
   const contacts = signIn ? createContacts({ db, now }) : null
-  const backupRotations = signIn ? createBackupRotations({ db }) : null
+  const backupRotations = signIn
+    ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
+    : null
   const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
-  const savingsMoves = createSavingsMoves({ db })
+  const backupFunnel = signIn ? createBackupFunnel({ db }) : null
+  const moves = createMoveStore(db, {
+    withdrawals: withdrawals.ready,
+    sky: async () =>
+      savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
+    blockAt: async (timeMs) => {
+      const l1 = l1PublicClient(deps.page.config)
+      const head = await l1.getBlockNumber()
+      return (await findBlockAtTime(l1, Math.ceil(timeMs / 1000), head)) ?? head
+    },
+  })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
@@ -349,14 +370,15 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaProcessingObserver: () => (observer ??= deps.sipaProcessingObserver?.(sipaDeposits.view)),
     notifications: createNotifications({ db, now }),
     savedPreviousAccount: createSavedPreviousAccount(db),
-    milestones: createMilestones({ catchUp: deps.catchUp }),
+    milestones: createMilestones({ catchUp: deps.catchUp, sinceLoad: () => performance.now() }),
     teeSigner,
     assetsWanted,
     accountRecord,
     contacts,
     backupRotations,
     backupNudges,
-    savingsMoves,
+    backupFunnel,
+    moves,
     receiveCodes,
     xmtpCursors,
     xmtpInbox,
@@ -438,6 +460,7 @@ export function openSession(deps: SessionDeps): Session {
     visible: deps.visible,
     pace: deps.page.pace,
     now: deps.page.now,
+    sinceLoad: () => performance.now(),
   })
   features.started()
   return {
@@ -500,8 +523,10 @@ export function openSession(deps: SessionDeps): Session {
     backupRotations: core.backupRotations,
     /** When the account's nudges to add a backup passkey were put off; none without the add. */
     backupNudges: core.backupNudges,
-    /** The account's Savings moves; a visitor's stays empty. */
-    savingsMoves: core.savingsMoves,
+    /** The backup passkey funnel steps already reported; a visitor has none. */
+    backupFunnel: core.backupFunnel,
+    /** The account's holding moves; a visitor's stays empty. */
+    moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
     /** The account's inbox cursors; a visitor has none. */
