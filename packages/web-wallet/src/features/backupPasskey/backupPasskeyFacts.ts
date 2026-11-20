@@ -8,8 +8,6 @@ import {
   isMoveSettled,
   operationIndex,
   unreadDeposits,
-  useAfter,
-  useStore,
   withNotes,
   withOperation,
   WITHDRAWAL_TERMINAL_PHASES,
@@ -24,6 +22,7 @@ import {
   type WithdrawalRecord,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useAfter, useStore } from "@obsidion/front-core/react"
 import {
   fundingAmount,
   readBridgeDestination,

@@ -10,12 +10,12 @@ import {
   selectMoveRecoverable,
 } from "../../../src/core/services/moves/openMoves"
 import type { MovesAccount } from "../../../src/core/services/moves/types"
-import { MOVE_SCAN_SPAN } from "../../../src/engine/moveScanCursor"
-import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moveState"
-import type { MoveDirection, MoveRecord } from "../../../src/engine/moveTransition"
-import { queries } from "../../../src/engine/query"
-import { fixed } from "../../../src/engine/service"
-import { memoryStore } from "../../../src/engine/store"
+import { MOVE_SCAN_SPAN } from "../../../src/engine/moves/moveScanCursor"
+import { RELAYER_MAX_PENDING_AGE_MS } from "../../../src/engine/moves/moveState"
+import type { MoveDirection, MoveRecord } from "../../../src/engine/moves/moveTransition"
+import { queries } from "../../../src/engine/runtime/query"
+import { fixed } from "../../../src/engine/runtime/service"
+import { memoryStore } from "../../../src/engine/store/store"
 import { DAI_PORTAL, SKY_HOLDING, VAULT_HOLDING, VAULT_PORTAL } from "./fixtures"
 import { moveWorld, runRoute, runVaultRoute, type MoveWorld, type WorldOptions } from "./moveWorld"
 

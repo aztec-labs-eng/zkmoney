@@ -6,26 +6,31 @@ import {
   openDatabase,
   queries,
   type ReadonlyStore,
-} from "@obsidion/front-core"
-import { NoWalletForPasskeyError } from "@obsidion/passkey-web"
+} from "@obsidion/front-core/headless"
+import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
   type BootedWallet,
   type DepositPass,
   type Engine,
+  type EngineDeps,
   type FoundAccount,
   type OpenedAccount,
 } from "../src/app/engine"
+import { createLifecycle } from "../src/app/lifecycle"
+import { createPasskey } from "../src/app/passkeyCreation"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
   ActivityItem,
+  AppEvent,
   EngineActivity,
   EngineContacts,
   EngineState,
   PasskeyAssertion,
 } from "../src/protocol"
+import { read, registration } from "./support/passkeyAnswers"
 
 const ROLLUP = "0xa85233c63b9ee964add6f2cffe00fd84eb32338f"
 const BLOCK = 42
@@ -98,6 +103,15 @@ const facts = {
   threads: true,
   prover: "wasm",
 } as const
+/** The facts as the page posts them. */
+const posted = { protocol: 1, ...facts } as const
+
+/** A page with no app to ask for a passkey, as in a plain browser. */
+const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
+  ceremony: undefined,
+  createPasskey: (ceremony, name) =>
+    createPasskey(ceremony, { rpId: "localhost", name, userAgent: "test" }),
+}
 
 /** The engine with its states as the app hears them. */
 function running(
@@ -105,13 +119,17 @@ function running(
   removeData: () => Promise<void> = () => Promise.resolve(),
 ) {
   const pace = createPace()
-  const visible = memoryStore(true)
+  /** Each time the page told the app its work began, true, and that the last of it ended. */
+  const holds: boolean[] = []
+  const lifecycle = createLifecycle(pace, (held) => holds.push(held))
+  const { visible } = lifecycle
   const now = Date.now
   let reloads = 0
   const engine = createEngine({
     ...facts,
     boot,
     query: queries({ pace, visible, now }),
+    lifecycle,
     runtime: {
       db: openDatabase(memoryBackend()),
       visible,
@@ -121,6 +139,7 @@ function running(
     },
     removeData,
     reload: () => void reloads++,
+    ...BROWSER,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -129,7 +148,8 @@ function running(
   const request = async (method: string, params = "null") =>
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
-  return { engine, states, stop, settled, request, balance, reloads: () => reloads }
+  const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
+  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -145,8 +165,8 @@ describe("engine state", () => {
     const page = (open = running(() => Promise.resolve(booted())))
     await page.settled()
     expect(page.states).toEqual([
-      { ...facts, wallet: "loading" },
-      { ...facts, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
+      { ...posted, wallet: "loading" },
+      { ...posted, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
     ])
   })
 
@@ -159,7 +179,7 @@ describe("engine state", () => {
     const page = (open = running(() => boots.shift()!()))
     await vi.advanceTimersByTimeAsync(0)
     expect(page.states.at(-1)).toEqual({
-      ...facts,
+      ...posted,
       wallet: "failed",
       failure: { code: "config.invalid" },
     })
@@ -373,6 +393,9 @@ describe("engine payments", () => {
       ok: false,
       failure: { code: "tx.failed" },
     })
+    // The refused payment gave its background time back.
+    expect(page.holds).toEqual([true, false])
+    expect(page.states.at(-1)?.busy).toBeUndefined()
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
@@ -430,6 +453,54 @@ describe("engine payments", () => {
   })
 })
 
+describe("engine lifecycle", () => {
+  it("pauses the balance's poll while the app is in the background, and reads it once on return", async () => {
+    vi.useFakeTimers()
+    let reads = 0n
+    const held = account({
+      balance: () => Promise.resolve({ atomic: ++reads, symbol: "DAI", decimals: 18 }),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    page.hear("background")
+    const hidden = BigInt(page.balance()!.atomic)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(page.balance()?.atomic).toBe(hidden.toString())
+    page.hear("foreground")
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(page.balance()?.atomic).toBe((hidden + 1n).toString())
+  })
+
+  it.each([
+    { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
+    { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
+  ] as const)(
+    "has the app hold background time while $method proves, until the node has it",
+    async ({ method, params, value }) => {
+      let take!: () => void
+      const taken = new Promise<void>((resolve) => (take = resolve))
+      const page = (open = running(
+        holding(
+          account({
+            [method]: () => taken.then(() => ({ ...value, included: Promise.resolve() })),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      const reply = page.request(method, params)
+      await vi.waitFor(() => expect(page.states.at(-1)?.busy).toEqual({ work: [method] }))
+      expect(page.holds).toEqual([true])
+      take()
+      expect(await reply).toEqual({ ok: true, value })
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+      expect(page.holds).toEqual([true, false])
+    },
+  )
+})
+
 describe("engine requests", () => {
   const ready = () => Promise.resolve(booted())
   const unknown = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
@@ -448,5 +519,54 @@ describe("engine requests", () => {
     const page = (open = running(request.boot))
     await page.settled()
     expect(await page.request(request.method, request.params)).toEqual(request.reply)
+  })
+})
+
+describe("engine passkey creation", () => {
+  const recording = (userHandle: string) =>
+    JSON.stringify({ userHandle, created: registration(), read })
+  const ADA = bytesToHex(encodeUserHandle("ada"))
+  const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+
+  it.each([
+    {
+      name: "holds a recorded creation for the account that follows",
+      method: "createPasskeyFromRecord",
+      params: recording(ADA),
+      reply: { ok: true, value: null },
+    },
+    {
+      name: "refuses a recording whose passkey carries no name",
+      method: "createPasskeyFromRecord",
+      params: recording("00"),
+      reply: refused,
+    },
+    {
+      name: "refuses a creation with no app to ask",
+      method: "createPasskey",
+      params: JSON.stringify({ name: "ada" }),
+      reply: refused,
+    },
+  ])("$name", async ({ method, params, reply }) => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.request(method, params)).toEqual(reply)
+  })
+
+  it("says a passkey was saved when the creation fails after iOS saved it", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const noRead = JSON.stringify({ userHandle: ADA, created: registration() })
+    expect(await page.request("createPasskeyFromRecord", noRead)).toEqual({
+      ok: false,
+      failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+    })
+  })
+
+  it("refuses a passkey once an account has signed in, since the app signs with the new one", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("createPasskeyFromRecord", recording(ADA))).toEqual(refused)
   })
 })

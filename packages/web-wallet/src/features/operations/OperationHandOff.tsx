@@ -15,7 +15,7 @@ import {
   type Ref,
 } from "react"
 import type { OperationRecord } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PayWorking, type PayWorkingBeat } from "../contacts/PayWorking"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { flowCopy } from "./operationCopy"

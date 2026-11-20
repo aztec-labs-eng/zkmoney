@@ -1,16 +1,23 @@
 import type {
+  CreatingMethod,
   EngineMethod,
   EngineReply,
   EngineRequests,
   EngineState,
+  ProtocolVersion,
   SignedMethod,
+  SignedParams,
 } from "@obsidion/mobile-engine/protocol"
+
+/** The bridge protocol this app speaks: a page that posts another can't serve it. */
+export const PROTOCOL: ProtocolVersion = 1
 
 /** What the client needs of the native module, so a test can stand in for it. */
 export interface EngineNative {
   start(): Promise<string | null>
   request(method: string, params: string): Promise<string>
   requestSigned(method: string, params: string): Promise<string>
+  requestCreating(method: string, params: string): Promise<string>
   passkeyDomain(): string | null
   signInWithPasskey(): Promise<string | null>
   addListener(
@@ -38,7 +45,12 @@ export interface EngineClient {
    * A payment, made from the tap that confirms it: the page may ask the passkey for one
    * signature. Never rejects.
    */
-  requestSigned<M extends SignedMethod>(
+  requestSigned<M extends SignedMethod>(method: M, params: SignedParams<M>): Promise<EngineReply<M>>
+  /**
+   * A sign-up, made from the tap that confirms it: the page may have iOS create one passkey, which
+   * signs from then on. Never rejects.
+   */
+  requestCreating<M extends CreatingMethod>(
     method: M,
     params: EngineRequests[M]["params"],
   ): Promise<EngineReply<M>>
@@ -56,7 +68,11 @@ export function createEngineClient(native: EngineNative): EngineClient {
     for (const listener of listeners) listener()
   }
   native.addListener("onState", (event) => take(event.state))
-  const ask = async (via: "request" | "requestSigned", method: string, params: unknown) => {
+  const ask = async (
+    via: "request" | "requestSigned" | "requestCreating",
+    method: string,
+    params: unknown,
+  ) => {
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
@@ -77,6 +93,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     },
     request: (method, params) => ask("request", method, params),
     requestSigned: (method, params) => ask("requestSigned", method, params),
+    requestCreating: (method, params) => ask("requestCreating", method, params),
     passkeyDomain: native.passkeyDomain() ?? undefined,
     async signInWithPasskey() {
       try {

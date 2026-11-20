@@ -59,6 +59,8 @@ const OXIDE_CHAIN = {
   withdrawalSubsidy: "L1",
   proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
+  stablecoinWithdrawalExecutor: "L1",
+  stablecoinWithdrawalSubsidy: "L1",
   swapEscrowFactoryV2: "L1",
   skyEscrowFactory: "L1",
   acrossBridgeEscrowFactory: "L1",

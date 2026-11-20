@@ -1,0 +1,183 @@
+---
+title: The Android app
+---
+
+# The Android app
+
+The Android app is the same Expo app as the iOS one, built for Android. It runs the same engine page, the same bridge and the same screens ([the mobile app](./README.md)). Only the native module differs: `modules/wallet-engine/android` is the Kotlin side of the module whose Swift side is in `ios/`. It follows the iOS module's rules, and this page says how each one holds on Android and where Android differs.
+
+The app's Android package follows its build, as the iOS bundle ID does (`APP_VARIANT` in `app.config.ts`): `money.zk.mobile.staging` for the staging build, the default, and `money.zk.mobile` for the store build. It needs Android 9 (API 28), the first that Credential Manager serves passkeys on.
+
+## The web view
+
+The module owns one `WebView` for the life of the process (`EngineHost.kt`). Reloading the app's JavaScript makes a new module, which takes over the same web view, as on iOS.
+
+- **It serves the page at `https://appassets.androidplatform.net/`.** Android reserves that host for an app's own content. The web view hands the module every request to it (`shouldInterceptRequest`), and the module answers with the page's file from the app's assets, with the same cross-origin headers the iOS scheme handler sends (`EnginePage.kt`). An https page is a secure context, so it has OPFS. Every other request goes to the network.
+- **The page is not cross-origin isolated.** Android's WebView does not support `Cross-Origin-Opener-Policy`, so `crossOriginIsolated` stays false whatever the headers say, and the page has no `SharedArrayBuffer`. bb.js then loads its single-threaded build, and the state reports `threads: false`. The page still boots, simulates and stores as it does on iOS. Proving on one thread is what this costs, which [the native prover](./native-prover.md) removes.
+- **It sits in the activity's window, one pixel wide and almost transparent**, behind the app's views, and takes no touches. A web view in no window counts as hidden, and Chromium throttles a hidden page's timers. When Android makes the activity again, as after it ended the activity in the background, the module moves the web view to the new one.
+- **It refuses every navigation away from its own origin** (`shouldOverrideUrlLoading`).
+- **It hears messages only from the page's own main frame.** The page posts through `window.webkit.messageHandlers`, as on iOS, so it runs the same code on both. On Android the module installs those handlers itself, before the page's scripts run, over a channel that the web view gives only to frames of the page's origin (`addWebMessageListener`, `addDocumentStartJavaScript`). The module drops a message from any other frame.
+- **The app's requests** reach the page's `zkmEngine.request` through `evaluateJavascript`, and the reply comes back on the same channel. A request still waiting when a page loads, or when the page's process dies, fails as on iOS.
+- **Its user agent already names a phone.** bb.js has phone settings only for an iPhone, so the page gets the settings the web wallet gets in Chrome on Android: a 4 GiB wasm memory maximum and the desktop SRS size.
+- **Chrome can inspect it only in a debug build**, from `chrome://inspect`. A debug build also writes the page's console errors and the loads that failed to logcat, under the tag `WalletEngine` and marked `[wallet page]`.
+- **When Android ends the web view's renderer** to free memory, the module destroys that web view, because a web view whose renderer died cannot load again. It tells the app the page has no state, and boots the page in a new web view, where the PXE opens the data it saved.
+
+A debug build is one Android marks `debuggable`, which no store build is. It stands where iOS's `DEBUG` does: it allows inspection and logging, and it lets the app's JavaScript sign in.
+
+The module needs a web view with `WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`. On a phone whose Android System WebView lacks either, the module refuses to start the page and says to update it.
+
+### Cross-origin isolation later
+
+androidx.webkit 1.18 adds `Profile.setCrossOriginIsolatedAllowlist`. With a `Document-Isolation-Policy` header on the page, it gives an allowlisted origin `SharedArrayBuffer` on a web view that supports it. The module uses neither yet, for two reasons:
+
+- The test phone's WebView 152 does not support it, so nothing could check it. Chromium enables it from WebView 153.
+- bb.js starts its proving threads from inside a worker. On WebView 152, a worker could start a worker from a blob URL but not from a script URL, so isolation alone might not give bb.js its threads.
+
+Turning it on is one profile call and one header, once a phone with WebView 153 or later shows bb.js proving on several threads. The allowlist lets the page use those APIs in a renderer it may share with other content, which Android otherwise refuses. The page is the app's own, and loads no third party's frames.
+
+## Signing in
+
+The module signs in as the iOS module does ([signing in](./README.md#signing-in)). Kotlin picks a random challenge, asks for a passkey of the build's domain with the wallet's two PRF salts from `passkey.json`, and hands the answer to the page's `signIn` itself, so the PRF outputs never enter the app's JavaScript (`PasskeyPrompt.kt`). It asks through Android's Credential Manager (androidx.credentials 1.6). From Android 14 the passkey provider the phone's owner chose answers. Before Android 14, Google Play services does.
+
+- **Android shows a domain's passkeys only to an app the domain names.** The domain's Digital Asset Links file, `https://<domain>/.well-known/assetlinks.json`, must list the app's package and the SHA-256 fingerprint of the key that signed it, under the relation `delegate_permission/common.get_login_creds`. Like the iOS file, it gives that app full passkey authority over every account on the domain.
+- **Staging's file** is generated from `iac/apex/environment.tf` on `main` (`android_apps`). For this app it names the staging build's id, `money.zk.mobile.staging`, with the fingerprint of the team's staging signing key. The staging build has that id, so it signs in on staging once it is signed with the team's staging key. A build signed with the debug key that `expo prebuild` writes never can: every React Native project shares that key, so no domain should name it.
+- **Production's file**, `auth.zk.money`'s, names no Android app yet. #4284, a draft on `main`, adds the store build, `money.zk.mobile`, and lands once its entry has the fingerprint of the key Google Play signs the store build with. Until then, Android offers production's passkeys to no build of the app.
+- **The PRF outputs depend on the provider.** Credential Manager hands the `prf` extension to the provider, and Google Password Manager answers it. An answer with no PRF output is one the page's passkey-web gates refuse.
+- **The client data names the app, not a web origin.** Android writes `android:apk-key-hash:` and the signing key's hash as the client data's origin. As far as the page's code and the account contract show, neither reads the origin. The contract reads the challenge at byte 36 of the client data and takes at most 319 bytes of it. The challenge sits at byte 36 when the client data starts with its type and then its challenge, as browsers write it. Payments from a Pixel 7a have gone through on staging ([signing a payment](#signing-a-payment)), so the contract accepted the client data Android wrote.
+
+On 2026-11-17, Théo's Pixel 7a (Android 16) signed in on staging with a staging build signed with the team's staging key, using a Google Password Manager passkey made at the staging web wallet. So Google Password Manager returns PRF outputs through Credential Manager. The cloud test phone has no Google account, so it holds no passkey.
+
+## Creating a passkey
+
+The module creates a passkey under the iOS module's rules ([creating a passkey](./README.md#creating-a-passkey)), in `PasskeyCreator.kt`. A screen sends `createPasskey` through `requestCreating`, which accepts no other method. While that request runs, the page may ask for one passkey within two minutes, and only while the app's activity is in front. If the creation gave no PRF outputs, the page may then read that passkey's PRF once. Kotlin refuses a second request while one runs, a read of any other passkey, and a creation or a read at any other time.
+
+- **Kotlin picks what the passkey is created with.** It picks a random 32-byte challenge, and takes the domain and both PRF salts from `passkey.json`, as for a sign-in. The page writes only the name and the handle. Kotlin asks Credential Manager with a `CreatePublicKeyCredentialRequest` in WebAuthn JSON: user verification required, a platform authenticator only, a discoverable passkey, ES256 alone and no attestation, as the web wallet asks. The salts go under `extensions.prf.eval`. Android needs a name to show for the domain, and iOS asks with none, so the name is the domain itself.
+- **The answer goes to the page as the reply to its own message**, never through the app's JavaScript. Kotlin turns the attestation object and the client data from base64url into hex. The credential id stays base64url. The PRF outputs come from `clientExtensionResults.prf.results`. The attachment is included when Android names one.
+- **The read** asks Credential Manager for the new passkey alone, with the same salts and a new random challenge.
+- **The new passkey signs from then on.** When `createPasskey` succeeds, Kotlin keeps the new passkey's id as the one that signs, as a sign-in does.
+- **A closed sheet creates nothing.** Kotlin replies `null`, and the page ends the request as `aborted`.
+- **A release build refuses `signIn` and `createPasskeyFromRecord`** through the plain `request`, so its JavaScript never carries a passkey's answer.
+
+No screen calls `requestCreating` yet. On 2026-11-17, a debug build on Théo's Pixel 7a, signed with the staging key, created a passkey through it, called by hand from Metro's inspector. One sheet came up, so Google Password Manager gives the PRF outputs at creation. The page accepted the answer, so passkey-web's route, provider, backup and PRF checks passed.
+
+These have not run on a phone:
+
+- **The PRF read**, which runs only when a creation gives no PRF outputs. The person then confirms a second time.
+- **A sign-up and a payment with the new passkey.** No screen asks for a passkey, and nothing opens an account with it ([what the app does](./README.md#what-the-app-does)).
+
+A failed creation leaves the passkey on the phone, where the person deletes it in their passkey provider, such as Google Password Manager. passkey-web's phone route refuses a new passkey whose answer names no attachment, and that passkey stays on the phone too.
+
+## Signing a payment
+
+The module signs a payment under the iOS module's rules ([signing a payment](./README.md#signing-a-payment)), in `PaymentSigner.kt`. A screen sends a payment through `requestSigned`, which allows the page one signature for that request, for two minutes at most. Only the passkey that signed in signs, and the sheet comes up only while the app's activity is in front. Kotlin asks Credential Manager for that passkey alone, with the transaction's hash as the challenge, and hands its signature to the page. A closed sheet sends nothing.
+
+The page can ask while the app's activity is not in front: behind the notification shade, or with the app in the background. Kotlin then waits instead of refusing:
+
+- **It takes the payment's one signature at once,** before it waits, so a second request is refused at once.
+- **It shows the sheet when the app's current activity is resumed again.** It follows that activity's lifecycle, and when Android destroys the activity to make it again, it follows the new one. The page's request stays pending while it waits, and nothing shows.
+- **Waiting does not extend the window.** A signature still waiting when the two minutes run out is refused, and no sheet comes up when the app returns.
+- **The wait belongs to its payment.** A signature whose confirmed request ended while it waited is refused, even when another payment was confirmed since. That payment's own signature still gets its sheet.
+
+Each refusal says "no confirmed payment is waiting for a signature", as a request outside the window does. The rule sits in `SigningWindow` (`PaymentSigner.kt`), which has no Android types.
+
+`requestSigned` takes only the requests the page's signing policy names, as on iOS ([a flow on the bridge](./README.md#a-flow-on-the-bridge)). `SigningPolicy.kt` reads the same `signing.json` that the page's build writes beside the page, once, from the bundled page in the app's assets. A request whose entry is `true` signs. An action request signs only when its params are a JSON object whose `action` is the entry's string. Kotlin refuses any other request with "`<method>` takes no signature." When the file is missing, isn't a JSON object, or has an entry that is neither `true` nor a string, the app has no policy and no request signs. A debug build logs the reason to logcat under the tag `WalletEngine`. `pnpm engine:sync` refuses a built page that has no `signing.json`, before it copies the page to either side.
+
+The account contract verifies that signature over the client data Android wrote ([signing in](#signing-in)). Théo's Pixel 7a has paid on staging since 2026-11-17. On 2026-11-17, a build that also held the parked leave notice (#4149) showed Android's notification dialog just before a payment's signature. The passkey sheet came up once he allowed it, and the payment went through.
+
+The policy and the signing window have JVM unit tests, which need no phone or emulator. The window's tests run its eight cases on virtual time. Run them from `packages/mobile/android` once `expo prebuild` has generated it:
+
+```sh
+./gradlew :wallet-engine:testDebugUnitTest
+```
+
+One of them reads the synced page's `signing.json`, and JUnit skips it when `pnpm engine:sync` has not run.
+
+## Proving
+
+The module proves as the iOS module does ([proving](./README.md#proving)), with the native prover's Android library ([what the Android app gets](./native-prover.md#what-the-android-app-gets)). `pnpm prover:sync` copies `libzkm_prover_v6.so` of each ABI into the module's `jniLibs`, and Gradle packs those of the architectures the build names. When the module starts, `ChonkProver.kt` loads the library. If it loads, the page gets a `zkmProverV6` handler beside its bridge and sends each proof to it. If it does not, as in a build without the prover, the page proves with bb.js on one thread ([the web view](#the-web-view)).
+
+Kotlin writes the steps to a file and calls the library's `prove` on a thread with an 8 MB stack, and returns the proof to the page in base64. It departs from iOS in five places.
+
+- **The steps rest in the app's no-backup folder** (`noBackupFilesDir`), and are deleted when the proof ends and at the next launch. Android has no per-file protection class as iOS does, so the file sits in credential-encrypted storage with the rest of the app's data ([where keys rest](#where-keys-rest)).
+- **The CRS sits in the app's cache folder**, which Android may empty when storage runs low.
+- **The app sets `TMPDIR`** to a folder in its cache before its first low memory proof. Android sets it for an app only from Android 13, and low memory mode writes its files there.
+- **A debug build takes the mode from its launch intent**: `--ez ZKMProverLowMemory true` or `false`. Otherwise, as on iOS, a phone that reports under 3 GiB of memory proves in low memory mode.
+- **A foreground service keeps the app running for a proof**, for about 3 minutes once the app leaves, where iOS holds about 30 seconds of background time ([leaving the app](#leaving-the-app)). After that Android may end the app's process, and the proof with it.
+
+The module logs each proof to logcat under the tag `WalletEngine`, in a release build too, so a release build on a phone shows how its proofs went:
+
+1. When it starts: `proof started, <low|normal> memory mode`.
+2. When it ends, one of:
+   - `proof ok in <seconds> s, <mode> memory mode, <bytes> bytes, <bytes> compressed, CRS downloaded <files> files, <bytes> bytes`
+   - `proof failed at <step> in <seconds> s, <mode> memory mode, CRS downloaded <files> files, <bytes> bytes`, where `<step>` is `free storage` (the app's own disk check before a low memory proof), `framework` (the library's `prove` failed) or `files` (writing the steps or reading the proof failed). These are the iOS app's lines.
+
+A proof's time and CRS figures start before the free storage check, so a proof the check refused logs its line too. The CRS figures compare the CRS folder's files, by name and size, when the proof starts and when it ends: a new file, or one whose size changed, counts with its whole size. The library downloads what it lacks inside its one call, so a proof that downloads counts the download in its own time. A failed proof's reason is the library's free text, which could quote an input, and logcat has no private marking, so only a debug build adds it to the line. No line names the steps, an amount, an address or the proof's bytes. When the module starts, it also logs whether the library loaded: `native prover v6 loaded`, or the loader's reason when it did not.
+
+## Leaving the app
+
+The module tells the page where the app is, and keeps the page's work running while the app is away, as the iOS module does ([leaving the app](./README.md#leaving-the-app)). `AppLifecycle.kt` mirrors `AppLifecycle.swift`. Android has no background task like iOS's, so the module keeps the app running with a foreground service, `WorkService.kt`.
+
+- **The app's process says where the app is.** The module watches `ProcessLifecycleOwner`. When the app's last activity leaves the screen, the module calls the page's `zkmEngine.lifecycle` with `background`, and with `foreground` when the app is back. It does not watch the activity, because a passkey sheet pauses the activity while the app stays open. A page that loads hears where the app is with its first state, as on iOS.
+- **Work holds the service.** The page's work holds it, from its `{ kind: "work", body: "start" }` to its `"end"`, and so does each native proof, from the page's message to the reply. When the app leaves while a hold is open, the module starts the service. It stops the service when the app returns, or when the last hold ends. A hold that opens while the app is away starts the service too. So a payment made with the app open runs no service and shows no notification.
+- **The service is a `shortService`** (Android 14 and later). Android gives it about 3 minutes, asks no permission for its type, and calls the service's `onTimeout` when the time runs out, as iOS calls a background task's expiration handler. The module then stops the service and calls `lifecycle` with `expired`. The holds stay open, so the next time the app leaves, the service starts again with fresh time, as iOS renews a background task when the app returns. Two other types were rejected. `dataSync` is meant for moving data, needs a permission for its type and, from Android 15, gets 6 hours a day. `specialUse` needs a justification that Google Play reviews.
+- **The service starts when the app leaves, not when the work starts.** Android counts a short service's time from the moment it comes to the foreground, so a service started with the work would spend its 3 minutes while the app is still open. Android lets an app start a foreground service while it leaves the screen, because it is coming from a state the person could see. Once the app has been away for a while, Android refuses, and the page hears `expired` at once.
+- **Before Android 14 there is no short service.** The service runs as a foreground service with no type, and ends itself after 3 minutes, as Android 14 would end it.
+- **Its notification has no words yet.** Android requires one for a foreground service. It sits on a channel named for the app, at low importance, silent, with the app's icon, and it opens the app when tapped. Its words wait for a redesign. #4149 would post the leave notice there, and it is parked until the core works on both platforms. From Android 12, Android shows it only once the service has run for 10 seconds, so a short trip out of the app shows nothing.
+- **The app does not ask to post notifications.** From Android 13, an app shows notifications only once the person allows them (`POST_NOTIFICATIONS`). Without that, Android still runs the service, and lists the app in its list of running apps.
+- **Google Play asks about the service.** The module's manifest declares the service and `FOREGROUND_SERVICE`, which the app's manifest takes in. Before a release, the Play Console's App content page asks for the app's foreground service types.
+
+`AppLifecycle` has JVM unit tests beside the signing policy's, run the same way ([signing a payment](#signing-a-payment)).
+
+On 2026-11-17, Théo's Pixel 7a ran the service in a staging release build of #4174, which also holds two parked PRs: #4149's leave notice and #4174's links. A payment with the app open started no service. On a trip of about 20 seconds out of the app, and on one of 4 minutes, the service ran as a `shortService` from the moment the app left. The proof finished while the app was away, in about 12 seconds. The service stopped within 5 seconds of it, once the node had the transaction and the payment's hold ended, before the app came back, and the payment went through. A payment holds the service until the node has its transaction, apart from the proof's own hold, so a slow node keeps the service running after the proof. The 3-minute limit, `onTimeout` and the service before Android 14 have not run.
+
+## Where keys rest
+
+The PXE's data and the wallet database sit in the web view's storage, under `app_webview/` in the app's data. The page encrypts both with a key the app keeps on the phone, as on iOS ([Where keys rest](./README.md#where-keys-rest)), and asks for it over the same channel as its other messages, so only the page's own main frame gets it.
+
+- **The key** is 32 random bytes that the module saves in the app's `no_backup/` folder, encrypted with an AES key of the Android Keystore (`StoreKey.kt`). The Keystore key cannot leave the phone, and Android deletes it with the app. Unlike the iOS key, it opens while the phone is locked, so a page that boots then does not wait.
+- **Backups and transfers.** The app sets `allowBackup` to false, so Android backs nothing up to the cloud. Android 12 and later still copy an app's data to a new phone in a device-to-device transfer. The module's data extraction rules leave `app_webview/` out of both, and its full-backup rules do the same on Android 11 and earlier (`res/xml/`, merged into the app's manifest). Android never copies `no_backup/`, so a copy of the databases that got through anyway would be ciphertext without its key.
+- **A new key.** When the saved key is gone, or the Keystore no longer opens it, the module makes a new one, and the page deletes the databases it cannot open with it and syncs again. Builds of the Android host before this one kept the databases in the clear, and the page deletes those the same way at its first boot.
+
+The data sits in the app's credential-encrypted storage, which Android can read only once the phone has been unlocked since it started. The app refuses to sign in on mainnet, as on iOS.
+
+On 2026-11-18, Théo's Pixel 7a passed the encryption's checks on a staging build:
+
+- **A fresh install** signed in and paid.
+- **On disk**, `no_backup/store-key` was 60 bytes. No store file had a SQLite header or held the name of a contact added for the check.
+- **A log out and back in** wrote a new key, and the page opened new stores under it.
+- **An update over a build that kept the databases in the clear** deleted them, and the page opened encrypted ones.
+
+A device-to-device transfer and an update from one encrypted build over another have not run, at Théo's word.
+
+## What was measured
+
+A probe app checked the web view before the module was written, on the cloud test phone: a Pixel 7 image of Android 14 for x86_64 (`sdk_gphone64_x86_64`), with Android System WebView 152.0.7977.88, 6 cores and 8 GB. It served its page as the module does, with COOP, COEP and CORP, once also with `Document-Isolation-Policy: isolate-and-require-corp`.
+
+| Check | Result |
+| --- | --- |
+| `isSecureContext` | true |
+| `crossOriginIsolated`, with or without `Document-Isolation-Policy` | false |
+| `typeof SharedArrayBuffer` | `undefined` |
+| `WebViewFeature.CROSS_ORIGIN_ISOLATED_ALLOWLIST` | not supported |
+| A shared `WebAssembly.Memory` | created |
+| Posting it to a worker | refused: "SharedArrayBuffer transfer requires self.crossOriginIsolated" |
+| A wasm module with shared memory and atomics | validates and runs on the page's thread |
+| A classic worker and a module worker | start |
+| `fetch` and `importScripts` in a worker | served by the module |
+| A worker started from a worker, from a blob URL | starts |
+| A worker started from a worker, from a script URL | fails to load |
+| OPFS from the page | reads and writes |
+| `createSyncAccessHandle` in a worker, which the PXE's store uses | reads and writes |
+| `navigator.storage.persist()` | false |
+| Storage quota | 8,590 MB |
+| A 2 GiB wasm memory | allocated |
+
+A release build of the module, with the page built for staging, then reached the app's sign-in screen on the same phone. The app shows that screen only once the page reports a ready wallet, so the page booted its wallet against staging on one thread.
+
+A release build with the native prover's `x86_64` library also reached the sign-in screen there, and logged `native prover v6 loaded`. A probe app on the same phone called the library's `prove` directly, as `ChonkProver.kt` does, on one of the parity test's transactions ([the result](./native-prover.md#what-is-missing)).
+
+On Théo's Pixel 7a (Android 16, arm64), staging payments have proved through the app's handler with the `arm64-v8a` library, in normal memory mode: in 12.49 seconds on 2026-11-17, the first proof on arm64, and in 10.98 seconds on 2026-11-18. Each downloaded the 16 MiB CRS, and its time includes the download: `proof ok in 10.98 s, normal memory mode, 80096 bytes, 63456 compressed, CRS downloaded 4 files, 16777216 bytes`. Low memory mode has not run on a phone.
+
+## Run it
+
+The app's README has [the steps to build it for Android](../../packages/mobile/README.md#run-it-on-android).

@@ -53,7 +53,7 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 
 const { WithdrawFinalizationError } = await import("@obsidion/sdk")
-const { finalizeChannel, selfFinalize, selfFinalizeWithdrawal } = await import(
+const { finalizeChannel, finalizeWalletFor, selfFinalize, selfFinalizeWithdrawal } = await import(
   "../../../src/features/withdraw/selfFinalize"
 )
 
@@ -201,6 +201,49 @@ const session = {
   } as never,
 }
 
+describe("finalizeWalletFor", () => {
+  const BURN_TOKEN = `0x${"2b".repeat(32)}`
+  const [node, burned, active, owner] = [
+    {},
+    { kind: "burned" },
+    { kind: "active" },
+    { kind: "owner" },
+  ]
+  const page = (ready: { account: boolean }) => ({
+    wallet: { ready: async () => ({ node }) },
+    account: { ready: async () => ({ getAddress: () => owner }) },
+    teeSigner: { ready: async () => active },
+    page: {
+      chain: {
+        teeSignerOfToken: async (token: string) => (token === BURN_TOKEN ? burned : active),
+      },
+    },
+    ready: { wallet: true, signer: true, ...ready },
+  })
+  const burnedOn = (patch: Partial<WithdrawalRecord> = {}) =>
+    record({ deployment: { portal: PORTAL, l2Token: BURN_TOKEN, executor: "0x01" }, ...patch })
+
+  it("co-signs with the deployment the burn named, and needs no account for a kept request", async () => {
+    const { ready, ...session } = page({ account: false })
+    const wallet = await finalizeWalletFor(
+      session as never,
+      burnedOn({ finalizationRequest: `0x${"ab".repeat(80)}` }),
+      ready,
+    )
+    expect(wallet).toEqual({ node, signer: burned })
+  })
+
+  it("waits for the unlocked account when the record kept no request", async () => {
+    const locked = page({ account: false })
+    expect(await finalizeWalletFor(locked as never, burnedOn(), locked.ready)).toBeNull()
+    const unlocked = page({ account: true })
+    expect(await finalizeWalletFor(unlocked as never, burnedOn(), unlocked.ready)).toMatchObject({
+      signer: burned,
+      owner,
+    })
+  })
+})
+
 describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
@@ -214,6 +257,7 @@ describe("selfFinalize", () => {
   describe("the executor the release goes through", () => {
     const LISTED = `0x${"e8".repeat(20)}`
     const wallet = { node: {}, signer: {}, wallet: {}, owner: {} } as never
+    const STOP = new Error("stop at the builder")
 
     beforeEach(() => {
       vi.clearAllMocks()
@@ -224,7 +268,7 @@ describe("selfFinalize", () => {
         account: WALLET,
         chain: { id: 11155111 },
       })
-      sdk.buildWithdrawFinalizationCall.mockRejectedValue(new Error("stop at the builder"))
+      sdk.buildWithdrawFinalizationCall.mockRejectedValue(STOP)
     })
 
     const executorOf = async (patch: Partial<WithdrawalRecord>) => {
@@ -234,9 +278,24 @@ describe("selfFinalize", () => {
           wagmi: WAGMI,
           from: WALLET,
         }),
-      ).rejects.toThrow("stop at the builder")
+      ).rejects.toThrow(STOP)
       return sdk.buildWithdrawFinalizationCall.mock.calls[0]![0].executor
     }
+
+    it("builds a link's burn from the request its record kept, with no account", async () => {
+      const request = `0x${"ab".repeat(80)}` as Hex
+      await expect(
+        selfFinalize(
+          record({ withdrawalId: undefined, source: "paylink", finalizationRequest: request }),
+          { node: {}, signer: {} } as never,
+          { session, wagmi: WAGMI, from: WALLET },
+        ),
+      ).rejects.toThrow(STOP)
+      const [deps, args] = sdk.buildWithdrawFinalizationCall.mock.calls[0]!
+      expect(deps.wallet).toBeUndefined()
+      expect(args).toMatchObject({ finalizationRequest: request })
+      expect(args.owner).toBeUndefined()
+    })
 
     it("is the record's own, after its bridge lists another", async () => {
       const burned = `0x${"e1".repeat(20)}` as Hex

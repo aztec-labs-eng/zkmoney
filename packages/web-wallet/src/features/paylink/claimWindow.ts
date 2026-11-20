@@ -9,8 +9,8 @@ import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,
   memoryStore,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ReadonlyStore } from "@obsidion/front-core"
 import type { Session } from "../../session/session"
 import type { LinkStatus, PaymentLink } from "./types"

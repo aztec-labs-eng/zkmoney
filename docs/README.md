@@ -67,12 +67,14 @@ Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaig
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
 | `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
+| `ops` | [`state-migration/v5-snapshot-runbook.md`](state-migration/v5-snapshot-runbook.md) | Moving the wallet's v5 reads to Oxide's snapshot service before the v5 archive node stops: the URL switch, the recovery check and the teardown gate. |
 
 ## Mobile
 
 | Lifecycle | Document | Scope |
 | --- | --- | --- |
-| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | The mobile app's native Chonk prover: the per-version framework and its C entry point, the barretenberg pin and the tests behind it, the build, the parity test and its measurements, and the steps to move to a new Aztec version. |
+| `current` | [`mobile/android.md`](mobile/android.md) | The Android app: how the Kotlin module hosts the page in a WebView under the iOS module's rules, signs in, signs payments and proves, where Android differs, and what the test phone measured. |
+| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | The mobile app's native Chonk prover: the per-version framework and Android libraries and their entry points, the barretenberg pin and the tests behind it, the builds, the parity tests and their measurements, and the steps to move to a new Aztec version. |
 
 ## Operations and verification
 

@@ -1,6 +1,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { SwapEscrowOutput } from "@obsidion/sdk"
+import { stablecoinSwapsOffered, type SwapEscrowOutput } from "@obsidion/sdk"
 import daiIcon from "../../assets/deposit/dai.svg"
 import usdcIcon from "../../assets/deposit/USDCToken.svg"
 import usdtIcon from "../../assets/deposit/USDTToken.svg"
@@ -20,7 +20,10 @@ export interface WithdrawalReceiveAssetOption {
   direct: boolean
 }
 
-/** Output choices for the web withdrawal; the swap ones route through oxide's SwapEscrow. */
+/**
+ * Output choices for the web withdrawal. USDC and USDT come out of the stablecoin withdrawal executor's swap at
+ * release; ETH routes through oxide's SwapEscrow.
+ */
 export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] = [
   { id: "DAI", symbol: "DAI", name: tokenName("DAI"), icon: daiIcon, direct: true },
   { id: "USDC", symbol: "USDC", name: tokenName("USDC"), icon: usdcIcon, direct: false },
@@ -29,15 +32,19 @@ export const WITHDRAWAL_RECEIVE_ASSETS: readonly WithdrawalReceiveAssetOption[] 
 ]
 
 /**
- * The choices to actually offer. A swap route needs the factory whose counterfactual escrow the
- * burn pays; without it there is nowhere to burn to, so offering the route would strand the DAI.
- * Fail closed instead — DAI always works.
+ * The choices to actually offer. USDC and USDT need a stablecoin withdrawal executor that swaps, which only one paying
+ * mainnet DAI does. ETH needs the factory whose counterfactual escrow the burn pays; without it there is nowhere to
+ * burn to, so offering the route would strand the DAI. Fail closed instead — DAI always works.
  */
 export function withdrawalReceiveAssets(
-  tuple: Pick<OxideEnvTuple, "swapEscrowFactoryV2">,
+  tuple: Partial<
+    Pick<OxideEnvTuple, "swapEscrowFactoryV2" | "stablecoinWithdrawalExecutor" | "token">
+  >,
 ): readonly WithdrawalReceiveAssetOption[] {
-  const swapReady = tuple.swapEscrowFactoryV2 != null
-  return swapReady ? WITHDRAWAL_RECEIVE_ASSETS : WITHDRAWAL_RECEIVE_ASSETS.filter((o) => o.direct)
+  return WITHDRAWAL_RECEIVE_ASSETS.filter((o) => {
+    if (o.direct) return true
+    return o.id === "ETH" ? tuple.swapEscrowFactoryV2 != null : stablecoinSwapsOffered(tuple)
+  })
 }
 
 export function withdrawalReceiveAsset(id: WithdrawalReceiveAsset): WithdrawalReceiveAssetOption {

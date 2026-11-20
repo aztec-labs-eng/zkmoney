@@ -37,7 +37,7 @@ import {
   type TokenTransaction,
   type Transaction,
   type TransferScanPass,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   PaylinkService,
   type ContractService,

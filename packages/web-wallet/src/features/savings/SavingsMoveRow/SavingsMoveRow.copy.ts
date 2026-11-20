@@ -8,7 +8,7 @@ export default {
   fromVault: "From {vault}",
   route: { in: "Main → {vault}", out: "{vault} → Main" },
   savings: "Savings",
-  switched: "Switched vault",
+  switched: "Switched savings",
   switchRoute: "{from} → {to}",
   stranded: "Needs recovery",
   // Proposed copy for what a delayed move waits on, pending review.

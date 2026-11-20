@@ -205,7 +205,7 @@ describe("forwardPasskeyEvents", () => {
     }
     expect(
       readFileSync(
-        new URL("../../src/db/migrations/019_acquisition_forward_index.sql", import.meta.url),
+        new URL("../../src/db/migrations/020_wallet_opened_forward_index.sql", import.meta.url),
         "utf8",
       ),
     ).toContain(PASSKEY_ROWS)
@@ -329,12 +329,18 @@ describe("forwardPasskeyEvents", () => {
         app_version: null,
         payload: { step: "claim", code: "userop_timeout", tag: "alice" },
       }),
+      row({
+        event: "wallet_opened",
+        platform: "web-signup",
+        app_version: "0123456789abcdef0123456789abcdef01234567",
+        payload: { has_account: true },
+      }),
       // Not an hourly event: never read, never sent.
       row({ event: "campaign_wallet_handoff", platform: "campaign-web" }),
       // Stored inline under a device id before the onboarding stream: never sent again.
       row({ event: "wallet_entered", platform: "web", app_version: "dev" }),
     ]
-    expect(await run()).toBe(4)
+    expect(await run()).toBe(5)
 
     const byEvent = Object.fromEntries(posts()[0].map((event) => [event.event, event]))
     expect(Object.keys(byEvent).sort()).toEqual([
@@ -342,6 +348,7 @@ describe("forwardPasskeyEvents", () => {
       "handoff_received",
       "onboarding_failed",
       "passkey_ceremony",
+      "wallet_opened",
     ])
     for (const event of Object.values(byEvent)) {
       expect(event).toMatchObject({
@@ -371,6 +378,7 @@ describe("forwardPasskeyEvents", () => {
       code: "userop_timeout",
       ...flags,
     })
+    expect(byEvent.wallet_opened.properties).toEqual({ platform: "web-signup", ...flags })
   })
 
   it.each<[string, () => Response]>([

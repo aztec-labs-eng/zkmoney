@@ -1,18 +1,24 @@
 /** `{amount}` is dollars and `{tag}` a tag with its @. */
 export const copy = {
   tag: {
-    title: "Send",
-    subtitle: "@{tag}.zk.money",
+    title: "Send to @{tag}",
+    subtitle: "{tag}.zk.money",
     submit: "Send funds",
     confirm: "Confirm & send",
   },
-  link: { title: "Send via paylink", submit: "Next", confirm: "Create paylink" },
+  link: {
+    title: "Send a paylink",
+    subtitle: "Anyone with the link can claim it.",
+    submit: "Next",
+    confirm: "Create paylink",
+  },
   amount: "Amount",
-  available: "Available:",
+  /** Under the amount, `{amount}` in dollars. */
+  balance: "Balance: {amount}",
   checking: "Checking balance…",
-  max: "MAX",
-  note: "Add note (optional)",
-  notePlaceholder: "e.g. dinner",
+  max: "Max",
+  note: "Message",
+  notePlaceholder: "Add a message (optional)",
   overspent: "Balance not enough",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
   rows: {
@@ -40,8 +46,10 @@ export const copy = {
   },
   sent: { title: "On its way", lead: "To {tag}" },
   ready: {
-    title: "Your paylink is ready",
-    keep: "Share it now. The app doesn't keep your paylinks.",
+    title: "Paylink ready",
+    lead: "Anyone with this link can claim {amount}. Share it now: the app doesn't keep your paylinks.",
+    /** What VoiceOver calls the paylink's code. */
+    code: "Paylink code",
     share: "Share",
     shareText: "I sent you {amount} on zk.money",
     copy: "Copy paylink",

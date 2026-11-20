@@ -6,11 +6,13 @@
   "scripts": {
     "start": "expo start --localhost",
     "ios": "expo run:ios --no-bundler",
+    "android": "expo run:android --no-bundler",
     "storybook": "EXPO_PUBLIC_STORYBOOK_ENABLED=true STORYBOOK_DISABLE_TELEMETRY=true expo start --localhost",
     "engine:sync": "node scripts/sync-engine-page.mjs",
     "prover:sync": "node scripts/sync-prover.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\"",
+    "test:swift": "node scripts/test-swift.mjs"
   },
   "dependencies": {
     "@obsidion/mobile-ds": "workspace:*",
