@@ -42,6 +42,21 @@ export const Empty: Story = {
   },
 }
 
+/** A long rate name at phone width wraps onto a second line rather than being cut off. */
+export const LongName: Story = {
+  decorators: [
+    (Story) => (
+      <div style={{ width: 354 }}>
+        <Story />
+      </div>
+    ),
+  ],
+  args: {
+    ...Empty.args,
+    subtitle: "Steakhouse Prime on Morpho",
+  },
+}
+
 /** Two side by side, as "Your vaults" on desktop. */
 export const Pair: Story = {
   decorators: [

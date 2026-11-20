@@ -968,11 +968,13 @@
   gap: var(--space-8);
   min-width: 0;
 }
-.zkm-holding-row__title,
-.zkm-holding-row__subtitle {
+.zkm-holding-row__title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.zkm-holding-row__subtitle {
+  overflow-wrap: anywhere;
 }
 .zkm-holding-row__title {
   color: var(--text-primary);

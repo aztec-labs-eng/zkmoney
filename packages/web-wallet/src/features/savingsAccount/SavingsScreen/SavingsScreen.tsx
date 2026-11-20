@@ -282,14 +282,16 @@ function Savings() {
             </div>
           )}
         </section>
-        <MenuList ariaLabel={copy.calculator.title}>
-          <MenuListRow
-            icon="line-chart-line"
-            title={copy.calculator.title}
-            subtitle={copy.calculator.subtitle}
-            onClick={() => navigate(SAVINGS_CALCULATOR_PATH)}
-          />
-        </MenuList>
+        <div className={styles.calculator}>
+          <MenuList ariaLabel={copy.calculator.title}>
+            <MenuListRow
+              icon="line-chart-line"
+              title={copy.calculator.title}
+              subtitle={copy.calculator.subtitle}
+              onClick={() => navigate(SAVINGS_CALCULATOR_PATH)}
+            />
+          </MenuList>
+        </div>
       </div>
       {(sheet === "in" || sheet === "out") && (
         <MoveFundsSheet direction={sheet} onClose={() => setSheet(null)} />
