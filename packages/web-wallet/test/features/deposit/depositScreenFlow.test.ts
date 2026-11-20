@@ -73,6 +73,7 @@ function world(
   owing = false,
 ) {
   const wallet = memoryStore<L1WalletView>(disconnected)
+  const seconds = memoryStore(0)
   const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: [] })
   const passedAt = memoryStore<number | undefined>(undefined)
   const owed = memoryStore(owing)
@@ -95,6 +96,7 @@ function world(
   const flow = openDepositScreenFlow(
     {
       l1Wallet: { view: wallet.readonly },
+      clock: { now: () => seconds.get() + 500, seconds: seconds.readonly },
       initial: {
         ...depositScreenStart(undefined, { picking: "closed", symbol: "DAI", now: 0 }),
         ...initial,
@@ -118,6 +120,7 @@ function world(
   }
   return {
     wallet,
+    seconds,
     records,
     passedAt,
     picker,
@@ -244,19 +247,42 @@ describe("the deposit modal's sheet", () => {
     ])
   })
 
-  it("waits for funds once the copied note has shown, unless the user went back to the address", () => {
-    vi.useFakeTimers()
-    const { flow } = world()
+  it("waits for funds on the first second after the copied note has shown, unless the user went back to the address", () => {
+    const { flow, seconds } = world()
     flow.coin("DAI")
     flow.copied()
-    vi.advanceTimersByTime(COPIED_MS)
-    expect(flow.state.get().awaiting).toBe(true)
+    expect(flow.state.get().copied).toBe(true)
+    // Copied half a second into a tick: the note outlasts the tick that ends short of it.
+    seconds.set(COPIED_MS)
+    expect(flow.state.get()).toMatchObject({ copied: true, awaiting: false })
+    seconds.set(COPIED_MS + 1_000)
+    expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
 
     flow.showAddress()
     flow.copied()
     flow.shut("address")
-    vi.advanceTimersByTime(COPIED_MS)
+    expect(flow.state.get().copied).toBe(false)
+    seconds.set(10_000)
     expect(flow.state.get().awaiting).toBe(false)
+  })
+
+  it("starts no copied note for a copy that settles after the screen has gone", () => {
+    const { flow, seconds, screen } = world()
+    flow.coin("DAI")
+    screen.abort()
+    const gone = flow.state.get()
+    flow.copied()
+    seconds.set(COPIED_MS + 1_000)
+    expect(flow.state.get()).toBe(gone)
+  })
+
+  it("shows the copied note when the address is copied again while the sheet waits", () => {
+    const { flow, seconds } = world({ sheetCoin: "DAI", awaiting: true })
+    flow.coin("DAI")
+    flow.copied()
+    expect(flow.state.get()).toMatchObject({ copied: true, awaiting: true })
+    seconds.set(COPIED_MS + 1_000)
+    expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
   })
 
   it("reopens the last coin's sheet where it was; another coin starts at its address", () => {

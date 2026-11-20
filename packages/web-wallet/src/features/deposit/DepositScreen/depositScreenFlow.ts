@@ -7,6 +7,7 @@ import {
 } from "@obsidion/front-core"
 import { amountBucket, fireEvent, fireOnboardingEvent } from "../../../lib/analytics"
 import type { L1Wallet } from "../../../session/l1Wallet"
+import type { Session } from "../../../session/session"
 import type { SavedL1Wallet } from "../../../session/savedL1Wallets"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import type { DepositTarget, ShownAddress } from "../../sipa/depositTarget"
@@ -24,7 +25,7 @@ import {
   type DepositSheet,
 } from "./depositScreenTransition"
 
-/** How long the sheet says "Address copied!" before it waits for the funds. */
+/** How long the sheet says "Address copied!" before it waits for the funds, to the next second. */
 export const COPIED_MS = 2_000
 
 export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
@@ -52,6 +53,7 @@ export interface DepositScreenInputs extends Omit<HandOutInputs, "sheetOpen"> {
 
 export interface DepositScreenDeps {
   l1Wallet: Pick<L1Wallet, "view">
+  clock: Pick<Session["page"], "now" | "seconds">
   initial: DepositScreenState
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
@@ -75,7 +77,7 @@ export interface DepositScreenFlow extends ScreenFlow {
   shut(kind: DepositSheet["kind"]): void
   /** Closes the deposit modal and every sheet over it. */
   close(): void
-  /** The address was copied: after the copied note, the sheet waits for the funds. */
+  /** The address was copied: after the copied note, the sheet waits for the funds, or goes on waiting. */
   copied(): void
   /** Back to the address: a copy's pending hand-off goes with it. */
   showAddress(): void
@@ -101,7 +103,7 @@ export interface DepositScreenFlow extends ScreenFlow {
  * coming closes, and the first funds the watched address holds are kept.
  */
 export function openDepositScreenFlow(
-  { l1Wallet, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
+  { l1Wallet, clock, initial, records, passedAt, owed, friendlyError }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
@@ -113,8 +115,12 @@ export function openDepositScreenFlow(
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
   let screen: AbortSignal | undefined
-  let handOff: ReturnType<typeof setTimeout> | undefined
-  const dropHandOff = () => clearTimeout(handOff)
+  let handOff: (() => void) | undefined
+  const dropHandOff = () => {
+    handOff?.()
+    handOff = undefined
+    dispatch({ type: "copied", on: false })
+  }
   const shown = () => latest().target?.address ?? handOut.state.get().address ?? latest().demo
   const reported = new Set<string>()
   let owing = false
@@ -249,11 +255,16 @@ export function openDepositScreenFlow(
       if (startKey !== undefined) clearStart()
     },
     copied() {
-      if (state.get().awaiting) return
+      if (screen?.aborted) return
       dropHandOff()
-      handOff = setTimeout(() => {
-        if (!screen?.aborted) dispatch({ type: "awaiting", on: true })
-      }, COPIED_MS)
+      dispatch({ type: "copied", on: true })
+      const due = clock.now() + COPIED_MS
+      handOff = clock.seconds.subscribe(() => {
+        if (clock.seconds.get() < due) return
+        handOff?.()
+        handOff = undefined
+        dispatch({ type: "awaiting", on: true })
+      })
     },
     showAddress() {
       dropHandOff()

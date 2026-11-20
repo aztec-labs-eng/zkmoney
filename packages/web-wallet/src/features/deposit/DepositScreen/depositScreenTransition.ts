@@ -53,6 +53,8 @@ export interface DepositScreenState {
   /** Over Home, the steps before the address sheet. */
   picking: "closed" | "privacy" | "coin"
   sheet?: DepositSheet
+  /** The address sheet says the address was copied, until it waits for the funds. */
+  copied: boolean
   /** Copying handed the address over: the address sheet waits for the funds. */
   awaiting: boolean
   /** The coin the address sheet last showed. */
@@ -86,6 +88,7 @@ export type DepositScreenEvent =
   /** Closes the deposit modal and every sheet over it. */
   | { type: "close"; startKey?: string }
   | { type: "awaiting"; on: boolean }
+  | { type: "copied"; on: boolean }
   /** The address sheet opens for `symbol`; another coin than the last starts at its address. */
   | { type: "coin"; symbol: string }
   /** The held address was spent or may be: the address sheet closes and its reads reset. */
@@ -124,6 +127,7 @@ export function depositScreenStart(
     entry: start?.entry,
     picking,
     sheet,
+    copied: false,
     awaiting: start?.address === "waiting" || start?.address === "read-error",
     sheetCoin: start?.address ? symbol : undefined,
     waits: { account: saved && { kind: "bridge", saved } },
@@ -163,7 +167,9 @@ export function depositScreenTransition(
         waits: { ...s.waits, account: undefined },
       }
     case "awaiting":
-      return s.awaiting === e.on ? s : { ...s, awaiting: e.on }
+      return s.awaiting === e.on && !s.copied ? s : { ...s, awaiting: e.on, copied: false }
+    case "copied":
+      return s.copied === e.on ? s : { ...s, copied: e.on }
     case "coin": {
       const opened = { ...s, sheet: { kind: "address" } as const }
       // Spotted funds belong to the coin they were read in.

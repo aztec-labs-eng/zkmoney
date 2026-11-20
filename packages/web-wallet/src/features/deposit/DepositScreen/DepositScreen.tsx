@@ -29,7 +29,7 @@ import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "../../operations/operations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { failureCode, fireEvent } from "../../../lib/analytics"
-import { useCopy } from "../../../ui/hooks"
+import { writeClipboard } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
 import {
   useRegistrationEscalated,
@@ -279,6 +279,7 @@ function DepositScreenBody({
     openDepositScreenFlow(
       {
         l1Wallet: session.page.l1Wallet,
+        clock: session.page,
         records: session.sipaDeposits.view,
         passedAt: session.sipaPipeline?.passedAt ?? NEVER_READ,
         owed: registrationOwed(session),
@@ -378,7 +379,6 @@ function DepositScreenBody({
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
   const sentRecord = sent ? sentDepositRecord(sent, stored, l1ChainId, sentFacts) : undefined
-  const { copied, copy } = useCopy()
   // Without the fee nothing may be funded: the wallet path would charge amount + 0 while the sweep
   // still takes the real fee. Copy/Deposit stay disabled until it loads.
   const quoteFailed = fee == null && factsFailed
@@ -692,7 +692,7 @@ function DepositScreenBody({
   // clipboard copies nothing, so the sheet stays put.
   const copyAddress = () => {
     if (!shown) return
-    void copy(shown.address).then((ok) => ok && steps.copied())
+    void writeClipboard(shown.address).then((ok) => ok && steps.copied())
   }
   /** A coin row: the sheet for that coin, deriving an address when none is held yet. */
   const openSheet = (next: DepositTokenOption) => {
@@ -882,7 +882,7 @@ function DepositScreenBody({
       // eslint-disable-next-line local/message-in-state -- ZKM-1895
       creatingNote={capped ? new AddressesPublishingError().message : undefined}
       canCopy={ready}
-      copied={copied}
+      copied={screen.copied}
       onCopy={copyAddress}
       balance={settledToToken(watched.balance)}
       lastReadAt={watched.readAt ?? lastReadAt}
