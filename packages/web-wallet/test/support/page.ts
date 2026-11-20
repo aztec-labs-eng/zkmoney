@@ -145,11 +145,16 @@ export function pageOver(database: Database): Core {
 /** The suite page's open session, if any. */
 export const openedTestSession = () => testCore().current.open.get()
 
-/** Closes the suite page's session and forgets the account it served; a test's teardown. */
-export function closeTestSession(): void {
-  const { current } = testCore()
-  closeSession(current)
-  current.served = undefined
+/** Closes the suite page's session; the page still serves the account it served. */
+export const closeTestSession = () => closeSession(testCore().current)
+
+/**
+ * Closes the suite page's session and forgets the account it served, for a suite whose tests each
+ * import the wallet's modules afresh as a new page.
+ */
+export function leaveTestPage(): void {
+  closeTestSession()
+  testCore().current.served = undefined
 }
 
 /** A root whose trees render under the suite page's session, as the page entry's do. */

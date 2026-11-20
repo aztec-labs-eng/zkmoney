@@ -4,7 +4,7 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { closeTestSession, committed, seedDeviceKeys } from "../../support/page"
+import { leaveTestPage, committed, seedDeviceKeys } from "../../support/page"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
 declare global {
@@ -166,7 +166,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  closeTestSession()
+  leaveTestPage()
 })
 
 describe("UnlockGate", () => {

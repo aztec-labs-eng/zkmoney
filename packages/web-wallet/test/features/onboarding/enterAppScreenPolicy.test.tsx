@@ -4,7 +4,7 @@ import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { closeTestSession } from "../../support/page"
+import { leaveTestPage } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -329,7 +329,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
-  closeTestSession()
+  leaveTestPage()
 })
 
 describe("EnterAppScreen refusals", () => {

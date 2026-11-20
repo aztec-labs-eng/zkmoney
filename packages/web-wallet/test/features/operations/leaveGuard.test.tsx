@@ -11,7 +11,7 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 
 import { ProvingStage } from "@obsidion/core/types"
 import { resetModulesAsActiveTab } from "../../support/activeTab"
-import { closeTestSession } from "../../support/page"
+import { leaveTestPage } from "../../support/page"
 
 /** Each test is a new page, running as the active tab. */
 async function page() {
@@ -47,7 +47,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   fireEvent.mockClear()
-  closeTestSession()
+  leaveTestPage()
 })
 
 function leave(): boolean {
