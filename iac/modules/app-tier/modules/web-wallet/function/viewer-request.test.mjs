@@ -13,6 +13,13 @@ const AASA = "/.well-known/apple-app-site-association"
 const LINKS = JSON.stringify({
   applinks: { details: [{ appIDs: ["YL5MS3Z639.money.zk.mobile.staging"], components: [{ "/": "/link" }] }] },
 })
+const ASSET_LINKS = "/.well-known/assetlinks.json"
+const APP_LINKS = JSON.stringify([
+  {
+    relation: ["delegate_permission/common.handle_all_urls"],
+    target: { namespace: "android_app", package_name: "money.zk.mobile.staging", sha256_cert_fingerprints: ["AB:CD"] },
+  },
+])
 
 /** Renders the function as Terraform would and returns its handler bound to a KVS with `keys`. */
 function load(
@@ -313,6 +320,22 @@ test("the AASA is the wallet alias's alone: other hosts, methods and paths keep 
   }
   const none = load({}, CANONICAL, false)
   assert.equal((await none(request(CANONICAL, AASA))).uri, "/index.html")
+})
+
+test("the wallet alias answers its asset links beside the AASA, to GET and HEAD, and only there", async () => {
+  const handler = load({ "basic-auth": CREDENTIAL }, CANONICAL, true, null, { [AASA]: LINKS, [ASSET_LINKS]: APP_LINKS })
+  for (const [uri, document] of [
+    [AASA, LINKS],
+    [ASSET_LINKS, APP_LINKS],
+  ]) {
+    const get = await handler(request(CANONICAL, uri))
+    assert.equal(get.statusCode, 200, uri)
+    assert.equal(get.headers["content-type"].value, "application/json", uri)
+    assert.equal(get.body, document, uri)
+    assert.equal((await handler(request(CANONICAL, uri, undefined, "HEAD"))).body, "", uri)
+  }
+  assert.equal((await handler(request("wallet-pr-12.staging.zk.money", ASSET_LINKS))).statusCode, 401)
+  assert.equal((await handler(request(CANONICAL, ASSET_LINKS, undefined, "POST"))).statusCode, 401)
 })
 
 test("metrics: only the two exact POST paths on the wallet alias bypass basic auth", async () => {

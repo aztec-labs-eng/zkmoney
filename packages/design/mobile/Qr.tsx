@@ -5,7 +5,8 @@ import { encode } from "uqr"
 import { copy } from "./Qr.copy"
 import { GradientSpinner } from "./Spinner"
 import { Text } from "./Text"
-import { color, space } from "./tokens"
+import { space } from "./tokens"
+import { usePalette } from "./theme"
 
 const FINDER = 7
 /** The logo's clear zone as a share of the code's width; ECC level H forgives up to 30% of the area. */
@@ -28,6 +29,7 @@ export function Qr({
   busy?: boolean
   label: string
 }) {
+  const { color } = usePalette()
   const art = useMemo(() => {
     let code: ReturnType<typeof encode>
     try {
@@ -101,6 +103,7 @@ export function Qr({
 }
 
 function Finder({ x, y }: { x: number; y: number }) {
+  const { color } = usePalette()
   return (
     <>
       <Rect x={x} y={y} width={7} height={7} rx={1.75} fill={color.qrDark} />

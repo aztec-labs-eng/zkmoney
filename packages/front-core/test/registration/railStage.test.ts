@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { railStage } from "../../src/core/registration/railStage"
 import type { SipaProcessingState } from "../../src/core/services/deposits/sipaProcessing"
 import { STUCK_SWEEP_MS } from "../../src/core/services/deposits/sipaStuck"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { pendingRegistration, REG } from "../__test-helpers__/registrationFixtures"
 
 const SIPA = REG.sipaAddress

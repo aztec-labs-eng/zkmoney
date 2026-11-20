@@ -26,6 +26,12 @@ export function dollars(atomic: string, decimals: number): string {
   return `$${whole}.${String(value % 100n).padStart(2, "0")}`
 }
 
+/** A balance's figure in two, as the home page sets it: `$1,234` large and `.56` small after it. */
+export function splitCents(figure: string): { whole: string; cents: string } {
+  const point = figure.lastIndexOf(".")
+  return { whole: figure.slice(0, point), cents: figure.slice(point) }
+}
+
 /** Cents as an amount field and the page take them: `1234.56`. */
 export const decimalText = (value: bigint) =>
   `${value / 100n}.${String(value % 100n).padStart(2, "0")}`

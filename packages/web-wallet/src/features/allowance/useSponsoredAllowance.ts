@@ -1,4 +1,5 @@
-import { memoryStore, useStore, type AllowanceSnapshot } from "@obsidion/front-core"
+import { memoryStore, type AllowanceSnapshot } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 
 const UNREAD = memoryStore<AllowanceSnapshot>({ status: "loading" }).readonly

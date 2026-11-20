@@ -15,8 +15,8 @@ import { createPace } from "@obsidion/core/cadence"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { OxideSipaIntent } from "@obsidion/sdk"
 import { chainPricing } from "../../src/core/registration/registrationPricing"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 const TABLE = `0x${"aa".repeat(20)}` as const
 const FEE_TOKEN = `0x${"fe".repeat(20)}` as const

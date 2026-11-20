@@ -1,13 +1,15 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { Animated, StyleSheet, View } from "react-native"
+import { Animated, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { color, layer, layout, size, space } from "./tokens"
+import { layer, layout, size, space } from "./tokens"
+import { themedStyles } from "./theme"
 
 /**
- * The phone shell's top bar, floating over the page: the search and the menu button. It fills in
+ * The phone shell's top bar, floating over the page: the menu's button and the search. It fills in
  * once the page scrolls under it.
  */
 export function TopBar({ scrolled, children }: { scrolled: boolean; children: ReactNode }) {
+  const styles = useStyles()
   const insets = useSafeAreaInsets()
   const fill = useRef(new Animated.Value(0)).current
   useEffect(() => {
@@ -22,14 +24,14 @@ export function TopBar({ scrolled, children }: { scrolled: boolean; children: Re
     <>
       <Animated.View
         pointerEvents="none"
-        style={[styles.fill, { height: top + size.topBar + 6, opacity: fill }]}
+        style={[styles.fill, { height: top + size.iconButton + space[16], opacity: fill }]}
       />
       <View style={[styles.bar, { paddingTop: top }]}>{children}</View>
     </>
   )
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(({ color }) => ({
   fill: {
     position: "absolute",
     top: 0,
@@ -41,11 +43,11 @@ const styles = StyleSheet.create({
   bar: {
     position: "absolute",
     top: 0,
-    left: space[24],
-    right: space[24],
+    left: layout.topBarInset,
+    right: layout.topBarInset,
     flexDirection: "row",
     alignItems: "center",
-    gap: space[20],
+    gap: space[16],
     zIndex: layer.topBar,
   },
-})
+}))

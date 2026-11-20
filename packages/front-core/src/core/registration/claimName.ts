@@ -6,13 +6,13 @@
 import { decodePaylinkInline, type ObsidionAccount } from "@obsidion/sdk"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
-import type { NameClaims } from "../../engine/nameClaims"
+import type { NameClaims } from "../../engine/account/nameClaims"
 import type {
   PendingRegistrationRecord,
   RegistrationRoute,
   RegistrationTerms,
-} from "../../engine/registrationRecord"
-import type { RegistrationStore } from "../../engine/registrations"
+} from "../../engine/registration/registrationRecord"
+import type { RegistrationStore } from "../../engine/registration/registrations"
 import { goldenTicketCoverage } from "../../oxide/goldenTicketFunding"
 import {
   startOxideRegistrationSession,

@@ -3,11 +3,15 @@
  * custody of funds, and the close that retracts the identity a lost name presents.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { Database } from "../../engine/database"
-import { stageIdentity, type IdentityView, type WalletIdentity } from "../../engine/identity"
-import type { PendingRegistrationRecord } from "../../engine/registrationRecord"
-import type { RegistrationStore } from "../../engine/registrations"
-import type { ReadonlyStore } from "../../engine/store"
+import type { Database } from "../../engine/store/database"
+import {
+  stageIdentity,
+  type IdentityView,
+  type WalletIdentity,
+} from "../../engine/account/identity"
+import type { PendingRegistrationRecord } from "../../engine/registration/registrationRecord"
+import type { RegistrationStore } from "../../engine/registration/registrations"
+import type { ReadonlyStore } from "../../engine/store/store"
 import type { RegistrationClose } from "../../oxide/oxideRegistration"
 
 /** The records a close writes, and the identity it retracts, in the session's scope. */

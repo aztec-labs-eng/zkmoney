@@ -11,10 +11,10 @@ import {
   serviceStatus,
   signRotation,
   UNREAD,
-  useStore,
   type BackupRotationRecord,
   type QueryState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"

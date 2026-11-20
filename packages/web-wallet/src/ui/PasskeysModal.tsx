@@ -7,13 +7,8 @@ import {
   SettingsRow,
   StatusPill,
 } from "@obsidion/web-ds"
-import {
-  UNREAD,
-  useStore,
-  serviceStatus,
-  type QueryEntry,
-  type QueryState,
-} from "@obsidion/front-core"
+import { UNREAD, serviceStatus, type QueryEntry, type QueryState } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"

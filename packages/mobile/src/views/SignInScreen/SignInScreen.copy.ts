@@ -2,6 +2,8 @@ export const copy = {
   title: "Money that moves privately",
   lead: "Pay, get paid and save onchain. Your balance and transactions are private by default.",
   logIn: "Log in",
+  terms: "TERMS AND CONDITIONS",
+  privacy: "PRIVACY POLICY",
   signingIn: "Signing in…",
   /** A build with no way to ask for a passkey. */
   unavailable: "This build can't ask for a passkey yet.",

@@ -6,18 +6,18 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
 import type { Address, Hex, PublicClient } from "viem"
-import type { IdentityView, WalletIdentity } from "../../engine/identity"
-import type { NameClaimRecord, NameClaims } from "../../engine/nameClaims"
-import type { QueryEntry } from "../../engine/query"
-import type { PendingRegistrationRecord } from "../../engine/registrationRecord"
+import type { IdentityView, WalletIdentity } from "../../engine/account/identity"
+import type { NameClaimRecord, NameClaims } from "../../engine/account/nameClaims"
+import type { QueryEntry } from "../../engine/runtime/query"
+import type { PendingRegistrationRecord } from "../../engine/registration/registrationRecord"
 import {
   currentRegistration,
   latestRegistration,
   registrationAt,
   type RegistrationStore,
-} from "../../engine/registrations"
-import type { SipaDeposits } from "../../engine/sipaDeposits"
-import type { ReadonlyStore } from "../../engine/store"
+} from "../../engine/registration/registrations"
+import type { SipaDeposits } from "../../engine/deposits/sipaDeposits"
+import type { ReadonlyStore } from "../../engine/store/store"
 import {
   resumeOxideRegistration,
   type OxideResume,

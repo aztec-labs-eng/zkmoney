@@ -6,7 +6,7 @@ import {
   depositAdmitted,
   refundedEntry,
 } from "../../src/core/registration/admission"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import { pendingRegistration, REG } from "../__test-helpers__/registrationFixtures"
 
 const SIPA = REG.sipaAddress

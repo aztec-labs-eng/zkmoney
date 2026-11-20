@@ -1,5 +1,6 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { memoryStore, serviceStatus, useStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, serviceStatus, type ReadonlyStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 
 /**

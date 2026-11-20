@@ -9,20 +9,20 @@ import {
   loadRegistrationTerms,
   rememberReissuedClaim,
 } from "../../src/core/registration/registrationTerms"
-import { openDatabase, type Database } from "../../src/engine/database"
-import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
+import { openDatabase, type Database } from "../../src/engine/store/database"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 import {
   registrationId,
   type PendingRegistrationRecord,
   type RegistrationTerms,
-} from "../../src/engine/registrationRecord"
+} from "../../src/engine/registration/registrationRecord"
 import {
   createRegistrations,
   registrationAt,
   type RegistrationStore,
-} from "../../src/engine/registrations"
-import { createSipaDeposits } from "../../src/engine/sipaDeposits"
+} from "../../src/engine/registration/registrations"
+import { createSipaDeposits } from "../../src/engine/deposits/sipaDeposits"
 import { pendingRegistration, REG } from "../__test-helpers__/registrationFixtures"
 
 const { account: ACCOUNT, sipaAddress: SIPA } = REG

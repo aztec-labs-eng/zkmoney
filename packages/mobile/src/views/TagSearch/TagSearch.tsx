@@ -104,7 +104,7 @@ export function TagSearch({
             {onAll && (
               <ListRow
                 size="large"
-                leading={<Disc icon="person" tone="glass" size={size.avatar} />}
+                leading={<Disc icon="person" tone="control" size={size.avatar} />}
                 title={copy.all.title}
                 subtitle={copy.all.subtitle}
                 onPress={() => {
@@ -129,7 +129,7 @@ function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: Person):
       return (
         <ListRow
           size="large"
-          leading={<Disc icon="user-follow" tone="glass" size={size.avatar} />}
+          leading={<Disc icon="user-follow" tone="control" size={size.avatar} />}
           title={`@${tag}`}
           subtitle={copy.found.subtitle}
           aside={copy.found.aside}
@@ -143,7 +143,7 @@ function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: Person):
       return (
         <ListRow
           size="large"
-          leading={<Disc icon="user-unfollow" tone="glass" size={size.avatar} />}
+          leading={<Disc icon="user-unfollow" tone="control" size={size.avatar} />}
           title={copy.notFound.title}
           subtitle={copy.notFound.lead}
           announce

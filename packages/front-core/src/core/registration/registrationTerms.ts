@@ -1,9 +1,12 @@
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { parseAbi, zeroAddress, type Address, type PublicClient } from "viem"
 import type { NameClaimResponse, OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
-import type { QueryEntry } from "../../engine/query"
-import type { PendingRegistrationRecord, RegistrationTerms } from "../../engine/registrationRecord"
-import { latestRegistration, type RegistrationStore } from "../../engine/registrations"
+import type { QueryEntry } from "../../engine/runtime/query"
+import type {
+  PendingRegistrationRecord,
+  RegistrationTerms,
+} from "../../engine/registration/registrationRecord"
+import { latestRegistration, type RegistrationStore } from "../../engine/registration/registrations"
 import { requireTupleField } from "../../oxide/oxideTupleField"
 import {
   registrationOffer,

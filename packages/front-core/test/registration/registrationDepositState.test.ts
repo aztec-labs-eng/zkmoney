@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import { registrationDepositState } from "../../src/core/registration/registrationDepositState"
 import type { RegistrationStage } from "../../src/core/services/registration/registrationStage"
-import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
+import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
 import { pendingRegistration } from "../__test-helpers__/registrationFixtures"
 
 const RANDOM = REGISTRATION_SCHEDULE_DEFAULTS.earned_tag
