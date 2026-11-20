@@ -276,10 +276,18 @@ describe("a vault's line beside Sky's", () => {
     const savings = select(held(5n * WAD, 100n * WAD))
     expect(moveLine(savings, "in", VAULT.id)?.line.id).toBe(VAULT.id)
     expect(moveLine(savings, "out", LISTED.id)?.line.id).toBe(LISTED.id)
-    expect(moveLine(savings, "in")?.line.id).toBe(LISTED.id)
     const delisted = select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id])
     expect(moveLine(delisted, "out", LISTED.id)?.line.id).toBe(LISTED.id)
     expect(moveLine(delisted, "out")?.line.id).toBe(VAULT.id)
+  })
+
+  it("sends a move in with nothing picked to the listed line with the highest rate", () => {
+    // Sky at 4% is listed first and is all the account holds; the vault at 8% is listed second.
+    expect(moveLine(select(held(5n * WAD, 0n)), "in")?.line.id).toBe(VAULT.id)
+    const { rate: _, ...unrated } = vaultPrice()
+    const { rate: __, ...skyUnrated } = skyPrice
+    const noRates = select(held(5n * WAD, 0n), [skyUnrated, unrated])
+    expect(moveLine(noRates, "in")?.line.id).toBe(LISTED.id)
   })
 
   it("never swaps a picked vault for another: one that cannot take the move is no line", () => {
