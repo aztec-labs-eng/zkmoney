@@ -26,10 +26,6 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import sides from "../doubler.copy"
 import { EnvelopeStart, useEnvelopeRows } from "../../redEnvelope/EnvelopeGames/EnvelopeGames"
-import {
-  FlipRequestStart,
-  useFlipRequestRows,
-} from "../../flipRequest/FlipRequestsSection/FlipRequestsSection"
 import { HotPotatoStart, useHotPotatoRows } from "../hotPotato/HotPotatoGames/HotPotatoGames"
 import copy from "./GamesScreen.copy"
 import styles from "./GamesScreen.module.css"
@@ -64,7 +60,24 @@ interface GameRow {
   onOpen: () => void
 }
 
-export function GamesScreen() {
+/** A game's rows in the list, with whether they are still loading or failed to. */
+export interface GameSource {
+  rows: GameRow[]
+  pending: boolean
+  error?: unknown
+}
+
+/**
+ * `moreStarts` and `moreRows`: the start rows and opened games of the games ranked above Doubler, which this screen
+ * cannot import.
+ */
+export function GamesScreen({
+  moreStarts,
+  moreRows = [],
+}: {
+  moreStarts?: ReactNode
+  moreRows?: GameSource[]
+}) {
   const navigate = useNavigate()
   const session = useSession()
   const games = useStore(session.doublerGames?.view ?? NO_DOUBLER_GAMES)
@@ -75,7 +88,6 @@ export function GamesScreen() {
   const longShotClass = useStore(session.longShot.classId())
   const envelopes = useEnvelopeRows()
   const hotPotatoes = useHotPotatoRows()
-  const flipRequests = useFlipRequestRows()
   const visit = (fragment: string | undefined) => fragment && navigate(`/link#${fragment}`)
   const open = (record: DoublerGameRecord) =>
     void bestEffort("doubler.invalidLink", gameFragment(record)).then(visit)
@@ -115,11 +127,7 @@ export function GamesScreen() {
         )
       : []
 
-  const others: { rows: GameRow[]; pending: boolean; error?: unknown }[] = [
-    envelopes,
-    hotPotatoes,
-    flipRequests,
-  ]
+  const others: GameSource[] = [envelopes, hotPotatoes, ...moreRows]
   const rows: GameRow[] = [...doublerRows, ...longShotRows, ...others.flatMap((o) => o.rows)].sort(
     (a, b) => b.createdAt - a.createdAt,
   )
@@ -203,7 +211,7 @@ export function GamesScreen() {
           </button>
           <EnvelopeStart />
           <HotPotatoStart />
-          <FlipRequestStart />
+          {moreStarts}
         </section>
         <section className={styles.section} data-testid="games-yours">
           <span className="ww-contacts__label">{copy.yours}</span>

@@ -17,7 +17,7 @@ import { claimChosenName } from "../features/onboarding/oxideOnboarding"
 import { decodeDoublerInline, decodeLongShotInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
-import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
+import { GamesTab } from "./GamesTab/GamesTab"
 import { decodeRedEnvelopeInline } from "@obsidion/sdk"
 import { EnvelopeLinkView } from "../features/redEnvelope/EnvelopeLinkView/EnvelopeLinkView"
 import { NewEnvelopeScreen } from "../features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
@@ -468,19 +468,19 @@ export function DevMock({
   if (area === "deposit")
     return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
-  if (area === "game" && (name === "games" || name === "empty")) return <GamesScreen />
+  if (area === "game" && (name === "games" || name === "empty")) return <GamesTab />
   if (area === "game")
     return (
       <>
-        <GamesScreen />
+        <GamesTab />
         <NewDoublerScreen />
       </>
     )
-  if (area === "envelope-new" && (name === "list" || name === "empty")) return <GamesScreen />
+  if (area === "envelope-new" && (name === "list" || name === "empty")) return <GamesTab />
   if (area === "envelope-new")
     return (
       <>
-        <GamesScreen />
+        <GamesTab />
         <NewEnvelopeScreen />
       </>
     )
@@ -492,11 +492,11 @@ export function DevMock({
         visitor={name === "visitor"}
       />
     )
-  if (area === "flip-request" && name === "games") return <GamesScreen />
+  if (area === "flip-request" && name === "games") return <GamesTab />
   if (area === "flip-request" && name.startsWith("new"))
     return (
       <>
-        <GamesScreen />
+        <GamesTab />
         <NewFlipRequestScreen />
       </>
     )
@@ -508,11 +508,11 @@ export function DevMock({
         <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
       </GameLinkFrame>
     )
-  if (area === "potatoes" && name === "games") return <GamesScreen />
+  if (area === "potatoes" && name === "games") return <GamesTab />
   if (area === "potatoes")
     return (
       <>
-        <GamesScreen />
+        <GamesTab />
         <NewHotPotatoScreen />
       </>
     )
@@ -523,11 +523,11 @@ export function DevMock({
         fragment={screens.hotPotato}
       />
     )
-  if (area === "long-shot-game" && name === "games") return <GamesScreen />
+  if (area === "long-shot-game" && name === "games") return <GamesTab />
   if (area === "long-shot-game")
     return (
       <>
-        <GamesScreen />
+        <GamesTab />
         <NewLongShotScreen />
       </>
     )

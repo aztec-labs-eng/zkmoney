@@ -42,7 +42,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
-import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
+import { GamesTab } from "./app/GamesTab/GamesTab"
 import { NewEnvelopeScreen } from "./features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
 import { NewFlipRequestScreen } from "./features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
 import { FlipRequestScreen } from "./features/flipRequest/FlipRequestScreen/FlipRequestScreen"
@@ -479,7 +479,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ClaimPendingGate />}>
                                       {/* A picker: each way out is gated on its own. */}
                                       <Route path="send" element={<SendScreen />} />
-                                      <Route path="games" element={<GamesScreen />} />
+                                      <Route path="games" element={<GamesTab />} />
                                       <Route path="flip-request" element={<FlipRequestScreen />} />
                                       {DevMock && (
                                         <Route
@@ -529,7 +529,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="doubler/new"
                                         element={
                                           <>
-                                            <GamesScreen />
+                                            <GamesTab />
                                             <NewDoublerScreen />
                                           </>
                                         }
@@ -538,7 +538,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="flip-request/new"
                                         element={
                                           <>
-                                            <GamesScreen />
+                                            <GamesTab />
                                             <NewFlipRequestScreen />
                                           </>
                                         }
@@ -547,7 +547,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="hot-potato/new"
                                         element={
                                           <>
-                                            <GamesScreen />
+                                            <GamesTab />
                                             <NewHotPotatoScreen />
                                           </>
                                         }
@@ -566,7 +566,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="envelope/new"
                                         element={
                                           <>
-                                            <GamesScreen />
+                                            <GamesTab />
                                             <NewEnvelopeScreen />
                                           </>
                                         }
@@ -575,7 +575,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="long-shot/new"
                                         element={
                                           <>
-                                            <GamesScreen />
+                                            <GamesTab />
                                             <NewLongShotScreen />
                                           </>
                                         }
