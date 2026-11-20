@@ -159,8 +159,7 @@ export function lockNativePasskeyApi(
             enumerable: desc.enumerable,
           })
           record[name] = "applied"
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars -- ZKM-1945
-        } catch (_error) {
+        } catch {
           record[name] = "lost_race"
         }
       }
