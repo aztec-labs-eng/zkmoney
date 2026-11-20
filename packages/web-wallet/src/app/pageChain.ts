@@ -105,6 +105,11 @@ import type {
   DoublerGameParams,
   DoublerLink,
   DoublerSendOptions,
+  CreatedHotPotatoGame,
+  HotPotatoClient,
+  HotPotatoLink,
+  HotPotatoParams,
+  HotPotatoSendOptions,
 } from "@obsidion/sdk"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
@@ -555,6 +560,14 @@ export interface PageLoaders {
   doublerReveal: (round: bigint) => Promise<boolean>
   /** The network and token a doubler operation's row files under. */
   doublerRowBase: () => Promise<Pick<DoublerPayload, "networkId" | "token">>
+  /** A hot potato link's client. */
+  hotPotatoClient: (link: HotPotatoLink) => HotPotatoClient
+  /** Opens a new hot potato game, saving it through `save` before the send. */
+  hotPotatoOpen: (
+    params: HotPotatoParams,
+    save: (created: CreatedHotPotatoGame) => Promise<void>,
+    options: HotPotatoSendOptions,
+  ) => Promise<CreatedHotPotatoGame & { txHash: string }>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

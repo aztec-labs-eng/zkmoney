@@ -168,6 +168,27 @@
       }
     }
   },
+  "hot_potato": {
+    "dir": "packages/contracts/doubler/contracts/hot_potato",
+    "source": "dce473e5dd1053c2c83880631d92984b1ae3c3aa7f3fade79fc58bd195ddb16b",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "hot_potato-HotPotato.json": {
+        "sha256": "ee8cf505c9668451510e84708477e68e8563b63191114510d766015508fb5aee",
+        "classId": "0x2b8a06cb001a9bb793060e7a396d325a52338fad6f750999c92d55f296e36d00"
+      }
+    }
+  },
   "link_locator": {
     "dir": "packages/contracts/contracts/link_locator",
     "source": "f778d7ec5963accdea52f52803d728060081c0e7f77cd4db787845b2469b87b7",

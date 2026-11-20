@@ -1,5 +1,6 @@
 import {
   decodeDoublerInline,
+  decodeHotPotatoInline,
   decodeLinkFragment,
   decodePaylinkInline,
   LinkKind,
@@ -30,6 +31,11 @@ export function pastedLinkRoute(text: string): string | null {
     return true
   }, false)
   if (doubler) return `/link#${fragment}`
+  const hotPotato = bestEffortSync(() => {
+    decodeHotPotatoInline(fragment)
+    return true
+  }, false)
+  if (hotPotato) return `/link#${fragment}`
   if (paylink) return `/link#${fragment}`
   try {
     decodeRequestInline(fragment)

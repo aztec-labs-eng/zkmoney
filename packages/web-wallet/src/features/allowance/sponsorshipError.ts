@@ -12,6 +12,11 @@ const REGISTERED_RAIL_CONTEXTS = new Set([
   "withdraw:submit",
   "deposit:resolve",
   "request-link:create",
+  "hot-potato:open",
+  "hot-potato:grab",
+  "hot-potato:settle",
+  "hot-potato:sweep",
+  "hot-potato:cancel",
 ])
 
 /**

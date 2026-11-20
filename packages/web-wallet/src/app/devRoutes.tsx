@@ -14,14 +14,16 @@ import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { claimChosenName } from "../features/onboarding/oxideOnboarding"
-import { decodeDoublerInline } from "@obsidion/sdk"
+import { decodeDoublerInline, decodeHotPotatoInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
 import { GameLinkFrame } from "./LinkRoute/LinkRoute"
+import { HotPotatoLinkView } from "../features/doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
+import { NewHotPotatoScreen } from "../features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game"
+export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game" | "potato" | "potatoes"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -253,6 +255,46 @@ const GAME_MOCKS = {
   empty: { group: DOUBLER, about: "No games yet" },
 } satisfies Record<string, MockListing>
 
+const POTATO = "Hot potato"
+
+const POTATO_MOCKS = {
+  "cold": {
+    group: POTATO,
+    about: "A $10 pot nobody has grabbed: the clock waits for the first grab",
+  },
+  "cold-opener": { group: POTATO, about: "Your game, nobody has grabbed it: you can cancel" },
+  "ticking": {
+    group: POTATO,
+    about: "Someone holds it, 7:42 left: grab it (?wait=<s> sets the grab's wait)",
+  },
+  "mine": { group: POTATO, about: "You hold it, 4:10 left" },
+  "last-seconds": { group: POTATO, about: "Someone holds it, 41 s left: the warning shows" },
+  "landing": {
+    group: POTATO,
+    about: "A grab just landed: the clock restarts once its block is in",
+  },
+  "beaten": { group: POTATO, about: "Someone grabs first: the new price shows" },
+  "ran-out": { group: POTATO, about: "Time's up, someone else held it: settle" },
+  "ran-out-mine": {
+    group: POTATO,
+    about: "Time's up and you held it: settle, then the winnings move home",
+  },
+  "won": { group: POTATO, about: "Someone settled for you: move your winnings" },
+  "settled": { group: POTATO, about: "Game over, someone else won" },
+  "cancelled": { group: POTATO, about: "The opener cancelled before anyone grabbed" },
+} satisfies Record<string, MockListing>
+
+const POTATO_GAME_MOCKS = {
+  "new": {
+    group: POTATO,
+    about: "Set up a hot potato and open it (?wait=<s> sets the open's wait)",
+  },
+  "new-failed": { group: POTATO, about: "Set up a hot potato: the open fails" },
+  "games": { group: POTATO, about: "Your hot potatoes, one made with an older version" },
+} satisfies Record<string, MockListing>
+
+export type PotatoMockName = keyof typeof POTATO_MOCKS
+export type PotatoGameMockName = keyof typeof POTATO_GAME_MOCKS
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
@@ -265,6 +307,8 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   pay: PAY_MOCKS,
   doubler: DOUBLER_MOCKS,
   game: GAME_MOCKS,
+  potato: POTATO_MOCKS,
+  potatoes: POTATO_GAME_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -272,7 +316,8 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game)\/([^/]+)\/?$/.exec(pathname)
+  const match =
+    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|potato|potatoes)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -312,6 +357,23 @@ export function DevMock({
     return (
       <GameLinkFrame>
         <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
+      </GameLinkFrame>
+    )
+  if (area === "potatoes" && name === "games") return <GamesScreen />
+  if (area === "potatoes")
+    return (
+      <>
+        <GamesScreen />
+        <NewHotPotatoScreen />
+      </>
+    )
+  if (area === "potato" && screens.hotPotato)
+    return (
+      <GameLinkFrame>
+        <HotPotatoLinkView
+          link={decodeHotPotatoInline(screens.hotPotato)}
+          fragment={screens.hotPotato}
+        />
       </GameLinkFrame>
     )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />

@@ -187,6 +187,25 @@ export default {
   "doubler.overTreasury": "Enter an amount up to the treasury.",
   // Proposed copy, pending review.
   "doubler.notHolder": "Only whoever holds this pot can withdraw it.",
+  // Proposed copy for the hot potato refusals, pending review.
+  "hotPotato.invalidLink": "This hot potato link is broken.",
+  "hotPotato.unknownClass": "This hot potato was made with another version of zk.money.",
+  "hotPotato.priceMoved": "Someone grabbed it first, so it costs more now.",
+  "hotPotato.timerRanOut": "Too late: the timer ran out before your grab landed.",
+  "hotPotato.timerRunning":
+    "The timer hasn't run out on the chain yet. Try again in a few seconds.",
+  "hotPotato.over": "This game is over.",
+  "hotPotato.noHolder": "Nobody has grabbed it yet.",
+  "hotPotato.grabNotFound": "The last grab hasn't landed yet. Try again in a few seconds.",
+  "hotPotato.notAdmin": "Only the account that opened this game can cancel it.",
+  "hotPotato.grabbed": "Someone already grabbed it, so it can't be cancelled.",
+  "hotPotato.invalidTerms": "These terms aren't allowed.",
+  "hotPotato.balanceTooLow": "Your balance isn't enough for this grab.",
+  "hotPotato.allowanceExhausted":
+    "No sponsored transactions left right now. Settings > Sponsored transactions shows how the allowance renews.",
+  "hotPotato.feesTooHigh":
+    "Aztec network fees are too high for sponsored transactions right now. Try again shortly.",
+  "hotPotato.sponsorshipPaused": "Sponsored transactions are paused right now. Try again later.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

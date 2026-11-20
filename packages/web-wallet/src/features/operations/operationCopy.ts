@@ -198,6 +198,52 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(false),
   },
+  // Proposed copy for hot potato, pending review.
+  "hot-potato-open": {
+    live: "Opening a hot potato",
+    settled: "Hot potato open",
+    failed: "Couldn't open the hot potato",
+    busy: "Waiting for your hot potato to open",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "hot-potato-grab": {
+    live: "Grabbing the hot potato",
+    settled: "Grabbed the hot potato",
+    failed: "Grab failed",
+    busy: "Waiting for your grab",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "hot-potato-settle": {
+    live: "Settling the hot potato",
+    settled: "Hot potato settled",
+    failed: "Couldn't settle the hot potato",
+    busy: "Waiting for the settle",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "hot-potato-sweep": {
+    live: "Moving your winnings",
+    settled: "Winnings received",
+    failed: "Couldn't move your winnings",
+    busy: "Waiting for your winnings",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "hot-potato-cancel": {
+    live: "Cancelling the hot potato",
+    settled: "Hot potato cancelled",
+    failed: "Couldn't cancel the hot potato",
+    busy: "Waiting for the cancel",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

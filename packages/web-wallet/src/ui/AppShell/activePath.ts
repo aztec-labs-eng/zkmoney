@@ -6,6 +6,7 @@ export function activePath(pathname: string): string {
   if (pathname.startsWith("/receive") || pathname.startsWith(REQUESTS_PATH)) return REQUESTS_PATH
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/send"
   if (pathname.startsWith("/games") || pathname.startsWith("/doubler")) return "/games"
+  if (pathname.startsWith("/hot-potato")) return "/games"
   for (const p of [
     "/savings",
     "/activity",
