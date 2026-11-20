@@ -147,8 +147,12 @@ export function isPaylinkTransaction(tx: Transaction): tx is PaylinkTransaction 
   return (tx as PaylinkTransaction).emailPaymentAction !== undefined
 }
 
-/** Opening a doubler game, a bet on one, and a won bet's claim. */
-export type DoublerAction = "doubler_open" | "doubler_bet" | "doubler_claim"
+/** Opening a doubler game, a bet on one, a won bet's claim, and a held pot's withdrawal. */
+export type DoublerAction =
+  | "doubler_open"
+  | "doubler_bet"
+  | "doubler_claim"
+  | "doubler_withdraw_pot"
 
 /** A doubler operation's row: the operation is its only record. */
 export type DoublerTransaction = BaseTransaction & {

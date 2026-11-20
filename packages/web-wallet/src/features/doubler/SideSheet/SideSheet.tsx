@@ -99,7 +99,12 @@ export function SideSheet({
         </div>
         <div>
           <ConfirmationSheetDetailRow label={copy.stake} value={amount} />
-          <ConfirmationSheetDetailRow label={copy.fee} value={doublerAmount(winFee(pot, config))} />
+          {config.variant === "classic" && (
+            <ConfirmationSheetDetailRow
+              label={copy.fee}
+              value={doublerAmount(winFee(pot, config))}
+            />
+          )}
         </div>
         {error && <div className={styles.error}>{errorMessage(new WalletError(error))}</div>}
       </ConfirmationSheetShell>

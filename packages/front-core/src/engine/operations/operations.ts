@@ -131,6 +131,7 @@ const DOUBLER = {
   "doubler-open": "doubler_open",
   "doubler-bet": "doubler_bet",
   "doubler-claim": "doubler_claim",
+  "doubler-withdraw-pot": "doubler_withdraw_pot",
 } as const
 
 const PAYOUT = {
@@ -160,7 +161,12 @@ export function operationRow(op: TransferOperation): Transaction {
     const { to, toTag, requestId } = op.payload
     return { ...base, action: TokenActionEnum.SEND, to, toTag, requestId } as Transaction
   }
-  if (op.kind === "doubler-open" || op.kind === "doubler-bet" || op.kind === "doubler-claim") {
+  if (
+    op.kind === "doubler-open" ||
+    op.kind === "doubler-bet" ||
+    op.kind === "doubler-claim" ||
+    op.kind === "doubler-withdraw-pot"
+  ) {
     const { game, heads, outcome } = op.payload
     return { ...base, action: DOUBLER[op.kind], game, heads, outcome } as Transaction
   }

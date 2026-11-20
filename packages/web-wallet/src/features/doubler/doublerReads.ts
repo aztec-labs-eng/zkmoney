@@ -29,6 +29,7 @@ import {
   type DoublerGame,
   type DoublerGameParams,
   type DoublerPastFlip,
+  type DoublerVariant,
   type DoublerSendOptions,
   type PendingFlip,
 } from "@obsidion/sdk"
@@ -43,6 +44,8 @@ export interface DoublerSnapshot {
   game: DoublerGame
   config: DoublerConfig
   pending: PendingFlip | undefined
+  /** On a "pot" game: one of this account's bet addresses holds the pot. Always false for a visitor. */
+  holding: boolean
 }
 
 /** A game this account opened, with the hash of the batch that opened it. */
@@ -57,6 +60,8 @@ export interface FollowedFlip {
   at: number
   /** What a win pays the main account. */
   payout: bigint
+  /** A classic game's win is claimed at once; a "pot" game's winner holds the pot, and nothing is sent. */
+  claim: boolean
 }
 
 export interface SessionDoubler {
@@ -86,7 +91,7 @@ export interface SessionDoubler {
    */
   follow(fragment: string, flip: FollowedFlip): void
   /** The class this build opens games with, which a game this account opened before may predate. */
-  classId: Query<[], string>
+  classId: Query<[variant: DoublerVariant], string>
 }
 
 /** What a doubler send uses of its operation. */
@@ -230,7 +235,7 @@ export function sessionDoubler({
       revealed(f.round, (heads) => {
         const won = heads === f.heads
         void bestEffort("unknown", recordLanding(f.fragment, f.flip, won))
-        if (won) void bestEffort("unknown", claim(f))
+        if (won && f.claim) void bestEffort("unknown", claim(f))
       })
     }
     if (followed.size === 0) {
@@ -268,7 +273,8 @@ export function sessionDoubler({
           doubler.config(),
           doubler.pending(),
         ])
-        return { game, config, pending }
+        const holding = config.variant === "pot" && signer !== null && (await doubler.holding())
+        return { game, config, pending, holding }
       },
       poll: DOUBLER_POLL_MS,
     }),
@@ -276,8 +282,8 @@ export function sessionDoubler({
       load: async (fragment) => (await client(fragment)).history(),
       final: () => true,
     }),
-    classId: query<[], string>("doublerClassId", {
-      load: async () => (await doublerClassId()).toString(),
+    classId: query<[variant: DoublerVariant], string>("doublerClassId", {
+      load: async (variant) => (await doublerClassId(variant)).toString(),
     }),
   }
 }

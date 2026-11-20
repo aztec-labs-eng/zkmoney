@@ -25,3 +25,8 @@
   gap: 12px;
   margin-top: auto;
 }
+
+.note {
+  margin: 0;
+  text-align: center;
+}

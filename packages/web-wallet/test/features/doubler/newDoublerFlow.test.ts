@@ -64,7 +64,7 @@ const handle = (operationId: string, rows: unknown[] = []) => ({
   },
 })
 
-const GAME: DoublerGameParams = { seed: 10n, feeBps: 500n, treasury: 1_000n }
+const GAME: DoublerGameParams = { variant: "classic", seed: 10n, feeBps: 500n, treasury: 1_000n }
 const SEED = Uint8Array.from({ length: 16 }, (_, i) => i)
 
 function flowOpening(open: SessionDoubler["open"]) {

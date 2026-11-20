@@ -233,6 +233,14 @@ const DOUBLER_MOCKS = {
   "admin": { group: DOUBLER, about: "Your game: its treasury shows, and a withdrawal lands" },
   "admin-failed": { group: DOUBLER, about: "Your game: the treasury withdrawal fails" },
   "history": { group: DOUBLER, about: "Six past flips under the pot, two of them yours" },
+  "doubler-won": { group: DOUBLER, about: "Doubler: play and win, then hold or withdraw the pot" },
+  "doubler-lost": { group: DOUBLER, about: "Doubler: play and lose: the pot doubles" },
+  "doubler-held": { group: DOUBLER, about: "Doubler: you hold the pot; the withdrawal lands" },
+  "doubler-held-fails": {
+    group: DOUBLER,
+    about: "Doubler: you hold the pot; the withdrawal fails",
+  },
+  "doubler-other": { group: DOUBLER, about: "Doubler: another player holds the pot" },
 } satisfies Record<string, MockListing>
 
 const GAME_MOCKS = {

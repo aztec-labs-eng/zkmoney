@@ -44,3 +44,37 @@
   gap: 12px;
   width: 100%;
 }
+
+/* The game a link runs. */
+.variants {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+}
+
+.variants .variant {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-12);
+  border-radius: var(--radius-16);
+  background: var(--surface-card);
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+  text-align: left;
+}
+
+.variants .variant[aria-checked="true"] {
+  background: color-mix(in srgb, var(--purple-400) 18%, transparent);
+  box-shadow: inset 0 0 0 2px var(--purple-400);
+}
+
+.variantName {
+  font-weight: 700;
+}
+
+.variantNote {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.35;
+}

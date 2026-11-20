@@ -1,6 +1,9 @@
 /** The pot: its amount, the odds, the play button, and any flip already in the air. */
+import { WalletError } from "@obsidion/core/errors"
+import type { ErrorCode } from "@obsidion/front-core"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import type { DoublerConfig } from "@obsidion/sdk"
+import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { BrandLockup } from "../../../ui/BrandLockup"
 import {
@@ -8,6 +11,7 @@ import {
   doublerAmount,
   winPayout,
   type DoublerScene,
+  type PotHold,
   type RevealedFlip,
 } from "../doubler"
 import sides from "../doubler.copy"
@@ -23,8 +27,13 @@ export function PotView({
   now,
   revealed,
   playPot,
+  hold,
+  withdrawing = false,
+  withdrawn,
+  withdrawError,
   onPlay,
   onShowFlip,
+  onWithdraw,
 }: {
   scene: DoublerScene
   /** The pending flip, once its round is out: how it landed, before it settles. */
@@ -35,8 +44,15 @@ export function PotView({
   pot: bigint
   config: DoublerConfig
   now: number
+  /** Who holds a "pot" game's pot; undefined on a classic game. */
+  hold?: PotHold
+  withdrawing?: boolean
+  /** The pot this wallet just withdrew. */
+  withdrawn?: bigint
+  withdrawError?: ErrorCode
   onPlay: () => void
   onShowFlip: () => void
+  onWithdraw?: () => void
 }) {
   const stake = playPot ?? pot
   const amount = doublerAmount(stake)
@@ -46,12 +62,12 @@ export function PotView({
       <BrandLockup />
       <div className={shared.hero}>
         <DoublerCoin heads size={96} />
-        <div className={styles.kicker}>{copy.kicker}</div>
+        <div className={styles.kicker}>{sides.names[config.variant]}</div>
         <div className={shared.big} data-testid="doubler-pot">
           {amount}
         </div>
         <div className={styles.sub}>{scene.kind === "expired" ? copy.expired : odds}</div>
-        {scene.kind === "open" && (
+        {scene.kind === "open" && scene.endsAt !== undefined && (
           <div className={shared.muted}>
             {fmt(copy.endsIn, { time: countdown(scene.endsAt - now) })}
           </div>
@@ -87,7 +103,42 @@ export function PotView({
           {scene.mine && <span aria-hidden="true">{copy.open}</span>}
         </button>
       )}
-      {scene.kind !== "expired" && (
+      {hold && (
+        <div className={styles.hold} data-testid="doubler-hold">
+          <span>
+            {hold.by === "you"
+              ? copy.heldByYou
+              : hold.by === "player"
+              ? copy.heldByPlayer
+              : copy.heldByHouse}
+          </span>
+          {hold.by === "you" && (
+            <span className={styles.holdAmount}>{doublerAmount(hold.amount)}</span>
+          )}
+        </div>
+      )}
+      {hold?.by === "you" && (
+        <PrimaryGradientButton
+          title={
+            hold.withdraw
+              ? fmt(copy.withdraw, { amount: doublerAmount(hold.amount) })
+              : copy.withdrawWait
+          }
+          isLoading={withdrawing}
+          isDisabled={!hold.withdraw}
+          onClick={onWithdraw}
+          testId="doubler-withdraw-pot"
+        />
+      )}
+      {withdrawn !== undefined && (
+        <div className={styles.withdrawn} data-testid="doubler-withdrawn">
+          {fmt(copy.withdrawn, { amount: doublerAmount(withdrawn) })}
+        </div>
+      )}
+      {withdrawError && (
+        <div className={styles.error}>{errorMessage(new WalletError(withdrawError))}</div>
+      )}
+      {scene.kind !== "expired" && hold?.by !== "you" && (
         <PrimaryGradientButton
           title={
             playPot !== undefined ? fmt(copy.play, { amount: doublerAmount(playPot) }) : copy.busy

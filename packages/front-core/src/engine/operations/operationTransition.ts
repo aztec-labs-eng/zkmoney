@@ -70,6 +70,8 @@ export type OperationKind =
   | { kind: "doubler-open"; payload: DoublerPayload }
   | { kind: "doubler-bet"; payload: DoublerPayload }
   | { kind: "doubler-claim"; payload: DoublerPayload }
+  /** A "pot" game's pot, withdrawn by the player who holds it. */
+  | { kind: "doubler-withdraw-pot"; payload: DoublerPayload }
 
 /**
  * The fields only an operation holds. A domain record that names its operation by `operationId`

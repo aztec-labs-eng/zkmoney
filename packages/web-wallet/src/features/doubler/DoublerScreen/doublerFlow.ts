@@ -18,11 +18,13 @@ import {
   flipLandsAt,
   flipOutcome,
   playablePot,
+  potHold,
   predictedLandsAt,
   revealedOutcome,
   winPayout,
 } from "../doubler"
 import sides from "../doubler.copy"
+import type { PlacedFlip } from "../doubler"
 import { sendOptions, type DoublerSnapshot } from "../doublerReads"
 import copy from "./DoublerScreen.copy"
 import {
@@ -40,6 +42,8 @@ export interface DoublerFlow {
   pick(heads: boolean): void
   acceptMoved(): void
   play(): Promise<void>
+  /** Withdraws the "pot" game's pot this wallet holds, settling the flip that won it first when it still pends. */
+  withdraw(): Promise<void>
   showFlip(): void
   showPot(): void
   landed(): void
@@ -118,6 +122,7 @@ export function openDoublerFlow(
       const outcome = flipOutcome(placed, snapshot.game, snapshot.config)
       if (outcome) dispatch({ type: "outcome", flip: placed.flip, outcome })
     }
+    if (placed && !state.get().outcome && snapshot.config.variant === "pot") settledOutcome(placed)
     const landsAt = flipLandsAt(snapshot)
     if (!pending || pending.targetRound === undefined || landsAt === undefined)
       return stopRevealing()
@@ -129,6 +134,7 @@ export function openDoublerFlow(
         round,
         at: landsAt,
         payout: winPayout(pending.stake, snapshot.config),
+        claim: snapshot.config.variant === "classic",
       })
     if (page.now() < landsAt || revealing?.round === round) return
     stopRevealing()
@@ -149,6 +155,28 @@ export function openDoublerFlow(
     const was = state.get().collecting
     dispatch({ type: "collecting", collecting })
     if (was && !collecting) entry.refresh()
+  }
+
+  /**
+   * A "pot" game's flip settled before the screen saw its side: someone's bet settled it in its batch. The game's
+   * history tells how it landed; its pot doubled either way.
+   */
+  const settledOutcome = (placed: PlacedFlip) => {
+    const game = read()?.game
+    if (!game || game.flips <= placed.flip) return
+    void bestEffort("unknown", doubler.history(fragment, game.flips.toString()).read()).then(
+      (past) => {
+        const flip = past?.find((f) => f.flip === placed.flip)
+        if (!flip) return
+        const config = read()?.config
+        if (config)
+          dispatch({
+            type: "outcome",
+            flip: placed.flip,
+            outcome: revealedOutcome(placed, flip.won === placed.heads, config),
+          })
+      },
+    )
   }
 
   /** A win someone else's settle paid to a bet account waits there for this. */
@@ -185,8 +213,9 @@ export function openDoublerFlow(
       signal.addEventListener("abort", () => {
         offs.forEach((off) => off())
         stopRevealing()
-        // A sweep holds the prover, and a bet tapped meanwhile would wait it out: it runs once the player leaves.
-        if (account) sweep()
+        // A sweep holds the prover, and a bet tapped meanwhile would wait it out: it runs once the player leaves. A
+        // "pot" game never pays a bet address, so it has nothing to sweep.
+        if (account && read()?.config.variant === "classic") sweep()
       })
       check()
       if (!account) return
@@ -212,6 +241,49 @@ export function openDoublerFlow(
         })
     },
     showPot: () => dispatch({ type: "showPot" }),
+    async withdraw() {
+      const snapshot = read()
+      if (!snapshot || state.get().withdrawing) return
+      const pending = snapshot.pending
+      const hold = potHold(
+        snapshot,
+        pending && state.get().revealed?.flip === pending.flip ? state.get().revealed : undefined,
+      )
+      if (hold?.by !== "you" || !hold.withdraw) return
+      const { amount, withdraw } = hold
+      dispatch({ type: "withdrawing" })
+      try {
+        await runOperation(
+          session,
+          {
+            operationId: crypto.randomUUID(),
+            flow: "doubler-withdraw-pot",
+            summary: fmt(copy.withdrawSummary, { amount: doublerAmount(amount) }),
+          },
+          async (op) => {
+            // No passkey prompt on a bet address's withdrawal, so the row files first.
+            await op.transfer({
+              kind: "doubler-withdraw-pot",
+              payload: await doubler.payload(fragment, amount),
+            })
+            const client = await doubler.client(fragment)
+            // The flip that won the pot still pends: settling it hands the pot over. Only the withdrawal's hash is the
+            // operation's.
+            if (withdraw === "settleFirst") await client.settle({ operationId: op.operationId })
+            return client.withdrawPot(sendOptions(op))
+          },
+          (txHash) => txHash,
+        )
+        dispatch({ type: "withdrawn", amount })
+      } catch (e) {
+        dispatch({
+          type: "withdrawFailed",
+          code: isFlowCancelled(e) ? undefined : failureCodeOf(e),
+        })
+      } finally {
+        entry.refresh()
+      }
+    },
     landed: () => dispatch({ type: "landed" }),
     async play() {
       const { offered, heads, paying, revealed, collecting } = state.get()

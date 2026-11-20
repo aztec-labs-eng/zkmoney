@@ -26,6 +26,11 @@ export interface DoublerFlowState {
    * it is never tossed or judged again: reopening it shows the same result.
    */
   finished?: { flip: PlacedFlip; outcome: FlipOutcome }
+  /** A "pot" game's withdrawal of the pot this wallet holds runs. */
+  withdrawing: boolean
+  /** The pot this wallet withdrew, once it landed. */
+  withdrawn?: bigint
+  withdrawError?: ErrorCode
 }
 
 export type DoublerEvent =
@@ -49,6 +54,9 @@ export type DoublerEvent =
   | { type: "revealed"; revealed: RevealedFlip }
   | { type: "landed" }
   | { type: "showPot" }
+  | { type: "withdrawing" }
+  | { type: "withdrawn"; amount: bigint }
+  | { type: "withdrawFailed"; code: ErrorCode | undefined }
 
 export const INITIAL_DOUBLER: DoublerFlowState = {
   view: "pot",
@@ -56,6 +64,7 @@ export const INITIAL_DOUBLER: DoublerFlowState = {
   heads: true,
   paying: false,
   collecting: false,
+  withdrawing: false,
 }
 
 export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): DoublerFlowState {
@@ -126,5 +135,14 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
             finished: { flip: s.flip, outcome: s.outcome },
           }
         : { ...s, view: "pot" }
+    case "withdrawing":
+      return s.withdrawing
+        ? s
+        : { ...s, withdrawing: true, withdrawn: undefined, withdrawError: undefined }
+    case "withdrawn":
+      return { ...s, withdrawing: false, withdrawn: e.amount }
+    case "withdrawFailed":
+      // A closed prompt leaves no error to show.
+      return { ...s, withdrawing: false, withdrawError: e.code }
   }
 }

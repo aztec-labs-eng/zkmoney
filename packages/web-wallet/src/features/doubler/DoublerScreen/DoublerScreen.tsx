@@ -8,7 +8,15 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { doublerShareUrl } from "../../shortLinks"
-import { doublerAmount, doublerScene, flipLandsAt, playablePot, winPayout } from "../doubler"
+import {
+  doublerAmount,
+  doublerScene,
+  flipLandsAt,
+  playablePot,
+  potHold,
+  winPayout,
+} from "../doubler"
+import sides from "../doubler.copy"
 import shared from "../doubler.module.css"
 import { FlipView } from "../FlipView/FlipView"
 import { PotView } from "../PotView/PotView"
@@ -56,14 +64,20 @@ export function DoublerScreen({
   const { game, config } = snapshot
   const url = doublerShareUrl(link.seed, fragment)
   const share = () => {
-    const text = fmt(copy.shareText, {
-      pot: doublerAmount(game.pot),
-      payout: doublerAmount(winPayout(game.pot, config)),
-    })
-    void shareDoublerLink({ title: copy.title, text, url })
+    const pot = doublerAmount(game.pot)
+    const text =
+      config.variant === "pot"
+        ? fmt(copy.shareTextPot, { pot })
+        : fmt(copy.shareText, { pot, payout: doublerAmount(winPayout(game.pot, config)) })
+    void shareDoublerLink({ title: sides.names[config.variant], text, url })
   }
   const revealed = s.revealed?.flip === snapshot.pending?.flip ? s.revealed : undefined
   const playPot = playablePot(snapshot, revealed)
+  const hold = potHold(snapshot, revealed)
+  const withdrawFromResult = () => {
+    flow.showPot()
+    void flow.withdraw()
+  }
   const again = () => {
     flow.showPot()
     if (playPot !== undefined) flow.openSheet(playPot)
@@ -78,6 +92,9 @@ export function DoublerScreen({
         onShare={share}
         onAgain={again}
         onClose={flow.showPot}
+        variant={config.variant}
+        withdrawing={s.withdrawing}
+        onWithdraw={withdrawFromResult}
       />
     )
   if (s.view === "flip" && s.flip)
@@ -103,10 +120,15 @@ export function DoublerScreen({
         now={now}
         revealed={revealed}
         playPot={playPot}
+        hold={hold}
+        withdrawing={s.withdrawing}
+        withdrawn={s.withdrawn}
+        withdrawError={s.withdrawError}
+        onWithdraw={() => void flow.withdraw()}
         onPlay={() => (!account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot))}
         onShowFlip={flow.showFlip}
       />
-      <HistorySection fragment={fragment} flips={game.flips} />
+      <HistorySection fragment={fragment} flips={game.flips} variant={config.variant} />
       {account && <TreasurySection fragment={fragment} game={game} config={config} />}
       {s.sheet && s.offered !== undefined && (
         <SideSheet

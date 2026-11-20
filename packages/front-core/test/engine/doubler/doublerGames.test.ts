@@ -62,6 +62,8 @@ describe("createDoublerGames", () => {
 
 describe("doublerGameRows", () => {
   const CURRENT = new Fr(0xc1a55n).toString()
+  const POT = new Fr(0x907n).toString()
+  const CLASSES = { classic: CURRENT.toUpperCase(), pot: POT }
   const record = (game: string, createdAt: number, extra: Partial<DoublerGameRecord> = {}) => ({
     game,
     seed: "c2VlZA",
@@ -75,15 +77,20 @@ describe("doublerGameRows", () => {
   const op = (operationId: string, state: OperationRecord["state"]) =>
     ({ operationId, flow: "doubler-open", summary: "", state, startedAt: 0 } as OperationRecord)
 
-  it("lists the newest game first, and marks a game of another class", () => {
+  it("lists the newest game first, names each by its class, and marks a game of another class", () => {
     const rows = doublerGameRows(
-      set([record("0xa", 1_000), record("0xb", 2_000, { classId: new Fr(0x01dn).toString() })]),
+      set([
+        record("0xa", 1_000),
+        record("0xb", 2_000, { classId: new Fr(0x01dn).toString() }),
+        record("0xc", 3_000, { classId: POT }),
+      ]),
       set([]),
-      CURRENT.toUpperCase(),
+      CLASSES,
     )
-    expect(rows.map((r) => [r.record.game, r.current])).toEqual([
-      ["0xb", false],
-      ["0xa", true],
+    expect(rows.map((r) => [r.record.game, r.variant])).toEqual([
+      ["0xc", "pot"],
+      ["0xb", undefined],
+      ["0xa", "classic"],
     ])
   })
 
@@ -96,7 +103,7 @@ describe("doublerGameRows", () => {
         record("0xd", 4_000, { operationId: "pruned" }),
       ]),
       set([op("sent", "sent"), op("failed", "failed"), op("settled", "settled")]),
-      CURRENT,
+      CLASSES,
     )
     expect(rows.map((r) => [r.record.game, r.opening])).toEqual([
       ["0xd", false],

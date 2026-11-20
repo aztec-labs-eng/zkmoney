@@ -16,11 +16,13 @@ const SHOWN = 3
 export function HistorySection({
   fragment,
   flips,
+  variant,
 }: {
   /** The full link's fragment. */
   fragment: string
   /** The game's settled flip count: a new one reads the history again. */
   flips: bigint
+  variant: "classic" | "pot"
 }) {
   const session = useSession()
   const read = useStore(session.doubler.history(fragment, flips.toString()))
@@ -41,7 +43,13 @@ export function HistorySection({
               leading={<DoublerCoin heads={f.heads} size={32} />}
               title={fmt(f.mine ? copy.flipMine : copy.flip, { n })}
               subtitle={
-                f.won
+                f.won && variant === "pot"
+                  ? fmt(copy.wonPotLine, {
+                      side,
+                      stake: doublerAmount(f.stake),
+                      pot: doublerAmount(f.potAfter),
+                    })
+                  : f.won
                   ? fmt(copy.wonLine, {
                       side,
                       stake: doublerAmount(f.stake),

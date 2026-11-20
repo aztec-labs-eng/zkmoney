@@ -1,4 +1,4 @@
-/** Double or nothing: start a game, and the games this account opened, each opening its link. */
+/** Games: start one of either kind, and the games this account opened, each opening its link. */
 import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -15,6 +15,7 @@ import { GradientText, Icon, RowChevron, SettingsRow, Spinner } from "@obsidion/
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
+import sides from "../doubler.copy"
 import copy from "./GamesScreen.copy"
 import styles from "./GamesScreen.module.css"
 
@@ -33,17 +34,21 @@ export function GamesScreen() {
   const session = useSession()
   const games = useStore(session.doublerGames?.view ?? NO_DOUBLER_GAMES)
   const operations = useStore(session.operations.view)
-  const classId = useStore(session.doubler.classId())
+  const classic = useStore(session.doubler.classId("classic"))
+  const pot = useStore(session.doubler.classId("pot"))
+  const failed = classic.status === "failed" ? classic : pot.status === "failed" ? pot : undefined
   const open = (record: DoublerGameRecord) =>
     void bestEffort("doubler.invalidLink", gameFragment(record)).then(
       (fragment) => fragment && navigate(`/link#${fragment}`),
     )
 
-  const rows = classId.status === "ready" ? doublerGameRows(games, operations, classId.value) : []
+  const rows =
+    classic.status === "ready" && pot.status === "ready"
+      ? doublerGameRows(games, operations, { classic: classic.value, pot: pot.value })
+      : []
   let yours: ReactNode
-  if (classId.status === "failed")
-    yours = <p className={styles.status}>{errorMessage(classId.error)}</p>
-  else if (classId.status === "pending" || !games.loaded)
+  if (failed) yours = <p className={styles.status}>{errorMessage(failed.error)}</p>
+  else if (classic.status === "pending" || pot.status === "pending" || !games.loaded)
     yours = (
       <div className={styles.status}>
         <Spinner size={20} />
@@ -56,16 +61,23 @@ export function GamesScreen() {
       </p>
     )
   else
-    yours = rows.map(({ record, current, opening }) => (
-      <SettingsRow
-        key={record.game}
-        label={fmt(copy.opened, { date: formatDateLabel(record.createdAt) })}
-        description={current ? (opening ? copy.opening : copy.open) : copy.older}
-        disabled={!current}
-        onClick={current ? () => open(record) : undefined}
-        trailing={current ? <RowChevron /> : undefined}
-      />
-    ))
+    yours = rows.map(({ record, variant, opening }) => {
+      const date = formatDateLabel(record.createdAt)
+      return (
+        <SettingsRow
+          key={record.game}
+          label={
+            variant
+              ? fmt(copy.named, { name: sides.names[variant], date })
+              : fmt(copy.opened, { date })
+          }
+          description={variant ? (opening ? copy.opening : copy.open) : copy.older}
+          disabled={!variant}
+          onClick={variant ? () => open(record) : undefined}
+          trailing={variant ? <RowChevron /> : undefined}
+        />
+      )
+    })
 
   return (
     <div className={`ww-panel ${styles.panel}`}>

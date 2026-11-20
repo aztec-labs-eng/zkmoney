@@ -46,6 +46,12 @@ interface MockDef {
   admin?: true | "fails"
   /** The game's six flips before the pot shows past flips. */
   history?: true
+  /** A "pot" game, whose winner holds the pot until they withdraw it; classic otherwise. */
+  pot?: true
+  /** Who holds a "pot" game's pot at first: this wallet, or another player; the house otherwise. */
+  holder?: "mine" | "other"
+  /** This wallet's withdrawal of the pot it holds reverts. */
+  withdrawFails?: true
 }
 
 export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
@@ -58,6 +64,11 @@ export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
   "expired": { wins: true, hoursLeft: -1 },
   "admin": { wins: true, hoursLeft: 30, admin: true },
   "admin-failed": { wins: true, hoursLeft: 30, admin: "fails" },
+  "doubler-won": { wins: true, hoursLeft: 31, pot: true },
+  "doubler-lost": { wins: false, hoursLeft: 31, pot: true },
+  "doubler-held": { wins: true, pot: true, holder: "mine" },
+  "doubler-held-fails": { wins: true, pot: true, holder: "mine", withdrawFails: true },
+  "doubler-other": { wins: true, pot: true, holder: "other" },
   "history": { wins: true, hoursLeft: 30, history: true },
 }
 
@@ -98,6 +109,10 @@ const PAST: DoublerPastFlip[] = [
   },
 ]
 
+/** This wallet's bet address that holds a mock pot, and another player's. */
+const MINE = AztecAddress.fromBigIntUnsafe(0xb1n)
+const OTHER = AztecAddress.fromBigIntUnsafe(0xb2n)
+
 /** The mock's link, which the dev route opens. */
 function mockDoublerFragment(config: Pick<WebWalletConfig, "l1ChainId">): string {
   return encodeDoublerInline({
@@ -127,7 +142,8 @@ function fakeDoubler(def: MockDef, wait: number) {
     token: AztecAddress.ZERO,
     admin: def.admin ? AztecAddress.fromStringUnsafe(DEMO_L2_ADDRESS) : AztecAddress.ZERO,
     seed: 10n * E,
-    feeBps: 250n,
+    feeBps: def.pot ? 0n : 250n,
+    variant: def.pot ? "pot" : "classic",
     drandGenesis: EVMNET_GENESIS,
     settleDelay: BigInt(wait),
   }
@@ -140,22 +156,25 @@ function fakeDoubler(def: MockDef, wait: number) {
     heads: true,
     player: AztecAddress.ZERO,
     flips: 6n,
+    holder: def.holder === "mine" ? MINE : def.holder === "other" ? OTHER : AztecAddress.ZERO,
   }
   let past = def.history ? PAST : []
   /** Settles the pending flip as the mock says it lands, and keeps it in the history. */
   const settleFlip = () => {
     if (!flip) return undefined
     const { wins, heads, stake, mine } = flip
-    const payout = wins ? payoutOf(stake) : 0n
+    // A "pot" game pays no one: the stake joins the pot, and its winner holds it.
+    const payout = wins && !def.pot ? payoutOf(stake) : 0n
     game = {
       ...game,
-      pot: wins ? config.seed : game.pot + stake,
+      pot: wins && !def.pot ? config.seed : game.pot + stake,
       stake: 0n,
       flips: game.flips + 1n,
       openedAt: now(),
+      holder: def.pot && wins ? (mine ? MINE : OTHER) : game.holder,
     }
     past = [{ flip: flip.flip, heads, stake, won: wins, payout, potAfter: game.pot, mine }, ...past]
-    const result = { flip: flip.flip, heads: wins === heads, won: wins, payout }
+    const result = { flip: flip.flip, heads: wins === heads, won: wins, payout, pot: game.pot }
     flip = undefined
     return result
   }
@@ -220,7 +239,8 @@ function fakeDoubler(def: MockDef, wait: number) {
       if (!flip?.targetRound || Date.now() < roundAt(config, flip.targetRound))
         throw new WalletError("doubler.roundNotOut", "the pending flip's round is not out")
       const settling = flip.flip
-      await sleep(CLAIM_MS)
+      // A "pot" game's settle moves no tokens: a plain batch, proved like a bet.
+      await sleep(def.pot ? PROVE_MS : CLAIM_MS)
       // A bet's batch that settled this flip first spent its nullifier: this settle reverts, as it would on chain.
       if (flip?.flip !== settling)
         throw new WalletError("tx.failed", "the flip was settled already")
@@ -229,6 +249,17 @@ function fakeDoubler(def: MockDef, wait: number) {
       return result
     },
     sweep: async () => 0n,
+    holding: async () => game.holder.equals(MINE),
+    async withdrawPot(options) {
+      if (game.stake > 0n) throw new WalletError("doubler.flipPending")
+      if (!game.holder.equals(MINE)) throw new WalletError("doubler.notHolder")
+      await sleep(PROVE_MS)
+      if (def.withdrawFails) throw new WalletError("tx.failed", "withdrawal reverted")
+      const txHash = `0x${"cf".repeat(32)}`
+      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      game = { ...game, pot: config.seed, holder: AztecAddress.ZERO, openedAt: now() }
+      return txHash
+    },
     async withdrawTreasury(amount, options) {
       await sleep(wait * 1_000)
       if (def.admin === "fails") throw new WalletError("unknown", "withdrawal reverted")
@@ -249,13 +280,14 @@ function fakeDoubler(def: MockDef, wait: number) {
   return { client, reveal }
 }
 
-/** The games list's records: two this build opens, a day and a week old, and one of an older class. */
+/** The games list's records: one of each game this build opens, a day and a week old, and one of an older class. */
 async function seedGames(session: Session, config: Pick<WebWalletConfig, "l1ChainId">) {
-  const classId = (await doublerClassId()).toString()
+  const classId = (await doublerClassId("classic")).toString()
+  const potClassId = (await doublerClassId("pot")).toString()
   const now = Date.now()
   const games = [
     { game: 1, classId, createdAt: now - 26 * 3_600_000 },
-    { game: 2, classId, createdAt: now - 7 * 86_400_000 },
+    { game: 2, classId: potClassId, createdAt: now - 7 * 86_400_000 },
     { game: 3, classId: new Fr(2n).toString(), createdAt: now - 30 * 86_400_000 },
   ]
   for (const { game, classId: gameClass, createdAt } of games)

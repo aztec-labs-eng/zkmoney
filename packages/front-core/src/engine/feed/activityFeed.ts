@@ -439,6 +439,7 @@ const VISIBLE_ACTIONS = new Set<string>([
   "doubler_open",
   "doubler_bet",
   "doubler_claim",
+  "doubler_withdraw_pot",
 ])
 
 /** Doubler rows spend from the account, except a claim, which pays it. */

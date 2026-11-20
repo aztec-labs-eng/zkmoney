@@ -84,6 +84,7 @@ describe("doubler rows", () => {
     op("o", "doubler-open", payload, 1_000),
     op("b", "doubler-bet", { ...bet, outcome: "lost" }, 2_000),
     op("c", "doubler-claim", payload, 3_000),
+    op("w", "doubler-withdraw-pot", payload, 4_000),
   ]
 
   it("derives each operation's row, with its game and a bet's side and result", () => {
@@ -92,16 +93,18 @@ describe("doubler rows", () => {
       ["0xo", "doubler_open", "success"],
       ["0xb", "doubler_bet", "success"],
       ["0xc", "doubler_claim", "success"],
+      ["0xw", "doubler_withdraw_pot", "success"],
     ])
     expect(rows[1]).toMatchObject({ game: "fragment", heads: true, outcome: "lost" })
   })
 
-  it("shows every row in the feed: an open and a bet spend, a claim pays", () => {
+  it("shows every row in the feed: an open and a bet spend, a claim and a pot's withdrawal pay", () => {
     const rows = operationRows({ records, loaded: true, failed: false }).records
     const items = feedOf({ rows, operations: records }).items
     expect(
       items.map((i) => (i.kind === "tx" ? [i.tx.action, i.direction, i.contact] : [i.kind])),
     ).toEqual([
+      ["doubler_withdraw_pot", "in", undefined],
       ["doubler_claim", "in", undefined],
       ["doubler_bet", "out", undefined],
       ["doubler_open", "out", undefined],

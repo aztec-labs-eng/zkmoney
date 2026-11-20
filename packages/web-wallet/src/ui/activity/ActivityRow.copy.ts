@@ -21,6 +21,8 @@ export default {
     doublerWon: "Won on {side}",
     doublerLost: "Lost on {side}",
     doublerClaim: "Double-or-nothing winnings",
+    // Proposed copy, pending review.
+    doublerWithdrawPot: "Pot withdrawn",
     heads: "heads",
     tails: "tails",
   },

@@ -6,6 +6,7 @@ import {
   flipLandsAt,
   flipOutcome,
   playablePot,
+  potHold,
   POT_TTL_S,
   predictedLandsAt,
   roundAtOrAfter,
@@ -28,6 +29,7 @@ const config: DoublerConfig = {
   admin: AztecAddress.ZERO,
   seed: 10n * E,
   feeBps: 250n,
+  variant: "classic",
   drandGenesis: GENESIS,
   settleDelay: 30n,
 }
@@ -40,6 +42,7 @@ const game = (over: Partial<DoublerGame> = {}): DoublerGame => ({
   heads: false,
   player: AztecAddress.ZERO,
   flips: 3n,
+  holder: AztecAddress.ZERO,
   ...over,
 })
 
@@ -65,12 +68,14 @@ describe("doubler reads", () => {
       landedHeads: false,
       stake: 40n * E,
       payout: 0n,
+      potAfter: 80n * E,
     })
     expect(flipOutcome(placed, game({ flips: 4n, pot: 10n * E }), config)).toEqual({
       won: true,
       landedHeads: true,
       stake: 40n * E,
       payout: 79n * E,
+      potAfter: 80n * E,
     })
     expect(flipOutcome(placed, game({ flips: 5n, pot: 10n * E }), config)).toBeUndefined()
   })
@@ -81,15 +86,21 @@ describe("doubler reads", () => {
       landedHeads: placed.heads,
       stake: placed.stake,
       payout: winPayout(placed.pot, config),
+      potAfter: placed.pot + placed.stake,
     })
     expect(revealedOutcome(placed, !placed.heads, config)).toMatchObject({ won: false, payout: 0n })
   })
 
   it("stakes the open pot, or once a pending flip's round is out, the pot its settle leaves", () => {
-    const open = { game: game(), config, pending: undefined }
+    const open = { game: game(), config, pending: undefined, holding: false }
     expect(playablePot(open, undefined)).toBe(open.game.pot)
     expect(playablePot({ ...open, game: game({ pot: 0n }) }, undefined)).toBeUndefined()
-    const flipping = { game: game({ stake: 40n * E }), config, pending: pending({ flip: 4n }) }
+    const flipping = {
+      game: game({ stake: 40n * E }),
+      config,
+      pending: pending({ flip: 4n }),
+      holding: false,
+    }
     expect(playablePot(flipping, undefined)).toBeUndefined()
     const lost = { flip: 4n, landedHeads: false, playerWon: false }
     expect(playablePot(flipping, lost)).toBe(flipping.game.pot + 40n * E)
@@ -127,16 +138,91 @@ describe("doubler reads", () => {
   it("shows an open pot until its TTL, then expired, and a pending flip over both", () => {
     const g = game()
     const ends = Number(g.openedAt + POT_TTL_S) * 1000
-    const snapshot = { game: g, config, pending: undefined }
+    const snapshot = { game: g, config, pending: undefined, holding: false }
     expect(doublerScene(snapshot, ends - 1)).toEqual({ kind: "open", pot: g.pot, endsAt: ends })
     expect(doublerScene(snapshot, ends)).toEqual({ kind: "expired" })
     expect(doublerScene({ ...snapshot, game: game({ pot: 0n }) }, 0)).toEqual({ kind: "expired" })
     expect(
       doublerScene(
-        { game: game({ stake: g.pot }), config, pending: pending({ mine: false }) },
+        { game: game({ stake: g.pot }), config, pending: pending({ mine: false }), holding: false },
         ends + 1,
       ),
     ).toEqual({ kind: "pending", mine: false, landsAt: undefined })
+  })
+})
+
+describe("a pot game", () => {
+  const potConfig: DoublerConfig = { ...config, feeBps: 0n, variant: "pot" }
+  const ME = AztecAddress.fromBigIntUnsafe(0xb1n)
+  const THEM = AztecAddress.fromBigIntUnsafe(0xb2n)
+  const snap = (
+    over: Partial<DoublerGame>,
+    rest: { pending?: PendingFlip; holding?: boolean } = {},
+  ) => ({
+    game: game(over),
+    config: potConfig,
+    pending: rest.pending,
+    holding: rest.holding ?? false,
+  })
+  const landed = (playerWon: boolean) => ({ flip: 3n, landedHeads: true, playerWon })
+
+  it("pays no fee: a winning stake is worth the pot and the stake", () => {
+    expect(winPayout(40n * E, potConfig)).toBe(80n * E)
+  })
+
+  it("never expires a player's pot, and counts the house's pot down", () => {
+    const held = snap({ holder: THEM })
+    expect(doublerScene(held, Number.MAX_SAFE_INTEGER)).toEqual({
+      kind: "open",
+      pot: held.game.pot,
+      endsAt: undefined,
+    })
+    const ends = Number(held.game.openedAt + POT_TTL_S) * 1000
+    expect(doublerScene(snap({}), ends)).toEqual({ kind: "expired" })
+  })
+
+  it("doubles the pot a settle leaves either way, and leaves the outcome to the history", () => {
+    const flipping = snap({ stake: 40n * E }, { pending: pending() })
+    expect(playablePot(flipping, landed(true))).toBe(80n * E)
+    expect(playablePot(flipping, landed(false))).toBe(80n * E)
+    expect(flipOutcome(placed, game({ flips: 4n, pot: 80n * E }), potConfig)).toBeUndefined()
+    expect(revealedOutcome(placed, true, potConfig)).toMatchObject({ won: true, potAfter: 80n * E })
+  })
+
+  it("names who holds the pot, and when this wallet can withdraw it", () => {
+    expect(potHold({ ...snap({}), config }, undefined)).toBeUndefined()
+    expect(potHold(snap({}), undefined)).toEqual({ by: "house" })
+    expect(potHold(snap({ holder: THEM }), undefined)).toEqual({ by: "player" })
+    expect(potHold(snap({ holder: ME }, { holding: true }), undefined)).toEqual({
+      by: "you",
+      amount: 40n * E,
+      withdraw: "now",
+    })
+    // A challenge in the air: held here, but not to withdraw until it lands.
+    const challenged = snap(
+      { holder: ME, stake: 40n * E },
+      { pending: pending({ mine: false }), holding: true },
+    )
+    expect(potHold(challenged, undefined)).toEqual({
+      by: "you",
+      amount: 40n * E,
+      withdraw: undefined,
+    })
+    // The challenger lost: the doubled pot stays here once the withdrawal settles that flip.
+    expect(potHold(challenged, landed(false))).toEqual({
+      by: "you",
+      amount: 80n * E,
+      withdraw: "settleFirst",
+    })
+    expect(potHold(challenged, landed(true))).toEqual({ by: "player" })
+    // This wallet's own flip won: the doubled pot is its own once the withdrawal settles the flip.
+    const mine = snap({ stake: 40n * E }, { pending: pending() })
+    expect(potHold(mine, landed(true))).toEqual({
+      by: "you",
+      amount: 80n * E,
+      withdraw: "settleFirst",
+    })
+    expect(potHold(mine, landed(false))).toEqual({ by: "house" })
   })
 })
 
@@ -156,7 +242,7 @@ describe("doublerTransition", () => {
   })
 
   it("shows the result only for its own flip, and only once the coin landed", () => {
-    const outcome = { won: true, landedHeads: true, stake: 40n, payout: 79n }
+    const outcome = { won: true, landedHeads: true, stake: 40n, payout: 79n, potAfter: 80n }
     const flipping = run([{ type: "played", flip: placed }])
     expect(run([{ type: "outcome", flip: 9n, outcome }], flipping).outcome).toBeUndefined()
     expect(run([{ type: "landed" }], flipping).view).toBe("flip")
@@ -176,7 +262,7 @@ describe("doublerTransition", () => {
   })
 
   it("never tosses or judges a closed result again while the chain still shows its flip pending", () => {
-    const won = { won: true, landedHeads: true, stake: placed.stake, payout: 79n }
+    const won = { won: true, landedHeads: true, stake: placed.stake, payout: 79n, potAfter: 80n }
     const closed = run([
       { type: "played", flip: placed },
       { type: "outcome", flip: placed.flip, outcome: won },
@@ -187,8 +273,21 @@ describe("doublerTransition", () => {
     expect(run([{ type: "resume", flip: { ...placed, pot: 1n } }], closed)).toEqual(closed)
     const reopened = run([{ type: "reopen", flip: placed }], closed)
     expect(reopened).toMatchObject({ view: "result", flip: placed, outcome: won })
-    const lost = { won: false, landedHeads: false, stake: placed.stake, payout: 0n }
+    const lost = { won: false, landedHeads: false, stake: placed.stake, payout: 0n, potAfter: 80n }
     expect(run([{ type: "outcome", flip: placed.flip, outcome: lost }], reopened).outcome).toBe(won)
+  })
+
+  it("withdraws once at a time, and keeps what it withdrew or why it failed", () => {
+    const withdrawing = run([{ type: "withdrawing" }])
+    expect(withdrawing.withdrawing).toBe(true)
+    expect(run([{ type: "withdrawing" }], withdrawing)).toBe(withdrawing)
+    expect(run([{ type: "withdrawn", amount: 80n }], withdrawing)).toMatchObject({
+      withdrawing: false,
+      withdrawn: 80n,
+    })
+    const failed = run([{ type: "withdrawFailed", code: "tx.failed" }], withdrawing)
+    expect(failed).toMatchObject({ withdrawing: false, withdrawError: "tx.failed" })
+    expect(run([{ type: "withdrawing" }], failed).withdrawError).toBeUndefined()
   })
 
   it("resumes a held flip without replacing it", () => {

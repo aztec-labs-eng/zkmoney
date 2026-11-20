@@ -17,6 +17,9 @@ export function ResultView({
   onShare,
   onAgain,
   onClose,
+  variant = "classic",
+  withdrawing = false,
+  onWithdraw,
 }: {
   outcome: FlipOutcome
   /** The pot open now: the reseeded one after a win, the doubled one after a loss. */
@@ -25,11 +28,41 @@ export function ResultView({
   onShare: () => void
   onAgain: () => void
   onClose: () => void
+  /** A "pot" game's winner holds the pot: they withdraw it, or leave it in for anyone to challenge. */
+  variant?: "classic" | "pot"
+  withdrawing?: boolean
+  onWithdraw?: () => void
 }) {
   const [copied, setCopied] = useState(false)
   const side = (outcome.landedHeads ? sides.heads : sides.tails).toLowerCase()
   const potAmount = doublerAmount(pot)
   const tone = outcome.won ? styles.won : styles.lost
+  const potAfter = doublerAmount(outcome.potAfter)
+  const holds = variant === "pot" && outcome.won
+  if (holds)
+    return (
+      <div className={shared.screen}>
+        <ScreenNavBar title={copy.title} leadingIcon="close" onLeading={onClose} />
+        <div className={shared.hero}>
+          <DoublerCoin heads={outcome.landedHeads} size={150} />
+          <div className={`${styles.verdict} ${tone}`} data-testid="doubler-verdict">
+            {copy.won}
+          </div>
+          <div className={`${shared.big} ${styles.won}`}>{potAfter}</div>
+          <div className={shared.muted}>{fmt(copy.potYours, { side, pot: potAfter })}</div>
+        </div>
+        <div className={styles.actions}>
+          <PrimaryGradientButton
+            title={fmt(copy.withdraw, { amount: potAfter })}
+            isLoading={withdrawing}
+            onClick={onWithdraw}
+            testId="doubler-result-withdraw"
+          />
+          <PrimaryGradientButton title={copy.leaveIn} buttonStyle="secondary" onClick={onClose} />
+          <p className={`${shared.muted} ${styles.note}`}>{copy.leaveNote}</p>
+        </div>
+      </div>
+    )
   return (
     <div className={shared.screen}>
       <ScreenNavBar title={copy.title} leadingIcon="close" onLeading={onClose} />
@@ -46,7 +79,10 @@ export function ResultView({
         <div className={shared.muted}>
           {outcome.won
             ? fmt(copy.wonNote, { side, payout: doublerAmount(outcome.payout) })
-            : fmt(copy.lostNote, { side, pot: potAmount })}
+            : fmt(variant === "pot" ? copy.potDoubled : copy.lostNote, {
+                side,
+                pot: variant === "pot" ? potAfter : potAmount,
+              })}
         </div>
       </div>
       {!outcome.won && (

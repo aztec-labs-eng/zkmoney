@@ -1,5 +1,4 @@
 export default {
-  kicker: "Double or nothing",
   odds: "Pay {stake}. Win {payout}.",
   play: "Play {amount}",
   endsIn: "Ends in {time}",
@@ -12,4 +11,11 @@ export default {
   revealedYouWon: "Landed {side}. You won the pot.",
   revealedLost: "Landed {side}. The pot doubles to {pot}.",
   open: "›",
+  // Proposed copy, pending review: a "pot" game, whose winner holds the pot until they withdraw it.
+  heldByYou: "Held by you",
+  heldByPlayer: "Held by a player",
+  heldByHouse: "Held by the house",
+  withdraw: "Withdraw {amount}",
+  withdrawWait: "Withdraw once the flip lands",
+  withdrawn: "{amount} is in your balance",
 } as const

@@ -37,8 +37,10 @@ export interface FlipOutcome {
   won: boolean
   landedHeads: boolean
   stake: bigint
-  /** What the bettor got back, 0n on a loss. */
+  /** What the bettor got back, 0n on a loss. A "pot" game pays nothing out: a win's payout is the pot it now holds. */
   payout: bigint
+  /** The pot the flip left: doubled after a loss, and on a "pot" game after a win too. */
+  potAfter: bigint
 }
 
 /** A pending flip whose round is out: the side it landed on, read before any settle. */
@@ -50,7 +52,8 @@ export interface RevealedFlip {
 }
 
 export type DoublerScene =
-  | { kind: "open"; pot: bigint; endsAt: number }
+  /** `endsAt`: when the house's pot expires; a player's pot never does. */
+  | { kind: "open"; pot: bigint; endsAt: number | undefined }
   | { kind: "expired" }
   | { kind: "pending"; mine: boolean; landsAt: number | undefined }
 
@@ -105,9 +108,10 @@ export function doublerScene(snapshot: DoublerSnapshot, now: number): DoublerSce
       mine: pending?.mine ?? false,
       landsAt: flipLandsAt(snapshot),
     }
+  if (game.pot === 0n) return { kind: "expired" }
+  if (!game.holder.isZero()) return { kind: "open", pot: game.pot, endsAt: undefined }
   const endsAt = Number(game.openedAt + POT_TTL_S) * 1000
-  if (game.pot === 0n || now >= endsAt) return { kind: "expired" }
-  return { kind: "open", pot: game.pot, endsAt }
+  return now >= endsAt ? { kind: "expired" } : { kind: "open", pot: game.pot, endsAt }
 }
 
 /**
@@ -145,14 +149,20 @@ export function predictedLandsAt(
   return roundAt(config, roundAtOrAfter(config, BigInt(slotStart) + config.settleDelay))
 }
 
-/** How `placed` lands on `landedHeads`: a win pays the pot and the stake less the fee. */
+/** How `placed` lands on `landedHeads`: a win pays the pot and the stake less the fee, or holds them on a "pot" game. */
 export function revealedOutcome(
   placed: PlacedFlip,
   landedHeads: boolean,
   config: Pick<DoublerConfig, "feeBps">,
 ): FlipOutcome {
   const won = landedHeads === placed.heads
-  return { won, landedHeads, stake: placed.stake, payout: won ? winPayout(placed.pot, config) : 0n }
+  return {
+    won,
+    landedHeads,
+    stake: placed.stake,
+    payout: won ? winPayout(placed.pot, config) : 0n,
+    potAfter: placed.pot + placed.stake,
+  }
 }
 
 /**
@@ -162,14 +172,39 @@ export function revealedOutcome(
 export function flipOutcome(
   placed: PlacedFlip,
   game: Pick<DoublerGame, "flips" | "pot">,
-  config: Pick<DoublerConfig, "feeBps">,
+  config: Pick<DoublerConfig, "feeBps" | "variant">,
 ): FlipOutcome | undefined {
-  if (game.flips !== placed.flip + 1n) return undefined
+  // A "pot" game's pot doubles either way: only the holder tells, which the game's history reads.
+  if (config.variant === "pot" || game.flips !== placed.flip + 1n) return undefined
   const won = game.pot !== placed.pot + placed.stake
-  return {
-    won,
-    landedHeads: won === placed.heads,
-    stake: placed.stake,
-    payout: won ? winPayout(placed.pot, config) : 0n,
+  return revealedOutcome(placed, won === placed.heads, config)
+}
+
+/** Who holds a "pot" game's pot, as this wallet sees it. */
+export type PotHold =
+  | { by: "house" | "player" }
+  /**
+   * `withdraw`: `"now"`; `"settleFirst"` while the flip that leaves it held here is pending with its round out, so the
+   * withdrawal settles it first; undefined while a flip that may take it is in the air.
+   */
+  | { by: "you"; amount: bigint; withdraw: "now" | "settleFirst" | undefined }
+
+/**
+ * Who holds the pot once the pending flip, if its round is out, settles: this wallet when it won that flip or held the
+ * pot through another's loss. Undefined on a classic game, whose winner is paid at once.
+ */
+export function potHold(
+  { game, config, pending, holding }: DoublerSnapshot,
+  revealed: RevealedFlip | undefined,
+): PotHold | undefined {
+  if (config.variant !== "pot") return undefined
+  const landed = pending && revealed?.flip === pending.flip ? revealed : undefined
+  if (landed) {
+    if (landed.playerWon ? pending?.mine : holding)
+      return { by: "you", amount: game.pot + game.stake, withdraw: "settleFirst" }
+    if (landed.playerWon) return { by: "player" }
+  } else if (holding) {
+    return { by: "you", amount: game.pot, withdraw: game.stake === 0n ? "now" : undefined }
   }
+  return game.holder.isZero() ? { by: "house" } : { by: "player" }
 }

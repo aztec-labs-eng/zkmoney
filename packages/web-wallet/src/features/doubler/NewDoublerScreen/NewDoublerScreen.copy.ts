@@ -1,6 +1,15 @@
 export default {
   title: "New game",
-  subtitle: "Double or nothing, from a link",
+  // Proposed copy, pending review: the two games a link can run.
+  variantLabel: "Game",
+  variantNotes: {
+    pot: "No fee. A winner holds the pot until they withdraw it.",
+    classic: "A winner is paid at once, less the fee.",
+  },
+  seedsPot: "Seeds {count} pots of {amount}. Each flip doubles the pot; its winner holds it.",
+  seedsOnePot: "Seeds 1 pot of {amount}. Each flip doubles the pot; its winner holds it.",
+  // Proposed copy, pending review: the screen opens either game.
+  subtitle: "A coin-flip game, from a link",
   pot: "Starting pot",
   fee: "Fee on each win",
   treasury: "Treasury",
@@ -16,6 +25,7 @@ export default {
   confirmTitle: "Open this game?",
   rows: {
     pot: "Starting pot",
+    game: "Game",
     fee: "Fee on each win",
     treasury: "Treasury",
     pots: "Pots it seeds",
@@ -29,4 +39,7 @@ export default {
   copied: "Copied",
   shareTitle: "Double or nothing",
   shareText: "Double or nothing on zk.money.",
+  // Proposed copy, pending review.
+  shareTitlePot: "Maybe Doubler",
+  shareTextPot: "Maybe Doubler on zk.money. Win the pot and it's yours to keep.",
 } as const

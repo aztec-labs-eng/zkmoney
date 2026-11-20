@@ -179,6 +179,16 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     ...failures(true),
   },
   // Proposed copy, pending review.
+  "doubler-withdraw-pot": {
+    live: "Withdrawing your pot",
+    settled: "Pot withdrawn",
+    failed: "Couldn't withdraw the pot",
+    busy: "Waiting for your pot",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Proposed copy, pending review.
   "doubler-withdraw": {
     live: "Withdrawing treasury",
     settled: "Treasury withdrawn",

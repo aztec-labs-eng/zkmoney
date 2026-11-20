@@ -60,20 +60,23 @@ export const NO_DOUBLER_GAMES = memoryStore<RecordSet<DoublerGameRecord>>({
 /** A game on the account's list. */
 export interface DoublerGameRow {
   record: DoublerGameRecord
-  /** Its class is the one this build opens games with; an older class's game does not open here. */
-  current: boolean
+  /**
+   * The game its class runs, one this build opens games with; undefined for an older class's game, which does not open
+   * here.
+   */
+  variant: "classic" | "pot" | undefined
   /** Its opening batch is still proving or waiting on the chain. */
   opening: boolean
 }
 
 /**
- * The account's games, newest first, each against `classId`, the class this build opens games with. A game whose
+ * The account's games, newest first, each named by `classIds`, the class this build opens each game with. A game whose
  * opening failed holds nothing, and is left off.
  */
 export function doublerGameRows(
   games: RecordSet<DoublerGameRecord>,
   operations: RecordSet<OperationRecord>,
-  classId: string,
+  classIds: Readonly<Record<"classic" | "pot", string>>,
 ): DoublerGameRow[] {
   const states = new Map(operations.records.map((op) => [op.operationId, op.state]))
   const stateOf = ({ operationId }: DoublerGameRecord) =>
@@ -83,7 +86,9 @@ export function doublerGameRows(
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((record) => ({
       record,
-      current: record.classId.toLowerCase() === classId.toLowerCase(),
+      variant: (["classic", "pot"] as const).find(
+        (v) => record.classId.toLowerCase() === classIds[v].toLowerCase(),
+      ),
       opening: stateOf(record) === "local" || stateOf(record) === "sent",
     }))
 }

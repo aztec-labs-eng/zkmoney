@@ -47,7 +47,7 @@ const operatorOf = () => ({
 
 describe("sessionDoubler.follow", () => {
   /** A doubler whose round 100 lands heads at wall time 2_000, over the test session's operations, with a row for bet `flip`. */
-  async function following(heads: boolean, flip: bigint) {
+  async function following(heads: boolean, flip: bigint, claim = true) {
     const clock = { wall: 1_000 }
     const seconds = memoryStore(1)
     const session = testSession()
@@ -84,7 +84,7 @@ describe("sessionDoubler.follow", () => {
       )
     }
     const follow = () =>
-      doubler.follow(FRAGMENT, { flip, heads, round: 100n, at: 2_000, payout: 79n })
+      doubler.follow(FRAGMENT, { flip, heads, round: 100n, at: 2_000, payout: 79n, claim })
     return { settled, publish, follow, bet }
   }
   const record = (id: string) =>
@@ -122,6 +122,144 @@ describe("sessionDoubler.follow", () => {
     await publish()
     expect(record(bet)).toMatchObject({ payload: { outcome: "lost" } })
     expect(settled).toEqual([])
+  })
+})
+
+describe("sessionDoubler.follow: a pot game", () => {
+  it("sends nothing for a win, whose player holds the pot, and marks the bet won", async () => {
+    const session = testSession()
+    const clock = { wall: 1_000 }
+    const seconds = memoryStore(1)
+    const settled: string[] = []
+    const doubler = doublerOver({
+      now: () => clock.wall,
+      seconds: seconds.readonly,
+      operator: operatorOf(),
+      fakes: {
+        doublerReveal: async () => true,
+        doublerClient: () =>
+          ({ settle: async () => void settled.push("settle") } as unknown as DoublerClient),
+      },
+    })
+    const bet = crypto.randomUUID()
+    await session.operations.begin({
+      operationId: bet,
+      flow: "doubler-play",
+      summary: "$40 on heads",
+      kind: "doubler-bet",
+      payload: await doubler.payload(FRAGMENT, 40n, { flip: 7n, heads: true }),
+    })
+    doubler.follow(FRAGMENT, {
+      flip: 7n,
+      heads: true,
+      round: 100n,
+      at: 2_000,
+      payout: 80n,
+      claim: false,
+    })
+    clock.wall = 2_000
+    seconds.set(2)
+    await vi.waitFor(() =>
+      expect(
+        session.operations.view.get().records.find((r) => r.operationId === bet),
+      ).toMatchObject({ payload: { outcome: "won" } }),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(settled).toEqual([])
+  })
+})
+
+describe("openDoublerFlow: withdrawing a pot game's pot", () => {
+  const E = 10n ** 18n
+  /** A pot game this wallet's bet holds, or wins once its pending flip's round, long out, is read. */
+  async function pot(over: { stake: bigint; pending?: boolean }) {
+    const fragment = encodeDoublerInline({
+      secret: new Fr(BigInt(Math.floor(Math.random() * 1e9))),
+      classId: new Fr(2n),
+      chainId: 1,
+      rollupVersion: 1,
+    })
+    const calls: string[] = []
+    const game = {
+      pot: 40n * E,
+      treasury: 100n * E,
+      openedAt: BigInt(Math.floor(Date.now() / 1000)),
+      stake: over.stake,
+      heads: true,
+      player: AztecAddress.ZERO,
+      flips: 4n,
+      holder: over.pending ? AztecAddress.ZERO : AztecAddress.fromBigIntUnsafe(0xb1n),
+    }
+    const config = {
+      token: AztecAddress.ZERO,
+      admin: AztecAddress.ZERO,
+      seed: 10n * E,
+      feeBps: 0n,
+      variant: "pot" as const,
+      drandGenesis: 1_727_521_075n,
+      settleDelay: 3n,
+    }
+    const client = {
+      game: async () => game,
+      config: async () => config,
+      pending: async () =>
+        over.pending
+          ? { flip: 4n, stake: over.stake, heads: true, mine: true, betBlock: 1, targetRound: 1n }
+          : undefined,
+      holding: async () => !over.pending,
+      prepare: async () => undefined,
+      history: async () => [],
+      settle: async () => void calls.push("settle"),
+      withdrawPot: async (options?: {
+        onTxHash?: (h: string, t: { expiresAtMs: number }) => Promise<void>
+      }) => {
+        calls.push("withdrawPot")
+        await options?.onTxHash?.(`0x${"cd".repeat(32)}`, { expiresAtMs: Date.now() + 60_000 })
+        return `0x${"cd".repeat(32)}`
+      },
+    } as unknown as DoublerClient
+    const session = testSession()
+    const doubler = doublerOver({
+      signer: () => Promise.reject(new WalletError("invariant", "this test signs nothing")),
+      operator: operatorOf(),
+      fakes: { doublerClient: () => client, doublerReveal: async () => true },
+    })
+    const flow = openDoublerFlow(
+      { operations: session.operations, page: session.page, doubler },
+      fragment,
+      true,
+    )
+    const leave = new AbortController()
+    flow.start(leave.signal)
+    await doubler.snapshot(fragment).read()
+    const rows = () =>
+      session.operations.view
+        .get()
+        .records.filter((r) => r.kind === "doubler-withdraw-pot" && r.payload.game === fragment)
+    return { flow, calls, rows, leave }
+  }
+
+  it("withdraws the pot this wallet holds, and files its row", async () => {
+    const { flow, calls, rows, leave } = await pot({ stake: 0n })
+    await flow.withdraw()
+    expect(calls).toEqual(["withdrawPot"])
+    expect(flow.state.get()).toMatchObject({ withdrawing: false, withdrawn: 40n * E })
+    expect(rows()).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({ amountAtomic: String(40n * E) }),
+      }),
+    ])
+    leave.abort()
+  })
+
+  it("settles the flip that won it first, then withdraws the doubled pot", async () => {
+    const { flow, calls, rows, leave } = await pot({ stake: 40n * E, pending: true })
+    await vi.waitFor(() => expect(flow.state.get().revealed).toMatchObject({ playerWon: true }))
+    await flow.withdraw()
+    expect(calls).toEqual(["settle", "withdrawPot"])
+    expect(flow.state.get().withdrawn).toBe(80n * E)
+    expect(rows()).toHaveLength(1)
+    leave.abort()
   })
 })
 

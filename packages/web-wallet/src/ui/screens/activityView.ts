@@ -195,6 +195,7 @@ type TxItem = Extract<FeedItem, { kind: "tx" }>
 function doublerLabel(tx: DoublerTransaction): string {
   if (tx.action === "doubler_open") return copy.counterparty.doublerOpen
   if (tx.action === "doubler_claim") return copy.counterparty.doublerClaim
+  if (tx.action === "doubler_withdraw_pot") return copy.counterparty.doublerWithdrawPot
   const side = tx.heads ? copy.counterparty.heads : copy.counterparty.tails
   const label =
     tx.outcome === "won"

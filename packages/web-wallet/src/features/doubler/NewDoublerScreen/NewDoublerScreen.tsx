@@ -3,6 +3,7 @@ import { useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { exceedsBalance, parseEscrowAmount } from "@obsidion/front-core"
+import type { DoublerConfig } from "@obsidion/sdk"
 import { useStore } from "@obsidion/front-core/react"
 import {
   ConfirmationSheetDetailRow,
@@ -21,6 +22,7 @@ import { Modal } from "../../../ui/Modal"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { doublerAmount } from "../doubler"
+import sides from "../doubler.copy"
 import { copyDoublerLink, shareDoublerLink } from "../doublerShare"
 import copy from "./NewDoublerScreen.copy"
 import styles from "./NewDoublerScreen.module.css"
@@ -40,6 +42,7 @@ export function NewDoublerScreen() {
   const flow = useScreenFlow({}, () => openNewDoublerFlow(session))
   const s = useStore(flow.state)
   const balance = useStore(session.balances.view)
+  const [variant, setVariant] = useState<DoublerConfig["variant"]>("pot")
   const [pot, setPot] = useState("10")
   const [fee, setFee] = useState("5")
   const [treasury, setTreasury] = useState("1000")
@@ -64,7 +67,11 @@ export function NewDoublerScreen() {
               leadingIcon="share"
               testId="doubler-share"
               onClick={() =>
-                void shareDoublerLink({ title: copy.shareTitle, text: copy.shareText, url })
+                void shareDoublerLink(
+                  variant === "pot"
+                    ? { title: copy.shareTitlePot, text: copy.shareTextPot, url }
+                    : { title: copy.shareTitle, text: copy.shareText, url },
+                )
               }
             />
             <PrimaryGradientButton
@@ -96,10 +103,13 @@ export function NewDoublerScreen() {
         >
           <div className={styles.rows}>
             <ConfirmationSheetDetailRow label={copy.rows.pot} value={doublerAmount(game.seed)} />
-            <ConfirmationSheetDetailRow
-              label={copy.rows.fee}
-              value={`${Number(game.feeBps) / 100}${copy.percent}`}
-            />
+            <ConfirmationSheetDetailRow label={copy.rows.game} value={sides.names[game.variant]} />
+            {game.variant === "classic" && (
+              <ConfirmationSheetDetailRow
+                label={copy.rows.fee}
+                value={`${Number(game.feeBps ?? 0n) / 100}${copy.percent}`}
+              />
+            )}
             <ConfirmationSheetDetailRow
               label={copy.rows.treasury}
               value={doublerAmount(game.treasury)}
@@ -119,7 +129,7 @@ export function NewDoublerScreen() {
   const feeValue = parseAmount(fee)
   const treasuryValue = parseAmount(treasury)
   const potOk = Number.isFinite(potValue) && potValue > 0
-  const feeOk = Number.isFinite(feeValue) && feeValue >= 0 && feeValue <= 100
+  const feeOk = variant === "pot" || (Number.isFinite(feeValue) && feeValue >= 0 && feeValue <= 100)
   const seed = potOk ? atomic(pot) : 0n
   const funds = Number.isFinite(treasuryValue) ? atomic(treasury) : 0n
   const treasuryOk = potOk && funds >= seed
@@ -127,12 +137,33 @@ export function NewDoublerScreen() {
   const canOpen = balance.readThisSession && potOk && feeOk && treasuryOk && !overspent
   const pots = treasuryOk ? funds / seed : 0n
   const confirm = () =>
-    canOpen && flow.confirm({ seed, feeBps: BigInt(Math.round(feeValue * 100)), treasury: funds })
+    canOpen &&
+    flow.confirm(
+      variant === "pot"
+        ? { variant, seed, feeBps: 0n, treasury: funds }
+        : { variant, seed, feeBps: BigInt(Math.round(feeValue * 100)), treasury: funds },
+    )
 
   return (
     <Modal variant="bare" label={copy.title} className="ww-pay" onClose={back}>
       <PayModalChrome title={copy.title} subtitle={copy.subtitle} onClose={back} avatar={icon} />
       <div className="ww-pay__form">
+        <div className={styles.variants} role="radiogroup" aria-label={copy.variantLabel}>
+          {(["pot", "classic"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="radio"
+              aria-checked={v === variant}
+              className={`zkm-btn-reset ${styles.variant}`}
+              onClick={() => setVariant(v)}
+              data-testid={`doubler-variant-${v}`}
+            >
+              <span className={styles.variantName}>{sides.names[v]}</span>
+              <span className={styles.variantNote}>{copy.variantNotes[v]}</span>
+            </button>
+          ))}
+        </div>
         <TextField
           label={copy.pot}
           inputMode="decimal"
@@ -141,15 +172,17 @@ export function NewDoublerScreen() {
           onSubmit={confirm}
           error={pot && !potOk ? copy.potTooSmall : undefined}
         />
-        <TextField
-          label={copy.fee}
-          inputMode="decimal"
-          value={fee}
-          onChange={(v) => setFee(decimalInput(v))}
-          onSubmit={confirm}
-          error={fee && !feeOk ? copy.feeTooHigh : undefined}
-          trailing={<span className={styles.percent}>{copy.percent}</span>}
-        />
+        {variant === "classic" && (
+          <TextField
+            label={copy.fee}
+            inputMode="decimal"
+            value={fee}
+            onChange={(v) => setFee(decimalInput(v))}
+            onSubmit={confirm}
+            error={fee && !feeOk ? copy.feeTooHigh : undefined}
+            trailing={<span className={styles.percent}>{copy.percent}</span>}
+          />
+        )}
         <div className="ww-pay__field">
           <span className="ww-pay__available">
             {copy.available}{" "}
@@ -174,10 +207,19 @@ export function NewDoublerScreen() {
         </div>
         {pots > 0n && (
           <span className={styles.summary}>
-            {fmt(pots === 1n ? copy.seedsOne : copy.seeds, {
-              count: String(pots),
-              amount: doublerAmount(seed),
-            })}
+            {fmt(
+              variant === "pot"
+                ? pots === 1n
+                  ? copy.seedsOnePot
+                  : copy.seedsPot
+                : pots === 1n
+                ? copy.seedsOne
+                : copy.seeds,
+              {
+                count: String(pots),
+                amount: doublerAmount(seed),
+              },
+            )}
           </span>
         )}
         <PrimaryGradientButton
