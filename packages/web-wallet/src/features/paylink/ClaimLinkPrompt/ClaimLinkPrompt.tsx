@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { peekClaimStash } from "../claimStash"

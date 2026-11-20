@@ -7,7 +7,8 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, useStore } from "@obsidion/front-core"
+import { type SavingsDirection, selectHome } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { PhoneIcon } from "../../PhoneIcon"
