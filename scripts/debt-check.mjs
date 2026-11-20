@@ -298,6 +298,8 @@ const featureEdges = new Map()
 const unranked = new Set()
 for (const [file, text] of [...contents, ...featureContents]) {
   const from = areaOf(file)
+  const own = featureOf(from)
+  if (own && !rank.has(own)) unranked.add(folderOf(file))
   for (const m of text.matchAll(IMPORT)) {
     const spec = m[1] ?? m[2] ?? m[3]
     const target = spec.startsWith(FEATURES_PACKAGE)
@@ -312,7 +314,6 @@ for (const [file, text] of [...contents, ...featureContents]) {
     if (from === to) continue
     const edge = `${where(file)} -> ${where(target)}`
     const [a, b] = [featureOf(from), featureOf(to)]
-    if (a && !rank.has(a)) unranked.add(folderOf(file))
     if (b && !rank.has(b)) unranked.add(folderOf(target))
     if (a && b && rank.has(a) && rank.has(b)) {
       if (rank.get(b) > rank.get(a)) layout.add(`rank ${edge}`)
