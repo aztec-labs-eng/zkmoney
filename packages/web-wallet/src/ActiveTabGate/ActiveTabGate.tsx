@@ -13,7 +13,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { createNode } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
-import { isDemoMode } from "../dev/demoFlag"
+import { useDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
@@ -195,11 +195,12 @@ export function claimActiveTab(page: Page): void {
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
   // waits on the other-tab screen.
+  const demoMode = useDemoMode()
   useState(() => {
     const bare = boot.page.signup.stashInbound(new URL(window.location.href))
     if (bare) window.history.replaceState(window.history.state, "", bare)
   })
-  return isDemoMode() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
+  return demoMode.active() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
 }
 
 /**

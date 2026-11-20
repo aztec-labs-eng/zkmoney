@@ -87,7 +87,6 @@ vi.mock("@obsidion/web-ds", () => ({
   ),
   ZkMoneyRoot: ({ children }: { children: ReactNode }) => children,
 }))
-vi.mock("../../src/dev/demoFlag", () => ({ isDemoMode: () => false }))
 const fakeAuth = () => ({ getSecretKey: async () => new Uint8Array([1]) })
 vi.mock("../../src/platform/desktopBridge", () => ({
   getDesktopL1Bridge: () => (state.launcher ? { l1SubmitPath: "/bridge" } : null),

@@ -235,8 +235,8 @@ export function WithdrawFlow({
   const analytics = useAnalytics()
   const session = useSession()
   const { page } = session
-  const { config } = page
-  const { l1AddressUrl } = l1Links(config)
+  const { config, demo } = page
+  const { l1AddressUrl } = l1Links({ config, demo })
   const statuses = [
     useStore(session.wallet, serviceStatus),
     useStore(session.account ?? NO_SERVICE, serviceStatus),

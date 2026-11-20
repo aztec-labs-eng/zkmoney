@@ -98,6 +98,7 @@ import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
 import { uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
+import { testDemo } from "./demo"
 import type { Analytics } from "../../src/lib/analytics"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
@@ -208,7 +209,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(testCore().current, testCore().analytics),
+  ...browserHost(testCore().current, testCore().analytics, testDemo()),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -230,7 +231,7 @@ export function testPage(
   const noirWasm = pageNoirWasm()
   const provers = browserProvers(
     noirWasm,
-    browserHost(testCore().current, testCore().analytics).telemetry,
+    browserHost(testCore().current, testCore().analytics, testDemo()).telemetry,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
@@ -245,6 +246,7 @@ export function testPage(
     ...testCore(),
     config,
     chain,
+    demo: testDemo(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
@@ -296,7 +298,7 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(testCore().current, testCore().analytics),
+      ...browserHost(testCore().current, testCore().analytics, testDemo()),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,

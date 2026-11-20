@@ -1,5 +1,6 @@
 import { createAnalytics, type Analytics } from "../../src/lib/analytics"
 import { captureLanding, type Landing } from "../../src/lib/trafficSource"
+import { testDemo } from "./demo"
 
 /** Survives a suite that imports the wallet's modules afresh, as the page core does. */
 const SUITE_ANALYTICS = Symbol.for("zk.money/test-analytics")
@@ -20,5 +21,6 @@ export function testAnalytics(): Analytics {
   const holder = globalThis as { [SUITE_ANALYTICS]?: Analytics }
   return (holder[SUITE_ANALYTICS] ??= createAnalytics(
     typeof window === "undefined" ? UNTAGGED : captureLanding(),
+    testDemo(),
   ))
 }

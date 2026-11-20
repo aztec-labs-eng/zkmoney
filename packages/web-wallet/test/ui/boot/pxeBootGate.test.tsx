@@ -8,6 +8,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { PortalIdentityCall } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../../support/demo"
 import { createAnalytics } from "../../../src/lib/analytics"
 import type { BootError } from "../../../src/ui/PxeBoot"
 import type { EndpointProvenance } from "../../../src/config/env"
@@ -35,7 +36,7 @@ vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
 }))
 
 /** The page's analytics, whose sends the checks spy on. */
-const analytics = createAnalytics({} as never)
+const analytics = createAnalytics({} as never, testDemo())
 const fireEvent = vi.spyOn(analytics, "fireEvent")
 
 const NODE_URL = "https://node.default.test"

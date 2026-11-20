@@ -8,8 +8,9 @@ import { openCreationProbe, sameList } from "@obsidion/wallet-features/flows/ide
 import { PHONE_CREATION } from "../../../src/platform/auth/signUpSheetOptions"
 import { testAuth } from "../../support/page"
 import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
-const { passkey } = browserHost(currentSession(), testAnalytics())
+const { passkey } = browserHost(currentSession(), testAnalytics(), testDemo())
 
 const ROW: LaptopCreation = {
   local: true,

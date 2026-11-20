@@ -1,5 +1,6 @@
 /** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { testDemo } from "../../support/demo"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   createBackupFunnel,
@@ -18,10 +19,11 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { createAnalytics } = await import("../../../src/lib/analytics")
 const { captureLanding } = await import("../../../src/lib/trafficSource")
-const analytics = createAnalytics(captureLanding())
+const analytics = createAnalytics(captureLanding(), testDemo())
 const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
+  testDemo(),
 )
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")

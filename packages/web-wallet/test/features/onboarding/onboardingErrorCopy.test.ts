@@ -5,9 +5,10 @@ import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagCl
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
 const { claimErrorMessage } = onboardingErrors({
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testDemo()),
   now: () => Date.now(),
 })
 

@@ -41,7 +41,7 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { isDemoMode } from "../../dev/demoFlag"
+import { useDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
@@ -152,6 +152,7 @@ export function SidebarLayout({
   mobilePageHeaderPaths?: readonly string[]
   enablePhoneScan?: boolean
 }) {
+  const demoMode = useDemoMode()
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
@@ -161,7 +162,7 @@ export function SidebarLayout({
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  const guard = useActionGuard(session, isDemoMode())
+  const guard = useActionGuard(session, session.page.demo.active())
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
@@ -176,7 +177,7 @@ export function SidebarLayout({
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
   const unlocked =
-    useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
+    useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || demoMode.active()
   const savings = useSavingsAvailable(session)
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =

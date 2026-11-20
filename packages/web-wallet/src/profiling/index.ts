@@ -204,14 +204,6 @@ function wrapAllMethods(target: any, category: Category, profiler: Profiler): ()
 }
 
 /**
- * One facade per underlying object, so every property holding the same proxy (pxe.node,
- * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are not
- * attributed to clones.
- */
-// eslint-disable-next-line no-restricted-syntax, @typescript-eslint/no-explicit-any -- ZKM-1778
-const facades = new WeakMap<object, any>()
-
-/**
  * A profiling layer *in front of* `target`, for objects whose methods cannot be patched in place
  * (see {@link canObserveOwnWrites}). Rather than writing through the foreign trap, callers'
  * references are repointed at this facade (`root[key] = facade`), so every read lands here first
@@ -221,7 +213,7 @@ const facades = new WeakMap<object, any>()
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
 function profilingFacade(target: any, category: Category, profiler: Profiler): any {
-  const existing = facades.get(target)
+  const existing = profiler.facades.get(target)
   if (existing) return existing
   const facade = new Proxy(target, {
     get(t, prop, receiver) {
@@ -242,7 +234,7 @@ function profilingFacade(target: any, category: Category, profiler: Profiler): a
       }
     },
   })
-  facades.set(target, facade)
+  profiler.facades.set(target, facade)
   return facade
 }
 
@@ -276,6 +268,7 @@ function captureEnv(config: WebWalletConfig | undefined): ProfileEnv {
 
 // ─── Profiler ────────────────────────────────────────────────────────────────
 
+/** One page's profiler: the panel builds it once and drives it. */
 class Profiler {
   private _recording = false
   private _origin = 0
@@ -287,6 +280,13 @@ class Profiler {
   private _installPromise: Promise<void> | undefined
   private _config: WebWalletConfig | undefined
   private _instrumentedWallets = new WeakSet<object>()
+  /**
+   * One facade per underlying object, so every property holding the same proxy (pxe.node,
+   * contractSyncService.node, synchronizer.node, …) is swapped for the same facade and spans are
+   * not attributed to clones.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ZKM-1945
+  readonly facades = new WeakMap<object, any>()
   /**
    * Generation counter — incremented on each start() so leaked zones from a previous recording
    * cannot pollute the current one, and spans that started during the current recording can still
@@ -567,6 +567,4 @@ class Profiler {
   }
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-export const profiler = new Profiler()
-export type { Profiler }
+export { Profiler }

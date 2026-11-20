@@ -94,19 +94,23 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   vi.stubEnv("VITE_ZKMONEY_API_URL", backend.urls[environment])
   vi.stubEnv("VITE_APP_VERSION", "1.2.3")
   const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
+  const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
   const { captureLanding } = await import("../../src/lib/trafficSource")
   const errors = await import("../../src/errors/errorModal")
   const Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
-  const analytics = createAnalytics(captureLanding())
+  const demo = createDemoMode()
+  const analytics = createAnalytics(captureLanding(), demo)
   analytics.bindConsent(() => consent)
   // Its own root, from the same module registry as the host, so the host sees the root's layers.
   const page = (await import("../support/uiRoot")).uiRoot(container)
   root = page
   act(() =>
     page.render(
-      <AnalyticsContext.Provider value={analytics}>
-        <Host network={Network.SANDBOX} />
-      </AnalyticsContext.Provider>,
+      <DemoModeContext.Provider value={demo}>
+        <AnalyticsContext.Provider value={analytics}>
+          <Host network={Network.SANDBOX} />
+        </AnalyticsContext.Provider>
+      </DemoModeContext.Provider>,
     ),
   )
   return { analytics, errors }

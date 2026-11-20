@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 import { testAnalytics } from "../../support/analytics"
+import { testDemo } from "../../support/demo"
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
 vi.stubEnv("VITE_EMAIL_LOCKED_LINKS", undefined)
@@ -14,7 +15,7 @@ const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await 
 const { demoClaimFragments } = await import("../../../src/dev/demoFixtures")
 const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
-const page = { config, platform: browserHost(currentSession(), testAnalytics()) }
+const page = { config, platform: browserHost(currentSession(), testAnalytics(), testDemo()) }
 
 describe("email-locked links", () => {
   it("decodeLink refuses an email link by its paylink type and decodes a direct one", () => {

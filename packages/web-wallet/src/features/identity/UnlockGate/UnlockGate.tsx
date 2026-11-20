@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
-import { isDemoMode } from "../../../dev/demoFlag"
+import { useDemoMode } from "../../../dev/demoFlag"
 import { failureCode, useAnalytics } from "../../../lib/analytics"
 import {
   PHONE_STEPS_COPY,
@@ -165,6 +165,7 @@ function retryUnlock(account: Service<ObsidionAccount> | null): Promise<void> {
  * with that key alone.
  */
 export function UnlockGate({ children }: { children: ReactNode }) {
+  const demoMode = useDemoMode()
   const analytics = useAnalytics()
   const session = useSession()
   const { credentialId, passkeyMap } = useStore(session.device)
@@ -200,7 +201,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   )
 
   // Demo mode holds the master key in memory but builds no account contract — there is no PXE.
-  if (unlocked || isDemoMode()) return <>{children}</>
+  if (unlocked || demoMode.active()) return <>{children}</>
   if (accountExists === false || toEnter) return <Navigate to="/enter" replace />
   if (
     accountExists &&

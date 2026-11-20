@@ -108,8 +108,8 @@ export function SwapExitModal({
 )) {
   const analytics = useAnalytics()
   const session = useSession()
-  const { config } = session.page
-  const { l1TxUrl } = l1Links(config)
+  const { config, demo } = session.page
+  const { l1TxUrl } = l1Links({ config, demo })
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy } = useCopy()

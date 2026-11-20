@@ -2,22 +2,22 @@ import { WalletError } from "@obsidion/core/errors"
 import { describe, expect, it, vi } from "vitest"
 import { createAnalytics, failureCode, lapTimer, viewportBucket } from "../../src/lib/analytics"
 import { captureLanding } from "../../src/lib/trafficSource"
-import { resetDemoFlagForTests } from "../../src/dev/demoFlag"
 import { sendErrorReport } from "../../src/errors/shareErrorReport"
 
-/** A page load's analytics. */
-const pageAnalytics = () => createAnalytics(captureLanding())
+/** The page's demo switch, which {@link inDemoMode} turns on. */
+let demoOn = false
+const pageDemo = { active: () => demoOn }
 
-/** Latches ?demo=<scenario> for the callback, then restores a clean flag. */
+/** A page load's analytics. */
+const pageAnalytics = () => createAnalytics(captureLanding(), pageDemo)
+
+/** Runs the callback with the page in demo mode. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
-  window.history.replaceState({}, "", "/?demo=activity")
-  resetDemoFlagForTests()
+  demoOn = true
   try {
     await run()
   } finally {
-    window.history.replaceState({}, "", "/")
-    sessionStorage.removeItem("webwallet.demo")
-    resetDemoFlagForTests()
+    demoOn = false
   }
 }
 
@@ -82,15 +82,15 @@ describe("base metrics identifier", () => {
     try {
       const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
       const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
-      const analytics = freshAnalytics(freshLanding())
+      const analytics = freshAnalytics(freshLanding(), pageDemo)
       analytics.bindConsent(() => true)
       analytics.fireEvent("send_submitted", { flow: "send" })
       const { sendErrorReport: freshSendErrorReport } = await import(
         "../../src/errors/shareErrorReport"
       )
-      await expect(freshSendErrorReport({ title: "t", message: "m" }, analytics)).resolves.toBe(
-        true,
-      )
+      await expect(
+        freshSendErrorReport({ title: "t", message: "m" }, analytics, pageDemo),
+      ).resolves.toBe(true)
       expect(fetchSpy).toHaveBeenCalledTimes(2)
       const bodies = fetchSpy.mock.calls.map(
         ([url, init]) => `${String(url)} ${String((init as RequestInit).body)}`,
@@ -171,7 +171,7 @@ describe("demo mode", () => {
     try {
       await inDemoMode(async () => {
         await expect(
-          sendErrorReport({ title: "Demo", message: "fixture error" }, pageAnalytics()),
+          sendErrorReport({ title: "Demo", message: "fixture error" }, pageAnalytics(), pageDemo),
         ).resolves.toBe(true)
         expect(fetchSpy).not.toHaveBeenCalled()
       })
@@ -256,7 +256,7 @@ describe("reportLanding", () => {
     try {
       const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
       const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
-      const analytics = freshAnalytics(freshLanding())
+      const analytics = freshAnalytics(freshLanding(), pageDemo)
       analytics.reportLanding("paylink")
       analytics.reportLanding("signup")
       expect(fetch).toHaveBeenCalledOnce()
