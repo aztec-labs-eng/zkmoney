@@ -168,3 +168,23 @@ describe("buildRequestShareUrl", () => {
     expect(buildRequestShareUrl(storedRow({ id: "req-legacy" }), "alice", PROD_BASE)).toBeNull()
   })
 })
+
+describe("a flip request link", () => {
+  const FLIP_CLASS = `0x${"0f".repeat(32)}`
+
+  it("carries its flip class, and keeps its row off the feed's open requests", () => {
+    const minted = mintRequestLink(args({ amountInput: "20", flipClassId: FLIP_CLASS }))
+    expect(decodeRequestInline(minted.url.split("#")[1]!).flipClassId).toBe(FLIP_CLASS)
+    expect(minted.row).toMatchObject({
+      flipClassId: FLIP_CLASS,
+      unlisted: true,
+      amountAtomic: "20000000000000000000",
+    })
+  })
+
+  it("shares the flip again from its saved row", () => {
+    const { row } = mintRequestLink(args({ amountInput: "20", flipClassId: FLIP_CLASS }))
+    const url = buildRequestShareUrl(row, "alice", PROD_BASE)
+    expect(decodeRequestInline(url!.split("#")[1]!).flipClassId).toBe(FLIP_CLASS)
+  })
+})

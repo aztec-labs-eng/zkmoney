@@ -544,4 +544,64 @@ describe("requestInlineCodec", () => {
       ).toThrow(RequestDecodeError)
     })
   })
+
+  describe("flip slot", () => {
+    const FLIP_CLASS_HEX = `0x${"0f".repeat(32)}`
+    const flip = (over: Partial<RequestInlinePacket> = {}): RequestInlinePacket => ({
+      ...fullPacket(),
+      flipClassId: FLIP_CLASS_HEX,
+      ...over,
+    })
+    const v3 = (amount: bigint, extra: [number, unknown][]): [number, unknown][] => [
+      [1, 3],
+      [2, fieldBytes(REQUEST_ID_HEX)],
+      [3, "alice"],
+      [4, amountBytes(amount)],
+      [8, "aztec-testnet"],
+      [10, fieldBytes(TOKEN_ADDRESS_HEX)],
+      ...extra,
+    ]
+
+    it("round-trips the flip class beside the request", () => {
+      const decoded = decodeRequestInline(encodeRequestInline(flip()))
+      expect(decoded.flipClassId).toBe(FLIP_CLASS_HEX)
+      expect(decoded.requesterAddress).toBe(REQUESTER_ADDRESS_HEX)
+      expect(decoded.amountAtomic).toBe(1_000_000n)
+      expect(decodeRequestInline(encodeRequestInline(fullPacket())).flipClassId).toBeUndefined()
+    })
+
+    it("refuses to encode a flip with nothing to double or nobody to pay", () => {
+      expect(() => encodeRequestInline(flip({ amountAtomic: 0n }))).toThrow(RequestEncodeError)
+      expect(() => encodeRequestInline(flip({ requesterAddress: undefined }))).toThrow(
+        RequestEncodeError,
+      )
+    })
+
+    it("refuses a link offering a flip on an any-amount request, or with no requester", () => {
+      const requester: [number, unknown] = [11, fieldBytes(REQUESTER_ADDRESS_HEX)]
+      const flipClass: [number, unknown] = [15, fieldBytes(FLIP_CLASS_HEX)]
+      expect(decodeRequestInline(rawFragment(v3(7n, [requester, flipClass]))).flipClassId).toBe(
+        FLIP_CLASS_HEX,
+      )
+      expect(() => decodeRequestInline(rawFragment(v3(0n, [requester, flipClass])))).toThrow(
+        RequestDecodeError,
+      )
+      expect(() => decodeRequestInline(rawFragment(v3(7n, [flipClass])))).toThrow(
+        RequestDecodeError,
+      )
+    })
+
+    it("keeps a flip off a compact code", () => {
+      expect(() =>
+        encodeRequestInline({
+          requestId: randomCodeRequestId(),
+          requesterTag: "alice",
+          amountAtomic: 0n,
+          networkId: "",
+          compact: true,
+          flipClassId: FLIP_CLASS_HEX,
+        }),
+      ).toThrow(RequestEncodeError)
+    })
+  })
 })

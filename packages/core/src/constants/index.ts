@@ -46,6 +46,8 @@ export const DEFAULT_CONTRACTS = {
   doublerBet: "doublerBet",
   // The no-fee doubler, where a winner holds the pot until they withdraw it. Never deployed, like the doubler.
   potDoubler: "potDoubler",
+  // Double or nothing on a payment request. Never deployed: each request's flip follows from its class, keys and terms.
+  flipRequest: "flipRequest",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -62,6 +64,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.doubler,
   DEFAULT_CONTRACTS.doublerBet,
   DEFAULT_CONTRACTS.potDoubler,
+  DEFAULT_CONTRACTS.flipRequest,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

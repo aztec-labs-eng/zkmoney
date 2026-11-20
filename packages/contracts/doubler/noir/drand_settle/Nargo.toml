@@ -1,0 +1,9 @@
+[package]
+name = "drand_settle"
+type = "lib"
+authors = [""]
+
+[dependencies]
+aztec = { git = "https://github.com/aztec-labs-eng/aztec-node", tag = "v6.0.0", directory = "noir-projects/aztec-nr/aztec" }
+drand_bn254 = { path = "../drand_bn254" }
+bignum = { git = "https://github.com/noir-lang/noir-bignum", tag = "v0.10.0" }

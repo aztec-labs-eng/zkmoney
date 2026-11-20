@@ -1,0 +1,42 @@
+.summary {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.error {
+  color: var(--accent-pink);
+  font-size: 14px;
+  text-align: center;
+}
+
+.opened {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+/* The URL is one long word: it must not size the sheet. */
+.link {
+  contain: inline-size;
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}

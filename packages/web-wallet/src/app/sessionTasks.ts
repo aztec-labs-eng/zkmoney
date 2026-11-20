@@ -141,6 +141,8 @@ import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { sessionDoubler } from "../features/doubler/doublerReads"
+import { sessionFlipRequests } from "../features/flipRequest/flipRequestReads"
+import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
 import { WalletError } from "@obsidion/core/errors"
 import { claimSponsorContext } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
@@ -852,6 +854,57 @@ export function sessionTasks(session: Core) {
     contractService,
   })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
+  /** What reading a game or a flip request takes; a visitor has it too. */
+  const gameReads = async () => ({
+    wallet: await wallet.ready(),
+    contractService: await contractService.ready(),
+  })
+  /** What a doubler or flip request send signs with; null for a visitor, who plays neither. */
+  const gameSigner =
+    account &&
+    (async () => {
+      const kit = await sponsorDeps({ ...session, sipaDiscovery })
+      const [sponsor, teeSigner, masterSecret] = await Promise.all([
+        claimSponsorContext(kit, RAIL_REGISTERED),
+        session.teeSigner.ready(),
+        deps.auth.getSecretKey(),
+      ])
+      if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+      return {
+        wallet: kit.wallet,
+        contractService: kit.contractService,
+        account: kit.account,
+        masterSecret,
+        sponsor,
+        teeSigner,
+      }
+    })
+  const doubler = sessionDoubler({
+    query: page.query,
+    read: gameReads,
+    signer: gameSigner,
+    games: session.doublerGames,
+    now: page.now,
+    seconds: page.seconds,
+    operator: token && {
+      operations: session.operations,
+      prover: page.prover,
+      rowBase:
+        page.loaders.doublerRowBase ??
+        (async () => {
+          const [w, info] = await Promise.all([
+            wallet.ready(),
+            token.ready().then((t) => t.fetchTokenInformation()),
+          ])
+          const asset = resolveAssetConstants(deps.page.config.network).DAI
+          return {
+            networkId: w.networkId.toLowerCase(),
+            token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+          }
+        }),
+    },
+    fakes: page.loaders,
+  })
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -967,51 +1020,45 @@ export function sessionTasks(session: Core) {
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
       /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
-      doubler: sessionDoubler({
+      doubler,
+      /** Each flip request's flip, and opening requests for a flip; a visitor cannot flip. */
+      flipRequest: sessionFlipRequests({
         query: page.query,
-        read: async () => ({
-          wallet: await wallet.ready(),
-          contractService: await contractService.ready(),
-        }),
-        signer:
-          account &&
-          (async () => {
-            const kit = await sponsorDeps({ ...session, sipaDiscovery })
-            const [sponsor, teeSigner, masterSecret] = await Promise.all([
-              claimSponsorContext(kit, RAIL_REGISTERED),
-              session.teeSigner.ready(),
-              deps.auth.getSecretKey(),
-            ])
-            if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
-            return {
-              wallet: kit.wallet,
-              contractService: kit.contractService,
-              account: kit.account,
-              masterSecret,
-              sponsor,
-              teeSigner,
-            }
-          }),
-        games: session.doublerGames,
+        read: gameReads,
+        signer: gameSigner,
+        self: () => session.identity.get().value?.address,
+        operator: token && { operations: session.operations, prover: page.prover },
+        store:
+          signedIn && token && session.flipRequests
+            ? {
+                records: session.flipRequests,
+                requests: signedIn.requests,
+                mintBase:
+                  page.loaders.flipRequestMintBase ??
+                  (async () => {
+                    const identity = session.identity.get().value
+                    const networkId = page.networkId.get()
+                    if (!identity?.handle || !identity.address || !networkId)
+                      throw new WalletError(
+                        "wallet.notReady",
+                        "a flip request needs the account's tag",
+                      )
+                    const info = await (await token.ready()).fetchTokenInformation()
+                    return {
+                      requesterTag: identity.handle,
+                      requesterAddress: identity.address,
+                      tokenAddress: info.address,
+                      tokenDecimals: info.decimals,
+                      tokenSymbol: info.symbol,
+                      networkId,
+                      baseUrl: requestLinkOrigin(deps.page.config.network),
+                    }
+                  }),
+              }
+            : null,
+        reveal: doubler.reveal,
         now: page.now,
         seconds: page.seconds,
-        operator: token && {
-          operations: session.operations,
-          prover: page.prover,
-          rowBase:
-            page.loaders.doublerRowBase ??
-            (async () => {
-              const [w, info] = await Promise.all([
-                wallet.ready(),
-                token.ready().then((t) => t.fetchTokenInformation()),
-              ])
-              const asset = resolveAssetConstants(deps.page.config.network).DAI
-              return {
-                networkId: w.networkId.toLowerCase(),
-                token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
-              }
-            }),
-        },
         fakes: page.loaders,
       }),
     },
@@ -1069,5 +1116,6 @@ declare module "../session/session" {
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
     doubler: Services["doubler"]
+    flipRequest: Services["flipRequest"]
   }
 }
