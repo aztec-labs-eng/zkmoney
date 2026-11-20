@@ -6,6 +6,7 @@ export default migrated({
     "src/oxide/escrow/skySavings.ts",
     "src/oxide/escrow/skyEscrowBurns.ts",
     "src/services/doubler/*.ts",
+    "src/services/hotPotato/*.ts",
   ],
   tests: ["test/**/*.ts"],
 })

@@ -5,6 +5,7 @@ import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
   decodeDoublerInline,
+  decodeHotPotatoInline,
   decodeLinkFragment,
   encodePaylinkInline,
   getHardcodedArtifact,
@@ -28,6 +29,10 @@ import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
 import { DoublerLinkView, ShortDoublerView } from "../doubler/DoublerLinkView/DoublerLinkView"
+import {
+  HotPotatoLinkView,
+  ShortHotPotatoView,
+} from "../hotPotato/HotPotatoLinkView/HotPotatoLinkView"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -44,9 +49,18 @@ export function LinkViewScreen() {
       return undefined
     }
   }, [fragment])
+  const hotPotato = useMemo(() => {
+    try {
+      return decodeHotPotatoInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
   if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
   if (short?.kind === LinkKind.Doubler) return <ShortDoublerView seed={short.seed} />
   if (doubler) return <DoublerLinkView link={doubler} fragment={fragment} />
+  if (short?.kind === LinkKind.HotPotato) return <ShortHotPotatoView seed={short.seed} />
+  if (hotPotato) return <HotPotatoLinkView link={hotPotato} fragment={fragment} />
   return <FullLinkView fragment={fragment} />
 }
 

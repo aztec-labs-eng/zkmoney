@@ -36,6 +36,7 @@ export enum LinkKind {
   Paylink = 1,
   Request = 2,
   Doubler = 3,
+  HotPotato = 6,
 }
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
@@ -183,7 +184,12 @@ export function decodeLinkFragment(
   const bytes = base64UrlToBytes(fragment)
   if (bytes.length !== LINK_SEED_BYTES + 1) return undefined
   const kind = bytes[0]
-  if (kind !== LinkKind.Paylink && kind !== LinkKind.Request && kind !== LinkKind.Doubler) {
+  if (
+    kind !== LinkKind.Paylink &&
+    kind !== LinkKind.Request &&
+    kind !== LinkKind.Doubler &&
+    kind !== LinkKind.HotPotato
+  ) {
     return undefined
   }
   return { kind, seed: new Uint8Array(bytes.subarray(1)) }

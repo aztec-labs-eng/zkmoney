@@ -40,6 +40,11 @@ export type OperationFlow =
   | "doubler-open"
   | "doubler-withdraw"
   | "doubler-withdraw-pot"
+  | "hot-potato-open"
+  | "hot-potato-grab"
+  | "hot-potato-settle"
+  | "hot-potato-sweep"
+  | "hot-potato-cancel"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

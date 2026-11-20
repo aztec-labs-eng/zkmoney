@@ -43,6 +43,7 @@ import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScree
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
+import { NewHotPotatoScreen } from "./features/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -485,6 +486,15 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           <>
                                             <GamesScreen />
                                             <NewDoublerScreen />
+                                          </>
+                                        }
+                                      />
+                                      <Route
+                                        path="hot-potato/new"
+                                        element={
+                                          <>
+                                            <GamesScreen />
+                                            <NewHotPotatoScreen />
                                           </>
                                         }
                                       />
