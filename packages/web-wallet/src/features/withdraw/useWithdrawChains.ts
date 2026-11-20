@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import chainsCopy from "../../ui/chains.copy"
 import type { BridgeOutChain } from "./bridgeOutQuote"

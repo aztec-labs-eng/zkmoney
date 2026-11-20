@@ -11,7 +11,7 @@ import {
   SectionHeader,
   type HomeQuickAction,
 } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "../../actionGate"
 import { inviteLink, useInvite } from "../../invite/useInvite"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
