@@ -6,7 +6,7 @@ import {
   openDatabase,
   queries,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {

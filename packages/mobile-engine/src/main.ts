@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryBackend, openDatabase, queries } from "@obsidion/front-core"
+import { memoryBackend, openDatabase, queries } from "@obsidion/front-core/headless"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
