@@ -43,3 +43,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
+  # ZKM-2155: the desktop smoke test listens on a fixed loopback port, one above a port the system gave it, and another
+  # process on a shared CI host can hold that port. The listen fails with EADDRINUSE and the test waits until CI3's
+  # timeout. Remove this entry once ZKM-2155 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test'
+    error_regex: 'EADDRINUSE'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
