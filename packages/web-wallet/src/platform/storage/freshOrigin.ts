@@ -30,6 +30,7 @@ export function useOriginWasFresh(): boolean | undefined {
   return useSyncExternalStore(fresh.subscribe, fresh.get)
 }
 
+// eslint-disable-next-line local/test-export -- ZKM-1778
 export function __resetFreshOriginForTests(): void {
   check = undefined
   fresh.set(undefined)

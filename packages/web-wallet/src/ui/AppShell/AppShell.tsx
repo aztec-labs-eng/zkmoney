@@ -13,6 +13,7 @@ import { useRegistrationDepositOwed } from "../../features/registration/openRegi
 import { useActionGuard, type WalletAction } from "../../features/actionGate"
 import { useTagUnpicked } from "../../features/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../features/contacts/TagSearchBar"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { enteredIdentity } from "../../session/account"
 import { LogoutPrompt, type LogoutKind } from "../../features/identity/LogoutPrompt/LogoutPrompt"
 import {
@@ -20,6 +21,7 @@ import {
   isTagPresentationPending,
   useTagPresentationPending,
 } from "../../features/registration/webRegistration"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { nextTheme, type Theme } from "../../platform/storage/theme"

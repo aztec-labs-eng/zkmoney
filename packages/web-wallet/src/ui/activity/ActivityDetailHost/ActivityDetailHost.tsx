@@ -51,6 +51,7 @@ import {
   serviceStatus,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
@@ -60,11 +61,14 @@ import { useRemind, type RemindState } from "../../../features/contacts/useRemin
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
 import { settlementDecimals, useDepositTokens } from "../../../features/sipa/loadDepositFacts"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../../session/walletChains"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
 import { RegistrationDepositDetailModal } from "../../../features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import {
   useRegistrationDepositEntry,
@@ -106,6 +110,7 @@ import {
 import copy from "../ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 
 const hashOf = (item: RowItem) => (item.kind === "link" ? item.link.txHash : item.tx.txHash)
