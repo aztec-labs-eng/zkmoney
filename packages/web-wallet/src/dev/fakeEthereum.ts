@@ -3,7 +3,7 @@
  * recovery flow through `injectedWalletChannel` — `isDesktopL1SubmitActive()` goes false the
  * moment an injected provider exists — so the demo exercises the same path a browser user takes.
  */
-import { createL1RpcHandler, DEMO_L1_ACCOUNT, type RpcHandler } from "./fakeL1Rpc"
+import { createL1RpcHandler, DEMO_L1_ACCOUNT, type RpcHandler } from "../app/practice/fakeL1Rpc"
 
 export interface FakeEthereumProvider {
   /** Marks the provider as ours, so a reload can tell it from a real extension. */

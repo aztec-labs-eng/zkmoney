@@ -149,7 +149,7 @@ The three icons are `src/assets/home/earn-coin.webp` at 64% of the width, center
 
 `pnpm dev` then open `http://localhost:5173/?demo=recovery`. The wallet comes up populated — no
 sandbox, no chain, no passkey, no config service — so the UI can be walked through and screenshotted
-anywhere. Demo mode boots from the in-process profile in `src/dev/demoProfile.ts` on sandbox,
+anywhere. Demo mode boots from the in-process profile in `src/app/practice/demoProfile.ts` on sandbox,
 whatever pair the shell holds; only the UI-capture harness supplies its own profile.
 Dev-only: `import.meta.env.DEV` is a build-time literal, so a production build drops every branch
 and the whole `src/dev/` chunk with them (`pnpm build && grep -r seedDemo dist/` finds nothing).

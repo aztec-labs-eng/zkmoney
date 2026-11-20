@@ -1,4 +1,5 @@
 import { GradientText } from "@obsidion/web-ds"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { serviceStatus, UNREAD } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { errorMessage } from "../errors/catalog"
@@ -47,8 +48,27 @@ export function ContractAddressesModal({ onClose }: { onClose: () => void }) {
   const session = useSession()
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
-  const state = useStore(contracts ? session.contractAddresses(walletBuilt) : UNREAD)
-  const groups = !contracts ? [] : state.status === "ready" ? state.value : undefined
+  const state = useStore(
+    contracts && !isPracticeWallet ? session.contractAddresses(walletBuilt) : UNREAD,
+  )
+  const groups = isPracticeWallet
+    ? [
+        {
+          title: "Demo deployment · not for transfers",
+          rows: [
+            {
+              label: "Portal",
+              chain: "L1" as const,
+              value: session.page.config.oxideProfile.portal,
+            },
+          ],
+        },
+      ]
+    : !contracts
+    ? []
+    : state.status === "ready"
+    ? state.value
+    : undefined
 
   return (
     <Modal variant="create" label={copy.title} onClose={onClose} className="ww-feedback">

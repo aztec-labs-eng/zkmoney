@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react"
+import { isPracticeWallet } from "../../../platform/practiceMode"
+import { PracticeMovePreview } from "../../../app/practice/PracticeMovePreview/PracticeMovePreview"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
@@ -279,19 +281,30 @@ export function WithdrawMethodScreen({
               {available && <FreshAddressHowTo />}
             </div>
           )}
-          {entry && (
-            <WithdrawFlow
-              key={routed ? segment : "flow"}
-              entry={entry}
-              routes={routes}
-              l1ChainId={config.l1ChainId}
-              start={opening}
+          {entry && isPracticeWallet ? (
+            <PracticeMovePreview
+              kind="withdraw"
+              recipient={entry.name}
               onClose={() => {
-                setOpening(undefined)
                 setFlow(undefined)
                 if (routed) navigate("/withdraw", { replace: true })
               }}
             />
+          ) : (
+            entry && (
+              <WithdrawFlow
+                key={routed ? segment : "flow"}
+                entry={entry}
+                routes={routes}
+                l1ChainId={config.l1ChainId}
+                start={opening}
+                onClose={() => {
+                  setOpening(undefined)
+                  setFlow(undefined)
+                  if (routed) navigate("/withdraw", { replace: true })
+                }}
+              />
+            )
           )}
           <section className="ww-move-landing__wallets">
             <span className="ww-move-landing__wallets-head">{copy.savedWallets}</span>
@@ -299,7 +312,7 @@ export function WithdrawMethodScreen({
               type="button"
               className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
               data-testid="withdraw-new-address"
-              onClick={() => void landing.connectThenPick()}
+              onClick={() => (isPracticeWallet ? setFlow({}) : void landing.connectThenPick())}
             >
               <span className="ww-move-landing__plus">
                 <Icon name="wallet" size={20} />

@@ -1,3 +1,4 @@
+import { isPracticeWallet } from "../platform/practiceMode"
 /**
  * The endpoint editor both hosts share: the wallet's Endpoints sheet and the desktop launcher's
  * settings page, which runs without a booted wallet. So nothing here may read the wallet's config
@@ -134,7 +135,9 @@ export type EndpointEditor = ReturnType<typeof useEndpointEditor>
  * unknown until the record is read again.
  */
 export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
-  const [baseline, setBaseline] = useState<EndpointOverrides>(readEndpointOverrides)
+  const [baseline, setBaseline] = useState<EndpointOverrides>(() =>
+    isPracticeWallet ? {} : readEndpointOverrides(),
+  )
   const [values, setValues] = useState<Values>(() => valuesOf(baseline))
   const [keyTyped, setKeyTyped] = useState(false)
 

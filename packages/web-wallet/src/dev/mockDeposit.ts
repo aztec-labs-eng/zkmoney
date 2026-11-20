@@ -22,9 +22,9 @@ import {
   settlementDecimals,
   type DepositTokenOption,
 } from "../features/sipa/loadDepositFacts"
-import { DEMO_NETWORK_ID } from "./demoFixtures"
-import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "./fakeL1Rpc"
-import { demoDepositAddress } from "./demoDeposit"
+import { DEMO_NETWORK_ID } from "../app/practice/demoFixtures"
+import { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS, DEMO_TOKEN_DECIMALS } from "../app/practice/fakeL1Rpc"
+import { demoDepositAddress } from "../app/practice/demoDeposit"
 import { chainFor, playJourney, savedWallet, seedSavedWallets, type DemoMock } from "./demoMock"
 import type { DepositMockName } from "../app/devRoutes"
 

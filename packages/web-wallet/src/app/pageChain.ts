@@ -47,6 +47,7 @@ import {
   type RequestInlinePacket,
   type ScreeningVerdict,
   type Database,
+  type HoldingPrice,
   type PortalCapacityKey,
   type QueryEntry,
   type QueryFactory,
@@ -144,6 +145,7 @@ export const depositTokenReads = (
 export interface PrimedReads {
   tuple: OxideEnvTuple
   deployment?: PinnedOxideDeployment
+  holdingPrice?: HoldingPrice
 }
 
 const lower = (address: string) => address.toLowerCase()
@@ -189,7 +191,10 @@ export function createPageChain(
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
   })()
-  const holdingPrice = holdingPrices(query, client, now)
+  const fixturePrice = primed?.holdingPrice
+  const holdingPrice = fixturePrice
+    ? query<[], HoldingPrice>("holdingPrice", { load: async () => fixturePrice })
+    : holdingPrices(query, client, now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
     load: async (signal) => {
       const priced = savingsHoldings(await holdings.read(signal), config.holdings)

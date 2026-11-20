@@ -20,7 +20,8 @@
       // The saved theme and its browser bar color, before anything paints
       // (platform/storage/theme.ts). Dark is the default.
       try {
-        const theme = localStorage.getItem("webwallet.theme")
+        const fixture = location.pathname === "/demo-signup" || (location.pathname === "/" && location.search === "?=demo")
+        const theme = !fixture && localStorage.getItem("webwallet.theme")
         if (theme === "light") {
           document.documentElement.dataset.theme = theme
           document.querySelector('meta[name="theme-color"]').content = "#f4f3f9"

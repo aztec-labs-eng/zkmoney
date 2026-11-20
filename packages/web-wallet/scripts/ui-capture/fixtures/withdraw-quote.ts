@@ -1,6 +1,6 @@
 import { memoryStore, type QueryState } from "@obsidion/front-core"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
+import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/app/practice/fakeL1Rpc"
 import * as actual from "../../../src/features/withdraw/withdrawQuote"
 import { fixtureState, pause } from "./control"
 export * from "../../../src/features/withdraw/withdrawQuote"

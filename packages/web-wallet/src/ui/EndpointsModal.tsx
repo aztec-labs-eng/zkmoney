@@ -1,3 +1,5 @@
+import practiceCopy from "../app/practice/DemoWallet.copy"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { useState } from "react"
 import { GradientText, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { WebWalletConfig } from "../config/env"
@@ -41,7 +43,7 @@ function EndpointsDialog({
   const [saveError, setSaveError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const editor = useEndpointEditor({ onEdit: () => setSaveError(undefined) })
-  const canSave = editor.dirty && editor.valid && !losesTransaction
+  const canSave = !isPracticeWallet && editor.dirty && editor.valid && !losesTransaction
 
   // A custom URL hides the default it replaced.
   const defaults: Partial<Record<EndpointKind, string>> = {}
@@ -69,9 +71,11 @@ function EndpointsDialog({
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
         Endpoints
       </GradientText>
-      <p className="ww-endpoints__intro">Leave a field empty to use the default.</p>
+      <p className="ww-endpoints__intro">
+        {isPracticeWallet ? practiceCopy.endpoints : "Leave a field empty to use the default."}
+      </p>
       <div className="ww-feedback__body">
-        <EndpointFields editor={editor} defaults={defaults} disabled={saving} />
+        <EndpointFields editor={editor} defaults={defaults} disabled={saving || isPracticeWallet} />
         {losesTransaction && (
           <p className="ww-feedback__error" role="alert" data-testid="endpoints-busy">
             {BUSY}

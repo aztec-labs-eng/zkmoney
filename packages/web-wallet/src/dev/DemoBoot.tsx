@@ -13,7 +13,7 @@ import { resolveBootConfig, type ResolveBootConfigInput } from "../config/env"
 import type { PageBoot } from "../app/sessionDeps"
 import { MockFollow } from "../app/devRoutes"
 import type { DemoScenario } from "./demoFlag"
-import { demoBootInput } from "./demoProfile"
+import { demoBootInput } from "../app/practice/demoProfile"
 import { mockBoots } from "./mockBoots"
 import { seedDemo } from "./seedDemo"
 

@@ -1,3 +1,4 @@
+import { isPracticeWallet } from "../../platform/practiceMode"
 /**
  * Google sign-in for email-locked paylink claims: OIDC implicit flow in a popup, returning an
  * `id_token` whose `nonce` claim is the poseidon2 binding to the claimer's address (what the zkJWT
@@ -38,6 +39,7 @@ interface GoogleRelayResult {
  * attempt.
  */
 export function relayGoogleCallback(hash: string): boolean {
+  if (isPracticeWallet) return false
   const params = new URLSearchParams(hash.replace(/^#/, ""))
   const idToken = params.get("id_token") ?? undefined
   const state = params.get("state")
@@ -64,6 +66,7 @@ export async function signInWithGoogleIdToken(
   loginHint?: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  if (isPracticeWallet) throw new GoogleSignInCancelled()
   if (signal?.aborted) throw new GoogleSignInCancelled()
   const state = crypto.randomUUID()
   const params = new URLSearchParams({

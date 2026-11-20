@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 
@@ -12,7 +13,7 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
   const key = [...new Set(tags.map((t) => t.toLowerCase()))].sort().join("\n")
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
-    if (!key) return
+    if (!key || isPracticeWallet) return
     let live = true
     void Promise.all(
       key.split("\n").map(async (tag) => {

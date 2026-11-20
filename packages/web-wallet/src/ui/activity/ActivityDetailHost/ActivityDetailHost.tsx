@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import {
   createContext,
   useCallback,
@@ -242,6 +243,7 @@ interface RouterState {
 
 /** Share sheet where the browser has one; clipboard otherwise. */
 function shareLink(url: string, text: string): void {
+  if (blockPracticeAction()) return
   const done = (err: unknown) => console.warn("[activity] share failed:", err)
   if (typeof navigator.share === "function") void navigator.share({ text, url }).catch(done)
   else void navigator.clipboard?.writeText(url).catch(done)

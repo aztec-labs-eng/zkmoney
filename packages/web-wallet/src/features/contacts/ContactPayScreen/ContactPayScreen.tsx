@@ -1,4 +1,6 @@
 import { parseUnits } from "viem"
+import { isPracticeWallet } from "../../../platform/practiceMode"
+import { PracticeContactPay } from "./PracticeContactPay/PracticeContactPay"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { fixedCents, floorToCents, parseAmount } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
@@ -79,6 +81,8 @@ type Phase = "amount" | "confirm" | "working" | "sent"
 export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
   // A new recipient is a new flow: nothing typed or confirmed for the last one may carry over.
   const { idOrTag } = useParams()
+  if (isPracticeWallet)
+    return <PracticeContactPay key={idOrTag + mode} id={idOrTag ?? ""} mode={mode} />
   return <ContactPayFlow key={idOrTag} mode={mode} />
 }
 

@@ -78,7 +78,7 @@ export function wagmiConfig(config: WebWalletConfig): Config {
   const { chains, transports: bridgeTransports } = walletChains(config)
   const transports = { ...bridgeTransports, [chains[0].id]: l1Transport(config) }
   // Capture fixtures do not initialize wallet connectors or their remote configuration clients.
-  if (import.meta.env.DEV && isDemoMode()) {
+  if (isDemoMode()) {
     return createConfig({
       chains,
       connectors: [],

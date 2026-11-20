@@ -1,4 +1,5 @@
 import { QueueStatus, TokenActionEnum } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
 import type { PaylinkTransaction, TokenTransaction, Transaction } from "../../types/transactions"
 import type { OnNetwork } from "../../types/networkStamp"
 import { normalizeTag } from "../../utils/normalizeTag"
@@ -38,9 +39,29 @@ export type TransferIndex = "time" | "hash" | "request" | "peer" | "pending"
 
 export const PENDING = "1"
 
-export type Recorded<T extends Transaction> =
+export type Recorded<T extends Transaction | AtomicTransfer> =
   | { tx: T; inserted: true }
   | { tx: Transaction; inserted: false }
+
+type AtomicTransfer = Omit<TokenTransaction, "token"> & {
+  token: Omit<TokenTransaction["token"], "amount"> & { amount?: never }
+}
+
+function decodeTransfer(raw: string): Transaction {
+  const row = decodeRecord(raw) as Transaction | AtomicTransfer
+  if (
+    (row.action === "send" || row.action === "receive") &&
+    row.token &&
+    row.token.amount === undefined &&
+    typeof row.amountAtomic === "bigint"
+  ) {
+    return {
+      ...row,
+      token: { ...row.token, amount: Number(formatUnits(row.amountAtomic, row.token.decimals)) },
+    }
+  }
+  return row as Transaction
+}
 
 export interface TransfersDeps {
   /** The account's database. */
@@ -73,7 +94,7 @@ export interface Transfers {
    * A row read off chain, keyed by its hash. The first writer of a hash wins, except over a plain
    * receive when `replaces` names it: a paylink payout's row takes its place, under its id.
    */
-  record<T extends Transaction>(
+  record<T extends Transaction | AtomicTransfer>(
     row: OnNetwork<T>,
     opts?: { replaces?: TokenActionEnum.RECEIVE },
     w?: Write,
@@ -119,7 +140,7 @@ function values(...raw: (string | undefined | null | false)[]): string[] {
 const peerOf = (raw: string | undefined) =>
   !raw ? undefined : /^0x/i.test(raw) ? raw : normalizeTag(raw) ?? undefined
 
-const INDEXES: Record<TransferIndex, (row: Transaction) => readonly string[]> = {
+const INDEXES: Record<TransferIndex, (row: Transaction | AtomicTransfer) => readonly string[]> = {
   time: (row) => [timeKey(row.timestamp)],
   hash: (row) => values(row.txHash),
   request: (row) => values((row as TokenTransaction).requestId),
@@ -141,14 +162,14 @@ export function storedTransfers(db: {
   get(key: string): string | null | undefined
   keys(prefix: string): string[]
 }): object[] {
-  const read = <R>(prefix: string) =>
+  const read = <R>(prefix: string, decode: (text: string) => unknown = decodeRecord) =>
     db.keys(`${prefix}/`).flatMap((k) => {
       const raw = db.get(k)
-      return raw === null || raw === undefined ? [] : [decodeRecord(raw) as R]
+      return raw === null || raw === undefined ? [] : [decode(raw) as R]
     })
   const ops = read<OperationRecord>(OPERATIONS)
   const saved = legacyLinkRows(
-    [...read<Transaction>(PREFIX), ...read<Transaction>(ACTIVITY)],
+    [...read<Transaction>(PREFIX, decodeTransfer), ...read<Transaction>(ACTIVITY)],
     read<PaylinkRecord>(LINKS),
     operationIndex(ops),
   )
@@ -159,12 +180,13 @@ export function storedTransfers(db: {
 
 export function createTransfers(deps: TransfersDeps): Transfers {
   const { db } = deps
-  const store = persistentStore<Transaction, TransferIndex>(db, {
+  const store = persistentStore<Transaction, TransferIndex, Transaction | AtomicTransfer>(db, {
     prefix: PREFIX,
     version: 5,
     id: (row) => row.id,
     migrate: (from, w) => migrateTransfers(from, w, { db, prefix: PREFIX }),
     indexes: INDEXES,
+    decode: decodeTransfer,
     load: { index: "time", window: RECENT_ROWS, reverse: true },
   })
   /** Runs `fn` in the caller's write, or in one of its own. */
@@ -200,7 +222,7 @@ export function createTransfers(deps: TransfersDeps): Transfers {
     byHash,
     hasTxHash: async (txHash, w) => (await carrying(txHash, w)).length > 0,
     apply,
-    record: <T extends Transaction>(
+    record: <T extends Transaction | AtomicTransfer>(
       row: OnNetwork<T>,
       opts: { replaces?: TokenActionEnum.RECEIVE } = {},
       w?: Write,

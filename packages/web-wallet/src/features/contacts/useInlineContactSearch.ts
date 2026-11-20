@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { normalizeTag, type ContactRow, type Contacts } from "@obsidion/front-core"
 import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidion/front-core/react"
 import { accountContacts } from "../../session/contacts"
@@ -129,7 +130,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     setAnswer(null)
-    if (missedTag === null) return
+    if (missedTag === null || isPracticeWallet) return
     let live = true
     void probeNameAvailability(session.page, missedTag).then(({ status }) => {
       if (live) {
@@ -143,7 +144,11 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
       live = false
     }
   }, [missedTag, session.page])
-  const held = answer !== null && answer.tag === missedTag ? answer.reserved : null
+  const held = isPracticeWallet
+    ? false
+    : answer !== null && answer.tag === missedTag
+    ? answer.reserved
+    : null
 
   return {
     panel: inlinePanelState(contacts, query, inline.lastResolved, ownTag, held),

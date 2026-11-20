@@ -1,6 +1,6 @@
 import { migrateBalances } from "../../storageMigrations/balances"
 import { balanceTransition } from "./balanceTransition"
-import type { Database } from "../store/database"
+import type { Database, Write } from "../store/database"
 import type { BalanceSync } from "../runtime/milestones"
 import { isWalletTokenSymbol } from "../../utils/tokenIdentity"
 import type { Sourced } from "../store/legacyStore"
@@ -30,6 +30,7 @@ export const balanceScope = (network: string | undefined, accountCompleteAddress
 export interface BalanceStore {
   ready: Promise<void>
   view: ReadonlyStore<RecordSet<BalanceEntry>>
+  get(scope: string, token: string, w: Write): Promise<BalanceEntry | undefined>
   /** False when a read at a newer anchor is stored. Rejects when the write fails. */
   write(
     scope: string,
@@ -38,11 +39,12 @@ export interface BalanceStore {
     anchor?: number,
     readAt?: number,
     symbol?: string,
+    w?: Write,
   ): Promise<boolean>
 }
 
 const BALANCES = "acct/balances"
-const balanceId = (entry: BalanceEntry) => `${entry.scope}:${entry.token}`
+const balanceId = (entry: Pick<BalanceEntry, "scope" | "token">) => `${entry.scope}:${entry.token}`
 
 export function createBalanceStore({ db, now }: { db: Database; now: () => number }): BalanceStore {
   const spec = { prefix: BALANCES, id: balanceId }
@@ -55,7 +57,8 @@ export function createBalanceStore({ db, now }: { db: Database; now: () => numbe
   return {
     ready: store.ready,
     view: store.view,
-    async write(scope, token, atomic, anchor, readAt, symbol) {
+    get: (scope, token, w) => store.get(balanceId({ scope, token }), w),
+    async write(scope, token, atomic, anchor, readAt, symbol, w) {
       const at = now()
       const next: BalanceEntry = {
         scope,
@@ -66,8 +69,10 @@ export function createBalanceStore({ db, now }: { db: Database; now: () => numbe
         updatedAt: at,
         ...(symbol ? { symbol } : {}),
       }
-      const wrote = await store.apply(balanceId(next), (current) =>
-        balanceTransition(current, next),
+      const wrote = await store.apply(
+        balanceId(next),
+        (current) => balanceTransition(current, next),
+        w,
       )
       return wrote !== undefined
     },

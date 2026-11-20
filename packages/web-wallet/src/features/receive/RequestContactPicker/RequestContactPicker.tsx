@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { isPracticeWallet } from "../../../platform/practiceMode"
 import { normalizeTag } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
@@ -39,7 +40,10 @@ export function RequestContactPicker({
   )
   const typed = normalizeTag(query)
   const offerTyped =
-    !!typed && typed !== ownTag && !people.some((c) => normalizeTag(c.tag) === typed)
+    !isPracticeWallet &&
+    !!typed &&
+    typed !== ownTag &&
+    !people.some((c) => normalizeTag(c.tag) === typed)
 
   const row = (tag: string, name?: string, key = tag) => {
     const target = normalizeTag(tag) ?? tag

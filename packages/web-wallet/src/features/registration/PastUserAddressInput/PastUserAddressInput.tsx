@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { L1AddressText } from "../../../ui/L1AddressText"
 import copy from "./PastUserAddressInput.copy"
@@ -39,6 +40,7 @@ export function PastUserAddressInput(props: {
   const [editing, setEditing] = useState(false)
 
   const paste = async () => {
+    if (blockPracticeAction()) return
     try {
       const text = (await navigator.clipboard.readText()).trim()
       if (text) props.onAddress(text)

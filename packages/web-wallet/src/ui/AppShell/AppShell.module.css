@@ -115,3 +115,21 @@
     flex: none;
   }
 }
+.practiceBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-16);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-12);
+  background: var(--surface-sheet);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.practiceBanner a {
+  flex: none;
+  padding: var(--space-8) 0;
+  color: inherit;
+}

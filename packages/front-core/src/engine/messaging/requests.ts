@@ -1,3 +1,4 @@
+import { formatUnits } from "viem"
 import type { SipaLinkPreimage } from "../../core/paymentRequest/requestInlineCodec"
 import { sipaDepositFulfillsRequest } from "../../core/paymentRequest/sipaRequestFulfillment"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
@@ -64,6 +65,22 @@ export interface StoredRequest {
   shortLink?: string
 }
 
+type RequestRecord =
+  | StoredRequest
+  | (Omit<StoredRequest, "amount"> & {
+      amount?: never
+      amountAtomic: string
+      tokenDecimals: number
+    })
+
+function requestView(row: RequestRecord): StoredRequest {
+  return row.amount === undefined &&
+    row.amountAtomic !== undefined &&
+    row.tokenDecimals !== undefined
+    ? { ...row, amount: Number(formatUnits(BigInt(row.amountAtomic), row.tokenDecimals)) }
+    : (row as StoredRequest)
+}
+
 /** A request as screens read it: its status with the payment folded in. */
 export interface PaymentRequest extends Omit<StoredRequest, "status"> {
   status: RequestStatus
@@ -86,7 +103,7 @@ export interface Requests {
   all(): Promise<readonly PaymentRequest[]>
   get(id: string, w?: Write): Promise<StoredRequest | undefined>
   /** Every write resolves once saved; with `w`, it joins that transaction. */
-  add(request: StoredRequest, w?: Write): Promise<void>
+  add(request: RequestRecord, w?: Write): Promise<void>
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
@@ -165,11 +182,11 @@ export type RequestEvent =
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
  * is reminded.
  */
-export function requestTransition(
-  row: StoredRequest,
+export function requestTransition<R extends RequestRecord>(
+  row: R,
   event: RequestEvent,
   resolved: RequestStatus,
-): StoredRequest | undefined {
+): R | undefined {
   if (event.type === "shortLink") return { ...row, shortLink: event.shortLink }
   if (event.type === "payerApproved") {
     return resolved === "fulfilled" && !row.payerApproved
@@ -189,7 +206,7 @@ export function requestTransition(
 
 export function createRequests({ db, payments, legacy }: RequestsDeps): Requests {
   const PREFIX = "acct/requests"
-  const store = persistentStore<StoredRequest>(db, {
+  const store = persistentStore<RequestRecord>(db, {
     prefix: PREFIX,
     version: 3,
     id: (request) => request.id,
@@ -198,7 +215,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
   })
   const resolved = derived([store.view, payments] as const, (saved, paid) => ({
     records: resolveRequests(
-      [...saved.records].sort((a, b) => a.createdAt - b.createdAt),
+      saved.records.map(requestView).sort((a, b) => a.createdAt - b.createdAt),
       paid,
     ),
     loaded: saved.loaded && paid.loaded,
@@ -234,7 +251,10 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     ),
     ready: store.ready,
     all,
-    get: store.get,
+    get: async (id, w) => {
+      const row = await store.get(id, w)
+      return row && requestView(row)
+    },
     add: store.put,
     addIfAbsent: (request, w) =>
       writing(w, async (w) => {

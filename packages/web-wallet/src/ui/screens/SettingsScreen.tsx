@@ -1,3 +1,5 @@
+import { isPracticeWallet } from "../../platform/practiceMode"
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 import { leavePage } from "../../platform/storage/walletStorage"
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
@@ -65,7 +67,7 @@ function ExternalLink({ icon, label, href }: { icon: IconName; label: string; hr
     <SettingsRow
       icon={icon}
       label={label}
-      onClick={() => window.open(href, "_blank", "noopener")}
+      onClick={() => !blockPracticeAction() && window.open(href, "_blank", "noopener")}
       trailing={<Icon name="share-box" size={16} color="var(--text-primary)" />}
     />
   )
@@ -88,7 +90,8 @@ export function SettingsScreen() {
   const hideBal = useStore(device, (s) => s.hideBalances)
   const identity = useStore(entered).value
   const consent = useStore(device, (s) => s.analyticsConsent)
-  const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
+  const setConsent = (granted: boolean) =>
+    !blockPracticeAction() && void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
   const nonContact = useNonContactRequests()
   const [modal, setModal] = useState<
@@ -108,7 +111,7 @@ export function SettingsScreen() {
     | "history"
   >()
   const tagChangeable = useRegistrationTagChangeable()
-  const allowance = useSponsoredAllowance()
+  const allowance = useSponsoredAllowance(!isPracticeWallet)
   const historyRow = useStore(useSession().accountHistory, selectHistoryRow)
 
   return (
@@ -191,7 +194,7 @@ export function SettingsScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
-                    onClick={() => setModal("name")}
+                    onClick={() => !blockPracticeAction() && setModal("name")}
                   >
                     Change
                   </button>
@@ -242,7 +245,9 @@ export function SettingsScreen() {
             onClick={() => setModal("allowance")}
             trailing={
               <>
-                <Trailing>{allowanceRowValue(allowance.snapshot)}</Trailing>
+                <Trailing>
+                  {isPracticeWallet ? "Not used in demo" : allowanceRowValue(allowance.snapshot)}
+                </Trailing>
                 <RowChevron />
               </>
             }
@@ -304,7 +309,7 @@ export function SettingsScreen() {
         </Section>
 
         <Section label="Advanced">
-          {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
+          {!isPracticeWallet && import.meta.env.VITE_CONFIG_EDITOR === "true" && (
             <SettingsRow
               icon="pencil"
               label="Config profile"
@@ -312,7 +317,7 @@ export function SettingsScreen() {
               trailing={<RowChevron />}
             />
           )}
-          {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
+          {!isPracticeWallet && import.meta.env.VITE_CONFIG_EDITOR === "true" && (
             <SettingsRow
               icon="pencil"
               label={featuresEditorLabel}
@@ -346,7 +351,7 @@ export function SettingsScreen() {
           <SettingsRow
             icon="trash"
             label="Clear local data"
-            onClick={() => void leavePage(RESET_PATH, true)}
+            onClick={() => !blockPracticeAction() && void leavePage(RESET_PATH, true)}
             trailing={<RowChevron />}
           />
         </Section>
@@ -389,12 +394,12 @@ export function SettingsScreen() {
       {modal === "endpoints" && (
         <EndpointsModal config={config} onClose={() => setModal(undefined)} />
       )}
-      {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
+      {!isPracticeWallet && import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "config" && (
         <ConfigProfileModal onClose={() => setModal(undefined)} />
       )}
-      {import.meta.env.VITE_CONFIG_EDITOR === "true" && modal === "features" && (
-        <FeaturesModal onClose={() => setModal(undefined)} />
-      )}
+      {!isPracticeWallet &&
+        import.meta.env.VITE_CONFIG_EDITOR === "true" &&
+        modal === "features" && <FeaturesModal onClose={() => setModal(undefined)} />}
       {modal === "recover" && <StrandedRecoveryModal onClose={() => setModal(undefined)} />}
       {modal === "name" && identity?.handle && (
         <ChooseNameSheet

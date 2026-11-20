@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 import { useState } from "react"
 import { StyledQr } from "../../ui/StyledQr"
 import { CODE_LOGO } from "./ReceiveCodeFace"
@@ -100,6 +101,7 @@ export function PrintedCard({ tag }: { tag: string }) {
 export function useSaveCard(tag: string) {
   const [saving, setSaving] = useState(false)
   const save = async () => {
+    if (blockPracticeAction()) return
     const qr = document.querySelector<SVGSVGElement>(".ww-print-card svg")
     if (!qr || saving) return
     setSaving(true)

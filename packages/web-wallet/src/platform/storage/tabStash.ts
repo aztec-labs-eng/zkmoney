@@ -1,3 +1,6 @@
+import { isPracticeWallet } from "../practiceMode"
+import { volatileStorage } from "./volatileStorage"
+
 /**
  * What one tab keeps across its own reloads: a claim link and its ticket marker, a connect packet,
  * the signup before its passkey, a past user's check, link reads, once-per-tab marks, the boot's
@@ -19,9 +22,11 @@ export type TabKey =
   | "webwallet.preview-config-draft"
   | "webwallet.preview-features-draft"
 
-/** Values one tab keeps across its own navigations and reloads, gone once the tab closes. */
+const practice = isPracticeWallet ? volatileStorage() : undefined
+
+/** Values one tab keeps across reloads, or for this document alone in practice. */
 export const tabStash = {
-  get: (key: TabKey): string | null => sessionStorage.getItem(key),
-  set: (key: TabKey, value: string): void => sessionStorage.setItem(key, value),
-  remove: (key: TabKey): void => sessionStorage.removeItem(key),
+  get: (key: TabKey): string | null => (practice ?? sessionStorage).getItem(key),
+  set: (key: TabKey, value: string): void => (practice ?? sessionStorage).setItem(key, value),
+  remove: (key: TabKey): void => (practice ?? sessionStorage).removeItem(key),
 }

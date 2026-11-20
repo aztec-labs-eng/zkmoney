@@ -1,4 +1,6 @@
+import practiceCopy from "../app/practice/DemoWallet.copy"
 import { useMemo } from "react"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { Spinner } from "@obsidion/web-ds"
 import { encode } from "uqr"
 
@@ -37,7 +39,7 @@ function inFinder(x: number, y: number, n: number): boolean {
  * with an optional logo in the middle. `value` is what a scanner gets, unchanged.
  */
 export function StyledQr({
-  value,
+  value: payload,
   icon,
   size = 128,
   label,
@@ -51,6 +53,7 @@ export function StyledQr({
   size?: number
   label?: string
 }) {
+  const value = isPracticeWallet ? practiceCopy.inertCode : payload
   const svg = useMemo(() => {
     const { data, size: n } = encode(value, { ecc: icon ? "H" : "M", border: 0 })
     const logo = icon ? Math.round(n * LOGO_SHARE) : 0

@@ -585,7 +585,13 @@ function ContactDetail() {
               title={copy.actions.request}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("receive", () => setRequestDraft({ amount: "", note: "" }))}
+              onClick={() =>
+                guard("receive", () =>
+                  isPracticeWallet
+                    ? navigate(`/contacts/${idOrTag}/request`, { state: { from: "detail" } })
+                    : setRequestDraft({ amount: "", note: "" }),
+                )
+              }
             />
             <PrimaryGradientButton
               title={copy.actions.send}
@@ -780,3 +786,4 @@ function ContactDetail() {
     </div>
   )
 }
+import { isPracticeWallet } from "../../../platform/practiceMode"

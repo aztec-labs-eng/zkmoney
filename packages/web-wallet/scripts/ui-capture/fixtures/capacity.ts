@@ -10,8 +10,8 @@ import {
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { isDemoMode } from "../../../src/dev/demoFlag"
-import { DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
-import { DEMO_TX_AMOUNT_CAP } from "../../../src/dev/fakeL1Rpc"
+import { DEMO_OXIDE_TUPLE } from "../../../src/app/practice/demoFixtures"
+import { DEMO_TX_AMOUNT_CAP } from "../../../src/app/practice/fakeL1Rpc"
 import { ORIGIN_PORTAL } from "./processing-origin"
 
 const STATES = ["fits", "low", "short", "empty", "unavailable", "clock-ahead", "clears"] as const

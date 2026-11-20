@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../app/practice/blockPracticeAction"
 import { useEffect, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
@@ -95,6 +96,7 @@ export function ConnectReceiveScreen() {
   const dismiss = () => navigate("/contacts", { replace: true })
 
   const add = async (preview: ConnectPreview) => {
+    if (blockPracticeAction()) return
     setAdding(true)
     const sender = getXmtpSender()
     const result = await confirmConnect(preview, {

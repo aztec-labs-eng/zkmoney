@@ -3,6 +3,7 @@
  * build writes wallet keys to `localStorage` outside `DEVICE_STORAGE_KEYS`.
  */
 import { DEVICE_KEYS, PREF_KEYS } from "../deviceKeys"
+import { isPracticeWallet } from "../../practiceMode"
 import { DEVICE_STORAGE_KEYS } from "../rollupStorage"
 
 /** Older builds' `rollup.<version>.` partitions. */
@@ -30,7 +31,7 @@ const KEPT: ReadonlySet<string> = new Set([
  * is thrown once they have been tried.
  */
 export function removeOldWalletKeys(rollup: string, names?: readonly string[]): void {
-  if (typeof localStorage === "undefined") return
+  if (isPracticeWallet || typeof localStorage === "undefined") return
   const store = localStorage
   const relay = `${PREFIX}${rollup}.${RELAY_FAMILY}`
   const keys = Object.keys(store)

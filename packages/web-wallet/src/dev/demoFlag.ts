@@ -9,6 +9,7 @@
  */
 
 import { tabStash } from "../platform/storage/tabStash"
+import { isPracticeWallet } from "../platform/practiceMode"
 import scenarios from "./demoScenarios.json"
 
 export type DemoScenario = keyof typeof scenarios
@@ -34,7 +35,7 @@ function isScenario(value: string | null): value is DemoScenario {
 /** The tab's stash; none where the browser refuses it. */
 function session(): typeof tabStash | undefined {
   try {
-    return window.sessionStorage ? tabStash : undefined
+    return isPracticeWallet || window.sessionStorage ? tabStash : undefined
   } catch {
     return undefined
   }
@@ -66,7 +67,7 @@ export function demoScenario(): DemoScenario | null {
 }
 
 export function isDemoMode(): boolean {
-  return demoScenario() !== null
+  return isPracticeWallet || demoScenario() !== null
 }
 
 /** Seeding refusal seam: this origin holds a real wallet — boot the real app instead. */

@@ -227,7 +227,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       l1RpcCapability(),
       startupImages(env),
       socialPreview(env),
-      nativePasskeyLock(),
+      nativePasskeyLock(setting("VITE_SIGNUP_DEMO", "") === "true"),
       sourceGenerations(),
       ...(origin ? [publicOrigin(origin, mounts)] : []),
     ],

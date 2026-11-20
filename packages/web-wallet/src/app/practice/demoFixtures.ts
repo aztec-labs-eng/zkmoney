@@ -24,10 +24,11 @@ import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple, OxideFeature } from "@obsidion/core/types"
 import { deploymentOfTuples, type PinnedOxideDeployment } from "@obsidion/core/oxide"
 import { getAddress, parseUnits, type Address, type Hash, type Hex } from "viem"
-import { STUCK_SWEEP_MS } from "../features/deposit/recovery/sipaRecovery"
-import { DEMO_PENDING_BRIDGE_IN } from "./fakeBridgeIn"
+import { STUCK_SWEEP_MS } from "../../features/deposit/recovery/sipaRecovery"
 import { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_PORTAL, DEMO_WITHDRAWAL_FEE } from "./fakeL1Rpc"
 export { DEMO_L1_TOKEN }
+/** The demo's seeded bridge-in that never fills, so its pending row stays. */
+export const DEMO_PENDING_BRIDGE_IN = `0x${"b1".repeat(32)}` as const
 
 /** Master secret every demo key derives from. Under the BN254 modulus, and public by design. */
 export const DEMO_MSK_HEX = `0x${"2a".repeat(32)}`

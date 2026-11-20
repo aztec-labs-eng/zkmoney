@@ -1,3 +1,8 @@
+import { isPracticeWallet } from "../../../platform/practiceMode"
+import { PracticeMovePreview } from "../../../app/practice/PracticeMovePreview/PracticeMovePreview"
+import { NetworkCoinPicker } from "../../../ui/flow/NetworkCoinPicker/NetworkCoinPicker"
+import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
+import daiIcon from "../../../assets/deposit/dai.svg"
 import { useCallback, useEffect, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits, type Address } from "viem"
@@ -189,7 +194,183 @@ function friendlyError(e: unknown): string {
  * modal over Home instead of a page: the coin pick, then the same address sheet. An owed
  * registration's address takes the place of a fresh deposit address.
  */
-export function DepositScreen(props: {
+export function DepositScreen(props: Parameters<typeof LiveDepositScreen>[0]) {
+  return isPracticeWallet ? (
+    <PracticeDeposit onClose={props.onClose} />
+  ) : (
+    <LiveDepositScreen {...props} />
+  )
+}
+
+function PracticeDeposit({ onClose }: { onClose?: () => void }) {
+  const { config } = useSession().page
+  const wallets = useSavedL1WalletList(Infinity).wallets
+  const [step, setStep] = useState<"coin" | "bridge" | "amount" | null>(onClose ? "coin" : null)
+  const chains = acrossBridge(config)?.chains ?? []
+  const [origin, setOrigin] = useState({ name: config.l1Chain.name, symbol: "DAI" })
+  const close = onClose ?? (() => setStep(null))
+  const pick = () => {
+    setOrigin({ name: config.l1Chain.name, symbol: "DAI" })
+    setStep("coin")
+  }
+  const address = "0x0000000000000000000000000000000000000000"
+  const coin: DepositTokenOption = {
+    address,
+    settlesIn: address,
+    symbol: "DAI",
+    decimals: 18,
+    icon: daiIcon,
+    swapped: false,
+  }
+  return (
+    <div className="ww-move-landing">
+      <h1>{depositCopy.landing.title}</h1>
+      <DepositMethods
+        l1ChainId={config.l1ChainId}
+        chainName={config.l1Chain.name}
+        bridgeChains={chains}
+        bridgeMode={false}
+        savedWallets={wallets}
+        isConnected={() => false}
+        connectThenPick={pick}
+        onAddress={pick}
+        onBridge={() => setStep("bridge")}
+        onWallet={pick}
+      />
+      {step === "coin" && (
+        <DepositCoinModal
+          title={depositCopy.title}
+          subtitle={depositCopy.practiceToken}
+          token={coin}
+          coins={[coin]}
+          coinName={coinName}
+          canContinue
+          onContinue={() => setStep("amount")}
+          onClose={close}
+        />
+      )}
+      {step === "bridge" && chains[0] && (
+        <NetworkCoinPicker
+          title={depositCopy.practiceNetwork}
+          networks={chains}
+          current={chains[0]}
+          coinsOn={(chainId) =>
+            (chains.find((chain) => chain.chainId === chainId)?.in ?? []).map((token) => ({
+              symbol: token.symbol,
+              name: tokenName(token.symbol),
+              comingSoon: token.comingSoon,
+              icon: <OriginTokenIcon symbol={token.symbol} coins={[coin]} />,
+            }))
+          }
+          onPick={(chainId, symbol) => {
+            setOrigin({ name: chains.find((chain) => chain.chainId === chainId)!.name, symbol })
+            setStep("amount")
+          }}
+          onClose={close}
+        />
+      )}
+      {step === "amount" && <PracticeMovePreview kind="deposit" origin={origin} onClose={close} />}
+    </div>
+  )
+}
+
+function DepositMethods({
+  bridgeChains,
+  l1ChainId,
+  chainName,
+  bridgeMode,
+  savedWallets,
+  isConnected,
+  connectThenPick,
+  onAddress,
+  onBridge,
+  onWallet,
+}: {
+  bridgeChains: readonly { chainId: number; name: string }[]
+  l1ChainId: number
+  chainName: string
+  bridgeMode: boolean
+  savedWallets: SavedL1Wallet[]
+  isConnected: (address: string) => boolean
+  connectThenPick: () => void
+  onAddress: () => void
+  onBridge: () => void
+  onWallet: (wallet: SavedL1Wallet) => void
+}) {
+  return (
+    <section className="ww-move-landing__wallets">
+      <div className="ww-move-landing__intro">
+        <div className="ww-method-banners">
+          {bridgeChains.length > 0 && (
+            <MethodOption
+              banner
+              title={depositCopy.landing.bridgeTitle}
+              body={depositCopy.landing.bridgeBody}
+              testId="deposit-bridge-in"
+              onOpen={onBridge}
+            >
+              <span className="ww-deposit-banner__icons">
+                <ChainStack
+                  chains={[{ chainId: l1ChainId, name: chainName }, ...bridgeChains]}
+                  size={26}
+                  label={fmt(depositCopy.landing.networks, {
+                    count: bridgeChains.length + 1,
+                  })}
+                />
+              </span>
+            </MethodOption>
+          )}
+          <MethodOption
+            banner
+            title={depositCopy.landing.addressTitle}
+            body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
+            testId="deposit-show-address"
+            onOpen={onAddress}
+          >
+            <span className="ww-deposit-banner__icons">
+              <IconStack>
+                <ChainIcon chainId={l1ChainId} name={chainName} size={26} />
+              </IconStack>
+              {depositCopy.landing.moreSoon}
+            </span>
+          </MethodOption>
+        </div>
+      </div>
+      <span className="ww-move-landing__wallets-head">{depositCopy.landing.savedWallets}</span>
+      <button
+        type="button"
+        className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
+        data-testid="deposit-new-address"
+        onClick={connectThenPick}
+      >
+        <span className="ww-move-landing__plus">
+          <Icon name="wallet" size={20} />
+        </span>
+        <span>
+          <b>{depositCopy.landing.connect}</b>
+          {!bridgeMode && <small>{depositCopy.landing.bridgeFrom}</small>}
+        </span>
+        <RowChevron />
+      </button>
+      {!bridgeMode && savedWallets.length > 0 && (
+        <div className="ww-move-landing__list">
+          {savedWallets.map((wallet) => (
+            <ContactRow
+              key={wallet.address}
+              name={wallet.name}
+              tag={shortL1Addr(wallet.address)}
+              isL1
+              trailing={isConnected(wallet.address) ? <ConnectedTrailing /> : undefined}
+              onClick={() => onWallet(wallet)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function LiveDepositScreen(props: {
   claimName: ChosenNameClaim
   onClose?: () => void
   /** Where the screen and its sheets open on their first showing. */
@@ -1286,77 +1467,20 @@ function DepositScreenBody({
       <div className="ww-move-landing">
         <h1>{depositCopy.landing.title}</h1>
         {claimingBlock || holdBlock || (
-          <section className="ww-move-landing__wallets">
-            <div className="ww-move-landing__intro">
-              <div className="ww-method-banners">
-                {bridgeChains.length > 0 && (
-                  <MethodOption
-                    banner
-                    title={depositCopy.landing.bridgeTitle}
-                    body={depositCopy.landing.bridgeBody}
-                    testId="deposit-bridge-in"
-                    onOpen={() => steps.entry({ intent: "bridge" })}
-                  >
-                    <span className="ww-deposit-banner__icons">
-                      <ChainStack
-                        chains={[{ chainId: l1ChainId, name: chainName }, ...bridgeChains]}
-                        size={26}
-                        label={fmt(depositCopy.landing.networks, {
-                          count: bridgeChains.length + 1,
-                        })}
-                      />
-                    </span>
-                  </MethodOption>
-                )}
-                <MethodOption
-                  banner
-                  title={depositCopy.landing.addressTitle}
-                  body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
-                  testId="deposit-show-address"
-                  onOpen={() => steps.entry({ intent: "address" })}
-                >
-                  <span className="ww-deposit-banner__icons">
-                    <IconStack>
-                      <ChainIcon chainId={l1ChainId} name={chainName} size={26} />
-                    </IconStack>
-                    {depositCopy.landing.moreSoon}
-                  </span>
-                </MethodOption>
-              </div>
-            </div>
-            <span className="ww-move-landing__wallets-head">
-              {depositCopy.landing.savedWallets}
-            </span>
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-move-landing__new ww-move-landing__new--wallet"
-              data-testid="deposit-new-address"
-              onClick={connectThenPick}
-            >
-              <span className="ww-move-landing__plus">
-                <Icon name="wallet" size={20} />
-              </span>
-              <span>
-                <b>{depositCopy.landing.connect}</b>
-                {!bridgeMode && <small>{depositCopy.landing.bridgeFrom}</small>}
-              </span>
-              <RowChevron />
-            </button>
-            {!bridgeMode && savedWallets.length > 0 && (
-              <div className="ww-move-landing__list">
-                {savedWallets.map((wallet) => (
-                  <ContactRow
-                    key={wallet.address}
-                    name={wallet.name}
-                    tag={shortL1Addr(wallet.address)}
-                    isL1
-                    trailing={isConnected(wallet.address) ? <ConnectedTrailing /> : undefined}
-                    onClick={() => steps.entry({ intent: "wallet", saved: wallet })}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
+          <DepositMethods
+            {...{
+              bridgeChains,
+              l1ChainId,
+              chainName,
+              bridgeMode,
+              savedWallets,
+              isConnected,
+              connectThenPick,
+            }}
+            onBridge={() => steps.entry({ intent: "bridge" })}
+            onAddress={() => steps.entry({ intent: "address" })}
+            onWallet={(wallet) => steps.entry({ intent: "wallet", saved: wallet })}
+          />
         )}
         {entry && (
           <DepositFlow

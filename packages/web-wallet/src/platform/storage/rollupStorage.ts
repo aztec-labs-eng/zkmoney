@@ -2,6 +2,9 @@
  * The `localStorage` side of the wallet: device keys, this browser's rather than a rollup's. They
  * no-op without `localStorage`.
  */
+import { isPracticeWallet } from "../practiceMode"
+import { volatileStorage } from "./volatileStorage"
+
 /** The demo boot's rollup: no profile can carry it, so its database is no real rollup's. */
 export const DEMO_ROLLUP = "demo"
 
@@ -20,7 +23,8 @@ export const DEVICE_STORAGE_KEYS = [
 ] as const
 export type DeviceStorageKey = (typeof DEVICE_STORAGE_KEYS)[number]
 
-const storage = () => (typeof localStorage === "undefined" ? undefined : localStorage)
+const practice = isPracticeWallet ? volatileStorage() : undefined
+const storage = () => practice ?? (typeof localStorage === "undefined" ? undefined : localStorage)
 
 /** Unprefixed access to {@link DEVICE_STORAGE_KEYS}. */
 export const deviceStorage = {

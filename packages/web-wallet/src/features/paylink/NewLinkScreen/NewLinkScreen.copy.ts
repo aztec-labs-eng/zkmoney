@@ -40,5 +40,7 @@ export default {
     account: "Needs a zk.money account",
   },
   create: "Create paylink",
+  practice: "This is a preview. No funds are locked and no claimable link is created.",
+  finish: "Finish preview",
   connecting: "Connecting…",
 } as const

@@ -101,7 +101,7 @@ import { activeNamespace, signedInAccount, type Session } from "../../session/se
 import { linkFragmentOf } from "../../ui/screens/activityView"
 
 /** One id per load of the page: the life of the wallet its sends are seeded under. */
-const WALLET_LIFE = crypto.randomUUID()
+const walletLife = { id: undefined as string | undefined }
 
 /**
  * The name the backup passkey is created under: the account's tag, or a short form of the owner
@@ -497,7 +497,7 @@ export async function buildBackupFlowDeps(input: {
     now: Date.now,
     mintAttemptId: () => crypto.randomUUID(),
     activeSince: session.page.activeSince.get(),
-    session: WALLET_LIFE,
+    session: (walletLife.id ??= crypto.randomUUID()),
 
     verify: (rotation) =>
       verifyPersistedRotation(client, rotation, tuple, {

@@ -1,3 +1,5 @@
+import { isPracticeWallet } from "../../../platform/practiceMode"
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 import { useEffect, useRef } from "react"
 import {
   ConfirmationSheetDetailRow,
@@ -40,17 +42,19 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
     return () => controller.abort()
   }, [])
   // A check's failure is its outcome, published in the watcher's state.
-  const check = walletBuilt
-    ? () =>
-        void bestEffort(
-          "unknown",
-          session.wallet
-            .ready()
-            .then((wallet) => watcher.check(wallet))
-            .then(() => reportHistoryChecked(session.accountHistory.get())),
-        )
-    : undefined
+  const check =
+    walletBuilt && !isPracticeWallet
+      ? () =>
+          void bestEffort(
+            "unknown",
+            session.wallet
+              .ready()
+              .then((wallet) => watcher.check(wallet))
+              .then(() => reportHistoryChecked(session.accountHistory.get())),
+          )
+      : undefined
   const move = () => {
+    if (blockPracticeAction()) return
     const planned =
       history.kind === "rotation" && history.status.kind === "found"
         ? history.status.forecast?.approvals

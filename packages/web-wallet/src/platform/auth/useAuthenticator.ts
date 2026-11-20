@@ -16,6 +16,7 @@ import {
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import { isPracticeWallet } from "../practiceMode"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import {
   WebAlphaAuthService,
@@ -72,9 +73,14 @@ export function createAuthService(
       "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on mainnet",
     )
   }
-  const ceremony = passkeyTelemetry.wrap(
-    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
-  )
+  const refusePracticeCredential = async (): Promise<never> => {
+    throw new WalletError("wallet.notReady", "The practice wallet has no passkey")
+  }
+  const ceremony: PasskeyCeremony = isPracticeWallet
+    ? { create: refusePracticeCredential, assert: refusePracticeCredential }
+    : passkeyTelemetry.wrap(
+        new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+      )
   return new WebAlphaAuthService({
     ...page,
     rpId: config.rpId,

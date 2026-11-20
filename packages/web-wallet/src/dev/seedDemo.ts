@@ -8,23 +8,17 @@
  * deterministic inputs at their service boundaries; persistence and payload encoding remain real.
  */
 import SCENARIO_HELP from "./demoScenarios.json"
-import { PaylinkActionEnum, WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import {
+  seedBalance,
+  seedIdentityRecords,
+  seedTransactions,
+  seedWithdrawals,
+} from "../app/practice/seedRecords"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EcdsaK256AlphaAuthProvider } from "@obsidion/sdk"
-import {
-  WalletError,
-  fundingOf,
-  readIdentity,
-  recordOf,
-  type PaylinkTransaction,
-  type SipaDeposit,
-  type TokenTransaction,
-  type Transaction,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+import { WalletError, readIdentity, type SipaDeposit } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import type { WebBootConfig } from "../config/env"
-import { saveIdentity } from "../session/account"
 import { WebPasskeyIdentityMap } from "../platform/auth/WebPasskeyIdentityMap"
 import { activateTab } from "../platform/storage/activeTab"
 import { writeDeviceKeys } from "../platform/storage/deviceKeys"
@@ -33,13 +27,7 @@ import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import type { PrimedReads } from "../app/pageChain"
-import {
-  activeNamespace,
-  closeSession,
-  commitSecret,
-  sessionLoaded,
-  signedInAccount,
-} from "../session/session"
+import { activeNamespace, closeSession, commitSecret, sessionLoaded } from "../session/session"
 import type { Session } from "../session/session"
 import {
   disableDemoMode,
@@ -58,24 +46,24 @@ import {
   demoWithdrawals,
   recoveryDeposits,
   DEMO_BALANCE_RAW,
-  DEMO_COMPLETE_ADDRESS,
-  DEMO_CREDENTIAL_ID,
   DEMO_HANDLE,
   DEMO_L2_ADDRESS,
-  DEMO_L2_TOKEN,
   DEMO_MSK_HEX,
   DEMO_NETWORK_ID,
   DEMO_OXIDE_DEPLOYMENT,
   DEMO_OXIDE_TUPLE,
-  DEMO_PASSKEY_PUBKEY_HEX,
   DEMO_SIGNING_KEY_HEX,
-} from "./demoFixtures"
+} from "../app/practice/demoFixtures"
 import { longDemoContacts } from "./contactDemo"
 import { installFakeEthereum } from "./fakeEthereum"
-import { fakeL1Wallet } from "./fakeL1Wallet"
-import { createL1RpcHandler, installL1RpcStub, registerDemoSipaPrediction } from "./fakeL1Rpc"
+import { fakeL1Wallet } from "../app/practice/fakeL1Wallet"
+import {
+  createL1RpcHandler,
+  installL1RpcStub,
+  registerDemoSipaPrediction,
+} from "../app/practice/fakeL1Rpc"
 import { mockOnboarding as onboardingMock } from "./mockOnboarding"
-import { demoDepositAddress } from "./demoDeposit"
+import { demoDepositAddress } from "../app/practice/demoDeposit"
 import { demoBridgeIn } from "./fakeBridgeIn"
 import { mockQuoteBridgeOut, withdrawMock } from "./mockWithdraw/mockWithdraw"
 import { depositMock } from "./mockDeposit"
@@ -109,29 +97,8 @@ async function seedIdentity(page: Page, rpId: string): Promise<Session> {
   const scope = { auth: page.auth, device: page.device, page }
   const committed = await commitSecret(scope, unlocked, () => true)
   if (!committed) throw new WalletError("wallet.notReady", "the demo commit did not land")
-  await new WebPasskeyIdentityMap(page.database, rpId).upsert({
-    credentialId: DEMO_CREDENTIAL_ID,
-    l2Address: DEMO_L2_ADDRESS,
-    pubkey: DEMO_PASSKEY_PUBKEY_HEX,
-    isMskRoot: true,
-  })
-  await signedInAccount(committed.session).apply({
-    type: "saved",
-    completeAddress: DEMO_COMPLETE_ADDRESS,
-    signer: { credentialId: DEMO_CREDENTIAL_ID, pubkey: DEMO_PASSKEY_PUBKEY_HEX },
-  })
-  await saveIdentity(page, { handle: DEMO_HANDLE, address: DEMO_L2_ADDRESS, claimedAt: Date.now() })
+  await seedIdentityRecords(page, committed.session, rpId, DEMO_HANDLE)
   return committed.session
-}
-
-/** The scoped balance record, named, that the balances store reads the home figure from. */
-async function seedBalance(session: Session, networkType: string, balance: bigint): Promise<void> {
-  // The fixture has no sync: a balance written once the session's balances start is its read.
-  void session.balances
-  const { balanceStore } = session
-  if (!balanceStore) throw new WalletError("wallet.notReady", "the demo seeds an account session")
-  const scope = `${networkType}:${DEMO_COMPLETE_ADDRESS}`
-  await balanceStore.write(scope, DEMO_L2_TOKEN, balance, undefined, undefined, WALLET_TOKEN_SYMBOL)
 }
 
 async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<void> {
@@ -144,44 +111,11 @@ async function seedDeposits(session: Session, records: SipaDeposit[]): Promise<v
   }
 }
 
-async function seedWithdrawals(session: Session, records: WithdrawalRecord[]): Promise<void> {
-  const store = session.withdrawals
-  for (const record of records) await store.create({ ...record, networkId: DEMO_NETWORK_ID })
-}
-
 async function seedBridgeIns(session: Session, now: number): Promise<void> {
   const chains = (acrossBridge(session.page.config)?.chains ?? []).map((c) => c.chainId)
   if (!chains.length) return
   const { bridgeIns } = session
   for (const record of demoBridgeIns(now, chains)) await bridgeIns.rebuild(record)
-}
-
-/**
- * Past-dated history, written as the rows themselves so every fixture keeps its own time; a created
- * link's row files its link and keeps its funding transfer.
- */
-async function seedTransactions(session: Session, rows: Transaction[]): Promise<void> {
-  const { transfers, paylinks, operations } = session
-  for (const tx of rows) {
-    const row = { ...tx, networkId: DEMO_NETWORK_ID }
-    const link = row as PaylinkTransaction
-    if (link.emailPaymentAction === PaylinkActionEnum.PAY && link.payToEmailSecret) {
-      await paylinks.put(recordOf({ ...link, payToEmailSecret: link.payToEmailSecret }))
-      await transfers.record(fundingOf(row))
-    } else if (row.status === "pending" && row.action === "send") {
-      // This device's own send is its operation.
-      const { token, to = "", toTag } = row as TokenTransaction
-      const operationId = row.operationId ?? `demo-${row.txHash}`
-      const payload = { networkId: DEMO_NETWORK_ID, token, amountAtomic: String(row.amountAtomic) }
-      await operations.begin({ operationId, flow: "send", summary: "" }, row.timestamp)
-      await operations.apply(operationId, {
-        type: "transfer",
-        transfer: { kind: "send", payload: { ...payload, to, toTag } },
-      })
-      if (row.txHash) await operations.apply(operationId, { type: "sent", txHash: row.txHash })
-      operations.release(operationId)
-    } else await transfers.record(row)
-  }
 }
 
 async function seedContactsAndRequests(

@@ -29,13 +29,13 @@ import {
   type MoveDirection,
   type MoveQuote,
 } from "@obsidion/front-core"
-import { DEMO_COMPLETE_ADDRESS, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { DEMO_COMPLETE_ADDRESS, DEMO_OXIDE_TUPLE } from "../../../src/app/practice/demoFixtures"
 import {
   DEMO_WITHDRAWAL_FEE,
   DEMO_WITHDRAWAL_FEE_BENEFICIARY,
   installL1RpcStub,
   type RpcHandler,
-} from "../../../src/dev/fakeL1Rpc"
+} from "../../../src/app/practice/fakeL1Rpc"
 import { moveRails } from "../../../src/features/savings/movesSession"
 import type { Session } from "../../../src/session/session"
 import { fixtureState } from "./control"

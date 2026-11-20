@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { isPracticeWallet } from "../../platform/practiceMode"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
@@ -101,12 +102,12 @@ function PolicyAndCapacitySheet({
 
 /** Adds the signed-in account's allowance, which needs the account context. */
 function AccountAboutLimitsSheet(props: WalletSheetProps) {
-  const { snapshot, refresh } = useSponsoredAllowance()
+  const { snapshot, refresh } = useSponsoredAllowance(!isPracticeWallet)
   return (
     <PolicyAndCapacitySheet
       {...props}
-      sponsorship={sponsorshipFacts(snapshot)}
-      onRetrySponsorship={refresh}
+      sponsorship={isPracticeWallet ? { state: "unsupported" } : sponsorshipFacts(snapshot)}
+      onRetrySponsorship={isPracticeWallet ? undefined : refresh}
     />
   )
 }

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import { isPracticeWallet } from "../../../platform/practiceMode"
+import { PracticeMovePreview } from "../../../app/practice/PracticeMovePreview/PracticeMovePreview"
 import { parseUnits, type Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
@@ -146,7 +148,20 @@ export function sharesFor(
  * ceremony is the last beat needing the user: `OperationHandOff` then closes the sheet while the
  * proof and the send carry on under the bell. Cancel is honored only while the burn is still building.
  */
-export function MoveFundsSheet({
+export function MoveFundsSheet(props: Parameters<typeof LiveMoveFundsSheet>[0]) {
+  return isPracticeWallet ? (
+    <PracticeMovePreview
+      kind={props.direction === "in" ? "savingsIn" : "savingsOut"}
+      onClose={props.onClose}
+      initialAmount={props.initialAmount}
+      holdingId={props.holdingId}
+    />
+  ) : (
+    <LiveMoveFundsSheet {...props} />
+  )
+}
+
+function LiveMoveFundsSheet({
   direction: initialDirection,
   initialAmount = "",
   holdingId,

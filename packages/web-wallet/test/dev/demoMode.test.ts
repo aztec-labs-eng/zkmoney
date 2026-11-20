@@ -68,7 +68,7 @@ let config: WebWalletConfig
 let seeded: Page
 async function bootConfig() {
   const { resolveBootConfig } = await import("../../src/config/env")
-  const { demoBootInput } = await import("../../src/dev/demoProfile")
+  const { demoBootInput } = await import("../../src/app/practice/demoProfile")
   const boot = await resolveBootConfig(demoBootInput({}))
   config = boot.config
   return boot
@@ -220,7 +220,7 @@ describe("seeded session", () => {
       await seed("onboarding")
       const { openTestSession } = await import("../support/session")
       const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
-      const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
+      const { DEMO_OXIDE_TUPLE } = await import("../../src/app/practice/demoFixtures")
       expect(openTestSession({ config }).identity.get().value).toBeNull()
       expect(window.ethereum).toBe(provider)
       expect(await seeded.chain.oxideTuple.read()).toEqual(DEMO_OXIDE_TUPLE)
@@ -271,7 +271,7 @@ describe("seeded session", () => {
     await seed("fresh")
     const { loadRecords, selectEntry } = await import("@obsidion/front-core")
     const { DEMO_BALANCE_RAW, DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import(
-      "../../src/dev/demoFixtures"
+      "../../src/app/practice/demoFixtures"
     )
     const { balanceStore } = (await import("../support/session")).openTestSession({ config })
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
@@ -285,7 +285,7 @@ describe("seeded session", () => {
   it("seeds the empty scenario with a known zero balance and no transactions", async () => {
     await seed("empty")
     const { loadRecords, selectEntry } = await import("@obsidion/front-core")
-    const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../../src/dev/demoFixtures")
+    const { DEMO_COMPLETE_ADDRESS, DEMO_L2_TOKEN } = await import("../../src/app/practice/demoFixtures")
     const scope = `${config.network}:${DEMO_COMPLETE_ADDRESS}`
     const { balanceStore } = (await import("../support/session")).openTestSession({ config })
     await loadRecords(balanceStore!.view)
@@ -408,7 +408,7 @@ describe("recovery scenario", () => {
   it("stamps the fee on every funded deposit, as the sync writes it", async () => {
     await seed("recovery")
     const { depositAmounts } = await import("@obsidion/front-core")
-    const { DEMO_DEPOSIT_FEE } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_DEPOSIT_FEE } = await import("../../src/app/practice/fakeL1Rpc")
     // The gross amount and the fee are written together the moment the funding read lands, so a
     // funded record carrying only one of them is a shape the sync cannot produce.
     const funded = (await depositRecords()).filter((r) => Number(r.amount) > 0)
@@ -444,7 +444,7 @@ describe("recovery scenario", () => {
     await seed("recovery")
     const { Fr } = await import("@aztec-labs/aztec.js/fields")
     const { deriveRecoveryAddress } = await import("@obsidion/sdk")
-    const { demoStealthKey } = await import("../../src/dev/demoFixtures")
+    const { demoStealthKey } = await import("../../src/app/practice/demoFixtures")
 
     const records = await depositRecords()
     // Discovery derives the secret and the address together, so every record carries both.
@@ -523,7 +523,7 @@ describe("activity scenario", () => {
     }
     // Including the one whose sender is a stranger to this device's contacts, whose address would
     // otherwise parse — the row draws the tag, not the "Unknown sender" fallback.
-    const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../../src/dev/demoFixtures")
+    const { STRANGER_ADDRESS, STRANGER_TAG } = await import("../../src/app/practice/demoFixtures")
     const stranger = rows.find((row) => row.senderL2Address === STRANGER_ADDRESS)!
     expect(validateAddress(STRANGER_ADDRESS)).toBe(true)
     expect(stranger.from).toBe(STRANGER_TAG)
@@ -533,7 +533,7 @@ describe("activity scenario", () => {
     await seed("activity")
     const { paylinkStatusFor } = await import("@obsidion/front-core")
     const { creatorLinkAction } = await import("@obsidion/front-core")
-    const { DEMO_L2_ADDRESS } = await import("../../src/dev/demoFixtures")
+    const { DEMO_L2_ADDRESS } = await import("../../src/app/practice/demoFixtures")
 
     const { openTestSession } = await import("../support/session")
     const { linkedActivity } = await import("@obsidion/front-core")
@@ -579,7 +579,7 @@ describe("activity scenario", () => {
     )
     const { recoveryReasonFor } = await import("@obsidion/front-core")
     const { canSelfSweep } = await import("@obsidion/front-core")
-    const { DEMO_TX_AMOUNT_CAP } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_TX_AMOUNT_CAP } = await import("../../src/app/practice/fakeL1Rpc")
     const records = await depositRecords()
 
     // The published-but-never-paid address is the one record the feed drops.
@@ -711,7 +711,7 @@ describe("fake L1", () => {
   it("answers every method the recovery channel calls", async () => {
     await seed("recovery")
     const provider = injected()
-    const { DEMO_L1_ACCOUNT, DEMO_RECEIPT_DELAY_MS } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_L1_ACCOUNT, DEMO_RECEIPT_DELAY_MS } = await import("../../src/app/practice/fakeL1Rpc")
     const chainId = config.l1ChainId
 
     expect(await provider.request({ method: "eth_chainId" })).toBe(`0x${chainId.toString(16)}`)
@@ -747,7 +747,7 @@ describe("fake L1", () => {
   it("holds a submitted transaction pending until viem polls it up", async () => {
     await seed("recovery")
     const { createPublicClient, custom } = await import("viem")
-    const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/app/practice/fakeL1Rpc")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
 
     const hash = (await injected().request({ method: "eth_sendTransaction" })) as Hex
@@ -761,8 +761,8 @@ describe("fake L1", () => {
   it("answers the deposit token's ERC-20 metadata", async () => {
     await seed("recovery")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
-    const { DEMO_L1_TOKEN } = await import("../../src/dev/demoFixtures")
-    const { DEMO_L1_ACCOUNT, DEMO_SIPA_BALANCE } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_L1_TOKEN } = await import("../../src/app/practice/demoFixtures")
+    const { DEMO_L1_ACCOUNT, DEMO_SIPA_BALANCE } = await import("../../src/app/practice/fakeL1Rpc")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
     const read = (functionName: "decimals" | "symbol" | "balanceOf") =>
       client.readContract({
@@ -784,7 +784,7 @@ describe("fake L1", () => {
     await seed("fresh")
     const { createPublicClient, custom, erc20Abi } = await import("viem")
     const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
-    const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_L1_ACCOUNT, DEMO_L1_TOKENS } = await import("../../src/app/practice/fakeL1Rpc")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
 
     const picked = (await loadDepositTokens(seeded)).options.filter((t) => t.swapped)
@@ -814,9 +814,9 @@ describe("fake L1", () => {
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
     const { loadDepositTokens } = await import("../../src/features/sipa/loadDepositFacts")
     const { DEMO_DEPOSIT_FEE, DEMO_TX_AMOUNT_CAP, DEMO_TOKEN_DECIMALS } = await import(
-      "../../src/dev/fakeL1Rpc"
+      "../../src/app/practice/fakeL1Rpc"
     )
-    const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
+    const { DEMO_L1_TOKEN, DEMO_OXIDE_TUPLE } = await import("../../src/app/practice/demoFixtures")
 
     const call = async (to: string, data: string) => {
       const response = await fetch(config.l1RpcUrl, {
@@ -888,7 +888,7 @@ describe("fake L1", () => {
   it("answers the balance read on the app's own L1 endpoint", async () => {
     await seed("recovery")
     const { decodeAbiParameters } = await import("viem")
-    const { DEMO_SIPA_BALANCE } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_SIPA_BALANCE } = await import("../../src/app/practice/fakeL1Rpc")
 
     const post = async (body: unknown) => {
       const response = await fetch(config.l1RpcUrl, {
@@ -917,7 +917,7 @@ describe("fake L1", () => {
     await seed("recovery")
     const { decodeAbiParameters, encodeFunctionData, parseAbi } = await import("viem")
     const { DEMO_DEPOSIT_FEE, DEMO_L1_TOKEN, DEMO_SIPA_BALANCE } = await import(
-      "../../src/dev/fakeL1Rpc"
+      "../../src/app/practice/fakeL1Rpc"
     )
     const stuck = (await depositRecords()).find(
       (r) => r.phase === "sweeping" && !r.sweepTxHash && r.amount === "18",
@@ -1002,7 +1002,7 @@ describe("withdrawal self-finalize", () => {
 
   it("resolves the withdrawal rails from the fixture manifest", async () => {
     await seed("activity")
-    const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
+    const { DEMO_OXIDE_TUPLE } = await import("../../src/app/practice/demoFixtures")
     // Null here — a fixture missing a portal field — is what refuses the flow before it starts.
     expect(await wiring()).toMatchObject({
       portal: DEMO_OXIDE_TUPLE.portal,
@@ -1015,7 +1015,7 @@ describe("withdrawal self-finalize", () => {
     await seed("activity")
     const { createPublicClient, custom } = await import("viem")
     const { isWithdrawalSpent } = await import("@obsidion/sdk")
-    const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
+    const { DEMO_OXIDE_TUPLE } = await import("../../src/app/practice/demoFixtures")
     const client = createPublicClient({ transport: custom(window.ethereum!) })
     // No relayer in the demo. The unknown-selector default decodes as `true`, which would abort
     // the flow as already released, so this read has to be dispatched by selector.
@@ -1027,7 +1027,7 @@ describe("withdrawal self-finalize", () => {
   it("builds a submittable call with no node and no enclave", async () => {
     await seed("activity")
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
-    const { DEMO_L1_FUNDER, DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
+    const { DEMO_L1_FUNDER, DEMO_OXIDE_TUPLE } = await import("../../src/app/practice/demoFixtures")
     const portal = DEMO_OXIDE_TUPLE.portal as `0x${string}`
     const call = await demoFinalizationBuilder(portal)(BURN_TX, DEMO_L1_FUNDER)
 
@@ -1046,8 +1046,8 @@ describe("withdrawal self-finalize", () => {
     const { injectedWalletChannel } = await import("../../src/features/sipa/l1ExitChannels")
     const { selfFinalizeWithdrawal } = await import("../../src/features/withdraw/selfFinalize")
     const { demoFinalizationBuilder } = await import("../../src/dev/demoFinalization")
-    const { DEMO_OXIDE_TUPLE } = await import("../../src/dev/demoFixtures")
-    const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/dev/fakeL1Rpc")
+    const { DEMO_OXIDE_TUPLE } = await import("../../src/app/practice/demoFixtures")
+    const { DEMO_RECEIPT_DELAY_MS } = await import("../../src/app/practice/fakeL1Rpc")
     const { createPublicClient, custom } = await import("viem")
     const { testWagmi } = await import("../support/page")
 
@@ -1129,14 +1129,14 @@ describe("demo profile", () => {
 
   it("boots on sandbox whatever network the shell names", async () => {
     const { resolveBootConfig } = await import("../../src/config/env")
-    const { demoBootInput } = await import("../../src/dev/demoProfile")
+    const { demoBootInput } = await import("../../src/app/practice/demoProfile")
     const { config } = await resolveBootConfig(demoBootInput({ VITE_NETWORK: "testnet" }))
     expect(config.network).toBe("sandbox")
   })
 
   it("boots from the fixture even when the shell holds a profile pair", async () => {
     const { resolveBootConfig } = await import("../../src/config/env")
-    const { demoBootInput, DEMO_PROFILE_ID } = await import("../../src/dev/demoProfile")
+    const { demoBootInput, DEMO_PROFILE_ID } = await import("../../src/app/practice/demoProfile")
     const { config } = await resolveBootConfig(
       demoBootInput({
         VITE_NETWORK: "testnet",
@@ -1150,7 +1150,7 @@ describe("demo profile", () => {
   })
 
   it("leaves the capture harness's own profile alone under its vite mode", async () => {
-    const { demoBootInput } = await import("../../src/dev/demoProfile")
+    const { demoBootInput } = await import("../../src/app/practice/demoProfile")
     const env = {
       MODE: "ui-capture",
       VITE_CONFIG_PROFILE_URL: "http://127.0.0.1:5499/__ui-capture/profiles/ui-capture.json",

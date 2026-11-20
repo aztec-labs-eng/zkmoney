@@ -14,8 +14,8 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { createPageChain } from "../../../src/app/pageChain"
-import { createL1RpcHandler, DEMO_L1_TOKEN } from "../../../src/dev/fakeL1Rpc"
-import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
+import { createL1RpcHandler, DEMO_L1_TOKEN } from "../../../src/app/practice/fakeL1Rpc"
+import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/app/practice/demoFixtures"
 import { defaultConfig } from "../../support/page"
 import { testChain, testQuery } from "../../support/query"
 

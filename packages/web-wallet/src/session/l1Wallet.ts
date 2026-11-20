@@ -1,3 +1,4 @@
+import { isPracticeWallet } from "../platform/practiceMode"
 /**
  * The page's connected L1 wallet over wagmi: a live Store of its accounts and chain, the commands
  * that change it, and a viem walletClient for the transfers it signs.
@@ -94,6 +95,8 @@ function liveConnector(wagmi: Config) {
 
 /** The wagmi-connected wallet's provider, else the injected one (demo mode installs a fake). */
 async function connectorProvider(wagmi: Config): Promise<Eip1193> {
+  if (isPracticeWallet)
+    throw new WalletError("wallet.notReady", "Practice wallets have no connector")
   const connector = liveConnector(wagmi)
   if (connector) return (await connector.getProvider()) as Eip1193
   if (window.ethereum) return window.ethereum as Eip1193

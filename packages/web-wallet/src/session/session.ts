@@ -81,6 +81,7 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
+import { isPracticeWallet } from "../platform/practiceMode"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -310,7 +311,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupRotations = signIn
     ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
     : null
-  const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
+  const backupNudges =
+    signIn && backupPasskeySettingsEnabled && !isPracticeWallet ? createBackupNudges({ db }) : null
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
     withdrawals: withdrawals.ready,
@@ -448,15 +450,17 @@ export function openSession(deps: SessionDeps): Session {
   let balances: Balances | undefined
   const features = deps.features(core)
   const tasks = { withdrawalTracker: tracker, ...features.named }
-  const runtime = startRuntime([tracker, ...features.tasks], {
-    db,
-    milestones,
-    visible: deps.visible,
-    pace: deps.page.pace,
-    now: deps.page.now,
-    sinceLoad: () => performance.now(),
-  })
-  features.started()
+  const runtime = isPracticeWallet
+    ? { wake: async () => {}, stop: () => {} }
+    : startRuntime([tracker, ...features.tasks], {
+        db,
+        milestones,
+        visible: deps.visible,
+        pace: deps.page.pace,
+        now: deps.page.now,
+        sinceLoad: () => performance.now(),
+      })
+  if (!isPracticeWallet) features.started()
   return {
     namespace,
     page: deps.page,

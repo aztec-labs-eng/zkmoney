@@ -1,6 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
-import type { QueryEntry } from "@obsidion/front-core"
+import type { QueryEntry, ServiceState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { ActiveTabGate } from "./ActiveTabGate/ActiveTabGate"
 import type { PageBoot } from "./app/sessionDeps"
@@ -15,9 +15,12 @@ import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
 /** The page's configuration, read once the gate subscribes. */
 export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
   const state = useStore(read)
+  return <BootGateView state={state} retry={() => void bestEffort("unknown", read.read())} />
+}
+
+export function BootGateView({ state, retry }: { state: ServiceState<PageBoot>; retry(): void }) {
   const boot = state.status === "ready" ? state.value : undefined
   const error = state.status === "failed" ? (state.error as Error) : undefined
-  const retry = () => void bestEffort("unknown", read.read())
 
   if (error) {
     const settingsPath = getDesktopSettingsPath()

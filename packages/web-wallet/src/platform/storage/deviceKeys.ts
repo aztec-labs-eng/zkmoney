@@ -13,6 +13,7 @@ import {
 import { bestEffort } from "@obsidion/core/errors"
 import { memoryStore, type Database, type ReadonlyStore, type Write } from "@obsidion/front-core"
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
+import { isPracticeWallet } from "../practiceMode"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
 import { walletStoreIsPersistent } from "./walletStorage"
@@ -295,18 +296,20 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
   return {
     ...state.readonly,
     async load() {
-      const older = olderPayments(DEVICE_KEYS.unresolvedPayments)
+      const older = isPracticeWallet ? null : olderPayments(DEVICE_KEYS.unresolvedPayments)
       let carried = false
       await db.write(async (w) => {
         const values = await w.getMany(HELD.map((k) => DEVICE_KEYS[k]))
         saved = Object.fromEntries(HELD.map((k, i) => [k, values[i] ?? null])) as Saved
-        const absent = PREFS.filter((p) => saved[p] === null)
-        const prefs = carryLocalPrefs(
-          w,
-          absent.map((p) => PREF_KEYS[p]),
-          readsPref,
-        )
-        for (const p of absent) saved = { ...saved, [p]: prefs.get(PREF_KEYS[p]) ?? null }
+        if (!isPracticeWallet) {
+          const absent = PREFS.filter((p) => saved[p] === null)
+          const prefs = carryLocalPrefs(
+            w,
+            absent.map((p) => PREF_KEYS[p]),
+            readsPref,
+          )
+          for (const p of absent) saved = { ...saved, [p]: prefs.get(PREF_KEYS[p]) ?? null }
+        }
         const merged = older === null ? undefined : withOlder(saved.unresolvedPayments, older)
         if (merged !== undefined) {
           carried = true

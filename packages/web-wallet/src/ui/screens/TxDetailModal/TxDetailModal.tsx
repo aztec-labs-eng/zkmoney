@@ -1,3 +1,4 @@
+import { blockPracticeAction } from "../../../app/practice/blockPracticeAction"
 /**
  * Transaction detail modal: counterparty
  * avatar, Type / Amount / Note / Date / Tx hash (Aztec Scan link) / Status card, and for creator
@@ -326,6 +327,7 @@ export function TxDetailModal({
                   buttonStyle="secondary"
                   leadingIcon="share"
                   onClick={() => {
+                    if (blockPracticeAction()) return
                     // A dismissed share sheet rejects too.
                     void bestEffort(
                       "unknown",
