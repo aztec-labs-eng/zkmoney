@@ -1,4 +1,5 @@
 /** A doubler link's screen: the pot, the side sheet, the flip in the air, and how it landed. */
+import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { DoublerConfig, DoublerLink } from "@obsidion/sdk"
 import { useNavigate } from "react-router-dom"
@@ -51,6 +52,13 @@ export function DoublerScreen({
   const now = useStore(session.page.seconds)
 
   if (read.status === "pending") return <GameLoading variant={variant} />
+  // The read polls on, so the game shows once its opening batch lands.
+  if (
+    read.status === "failed" &&
+    read.error instanceof WalletError &&
+    read.error.code === "doubler.notOpened"
+  )
+    return <GameLoading variant={variant} waiting={errorMessage(read.error)} />
   if (read.status === "failed")
     return (
       <div className={styles.status}>
@@ -123,6 +131,8 @@ export function DoublerScreen({
         withdrawn={s.withdrawn}
         withdrawError={s.withdrawError}
         onWithdraw={() => void flow.withdraw()}
+        shareUrl={url}
+        onShare={share}
         onPlay={() => (!account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot))}
         onShowFlip={flow.showFlip}
       />

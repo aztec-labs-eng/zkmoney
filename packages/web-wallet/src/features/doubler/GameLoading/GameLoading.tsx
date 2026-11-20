@@ -13,7 +13,14 @@ import { GameExplainer } from "../GameExplainer/GameExplainer"
 import copy from "./GameLoading.copy"
 import styles from "./GameLoading.module.css"
 
-export function GameLoading({ variant }: { variant: DoublerConfig["variant"] | undefined }) {
+export function GameLoading({
+  variant,
+  waiting,
+}: {
+  variant: DoublerConfig["variant"] | undefined
+  /** What the page waits on instead, when it is not the wallet's boot or the read. */
+  waiting?: string
+}) {
   const { bootStatus } = usePxeBoot(useSession().page)
   return (
     <div className={shared.screen} data-testid="doubler-loading">
@@ -28,7 +35,7 @@ export function GameLoading({ variant }: { variant: DoublerConfig["variant"] | u
         <TextSkeleton width={170} />
       </div>
       <p className={styles.stage} role="status" data-testid="doubler-loading-stage">
-        {bootStatus === "ready" ? copy.reading : copy.starting}
+        {waiting ?? (bootStatus === "ready" ? copy.reading : copy.starting)}
       </p>
       {variant && <GameExplainer variant={variant} />}
       <ActivityListSkeleton rows={2} />

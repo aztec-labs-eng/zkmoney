@@ -212,6 +212,8 @@ export type ErrorCode =
   | "doubler.overTreasury"
   /** Only the pot's holder withdraws it: the player who won it, or the admin while the treasury holds it. */
   | "doubler.notHolder"
+  /** The game's opening batch has not landed: it is still on its way, or it failed. */
+  | "doubler.notOpened"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

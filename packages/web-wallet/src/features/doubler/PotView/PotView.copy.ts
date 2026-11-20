@@ -21,4 +21,6 @@ export default {
   withdraw: "Withdraw {amount}",
   withdrawWait: "Withdraw once the flip lands",
   withdrawn: "{amount} is in your balance",
+  // Proposed copy, pending review.
+  share: "Share this game",
 } as const
