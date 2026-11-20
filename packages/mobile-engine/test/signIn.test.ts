@@ -1,7 +1,7 @@
 // Sign-in over a software passkey and an Ethereum that exists only in this file.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core"
+import { deriveBootstrapKey, type OxideL1Reader } from "@obsidion/front-core/headless"
 import { deriveMskFromPrfOutput, predictAccountAddressLocally } from "@obsidion/sdk"
 import { getContractAddress, namehash, type Address, type Hex } from "viem"
 import { describe, expect, it } from "vitest"

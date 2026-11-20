@@ -12,7 +12,7 @@ import {
   openDatabase,
   readNodeIdentity,
   walletBaseUrl,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   createClassArtifactResolver,
   createNode,
