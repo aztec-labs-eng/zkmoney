@@ -621,7 +621,11 @@ export function MoveFundsSheet({
     <Modal
       variant="bare"
       label={copy.label}
-      className={phase === "confirm" ? "ww-deposit-warning ww-sheet--detail" : "ww-deposit-warning"}
+      className={
+        phase === "confirm"
+          ? `ww-deposit-warning ww-sheet--detail ${styles.sheet}`
+          : `ww-deposit-warning ${styles.sheet}`
+      }
       onClose={dismiss}
     >
       {phase !== "working" && (

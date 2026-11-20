@@ -17,6 +17,7 @@ import {
 import type { SavingsLine, SavingsLineFigures, SavingsPosition } from "@obsidion/front-core"
 import { usdAtomic, usdAtomicFloor } from "../../../src/ui/format"
 import { defaultConfig } from "../../support/page"
+import copy from "../../../src/features/savings/MoveFundsSheet/MoveFundsSheet.copy"
 import { openTestSession } from "../../support/session"
 
 const ONE = 10n ** 18n
@@ -309,7 +310,7 @@ describe("MoveFundsSheet", () => {
       readAt: 1,
     })
     act(() => root.render(<MoveFundsSheet direction="out" onClose={() => {}} />))
-    expect(host.textContent).toContain("Move to Wallet")
+    expect(host.textContent).toContain(copy.title.out)
     expect(host.textContent).toContain("Available: $714.28")
     act(() => button("MAX").click())
     await settle()

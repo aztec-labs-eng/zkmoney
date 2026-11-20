@@ -28,6 +28,8 @@ export default {
   },
   // Proposed copy, pending review.
   activity: "Transactions",
+  // Proposed copy, pending review.
   viewAll: "View all",
+  // Proposed copy, pending review.
   addToSavings: "Add to Savings",
 } as const
