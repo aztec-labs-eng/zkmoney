@@ -15,7 +15,10 @@ export const pageTokenServices = (wallet: Service<ObsidionWallet>): TokenService
     {
       from: [wallet],
       retry: "manual",
-      key: (account: ObsidionAccount, l2Token: string) => [account.getAddress().toString(), l2Token],
+      key: (account: ObsidionAccount, l2Token: string) => [
+        account.getAddress().toString(),
+        l2Token,
+      ],
     },
     ([account, l2Token], [wallet]) =>
       TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(l2Token)),

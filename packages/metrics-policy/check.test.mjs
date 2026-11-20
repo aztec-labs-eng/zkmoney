@@ -58,6 +58,22 @@ test("SSM production provisioning accepts its environment key without a release 
   assert.doesNotMatch(result.stdout + result.stderr, /fictional-production-secret/)
 })
 
+test("the deploy gate stops a Sentry DSN outside the US region and never prints one", () => {
+  const dsn = `https://${"0a".repeat(16)}@o1234.ingest.us.sentry.io/42`
+  const values = { "zkmoney-api/METRICS_KEY": key }
+  assert.match(check("staging", values).stdout, /error reports to Postgres/)
+  const valid = check("staging", { ...values, "zkmoney-api/SENTRY_DSN": dsn })
+  assert.equal(valid.status, 0, valid.stderr)
+  assert.match(valid.stdout, /error reports to Sentry/)
+  const invalid = check("staging", {
+    ...values,
+    "zkmoney-api/SENTRY_DSN": dsn.replace(".us.", ".de."),
+  })
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stderr, /US-region/)
+  assert.doesNotMatch(valid.stdout + invalid.stdout + invalid.stderr, /0a0a|o1234/)
+})
+
 for (const campaignRegion of [undefined, "us-west-2"]) {
   test(`cross-account audit reads worker SSM and active proxy destinations (${
     campaignRegion || "defaults"
@@ -85,6 +101,9 @@ for (const campaignRegion of [undefined, "us-west-2"]) {
             ["zkmoney-api/" + selected + "_API_KEY"]: captureKey,
             ["zkmoney-api/" + selected + "_PROJECT_ID"]: tier + "-project",
             ["zkmoney-api/" + selected + "_HOST"]: host,
+            ...(tier === "staging" ? {
+              "zkmoney-api/SENTRY_DSN": "https://" + "0a".repeat(16) + "@o1234.ingest.us.sentry.io/42",
+            } : {}),
             "web-wallet/ZKMONEY_METRICS_KEY": key,
             "web-wallet/PROXY_ROUTES": JSON.stringify({usage: {
               upstream: "https://api." + (tier === "prod" ? "" : "staging.") + "zk.money/v1/usage",
@@ -155,7 +174,12 @@ for (const campaignRegion of [undefined, "us-west-2"]) {
     )
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /Campaign destinations checked/)
-    assert.doesNotMatch(result.stdout + result.stderr, /unused.internal|proxy.internal|user:secret/)
+    assert.match(result.stdout, /staging: .* error reports to Sentry/)
+    assert.match(result.stdout, /production: .* error reports to Postgres/)
+    assert.doesNotMatch(
+      result.stdout + result.stderr,
+      /unused.internal|proxy.internal|user:secret|0a0a|o1234/,
+    )
     const mismatch = spawnSync(
       process.execPath,
       ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, cli, "--require-forwarding"],

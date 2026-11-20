@@ -213,7 +213,6 @@ export function createPageChain(
       )
     },
     poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
   })()
   const tuple = query<[], OxideEnvTuple>("oxideTuple", {
     load: async (signal) =>
@@ -258,7 +257,8 @@ export function createPageChain(
       if (!listedAll) partial.add(list)
       return list
     },
-    stale: (list) => partial.has(list),
+    stale: 0,
+    final: (list) => !partial.has(list),
   })()
   const txAmountCap = query<[Address], bigint>("txAmountCap", {
     load: (portal) => readWithRetry(() => portalContract(client(), portal).getTxAmountCap()),
@@ -504,7 +504,6 @@ export function createPageChain(
         return holding ? { ...(await holdingPrice(holding).read(signal)), holding } : null
       },
       poll: HOLDING_PRICE_EVERY_MS,
-      stale: HOLDING_PRICE_EVERY_MS,
     })(),
     tagResolution: (tag) => tagResolutions(tag.toLowerCase()),
     retiredRollupMajor: retiredMajors,
@@ -652,7 +651,6 @@ export function createPageReads(
             throw new WalletError("price.unavailable", "ETH/USD feed read failed", { cause: e })
           })),
       poll: ETH_USD_REFRESH_MS,
-      stale: ETH_USD_REFRESH_MS,
     })(),
     /** A demo page's stand-ins for the remote reads no Query holds; empty on any other page. */
     loaders,

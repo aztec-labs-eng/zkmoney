@@ -508,10 +508,12 @@ describe("createSipaProcessingObserver", () => {
   })
 
   it("stops hearing terms whose subscribe notifies at once when the last subscriber leaves", async () => {
-    // Stale at once: subscribing to terms read before starts a read, which notifies as it begins.
-    const { observer, readTerms, terms, upsert } = setup({ stale: 0, poll: 1_000 })
+    // Stale after a poll: subscribing to terms read a poll ago starts a read, which notifies as it
+    // begins.
+    const { observer, readTerms, terms, upsert } = setup({ poll: 1_000 })
     await upsert()
     await terms(route(OLD_TABLE), DAI).read()
+    await vi.advanceTimersByTimeAsync(1_000)
     const stop = observer.states.subscribe(() => {})
     await vi.advanceTimersByTimeAsync(0)
     stop()

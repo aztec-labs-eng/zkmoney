@@ -17,7 +17,7 @@
       "l1RpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
       "accountServiceUrl": "https://account.staging.zk.money",
       "zkmoneyApiUrl": "https://api.staging.zk.money/v1/usage",
-      "paylinkDomain": "https://paylink.test.zk.money",
+      "paylinkDomain": "https://wallet.staging.zk.money",
       "oxide": {
         "manifestUrl": "https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json",
         "portal": "0x92308cE04e2416f20b03e941a14F9238C3603334",

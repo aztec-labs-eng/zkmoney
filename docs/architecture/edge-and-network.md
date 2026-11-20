@@ -23,7 +23,7 @@ Every name is a Route 53 alias to a CloudFront distribution. The app tier create
 
 More specific records win over a wildcard, so `wallet.`, `api.` and the others never land on a wildcard distribution.
 
-Hosts outside AWS: `paylink.zk.money`, `auth.zk.money` and `docs.zk.money` are Vercel CNAMEs in [`iac/accounts/prod/dns.tf`](../../iac/accounts/prod/dns.tf).
+Hosts outside AWS: `auth.zk.money` and `docs.zk.money` are Vercel CNAMEs in [`iac/accounts/prod/dns.tf`](../../iac/accounts/prod/dns.tf).
 
 ## A backend API request
 

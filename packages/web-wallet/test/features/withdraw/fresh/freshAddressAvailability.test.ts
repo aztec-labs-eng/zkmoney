@@ -22,6 +22,6 @@ describe.each([
     const Probe = () => createElement("span", null, String(hook()))
     await act(async () => createRoot(host).render(createElement(Probe)))
     expect(host.textContent).toBe("true")
-    expect(chain.oxideTuple.get()).toEqual({ status: "pending" })
+    expect(chain.oxideTuple.get()).toEqual({ status: "pending", refreshing: true })
   })
 })

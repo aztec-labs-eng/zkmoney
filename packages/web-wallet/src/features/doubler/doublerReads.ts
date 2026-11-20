@@ -271,7 +271,6 @@ export function sessionDoubler({
         return { game, config, pending }
       },
       poll: DOUBLER_POLL_MS,
-      stale: DOUBLER_POLL_MS,
     }),
     history: query<[fragment: string, flips: string], DoublerPastFlip[]>("doublerHistory", {
       load: async (fragment) => (await client(fragment)).history(),

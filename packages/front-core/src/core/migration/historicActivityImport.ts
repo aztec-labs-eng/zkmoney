@@ -112,6 +112,7 @@ export async function importHistoricActivity(
   const snapshots = await deps.readOtherDatabases(snapshotOf)
   const assertOwner = () => {
     if (deps.ownsStorage && !deps.ownsStorage()) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("the account changed during the import")
     }
   }

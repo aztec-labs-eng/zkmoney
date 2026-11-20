@@ -15,18 +15,14 @@ const REQUEST_FRAGMENT = encodeRequestInline({
 })
 
 describe("pastedLinkRoute", () => {
-  it("routes a claim URL, a web link URL, and a bare fragment", () => {
-    for (const text of [
-      `https://paylink.zk.money/claim#${VALID}`,
-      `https://wallet.zk.money/link#${VALID}`,
-      ` ${VALID} `,
-    ]) {
+  it("routes a web link URL and a bare fragment", () => {
+    for (const text of [`https://wallet.zk.money/link#${VALID}`, ` ${VALID} `]) {
       expect(pastedLinkRoute(text)).toBe(`/link#${VALID}`)
     }
   })
 
   it("routes a request URL and a bare request fragment to /request", () => {
-    for (const text of [`https://paylink.zk.money/request#${REQUEST_FRAGMENT}`, REQUEST_FRAGMENT]) {
+    for (const text of [`https://wallet.zk.money/request#${REQUEST_FRAGMENT}`, REQUEST_FRAGMENT]) {
       expect(pastedLinkRoute(text)).toBe(`/request#${REQUEST_FRAGMENT}`)
     }
   })
@@ -53,7 +49,7 @@ describe("pastedLinkRoute", () => {
   })
 
   it("rejects text that decodes as neither", () => {
-    for (const text of ["", "   ", "hello", "https://paylink.zk.money/claim#garbage", "#"]) {
+    for (const text of ["", "   ", "hello", "https://wallet.zk.money/link#garbage", "#"]) {
       expect(pastedLinkRoute(text)).toBeNull()
     }
   })

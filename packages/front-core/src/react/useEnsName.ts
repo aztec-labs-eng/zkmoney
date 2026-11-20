@@ -4,7 +4,10 @@ import type { QueryState } from "../engine/runtime/query"
 import { memoryStore } from "../engine/store/store"
 import { useStore } from "./useStore"
 
-const NO_ADDRESS = memoryStore<QueryState<string | null>>({ status: "pending" }).readonly
+const NO_ADDRESS = memoryStore<QueryState<string | null>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 const nameOf = (state: QueryState<string | null>) => (state.status === "ready" ? state.value : null)
 

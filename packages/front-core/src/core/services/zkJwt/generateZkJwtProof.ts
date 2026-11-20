@@ -21,6 +21,7 @@ export async function generateZkJwtProof(
   onProving?.()
   const result = await prover.prove(input, callerAddress)
   if (result.publicInputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `zkJWT proof returned ${result.publicInputs.length} public inputs; expected ${ZKJWT_PUBLIC_INPUT_COUNT}`,
     )
