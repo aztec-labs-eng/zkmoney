@@ -20,7 +20,7 @@ export const metadataRecordStates = (
 
 /**
  * Marks `oldVersionsRead` when the record names the account on this version: it upgraded or was
- * made here, so the upgrade check reads its old versions in the background.
+ * made here, so the upgrade check reads only an old version a run saved here has yet to finish.
  */
 export function oldVersionsByRecord(deps: {
   account: Service<ObsidionAccount>
