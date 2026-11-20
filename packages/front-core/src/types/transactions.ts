@@ -165,6 +165,21 @@ export function isDoublerTransaction(tx: Transaction): tx is DoublerTransaction 
   return tx.action.startsWith("doubler_")
 }
 
+/** Opening a red envelope, a share of one this account received, and the unclaimed rest sent back. */
+export type RedEnvelopeAction = "red_envelope_open" | "red_envelope_share" | "red_envelope_refund"
+
+/** A red envelope operation's row: the operation is its only record. */
+export type RedEnvelopeTransaction = BaseTransaction & {
+  action: RedEnvelopeAction
+  token: TokenInTxService
+  /** The envelope's full link fragment. */
+  envelope: string
+}
+
+export function isRedEnvelopeTransaction(tx: Transaction): tx is RedEnvelopeTransaction {
+  return tx.action.startsWith("red_envelope_")
+}
+
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction
   accountAddress?: string
@@ -180,3 +195,4 @@ export type Transaction =
   | AccountCreationTransaction
   | ContractCallTransaction
   | DoublerTransaction
+  | RedEnvelopeTransaction

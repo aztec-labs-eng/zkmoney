@@ -60,6 +60,9 @@ export type ActivityCsvType =
   | "Doubler game opened"
   | "Doubler bet"
   | "Doubler winnings"
+  | "Red envelope sent"
+  | "Red envelope share"
+  | "Red envelope returned"
 
 /** `name` is a zk.money name without its "@", an email, or the user's own label for an address. */
 interface Counterparty {
@@ -192,6 +195,21 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   doubler_claim: (tx, token) => ({
     ...txBase(tx),
     type: "Doubler winnings",
+    received: txMoney(tx, token),
+  }),
+  red_envelope_open: (tx, token) => ({
+    ...txBase(tx),
+    type: "Red envelope sent",
+    sent: txMoney(tx, token),
+  }),
+  red_envelope_share: (tx, token) => ({
+    ...txBase(tx),
+    type: "Red envelope share",
+    received: txMoney(tx, token),
+  }),
+  red_envelope_refund: (tx, token) => ({
+    ...txBase(tx),
+    type: "Red envelope returned",
     received: txMoney(tx, token),
   }),
   [PaylinkActionEnum.PAY]: (tx, token) => ({

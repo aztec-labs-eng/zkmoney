@@ -178,6 +178,61 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(true),
   },
+  // Proposed copy, pending review, for the red envelope flows below.
+  "red-envelope-open": {
+    live: "Sending a red envelope",
+    settled: "Red envelope sent",
+    failed: "Couldn't send the red envelope",
+    busy: "Waiting for your red envelope",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "red-envelope-claim": {
+    live: "Opening a red envelope",
+    settled: "Red envelope opened",
+    failed: "Couldn't open the red envelope",
+    busy: "Waiting for your red envelope to open",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Background: nothing lists it. It settles the claims waiting for a drand round.
+  "red-envelope-settle": {
+    live: "Sealing your share",
+    failed: "Couldn't seal your share",
+    busy: "Waiting for your share",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "red-envelope-share": {
+    live: "Receiving your share",
+    settled: "Red envelope share received",
+    failed: "Couldn't receive your share",
+    busy: "Waiting for your share",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Background: nothing lists it. It moves a share someone else's settle left on a claim address.
+  "red-envelope-sweep": {
+    live: "Moving your share",
+    failed: "Couldn't move your share",
+    busy: "Waiting for your share",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "red-envelope-refund": {
+    live: "Sending the rest back",
+    settled: "The rest went back",
+    failed: "Couldn't send the rest back",
+    busy: "Waiting for the rest to go back",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
   // Proposed copy, pending review.
   "doubler-withdraw": {
     live: "Withdrawing treasury",

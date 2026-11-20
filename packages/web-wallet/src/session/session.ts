@@ -32,6 +32,7 @@ import {
   createOperations,
   createPaylinks,
   createDoublerGames,
+  createRedEnvelopes,
   createBalances,
   createBridgeIns,
   createMilestones,
@@ -361,6 +362,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     paylinks: createPaylinks({ db, transfers }),
     /** The doubler games this account opened; a visitor opens none. */
     doublerGames: signIn ? createDoublerGames({ db }) : null,
+    /** The red envelopes this account sent; a visitor sends none. */
+    redEnvelopes: signIn ? createRedEnvelopes({ db }) : null,
     withdrawals,
     bridgeIns,
     sipaDeposits,
@@ -487,6 +490,7 @@ export function openSession(deps: SessionDeps): Session {
     /** The links this account made. */
     paylinks,
     doublerGames: core.doublerGames,
+    redEnvelopes: core.redEnvelopes,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     /** Bridge-ins from other chains; the tracker follows them in every session. */

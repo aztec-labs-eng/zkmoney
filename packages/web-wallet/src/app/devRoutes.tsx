@@ -18,9 +18,19 @@ import { decodeDoublerInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
+import { decodeRedEnvelopeInline } from "@obsidion/sdk"
+import { EnvelopeLinkView } from "../features/redEnvelope/EnvelopeLinkView/EnvelopeLinkView"
+import { NewEnvelopeScreen } from "../features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game"
+export type MockArea =
+  | "deposit"
+  | "withdraw"
+  | "pay"
+  | "doubler"
+  | "game"
+  | "envelope"
+  | "envelope-new"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -242,11 +252,41 @@ const GAME_MOCKS = {
   empty: { group: DOUBLER, about: "No games yet" },
 } satisfies Record<string, MockListing>
 
+const ENVELOPE = "Red envelope"
+const ENVELOPE_SENDER = "Your envelope"
+
+const ENVELOPE_MOCKS = {
+  "closed": { group: ENVELOPE, about: "3 of 8 opened: Open claims a share (?wait=<s> sets its round's wait)" },
+  "visitor": { group: ENVELOPE, about: "Nobody signed in: sign up to open a share" },
+  "opening": { group: ENVELOPE, about: "This wallet's claim waits for its drand round" },
+  "reveal": { group: ENVELOPE, about: "The round comes out in seconds: the settle reveals the luckiest share" },
+  "best": { group: ENVELOPE, about: "This wallet's share is the best so far" },
+  "opened": { group: ENVELOPE, about: "This wallet's share, not the best" },
+  "too-late": { group: ENVELOPE, about: "Every share was taken before this wallet opened one" },
+  "came-late": { group: ENVELOPE, about: "This wallet's claim came after the last share" },
+  "expired": { group: ENVELOPE, about: "The deadline passed: anyone sends the rest back" },
+  "expired-waiting": { group: ENVELOPE, about: "The deadline passed: the rest goes back after the grace" },
+  "refunded": { group: ENVELOPE, about: "The unclaimed rest went back to the sender" },
+  "group": { group: ENVELOPE, about: "All 8 shares opened, this wallet's fourth" },
+  "claim-failed": { group: ENVELOPE, about: "Open: the claim fails" },
+  "sender": { group: ENVELOPE_SENDER, about: "Your envelope, 5 of 8 opened: its link to share" },
+  "sender-expired": { group: ENVELOPE_SENDER, about: "Your envelope closed: get the rest back" },
+} satisfies Record<string, MockListing>
+
+const ENVELOPE_NEW_MOCKS = {
+  "new": { group: ENVELOPE, about: "Set up an envelope and fund it (?wait=<s> sets the open's wait)" },
+  "failed": { group: ENVELOPE, about: "Set up an envelope: the open fails" },
+  "list": { group: ENVELOPE, about: "Your envelopes, one made with an older version" },
+  "empty": { group: ENVELOPE, about: "No envelopes yet" },
+} satisfies Record<string, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
 export type DoublerMockName = keyof typeof DOUBLER_MOCKS
 export type GameMockName = keyof typeof GAME_MOCKS
+export type EnvelopeMockName = keyof typeof ENVELOPE_MOCKS
+export type EnvelopeNewMockName = keyof typeof ENVELOPE_NEW_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
   deposit: DEPOSIT_MOCKS,
@@ -254,6 +294,8 @@ const LISTS: Record<MockArea, Record<string, MockListing>> = {
   pay: PAY_MOCKS,
   doubler: DOUBLER_MOCKS,
   game: GAME_MOCKS,
+  envelope: ENVELOPE_MOCKS,
+  "envelope-new": ENVELOPE_NEW_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -261,7 +303,10 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game)\/([^/]+)\/?$/.exec(pathname)
+  const match =
+    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|envelope|envelope-new)\/([^/]+)\/?$/.exec(
+      pathname,
+    )
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -296,6 +341,22 @@ export function DevMock({
         <GamesScreen />
         <NewDoublerScreen />
       </>
+    )
+  if (area === "envelope-new" && (name === "list" || name === "empty")) return <GamesScreen />
+  if (area === "envelope-new")
+    return (
+      <>
+        <GamesScreen />
+        <NewEnvelopeScreen />
+      </>
+    )
+  if (area === "envelope" && screens.envelope)
+    return (
+      <EnvelopeLinkView
+        link={decodeRedEnvelopeInline(screens.envelope)}
+        fragment={screens.envelope}
+        visitor={name === "visitor"}
+      />
     )
   if (area === "doubler" && screens.doubler)
     return (

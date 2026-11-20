@@ -101,10 +101,14 @@ import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdr
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import type {
   CreatedDoublerGame,
+  CreatedRedEnvelope,
   DoublerClient,
   DoublerGameParams,
   DoublerLink,
   DoublerSendOptions,
+  RedEnvelopeClient,
+  RedEnvelopeLink,
+  RedEnvelopeParams,
 } from "@obsidion/sdk"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
@@ -556,6 +560,16 @@ export interface PageLoaders {
   doublerReveal: (round: bigint) => Promise<boolean>
   /** The network and token a doubler operation's row files under. */
   doublerRowBase: () => Promise<Pick<DoublerPayload, "networkId" | "token">>
+  /** A red envelope link's client. */
+  redEnvelopeClient: (link: RedEnvelopeLink) => RedEnvelopeClient
+  /** The class this build opens envelopes with. */
+  redEnvelopeClassId: () => Promise<string>
+  /** Opens a new red envelope, saving it through `save` before the send. */
+  redEnvelopeOpen: (
+    terms: RedEnvelopeParams,
+    save: (created: CreatedRedEnvelope) => Promise<void>,
+    options: DoublerSendOptions,
+  ) => Promise<CreatedRedEnvelope & { txHash: string }>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */
