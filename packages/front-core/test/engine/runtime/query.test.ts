@@ -144,7 +144,29 @@ describe("query", () => {
       },
     })()
     await expect(entry.read()).rejects.toThrow("down")
-    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+    // The next read or subscribe loads it again, so with no subscriber it shows as refreshing.
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
+  })
+
+  it("shows a failed entry as refreshing from the first get, and while a subscribe reads it again", async () => {
+    const { query } = page()
+    const { calls, load } = loads<number>()
+    const entry = query("q", { load })()
+    expect(entry.get()).toEqual({ status: "pending", refreshing: true })
+    const first = entry.read().catch((e: unknown) => e)
+    calls[0].done.reject(new Error("down"))
+    await first
+    const shown = entry.get()
+    expect(shown).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
+    expect(entry.get()).toBe(shown)
+    const off = subscribe(entry)
+    expect(calls).toHaveLength(2)
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: true })
+    const again = new Error("down again")
+    calls[1].done.reject(again)
+    await flush()
+    expect(entry.get()).toEqual({ status: "failed", error: again, refreshing: false })
+    off()
   })
 
   it("shows a stale value as refreshing from the first get, before a subscribe reads it again", async () => {
@@ -164,22 +186,29 @@ describe("query", () => {
     off()
   })
 
-  it("retries a failed load on a backoff while subscribed, showing when, and stops once unsubscribed", async () => {
+  it("retries a failed load on a backoff while subscribed, refreshing while it is out, and stops once unsubscribed", async () => {
     const { query } = page()
-    const load = vi.fn(async (): Promise<number> => {
-      throw new Error("down")
-    })
+    const { calls, load } = loads<number>()
+    const down = new Error("down")
     const entry = query("q", { load, retry: { baseMs: 1_000, maxMs: 1_500 } })()
     const off = subscribe(entry)
+    calls[0].done.reject(down)
     await flush()
-    expect(entry.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_000 })
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(entry.get()).toMatchObject({ status: "failed", retryAt: Date.now() + 1_500 })
-    expect(load).toHaveBeenCalledTimes(2)
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: false })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(calls).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(2)
+    expect(entry.get()).toEqual({ status: "failed", error: down, refreshing: true })
+    calls[1].done.reject(down)
+    await vi.advanceTimersByTimeAsync(1_499)
+    expect(calls).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toHaveLength(3)
     off()
-    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+    calls[2].done.reject(down)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(load).toHaveBeenCalledTimes(2)
+    expect(calls).toHaveLength(3)
   })
 
   it.each([
@@ -271,7 +300,7 @@ describe("query", () => {
     const off = subscribe(entry)
     await flush()
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error) })
+    expect(entry.get()).toEqual({ status: "failed", error: expect.any(Error), refreshing: false })
     off()
     fail = false
     subscribe(entry)
