@@ -383,6 +383,17 @@ const disableChecks = {
     return [...messages, ...found]
   },
 }
+const VIEW_COPY = "Move this text into the component's Foo.copy.ts and render it from there."
+const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
+// JSX text, a copy attribute's literal, and words in a child or copy attribute's `{…}`, directly or
+// as a branch of `?:`, `&&`, `||` or `??`.
+const JSX_COPY = [
+  "JSXText[value=/[A-Za-z]/]",
+  `${COPY_ATTR} > ${WORDS[0]}`,
+  ...[":matches(JSXElement, JSXFragment) > JSXExpressionContainer", `${COPY_ATTR} > JSXExpressionContainer`]
+    .flatMap((slot) => ["", " > ConditionalExpression", " > LogicalExpression"].map((via) => `${slot}${via}`))
+    .flatMap((slot) => WORDS.map((words) => `${slot} > ${words}`)),
+]
 // The processor reports for this rule, so a disable that names it suppresses nothing.
 const local = {
   rules: {
@@ -738,28 +749,23 @@ const local = {
         }
       },
     },
+    // User-facing text written into a component's JSX instead of its copy file.
+    "view-copy": {
+      meta: { type: "problem", schema: [], messages: { copy: VIEW_COPY } },
+      create: (context) =>
+        Object.fromEntries(
+          JSX_COPY.map((selector) => [selector, (node) => context.report({ node, messageId: "copy" })]),
+        ),
+    },
   },
 }
-const jsxCopy = (selector) => ({
-  selector,
-  message: "Move this text into the component's Foo.copy.ts and render it from there.",
-})
-const WORDS = ["Literal[value=/[A-Za-z]/]", "TemplateLiteral:has(TemplateElement[value.raw=/[A-Za-z]/])"]
-// Words in a child or copy attribute's `{…}`, directly or as a branch of `?:`, `&&`, `||` or `??`.
-const NO_JSX_COPY = [
-  jsxCopy("JSXText[value=/[A-Za-z]/]"),
-  jsxCopy(`${COPY_ATTR} > ${WORDS[0]}`),
-  ...[":matches(JSXElement, JSXFragment) > JSXExpressionContainer", `${COPY_ATTR} > JSXExpressionContainer`]
-    .flatMap((slot) => ["", " > ConditionalExpression", " > LogicalExpression"].map((via) => `${slot}${via}`))
-    .flatMap((slot) => WORDS.map((words) => jsxCopy(`${slot} > ${words}`))),
-]
-
 /**
  * @param {object} migrated
  * @param {string} migrated.tsconfigRootDir the package directory (`import.meta.dirname`)
  * @param {string[]} [migrated.engine] framework-free code: no React, no event emitters, no floating promises
  * @param {string[]} [migrated.react] hooks and components
- * @param {string[]} [migrated.views] components in folders: also no copy literals in JSX
+ * @param {string[]} [migrated.views] components: also no user-facing text in their JSX (`local/view-copy`)
+ * @param {string[]} [migrated.copyBaseline] components that still hold text of their own; may only shrink
  * @param {string[]} [migrated.tests] tests: no module mocks
  * @param {boolean} [migrated.copyFreeTests] tests also never assert copy
  * @param {string[]} [migrated.platformStorage] the platform storage code, which may touch storage directly
@@ -776,6 +782,7 @@ export function migrated({
   engine = [],
   react = [],
   views = [],
+  copyBaseline = [],
   tests = [],
   copyFreeTests = false,
   platformStorage = [],
@@ -921,7 +928,7 @@ export function migrated({
       },
     },
     ...exempting([...react, ...views], "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW])),
-    ...exempting(views, "no-restricted-syntax", syntax([...NO_SWALLOW, ...NO_THROW, ...NO_JSX_COPY])),
+    views.length > 0 && { files: views, ignores: copyBaseline, rules: { "local/view-copy": "error" } },
     tests.length > 0 && {
       files: tests,
       rules: {
