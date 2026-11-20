@@ -139,6 +139,10 @@ import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
+import { sessionDoubler } from "../features/doubler/doublerReads"
+import { WalletError } from "@obsidion/core/errors"
+import { claimSponsorContext } from "../features/registration/claimSponsorship"
+import { RAIL_REGISTERED } from "../features/registration/rails"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
@@ -958,6 +962,31 @@ export function sessionTasks(session: Core) {
       sponsoredAllowance: allowance,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
+      /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
+      doubler: sessionDoubler(
+        page.query,
+        account &&
+          (async () => {
+            const kit = await sponsorDeps({ ...session, sipaDiscovery })
+            const [sponsor, teeSigner, masterSecret] = await Promise.all([
+              claimSponsorContext(kit, RAIL_REGISTERED),
+              session.teeSigner.ready(),
+              deps.auth.getSecretKey(),
+            ])
+            if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+            return {
+              wallet: kit.wallet,
+              contractService: kit.contractService,
+              account: kit.account,
+              masterSecret,
+              sponsor,
+              teeSigner,
+            }
+          }),
+        session.doublerGames,
+        page.now,
+        page.loaders,
+      ),
     },
     close() {
       for (const stop of stops) stop()
@@ -1012,5 +1041,6 @@ declare module "../session/session" {
     upgradePricing: Services["upgradePricing"]
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
+    doubler: Services["doubler"]
   }
 }

@@ -46,6 +46,7 @@ import { claimChosenName } from "./features/onboarding/oxideOnboarding"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
+import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -387,6 +388,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                         ))}
                         {DevMock && (
                           <Route
+                            path="dev/mock/doubler/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="doubler" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
+                        {DevMock && (
+                          <Route
                             path="dev/mock/pay/:name?"
                             element={
                               <Suspense fallback={null}>
@@ -471,6 +482,25 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     </Route>
                                     <Route element={<ActionGate action="link" />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
+                                      <Route
+                                        path="doubler/new"
+                                        element={
+                                          <>
+                                            <SendScreen />
+                                            <NewDoublerScreen />
+                                          </>
+                                        }
+                                      />
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/game/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="game" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
                                     </Route>
                                     <Route element={<ActionGate action="withdraw" />}>
                                       <Route path="withdraw" element={<WithdrawMethodScreen />}>

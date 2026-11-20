@@ -14,9 +14,13 @@ import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { claimChosenName } from "../features/onboarding/oxideOnboarding"
+import { decodeDoublerInline } from "@obsidion/sdk"
+import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
+import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
+import { SendScreen } from "../features/contacts/SendScreen/SendScreen"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay"
+export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -213,14 +217,35 @@ const PAY_MOCKS = {
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
 } satisfies Record<string, MockListing>
 
+const DOUBLER = "Doubler"
+
+const DOUBLER_MOCKS = {
+  "pot": { group: DOUBLER, about: "A $40 pot, 47h left: Play opens heads or tails" },
+  "won": { group: DOUBLER, about: "Play, flip, and win (?wait=<s> sets the flip's wait)" },
+  "lost": { group: DOUBLER, about: "Play, flip, and lose: the pot doubles" },
+  "beaten": { group: DOUBLER, about: "Someone flips first: the new pot is offered" },
+  "pending-mine": { group: DOUBLER, about: "This wallet's flip in the air" },
+  "pending-other": { group: DOUBLER, about: "Another player's flip: the screen settles it" },
+  "expired": { group: DOUBLER, about: "Nobody played for 48h" },
+} satisfies Record<string, MockListing>
+
+const GAME_MOCKS = {
+  open: { group: DOUBLER, about: "Set up a game and open it (?wait=<s> sets the open's wait)" },
+  failed: { group: DOUBLER, about: "Set up a game: the open fails" },
+} satisfies Record<string, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
+export type DoublerMockName = keyof typeof DOUBLER_MOCKS
+export type GameMockName = keyof typeof GAME_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
   deposit: DEPOSIT_MOCKS,
   withdraw: WITHDRAW_MOCKS,
   pay: PAY_MOCKS,
+  doubler: DOUBLER_MOCKS,
+  game: GAME_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -228,7 +253,7 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay)\/([^/]+)\/?$/.exec(pathname)
+  const match = /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game)\/([^/]+)\/?$/.exec(pathname)
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -256,6 +281,17 @@ export function DevMock({
   if (area === "deposit")
     return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
+  if (area === "game")
+    return (
+      <>
+        <SendScreen />
+        <NewDoublerScreen />
+      </>
+    )
+  if (area === "doubler" && screens.doubler)
+    return (
+      <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
+    )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 

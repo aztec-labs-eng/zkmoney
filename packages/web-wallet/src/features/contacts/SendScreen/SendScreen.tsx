@@ -84,6 +84,23 @@ export function SendScreen() {
             {copy.howto}
             <span className={styles.sendHowtoCta}>{copy.open}</span>
           </button>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-send-option"
+            onClick={() => navigate("/doubler/new")}
+            data-testid="send-doubler"
+          >
+            <span className={styles.sendOptionBody}>
+              <span className="ww-send-option__icon">
+                <Icon name="coins" size={24} color="#fff" />
+              </span>
+              <span className="ww-send-option__text">
+                <span>{copy.doubler}</span>
+                <span>{copy.doublerLine}</span>
+              </span>
+            </span>
+            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          </button>
         </div>
 
         <div className={styles.sendOr}>

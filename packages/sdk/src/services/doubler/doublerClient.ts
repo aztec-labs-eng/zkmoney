@@ -87,6 +87,7 @@ import {
   SETTLE_DELAY,
   targetRound,
 } from "./doublerGame.js"
+import { encodeDoublerLocatorPayload } from "./doublerLinkCodec.js"
 import { computeSettleWitness, fetchBeacon } from "./drandWitness.js"
 import type {
   CreatedDoublerGame,
@@ -183,11 +184,6 @@ async function tokenAt(deps: DoublerDeps, address: AztecAddress): Promise<Contra
 /** The meta a contract's own transfer carries: none. */
 function noTransferMeta(): Fr[] {
   return new Array<Fr>(TRANSFER_META_LEN).fill(Fr.ZERO)
-}
-
-/** The locator payload a doubler short link resolves to. Its codec is not merged yet. */
-function doublerLocatorPayload(_link: DoublerLink): Uint8Array {
-  throw new WalletError("invariant", "the doubler link codec is not merged yet")
 }
 
 function intentFor(
@@ -671,7 +667,11 @@ export async function createDoublerGame(
     contractService,
     LinkKind.Doubler,
     key,
-    doublerLocatorPayload(link),
+    encodeDoublerLocatorPayload({
+      classId: link.classId,
+      chainId: link.chainId,
+      rollupVersion: link.rollupVersion,
+    }),
   )
   const created: CreatedDoublerGame = {
     link,

@@ -1,4 +1,9 @@
-import { decodeLinkFragment, decodePaylinkInline, LinkKind } from "@obsidion/sdk"
+import {
+  decodeDoublerInline,
+  decodeLinkFragment,
+  decodePaylinkInline,
+  LinkKind,
+} from "@obsidion/sdk"
 import { decodeRequestInline } from "@obsidion/front-core"
 import { bestEffortSync } from "@obsidion/core/errors"
 
@@ -14,12 +19,17 @@ export function pastedLinkRoute(text: string): string | null {
   const fragment = t.includes("#") ? t.slice(t.indexOf("#") + 1) : t
   if (!fragment) return null
   const short = decodeLinkFragment(fragment)
-  if (short) return short.kind === LinkKind.Paylink ? `/link#${fragment}` : `/request#${fragment}`
-  // A paste that is not a paylink may be a request.
+  if (short) return short.kind === LinkKind.Request ? `/request#${fragment}` : `/link#${fragment}`
+  // A paste that is not a paylink or a doubler may be a request.
   const paylink = bestEffortSync(() => {
     decodePaylinkInline(fragment)
     return true
   }, false)
+  const doubler = bestEffortSync(() => {
+    decodeDoublerInline(fragment)
+    return true
+  }, false)
+  if (doubler) return `/link#${fragment}`
   if (paylink) return `/link#${fragment}`
   try {
     decodeRequestInline(fragment)

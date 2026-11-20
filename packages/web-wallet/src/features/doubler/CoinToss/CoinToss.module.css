@@ -1,0 +1,200 @@
+.scene {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  perspective: 900px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shadow {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 100px;
+  height: 12px;
+  margin-left: -50px;
+  border-radius: 50%;
+  background: black;
+  opacity: 0.5;
+  filter: blur(2px);
+}
+
+.toss {
+  transform-style: preserve-3d;
+}
+
+.coin {
+  position: relative;
+  width: 180px;
+  height: 180px;
+  transform-style: preserve-3d;
+}
+
+.face,
+.edge {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.face {
+  backface-visibility: hidden;
+}
+
+/* The coin's rim, between its faces. */
+.edge {
+  background: #7a4f06;
+}
+
+/* Pending: up fast, then a hover while it spins. */
+.tossed .coin {
+  animation: spin 220ms linear infinite;
+}
+
+.tossed .toss {
+  animation: rise 1s forwards, hover 0.9s ease-in-out 1s infinite alternate;
+}
+
+.tossed .shadow {
+  animation: shrink 0.8s forwards;
+}
+
+/* Landing: seven turns onto the side that came up, with a small overshoot. */
+.landHeads {
+  --coin-end: 2520deg;
+}
+
+.landTails {
+  --coin-end: 2700deg;
+}
+
+.landHeads .coin,
+.landTails .coin {
+  animation: settleSpin 3s forwards;
+}
+
+.landHeads .toss,
+.landTails .toss {
+  animation: fall 3s forwards;
+}
+
+.landHeads .shadow,
+.landTails .shadow {
+  animation: grow 3s forwards;
+}
+
+@keyframes spin {
+  from {
+    transform: rotateY(0deg);
+  }
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+@keyframes rise {
+  0% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.4, 1);
+  }
+  70% {
+    transform: translateY(-115px);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: translateY(-95px);
+  }
+}
+
+@keyframes hover {
+  from {
+    transform: translateY(-95px);
+  }
+  to {
+    transform: translateY(-108px);
+  }
+}
+
+@keyframes shrink {
+  from {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(0.45);
+    opacity: 0.15;
+  }
+}
+
+@keyframes settleSpin {
+  0% {
+    transform: rotateY(0deg);
+    animation-timing-function: cubic-bezier(0.25, 0.55, 0.45, 1);
+  }
+  62% {
+    transform: rotateY(calc(var(--coin-end) + 28deg));
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: rotateY(calc(var(--coin-end) - 9deg));
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: rotateY(var(--coin-end));
+  }
+}
+
+@keyframes fall {
+  0% {
+    transform: translateY(-100px);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  48% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0, 0.55, 0.45, 1);
+  }
+  60% {
+    transform: translateY(-24px);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  72% {
+    transform: translateY(0);
+    animation-timing-function: ease-out;
+  }
+  80% {
+    transform: translateY(-5px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes grow {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.15;
+  }
+  48% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  60% {
+    transform: scale(0.85);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+}
+
+/* Reduced motion: every animation ends at once, so the coin rests on its side and the landing still ends. */
+@media (prefers-reduced-motion: reduce) {
+  .scene * {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}

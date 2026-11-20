@@ -98,6 +98,13 @@ import {
 import { swapQuotes } from "../features/withdraw/swapQuotes"
 import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdrawal"
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
+import type {
+  CreatedDoublerGame,
+  DoublerClient,
+  DoublerGameParams,
+  DoublerLink,
+  DoublerSendOptions,
+} from "@obsidion/sdk"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
 import type { DepositTokens } from "../features/sipa/loadDepositFacts"
@@ -536,6 +543,14 @@ export interface PageLoaders {
   ethUsd: () => Promise<bigint>
   /** A pay page's request, resolved to its payee's address. */
   accountlessRequest: (packet: RequestInlinePacket) => Promise<AccountlessResolveResult>
+  /** A doubler link's client. */
+  doublerClient: (link: DoublerLink) => DoublerClient
+  /** Opens a new doubler game, saving it through `save` before the send. */
+  doublerOpen: (
+    game: DoublerGameParams,
+    save: (created: CreatedDoublerGame) => Promise<void>,
+    options: DoublerSendOptions,
+  ) => Promise<CreatedDoublerGame & { txHash: string }>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

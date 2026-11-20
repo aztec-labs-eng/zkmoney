@@ -6,6 +6,8 @@ export default {
     anyone: "Pay anyone, no account needed. They claim to zk.money or any ETH address.",
   },
   howto: "What is a paylink?",
+  doubler: "Start a double-or-nothing game",
+  doublerLine: "Fund a pot from your balance and share its link. Anyone can play.",
   open: "Open",
   or: "or pick someone",
   recent: "Recent",

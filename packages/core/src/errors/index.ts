@@ -191,6 +191,8 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** A doubler link's fragment or locator payload does not decode. */
+  | "doubler.invalidLink"
   /** A doubler link made with a class this build does not know. */
   | "doubler.unknownClass"
   /** The game has a flip pending, so nobody can bet until it settles. */

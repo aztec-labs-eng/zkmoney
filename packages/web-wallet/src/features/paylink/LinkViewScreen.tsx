@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { serviceStatus, useStore } from "@obsidion/front-core"
 import {
   DEFAULT_CONTRACTS,
+  decodeDoublerInline,
   decodeLinkFragment,
   encodePaylinkInline,
   getHardcodedArtifact,
@@ -25,6 +26,7 @@ import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
+import { DoublerLinkView, ShortDoublerView } from "../doubler/DoublerLinkView/DoublerLinkView"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -33,11 +35,18 @@ import { chainOf, useSession } from "../../session/session"
 export function LinkViewScreen() {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
-  const short = useMemo(() => {
-    const decoded = decodeLinkFragment(fragment)
-    return decoded?.kind === LinkKind.Paylink ? decoded.seed : undefined
+  const short = useMemo(() => decodeLinkFragment(fragment), [fragment])
+  const doubler = useMemo(() => {
+    try {
+      return decodeDoublerInline(fragment)
+    } catch {
+      return undefined
+    }
   }, [fragment])
-  return short ? <ShortLinkView seed={short} /> : <FullLinkView fragment={fragment} />
+  if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
+  if (short?.kind === LinkKind.Doubler) return <ShortDoublerView seed={short.seed} />
+  if (doubler) return <DoublerLinkView link={doubler} fragment={fragment} />
+  return <FullLinkView fragment={fragment} />
 }
 
 function ShortLinkView({ seed }: { seed: Uint8Array }) {

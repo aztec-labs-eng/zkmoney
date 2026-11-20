@@ -142,6 +142,42 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     thrown: "Nothing moved. You can try again.",
     describeError: () => "Nothing moved. You can try again.",
   },
+  "doubler-play": {
+    live: "Flipping",
+    settled: "Flipped",
+    failed: "Flip failed",
+    busy: "Waiting for your flip",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  "doubler-settle": {
+    live: "Landing the coin",
+    settled: "Coin landed",
+    failed: "Couldn't land the coin",
+    busy: "Waiting for the coin to land",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  "doubler-open": {
+    live: "Opening a game",
+    settled: "Game open",
+    failed: "Couldn't open the game",
+    busy: "Waiting for your game to open",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(true),
+  },
+  // Background: nothing lists it.
+  "doubler-sweep": {
+    live: "Moving winnings",
+    failed: "Couldn't move winnings",
+    busy: "Waiting for your winnings",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
 }
 
 export function flowCopy(flow: string): FlowCopy {

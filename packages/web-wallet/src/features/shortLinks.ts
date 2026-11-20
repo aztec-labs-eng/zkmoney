@@ -40,6 +40,16 @@ export function paylinkShareUrl(fragment: string, network: Network): string {
   return seed ? shortPaylinkUrl(seed, network) : `${location.origin}/link#${fragment}`
 }
 
+/** A doubler game's short link from its fragment. */
+export function shortDoublerUrl(shortFragment: string): string {
+  return `${location.origin}/link#${shortFragment}`
+}
+
+/** The URL to pass a doubler game on: its short link when the link carries a seed. */
+export function doublerShareUrl(seed: Uint8Array | undefined, fragment: string): string {
+  return shortDoublerUrl(seed ? encodeLinkFragment(LinkKind.Doubler, seed) : fragment)
+}
+
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
 export function shortRequestUrl(seed: Uint8Array, network: Network): string {
   const fragment = encodeLinkFragment(LinkKind.Request, seed)
