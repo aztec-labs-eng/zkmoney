@@ -3,7 +3,7 @@ import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constant
 import type { PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FakePasskeyCeremony } from "../support/fakePasskeyCeremony"
 
@@ -56,7 +56,6 @@ describe("the device a report says it came from", () => {
     vi.stubGlobal("fetch", fetchMock)
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
   })
 
   afterEach(() => {
@@ -76,6 +75,7 @@ describe("the device a report says it came from", () => {
     bindPasskeyEnvironment(() => earlier)
     const errors = await import("../../src/errors/errorModal")
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
+    root = (await import("../support/uiRoot")).uiRoot(container)
     act(() => root.render(<Host network={Network.SANDBOX} />))
     raise = (title) =>
       act(() => errors.showErrorModal({ title, message: "failed", showReport: true }))

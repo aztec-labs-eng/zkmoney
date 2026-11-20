@@ -10,19 +10,27 @@ const fireEvent = vi.hoisted(() => vi.fn())
 vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 
 import { ProvingStage } from "@obsidion/core/types"
-import { resetModulesAsActiveTab } from "../../support/activeTab"
 import { leaveTestPage } from "../../support/page"
 
 /** Each test is a new page, running as the active tab. */
 async function page() {
-  await resetModulesAsActiveTab()
-  const { trackSubmission } = await import("@obsidion/front-core")
+  vi.resetModules()
+  const { memoryStore, trackSubmission } = await import("@obsidion/front-core")
   const { runOperation } = await import("@obsidion/wallet-features/operations/operations")
   const { flowCancelled } = await import("@obsidion/wallet-features/operations/flowCancelled")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const session = (await import("../../support/operations")).testSession()
-  return { trackSubmission, runOperation, flowCancelled, session, LeaveGuardMount, revokeTab }
+  const tab = memoryStore<"pending" | "active" | "revoked">("active")
+  return {
+    trackSubmission,
+    runOperation,
+    flowCancelled,
+    session,
+    LeaveGuardMount,
+    tab,
+    revoke: () => revokeTab(tab),
+  }
 }
 
 let m: Awaited<ReturnType<typeof page>>
@@ -34,11 +42,11 @@ let saveHash: ((txHash: string) => Promise<void>) | undefined
 
 beforeEach(async () => {
   m = await page()
-  const { LeaveGuardMount } = m
+  const { LeaveGuardMount, tab } = m
   container = document.createElement("div")
   document.body.appendChild(container)
   root = (await import("../../support/page")).pageRoot(container)
-  await act(async () => root.render(<LeaveGuardMount />))
+  await act(async () => root.render(<LeaveGuardMount tab={tab} />))
 })
 
 afterEach(async () => {
@@ -107,7 +115,7 @@ describe("LeaveGuardMount", () => {
   it("lets the page go once another tab has taken over, even mid-proof", async () => {
     await start("op-4")
     expect(leave()).toBe(true)
-    m.revokeTab()
+    m.revoke()
     expect(leave()).toBe(false)
   })
 

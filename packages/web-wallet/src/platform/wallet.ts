@@ -6,7 +6,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { createLogger } from "@aztec-labs/foundation/log"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import type { OpenWallet } from "@obsidion/front-core"
+import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
 import {
   ObsidionWallet,
   type ContractServiceFactory,
@@ -19,7 +19,7 @@ import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
 import { barretenbergWasm } from "./barretenberg"
 import { clearDownloadReloads, isModuleDownloadFailure, takeDownloadReload } from "./moduleDownload"
-import { isActiveTab } from "./storage/activeTab"
+import { isActiveTab, type TabState } from "./storage/activeTab"
 import { reloadPage } from "./storage/walletStorage"
 
 export type PxeTarget = Extract<PxeBootTarget, { kind: "pxe" }>
@@ -103,6 +103,7 @@ async function boot(
   target: PxeTarget,
   create: CreateWallet,
   contractService: ContractServiceFactory,
+  tab: ReadonlyStore<TabState>,
 ) {
   try {
     const wallet = await create(node, target, barretenbergWasm(), contractService)
@@ -112,9 +113,9 @@ async function boot(
       ...provingDevice(),
     })
     clearDownloadReloads()
-    return isActiveTab() ? wallet : reloading()
+    return isActiveTab(tab) ? wallet : reloading()
   } catch (e) {
-    if (!isActiveTab()) return reloading()
+    if (!isActiveTab(tab)) return reloading()
     const error = isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
     if (isModuleDownloadFailure(error) && takeDownloadReload()) {
       void reloadPage()
@@ -124,8 +125,16 @@ async function boot(
   }
 }
 
-/** The page wallet's boot over the active tab's `target`, the wallet built by `create`. */
+/**
+ * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
+ * whether this page still runs the wallet.
+ */
 export const pxeBoot =
-  (node: AztecNode, target: PxeTarget, create: CreateWallet): OpenWallet =>
+  (
+    node: AztecNode,
+    target: PxeTarget,
+    create: CreateWallet,
+    tab: ReadonlyStore<TabState>,
+  ): OpenWallet =>
   (contractService) =>
-    boot(node, target, create, contractService)
+    boot(node, target, create, contractService, tab)

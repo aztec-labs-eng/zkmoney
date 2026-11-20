@@ -283,7 +283,7 @@ export async function seedDemo(
   }
 
   // Demo mode runs no active-tab lifecycle, so the seed marks this page as the active tab.
-  activateTab()
+  activateTab(page.tabState)
   const now = Date.now()
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())

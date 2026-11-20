@@ -25,7 +25,6 @@ import type { Page, PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
 import { createPxeStore, opfsAvailable } from "@obsidion/front-core/opfs"
-import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
 import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
 import {
@@ -90,7 +89,7 @@ async function openPxeStore(
 
 function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
   const { config } = page
-  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey))
+  const node = sendOnlyWhileActive(createNode(config.nodeUrl, config.nodeApiKey), page.tabState)
   let reads: ReturnType<typeof identityReads> | undefined
   let identity: Promise<ChainIdentity> | undefined
   let l1RpcSimulates: Promise<void> | undefined
@@ -110,7 +109,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       reads ??= identityReads(config, node)
       if (!isPayPath(location.pathname)) warmPxe()
       // The fresh-origin check must not see this page's own database.
-      await originWasFresh()
+      await page.freshOrigin.check()
       await openWalletStore(config.profileRollupVersion, { persistent: await opfsAvailable() })
       try {
         // A retired database's preferences first: the device load carries older builds'
@@ -167,6 +166,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
           createWallet(config, page.pace, page.prover, (token) =>
             page.chain.tokenImmutablesOf(token.toString()).read(),
           ),
+          page.tabState,
         ),
       )
       bindWalletAuth(page.auth, page.wallet, () => accountsOfSession(page.current))
@@ -178,8 +178,8 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
       page.activeSince.set(Date.now())
     },
-    activate: activateTab,
-    revoke: revokeTab,
+    activate: () => activateTab(page.tabState),
+    revoke: () => revokeTab(page.tabState),
     reload: () => void reloadPage(),
   }
 }

@@ -1,9 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
-import { createElement, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import { createElement } from "react"
+import type { Root } from "react-dom/client"
 import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
+import { QueryClient } from "@tanstack/react-query"
 import {
   createPageWallet,
   createProver,
@@ -93,6 +94,9 @@ import { networkReadiness } from "@obsidion/wallet-features/flows/cutover/networ
 import { l1PublicClient } from "../../src/config/oxideTuple"
 import { pageBackupReminder } from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { createWalletPrompt } from "@obsidion/front-core"
+import type { TabState } from "../../src/platform/storage/activeTab"
+import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
+import { uiRoot } from "./uiRoot"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -157,17 +161,11 @@ export function leaveTestPage(): void {
   testCore().current.served = undefined
 }
 
-/** A root whose trees render under the suite page's session, as the page entry's do. */
-export function pageRoot(container: Element | DocumentFragment): Root {
-  const root = createRoot(container)
-  return {
-    render: (children: ReactNode) =>
-      root.render(
-        createElement(CurrentSessionContext.Provider, { value: testCore().current }, children),
-      ),
-    unmount: () => root.unmount(),
-  }
-}
+/** A root whose trees render under the suite page's session, as the wallet entry's do. */
+export const pageRoot = (container: Element | DocumentFragment): Root =>
+  uiRoot(container, (children) =>
+    createElement(CurrentSessionContext.Provider, { value: testCore().current }, children),
+  )
 
 /** The suite page's device keys as saved. */
 export const committed = () => testCore().device.get()
@@ -222,6 +220,8 @@ export function testPage(
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
   const provers = browserProvers(noirWasm, browserHost(testCore().current).telemetry)
+  // Suites run as the active tab; takeover suites revoke it.
+  const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
   const pace = createPace()
   const visible = memoryStore(true).readonly
@@ -323,6 +323,10 @@ export function testPage(
       query,
     ),
     activeTab: { attempts: 0 },
+    tabState,
+    freshOrigin: createFreshOrigin(),
+    endpointHolds: memoryStore(0),
+    queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),
     // A suite's page reads no slot grid.
