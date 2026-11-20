@@ -20,7 +20,7 @@ There are no barrels. Each file is its own entry: `@obsidion/wallet-features/<do
 
 | Command | What it checks |
 | --- | --- |
-| `pnpm typecheck` | tsc with `lib: ["ES2022"]` and no DOM or Node types, then ESLint: the wallet rules (`@obsidion/lint-config`, with all of `src/` on the engine list) and this package's own rules in `eslint.config.mjs`. |
+| `pnpm typecheck` | tsc with front-core's compiler options, since it reads front-core's source, and no Node types. The DOM types compile, so the browser-global rule below is what keeps them out. Then ESLint: the wallet rules (`@obsidion/lint-config`, with all of `src/` on the engine list) and this package's own rules in `eslint.config.mjs`. |
 | `pnpm test` | The node tests. `test/eslintConfig.test.ts` lints fixture snippets to prove each of this package's rules fires. |
 | `pnpm test:hermes` | Metro bundles every source file for iOS and Android with React Native's Babel transformer, and the Hermes compiler from `hermes-compiler` compiles each bundle. It needs Linux x64 or macOS. CI3 runs it (`scripts/test-cmds.sh`). |
 
