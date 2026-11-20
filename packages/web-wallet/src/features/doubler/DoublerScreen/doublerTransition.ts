@@ -19,6 +19,11 @@ export interface DoublerFlowState {
   outcome?: FlipOutcome
   /** The pending flip's side, once its round is out, whoever placed it. */
   revealed?: RevealedFlip
+  /**
+   * This wallet's flip whose result was shown and closed. The chain still shows it pending until its settle lands, and
+   * it is never tossed or judged again: reopening it shows the same result.
+   */
+  finished?: { flip: PlacedFlip; outcome: FlipOutcome }
 }
 
 export type DoublerEvent =
@@ -35,6 +40,8 @@ export type DoublerEvent =
   | { type: "playFailed"; code: ErrorCode }
   | { type: "betFailed"; flip: bigint; code: ErrorCode }
   | { type: "resume"; flip: PlacedFlip }
+  /** The player asks to see their pending flip. */
+  | { type: "reopen"; flip: PlacedFlip }
   | { type: "outcome"; flip: bigint; outcome: FlipOutcome }
   | { type: "revealed"; revealed: RevealedFlip }
   | { type: "landed" }
@@ -85,7 +92,12 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
       // The coin went up on the passkey's approval; the bet then never landed. Back to the pot, with why.
       if (s.flip?.flip !== e.flip || s.outcome) return s
       return { ...s, view: "pot", flip: undefined, sheet: true, offered: s.flip.pot, error: e.code }
+    case "reopen":
+      if (s.finished?.flip.flip === e.flip.flip)
+        return { ...s, view: "result", flip: s.finished.flip, outcome: s.finished.outcome }
+      return doublerTransition(s, { type: "resume", flip: e.flip })
     case "resume":
+      if (s.finished?.flip.flip === e.flip.flip) return s
       // Only a flip the screen does not hold yet: a shown one keeps its send time.
       // A flip the chain shows is sent, whatever its tx hash told.
       if (s.flip?.flip === e.flip.flip)
@@ -99,8 +111,14 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
     case "landed":
       return s.outcome && s.view === "flip" ? { ...s, view: "result" } : s
     case "showPot":
-      return s.view === "result"
-        ? { ...s, view: "pot", flip: undefined, outcome: undefined }
+      return s.view === "result" && s.flip && s.outcome
+        ? {
+            ...s,
+            view: "pot",
+            flip: undefined,
+            outcome: undefined,
+            finished: { flip: s.flip, outcome: s.outcome },
+          }
         : { ...s, view: "pot" }
   }
 }

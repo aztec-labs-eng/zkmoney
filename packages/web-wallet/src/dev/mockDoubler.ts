@@ -19,6 +19,7 @@ import {
   type DoublerClient,
   type DoublerConfig,
   type DoublerGame,
+  type DoublerPastFlip,
   type PendingFlip,
 } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
@@ -43,6 +44,8 @@ interface MockDef {
   beaten?: boolean
   /** This wallet opened the game, so it withdraws the treasury; `"fails"` reverts the withdrawal. */
   admin?: true | "fails"
+  /** The game's six flips before the pot shows past flips. */
+  history?: true
 }
 
 export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
@@ -55,7 +58,45 @@ export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
   "expired": { wins: true, hoursLeft: -1 },
   "admin": { wins: true, hoursLeft: 30, admin: true },
   "admin-failed": { wins: true, hoursLeft: 30, admin: "fails" },
+  "history": { wins: true, hoursLeft: 30, history: true },
 }
+
+/** What a mock win pays: the pot and its stake, less a 2.5% cut. */
+const payoutOf = (stake: bigint) => stake * 2n - (stake * 250n) / 10_000n
+
+/** Flips 0 to 5, newest first, that leave the $40 pot: losses double it, wins reseed it at $10. */
+const PAST: DoublerPastFlip[] = [
+  { flip: 5n, heads: true, stake: 20n * E, won: false, payout: 0n, potAfter: 40n * E, mine: false },
+  { flip: 4n, heads: false, stake: 10n * E, won: false, payout: 0n, potAfter: 20n * E, mine: true },
+  {
+    flip: 3n,
+    heads: true,
+    stake: 20n * E,
+    won: true,
+    payout: payoutOf(20n * E),
+    potAfter: 10n * E,
+    mine: false,
+  },
+  { flip: 2n, heads: true, stake: 10n * E, won: false, payout: 0n, potAfter: 20n * E, mine: false },
+  {
+    flip: 1n,
+    heads: false,
+    stake: 20n * E,
+    won: true,
+    payout: payoutOf(20n * E),
+    potAfter: 10n * E,
+    mine: true,
+  },
+  {
+    flip: 0n,
+    heads: false,
+    stake: 10n * E,
+    won: false,
+    payout: 0n,
+    potAfter: 20n * E,
+    mine: false,
+  },
+]
 
 /** The mock's link, which the dev route opens. */
 function mockDoublerFragment(config: Pick<WebWalletConfig, "l1ChainId">): string {
@@ -97,6 +138,24 @@ function fakeDoubler(def: MockDef, wait: number) {
     heads: true,
     player: AztecAddress.ZERO,
     flips: 6n,
+  }
+  let past = def.history ? PAST : []
+  /** Settles the pending flip as the mock says it lands, and keeps it in the history. */
+  const settleFlip = () => {
+    if (!flip) return undefined
+    const { wins, heads, stake, mine } = flip
+    const payout = wins ? payoutOf(stake) : 0n
+    game = {
+      ...game,
+      pot: wins ? config.seed : game.pot + stake,
+      stake: 0n,
+      flips: game.flips + 1n,
+      openedAt: now(),
+    }
+    past = [{ flip: flip.flip, heads, stake, won: wins, payout, potAfter: game.pot, mine }, ...past]
+    const result = { flip: flip.flip, heads: wins === heads, won: wins, payout }
+    flip = undefined
+    return result
   }
   /** The pending flip, its bet's block found from `foundAt`, ms. */
   let flip: (PendingFlip & { wins: boolean; foundAt: number }) | undefined
@@ -141,14 +200,7 @@ function fakeDoubler(def: MockDef, wait: number) {
       if (flip) {
         if (!flip.targetRound || Date.now() < roundAt(config, flip.targetRound))
           throw new WalletError("doubler.roundNotOut", "the pending flip's round is not out")
-        game = {
-          ...game,
-          pot: flip.wins ? config.seed : game.pot + flip.stake,
-          stake: 0n,
-          flips: game.flips + 1n,
-          openedAt: now(),
-        }
-        flip = undefined
+        settleFlip()
       }
       if (expectedPot !== game.pot)
         throw new WalletError("doubler.potMoved", "stake must match the pot")
@@ -166,17 +218,8 @@ function fakeDoubler(def: MockDef, wait: number) {
       if (!flip?.targetRound || Date.now() < roundAt(config, flip.targetRound))
         throw new WalletError("doubler.roundNotOut", "the pending flip's round is not out")
       await sleep(PROVE_MS)
-      const { wins, heads, stake } = flip
-      const payout = wins ? stake * 2n - (stake * config.feeBps) / 10_000n : 0n
-      const result = { flip: flip.flip, heads: wins === heads, won: wins, payout }
-      game = {
-        ...game,
-        pot: wins ? config.seed : game.pot + stake,
-        stake: 0n,
-        flips: game.flips + 1n,
-        openedAt: now(),
-      }
-      flip = undefined
+      const result = settleFlip()
+      if (!result) throw new WalletError("doubler.noFlipPending")
       return result
     },
     sweep: async () => 0n,
@@ -190,6 +233,7 @@ function fakeDoubler(def: MockDef, wait: number) {
       return txHash
     },
     prepare: async () => undefined,
+    history: async () => past,
   }
   const reveal = async (round: bigint): Promise<boolean> => {
     if (Date.now() < roundAt(config, round)) throw new WalletError("unknown", "round not published")

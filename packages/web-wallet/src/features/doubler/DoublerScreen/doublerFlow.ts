@@ -188,7 +188,7 @@ export function openDoublerFlow(
       const pending = snapshot?.pending
       if (snapshot && pending?.mine)
         dispatch({
-          type: "resume",
+          type: "reopen",
           flip: {
             flip: pending.flip,
             pot: snapshot.game.pot,

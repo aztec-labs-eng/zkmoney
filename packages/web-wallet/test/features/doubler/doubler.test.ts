@@ -175,6 +175,22 @@ describe("doublerTransition", () => {
     expect(run([{ type: "resume", flip: placed }], proving).flip?.proving).toBeUndefined()
   })
 
+  it("never tosses or judges a closed result again while the chain still shows its flip pending", () => {
+    const won = { won: true, landedHeads: true, stake: placed.stake, payout: 79n }
+    const closed = run([
+      { type: "played", flip: placed },
+      { type: "outcome", flip: placed.flip, outcome: won },
+      { type: "landed" },
+      { type: "showPot" },
+    ])
+    expect(closed).toMatchObject({ view: "pot", flip: undefined, outcome: undefined })
+    expect(run([{ type: "resume", flip: { ...placed, pot: 1n } }], closed)).toEqual(closed)
+    const reopened = run([{ type: "reopen", flip: placed }], closed)
+    expect(reopened).toMatchObject({ view: "result", flip: placed, outcome: won })
+    const lost = { won: false, landedHeads: false, stake: placed.stake, payout: 0n }
+    expect(run([{ type: "outcome", flip: placed.flip, outcome: lost }], reopened).outcome).toBe(won)
+  })
+
   it("resumes a held flip without replacing it", () => {
     const flipping = run([{ type: "played", flip: placed }, { type: "showPot" }])
     expect(run([{ type: "resume", flip: { ...placed, pot: 1n } }], flipping)).toMatchObject({

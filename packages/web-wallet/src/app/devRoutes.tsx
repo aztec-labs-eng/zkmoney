@@ -232,6 +232,7 @@ const DOUBLER_MOCKS = {
   "expired": { group: DOUBLER, about: "Nobody played for 48h" },
   "admin": { group: DOUBLER, about: "Your game: its treasury shows, and a withdrawal lands" },
   "admin-failed": { group: DOUBLER, about: "Your game: the treasury withdrawal fails" },
+  "history": { group: DOUBLER, about: "Six past flips under the pot, two of them yours" },
 } satisfies Record<string, MockListing>
 
 const GAME_MOCKS = {

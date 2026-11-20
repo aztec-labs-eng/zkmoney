@@ -28,6 +28,7 @@ import {
   type DoublerReadDeps,
   type DoublerGame,
   type DoublerGameParams,
+  type DoublerPastFlip,
   type DoublerSendOptions,
   type PendingFlip,
 } from "@obsidion/sdk"
@@ -61,6 +62,8 @@ export interface FollowedFlip {
 export interface SessionDoubler {
   /** The game's state per full link fragment, read again while a screen shows it. */
   snapshot: Query<[fragment: string], DoublerSnapshot>
+  /** The game's settled flips, newest first, per fragment and settled flip count: a new count reads them again. */
+  history: Query<[fragment: string, flips: string], DoublerPastFlip[]>
   /** The side a drand round lands a flip on, from its verified beacon; a backoff retries until it is published. */
   reveal: Query<[round: string], boolean>
   /** The client of a full link fragment, built once per session. */
@@ -269,6 +272,10 @@ export function sessionDoubler({
       },
       poll: DOUBLER_POLL_MS,
       stale: DOUBLER_POLL_MS,
+    }),
+    history: query<[fragment: string, flips: string], DoublerPastFlip[]>("doublerHistory", {
+      load: async (fragment) => (await client(fragment)).history(),
+      final: () => true,
     }),
     classId: query<[], string>("doublerClassId", {
       load: async () => (await doublerClassId()).toString(),

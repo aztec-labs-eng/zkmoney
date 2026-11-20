@@ -8,7 +8,7 @@ import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec-labs/foundatio
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
 import { siloNullifier } from "@aztec-labs/stdlib/hash"
-import type { DoublerConfig, DoublerGame, FlipResult } from "./types.js"
+import type { DoublerConfig, DoublerGame, DoublerPastFlip, FlipResult } from "./types.js"
 
 /** drand evmnet's seconds per round (`DRAND_PERIOD`). */
 export const DRAND_PERIOD = 3n
@@ -175,6 +175,37 @@ export function decodeFlipResult(
     won: !lost,
     payout: lost ? 0n : winnerPayout(before, feeBps),
   }
+}
+
+/**
+ * The settled flips among a game's note states, newest first. `games` holds every state in the order the game wrote
+ * them: by flips, then by the note's position. A state with a stake is a bet, and its settle is the first state after it
+ * one flip on. When the next bet's batch settled it, the settled state was written and spent in that one tx and never
+ * kept, so the next bet's state stands in: a play changes only the stake, side and player, so its pot and treasury are
+ * the settle's.
+ */
+export function flipHistory(
+  games: readonly DoublerGame[],
+  feeBps: bigint,
+): (Omit<DoublerPastFlip, "mine"> & { player: AztecAddress })[] {
+  const past = games.flatMap((bet, i) => {
+    if (bet.stake === 0n) return []
+    const after = games.slice(i + 1).find((g) => g.flips === bet.flips + 1n)
+    if (!after) return []
+    const lost = after.pot === bet.pot + bet.stake && after.treasury === bet.treasury
+    return [
+      {
+        flip: bet.flips,
+        heads: bet.heads,
+        stake: bet.stake,
+        won: !lost,
+        payout: lost ? 0n : winnerPayout(bet, feeBps),
+        potAfter: after.pot,
+        player: bet.player,
+      },
+    ]
+  })
+  return past.reverse()
 }
 
 /**

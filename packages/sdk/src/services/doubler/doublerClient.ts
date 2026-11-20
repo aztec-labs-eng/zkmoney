@@ -81,6 +81,7 @@ import {
   decodeFlipResult,
   decodeGame,
   DRAND_EVMNET_GENESIS,
+  flipHistory,
   potAfterSettle,
   gameNoteFields,
   headsFromSignature,
@@ -95,6 +96,7 @@ import { computeSettleWitness, fetchBeacon } from "./drandWitness.js"
 import type {
   CreatedDoublerGame,
   DoublerClient,
+  DoublerPastFlip,
   DoublerConfig,
   DoublerGame,
   DoublerGameParams,
@@ -505,8 +507,11 @@ export async function createDoublerClient(
     }
     const flip = prior ? game.flips + 1n : game.flips
     // Started before the passkey prompt and awaited after it: on a prepared side it is already done.
-    const ready = prepareBet(flip, expectedPot, heads)
-    ready.catch(() => undefined)
+    // Held as its outcome, so a failure meanwhile is not unhandled; it is thrown where the bet needs it.
+    const ready = prepareBet(flip, expectedPot, heads).then(
+      (prepared) => ({ prepared }),
+      (error: unknown) => ({ error }),
+    )
     const signedDeps = await signing()
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
@@ -539,7 +544,9 @@ export async function createDoublerClient(
       chainInfo,
     )
     options?.onAuthorized?.()
-    const { playCall } = await ready
+    const outcome = await ready
+    if ("error" in outcome) throw outcome.error
+    const { playCall } = outcome.prepared
     const txHash = await sendTeeBatch(
       signedDeps,
       await tokenContract(),
@@ -663,8 +670,8 @@ export async function createDoublerClient(
     return decodeFlipResult(before, await readGame(), config.feeBps)
   }
 
-  /** Every bet account this wallet placed a flip of this game from: each pending state the game's notes kept names one. */
-  const placedBets = async (): Promise<BetAccount[]> => {
+  /** Every state the game's notes kept, spent or not, in the order the game wrote them: by flips, then by position. */
+  const gameStates = async (): Promise<DoublerGame[]> => {
     const storageSlot = doubler.artifact.storageLayout.game?.slot
     if (!storageSlot) throw new WalletError("invariant", "the doubler artifact has no game storage")
     const notes = await wallet.getNotes({
@@ -674,15 +681,44 @@ export async function createDoublerClient(
       status: NoteStatus.ACTIVE_OR_NULLIFIED,
       scopes: [gameAddress],
     })
+    return notes
+      .map((n) => ({ ...n, game: decodeGame(gameNoteFields(n.note.items)) }))
+      .sort(
+        (a, b) =>
+          Number(a.game.flips - b.game.flips) ||
+          a.l2BlockNumber - b.l2BlockNumber ||
+          a.txIndexInBlock - b.txIndexInBlock ||
+          a.noteIndexInTx - b.noteIndexInTx,
+      )
+      .map(({ game }) => game)
+  }
+
+  /** Whether this wallet placed flip `flip` of `pot` on `heads` from `player`: never without a signer. */
+  const isMine = async (flip: bigint, pot: bigint, heads: boolean, player: AztecAddress) =>
+    signer !== undefined && (await betAccount(flip, pot, heads)).address.equals(player)
+
+  /** Every bet account this wallet placed a flip of this game from: each pending state the game's notes kept names one. */
+  const placedBets = async (): Promise<BetAccount[]> => {
     const placed = await Promise.all(
-      notes.map(async ({ note }) => {
-        const game = decodeGame(gameNoteFields(note.items))
+      (
+        await gameStates()
+      ).map(async (game) => {
         if (game.stake === 0n) return undefined
         const bet = await betAccount(game.flips, game.stake, game.heads)
         return bet.address.equals(game.player) ? bet : undefined
       }),
     )
     return placed.filter((bet) => bet !== undefined)
+  }
+
+  const history = async (): Promise<DoublerPastFlip[]> => {
+    const [games, config] = await Promise.all([gameStates(), readConfig()])
+    return Promise.all(
+      flipHistory(games, config.feeBps).map(async ({ player, ...past }) => ({
+        ...past,
+        mine: await isMine(past.flip, past.stake, past.heads, player),
+      })),
+    )
   }
 
   // Each bet account takes one transfer, and `publish_da` takes the last call.
@@ -797,6 +833,7 @@ export async function createDoublerClient(
     settle,
     sweep,
     withdrawTreasury,
+    history,
   }
 }
 

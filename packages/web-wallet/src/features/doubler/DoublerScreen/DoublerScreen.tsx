@@ -12,6 +12,7 @@ import { doublerAmount, doublerScene, flipLandsAt, playablePot, winPayout } from
 import shared from "../doubler.module.css"
 import { FlipView } from "../FlipView/FlipView"
 import { PotView } from "../PotView/PotView"
+import { HistorySection } from "../HistorySection/HistorySection"
 import { ResultView } from "../ResultView/ResultView"
 import { SideSheet } from "../SideSheet/SideSheet"
 import { TreasurySection } from "../TreasurySection/TreasurySection"
@@ -105,6 +106,7 @@ export function DoublerScreen({
         onPlay={() => (!account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot))}
         onShowFlip={flow.showFlip}
       />
+      <HistorySection fragment={fragment} flips={game.flips} />
       {account && <TreasurySection fragment={fragment} game={game} config={config} />}
       {s.sheet && s.offered !== undefined && (
         <SideSheet

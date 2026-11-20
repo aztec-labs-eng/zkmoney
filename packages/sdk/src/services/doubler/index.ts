@@ -10,6 +10,7 @@ export {
   betMarkerNullifier,
   decodeFlipResult,
   DRAND_EVMNET_GENESIS,
+  flipHistory,
   headsFromSignature,
   roundAtOrAfter,
   roundPublishedAt,

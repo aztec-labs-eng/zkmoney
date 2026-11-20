@@ -69,6 +69,21 @@ export interface SettleWitness {
   sIdx: number
 }
 
+/** A settled flip of a game, read off the game's own notes. */
+export interface DoublerPastFlip {
+  flip: bigint
+  /** The side the player called. */
+  heads: boolean
+  stake: bigint
+  won: boolean
+  /** What the player got back, 0n on a loss. */
+  payout: bigint
+  /** The pot its settle left: the pot doubled after a loss, the seed (or 0) after a win. */
+  potAfter: bigint
+  /** Whether this wallet placed it, from one of its own bet addresses; false without a signer. */
+  mine: boolean
+}
+
 export interface FlipResult {
   flip: bigint
   heads: boolean
@@ -127,6 +142,11 @@ export interface DoublerClient {
     expectedPot: bigint,
     options?: DoublerPlayOptions,
   ): Promise<{ txHash: string; flip: bigint }>
+  /**
+   * The game's settled flips, newest first, from its notes: anyone holding the link can read them, and nothing is
+   * simulated.
+   */
+  history(): Promise<DoublerPastFlip[]>
   /** Settles the pending flip once its round is out. Anyone holding the link can. */
   settle(options?: DoublerSendOptions): Promise<FlipResult>
   /**
