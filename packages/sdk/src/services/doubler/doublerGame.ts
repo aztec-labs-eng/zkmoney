@@ -17,10 +17,11 @@ export const DRAND_PERIOD = 3n
 export const DRAND_EVMNET_GENESIS = 1_727_521_075n
 
 /**
- * Seconds from a bet's block to the round that decides it in production games: one 72 s slot, since a block can be
- * built up to a slot after its timestamp, plus 3 s for the block to reach the network.
+ * Seconds from a bet's block to the round that decides it in production games. A block carries the start of the slot
+ * it is built for, and validators reject any proposal for that slot received later than one L1 slot and one block
+ * before that start. So with an honest committee a bet's slot is fixed before its timestamp, and 3 s is margin.
  */
-export const SETTLE_DELAY = 75n
+export const SETTLE_DELAY = 3n
 
 /** `BET_SEPARATOR`: "DBET". */
 const BET_SEPARATOR = 0x44424554
