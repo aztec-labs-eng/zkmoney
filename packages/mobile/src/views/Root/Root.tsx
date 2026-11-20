@@ -145,53 +145,55 @@ export function Root({ engine, testPasskey }: Props) {
           )
         }
       >
-        {person ? (
-          <ContactScreen
-            key={person.tag}
-            engine={engine}
-            account={account}
-            person={person}
-            onBack={() => setPerson(undefined)}
-            onRemoved={openContacts}
-            onSend={(tag) => pay({ kind: "tag", tag })}
-            onOpen={setDetail}
-          />
-        ) : (
-          <>
-            {tab === "home" && (
-              <HomeScreen
-                account={account}
-                onReceive={() => open("request")}
-                onSend={() => open("send")}
-                onOpen={setDetail}
-                onViewAll={() => open("activity")}
-              />
-            )}
-            {tab === "activity" && (
-              <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
-            )}
-            {tab === "send" && (
-              <SendScreen
-                contacts={account.contacts}
-                onPaylink={() => pay({ kind: "link" })}
-                onExplain={() => setExplaining(true)}
-                onPick={(tag) => pay({ kind: "tag", tag })}
-                onAll={openContacts}
-              />
-            )}
-            {tab === "request" && (
-              <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
-            )}
-            {tab === "contacts" && (
-              <ContactsScreen
-                engine={engine}
-                account={account}
-                onBack={() => open(contactsFrom)}
-                onOpen={setPerson}
-              />
-            )}
-          </>
-        )}
+        {(page, over) =>
+          over && person ? (
+            <ContactScreen
+              key={person.tag}
+              engine={engine}
+              account={account}
+              person={person}
+              onBack={() => setPerson(undefined)}
+              onRemoved={openContacts}
+              onSend={(tag) => pay({ kind: "tag", tag })}
+              onOpen={setDetail}
+            />
+          ) : (
+            <>
+              {page === "home" && (
+                <HomeScreen
+                  account={account}
+                  onReceive={() => open("request")}
+                  onSend={() => open("send")}
+                  onOpen={setDetail}
+                  onViewAll={() => open("activity")}
+                />
+              )}
+              {page === "activity" && (
+                <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
+              )}
+              {page === "send" && (
+                <SendScreen
+                  contacts={account.contacts}
+                  onPaylink={() => pay({ kind: "link" })}
+                  onExplain={() => setExplaining(true)}
+                  onPick={(tag) => pay({ kind: "tag", tag })}
+                  onAll={openContacts}
+                />
+              )}
+              {page === "request" && (
+                <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
+              )}
+              {page === "contacts" && (
+                <ContactsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open(contactsFrom)}
+                  onOpen={setPerson}
+                />
+              )}
+            </>
+          )
+        }
       </Shell>
     )
   }
