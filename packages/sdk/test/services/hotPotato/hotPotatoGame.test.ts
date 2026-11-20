@@ -162,13 +162,31 @@ describe("hot potato refusals", () => {
     ["Assertion failed: price moved", "hotPotato.priceMoved"],
     ["Assertion failed: game moved", "hotPotato.priceMoved"],
     ["Assertion failed: timer ran out", "hotPotato.timerRanOut"],
+    ["Invalid tx: Invalid expiration timestamp", "hotPotato.timerRanOut"],
     ["Assertion failed: timer still running", "hotPotato.timerRunning"],
     ["Assertion failed: game over", "hotPotato.over"],
     ["Assertion failed: nobody grabbed", "hotPotato.noHolder"],
     ["Assertion failed: someone grabbed", "hotPotato.grabbed"],
     ["Assertion failed: only admin", "hotPotato.notAdmin"],
+    ["Assertion failed: Balance too low", "hotPotato.balanceTooLow"],
+    ["Assertion failed: allowance exhausted", "hotPotato.allowanceExhausted"],
+    ["Assertion failed: Gas settings exceed whitelist max_fee", "hotPotato.feesTooHigh"],
+    ["Assertion failed: insufficient fee payer balance", "hotPotato.sponsorshipPaused"],
+    ["Circuit execution failed: The gas used exceeds the gas limits", "tx.overGasLimit"],
   ])("reads %s as %s", (message, code) => {
     expect(hotPotatoRefusal(new Error(message))).toMatchObject({ code })
+  })
+
+  it("reads a refusal wrapped in an error cause", () => {
+    const wrapped = new Error("sendTx failed", {
+      cause: new Error("Assertion failed: Balance too low"),
+    })
+    expect(hotPotatoRefusal(wrapped)).toMatchObject({ code: "hotPotato.balanceTooLow" })
+  })
+
+  it("keeps an existing WalletError as-is", () => {
+    const existing = hotPotatoRefusal(new Error("Assertion failed: price moved"))
+    expect(hotPotatoRefusal(existing)).toBe(existing)
   })
 
   it("passes any other failure through", () => {

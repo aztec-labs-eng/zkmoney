@@ -234,6 +234,14 @@ export type ErrorCode =
   | "hotPotato.grabbed"
   /** A new game's terms are outside what the contract takes. */
   | "hotPotato.invalidTerms"
+  /** The account's balance is too low to cover the grab price or seed. */
+  | "hotPotato.balanceTooLow"
+  /** The account has no sponsored transactions left right now. */
+  | "hotPotato.allowanceExhausted"
+  /** Network fees exceed what the ClaimFPC sponsors at right now. */
+  | "hotPotato.feesTooHigh"
+  /** The ClaimFPC has too little fee juice to sponsor right now. */
+  | "hotPotato.sponsorshipPaused"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

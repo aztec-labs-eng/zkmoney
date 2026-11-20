@@ -57,6 +57,8 @@ export interface HotPotatoState {
   lastGrab?: GrabBlock
   /** When the holder wins, unix seconds: the last grab's block timestamp plus the timer. */
   deadline?: bigint
+  /** The latest block's timestamp when the game was read, unix seconds; set while the clock runs. */
+  chainTime?: bigint
   /** Whether this wallet holds the potato, from one of its own one-time accounts; false without a signer. */
   mine: boolean
   /** Whether this wallet opened the game. */

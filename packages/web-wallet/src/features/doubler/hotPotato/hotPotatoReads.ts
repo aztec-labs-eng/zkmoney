@@ -97,7 +97,6 @@ export function sessionHotPotato({
     state: query<[fragment: string], HotPotatoState>("hotPotatoState", {
       load: async (fragment) => (await client(fragment)).state(),
       poll: HOT_POTATO_POLL_MS,
-      stale: HOT_POTATO_POLL_MS,
     }),
     history: query<[fragment: string, grabs: string], PastGrab[]>("hotPotatoHistory", {
       load: async (fragment) => (await client(fragment)).history(),

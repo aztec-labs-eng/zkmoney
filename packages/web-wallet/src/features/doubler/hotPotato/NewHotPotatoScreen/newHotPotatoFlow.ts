@@ -13,6 +13,8 @@ export interface NewHotPotatoState {
   confirming?: HotPotatoParams
   opening: boolean
   error?: ErrorCode
+  /** The caught error behind `error`, so passkey policy refusals keep their own copy. */
+  failure?: unknown
   /** The opened game's link to share. */
   opened?: string
 }
@@ -53,10 +55,12 @@ export function openNewHotPotatoFlow(
         )
         state.set({ opening: false, opened: shortDoublerUrl(opened.shortFragment) })
       } catch (e) {
+        if (!isFlowCancelled(e)) console.warn("[hot-potato] open failed", e)
         state.set({
           confirming,
           opening: false,
           error: isFlowCancelled(e) ? undefined : failureCodeOf(e),
+          failure: isFlowCancelled(e) ? undefined : e,
         })
       }
     },

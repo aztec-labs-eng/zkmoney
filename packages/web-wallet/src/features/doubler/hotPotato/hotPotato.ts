@@ -21,6 +21,14 @@ export type HotPotatoScene =
   /** The opener ended it before anyone grabbed. */
   | { kind: "cancelled" }
 
+/**
+ * The clock a game screen measures its deadline against, ms: wall time, or the chain's latest block timestamp when
+ * the chain is ahead (a warped sandbox, or a slow device clock).
+ */
+export function hotPotatoClock(state: Pick<HotPotatoState, "chainTime">, now: number): number {
+  return state.chainTime !== undefined ? Math.max(now, Number(state.chainTime) * 1000) : now
+}
+
 /** What the game screen shows at `now`, ms. */
 export function hotPotatoScene(state: HotPotatoState, now: number): HotPotatoScene {
   const { game, mine } = state
@@ -31,7 +39,9 @@ export function hotPotatoScene(state: HotPotatoState, now: number): HotPotatoSce
   if (game.grabs === 0n) return { kind: "cold" }
   if (state.deadline === undefined) return { kind: "landing", mine }
   const endsAt = Number(state.deadline) * 1000
-  return now >= endsAt ? { kind: "ranOut", mine } : { kind: "ticking", endsAt, mine }
+  return hotPotatoClock(state, now) >= endsAt
+    ? { kind: "ranOut", mine }
+    : { kind: "ticking", endsAt, mine }
 }
 
 /** Whether a grab can be tried in `scene`. */
