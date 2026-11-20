@@ -139,21 +139,42 @@ export function grabHistory(
 }
 
 /**
- * Turns a contract refusal in a failed simulation into its typed error, so a screen can say what happened; any other
- * error passes through.
+ * Turns a known contract, token, gas, or sponsorship refusal in a failed simulation or send into its typed error,
+ * walking the error's `cause` chain so wrapped refusals still surface; any other error passes through.
  */
 export function hotPotatoRefusal(error: unknown): unknown {
-  const message = error instanceof Error ? error.message : String(error)
-  const refusals: [string, ErrorCode][] = [
-    ["price moved", "hotPotato.priceMoved"],
-    ["game moved", "hotPotato.priceMoved"],
-    ["timer ran out", "hotPotato.timerRanOut"],
-    ["timer still running", "hotPotato.timerRunning"],
-    ["game over", "hotPotato.over"],
-    ["nobody grabbed", "hotPotato.noHolder"],
-    ["someone grabbed", "hotPotato.grabbed"],
-    ["only admin", "hotPotato.notAdmin"],
+  const refusals: [RegExp, ErrorCode][] = [
+    [/price moved/i, "hotPotato.priceMoved"],
+    [/game moved/i, "hotPotato.priceMoved"],
+    [/timer ran out/i, "hotPotato.timerRanOut"],
+    [/invalid expiration timestamp/i, "hotPotato.timerRanOut"],
+    [/timer still running/i, "hotPotato.timerRunning"],
+    [/game over/i, "hotPotato.over"],
+    [/nobody grabbed/i, "hotPotato.noHolder"],
+    [/someone grabbed/i, "hotPotato.grabbed"],
+    [/only admin/i, "hotPotato.notAdmin"],
+    [/balance too low/i, "hotPotato.balanceTooLow"],
+    [/allowance exhausted/i, "hotPotato.allowanceExhausted"],
+    [/gas settings exceed whitelist max_fee/i, "hotPotato.feesTooHigh"],
+    [/insufficient fee payer balance/i, "hotPotato.sponsorshipPaused"],
+    [
+      /(gas used exceeds|exceeds? (?:the )?gas limits?|ProvenGasExceedsLimitsError)/i,
+      "tx.overGasLimit",
+    ],
   ]
-  const found = refusals.find(([text]) => message.includes(text))
-  return found ? new WalletError(found[1], message) : error
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  for (
+    let depth = 0;
+    current !== undefined && current !== null && depth < 8 && !seen.has(current);
+    depth++
+  ) {
+    seen.add(current)
+    if (current instanceof WalletError) return current
+    const message = current instanceof Error ? current.message : String(current)
+    const found = refusals.find(([pattern]) => pattern.test(message))
+    if (found) return new WalletError(found[1], message, { cause: error })
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return error
 }

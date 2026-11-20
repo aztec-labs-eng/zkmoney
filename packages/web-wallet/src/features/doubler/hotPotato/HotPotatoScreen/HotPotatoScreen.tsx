@@ -1,5 +1,6 @@
 /** A hot potato link's screen: the ticking timer, the growing pot, the price, and grab, settle and collect. */
 import { WalletError } from "@obsidion/core/errors"
+import { exceedsBalance } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { nextPrice, type HotPotatoLink, type HotPotatoState } from "@obsidion/sdk"
 import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
@@ -14,6 +15,7 @@ import shared from "../../doubler.module.css"
 import { shareDoublerLink } from "../../doublerShare"
 import {
   holderTakes,
+  hotPotatoClock,
   hotPotatoScene,
   hotPotatoShareUrl,
   LAST_SECONDS_MS,
@@ -41,6 +43,7 @@ export function HotPotatoScreen({
   const flow = useScreenFlow({}, () => openHotPotatoFlow(session, fragment, account))
   const s = useStore(flow.state)
   const read = useStore(session.hotPotato.state(fragment))
+  const balance = useStore(session.balances.view)
   const now = useStore(session.page.seconds)
 
   if (read.status === "pending")
@@ -58,9 +61,11 @@ export function HotPotatoScreen({
 
   const potato = read.value
   const { game, config } = potato
+  const clock = hotPotatoClock(potato, now)
   const scene = hotPotatoScene(potato, now)
-  const left = scene.kind === "ticking" ? scene.endsAt - now : undefined
+  const left = scene.kind === "ticking" ? scene.endsAt - clock : undefined
   const hot = left !== undefined && left <= LAST_SECONDS_MS
+  const overspent = account && balance.readThisSession && exceedsBalance(balance, game.price)
   const payout = doublerAmount(holderTakes(potato))
   const url = hotPotatoShareUrl(link.seed, fragment)
   const share = () =>
@@ -80,7 +85,7 @@ export function HotPotatoScreen({
         />
         <div className={styles.kicker}>{copy.kicker}</div>
         <div className={`${styles.timer} ${hot ? styles.hot : ""}`} data-testid="hot-potato-timer">
-          {timerText(scene, potato, now)}
+          {timerText(scene, potato, clock)}
         </div>
         <div className={styles.line} data-testid="hot-potato-status">
           {sceneLine(scene, payout)}
@@ -98,10 +103,20 @@ export function HotPotatoScreen({
       )}
       {s.error && s.error !== "hotPotato.priceMoved" && (
         <div className={styles.error} data-testid="hot-potato-error">
-          {errorMessage(new WalletError(s.error))}
+          {s.error !== "unknown"
+            ? errorMessage(new WalletError(s.error))
+            : errorMessage(s.failure ?? new WalletError(s.error))}
         </div>
       )}
-      <Actions scene={scene} potato={potato} s={s} flow={flow} account={account} hot={hot} />
+      <Actions
+        scene={scene}
+        potato={potato}
+        s={s}
+        flow={flow}
+        account={account}
+        hot={hot}
+        overspent={overspent}
+      />
       {(scene.kind === "cold" || scene.kind === "ticking") && (
         <span className={styles.note}>
           {fmt(copy.next, {
@@ -164,6 +179,7 @@ function Actions({
   flow,
   account,
   hot,
+  overspent,
 }: {
   scene: HotPotatoScene
   potato: HotPotatoState
@@ -171,6 +187,7 @@ function Actions({
   flow: HotPotatoFlow
   account: boolean
   hot: boolean
+  overspent: boolean
 }) {
   const navigate = useNavigate()
   const { game, opener } = potato
@@ -201,10 +218,13 @@ function Actions({
               : fmt(scene.kind === "cold" ? copy.grabFirst : copy.grab, { amount: price })
           }
           isLoading={grabbing}
-          isDisabled={scene.kind === "landing" || holding || s.busy !== undefined}
+          isDisabled={scene.kind === "landing" || holding || overspent || s.busy !== undefined}
           onClick={() => void flow.grab(game.price)}
           testId="hot-potato-grab"
         />
+        {overspent && !holding && scene.kind !== "landing" && (
+          <span className={styles.error}>{copy.overspent}</span>
+        )}
         {hot && !holding && <span className={styles.error}>{copy.lastSeconds}</span>}
         {scene.kind === "cold" && opener && game.pot > 0n && (
           <PrimaryGradientButton

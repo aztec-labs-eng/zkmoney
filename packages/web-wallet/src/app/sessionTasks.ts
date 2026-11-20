@@ -143,7 +143,7 @@ import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readA
 import { sessionDoubler } from "../features/doubler/doublerReads"
 import { sessionHotPotato } from "../features/doubler/hotPotato/hotPotatoReads"
 import { WalletError } from "@obsidion/core/errors"
-import { claimSponsorContext } from "../features/registration/claimSponsorship"
+import { claimSponsorContext, noteSubscribed } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -1039,6 +1039,10 @@ export function sessionTasks(session: Core) {
               masterSecret,
               sponsor,
               teeSigner,
+              onSponsored: (used) => {
+                if (used.subscribe) noteSubscribed(kit, used.fpcAddress, used.railId)
+                session.oweFpcRefuel({ address: used.fpcAddress, artifact: used.fpcArtifact })
+              },
             }
           }),
         games: session.hotPotatoGames,

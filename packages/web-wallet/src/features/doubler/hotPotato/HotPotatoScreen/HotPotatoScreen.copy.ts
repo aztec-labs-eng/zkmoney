@@ -10,6 +10,7 @@ export default {
   holding: "You're holding it! If nobody grabs it before the timer runs out, you take {payout}.",
   someone: "Someone is holding it. Grab it, and if the timer runs out on you, you take the pot.",
   lastSeconds: "Under a minute left: a grab still has to prove and land before the timer runs out.",
+  overspent: "Your balance isn't enough for this grab.",
   ranOutMine: "Time's up and you held it! Settle to collect {payout}.",
   ranOutOther: "Time's up. The last holder takes {payout}. Anyone with the link can settle.",
   settledMine: "You won {payout}!",

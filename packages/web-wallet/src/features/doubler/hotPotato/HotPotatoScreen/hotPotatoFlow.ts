@@ -22,6 +22,8 @@ export interface HotPotatoFlowState {
   /** The price a refused grab found instead, when another grab landed first. */
   moved?: bigint
   error?: ErrorCode
+  /** The caught error behind `error`, so passkey policy refusals keep their own copy. */
+  failure?: unknown
 }
 
 export interface HotPotatoFlow {
@@ -75,8 +77,9 @@ export function openHotPotatoFlow(
       state.set({})
     } catch (e) {
       if (isFlowCancelled(e)) return state.set({})
+      console.warn(`[hot-potato] ${busy} failed`, e)
       const code = failureCodeOf(e)
-      state.set((await refused?.(code)) ?? { error: code })
+      state.set((await refused?.(code)) ?? { error: code, failure: e })
     } finally {
       entry.refresh()
     }

@@ -109,7 +109,13 @@ export function NewHotPotatoScreen() {
             <ConfirmationSheetDetailRow label={copy.rows.fee} value={percentOf(game.feeBps)} />
             <ConfirmationSheetDetailRow label={copy.rows.timer} value={timerLabel(game.timer)} />
           </div>
-          {s.error && <div className={styles.error}>{errorMessage(new WalletError(s.error))}</div>}
+          {s.error && (
+            <div className={styles.error}>
+              {s.error !== "unknown"
+                ? errorMessage(new WalletError(s.error))
+                : errorMessage(s.failure ?? new WalletError(s.error))}
+            </div>
+          )}
         </ConfirmationSheetShell>
       </Modal>
     )

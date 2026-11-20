@@ -19,7 +19,11 @@ import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { DEFAULT_CONTRACTS, ensureContractRegisteredInPXE } from "@obsidion/contracts"
 import type { SpendMetadataResolver } from "../../oxide/index.js"
-import { linkChainInfo, registerSponsorFpc } from "../claimFpc/claimSponsor.js"
+import {
+  linkChainInfo,
+  registerSponsorFpc,
+  type ClaimSponsorContext,
+} from "../claimFpc/claimSponsor.js"
 import { sponsoredAccounts } from "../claimFpc/sponsoredAccounts.js"
 import { assertLinkChain } from "../paylink/link/paylinkInlineCodec.js"
 import {
@@ -31,8 +35,10 @@ import { TokenService } from "../token/TokenService.js"
 import type { DoublerDeps, DoublerReadDeps } from "../doubler/doublerClient.js"
 import type { HotPotatoLink, HotPotatoSendOptions } from "./types.js"
 
-/** What a hot potato client runs on: the doubler's deps, the same sponsored context PaylinkService's legs take. */
-export type HotPotatoDeps = DoublerDeps
+/** What a hot potato client runs on: the doubler's deps, plus an optional post-send hook for subscription state. */
+export type HotPotatoDeps = DoublerDeps & {
+  onSponsored?: (sponsor: ClaimSponsorContext) => void
+}
 /** What reading a game takes: the wallet and its contract service. A visitor has these and no account. */
 export type HotPotatoReadDeps = DoublerReadDeps
 
@@ -145,7 +151,7 @@ export async function sendTeeBatch(
       ...args,
     },
   )
-  return txHashOf(
+  const txHash = txHashOf(
     await wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: main,
@@ -156,6 +162,8 @@ export async function sendTeeBatch(
       onTxHash: options?.onTxHash,
     }),
   )
+  deps.onSponsored?.(sponsor)
+  return txHash
 }
 
 /** Each nullified note's metadata from the resolver of its owner. */

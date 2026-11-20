@@ -200,6 +200,12 @@ export default {
   "hotPotato.notAdmin": "Only the account that opened this game can cancel it.",
   "hotPotato.grabbed": "Someone already grabbed it, so it can't be cancelled.",
   "hotPotato.invalidTerms": "These terms aren't allowed.",
+  "hotPotato.balanceTooLow": "Your balance isn't enough for this grab.",
+  "hotPotato.allowanceExhausted":
+    "No sponsored transactions left right now. Settings > Sponsored transactions shows how the allowance renews.",
+  "hotPotato.feesTooHigh":
+    "Aztec network fees are too high for sponsored transactions right now. Try again shortly.",
+  "hotPotato.sponsorshipPaused": "Sponsored transactions are paused right now. Try again later.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

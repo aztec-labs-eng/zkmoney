@@ -4,6 +4,7 @@ import type { HotPotatoState } from "@obsidion/sdk"
 import {
   grabbable,
   holderTakes,
+  hotPotatoClock,
   hotPotatoScene,
 } from "../../../../src/features/doubler/hotPotato/hotPotato"
 
@@ -55,6 +56,19 @@ describe("hotPotatoScene", () => {
     const deadline = BigInt(NOW / 1000)
     expect(hotPotatoScene(state({ deadline }), NOW)).toEqual({ kind: "ranOut", mine: false })
     expect(grabbable(hotPotatoScene(state({ deadline }), NOW))).toBe(false)
+  })
+
+  it("follows chainTime when the chain is ahead of wall time", () => {
+    const deadline = BigInt(NOW / 1000 + 600)
+    const ahead = state({ deadline, chainTime: deadline - 90n })
+    expect(hotPotatoClock(ahead, NOW)).toBe(Number(deadline - 90n) * 1000)
+    expect(hotPotatoScene(ahead, NOW)).toEqual({
+      kind: "ticking",
+      endsAt: Number(deadline) * 1000,
+      mine: false,
+    })
+    const expired = state({ deadline, chainTime: deadline + 5n, mine: true })
+    expect(hotPotatoScene(expired, NOW)).toEqual({ kind: "ranOut", mine: true })
   })
 
   it("tells a settled game from a cancelled one", () => {

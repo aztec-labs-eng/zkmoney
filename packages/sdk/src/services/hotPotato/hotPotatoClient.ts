@@ -129,7 +129,7 @@ async function sendPlainBatch(
   const payload: ExecutionPayload = sponsor.subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
     : await buildClaimSponsorPayload(common)
-  return txHashOf(
+  const txHash = txHashOf(
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: main,
@@ -139,6 +139,8 @@ async function sendPlainBatch(
       onTxHash: options?.onTxHash,
     }),
   )
+  deps.onSponsored?.(sponsor)
+  return txHash
 }
 
 /**
@@ -171,6 +173,19 @@ export async function createHotPotatoClient(
     return signed
   }
 
+  /** Fresh signer deps for a send: a cached `subscribe` leg is re-read in case another flow subscribed since. */
+  const signingForSend = async (): Promise<HotPotatoDeps> => {
+    const current = await signing()
+    if (!current.sponsor.subscribe || !signer) return current
+    signed = signer()
+    signed.catch(() => (signed = undefined))
+    return signed
+  }
+
+  const clearSubscribe = (used: HotPotatoDeps) => {
+    if (used.sponsor.subscribe) signed = undefined
+  }
+
   const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
     let loaded: Promise<T> | undefined
     return () => {
@@ -181,6 +196,7 @@ export async function createHotPotatoClient(
   }
   const classWitness = once(() => contractClassWitness(instance))
   const gameSpend = once(() => keyedSpendMetadata(link.secret, instance))
+  const chainInfo = once(() => chainInfoFields(wallet))
 
   const readGame = async (): Promise<HotPotatoGame> => {
     const { result } = await potato.methods.get_game!().simulate({
@@ -244,8 +260,9 @@ export async function createHotPotatoClient(
 
   const state = async (): Promise<HotPotatoState> => {
     const [game, config] = await Promise.all([readGame(), readConfig()])
-    const [lastGrab, mine, opener] = await Promise.all([
+    const [lastGrab, chainTime, mine, opener] = await Promise.all([
       game.grabs > 0n ? findGrab(game.grabs - 1n) : undefined,
+      game.grabs > 0n && !game.over ? latestBlockTime(deps) : undefined,
       game.grabs > 0n ? isMine(game.grabs - 1n, game.paid, game.holder) : false,
       signer ? signing().then((d) => d.account.getAddress().equals(config.admin)) : false,
     ])
@@ -256,6 +273,7 @@ export async function createHotPotatoClient(
       opener,
       winnings: game.over && mine ? await heldBy(game.grabs - 1n, game.paid) : 0n,
       ...(lastGrab && { lastGrab, deadline: deadlineOf(config, lastGrab.timestamp) }),
+      ...(chainTime !== undefined && { chainTime }),
     }
   }
 
@@ -310,7 +328,13 @@ export async function createHotPotatoClient(
   const prepare = async (expectedPrice: bigint): Promise<void> => {
     const game = await readGame()
     if (game.over || game.price !== expectedPrice) return
-    await Promise.all([classWitness(), tokenContract(), prepareGrab(game.grabs, expectedPrice)])
+    await Promise.all([
+      classWitness(),
+      chainInfo(),
+      signing(),
+      tokenContract(),
+      prepareGrab(game.grabs, expectedPrice),
+    ])
   }
 
   /** The block of the grab the next call must prove, refusing a game whose last grab the node has not got yet. */
@@ -334,9 +358,10 @@ export async function createHotPotatoClient(
     }
     let lastBlock = 0
     if (game.grabs > 0n) {
-      const last = await lastGrabOf(game)
+      const [last, latest] = await Promise.all([lastGrabOf(game), latestBlockTime(deps)])
       const deadline = deadlineOf(config, last.timestamp)
-      if (BigInt(Math.floor(Date.now() / 1000)) >= deadline) {
+      const clock = latest ?? BigInt(Math.floor(Date.now() / 1000))
+      if (clock >= deadline) {
         throw new WalletError("hotPotato.timerRanOut", `deadline ${deadline}`)
       }
       lastBlock = last.block
@@ -347,13 +372,13 @@ export async function createHotPotatoClient(
       (done) => ({ done }),
       (error: unknown) => ({ error }),
     )
-    const signedDeps = await signing()
+    const signedDeps = await signingForSend()
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
-    const [bet, token, chainInfo] = await Promise.all([
+    const [bet, token, info] = await Promise.all([
       betAccount(game.grabs, expectedPrice),
       tokenContract(),
-      chainInfoFields(wallet),
+      chainInfo(),
     ])
     const fund: Operation = {
       kind: "transfer",
@@ -366,7 +391,7 @@ export async function createHotPotatoClient(
     const fundIntent = await intentFor(
       sponsor.fpcAddress,
       buildTokenOperationCall(token, fund, []),
-      chainInfo,
+      info,
     )
     // The passkey prompt first: it has to land inside the click's user-activation window.
     const authorized = await authorizeSponsoredBatch(
@@ -376,7 +401,7 @@ export async function createHotPotatoClient(
       main,
       account.getAuthProvider(),
       [fundIntent],
-      chainInfo,
+      info,
     )
     options?.onAuthorized?.()
     const outcome = await ready
@@ -411,6 +436,7 @@ export async function createHotPotatoClient(
         options,
       ),
     )
+    clearSubscribe(signedDeps)
     prepared.delete(`${game.grabs}:${expectedPrice}`)
     return { txHash, grab: game.grabs }
   }
@@ -429,7 +455,7 @@ export async function createHotPotatoClient(
         `deadline ${deadline}, latest block ${latest}`,
       )
     }
-    const signedDeps = await signing()
+    const signedDeps = await signingForSend()
     const mine = await isMine(game.grabs - 1n, game.paid, game.holder)
     await refusing(
       sendTeeBatch(
@@ -450,6 +476,7 @@ export async function createHotPotatoClient(
         options,
       ),
     )
+    clearSubscribe(signedDeps)
     const fee = potFee(game.pot, config)
     return { payout: game.pot - fee, fee, mine }
   }
@@ -481,7 +508,7 @@ export async function createHotPotatoClient(
     const game = await readGame()
     if (!game.over || game.grabs === 0n) return 0n
     if (!(await isMine(game.grabs - 1n, game.paid, game.holder))) return 0n
-    const signedDeps = await signing()
+    const signedDeps = await signingForSend()
     const main = signedDeps.account.getAddress()
     const [bet, token, amount] = await Promise.all([
       betAccount(game.grabs - 1n, game.paid),
@@ -505,31 +532,34 @@ export async function createHotPotatoClient(
       nonce: transfer.authwitNonce,
       transferNonce: Fr.ZERO,
     })
-    await sendTeeBatch(
-      signedDeps,
-      token,
-      {
-        operations: [transfer],
-        operationClassWitnesses: [undefined],
-        resolveSpendMetadata: resolverByOwner([
-          [bet.address, await bet.makeSpendMetadataResolver()],
-        ]),
-      },
-      [bet.address],
-      options,
+    await refusing(
+      sendTeeBatch(
+        signedDeps,
+        token,
+        {
+          operations: [transfer],
+          operationClassWitnesses: [undefined],
+          resolveSpendMetadata: resolverByOwner([
+            [bet.address, await bet.makeSpendMetadataResolver()],
+          ]),
+        },
+        [bet.address],
+        options,
+      ),
     )
+    clearSubscribe(signedDeps)
     return amount
   }
 
   const cancel = async (options?: HotPotatoSendOptions): Promise<string> => {
-    const signedDeps = await signing()
+    const signedDeps = await signingForSend()
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
-    const [game, config, token, chainInfo] = await Promise.all([
+    const [game, config, token, info] = await Promise.all([
       readGame(),
       readConfig(),
       tokenContract(),
-      chainInfoFields(wallet),
+      chainInfo(),
     ])
     if (!config.admin.equals(main)) throw new WalletError("hotPotato.notAdmin")
     if (game.over) throw new WalletError("hotPotato.over")
@@ -545,10 +575,10 @@ export async function createHotPotatoClient(
       sponsor,
       main,
       account.getAuthProvider(),
-      [await intentFor(sponsor.fpcAddress, call, chainInfo)],
-      chainInfo,
+      [await intentFor(sponsor.fpcAddress, call, info)],
+      info,
     )
-    return refusing(
+    const txHash = await refusing(
       sendTeeBatch(
         signedDeps,
         token,
@@ -562,6 +592,8 @@ export async function createHotPotatoClient(
         options,
       ),
     )
+    clearSubscribe(signedDeps)
+    return txHash
   }
 
   return { state, history, prepare, grab, settle, sweep, cancel }
@@ -658,27 +690,29 @@ export async function createHotPotatoGame(
   )
   await save(created)
   const witness = await contractClassWitness(instance)
-  const txHash = authorized
-    ? await sendTeeBatch(
-        deps,
-        token,
-        {
-          operations: [
-            { kind: "outerCall", interaction: openCall, additionalScopes: [instance.address] },
-          ],
-          operationClassWitnesses: [witness],
-          resolveSpendMetadata: resolverByOwner([
-            [main, await account.makeSpendMetadataResolver()],
-          ]),
-          // The seed may consume the main account's unclaimed deposits.
-          resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
-          teeUnsignedInteractions: [announce],
-          ...authorized,
-        },
-        [instance.address],
-        options,
-      )
-    : await sendPlainBatch(deps, [openCall, announce], [witness], [instance.address], options)
+  const txHash = await refusing(
+    authorized
+      ? sendTeeBatch(
+          deps,
+          token,
+          {
+            operations: [
+              { kind: "outerCall", interaction: openCall, additionalScopes: [instance.address] },
+            ],
+            operationClassWitnesses: [witness],
+            resolveSpendMetadata: resolverByOwner([
+              [main, await account.makeSpendMetadataResolver()],
+            ]),
+            // The seed may consume the main account's unclaimed deposits.
+            resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
+            teeUnsignedInteractions: [announce],
+            ...authorized,
+          },
+          [instance.address],
+          options,
+        )
+      : sendPlainBatch(deps, [openCall, announce], [witness], [instance.address], options),
+  )
   return { ...created, txHash }
 }
 
