@@ -27,6 +27,20 @@ export function posthogConfig(environment, values) {
   return { key, host, projectId }
 }
 
+const US_SENTRY_DSN = /^https:\/\/[0-9a-f]{32}@o\d+\.ingest\.us\.sentry\.io\/\d+$/
+
+/** Whether error reports go to Sentry. zkmoney-api refuses to start on a DSN this refuses. */
+export function sentryEnabled(values) {
+  const dsn = values.SENTRY_DSN?.trim()
+  if (!dsn) return false
+  if (!US_SENTRY_DSN.test(dsn)) {
+    throw new Error(
+      "SENTRY_DSN must be a US-region DSN: https://<key>@o<org>.ingest.us.sentry.io/<project>",
+    )
+  }
+  return true
+}
+
 function databaseIdentity(value, label, allowMissing) {
   if (allowMissing && (!value || value === "REPLACE")) return undefined
   try {
@@ -64,6 +78,7 @@ export function validateWalletConfig(
       proxyConfigured,
       database: databaseIdentity(api.DATABASE_URL, "Wallet analytics", allowMissingDatabase),
       posthog: posthogConfig(environment, api),
+      sentry: sentryEnabled(api),
       ingestKey: api.METRICS_KEY,
     }
   }
@@ -92,6 +107,7 @@ export function validateWalletConfig(
     proxyConfigured,
     database: databaseIdentity(api.DATABASE_URL, "Wallet analytics", allowMissingDatabase),
     posthog: posthogConfig(environment, api),
+    sentry: sentryEnabled(api),
     ingestKey: api.METRICS_KEY,
   }
 }
