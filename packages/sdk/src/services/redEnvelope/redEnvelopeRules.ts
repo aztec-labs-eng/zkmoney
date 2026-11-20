@@ -6,9 +6,12 @@
 import { Buffer } from "buffer"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { siloNullifier } from "@aztec-labs/stdlib/hash"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import { targetRound } from "../doubler/doublerGame.js"
+import type { RedEnvelopeConfig, RedEnvelopeParams } from "./types.js"
 
 /** `BATCH`: the most claims one settle takes. */
 export const SETTLE_BATCH = 4
@@ -20,6 +23,12 @@ export const REFUND_GRACE = 600n
 export const MAX_MESSAGE_BYTES = 93
 const MESSAGE_FIELDS = 3
 const FIELD_BYTES = 31
+
+/** The `unit` of every envelope this wallet opens: one cent of the 18-decimal token. Every share is whole cents. */
+export const SHARE_UNIT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
+
+/** The most shares an envelope this wallet opens splits into, as WeChat's. Settles take four claims at a time. */
+export const MAX_SHARES = 100
 
 /** `CLAIM_SEPARATOR`: "RECL". */
 const CLAIM_SEPARATOR = 0x5245434c
@@ -69,6 +78,75 @@ export async function claimMarkerNullifier(
   )
 }
 
+/** A `Claim` note: a claim waiting for its settle. */
+export interface WaitingClaim {
+  /** The claimer's one-time claim address. */
+  recipient: AztecAddress
+  /** The block the claim was built on. */
+  anchor: number
+}
+
+/** An `Opened` note: a settled claim. */
+export interface SettledClaim {
+  recipient: AztecAddress
+  /** 0n when the claim came after the last share. */
+  amount: bigint
+  seq: number
+}
+
+/** Where a claim landed: the block whose nullifier range holds its marker, and that block's time. */
+export interface ClaimBlock {
+  block: number
+  timestamp: bigint
+}
+
+/** A `Claim` note's packed fields, in the struct's order. */
+export function claimNoteFields(items: readonly Fr[]): WaitingClaim {
+  const [recipient, anchor] = items
+  if (items.length !== 2 || !recipient || !anchor) {
+    throw new WalletError("invariant", `a Claim note has ${items.length} fields, not 2`)
+  }
+  return { recipient: AztecAddress.fromFields([recipient]), anchor: Number(anchor.toBigInt()) }
+}
+
+/** An `Opened` note's packed fields, in the struct's order. */
+export function openedNoteFields(items: readonly Fr[]): SettledClaim {
+  const [recipient, amount, seq] = items
+  if (items.length !== 3 || !recipient || !amount || !seq) {
+    throw new WalletError("invariant", `an Opened note has ${items.length} fields, not 3`)
+  }
+  return {
+    recipient: AztecAddress.fromFields([recipient]),
+    amount: amount.toBigInt(),
+    seq: Number(seq.toBigInt()),
+  }
+}
+
+/**
+ * The next settle's arguments: the first SETTLE_BATCH of `waiting` (in claim order) and the blocks holding them, padded
+ * with zeros, and the round that splits them, the first at least settleDelay after the latest of those blocks.
+ * Undefined with nothing waiting, or while any of those claims' blocks is not found.
+ */
+export function nextBatch(
+  config: Pick<RedEnvelopeConfig, "drandGenesis" | "settleDelay">,
+  waiting: readonly WaitingClaim[],
+  found: readonly (ClaimBlock | undefined)[],
+): { recipients: AztecAddress[]; blocks: number[]; round: bigint } | undefined {
+  const batch = waiting.slice(0, SETTLE_BATCH)
+  const landed = batch.map((_, i) => found[i])
+  if (batch.length === 0 || landed.some((at) => at === undefined)) return undefined
+  const latest = landed.reduce((max, at) => (at!.timestamp > max ? at!.timestamp : max), 0n)
+  const pad = SETTLE_BATCH - batch.length
+  return {
+    recipients: [
+      ...batch.map((c) => c.recipient),
+      ...new Array<AztecAddress>(pad).fill(AztecAddress.ZERO),
+    ],
+    blocks: [...landed.map((at) => at!.block), ...new Array<number>(pad).fill(0)],
+    round: targetRound(config, latest),
+  }
+}
+
 /** The order a settle takes claims in: by the block each claim was built on, then by its claim address. */
 export function claimOrder(
   a: { anchor: number; recipient: AztecAddress },
@@ -78,6 +156,25 @@ export function claimOrder(
   const x = a.recipient.toBigInt()
   const y = b.recipient.toBigInt()
   return x < y ? -1 : x > y ? 1 : 0
+}
+
+/** Refuses terms `open` would revert, or a wallet would not open, before anything is signed. */
+export function assertEnvelopeTerms({
+  total,
+  shares,
+  message,
+  ttlSeconds,
+}: RedEnvelopeParams): void {
+  const refuse = (why: string) => {
+    throw new WalletError("redEnvelope.invalidTerms", why)
+  }
+  if (!Number.isInteger(shares) || shares < 1 || shares > MAX_SHARES) {
+    refuse(`between 1 and ${MAX_SHARES} shares`)
+  }
+  if (total % SHARE_UNIT !== 0n) refuse("the total must be whole cents")
+  if (total < SHARE_UNIT * BigInt(shares)) refuse("less than a cent a share")
+  if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) refuse("the deadline must be in the future")
+  encodeMessage(message)
 }
 
 /** The message as the `Greeting` note's fields: UTF-8, 31 bytes a field, zero padded. */

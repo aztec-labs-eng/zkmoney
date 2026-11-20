@@ -25,6 +25,7 @@ import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { TRANSFER_META_LEN } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
+import type { ContractName } from "@obsidion/core/types"
 import {
   type ContractService,
   DEFAULT_CONTRACTS,
@@ -135,19 +136,18 @@ interface BetBlock {
 
 /**
  * The link's game, refusing a class or rollup the link was not made for. `register` puts it in this PXE as an
- * account, so it syncs the game's notes.
+ * account, so it syncs the game's notes. `contract` names the game: the doubler, or a game that reuses its pattern.
  */
-async function gameOf(
+export async function gameOf(
   deps: DoublerReadDeps,
   link: DoublerLink,
+  contract: ContractName = DEFAULT_CONTRACTS.doubler,
 ): Promise<{ instance: ContractInstanceWithAddress; game: Contract; register(): Promise<void> }> {
   const classId = link.classId.toString()
   const artifact = await deps.contractService
-    .getArtifactForClass(classId, DEFAULT_CONTRACTS.doubler)
+    .getArtifactForClass(classId, contract)
     .catch(async (error: unknown) => {
-      if (
-        (await deps.contractService.getKnownClassIds(DEFAULT_CONTRACTS.doubler)).includes(classId)
-      ) {
+      if ((await deps.contractService.getKnownClassIds(contract)).includes(classId)) {
         throw error
       }
       throw new WalletError("doubler.unknownClass", classId)
@@ -167,7 +167,7 @@ async function gameOf(
       await deps.contractService.registerUserAccount(
         instance,
         link.secret,
-        DEFAULT_CONTRACTS.doubler,
+        contract,
         deps.wallet.pxe,
       )
       // The game tags its own Game and Config notes, so it is its own sender.
@@ -177,7 +177,7 @@ async function gameOf(
 }
 
 /** The token at `address`, registered in this PXE with its immutables stored. */
-async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Contract> {
+export async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Contract> {
   const { wallet, contractService } = deps
   const artifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
@@ -191,11 +191,11 @@ async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Co
 }
 
 /** The meta a contract's own transfer carries: none. */
-function noTransferMeta(): Fr[] {
+export function noTransferMeta(): Fr[] {
   return new Array<Fr>(TRANSFER_META_LEN).fill(Fr.ZERO)
 }
 
-function intentFor(
+export function intentFor(
   caller: AztecAddress,
   action: ContractFunctionInteraction,
   chainInfo: ChainInfo,
@@ -204,7 +204,7 @@ function intentFor(
 }
 
 /** Builds and sends a TEE-attested batch the main account pays for. */
-async function sendTeeBatch(
+export async function sendTeeBatch(
   deps: DoublerDeps,
   token: Contract,
   args: Pick<
@@ -256,7 +256,9 @@ async function sendTeeBatch(
 }
 
 /** Each nullified note's metadata from the resolver of its owner. */
-function resolverByOwner(owners: [AztecAddress, SpendMetadataResolver][]): SpendMetadataResolver {
+export function resolverByOwner(
+  owners: [AztecAddress, SpendMetadataResolver][],
+): SpendMetadataResolver {
   return async (nullified) => {
     const owned = owners.find(([owner]) => owner.equals(nullified.owner))
     if (!owned) {
@@ -272,6 +274,112 @@ function txHashOf(sent: unknown): string {
   ).receipt?.txHash?.toString()
   if (!txHash) throw new WalletError("invariant", "a sponsored batch returned no tx hash")
   return txHash
+}
+
+/** Sends a batch that moves no tokens, so no TEE signs it: the main account pays, nothing else authorizes. */
+export async function sendPlainBatch(
+  deps: DoublerDeps,
+  interaction: ContractFunctionInteraction,
+  classWitnesses: Awaited<ReturnType<typeof contractClassWitness>>[],
+  scopes: AztecAddress[],
+  options: DoublerSendOptions | undefined,
+): Promise<string> {
+  const { wallet, sponsor, account } = deps
+  const main = account.getAddress()
+  const paying = sponsoredAccounts(sponsor, main)
+  const innerCalls = (await interaction.request()).calls
+  const common = {
+    fpcAddress: sponsor.fpcAddress,
+    fpcArtifact: await registerSponsorFpc(wallet, sponsor),
+    railId: sponsor.railId,
+    policy: sponsor.policy,
+    ...paying.args,
+    innerCalls,
+    classWitnesses,
+  }
+  const payload: ExecutionPayload = sponsor.subscribe
+    ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
+    : await buildClaimSponsorPayload(common)
+  return txHashOf(
+    await wallet.sendTx(payload, {
+      from: NO_FROM,
+      sendMessagesAs: main,
+      additionalScopes: [...paying.scopes, ...scopes],
+      fee: claimFpcSponsoredFee(sponsor.policy, innerCalls),
+      operationId: options?.operationId,
+      onTxHash: options?.onTxHash,
+    }),
+  )
+}
+
+// Each bet account takes one transfer, and `publish_da` takes the last call.
+const betsPerSweep = MAX_SPONSORED_CALLS - 1
+
+/**
+ * Moves what `bets` hold back to the main account, in one batch: the first that hold anything, up to what one batch
+ * takes. Returns the amount moved.
+ */
+export async function sweepBetAccounts(
+  deps: DoublerDeps,
+  token: Contract,
+  bets: readonly BetAccount[],
+  options: DoublerSendOptions | undefined,
+): Promise<bigint> {
+  const { sponsor } = deps
+  const main = deps.account.getAddress()
+  const funded: { bet: BetAccount; amount: bigint }[] = []
+  for (const bet of bets) {
+    if (funded.length === betsPerSweep) break
+    await bet.register()
+    const { result } = await token.methods.balance_of!(bet.address).simulate({
+      from: bet.address,
+    })
+    const amount = BigInt(result as bigint)
+    if (amount > 0n) funded.push({ bet, amount })
+  }
+  if (funded.length === 0) return 0n
+  const transfers = await Promise.all(
+    funded.map(async ({ bet, amount }) => {
+      const transfer = {
+        kind: "transfer",
+        from: bet.address,
+        to: main,
+        amount,
+        authwitNonce: Fr.random(),
+        meta: buildTransferMetaForSend({}),
+      } satisfies Operation
+      await bet.approve(buildTokenOperationCall(token, transfer, []), {
+        kind: BET_SWEEP,
+        caller: sponsor.fpcAddress,
+        amount,
+        meta: transfer.meta,
+        nonce: transfer.authwitNonce,
+        transferNonce: Fr.ZERO,
+      })
+      return transfer
+    }),
+  )
+  await sendTeeBatch(
+    deps,
+    token,
+    {
+      operations: transfers,
+      operationClassWitnesses: transfers.map(() => undefined),
+      resolveSpendMetadata: resolverByOwner(
+        await Promise.all(
+          funded.map(
+            async ({ bet }): Promise<[AztecAddress, SpendMetadataResolver]> => [
+              bet.address,
+              await bet.makeSpendMetadataResolver(),
+            ],
+          ),
+        ),
+      ),
+    },
+    funded.map(({ bet }) => bet.address),
+    options,
+  )
+  return funded.reduce((sum, { amount }) => sum + amount, 0n)
 }
 
 /**
@@ -428,40 +536,6 @@ export async function createDoublerClient(
     const header = (await wallet.node.getBlockData(BlockNumber(Number(leaf.l2BlockNumber))))?.header
     if (!header) return undefined
     return { block: Number(leaf.l2BlockNumber), timestamp: header.globalVariables.timestamp }
-  }
-
-  /** Sends a batch that moves no tokens, so no TEE signs it: the main account pays, nothing else authorizes. */
-  const sendPlainBatch = async (
-    interaction: ContractFunctionInteraction,
-    scopes: AztecAddress[],
-    options: DoublerSendOptions | undefined,
-  ): Promise<string> => {
-    const { sponsor, account } = await signing()
-    const main = account.getAddress()
-    const paying = sponsoredAccounts(sponsor, main)
-    const innerCalls = (await interaction.request()).calls
-    const common = {
-      fpcAddress: sponsor.fpcAddress,
-      fpcArtifact: await registerSponsorFpc(wallet, sponsor),
-      railId: sponsor.railId,
-      policy: sponsor.policy,
-      ...paying.args,
-      innerCalls,
-      classWitnesses: [await classWitness()],
-    }
-    const payload: ExecutionPayload = sponsor.subscribe
-      ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
-      : await buildClaimSponsorPayload(common)
-    return txHashOf(
-      await wallet.sendTx(payload, {
-        from: NO_FROM,
-        sendMessagesAs: main,
-        additionalScopes: [...paying.scopes, ...scopes],
-        fee: claimFpcSponsoredFee(sponsor.policy, innerCalls),
-        operationId: options?.operationId,
-        onTxHash: options?.onTxHash,
-      }),
-    )
   }
 
   const pending = async (): Promise<PendingFlip | undefined> => {
@@ -643,7 +717,7 @@ export async function createDoublerClient(
     const { won, call } = await settlement(before)
     // Only a win moves tokens (the payout), and only a batch that moves tokens needs the TEE.
     if (!won) {
-      await sendPlainBatch(call(), [gameAddress], options)
+      await sendPlainBatch(await signing(), call(), [await classWitness()], [gameAddress], options)
       return decodeFlipResult(before, await readGame(), config.feeBps)
     }
     // This wallet's own win goes straight to the main account; anyone else's waits on its bet account for a sweep.
@@ -721,68 +795,8 @@ export async function createDoublerClient(
     )
   }
 
-  // Each bet account takes one transfer, and `publish_da` takes the last call.
-  const betsPerSweep = MAX_SPONSORED_CALLS - 1
-
-  const sweep = async (options?: DoublerSendOptions): Promise<bigint> => {
-    const signedDeps = await signing()
-    const { sponsor } = signedDeps
-    const main = signedDeps.account.getAddress()
-    const token = await tokenContract()
-    const funded: { bet: BetAccount; amount: bigint }[] = []
-    for (const bet of await placedBets()) {
-      if (funded.length === betsPerSweep) break
-      await bet.register()
-      const { result } = await token.methods.balance_of!(bet.address).simulate({
-        from: bet.address,
-      })
-      const amount = BigInt(result as bigint)
-      if (amount > 0n) funded.push({ bet, amount })
-    }
-    if (funded.length === 0) return 0n
-    const transfers = await Promise.all(
-      funded.map(async ({ bet, amount }) => {
-        const transfer = {
-          kind: "transfer",
-          from: bet.address,
-          to: main,
-          amount,
-          authwitNonce: Fr.random(),
-          meta: buildTransferMetaForSend({}),
-        } satisfies Operation
-        await bet.approve(buildTokenOperationCall(token, transfer, []), {
-          kind: BET_SWEEP,
-          caller: sponsor.fpcAddress,
-          amount,
-          meta: transfer.meta,
-          nonce: transfer.authwitNonce,
-          transferNonce: Fr.ZERO,
-        })
-        return transfer
-      }),
-    )
-    await sendTeeBatch(
-      signedDeps,
-      await tokenContract(),
-      {
-        operations: transfers,
-        operationClassWitnesses: transfers.map(() => undefined),
-        resolveSpendMetadata: resolverByOwner(
-          await Promise.all(
-            funded.map(
-              async ({ bet }): Promise<[AztecAddress, SpendMetadataResolver]> => [
-                bet.address,
-                await bet.makeSpendMetadataResolver(),
-              ],
-            ),
-          ),
-        ),
-      },
-      funded.map(({ bet }) => bet.address),
-      options,
-    )
-    return funded.reduce((sum, { amount }) => sum + amount, 0n)
-  }
+  const sweep = async (options?: DoublerSendOptions): Promise<bigint> =>
+    sweepBetAccounts(await signing(), await tokenContract(), await placedBets(), options)
 
   const withdrawTreasury = async (
     amount: bigint,
