@@ -2,9 +2,7 @@ export default {
   // Proposed copy, pending review.
   start: "Double or nothing on a request",
   startLine: "Ask for funds. They pay, or flip you for twice it or nothing.",
-  yours: "Your flip requests",
-  empty: "No flip requests yet. Ask for funds, and let them flip for it.",
-  request: "{amount} request · {date}",
+  request: "Double or nothing · {amount} request · {date}",
   opening: "Opening…",
   reading: "Checking…",
   unread: "Couldn't check this request",

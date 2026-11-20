@@ -25,3 +25,9 @@
   font-size: 15px;
   text-align: center;
 }
+
+.starts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}

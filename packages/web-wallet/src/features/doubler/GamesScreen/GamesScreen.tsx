@@ -1,4 +1,4 @@
-/** Games: start one of any kind, and the games this account opened, each opening its link. */
+/** Games: one list of every game to start, then one list of every game this account opened, newest first. */
 import type { ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -25,8 +25,12 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import sides from "../doubler.copy"
-import { EnvelopeGames } from "../../redEnvelope/EnvelopeGames/EnvelopeGames"
-import { HotPotatoGames } from "../hotPotato/HotPotatoGames/HotPotatoGames"
+import { EnvelopeStart, useEnvelopeRows } from "../../redEnvelope/EnvelopeGames/EnvelopeGames"
+import {
+  FlipRequestStart,
+  useFlipRequestRows,
+} from "../../flipRequest/FlipRequestsSection/FlipRequestsSection"
+import { HotPotatoStart, useHotPotatoRows } from "../hotPotato/HotPotatoGames/HotPotatoGames"
 import copy from "./GamesScreen.copy"
 import styles from "./GamesScreen.module.css"
 
@@ -50,8 +54,17 @@ async function longShotFragment(record: LongShotGameRecord): Promise<string> {
   return encodeLongShotInline(link)
 }
 
-/** `children`: the other games' rows, below Doubler's. */
-export function GamesScreen({ children }: { children?: ReactNode }) {
+/** A row of the list of games this account opened: what it says, and what opening it does. */
+interface GameRow {
+  key: string
+  createdAt: number
+  label: string
+  description: ReactNode
+  current: boolean
+  onOpen: () => void
+}
+
+export function GamesScreen() {
   const navigate = useNavigate()
   const session = useSession()
   const games = useStore(session.doublerGames?.view ?? NO_DOUBLER_GAMES)
@@ -60,6 +73,9 @@ export function GamesScreen({ children }: { children?: ReactNode }) {
   const pot = useStore(session.doubler.classId("pot"))
   const longShots = useStore(session.longShotGames?.view ?? NO_LONG_SHOT_GAMES)
   const longShotClass = useStore(session.longShot.classId())
+  const envelopes = useEnvelopeRows()
+  const hotPotatoes = useHotPotatoRows()
+  const flipRequests = useFlipRequestRows()
   const visit = (fragment: string | undefined) => fragment && navigate(`/link#${fragment}`)
   const open = (record: DoublerGameRecord) =>
     void bestEffort("doubler.invalidLink", gameFragment(record)).then(visit)
@@ -77,8 +93,8 @@ export function GamesScreen({ children }: { children?: ReactNode }) {
               label: variant
                 ? fmt(copy.named, { name: sides.names[variant], date })
                 : fmt(copy.opened, { date }),
+              description: variant ? (opening ? copy.opening : copy.open) : copy.older,
               current: variant !== undefined,
-              opening,
               onOpen: () => open(record),
             }
           },
@@ -92,25 +108,33 @@ export function GamesScreen({ children }: { children?: ReactNode }) {
             key: record.game,
             createdAt: record.createdAt,
             label: fmt(copy.longShotOpened, { date: formatDateLabel(record.createdAt) }),
+            description: current ? (opening ? copy.opening : copy.open) : copy.older,
             current,
-            opening,
             onOpen: () => openLongShot(record),
           }),
         )
       : []
 
-  const rows = [...doublerRows, ...longShotRows].sort((a, b) => b.createdAt - a.createdAt)
+  const others: { rows: GameRow[]; pending: boolean; error?: unknown }[] = [
+    envelopes,
+    hotPotatoes,
+    flipRequests,
+  ]
+  const rows: GameRow[] = [...doublerRows, ...longShotRows, ...others.flatMap((o) => o.rows)].sort(
+    (a, b) => b.createdAt - a.createdAt,
+  )
   const failed = [classic, pot, longShotClass].find((c) => c.status === "failed")
-  let yours: ReactNode
-  if (failed?.status === "failed")
-    yours = <p className={styles.status}>{errorMessage(failed.error)}</p>
-  else if (
+  const error = failed?.status === "failed" ? failed.error : others.find((o) => o.error)?.error
+  const pending =
     classic.status === "pending" ||
     pot.status === "pending" ||
     longShotClass.status === "pending" ||
     !games.loaded ||
-    !longShots.loaded
-  )
+    !longShots.loaded ||
+    others.some((o) => o.pending)
+  let yours: ReactNode
+  if (error) yours = <p className={styles.status}>{errorMessage(error)}</p>
+  else if (rows.length === 0 && pending)
     yours = (
       <div className={styles.status}>
         <Spinner size={20} />
@@ -123,11 +147,11 @@ export function GamesScreen({ children }: { children?: ReactNode }) {
       </p>
     )
   else
-    yours = rows.map(({ key, label, current, opening, onOpen }) => (
+    yours = rows.map(({ key, label, description, current, onOpen }) => (
       <SettingsRow
         key={key}
         label={label}
-        description={current ? (opening ? copy.opening : copy.open) : copy.older}
+        description={description}
         disabled={!current}
         onClick={current ? onOpen : undefined}
         trailing={current ? <RowChevron /> : undefined}
@@ -142,47 +166,49 @@ export function GamesScreen({ children }: { children?: ReactNode }) {
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
-        <button
-          type="button"
-          className="zkm-btn-reset ww-send-option"
-          onClick={() => navigate("/doubler/new")}
-          data-testid="games-start"
-        >
-          <span className={styles.optionBody}>
-            <span className="ww-send-option__icon">
-              <Icon name="coins" size={24} color="#fff" />
+        <section className={styles.starts} data-testid="games-starts">
+          <button
+            type="button"
+            className="zkm-btn-reset ww-send-option"
+            onClick={() => navigate("/doubler/new")}
+            data-testid="games-start"
+          >
+            <span className={styles.optionBody}>
+              <span className="ww-send-option__icon">
+                <Icon name="coins" size={24} color="#fff" />
+              </span>
+              <span className="ww-send-option__text">
+                <span>{copy.start}</span>
+                <span>{copy.startLine}</span>
+              </span>
             </span>
-            <span className="ww-send-option__text">
-              <span>{copy.start}</span>
-              <span>{copy.startLine}</span>
+            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          </button>
+          <button
+            type="button"
+            className="zkm-btn-reset ww-send-option"
+            onClick={() => navigate("/long-shot/new")}
+            data-testid="games-start-long-shot"
+          >
+            <span className={styles.optionBody}>
+              <span className="ww-send-option__icon">
+                <Icon name="diamond" size={24} color="#fff" />
+              </span>
+              <span className="ww-send-option__text">
+                <span>{copy.longShot}</span>
+                <span>{copy.longShotLine}</span>
+              </span>
             </span>
-          </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        </button>
-        <button
-          type="button"
-          className="zkm-btn-reset ww-send-option"
-          onClick={() => navigate("/long-shot/new")}
-          data-testid="games-start-long-shot"
-        >
-          <span className={styles.optionBody}>
-            <span className="ww-send-option__icon">
-              <Icon name="diamond" size={24} color="#fff" />
-            </span>
-            <span className="ww-send-option__text">
-              <span>{copy.longShot}</span>
-              <span>{copy.longShotLine}</span>
-            </span>
-          </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        </button>
+            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+          </button>
+          <EnvelopeStart />
+          <HotPotatoStart />
+          <FlipRequestStart />
+        </section>
         <section className={styles.section} data-testid="games-yours">
           <span className="ww-contacts__label">{copy.yours}</span>
           {yours}
         </section>
-        <EnvelopeGames />
-        <HotPotatoGames />
-        {children}
       </div>
     </div>
   )

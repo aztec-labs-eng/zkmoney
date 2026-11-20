@@ -23,7 +23,6 @@ import { EnvelopeLinkView } from "../features/redEnvelope/EnvelopeLinkView/Envel
 import { NewEnvelopeScreen } from "../features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
 import { FlipRequestScreen } from "../features/flipRequest/FlipRequestScreen/FlipRequestScreen"
 import { NewFlipRequestScreen } from "../features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
-import { FlipRequestsSection } from "../features/flipRequest/FlipRequestsSection/FlipRequestsSection"
 import { decodeHotPotatoInline } from "@obsidion/sdk"
 import { HotPotatoLinkView } from "../features/doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
 import { NewHotPotatoScreen } from "../features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
@@ -493,18 +492,11 @@ export function DevMock({
         visitor={name === "visitor"}
       />
     )
-  if (area === "flip-request" && name === "games")
-    return (
-      <GamesScreen>
-        <FlipRequestsSection />
-      </GamesScreen>
-    )
+  if (area === "flip-request" && name === "games") return <GamesScreen />
   if (area === "flip-request" && name.startsWith("new"))
     return (
       <>
-        <GamesScreen>
-          <FlipRequestsSection />
-        </GamesScreen>
+        <GamesScreen />
         <NewFlipRequestScreen />
       </>
     )

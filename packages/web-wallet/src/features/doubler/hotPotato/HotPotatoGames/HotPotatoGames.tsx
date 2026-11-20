@@ -1,4 +1,4 @@
-/** Hot potato in the Games tab: its start row, and the games this account opened, each opening its link. */
+/** Hot potato in the Games tab: its start row, and the games this account opened as rows of the tab's one list. */
 import { useNavigate } from "react-router-dom"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { base64UrlToBytes, encodeHotPotatoInline, hotPotatoLinkOfSeed } from "@obsidion/sdk"
-import { Icon, RowChevron, SettingsRow } from "@obsidion/web-ds"
+import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import styles from "../../GamesScreen/GamesScreen.module.css"
@@ -27,7 +27,31 @@ async function gameFragment(record: HotPotatoGameRecord): Promise<string> {
   return encodeHotPotatoInline(link)
 }
 
-export function HotPotatoGames() {
+export function HotPotatoStart() {
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-send-option"
+      onClick={() => navigate("/hot-potato/new")}
+      data-testid="games-start-hot-potato"
+    >
+      <span className={styles.optionBody}>
+        <span className="ww-send-option__icon">
+          <PotatoIcon size={28} />
+        </span>
+        <span className="ww-send-option__text">
+          <span>{copy.start}</span>
+          <span>{copy.startLine}</span>
+        </span>
+      </span>
+      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+    </button>
+  )
+}
+
+/** The hot potatoes this account opened, as rows of the Games tab's list. */
+export function useHotPotatoRows() {
   const navigate = useNavigate()
   const session = useSession()
   const games = useStore(session.hotPotatoGames?.view ?? NO_DOUBLER_GAMES)
@@ -37,42 +61,20 @@ export function HotPotatoGames() {
     void bestEffort("hotPotato.invalidLink", gameFragment(record)).then(
       (fragment) => fragment && navigate(`/link#${fragment}`),
     )
-  const rows = classId.status === "ready" ? hotPotatoGameRows(games, operations, classId.value) : []
-
-  return (
-    <>
-      <button
-        type="button"
-        className="zkm-btn-reset ww-send-option"
-        onClick={() => navigate("/hot-potato/new")}
-        data-testid="games-start-hot-potato"
-      >
-        <span className={styles.optionBody}>
-          <span className="ww-send-option__icon">
-            <PotatoIcon size={28} />
-          </span>
-          <span className="ww-send-option__text">
-            <span>{copy.start}</span>
-            <span>{copy.startLine}</span>
-          </span>
-        </span>
-        <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-      </button>
-      {rows.length > 0 && (
-        <section className={styles.section} data-testid="games-hot-potatoes">
-          <span className="ww-contacts__label">{copy.yours}</span>
-          {rows.map(({ record, current, opening }) => (
-            <SettingsRow
-              key={record.game}
-              label={fmt(copy.opened, { date: formatDateLabel(record.createdAt) })}
-              description={current ? (opening ? copy.opening : copy.open) : copy.older}
-              disabled={!current}
-              onClick={current ? () => open(record) : undefined}
-              trailing={current ? <RowChevron /> : undefined}
-            />
-          ))}
-        </section>
-      )}
-    </>
-  )
+  const rows =
+    classId.status === "ready"
+      ? hotPotatoGameRows(games, operations, classId.value).map(({ record, current, opening }) => ({
+          key: record.game,
+          createdAt: record.createdAt,
+          label: fmt(copy.opened, { date: formatDateLabel(record.createdAt) }),
+          description: current ? (opening ? copy.opening : copy.open) : copy.older,
+          current,
+          onOpen: () => open(record),
+        }))
+      : []
+  return {
+    rows,
+    pending: classId.status === "pending" || !games.loaded,
+    error: classId.status === "failed" ? classId.error : undefined,
+  }
 }

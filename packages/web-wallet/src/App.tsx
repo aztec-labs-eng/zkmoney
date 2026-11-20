@@ -46,7 +46,6 @@ import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
 import { NewEnvelopeScreen } from "./features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
 import { NewFlipRequestScreen } from "./features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
 import { FlipRequestScreen } from "./features/flipRequest/FlipRequestScreen/FlipRequestScreen"
-import { FlipRequestsSection } from "./features/flipRequest/FlipRequestsSection/FlipRequestsSection"
 import { NewHotPotatoScreen } from "./features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
 import { NewLongShotScreen } from "./features/longShot/NewLongShotScreen/NewLongShotScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
@@ -480,14 +479,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ClaimPendingGate />}>
                                       {/* A picker: each way out is gated on its own. */}
                                       <Route path="send" element={<SendScreen />} />
-                                      <Route
-                                        path="games"
-                                        element={
-                                          <GamesScreen>
-                                            <FlipRequestsSection />
-                                          </GamesScreen>
-                                        }
-                                      />
+                                      <Route path="games" element={<GamesScreen />} />
                                       <Route path="flip-request" element={<FlipRequestScreen />} />
                                       {DevMock && (
                                         <Route
@@ -537,9 +529,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="doubler/new"
                                         element={
                                           <>
-                                            <GamesScreen>
-                                              <FlipRequestsSection />
-                                            </GamesScreen>
+                                            <GamesScreen />
                                             <NewDoublerScreen />
                                           </>
                                         }
@@ -548,9 +538,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="flip-request/new"
                                         element={
                                           <>
-                                            <GamesScreen>
-                                              <FlipRequestsSection />
-                                            </GamesScreen>
+                                            <GamesScreen />
                                             <NewFlipRequestScreen />
                                           </>
                                         }
