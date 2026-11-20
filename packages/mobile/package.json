@@ -10,6 +10,7 @@
     "storybook": "EXPO_PUBLIC_STORYBOOK_ENABLED=true STORYBOOK_DISABLE_TELEMETRY=true expo start --localhost",
     "engine:sync": "node scripts/sync-engine-page.mjs",
     "prover:sync": "node scripts/sync-prover.mjs",
+    "brand:render": "node scripts/brand-assets.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "node --test \"src/**/*.test.ts\"",
     "test:swift": "node scripts/test-swift.mjs"
@@ -34,11 +35,14 @@
   },
   "devDependencies": {
     "@gorhom/bottom-sheet": "^5.2.14",
+    "@resvg/resvg-js": "^2.6.2",
     "@storybook/addon-ondevice-actions": "^10.7.1",
     "@storybook/addon-ondevice-backgrounds": "^10.7.1",
     "@storybook/react-native": "^10.7.1",
     "@types/node": "^24",
+    "@types/pngjs": "^6.0.5",
     "@types/react": "~19.3.0",
+    "pngjs": "^7.0.0",
     "storybook": "^10.6.7",
     "typescript": "~6.0.3"
   },
