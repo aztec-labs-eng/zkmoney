@@ -2,8 +2,8 @@
 /** A held subscription stays known; a missing one is read again unless its subscribe landed. */
 import { createPace } from "@obsidion/core/cadence"
 import { describe, expect, it } from "vitest"
-import { memoryStore } from "../../src/engine/store"
-import { queries } from "../../src/engine/query"
+import { memoryStore } from "../../src/engine/store/store"
+import { queries } from "../../src/engine/runtime/query"
 import { createSubscriptionChecks } from "../../src/core/sponsorship/subscriptions"
 
 const KEY = "0xacc|0xfpc|1"

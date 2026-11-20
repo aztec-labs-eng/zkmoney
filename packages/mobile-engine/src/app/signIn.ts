@@ -12,7 +12,7 @@ import {
   resolveRecoveredMsk,
   type OxideIdentityDeps,
   type OxideL1Reader,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   AmbiguousPasskeyError,
   NoWalletForPasskeyError,

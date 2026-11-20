@@ -4,7 +4,7 @@ import {
   derived,
   memoryStore,
   type ReadonlyStore,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import type { EngineActions } from "../protocol"
 
 const NO = memoryStore(false).readonly

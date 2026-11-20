@@ -1,12 +1,13 @@
 import { useCallback } from "react"
-import * as actual from "@obsidion/front-core"
+import { WalletError, type ReadonlyStore } from "@obsidion/front-core"
+import * as actual from "@obsidion/front-core/react"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"
-export * from "@obsidion/front-core"
+export * from "@obsidion/front-core/react"
 
 const unavailable = () => {
-  throw new actual.WalletError("invariant", "Unmocked contract operation in a UI capture")
+  throw new WalletError("invariant", "Unmocked contract operation in a UI capture")
 }
 const opaque = new Proxy({}, { get: (_target, key) => (key === "then" ? undefined : unavailable) })
 // The chain clock probes the tip before it reads a header, so both reads are stubbed.
@@ -45,10 +46,7 @@ const built = Object.fromEntries(
 )
 // Only explicitly listed UI consumers read these services as built. WalletGate, provider setup,
 // sync loops, and transaction implementations continue to read the real session services.
-export const useStore = ((
-  store: actual.ReadonlyStore<unknown>,
-  select?: (v: unknown) => unknown,
-) => {
+export const useStore = ((store: ReadonlyStore<unknown>, select?: (v: unknown) => unknown) => {
   const named = (store as { name?: string }).name
   const fake = fixtureState() && named !== undefined ? built[named] : undefined
   const shown = useCallback(

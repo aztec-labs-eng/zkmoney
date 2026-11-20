@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
-  ScreeningProvider,
   passThroughScreener,
 } from "@obsidion/front-core"
+import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
 import { MAINNET_USDC, tokenOption } from "../../support/depositTokens"

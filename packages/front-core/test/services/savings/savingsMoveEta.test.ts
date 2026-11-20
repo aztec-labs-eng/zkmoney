@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import type { MoveRecord } from "../../../src/engine/moveTransition"
+import type { MoveRecord } from "../../../src/engine/moves/moveTransition"
 import {
   savingsMoveEta,
   type SavingsMoveTiming,

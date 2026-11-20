@@ -5,8 +5,8 @@
 import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 import {
   sponsoredAllowance,
   type AllowanceRead,

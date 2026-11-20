@@ -17,7 +17,8 @@ import {
 } from "./backupPasskey/backupPasskeyCopy"
 import { useBalanceMoving, useRerootPending } from "./backupPasskey/backupRotations"
 import { upgradeLockNow, useUpgradeLock } from "./migration/upgradeLock"
-import { balanceMovingNow, useStore, type BackupRotations } from "@obsidion/front-core"
+import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
 import {
   openMigrationDialog,

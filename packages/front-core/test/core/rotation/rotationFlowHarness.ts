@@ -6,9 +6,9 @@ import type {
   RotationFlowDeps,
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { createBackupRotations, persistedRotation } from "../../../src/engine/backupRotations"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { createBackupRotations, persistedRotation } from "../../../src/engine/backup/backupRotations"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { PLAN, signedRecord, storedRotation, word } from "../../__test-helpers__/backupRotation"
 
 /** The rotations over `entries`: a reopen over the same entries is a reload. */

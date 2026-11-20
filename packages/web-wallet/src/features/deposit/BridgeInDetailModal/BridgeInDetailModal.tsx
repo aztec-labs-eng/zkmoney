@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { Modal } from "../../../ui/Modal"
 import { useSession } from "../../../session/session"

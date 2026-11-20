@@ -1,7 +1,7 @@
 import type { MigrationDirectDeposit, MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
-import { directDepositKey, isSettledSipaPhase, type SipaDeposit } from "../../engine/sipaDeposits"
+import { directDepositKey, isSettledSipaPhase, type SipaDeposit } from "../../engine/deposits/sipaDeposits"
 import { logger } from "../../utils/logger"
 
 /** One refund batch of an upgrade, as activity shows it. */

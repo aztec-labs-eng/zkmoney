@@ -1,5 +1,5 @@
 /** The page's action verdicts: front-core's, over what the page knows of an account. */
-import type { ActionVerdict, WalletAction } from "@obsidion/front-core"
+import type { ActionVerdict, WalletAction } from "@obsidion/front-core/headless"
 import { describe, expect, expectTypeOf, it } from "vitest"
 import { accountActions } from "../src/app/actions"
 import type { EngineAction, EngineVerdict } from "../src/protocol"
