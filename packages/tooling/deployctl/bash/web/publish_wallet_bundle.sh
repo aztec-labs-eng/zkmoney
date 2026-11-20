@@ -64,6 +64,13 @@ done
   echo "unhashed sqlite runtime assets missing from ${DIST}/assets — broken build" >&2
   exit 1
 }
+# Everything in dist is served, and source maps are for Sentry alone.
+STRAY_MAP="$(find "${DIST}" -name '*.map' -print -quit)"
+[ -z "${STRAY_MAP}" ] || {
+  echo "${STRAY_MAP} is a source map and would be published: build with build_wallet_bundle.sh," \
+    "which moves the maps out of ${DIST}" >&2
+  exit 1
+}
 
 # Every preview is a staging-metrics bundle, whichever backend it was built against.
 source "${DEPLOYCTL}/bash/lib/target_common.sh"

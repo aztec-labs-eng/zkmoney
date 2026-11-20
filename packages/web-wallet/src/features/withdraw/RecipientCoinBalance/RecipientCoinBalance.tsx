@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { useSession } from "../../../session/session"
 import { CoinBalance } from "../../deposit/CoinBalance/CoinBalance"

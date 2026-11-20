@@ -360,6 +360,7 @@ async function recoveryDeployment(
       const implementation =
         (candidate.depositSIPAImplementation as Address | undefined) ??
         (await readDepositSIPAImplementation(publicClient, candidate.sipaFactory as Address).catch(
+          // eslint-disable-next-line local/no-swallow -- ZKM-1671
           () => undefined,
         ))
       if (implementation)
@@ -506,7 +507,9 @@ export async function readStrandedToken(
   const [symbol, decimals] = await Promise.all([
     client
       .readContract({ ...erc20, functionName: "symbol" })
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       .catch(() => copy.stranded.unknownSymbol),
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     client.readContract({ ...erc20, functionName: "decimals" }).catch(() => undefined),
   ])
   // Recovery needs only the address; without decimals the amount cannot be shown, so it reads "All".

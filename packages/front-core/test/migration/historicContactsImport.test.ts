@@ -5,10 +5,10 @@ import {
   retiredDatabaseOf,
   type RetiredDatabase,
 } from "../../src/core"
-import { createContacts, type Contact, type Contacts } from "../../src/engine/contacts"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord, timeKey } from "../../src/engine/persistentStore"
+import { createContacts, type Contact, type Contacts } from "../../src/engine/contacts/contacts"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { encodeRecord, timeKey } from "../../src/engine/store/persistentStore"
 import { CONTACT_STORAGE_KEY } from "../../src/storageMigrations/contacts"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 

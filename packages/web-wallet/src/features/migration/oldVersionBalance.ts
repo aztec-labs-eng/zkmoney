@@ -5,15 +5,11 @@
  * the profile pins, so a repoint never mixes another deployment's old versions in.
  */
 import { useMemo, useSyncExternalStore } from "react"
-import {
-  balanceScope,
-  memoryStore,
-  useStore,
-  type BalanceEntry,
-  type RecordSet,
-} from "@obsidion/front-core"
+import { balanceScope, memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
+// eslint-disable-next-line no-restricted-imports -- ZKM-1625
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { useSession } from "../../session/session"
 import { useUpgradeLock } from "./upgradeLock"
@@ -155,5 +151,6 @@ export function useOldVersionHoldings(): {
         (!loaded || failed || !oldHoldingsRead(config, account) || sources === undefined),
     }
     // `changed` re-reads the marks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1625
   }, [config, records, loaded, failed, account, free, changed, lock, sources])
 }

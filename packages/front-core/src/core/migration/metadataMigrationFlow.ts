@@ -7,7 +7,7 @@ import {
   type MigrationSendGate,
 } from "@obsidion/sdk"
 import { WalletError } from "../../engine/errors"
-import { within } from "../../engine/runtime"
+import { within } from "../../engine/runtime/runtime"
 import { logger } from "../../utils/logger"
 
 /** An observe still running after this has stalled: its pass ends, and the next observes again. */
@@ -366,6 +366,7 @@ export async function advanceMetadataMigration(
       }
     } else {
       if (observed.bootstrapSpent && !observed.recurringSponsorship) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
           "This identity has already used its initial sponsored transaction on this FPC. Changing metadata does not renew that allowance",
         )

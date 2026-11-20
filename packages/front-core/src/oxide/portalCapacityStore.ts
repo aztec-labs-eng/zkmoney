@@ -9,8 +9,8 @@ import {
   type PortalCapacitySnapshot,
   type PortalCapacityUnsupportedReason,
 } from "@obsidion/sdk"
-import type { QueryFactory } from "../engine/query"
-import { memoryStore } from "../engine/store"
+import type { QueryFactory } from "../engine/runtime/query"
+import { memoryStore } from "../engine/store/store"
 
 /**
  * One capacity bucket: a portal on a chain, metered in the portal's settlement token. The bucket lives in the portal
@@ -40,10 +40,12 @@ export function portalCapacityKey(source: {
       ? Number(source.chainId)
       : source.chainId
   if (typeof chainId !== "number" || !Number.isSafeInteger(chainId) || chainId <= 0) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`portal capacity key: invalid chainId ${JSON.stringify(source.chainId)}`)
   }
   for (const field of ["portal", "token"] as const) {
     if (typeof source[field] !== "string" || !L1_ADDRESS.test(source[field])) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`portal capacity key: invalid ${field} ${JSON.stringify(source[field])}`)
     }
   }
@@ -97,10 +99,12 @@ function checkedPolicy(policy: PortalCapacityPolicy): PortalCapacityPolicy {
   ] as const) {
     const value = policy[field]
     if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TIMER_MS) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`portal capacity policy: invalid ${field} ${value}`)
     }
   }
   if (Number.isNaN(policy.maxHeadAgeMs) || policy.maxHeadAgeMs < 0) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`portal capacity policy: invalid maxHeadAgeMs ${policy.maxHeadAgeMs}`)
   }
   return policy
@@ -511,7 +515,6 @@ function storeFor(
   const polls = options.query("portalCapacity", {
     load: refresh,
     poll: policy.refreshMs,
-    stale: (_, age) => state.get().status !== "fresh" || age >= policy.refreshMs,
   })(portalCapacityKeyId(key))
 
   return {

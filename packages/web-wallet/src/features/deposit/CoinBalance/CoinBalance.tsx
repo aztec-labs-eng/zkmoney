@@ -1,4 +1,5 @@
-import { UNREAD, useStore } from "@obsidion/front-core"
+import { UNREAD } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ETH_USD_FEED_DECIMALS } from "@obsidion/sdk"
 import { formatUnits, type Address } from "viem"
 import { coinFigure } from "../../../ui/coinDecimals"

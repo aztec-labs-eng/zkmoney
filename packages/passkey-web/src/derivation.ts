@@ -8,6 +8,7 @@ import { bytesToHex, hexToBytes } from "./ceremony/bytes.js"
  */
 export async function contextualize(canonical: Uint8Array): Promise<Uint8Array> {
   if (typeof crypto === "undefined" || !crypto.subtle) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("WebCrypto (crypto.subtle) is required to contextualize the PRF salt")
   }
   const prefix = new TextEncoder().encode("WebAuthn PRF")
@@ -40,6 +41,7 @@ export function prfSalts(): Promise<PrfSalts> {
  */
 export function deriveMskFromPrf(prfOutput: Uint8Array): Uint8Array {
   if (prfOutput.length !== 32) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`PRF output must be exactly 32 bytes, got ${prfOutput.length}`)
   }
   const scalar = BigInt(`0x${bytesToHex(prfOutput)}`) % BN254_FR_MODULUS

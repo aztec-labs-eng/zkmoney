@@ -3,9 +3,9 @@
  * no supported build older than the one that writes `acct/paylinks` v1 remains and the rollup
  * migration (ZKM-1625) moves no links out of legacy rows.
  */
-import type { Write } from "../engine/database"
-import type { OperationRecord } from "../engine/operationTransition"
-import { encodeRecord } from "../engine/persistentStore"
+import type { Write } from "../engine/store/database"
+import type { OperationRecord } from "../engine/operations/operationTransition"
+import { encodeRecord } from "../engine/store/persistentStore"
 import type { Transaction } from "../types/transactions"
 
 const OPERATIONS = "acct/operations"

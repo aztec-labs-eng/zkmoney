@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
 import { useSession } from "../../session/session"

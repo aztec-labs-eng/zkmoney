@@ -37,7 +37,6 @@ export function fasterOffers(
         : { quotedAt: now() }
     },
     poll: SWAP_QUOTE_REFRESH_MS,
-    stale: SWAP_QUOTE_MAX_AGE_MS,
   })()
 }
 

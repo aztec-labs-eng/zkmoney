@@ -26,6 +26,7 @@ export function bytesToHex(bytes: Uint8Array): string {
 export function hexToBytes(hex: string): Uint8Array {
   const clean = hex.startsWith("0x") || hex.startsWith("0X") ? hex.slice(2) : hex
   if (clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`invalid hex string of ${clean.length} characters`)
   }
   const out = new Uint8Array(clean.length / 2)

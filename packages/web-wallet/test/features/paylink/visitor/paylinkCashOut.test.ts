@@ -124,7 +124,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   readPaylinkEscrowNote,
 }))
 
-const { cashOutLink } = await import("../../../../src/features/paylink/paylinkExit")
+const { cashOutLink, cashOutSummary } = await import("../../../../src/features/paylink/paylinkExit")
 const { reportPaylinkClaims } = await import("../../../../src/features/paylink/paylinkClaimReport")
 const { activeNamespace, closeSession, switchSession } = await import(
   "../../../../src/session/session"
@@ -243,6 +243,18 @@ describe("cashOutLink", () => {
     expect(record.relayerTip).toBe(WITHDRAW_RELAYER_TIP.toString())
     expect(record.withdrawalFee).toBe(FEE.toString())
     expect(record.amount).toBe(formatUnits(ESCROW - FEE - WITHDRAW_RELAYER_TIP, 18))
+  })
+
+  it("names the cash-out by the paylink until it reads what the link holds", async () => {
+    let named: string | undefined
+    readPaylinkEscrowNote.mockImplementationOnce(async () => {
+      named = testOperations()
+        .view.get()
+        .records.find((r) => r.flow === "paylink-claim-l1")?.summary
+      return { amount: ESCROW, tokenAddress: { toString: () => SOURCE.l2Token } }
+    })
+    await cashOutLink(deps(), "fragment", RECIPIENT)
+    expect(named).toBe(cashOutSummary())
   })
 
   it("burns through the voucher rail with the link's escrow as the only identity", async () => {
