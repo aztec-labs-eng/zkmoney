@@ -712,6 +712,7 @@ export async function loadRetiredRollupSources(
 
 async function fetchManifest(manifestUrl: string): Promise<unknown> {
   const response = await fetch(manifestUrl)
+  // A bare Error until the wallet's errors carry tags -- ZKM-1671
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
   return response.json()
 }
