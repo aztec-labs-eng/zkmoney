@@ -16,11 +16,20 @@ export interface DoublerLink {
   seed?: Uint8Array
 }
 
-/** The contract's `Config` note. */
+/**
+ * Which game a link plays: "classic" (Doubler) pays a win out less a fee; "pot" (PotDoubler) has no fee and a win
+ * hands the pot to the winner to withdraw.
+ */
+export type DoublerVariant = "classic" | "pot"
+
+/** The contract's `Config` note, with the game's variant. */
 export interface DoublerConfig {
+  variant: DoublerVariant
   token: AztecAddress
   admin: AztecAddress
   seed: bigint
+  /** The cut of each winning pot, in basis points: a classic game's only, 0n for a pot game. */
+  feeBps: bigint
   drandGenesis: bigint
   settleDelay: bigint
 }
@@ -35,7 +44,8 @@ export interface DoublerGame {
   /** The pending flip's bet address, or zero. Never a main account. */
   player: AztecAddress
   flips: bigint
-  /** Who holds the pot and alone can withdraw it: the bet address that won it, or zero while the treasury does. */
+  /** Who holds the pot and alone can withdraw it: the bet address that won it, or zero while the treasury does. Always
+   * zero in a classic game. */
   holder: AztecAddress
 }
 
@@ -77,7 +87,9 @@ export interface DoublerPastFlip {
   heads: boolean
   stake: bigint
   won: boolean
-  /** The pot its settle left, doubled either way: the player's after a win. */
+  /** What a classic win paid the player; 0n on a loss and in a pot game. */
+  payout: bigint
+  /** The pot its settle left: in a pot game doubled either way, and the player's after a win. */
   potAfter: bigint
   /** Whether this wallet placed it, from one of its own bet addresses; false without a signer. */
   mine: boolean
@@ -87,7 +99,9 @@ export interface FlipResult {
   flip: bigint
   heads: boolean
   won: boolean
-  /** The pot after the flip, doubled either way: the bettor's to withdraw after a win. */
+  /** What a classic win paid the bettor; 0n on a loss and in a pot game. */
+  payout: bigint
+  /** The pot after the flip: in a pot game doubled either way, and the bettor's to withdraw after a win. */
   pot: bigint
 }
 
@@ -105,10 +119,13 @@ export interface DoublerPlayOptions extends DoublerSendOptions {
   onAuthorized?: () => void
 }
 
-/** A new game's terms: its first pot, and the treasury that seeds it and every pot after a withdrawal. */
+/** A new game's terms: which game, its first pot, a classic game's cut, and the treasury that seeds its pots. */
 export interface DoublerGameParams {
+  variant: DoublerVariant
   /** The pot every round opens with, paid from the treasury. */
   seed: bigint
+  /** A classic game's cut of each winning pot, in basis points; a pot game takes none. */
+  feeBps: bigint
   /** What the creator moves into the game from the main account. */
   treasury: bigint
 }
@@ -147,7 +164,12 @@ export interface DoublerClient {
   history(): Promise<DoublerPastFlip[]>
   /** Settles the pending flip once its round is out. Anyone holding the link can. */
   settle(options?: DoublerSendOptions): Promise<FlipResult>
-  /** Whether one of this wallet's bet addresses won the pot and holds it now; false without a signer. */
+  /**
+   * Moves what this wallet's bet addresses hold back to the main account, in one batch of at most four bet addresses:
+   * a classic win that someone else settled pays the bet address. Returns the amount moved; 0n once none holds anything.
+   */
+  sweep(options?: DoublerSendOptions): Promise<bigint>
+  /** Whether one of this wallet's bet addresses won a pot game's pot and holds it now; false without a signer. */
   holding(): Promise<boolean>
   /**
    * Withdraws the whole pot to the main account: one this wallet won, or the treasury's when this wallet is the admin.

@@ -7,7 +7,8 @@ mod test;
 /// - the game's `play` for its own pot and call,
 /// - a transfer of exactly the pot to the game, made by the game,
 /// - a transfer of any amount to the main account, by anyone,
-/// - the game's withdraw_pot, for a pot it won, paying the main account.
+/// - the game paying a win straight to the main account,
+/// - a pot game's withdrawal of a pot it won, to the main account.
 ///
 /// Spending its notes still needs its keys, which only the main account's wallet derives. Link holders see this
 /// address and never the main account, which only appears inside the immutables hash and as a private input.
@@ -25,6 +26,7 @@ pub contract DoublerBet {
         },
     };
     use doubler_contract::Doubler;
+    use pot_doubler::PotDoubler;
     use oxide_token_contract::OxideToken;
     use std::meta::derive;
 
@@ -35,7 +37,8 @@ pub contract DoublerBet {
     pub global PLAY: u8 = 1;
     pub global STAKE: u8 = 2;
     pub global SWEEP: u8 = 3;
-    pub global WITHDRAW: u8 = 4;
+    pub global PAYOUT: u8 = 4;
+    pub global WITHDRAW: u8 = 5;
 
     /// What the address commits to. `blinding` keeps a link holder from finding `owner` by hashing candidates.
     #[derive(Deserialize, Eq, Packable, Serialize)]
@@ -89,30 +92,32 @@ pub contract DoublerBet {
         let hint: Hint = unsafe { load(me, poseidon2_hash([HINT_SLOT, inner_hash]), me) }.expect(f"no hint");
         let consumer = self.msg_sender();
 
-        let (target, selector, args_hash) = if hint.kind == PLAY {
-            let call = Doubler::at(terms.game).play(me, terms.pot, terms.heads, hint.transfer_nonce, hint.nonce);
-            (call.target_contract, call.selector, hash_args(call.args))
-        } else if hint.kind == WITHDRAW {
-            let call = Doubler::at(terms.game).withdraw_pot(me, terms.owner, hint.nonce);
-            (call.target_contract, call.selector, hash_args(call.args))
+        let expected = if hint.kind == PAYOUT {
+            assert(consumer == terms.game, "only the game pays out");
+            Doubler::payout_inner_hash(terms.owner, hint.nonce)
         } else {
-            let to = if hint.kind == STAKE {
-                assert(hint.caller == terms.game, "only the game takes the stake");
-                assert(hint.amount == terms.pot, "the stake is the pot");
-                terms.game
+            let (target, selector, args_hash) = if hint.kind == PLAY {
+                let call = Doubler::at(terms.game).play(me, terms.pot, terms.heads, hint.transfer_nonce, hint.nonce);
+                (call.target_contract, call.selector, hash_args(call.args))
+            } else if hint.kind == WITHDRAW {
+                let call = PotDoubler::at(terms.game).withdraw_pot(me, terms.owner, hint.nonce);
+                (call.target_contract, call.selector, hash_args(call.args))
             } else {
-                assert(hint.kind == SWEEP, "unknown action");
-                terms.owner
+                let to = if hint.kind == STAKE {
+                    assert(hint.caller == terms.game, "only the game takes the stake");
+                    assert(hint.amount == terms.pot, "the stake is the pot");
+                    terms.game
+                } else {
+                    assert(hint.kind == SWEEP, "unknown action");
+                    terms.owner
+                };
+                let call = OxideToken::at(terms.token).transfer(me, to, hint.amount, hint.meta, hint.nonce);
+                (call.target_contract, call.selector, hash_args(call.args))
             };
-            let call = OxideToken::at(terms.token).transfer(me, to, hint.amount, hint.meta, hint.nonce);
-            (call.target_contract, call.selector, hash_args(call.args))
+            assert(consumer == target, "not this bet's call");
+            compute_inner_authwit_hash([hint.caller.to_field(), selector.to_field(), args_hash])
         };
-        assert(consumer == target, "not this bet's call");
-        assert_eq(
-            compute_inner_authwit_hash([hint.caller.to_field(), selector.to_field(), args_hash]),
-            inner_hash,
-            "not this bet's call",
-        );
+        assert_eq(expected, inner_hash, "not this bet's call");
         IS_VALID_SELECTOR
     }
 }

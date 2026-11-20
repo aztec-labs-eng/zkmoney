@@ -40,6 +40,7 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
+  MAX_SPONSORED_CALLS,
 } from "../../feePaymentMethod/index.js"
 import {
   authorizeSponsoredBatch,
@@ -68,6 +69,7 @@ import { buildTransferMetaForSend } from "../token/transferMeta.js"
 import {
   BET_PLAY,
   BET_STAKE,
+  BET_SWEEP,
   BET_WITHDRAW,
   type BetAccount,
   deriveBetAccount,
@@ -102,6 +104,7 @@ import type {
   DoublerLink,
   DoublerPlayOptions,
   DoublerSendOptions,
+  DoublerVariant,
   FlipResult,
   PendingFlip,
 } from "./types.js"
@@ -139,14 +142,19 @@ interface BetBlock {
 async function gameOf(
   deps: DoublerReadDeps,
   link: DoublerLink,
-): Promise<{ instance: ContractInstanceWithAddress; game: Contract; register(): Promise<void> }> {
+): Promise<{
+  instance: ContractInstanceWithAddress
+  game: Contract
+  variant: DoublerVariant
+  register(): Promise<void>
+}> {
   const classId = link.classId.toString()
+  const variant = await variantOfClass(deps.contractService, classId)
+  const contractName = gameContract(variant)
   const artifact = await deps.contractService
-    .getArtifactForClass(classId, DEFAULT_CONTRACTS.doubler)
+    .getArtifactForClass(classId, contractName)
     .catch(async (error: unknown) => {
-      if (
-        (await deps.contractService.getKnownClassIds(DEFAULT_CONTRACTS.doubler)).includes(classId)
-      ) {
+      if ((await deps.contractService.getKnownClassIds(contractName)).includes(classId)) {
         throw error
       }
       throw new WalletError("doubler.unknownClass", classId)
@@ -162,17 +170,32 @@ async function gameOf(
   return {
     instance,
     game: Contract.at(instance.address, artifact, deps.wallet),
+    variant,
     register: async () => {
       await deps.contractService.registerUserAccount(
         instance,
         link.secret,
-        DEFAULT_CONTRACTS.doubler,
+        contractName,
         deps.wallet.pxe,
       )
       // The game tags its own Game and Config notes, so it is its own sender.
       await deps.wallet.registerSender(instance.address)
     },
   }
+}
+
+/** The contract a variant's games run. */
+function gameContract(variant: DoublerVariant) {
+  return variant === "pot" ? DEFAULT_CONTRACTS.potDoubler : DEFAULT_CONTRACTS.doubler
+}
+
+/** A pot game's class is one PotDoubler has had; any other class is read as a classic game's, which gameOf checks. */
+async function variantOfClass(
+  contractService: Pick<ContractService, "getKnownClassIds">,
+  classId: string,
+): Promise<DoublerVariant> {
+  const pot = await contractService.getKnownClassIds(DEFAULT_CONTRACTS.potDoubler)
+  return pot.includes(classId.toLowerCase()) ? "pot" : "classic"
 }
 
 /** The token at `address`, registered in this PXE with its immutables stored. */
@@ -284,7 +307,7 @@ export async function createDoublerClient(
   signer?: () => Promise<DoublerDeps>,
 ): Promise<DoublerClient> {
   const { wallet } = deps
-  const { instance, game: doubler, register } = await gameOf(deps, link)
+  const { instance, game: doubler, register, variant } = await gameOf(deps, link)
   await register()
   const gameAddress = instance.address
   const bets = new Map<string, Promise<BetAccount>>()
@@ -407,7 +430,7 @@ export async function createDoublerClient(
   const readConfig = (): Promise<DoublerConfig> => {
     configRead ??= doubler.methods.get_config!()
       .simulate({ from: NO_FROM, additionalScopes: [gameAddress] })
-      .then(({ result }) => decodeConfig(result as RawConfig))
+      .then(({ result }) => decodeConfig(result as RawConfig, variant))
     configRead.catch(() => (configRead = undefined))
     return configRead
   }
@@ -617,9 +640,11 @@ export async function createDoublerClient(
     const won = (await headsFromSignature(witness.sigX, witness.sigY)) === before.heads
     return {
       won,
-      potAfter: potAfterSettle(before),
-      call: () =>
-        doubler.methods.settle!(
+      potAfter: potAfterSettle(before, config, won),
+      // A classic settle pays a win to `payTo` when the player approved that, else to the bet account; a pot game's
+      // pays nothing.
+      call: (payTo?: { address: AztecAddress; nonce: Fr }) => {
+        const args = [
           found.block,
           round,
           witness.sigX,
@@ -627,17 +652,49 @@ export async function createDoublerClient(
           witness.c,
           witness.cInv,
           witness.sIdx,
-        ),
+        ] as const
+        return variant === "pot"
+          ? doubler.methods.settle!(...args)
+          : doubler.methods.settle!(
+              ...args,
+              payTo?.address ?? AztecAddress.ZERO,
+              payTo?.nonce ?? Fr.ZERO,
+            )
+      },
     }
   }
 
-  /** A settle moves no tokens: the stake stays in the pot, so no TEE signs it. */
   const settle = async (options?: DoublerSendOptions): Promise<FlipResult> => {
-    const before = await readGame()
+    const [before, config] = await Promise.all([readGame(), readConfig()])
     if (before.stake === 0n) throw new WalletError("doubler.noFlipPending")
-    const { call } = await settlement(before)
-    await sendPlainBatch(call(), [gameAddress], options)
-    return decodeFlipResult(before, await readGame())
+    const { won, call } = await settlement(before)
+    // Only a classic win moves tokens (the payout), and only a batch that moves tokens needs the TEE.
+    if (!won || variant === "pot") {
+      await sendPlainBatch(call(), [gameAddress], options)
+      return decodeFlipResult(before, await readGame(), config)
+    }
+    // This wallet's own win goes straight to the main account; anyone else's waits on its bet account for a sweep.
+    const signedDeps = await signing()
+    const bet = await betAccount(before.flips, before.stake, before.heads)
+    const own = bet.address.equals(before.player)
+    const payTo = own ? { address: signedDeps.account.getAddress(), nonce: Fr.random() } : undefined
+    if (payTo) {
+      await bet.register()
+      await bet.approvePayout(gameAddress, payTo.nonce)
+    }
+    const scopes = own ? [gameAddress, bet.address] : [gameAddress]
+    await sendTeeBatch(
+      signedDeps,
+      await tokenContract(),
+      {
+        operations: [{ kind: "outerCall", interaction: call(payTo), additionalScopes: scopes }],
+        operationClassWitnesses: [await classWitness()],
+        resolveSpendMetadata: resolverByOwner([[gameAddress, await gameSpend()]]),
+      },
+      scopes,
+      options,
+    )
+    return decodeFlipResult(before, await readGame(), config)
   }
 
   /** Every state the game's notes kept, spent or not, in the order the game wrote them: by flips, then by position. */
@@ -683,11 +740,74 @@ export async function createDoublerClient(
 
   const history = async (): Promise<DoublerPastFlip[]> => {
     return Promise.all(
-      flipHistory(await gameStates()).map(async ({ player, ...past }) => ({
+      flipHistory(await gameStates(), await readConfig()).map(async ({ player, ...past }) => ({
         ...past,
         mine: await isMine(past.flip, past.stake, past.heads, player),
       })),
     )
+  }
+
+  // Each bet account takes one transfer, and `publish_da` takes the last call.
+  const betsPerSweep = MAX_SPONSORED_CALLS - 1
+
+  const sweep = async (options?: DoublerSendOptions): Promise<bigint> => {
+    const signedDeps = await signing()
+    const { sponsor } = signedDeps
+    const main = signedDeps.account.getAddress()
+    const token = await tokenContract()
+    const funded: { bet: BetAccount; amount: bigint }[] = []
+    for (const bet of await placedBets()) {
+      if (funded.length === betsPerSweep) break
+      await bet.register()
+      const { result } = await token.methods.balance_of!(bet.address).simulate({
+        from: bet.address,
+      })
+      const amount = BigInt(result as bigint)
+      if (amount > 0n) funded.push({ bet, amount })
+    }
+    if (funded.length === 0) return 0n
+    const transfers = await Promise.all(
+      funded.map(async ({ bet, amount }) => {
+        const transfer = {
+          kind: "transfer",
+          from: bet.address,
+          to: main,
+          amount,
+          authwitNonce: Fr.random(),
+          meta: buildTransferMetaForSend({}),
+        } satisfies Operation
+        await bet.approve(buildTokenOperationCall(token, transfer, []), {
+          kind: BET_SWEEP,
+          caller: sponsor.fpcAddress,
+          amount,
+          meta: transfer.meta,
+          nonce: transfer.authwitNonce,
+          transferNonce: Fr.ZERO,
+        })
+        return transfer
+      }),
+    )
+    await sendTeeBatch(
+      signedDeps,
+      await tokenContract(),
+      {
+        operations: transfers,
+        operationClassWitnesses: transfers.map(() => undefined),
+        resolveSpendMetadata: resolverByOwner(
+          await Promise.all(
+            funded.map(
+              async ({ bet }): Promise<[AztecAddress, SpendMetadataResolver]> => [
+                bet.address,
+                await bet.makeSpendMetadataResolver(),
+              ],
+            ),
+          ),
+        ),
+      },
+      funded.map(({ bet }) => bet.address),
+      options,
+    )
+    return funded.reduce((sum, { amount }) => sum + amount, 0n)
   }
 
   /** This wallet's bet address that holds the pot, when one won it. */
@@ -705,6 +825,9 @@ export async function createDoublerClient(
       signing(),
       tokenContract(),
     ])
+    if (config.variant !== "pot") {
+      throw new WalletError("doubler.notHolder", "a classic game pays its wins out")
+    }
     if (game.stake !== 0n) throw new WalletError("doubler.flipPending", `flip ${game.flips}`)
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
@@ -812,6 +935,7 @@ export async function createDoublerClient(
     prepare,
     play,
     settle,
+    sweep,
     holding,
     withdrawPot,
     withdrawTreasury,
@@ -820,8 +944,8 @@ export async function createDoublerClient(
 }
 
 /** The class a new game runs: the Doubler artifact this wallet bundles, which no deployment profile names. */
-export async function doublerClassId(): Promise<Fr> {
-  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.doubler)
+export async function doublerClassId(variant: DoublerVariant): Promise<Fr> {
+  const artifact = await getHardcodedArtifact(gameContract(variant))
   return (await getContractClassFromArtifact(artifact)).id
 }
 
@@ -843,7 +967,7 @@ export async function createDoublerGame(
   const key = randomLinkKey()
   const link: DoublerLink = {
     secret: await linkSecret(LinkKind.Doubler, key.seed),
-    classId: await doublerClassId(),
+    classId: await doublerClassId(params.variant),
     ...(await linkChainInfo(wallet)),
     seed: key.seed,
   }
@@ -887,16 +1011,11 @@ export async function createDoublerGame(
     game: instance.address,
     shortFragment: encodeLinkFragment(LinkKind.Doubler, key.seed),
   }
-  const openCall = game.methods.open!(
-    tokenAddress,
-    main,
-    params.seed,
-    DRAND_EVMNET_GENESIS,
-    SETTLE_DELAY,
-    main,
-    params.treasury,
-    fundNonce,
-  )
+  const openArgs = [DRAND_EVMNET_GENESIS, SETTLE_DELAY, main, params.treasury, fundNonce] as const
+  const openCall =
+    params.variant === "pot"
+      ? game.methods.open!(tokenAddress, main, params.seed, ...openArgs)
+      : game.methods.open!(tokenAddress, main, params.seed, params.feeBps, ...openArgs)
   await save(created)
   const txHash = await sendTeeBatch(
     deps,

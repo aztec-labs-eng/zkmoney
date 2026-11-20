@@ -44,6 +44,8 @@ export const DEFAULT_CONTRACTS = {
   doubler: "doubler",
   // A doubler bet's one-time account. Never deployed: its address follows from its class, keys and terms.
   doublerBet: "doublerBet",
+  // The no-fee doubler, where a winner holds the pot until they withdraw it. Never deployed, like the doubler.
+  potDoubler: "potDoubler",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -59,6 +61,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.linkLocator,
   DEFAULT_CONTRACTS.doubler,
   DEFAULT_CONTRACTS.doublerBet,
+  DEFAULT_CONTRACTS.potDoubler,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

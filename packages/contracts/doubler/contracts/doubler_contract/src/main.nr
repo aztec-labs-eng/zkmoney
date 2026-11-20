@@ -7,12 +7,10 @@ use aztec::macros::aztec;
 /// link's secret, and its whole state is a private note that anyone holding the link can read. Funds are OxideToken
 /// notes owned by the game, and only this contract's code at that address can move them.
 ///
-/// A player challenges the pot by matching it and calling heads or tails. The drand evmnet round published
-/// settle_delay after the block that holds the bet decides the flip. Either way the stake joins the pot, so the pot
-/// doubles: a win makes the challenger its holder, a loss leaves it with the holder it had. There is no fee, and a
-/// settle moves no tokens. The holder takes the pot out with withdraw_pot whenever no flip is pending, and the
-/// treasury then seeds a new pot. The treasury holds each pot it seeds until a challenger wins it; a pot the
-/// treasury holds that nobody challenges for POT_TTL returns to the treasury, and a player's pot never expires.
+/// A player matches the pot and calls heads or tails. The drand evmnet round published settle_delay after the block
+/// that holds the bet decides the flip. A win pays the pot plus the stake, minus the protocol's cut of the winnings,
+/// and the treasury seeds a new pot. A loss adds the stake to the pot, so the pot doubles. A pot nobody bets on for
+/// POT_TTL counts as a loss to the treasury, which then seeds a new pot.
 ///
 /// Anyone holding the link can settle a pending flip by proving the target round's BLS signature. There is no refund
 /// path and the target round never changes, so nobody gets a second draw.
@@ -20,6 +18,7 @@ use aztec::macros::aztec;
 pub contract Doubler {
     use crate::config::{Config, Game};
     use aztec::{
+        authwit::auth::{assert_inner_hash_valid_authwit, compute_inner_authwit_hash},
         macros::{
             functions::{
                 authorize_once, external,
@@ -37,7 +36,7 @@ pub contract Doubler {
             address::AztecAddress,
             hash::{compute_siloed_nullifier, poseidon2_hash, poseidon2_hash_with_separator},
             merkle_tree::{membership::check_membership_with_hasher, nullifier_merkle_hash},
-            traits::Hash,
+            traits::{Hash, ToField},
         },
         state_vars::{SinglePrivateImmutable, SinglePrivateMutable},
     };
@@ -55,7 +54,9 @@ pub contract Doubler {
     global MILLER_CHUNK: u32 = LOOP_STEPS / 4;
     /// An Fp12 element as noir-bignum limbs: six Fp2 coefficients of two 3-limb Fq each.
     pub type Fp12Limbs = [[[u128; 3]; 2]; 6];
-    /// A pot the treasury holds that nobody challenges for 48 hours goes back to the treasury.
+    /// Separates the player's approval to pay a win to another address from every call authorization.
+    pub global PAYOUT_TAG: Field = 0x5041594f5554;
+    /// A pot nobody bets on for 48 hours goes to the treasury.
     pub global POT_TTL: u64 = 172800;
     /// Every timestamp this contract stores comes from an anchor at most this old.
     pub global MAX_ANCHOR_AGE: u64 = 3600;
@@ -75,14 +76,16 @@ pub contract Doubler {
         token: AztecAddress,
         admin: AztecAddress,
         seed: u128,
+        fee_bps: u128,
         drand_genesis: u64,
         settle_delay: u64,
         funder: AztecAddress,
         amount: u128,
         authwit_nonce: Field,
     ) {
+        assert(fee_bps <= 10000, "fee too high");
         assert(seed > 0, "seed must be positive");
-        let config = Config { token, admin, seed, drand_genesis, settle_delay };
+        let config = Config { token, admin, seed, fee_bps, drand_genesis, settle_delay };
         self.storage.config.initialize(config).deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
         pay_in(self.context, token, funder, self.address, amount, authwit_nonce);
         let now = bounded_anchor_timestamp(self.context);
@@ -94,7 +97,6 @@ pub contract Doubler {
             heads: false,
             player: AztecAddress::zero(),
             flips: 0,
-            holder: AztecAddress::zero(),
         };
         self.storage.game.initialize(seed_pot(config, game, now), self.address).deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
         mark_as_initialized_from_private_initializer(self.context, false);
@@ -116,8 +118,7 @@ pub contract Doubler {
         self.internal.write_game(game, next);
     }
 
-    /// Ends a pot the treasury holds that nobody has challenged for POT_TTL: it returns to the treasury and a new pot
-    /// is seeded. A player's pot never expires: only its holder takes it out.
+    /// Ends a pot nobody has bet on for POT_TTL: the pot counts as a loss to the treasury and a new pot is seeded.
     #[external("private")]
     fn expire() {
         assert_is_initialized_private(self.context);
@@ -126,7 +127,6 @@ pub contract Doubler {
         let game = self.storage.game.get_note().get_new_note().note;
         assert(game.stake == 0, "flip already pending");
         assert(game.pot > 0, "no pot open");
-        assert(game.holder.is_zero(), "a player's pot never expires");
         assert(now >= game.opened_at + POT_TTL, "pot still live");
         let mut next = game;
         next.treasury += game.pot;
@@ -147,10 +147,8 @@ pub contract Doubler {
         let game = self.storage.game.get_note().get_new_note().note;
         assert(game.stake == 0, "flip already pending");
         assert((game.pot > 0) & (game.pot == expected_pot), "stake must match the pot");
-        if game.holder.is_zero() {
-            assert(now < game.opened_at + POT_TTL, "pot expired");
-            self.context.set_expiration_timestamp(game.opened_at + POT_TTL - 1);
-        }
+        assert(now < game.opened_at + POT_TTL, "pot expired");
+        self.context.set_expiration_timestamp(game.opened_at + POT_TTL - 1);
 
         pay_in(self.context, config.token, player, self.address, expected_pot, transfer_nonce);
         let mut next = game;
@@ -173,6 +171,8 @@ pub contract Doubler {
         c: [[[u128; 3]; 2]; 6],
         c_inv: [[[u128; 3]; 2]; 6],
         s_idx: u8,
+        to: AztecAddress,
+        payout_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
         // The drand check runs as separate private calls so no one circuit holds all of it: a prover's peak memory
@@ -193,15 +193,26 @@ pub contract Doubler {
         let placed_at = self.internal.block_timestamp_of(bet_block, bet);
         assert(round == round_at_or_after(config.drand_genesis, placed_at + config.settle_delay), "wrong drand round");
 
-        // The stake joins the pot whoever wins: a win hands the pot to the challenger, a loss keeps its holder.
         let mut next = game;
         next.stake = 0;
         next.player = AztecAddress::zero();
         next.flips += 1;
-        next.pot += game.stake;
-        next.opened_at = now;
         if heads_from_signature(sig_x, sig_y) == game.heads {
-            next.holder = game.player;
+            let fee = game.pot * config.fee_bps / 10000;
+            // A win pays the player, or wherever the player approved: a bet account sends its winnings straight home.
+            let recipient = if to.is_zero() {
+                game.player
+            } else {
+                assert_inner_hash_valid_authwit(self.context, game.player, payout_inner_hash(to, payout_nonce));
+                to
+            };
+            pay_out(self.context, config.token, self.address, recipient, game.pot + game.stake - fee);
+            next.treasury += fee;
+            next.pot = 0;
+            next = seed_pot(config, next, now);
+        } else {
+            next.pot += game.stake;
+            next.opened_at = now;
         }
         self.internal.write_game(game, next);
     }
@@ -254,26 +265,6 @@ pub contract Doubler {
             fp12_from_limbs(c),
             fp12_from_limbs(c_inv),
         ))
-    }
-
-    /// The pot's holder takes the whole pot to `to`, and the treasury seeds a new one. The admin acts for the treasury
-    /// while it holds the pot. A pending flip has to settle first, so nobody leaves a challenge they may have lost.
-    #[authorize_once("holder", "authwit_nonce")]
-    #[external("private")]
-    fn withdraw_pot(holder: AztecAddress, to: AztecAddress, authwit_nonce: Field) {
-        assert_is_initialized_private(self.context);
-        let config = self.storage.config.get_note();
-        let now = bounded_anchor_timestamp(self.context);
-        let game = self.storage.game.get_note().get_new_note().note;
-        assert(game.stake == 0, "flip already pending");
-        assert(game.pot > 0, "no pot open");
-        let owner = if game.holder.is_zero() { config.admin } else { game.holder };
-        assert(holder == owner, "only the pot's holder");
-        pay_out(self.context, config.token, self.address, to, game.pot);
-        let mut next = game;
-        next.pot = 0;
-        next.holder = AztecAddress::zero();
-        self.internal.write_game(game, seed_pot(config, next, now));
     }
 
     /// Lets the admin take treasury funds that no open pot needs.
@@ -386,6 +377,12 @@ pub contract Doubler {
         now
     }
 
+    /// The inner hash a player approves to have settle pay its win to `to`.
+    #[contract_library_method]
+    pub fn payout_inner_hash(to: AztecAddress, nonce: Field) -> Field {
+        compute_inner_authwit_hash([PAYOUT_TAG, to.to_field(), nonce])
+    }
+
     #[contract_library_method]
     fn seed_pot(config: Config, game: Game, now: u64) -> Game {
         let mut game = game;
@@ -412,7 +409,7 @@ pub contract Doubler {
 
     /// The coin lands heads when the low bit of a Poseidon2 hash of the signature's limbs is 1.
     #[contract_library_method]
-    pub fn heads_from_signature(sig_x: [u128; 3], sig_y: [u128; 3]) -> bool {
+    fn heads_from_signature(sig_x: [u128; 3], sig_y: [u128; 3]) -> bool {
         let mut inputs = [0; 6];
         for i in 0..3 {
             inputs[i] = sig_x[i] as Field;

@@ -9,6 +9,8 @@ pub struct Config {
     pub admin: AztecAddress,
     /// The pot the treasury puts up when a pot opens.
     pub seed: u128,
+    /// Protocol cut of a winner's winnings, in basis points.
+    pub fee_bps: u128,
     /// Start time of the drand chain: evmnet's genesis in production.
     pub drand_genesis: u64,
     /// Seconds between the timestamp of the block holding a bet and the drand round that decides it. At least one
@@ -21,16 +23,14 @@ pub struct Config {
 #[note]
 pub struct Game {
     pub pot: u128,
-    /// Funds the game holds beyond the pot and the pending stake: what seeds new pots.
+    /// Funds the game holds beyond the pot and the pending stake.
     pub treasury: u128,
-    /// When the current pot opened, at seeding or doubling. A pot the treasury holds expires POT_TTL later.
+    /// When the current pot opened, at seeding or doubling. It expires POT_TTL later if nobody bets.
     pub opened_at: u64,
     pub stake: u128,
     /// The pending player's call: true for heads.
     pub heads: bool,
-    /// Who the pending flip hands the pot to on a win.
+    /// Who the pending flip pays on a win.
     pub player: AztecAddress,
     pub flips: u64,
-    /// Who owns the pot and alone can withdraw it: a player who won it, or zero while the treasury holds it.
-    pub holder: AztecAddress,
 }

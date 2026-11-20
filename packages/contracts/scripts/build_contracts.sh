@@ -192,6 +192,7 @@ SEARCH_ROOTS=()
 # The doubler game and its bet account only: their workspace also holds mock_oxide_token, a test stand-in that
 # ships nowhere.
 [[ -d "packages/contracts/doubler/contracts/doubler_contract" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_contract")
+[[ -d "packages/contracts/doubler/contracts/pot_doubler" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/pot_doubler")
 [[ -d "packages/contracts/doubler/contracts/doubler_bet" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_bet")
 
 # `aztec compile` arguments for a contract package.
