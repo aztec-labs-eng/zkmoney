@@ -14,7 +14,7 @@ The approved static-sites publisher uploads the built document with `Content-Typ
 
 ## Hosting
 
-`iac/static-sites` owns the production bucket, distribution, certificate, and publication facts. `iac/accounts/prod/dns.tf` owns the `auth` CNAME and resolves its CloudFront target through the published SSM fact. Apply the whole static-sites root locally, bootstrap its content with the reviewed publisher under production SSO, verify the auth HTTPS endpoint, then apply the account-root role and DNS changes. Later releases use the approved content workflow. Neither operation changes the RP ID or approved origins.
+`iac/static-sites` owns the production bucket, distribution, and publication facts. TLS uses the existing production wildcard certificate, whose renewal records remain owned by the app tier. `iac/accounts/prod/dns.tf` owns the `auth` CNAME and resolves its CloudFront target through the published SSM fact. Apply the whole static-sites root locally, bootstrap its content with the reviewed publisher under production SSO, verify the auth HTTPS endpoint, then apply the account-root role and DNS changes. Later releases use the approved content workflow. Neither operation changes the RP ID or approved origins.
 
 Verify HTTP 200, JSON content type, the exact approved origins, and no redirects or authentication. Missing paths must remain errors. Physical-device passkey checks follow `docs/account/web-passkey-rps.md`. Restore a previous S3 object version for content rollback; retain the previous hosting deployment and recorded DNS target through cutover acceptance.
 

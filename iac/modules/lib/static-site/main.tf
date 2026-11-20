@@ -53,7 +53,7 @@ resource "aws_cloudfront_distribution" "this" {
   enabled             = true
   comment             = var.bucket_name
   is_ipv6_enabled     = true
-  http_version        = "http2and3"
+  http_version        = var.http_version
   price_class         = "PriceClass_100"
   aliases             = var.aliases
   default_root_object = "index.html"
