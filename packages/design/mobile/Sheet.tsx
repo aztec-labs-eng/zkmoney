@@ -17,7 +17,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react"
-import { StyleSheet, View } from "react-native"
+import { ScrollView, StyleSheet } from "react-native"
+import { useSheetContentHeight } from "./sheetHeight"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
@@ -45,6 +46,7 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
+  const maxHeight = useSheetContentHeight()
   const presence = useContext(PresenceContext)
   const hold = presence?.hold
   useEffect(() => hold?.(), [hold])
@@ -70,7 +72,14 @@ export function Sheet({ children, onClose }: SheetProps) {
       >
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
-            <View style={styles.body}>{children}</View>
+            <ScrollView
+              style={{ maxHeight }}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.body}
+            >
+              {children}
+            </ScrollView>
           </RNHostView>
         </Group>
       </BottomSheet>

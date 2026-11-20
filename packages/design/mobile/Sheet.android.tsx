@@ -1,7 +1,8 @@
 import { Host, ModalBottomSheet, RNHostView } from "@expo/ui/jetpack-compose"
 import type { ReactNode } from "react"
-import { StyleSheet, View } from "react-native"
+import { ScrollView, StyleSheet } from "react-native"
 import type { SheetProps } from "./Sheet"
+import { useSheetContentHeight } from "./sheetHeight"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
@@ -12,6 +13,7 @@ import { space } from "./tokens"
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
+  const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
       <ModalBottomSheet
@@ -24,7 +26,13 @@ export function Sheet({ children, onClose }: SheetProps) {
         scrimColor={color.overlay}
       >
         <RNHostView matchContents={{ vertical: true }}>
-          <View style={[styles.body, closable && styles.underHandle]}>{children}</View>
+          <ScrollView
+            style={{ maxHeight }}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[styles.body, closable && styles.underHandle]}
+          >
+            {children}
+          </ScrollView>
         </RNHostView>
       </ModalBottomSheet>
     </Host>
@@ -37,6 +45,9 @@ function Presence({ children }: { children?: ReactNode }) {
 }
 
 Sheet.Presence = Presence
+
+/** Material's drag handle with its padding, over the content of a sheet that shows one. */
+const DRAG_HANDLE = 48
 
 const styles = StyleSheet.create({
   body: { gap: space[24], padding: space[16], paddingTop: space[24] },
