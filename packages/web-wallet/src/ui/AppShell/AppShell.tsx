@@ -4,13 +4,11 @@ import {
   SideNav,
   SideNavExpandable,
   SideNavFooterCard,
-  SideNavGroupLabel,
   SideNavItem,
   TabBar,
   TopBar,
   TopNavIconButton,
   ZkMoneyRoot,
-  useSideNavExpanded,
   type IconName,
 } from "@obsidion/web-ds"
 import { useCallback, useRef, useState, type ReactNode } from "react"
@@ -49,9 +47,10 @@ import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { useDemoMode } from "../../dev/demoFlag"
-import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { isDemoMode } from "../../dev/demoFlag"
+import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { useReceivedRequestCount } from "../../features/requests/receivedRequestCount"
+import { useSavingsAvailable } from "../../features/savings/useSavings"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import {
@@ -60,7 +59,6 @@ import {
   INVEST_PATH,
   PAYMENTS_PATH,
   PORTFOLIO_PATH,
-  POTS_PATH,
   SAVINGS_PATH,
   WALLET_PATH,
 } from "../navPaths"
@@ -108,7 +106,6 @@ const NAV = {
   requests: { label: copy.nav.requests, icon: "arrow-up-down-line", path: REQUESTS_PATH },
   savings: { label: copy.nav.savings, icon: "line-chart-line", path: SAVINGS_PATH },
   invest: { label: copy.nav.invest, icon: "coins-line", path: INVEST_PATH },
-  pots: { label: copy.nav.pots, icon: "safe-line", path: POTS_PATH },
   activity: { label: copy.nav.activity, icon: "history-line", path: ACTIVITY_PATH },
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
@@ -171,11 +168,7 @@ export function SidebarLayout({
   const active = activePath(location.pathname)
   const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
-  // Held here, not in the entry: the rail and the phone drawer are separate mounts.
-  const [walletOpen, setWalletOpen] = useSideNavExpanded(
-    active === WALLET_PATH,
-    active === PAYMENTS_PATH || active === REQUESTS_PATH,
-  )
+  const requestCount = useReceivedRequestCount()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
   const [logoutPrompt, setLogoutPrompt] = useState<LogoutKind | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -346,7 +339,16 @@ export function SidebarLayout({
     return went
   }
 
-  const navItem = (item: NavItem, extra?: { comingSoon?: string; badge?: ReactNode }) => (
+  const navItem = (
+    item: NavItem,
+    extra?: {
+      comingSoon?: string
+      badge?: ReactNode
+      sub?: boolean
+      count?: number
+      countLabel?: string
+    },
+  ) => (
     <SideNavItem
       key={item.path}
       icon={item.icon}
@@ -449,23 +451,26 @@ export function SidebarLayout({
       }
     >
       {navItem(NAV.portfolio)}
-      <SideNavGroupLabel>{copy.nav.accounts}</SideNavGroupLabel>
       <SideNavExpandable
         icon={NAV.wallet.icon}
         label={NAV.wallet.label}
         selected={active === WALLET_PATH}
         childSelected={active === PAYMENTS_PATH || active === REQUESTS_PATH}
         onSelect={() => go(NAV.wallet.path)}
-        toggleLabel={copy.nav.walletToggle}
-        expanded={walletOpen}
-        onExpandedChange={setWalletOpen}
+        collapsible={false}
       >
-        {navItem(NAV.payments)}
-        {navItem(NAV.requests)}
+        {navItem({ ...NAV.payments, icon: "exchange-funds-line" }, { sub: true })}
+        {navItem(
+          { ...NAV.requests, icon: "arrow-up-down-fill" },
+          {
+            sub: true,
+            count: requestCount,
+            countLabel: fmt(copy.nav.requestsCount, { count: requestCount }),
+          },
+        )}
       </SideNavExpandable>
       {savings && navItem(NAV.savings)}
       {navItem(NAV.invest, { comingSoon: copy.nav.comingSoon })}
-      {navItem(NAV.pots, { comingSoon: copy.nav.comingSoon })}
     </SideNav>
   )
 

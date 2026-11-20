@@ -1,5 +1,6 @@
 export default {
-  title: "Portfolio",
+  // Proposed copy, pending review.
+  title: "Accounts",
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
   totalCaption: "Across all accounts",

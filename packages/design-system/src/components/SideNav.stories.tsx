@@ -24,9 +24,17 @@ const brand = (
 )
 
 function Menu({ variant }: { variant?: "rail" | "drawer" }) {
-  const [page, setPage] = useState("portfolio")
-  const item = (name: string, icon: string, label: string) => (
-    <SideNavItem icon={icon} label={label} selected={page === name} onClick={() => setPage(name)} />
+  const [page, setPage] = useState("wallet")
+  const item = (name: string, icon: string, label: string, sub?: { count?: number }) => (
+    <SideNavItem
+      icon={icon}
+      label={label}
+      selected={page === name}
+      onClick={() => setPage(name)}
+      sub={!!sub}
+      count={sub?.count}
+      countLabel={sub?.count ? `${sub.count} open requests` : undefined}
+    />
   )
   return (
     <SideNav
@@ -42,22 +50,39 @@ function Menu({ variant }: { variant?: "rail" | "drawer" }) {
       }
       footer={<SideNavFooterCard icon="hearts-fill" label="Give feedback" />}
     >
-      {item("portfolio", "home-3-line", "Portfolio")}
-      <SideNavGroupLabel>Accounts</SideNavGroupLabel>
+      {item("accounts", "home-3-line", "Accounts")}
       <SideNavExpandable
         icon="wallet-line"
         label="Wallet"
         selected={page === "wallet"}
         childSelected={page === "payments" || page === "requests"}
         onSelect={() => setPage("wallet")}
-        toggleLabel="Show wallet pages"
+        collapsible={false}
       >
-        {item("payments", "add-large-line", "Payments")}
-        {item("requests", "arrow-up-down-line", "Requests")}
+        {item("payments", "exchange-funds-line", "Payments", {})}
+        {item("requests", "arrow-up-down-fill", "Requests", { count: 3 })}
       </SideNavExpandable>
       {item("savings", "line-chart-line", "Savings")}
       <SideNavItem icon="coins-line" label="Invest" comingSoon="Coming soon" />
-      <SideNavItem icon="safe-line" label="Pots" comingSoon="Coming soon" />
+    </SideNav>
+  )
+}
+
+/** The earlier grouping: a muted heading over a collapsible section. */
+function GroupedMenu() {
+  return (
+    <SideNav ariaLabel="Main" brand={brand}>
+      <SideNavItem icon="home-3-line" label="Accounts" />
+      <SideNavGroupLabel>Accounts</SideNavGroupLabel>
+      <SideNavExpandable
+        icon="wallet-line"
+        label="Wallet"
+        onSelect={() => {}}
+        toggleLabel="Show wallet pages"
+      >
+        <SideNavItem icon="exchange-funds-line" label="Payments" />
+        <SideNavItem icon="arrow-up-down-fill" label="Requests" />
+      </SideNavExpandable>
     </SideNav>
   )
 }
@@ -73,7 +98,7 @@ type Story = StoryObj<typeof meta>
 
 const args = { ariaLabel: "Main", brand, children: null }
 
-/** The 300px rail of the Portfolio frame, at the shell's 832px height. */
+/** The 300px rail of Figma 2841:1344, at the shell's 832px height. */
 export const Rail: Story = {
   args,
   render: () => (
@@ -89,6 +114,16 @@ export const Drawer: Story = {
   render: () => (
     <div style={{ width: 402, height: 879 }}>
       <Menu variant="drawer" />
+    </div>
+  ),
+}
+
+/** A group heading and a collapsible section, which the shell no longer uses. */
+export const WithGroupLabel: Story = {
+  args,
+  render: () => (
+    <div style={{ height: 520 }}>
+      <GroupedMenu />
     </div>
   ),
 }

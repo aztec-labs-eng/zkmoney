@@ -15,7 +15,27 @@ export const Default: Story = {
 }
 
 export const Selected: Story = {
-  args: { icon: "home-3-line", label: "Portfolio", selected: true },
+  args: { icon: "home-3-line", label: "Accounts", selected: true },
+}
+
+/** Under a non-collapsible SideNavExpandable: 36px, indented to the header's label. */
+export const Sub: Story = {
+  args: { icon: "exchange-funds-line", label: "Payments", sub: true },
+}
+
+/** A count of open received requests; at zero the pill is gone. */
+export const SubWithCount: Story = {
+  args: {
+    icon: "arrow-up-down-fill",
+    label: "Requests",
+    sub: true,
+    count: 3,
+    countLabel: "3 open requests",
+  },
+}
+
+export const SubSelected: Story = {
+  args: { icon: "arrow-up-down-fill", label: "Requests", sub: true, selected: true, count: 12 },
 }
 
 export const ComingSoon: Story = {

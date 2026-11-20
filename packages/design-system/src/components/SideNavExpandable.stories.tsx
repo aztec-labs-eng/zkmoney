@@ -43,6 +43,21 @@ export const SubItemSelected: Story = {
   },
 }
 
+/** Figma 2841:1344: no chevron, the sub-entries always show. */
+export const NotCollapsible: Story = {
+  args: {
+    ...base,
+    selected: true,
+    collapsible: false,
+    children: (
+      <>
+        <SideNavItem icon="exchange-funds-line" label="Payments" sub />
+        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub count={3} />
+      </>
+    ),
+  },
+}
+
 export const Selected: Story = {
   args: {
     ...base,

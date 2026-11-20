@@ -75,6 +75,7 @@
   --accent-bluegrey: #7aa8c7; /* tx-race: informational */
   --accent-yellow: #f5d547; /* payment warnings */
   --accent-orange: #ee9b4e; /* in progress: pending badges */
+  --accent-indigo: #5762ea; /* count badges in the side navigation; white text holds on both themes */
 
   /* ---- Borders ---- */
   --border-hairline: rgba(var(--ink-rgb), 0.08); /* AppTheme.divider */
@@ -110,6 +111,7 @@
   /* ---- Radii ---- */
   --radius-4: 4px;
   --radius-8: 8px;
+  --radius-10: 10px; /* side-navigation sub-entries */
   --radius-12: 12px; /* default card radius (.cardContainer) */
   --radius-16: 16px;
   --radius-32: 32px;
@@ -118,6 +120,7 @@
   /* ---- Spacing scale ---- */
   --space-2: 2px;
   --space-4: 4px;
+  --space-6: 6px;
   --space-8: 8px;
   --space-12: 12px;
   --space-16: 16px;

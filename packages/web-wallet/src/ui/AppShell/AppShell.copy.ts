@@ -1,18 +1,18 @@
 export default {
   nav: {
-    portfolio: "Portfolio",
-    accounts: "Accounts",
+    // Proposed copy, pending review.
+    portfolio: "Accounts",
     wallet: "Wallet",
     payments: "Payments",
     requests: "Requests",
+    // Proposed copy, pending review.
+    requestsCount: "{count} waiting on you",
     savings: "Savings",
     invest: "Invest",
-    pots: "Pots",
     activity: "Activity",
     contacts: "Contacts",
     settings: "Settings",
     comingSoon: "Coming soon",
-    walletToggle: "Show or hide Wallet's pages",
     feedback: "Give feedback",
   },
   identity: {
