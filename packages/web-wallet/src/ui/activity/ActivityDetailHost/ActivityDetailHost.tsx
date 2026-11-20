@@ -327,13 +327,13 @@ export function ActivityDetailHost({
   // flash on the one row that was clicked.
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => () => clearTimeout(copiedTimer.current), [])
   const copyLink = useCallback(async (id: string, url: string) => {
     if (!(await writeClipboard(url))) return
     setCopiedLinkId(id)
     clearTimeout(copiedTimer.current)
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     copiedTimer.current = setTimeout(() => setCopiedLinkId(null), 2000)
   }, [])
 
@@ -376,7 +376,7 @@ export function ActivityDetailHost({
     setSheet({ exit: { kind: "deposit", record, ...offer } })
   }
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     const notice = routedText ? { text: routedText, staleOn: routedStale } : undefined
     const settle = (target: DetailTarget, withNotice: DetailNotice | undefined = notice) => {
@@ -419,7 +419,7 @@ export function ActivityDetailHost({
 
   // The savings ledger's figure may be off: the console says why, once per change.
   const ledgerOff = ledgerNote(savingsLine)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (ledgerOff) console.info(`[savings] earnings: ${ledgerOff}`)
   }, [ledgerOff])

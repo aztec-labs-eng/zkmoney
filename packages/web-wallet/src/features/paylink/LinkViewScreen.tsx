@@ -113,7 +113,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   )
   const handoff = !visitor && decoded !== null
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!handoff) return
     stashClaimLink(tabStash, fragment)
@@ -122,7 +122,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   // Fetched while the PXE registers the escrow's class, which needs no network: the simulator's
   // wasm, and the token and ClaimFPC artifacts an unclaimed link's reads register next.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded) return
     void session.page.noirWasm().catch(() => {})
@@ -133,7 +133,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
 
   // Claim-funnel top for the visitor page; a handoff mount stays silent — useClaimLinkFlow emits.
   const openedFragment = useRef<string>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded || !rollupAddress || openedFragment.current === fragment) return
     openedFragment.current = fragment
@@ -150,7 +150,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
   const [statusSettled, setStatusSettled] = useState(false)
   const [noteMissed, setNoteMissed] = useState(false)
   const [statusAttempt, setStatusAttempt] = useState(0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded || !statusReadable) return
     setStatusSettled(false)
@@ -167,7 +167,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
         (e: unknown) => {
           showReportableError(e, "paylink:status", {
             message: `Could not check the link's status: ${
-              // eslint-disable-next-line local/message-in-state -- ZKM-1806
+              // eslint-disable-next-line local/message-in-state -- ZKM-1942
               e instanceof Error ? e.message : String(e)
             }`,
           })

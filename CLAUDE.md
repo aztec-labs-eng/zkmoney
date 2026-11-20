@@ -261,7 +261,7 @@ holds the browser-only code the browser fronts share, the openers of the PXE sto
 database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
 **5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
-Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
+Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
 
 ### Where the config-client leaf sits
 

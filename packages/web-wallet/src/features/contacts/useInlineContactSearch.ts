@@ -41,7 +41,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
     currentQuery.current = query
     generation.current += 1
   }
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -49,7 +49,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
       generation.current += 1
     }
   }, [])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => setVerificationError(""), [query])
 
   const session = useSession()
@@ -74,7 +74,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
 
   // The ref dedups re-fires caused by contacts-array refreshes so a registry lookup runs once per tag.
   const lastResolveRequested = useRef<string | null>(null)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!shouldResolveInline(contacts, query, ownTag)) {
       lastResolveRequested.current = null
@@ -82,7 +82,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
       return
     }
     if (lastResolveRequested.current === query) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1943
     const timer = setTimeout(() => {
       lastResolveRequested.current = query
       void inline.resolveTag(query)
@@ -120,7 +120,7 @@ export function useInlineContactSearch(contacts: ContactRow[], query: string) {
   const [answer, setAnswer] = useState<{ tag: string; reserved: boolean } | null>(null)
   const missed = inlinePanelState(contacts, query, inline.lastResolved, ownTag)
   const missedTag = missed.kind === "no-user-found" ? missed.tag : null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     setAnswer(null)
     if (missedTag === null) return

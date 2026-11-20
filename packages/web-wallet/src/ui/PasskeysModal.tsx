@@ -181,7 +181,7 @@ export function PasskeysModal({
 
   // The record the host reads.
   const saved = useBackupRotation(typeof keys === "object" ? keys.owner : undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (
       state.status === "ready" &&

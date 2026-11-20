@@ -35,7 +35,6 @@ const lint = migrated({
   react: ["src/react/useStore.ts", "src/react/useResource.ts", "src/react/useAfter.ts"],
   tests: [
     "test/engine/**/*.ts",
-    "test/hooks/useStore.test.tsx",
     "test/core/failureReason.test.ts",
     "test/types/networkStamp.test.ts",
     "test/paymentRequest/requestLinkMint.test.ts",

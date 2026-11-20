@@ -148,7 +148,7 @@ const PAGE_STATICS = { "^@obsidion/(sdk|contracts)(?:/.*)?$": { ContractService:
 // A view reads a service's status, never its value: the flow it starts awaits the value.
 const HELD_SERVICE = "Read the service's status with serviceStatus, and let the flow await its value with ready()."
 const RESOURCE_HOOK = /^@obsidion\/front-core(\/.*)?$|\/useResource(\.[jt]sx?)?$/
-const EFFECT = "Move this effect's work into a screen flow, a runtime task or a store (ZKM-1720)."
+const EFFECT = "Move this effect's work into a screen flow, a runtime task or a store."
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect", "useInsertionEffect"]
 const DOM_EFFECTS = "^(useDomEffect|useDomLayoutEffect)$"
 const MODULE = "Keep this state in a store that the Page or the Session builds, not at module level."

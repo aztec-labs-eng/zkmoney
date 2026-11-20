@@ -362,7 +362,7 @@ function Home() {
     onSavings && !hideBal && earned === undefined && !calculating
       ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
       : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
   }, [hidden])
