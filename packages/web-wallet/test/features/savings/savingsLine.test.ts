@@ -31,6 +31,7 @@ import {
   selectSavingsLine,
   selectSavingsListed,
   selectBackupShares,
+  selectOfferedRate,
   selectSavingsRate,
   selectSavingsTokens,
   selectVaultSwappable,
@@ -385,6 +386,41 @@ describe("a vault's line beside Sky's", () => {
         expect(selectSavingsRate(savings)).toBe(savings.lines[0]!.position?.rate)
       }
       expect(cases.slice(0, 3).map((s) => selectSavingsRate(s))).toEqual(Array(3).fill(odd.rate))
+    })
+  })
+
+  describe("the rate Savings advertises", () => {
+    it("is the highest rate a move in can earn, not the rate of what the account holds", () => {
+      // Sky at 4% is all the account holds, and the vault at 8% is listed.
+      const sky = select(held(5n * WAD, 0n))
+      expect(selectSavingsRate(sky)).toBe(rate(4n))
+      expect(selectOfferedRate(sky)).toBe(rate(8n))
+      expect(selectOfferedRate(select(held(5n * WAD, 100n * WAD)))).toBe(rate(8n))
+      expect(selectOfferedRate(select(held(0n, 0n)))).toBe(rate(8n))
+      expect(selectOfferedRate(select(held(undefined, undefined)))).toBe(rate(8n))
+      // Whichever line's rate is highest, in any order the profile lists them.
+      const higher = { ...skyPrice, rate: rate(9n) }
+      expect(selectOfferedRate(select(held(0n, 100n * WAD), [higher, vaultPrice()]))).toBe(rate(9n))
+    })
+
+    it("leaves out a line the profile no longer lists, and a line without a rate", () => {
+      expect(selectOfferedRate(select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id]))).toBe(
+        rate(4n),
+      )
+      const { rate: _, ...unrated } = vaultPrice()
+      expect(selectOfferedRate(select(held(0n, 0n), [skyPrice, unrated]))).toBe(rate(4n))
+      const failed: SavingsPriceRead[] = [skyPrice, { holding: VAULT, failed: true }]
+      expect(selectOfferedRate(select(held(0n, 0n), failed))).toBe(rate(4n))
+    })
+
+    it("shows no rate while no line a move in can go to has one", () => {
+      const { rate: _, ...skyUnrated } = skyPrice
+      const { rate: __, ...vaultUnrated } = vaultPrice()
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyUnrated, vaultUnrated]))).toBe(
+        undefined,
+      )
+      expect(selectOfferedRate(select(held(5n * WAD, 100n * WAD), undefined, []))).toBe(undefined)
+      expect(selectOfferedRate(select(held(0n, 0n), []))).toBe(undefined)
     })
   })
 })
