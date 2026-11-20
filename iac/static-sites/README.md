@@ -15,6 +15,27 @@ Terraform owns hosting infrastructure only: the private versioned bucket, CloudF
 
 The `auth_web` output exposes the production bucket and distribution details, or null in staging. Facts are `/obsidion/prod/facts/static-sites/auth-web/{bucket,distribution-id,distribution-domain}`. Marketing remains in `../apex` until separately migrated.
 
+## Publish all hosted sites
+
+Dispatch **Deploy Static Sites** (`.github/workflows/deploy-static-sites.yml`) from `main`, selecting `prod` or `staging`. One job uses `sites-production` or `sites-staging`; its environment approval gates the entire job, including the build. `sites-dev` is reserved and dormant: no dispatch target, role, or resources are added for it. This workflow never runs Terraform.
+
+The job passes `packages/auth-web` directly to the build and publish scripts. The build script reads the existing package name and builds its declared dependency closure. The publisher uses that package's `dist/` in the same workspace and reads the existing per-site bucket and distribution facts. AWS credentials are requested after building. Auth is currently production-only; staging has no package to publish. Additional migrated sites join the same job's build and publish steps and share its approval and concurrency lock.
+
+### Environment setup
+
+Follow the [production cutover](#production-cutover) before the initial production account apply. Before dispatching, create the dedicated environments with required human reviewers and a `main`-only deployment branch rule. Apply the reviewed account-root role definitions locally and set the `AWS_ROLE_ARN` environment variable from `static_sites_role_arn` in the matching account root:
+
+| Target | GitHub environment | Account root |
+| --- | --- | --- |
+| prod | `sites-production` | `iac/accounts/prod` |
+| staging | `sites-staging` | `iac/accounts/staging` |
+
+The publisher roles trust only their matching dedicated environment. Their current permissions cover auth bucket listing and object writes/deletes, static-site fact reads, and distribution invalidation in that account. Extend the reviewed bucket grants when other sites migrate. The workflow never applies these roles or configures its own environment protection.
+
+For each package, the publisher checks its built index page, validates any WebAuthn or Apple association JSON, verifies the AWS account, and reads its destination facts before uploading. Missing builds, invalid JSON, or unavailable hosting facts fail clearly. Build outputs reserve `assets/` for content-hashed files. The publisher retains previous hashed assets, removes obsolete non-asset files, sets explicit JSON content types, writes the index page last, and invalidates the distribution.
+
+A per-tier concurrency group covers the whole approved job. Publication across sites is sequential and not transactional; rerunning the job rebuilds the selected commit under the same environment protection. The separate account-owned DNS cutover below remains a one-time migration step.
+
 ## Plan checks
 
 ```sh
