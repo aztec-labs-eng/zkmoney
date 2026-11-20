@@ -1,6 +1,7 @@
 /** What the doubler screens read off a game's state; every clock is an argument. */
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import type { OperationRecord } from "@obsidion/front-core"
 import { type DoublerConfig, type DoublerGame, potAfterSettle } from "@obsidion/sdk"
 import { usdFigure } from "../../ui/format"
 import type { DoublerSnapshot } from "./doublerReads"
@@ -9,6 +10,16 @@ import type { DoublerSnapshot } from "./doublerReads"
 export const POT_TTL_S = 172_800n
 /** drand evmnet's seconds per round. */
 export const DRAND_PERIOD_S = 3n
+
+/**
+ * Whether this account's claim of a win in `fragment` still runs. Until it lands the chain shows the flip pending, and
+ * a bet's batch would settle that same flip and race the claim for its nullifier.
+ */
+export function claimRunning(records: readonly OperationRecord[], fragment: string): boolean {
+  return records.some(
+    (r) => r.kind === "doubler-claim" && r.payload.game === fragment && r.endedAt === undefined,
+  )
+}
 
 /** A flip this wallet placed, as this screen saw it. */
 export interface PlacedFlip {

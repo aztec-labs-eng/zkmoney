@@ -13,6 +13,8 @@ export interface DoublerFlowState {
   moved?: bigint
   /** The passkey prompt is up; the coin is tossed once it approves. */
   paying: boolean
+  /** This account's claim of its win still runs: a bet waits for it, as its batch would settle the same flip. */
+  collecting: boolean
   error?: ErrorCode
   /** The flip this wallet placed that the screen shows. */
   flip?: PlacedFlip
@@ -32,6 +34,7 @@ export type DoublerEvent =
   | { type: "pick"; heads: boolean }
   | { type: "accept" }
   | { type: "paying" }
+  | { type: "collecting"; collecting: boolean }
   | { type: "played"; flip: PlacedFlip }
   /** The bet's tx is sent: the coin goes up, and its round is predicted from this moment's slot. */
   | { type: "sent"; flip: bigint; predictedAt?: number }
@@ -52,6 +55,7 @@ export const INITIAL_DOUBLER: DoublerFlowState = {
   sheet: false,
   heads: true,
   paying: false,
+  collecting: false,
 }
 
 export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): DoublerFlowState {
@@ -69,6 +73,8 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
         : { ...s, offered: s.moved, moved: undefined, error: undefined }
     case "paying":
       return { ...s, paying: true, error: undefined }
+    case "collecting":
+      return s.collecting === e.collecting ? s : { ...s, collecting: e.collecting }
     case "played":
       return {
         ...s,

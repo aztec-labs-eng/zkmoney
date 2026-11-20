@@ -2,10 +2,12 @@
 // The node environment: jsdom's Uint8Array is not the one cbor-x decodes to, so a link fragment would not decode.
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore } from "@obsidion/front-core"
 import { encodeDoublerInline, type DoublerClient } from "@obsidion/sdk"
 import { sessionDoubler, type SessionDoublerDeps } from "../../../src/features/doubler/doublerReads"
+import { openDoublerFlow } from "../../../src/features/doubler/DoublerScreen/doublerFlow"
 import { testSession } from "../../support/operations"
 
 /** A session doubler over the test page's queries, with nothing to read or sign unless a test gives it. */
@@ -120,5 +122,79 @@ describe("sessionDoubler.follow", () => {
     await publish()
     expect(record(bet)).toMatchObject({ payload: { outcome: "lost" } })
     expect(settled).toEqual([])
+  })
+})
+
+describe("openDoublerFlow: a play while this account's claim runs", () => {
+  /** Another game: the follow tests count the claims of theirs. */
+  const GAME = encodeDoublerInline({
+    secret: new Fr(5n),
+    classId: new Fr(2n),
+    chainId: 1,
+    rollupVersion: 1,
+  })
+
+  it("holds the open sheet until the claim lands, then plays the settled pot", async () => {
+    const played: bigint[] = []
+    const game = {
+      pot: 10n,
+      treasury: 100n,
+      openedAt: BigInt(Math.floor(Date.now() / 1000)),
+      stake: 0n,
+      heads: true,
+      player: AztecAddress.ZERO,
+      flips: 4n,
+    }
+    const config = {
+      token: AztecAddress.ZERO,
+      admin: AztecAddress.ZERO,
+      seed: 10n,
+      feeBps: 250n,
+      drandGenesis: 1_727_521_075n,
+      settleDelay: 3n,
+    }
+    const client = {
+      game: async () => game,
+      config: async () => config,
+      pending: async () => undefined,
+      prepare: async () => undefined,
+      sweep: async () => 0n,
+      play: async (_heads: boolean, pot: bigint) => {
+        played.push(pot)
+        throw new WalletError("tx.failed", "this test sends nothing")
+      },
+    } as unknown as DoublerClient
+    const session = testSession()
+    const doubler = doublerOver({ operator: operatorOf(), fakes: { doublerClient: () => client } })
+    const claim = crypto.randomUUID()
+    await session.operations.begin({
+      operationId: claim,
+      flow: "doubler-claim",
+      summary: "$19 winnings",
+      kind: "doubler-claim",
+      payload: { networkId: "test", token: TOKEN, amountAtomic: "19", game: GAME },
+    })
+    const flow = openDoublerFlow(
+      { operations: session.operations, page: session.page, doubler },
+      GAME,
+      true,
+    )
+    const leave = new AbortController()
+    flow.start(leave.signal)
+    await doubler.snapshot(GAME).read()
+    flow.openSheet(10n)
+    await flow.play()
+    expect(played).toEqual([])
+    expect(flow.state.get()).toMatchObject({
+      sheet: true,
+      offered: 10n,
+      collecting: true,
+      paying: false,
+    })
+    await session.operations.apply(claim, { type: "settled", at: Date.now() })
+    await vi.waitFor(() => expect(flow.state.get().collecting).toBe(false))
+    await flow.play()
+    expect(played).toEqual([10n])
+    leave.abort()
   })
 })

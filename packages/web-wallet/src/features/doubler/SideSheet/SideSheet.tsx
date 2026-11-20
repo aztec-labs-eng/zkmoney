@@ -21,6 +21,7 @@ export function SideSheet({
   heads,
   config,
   paying,
+  collecting,
   moved,
   error,
   onPick,
@@ -32,6 +33,8 @@ export function SideSheet({
   heads: boolean
   config: DoublerConfig
   paying: boolean
+  /** This account's claim of its last win still runs; the flip waits for it. */
+  collecting: boolean
   /** The pot moved under the sheet to this. */
   moved?: bigint
   error?: ErrorCode
@@ -70,8 +73,9 @@ export function SideSheet({
         onClose={paying ? undefined : onClose}
         primaryAction={
           <PrimaryGradientButton
-            title={fmt(copy.flip, { side, amount })}
+            title={collecting ? copy.collecting : fmt(copy.flip, { side, amount })}
             isLoading={paying}
+            isDisabled={collecting}
             onClick={onPlay}
             testId="doubler-confirm"
           />

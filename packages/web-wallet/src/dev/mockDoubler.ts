@@ -115,6 +115,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const PROMPT_MS = 700
 const PROVE_MS = 4_000
 const LAND_MS = 3_000
+/** A winner's claim proves the settle's drand check: tens of seconds on a phone, as on staging. */
+const CLAIM_MS = 25_000
 /** The mock rollup's slot, s: a bet's block carries its slot's start. */
 const SLOT_S = 12
 
@@ -217,7 +219,11 @@ function fakeDoubler(def: MockDef, wait: number) {
     async settle() {
       if (!flip?.targetRound || Date.now() < roundAt(config, flip.targetRound))
         throw new WalletError("doubler.roundNotOut", "the pending flip's round is not out")
-      await sleep(PROVE_MS)
+      const settling = flip.flip
+      await sleep(CLAIM_MS)
+      // A bet's batch that settled this flip first spent its nullifier: this settle reverts, as it would on chain.
+      if (flip?.flip !== settling)
+        throw new WalletError("tx.failed", "the flip was settled already")
       const result = settleFlip()
       if (!result) throw new WalletError("doubler.noFlipPending")
       return result

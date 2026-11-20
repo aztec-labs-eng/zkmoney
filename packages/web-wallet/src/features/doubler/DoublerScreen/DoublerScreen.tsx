@@ -114,6 +114,7 @@ export function DoublerScreen({
           heads={s.heads}
           config={config}
           paying={s.paying}
+          collecting={s.collecting}
           moved={s.moved}
           error={s.error}
           onPick={flow.pick}

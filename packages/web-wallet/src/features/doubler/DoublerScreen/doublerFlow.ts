@@ -13,6 +13,7 @@ import {
   runOperation,
 } from "../../operations/operations"
 import {
+  claimRunning,
   doublerAmount,
   flipLandsAt,
   flipOutcome,
@@ -142,6 +143,14 @@ export function openDoublerFlow(
     shown()
   }
 
+  /** Follows this account's claim of a win here; once it lands, the game is read again, its flip settled. */
+  const watchClaim = () => {
+    const collecting = claimRunning(session.operations.view.get().records, fragment)
+    const was = state.get().collecting
+    dispatch({ type: "collecting", collecting })
+    if (was && !collecting) entry.refresh()
+  }
+
   /** A win someone else's settle paid to a bet account waits there for this. */
   const sweep = () =>
     void bestEffort(
@@ -167,7 +176,12 @@ export function openDoublerFlow(
   return {
     state: state.readonly,
     start(signal) {
-      const offs = [entry.subscribe(check), page.seconds.subscribe(check)]
+      const offs = [
+        entry.subscribe(check),
+        page.seconds.subscribe(check),
+        session.operations.view.subscribe(watchClaim),
+      ]
+      watchClaim()
       signal.addEventListener("abort", () => {
         offs.forEach((off) => off())
         stopRevealing()
@@ -200,9 +214,10 @@ export function openDoublerFlow(
     showPot: () => dispatch({ type: "showPot" }),
     landed: () => dispatch({ type: "landed" }),
     async play() {
-      const { offered, heads, paying, revealed } = state.get()
+      const { offered, heads, paying, revealed, collecting } = state.get()
       const snapshot = read()
-      if (paying || offered === undefined || !snapshot) return
+      // The sheet shows the claim it waits for, and its button stays off until the claim lands.
+      if (paying || collecting || offered === undefined || !snapshot) return
       const { game } = snapshot
       const pot = playablePot(snapshot, revealed)
       if (pot !== offered) return dispatch({ type: "moved", pot: pot ?? game.pot })
@@ -226,31 +241,34 @@ export function openDoublerFlow(
               .then((payload) => op.transfer({ kind: "doubler-bet", payload }))
             const client = await doubler.client(fragment)
             const options = sendOptions(op)
-            const placed = await client.play(heads, offered, {
-              ...options,
-              // The flip shows once the passkey approves; the coin rests while the bet proves behind it.
-              onAuthorized: () => {
-                tossed = true
-                dispatch({
-                  type: "played",
-                  flip: { flip, pot: offered, stake: offered, heads, proving: true },
-                })
-              },
-              // Sent: the CPU is free for the toss, and the bet's block lands in this slot.
-              onTxHash: async (txHash, sent) => {
-                await options.onTxHash?.(txHash, sent)
-                const grid = page.slotGrid.get()
-                dispatch({
-                  type: "sent",
-                  flip,
-                  predictedAt:
-                    grid.status === "ready"
-                      ? predictedLandsAt(snapshot.config, grid.value, page.now())
-                      : undefined,
-                })
-              },
-            })
-            await row
+            // Awaited together, so a failed play never leaves the row's filing unobserved.
+            const [placed] = await Promise.all([
+              client.play(heads, offered, {
+                ...options,
+                // The flip shows once the passkey approves; the coin rests while the bet proves behind it.
+                onAuthorized: () => {
+                  tossed = true
+                  dispatch({
+                    type: "played",
+                    flip: { flip, pot: offered, stake: offered, heads, proving: true },
+                  })
+                },
+                // Sent: the CPU is free for the toss, and the bet's block lands in this slot.
+                onTxHash: async (txHash, sent) => {
+                  await options.onTxHash?.(txHash, sent)
+                  const grid = page.slotGrid.get()
+                  dispatch({
+                    type: "sent",
+                    flip,
+                    predictedAt:
+                      grid.status === "ready"
+                        ? predictedLandsAt(snapshot.config, grid.value, page.now())
+                        : undefined,
+                  })
+                },
+              }),
+              row,
+            ])
             return placed
           },
           (r) => r.txHash,
