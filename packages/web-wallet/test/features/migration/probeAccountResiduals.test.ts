@@ -629,6 +629,22 @@ describe("probeAccountResiduals — another Aztec generation", () => {
         expect(h.getItem).toHaveBeenCalledWith(runKey)
         expect(result?.historic).toEqual(historic)
       })
+
+      it("finds a run saved into the source's own destination", async () => {
+        const savings = { ...current, portal: "0xsavings" }
+        const key = `metadata-migration/${savings.portal}/${v5.portal}/0xacct`
+        h.detect.mockResolvedValue({
+          current,
+          historic: [v5],
+          destinations: new Map([[v5.portal, savings]]),
+        })
+        h.getItem.mockImplementation(async (k) =>
+          k === key ? JSON.stringify({ phase: "waiting" }) : null,
+        )
+        h.probe.mockResolvedValue([])
+        const result = await probeAccountResiduals(session, wallet, account, undefined)
+        expect(result?.historic).toEqual([v5])
+      })
     })
 
     it.each([
