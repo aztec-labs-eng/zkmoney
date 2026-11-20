@@ -86,7 +86,7 @@ flowchart LR
 | Oxide | wallet, account-service | Bridge contracts and the deployment manifest; the enclave co-signs withdrawals; the resolver and relayer run deposits and releases |
 | Predicate | wallet via `/svc/predicate` | Screening L1 addresses before a withdrawal |
 | PostHog | zkmoney-api | Product analytics |
-| Sentry | zkmoney-api | Error reports a user sends, in a tier with `SENTRY_DSN`; US region |
+| Sentry | zkmoney-api, the deploy workflow | Error reports a user sends, in a tier with `SENTRY_DSN`, and the wallet's source maps, which resolve a report's frames; US region |
 | Mailgun | zkmoney-api | Feedback email from `mailgun.zk.money` |
 | XMTP | wallet | Payment requests and transfer notifications |
 | Google, Apple | wallet | OIDC signing keys, Google sign-in |
