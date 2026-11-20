@@ -1,8 +1,9 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +19,7 @@ import {
   MenuItem,
   radius,
   RoundButton,
+  Sheet,
   size,
   space,
   TabBar,
@@ -70,7 +72,7 @@ interface Props {
   onEnd?(): void
   /** The page has its own head, as Contacts does, so the top bar and the tab bar step aside. */
   bare?: boolean
-  /** The page keeps its end in view as it grows, as a chat does. */
+  /** The page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
   toEnd?: boolean
 }
 
@@ -99,6 +101,7 @@ export function Shell({
   const [menu, setMenu] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const tabBarHeight = useTabBarHeight()
+  const keyboard = useAndroidKeyboardHeight()
   const go = (next: Tab) => {
     setMenu(false)
     onTab(next)
@@ -131,11 +134,14 @@ export function Shell({
     <View style={styles.screen}>
       <ScrollView
         ref={scroll}
-        style={styles.page}
+        style={[styles.page, { marginBottom: keyboard }]}
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         scrollEventThrottle={16}
+        onLayout={() => {
+          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
+        }}
         onContentSizeChange={(_, height) => {
           // A shorter page, such as another tab or filter, starts the paging over.
           if (height < endedAt.current) endedAt.current = 0
@@ -193,7 +199,7 @@ export function Shell({
           <TabBar tabs={TABS} activeTab={marked(tab)} onTabChange={go} label={copy.quickNav} />
         </>
       )}
-      {sheet}
+      <Sheet.Presence>{sheet}</Sheet.Presence>
       {menu && (
         <Menu
           account={account}
@@ -208,6 +214,26 @@ export function Shell({
       )}
     </View>
   )
+}
+
+/**
+ * How much of the screen the keyboard covers on Android, where it neither resizes the page nor
+ * insets the page's ScrollView, so the page has to end above it. Android measures the keyboard from
+ * the top of the navigation bar, which the page draws under.
+ */
+function useAndroidKeyboardHeight() {
+  const insets = useSafeAreaInsets()
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    if (Platform.OS !== "android") return
+    const shown = Keyboard.addListener("keyboardDidShow", (e) => setHeight(e.endCoordinates.height))
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setHeight(0))
+    return () => {
+      shown.remove()
+      hidden.remove()
+    }
+  }, [])
+  return height && height + insets.bottom
 }
 
 /** The menu, dropped from its button: who is signed in, the pages, and log out. */

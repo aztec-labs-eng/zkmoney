@@ -60,6 +60,7 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
+  const [kept, setKept] = useState(false)
   const working = step === "working"
 
   // A form has nothing to send from. An outcome stays: its link exists nowhere else.
@@ -96,9 +97,19 @@ export function PaySheet({ engine, to, account, signedOut, onClose }: Props) {
 
   if (outcome) {
     return outcome.kind === "sent" ? (
-      <Sent amount={figure} tag={outcome.tag} onClose={onClose} />
+      <Sheet onClose={onClose}>
+        <Sent amount={figure} tag={outcome.tag} onClose={onClose} />
+      </Sheet>
     ) : (
-      <Ready amount={figure} url={outcome.url} onClose={onClose} />
+      <Sheet onClose={kept ? onClose : undefined}>
+        <Ready
+          amount={figure}
+          url={outcome.url}
+          kept={kept}
+          onKept={() => setKept(true)}
+          onClose={onClose}
+        />
+      </Sheet>
     )
   }
 
@@ -218,7 +229,7 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
     AccessibilityInfo.announceForAccessibility(`${copy.sent.title}. ${amount}. ${lead}`)
   }, [amount, lead])
   return (
-    <Sheet onClose={onClose}>
+    <>
       <View style={styles.result}>
         <Disc icon="check" size={size.resultMark} />
         <Text variant="title" style={styles.resultTitle} accessibilityRole="header">
@@ -230,14 +241,25 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
         </Text>
       </View>
       <Button title={copy.done} onPress={onClose} />
-    </Sheet>
+    </>
   )
 }
 
 /** A paylink the node took, to share before leaving: the app shows it nowhere else. */
-function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(): void }) {
+function Ready({
+  amount,
+  url,
+  kept,
+  onKept,
+  onClose,
+}: {
+  amount: string
+  url: string
+  kept: boolean
+  onKept(): void
+  onClose(): void
+}) {
   const styles = useStyles()
-  const [kept, setKept] = useState(false)
   const [copied, setCopied] = useState(false)
   const lead = fill(copy.ready.lead, { amount })
   useEffect(() => {
@@ -249,14 +271,14 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
         message: fill(copy.ready.shareText, { amount }),
         url,
       })
-      if (action === Share.sharedAction) setKept(true)
+      if (action === Share.sharedAction) onKept()
     } catch {
       // The sheet could not open: Copy paylink still keeps it.
     }
   }
   const onCopy = async () => {
     await Clipboard.setStringAsync(url)
-    setKept(true)
+    onKept()
     setCopied(true)
   }
   const onLeave = () => {
@@ -268,7 +290,7 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
     ])
   }
   return (
-    <Sheet onClose={onLeave}>
+    <>
       <SheetHead title={copy.ready.title} subtitle={lead} onClose={onLeave} />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
@@ -299,7 +321,7 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
           />
         </View>
       </View>
-    </Sheet>
+    </>
   )
 }
 
