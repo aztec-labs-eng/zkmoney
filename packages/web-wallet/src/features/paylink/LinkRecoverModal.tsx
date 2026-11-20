@@ -27,7 +27,8 @@ import { whenLabel } from "../../ui/detailRows"
 import { PAYLINK_WINDOW_MESSAGE } from "./claimWindow"
 import type { CreatorLinkAction } from "@obsidion/front-core"
 import { recoverSponsoredLink, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "../operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 
 const ALREADY_SPENT_TITLE = "Already claimed"
@@ -85,7 +86,7 @@ export function LinkRecoverModal({
 }) {
   const copy = COPY[action]
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)

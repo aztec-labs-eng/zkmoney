@@ -1,4 +1,5 @@
-import { runOperation, type OperationHandle } from "../operations/operations"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import type { Session } from "@obsidion/front-core"
 import { linkIdentity } from "./linkIdentity"
 
@@ -10,5 +11,10 @@ export function runLinkBurn<T>(
   run: (op: OperationHandle) => Promise<T>,
 ): Promise<T> {
   const operationId = `paylink-claim-l1:${linkIdentity(fragment)}`
-  return runOperation(session, { operationId, flow: "paylink-claim-l1", summary }, run)
+  return runOperation(
+    session,
+    isFlowCancelled,
+    { operationId, flow: "paylink-claim-l1", summary },
+    run,
+  )
 }

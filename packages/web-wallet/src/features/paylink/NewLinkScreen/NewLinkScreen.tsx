@@ -43,7 +43,8 @@ import {
   usd,
 } from "../../../ui/format"
 import { emailLockedLinksEnabled } from "../../../config/features"
-import { useBusyLabel, useUserFlowActive } from "../../operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../../operations/useOperations"
+import { busyLabelOf } from "../../operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../../ui/LocalPasskeyHint"
 import {
@@ -133,7 +134,7 @@ export function NewLinkScreen() {
   // The token and co-signer connect async after mount; the CTA waits for the full deps set.
   const ready = !!deps
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
   // eslint-disable-next-line local/effect-hook -- ZKM-1942

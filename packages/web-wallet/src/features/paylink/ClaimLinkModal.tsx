@@ -14,7 +14,8 @@ import { BalanceSkeleton, TextSkeleton } from "../../ui/Skeletons"
 import { closedLinkMessage, LINK_STATUS_LABEL } from "./claimWindow"
 import type { CreateStage, LinkStatus, PaymentLink } from "./types"
 import type { EmailClaimStage } from "./emailClaim"
-import { useBusyLabel, useUserFlowActive } from "../operations/operations"
+import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
+import { busyLabelOf } from "../operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff"
 import { WORKING_WARNING } from "../contacts/PayWorking"
 import { actionUpgradeTitle, claimUpgradeLead } from "../migration/upgradeCopy"
@@ -78,7 +79,7 @@ export function ClaimLinkModal({
   const { config } = useSession().page
   const closed = closedLinkMessage(link.status)
   const busy = useUserFlowActive()
-  const busyLabel = useBusyLabel()
+  const busyLabel = busyLabelOf(useCurrentOperation())
   const timingPending = claimWait === undefined
   return (
     <Modal variant="create" label="Claim your payment" onClose={onClose}>

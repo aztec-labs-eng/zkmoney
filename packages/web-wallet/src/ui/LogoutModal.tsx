@@ -1,6 +1,6 @@
 import { Modal } from "./Modal"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
+import { useLeavingLosesTransaction } from "../features/operations/useOperations"
 
 export function LogoutModal({
   onClose,

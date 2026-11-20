@@ -20,7 +20,7 @@ import { ETHERFI_PROVIDER, type SavedL1Wallet } from "../../../session/savedL1Wa
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import type { useProvingOutcome } from "../../../ui/hooks"
 import type { OperationHandOffHandle } from "../../operations/OperationHandOff"
-import { failureCodeOf } from "../../operations/operations"
+import { failureCodeOf } from "@obsidion/wallet-features/operations/operations"
 import { submitBridgeOut } from "../bridgeOut"
 import {
   answerFloor,

@@ -36,7 +36,7 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
-import type { OperationHandle } from "../operations/operations"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { claimSponsorRail } from "../registration/claimSponsorship"
 import { RAIL_VOUCHER } from "../registration/rails"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"

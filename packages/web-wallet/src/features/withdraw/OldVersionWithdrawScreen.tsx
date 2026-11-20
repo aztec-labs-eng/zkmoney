@@ -37,7 +37,8 @@ import {
   type WithdrawableSource,
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
-import { isFlowCancelled, runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import {
   frozenExitSummary,
   runFrozenExit,
@@ -239,6 +240,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       const result = await runOperation(
         session,
+        isFlowCancelled,
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",
@@ -271,6 +273,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     try {
       await runOperation(
         session,
+        isFlowCancelled,
         {
           operationId: crypto.randomUUID(),
           flow: "withdraw",

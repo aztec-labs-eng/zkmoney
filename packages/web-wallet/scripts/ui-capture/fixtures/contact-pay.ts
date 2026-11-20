@@ -1,7 +1,7 @@
 import * as actual from "../../../src/features/contacts/contactPay"
 import { parseUnits } from "viem"
 import { fixtureState, inOperation, operation } from "./control"
-import type { OperationHandle } from "../../../src/features/operations/operations"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { field, TOKEN_INFO, TX_HASH, ROLLUP } from "./data"
 export * from "../../../src/features/contacts/contactPay"
 let sequence = 0
