@@ -19,6 +19,7 @@ import {
 } from "react"
 import { ScrollView, StyleSheet } from "react-native"
 import { useSheetContentHeight } from "./sheetHeight"
+import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
@@ -98,36 +99,22 @@ export function Sheet({ children, onClose }: SheetProps) {
  */
 function Presence({ children }: { children?: ReactNode }) {
   const next = isValidElement(children) ? children : undefined
-  const [shown, setShown] = useState<ReactElement>()
-  const [closing, setClosing] = useState(false)
-  const [gone, setGone] = useState(false)
-  const [mounted, setMounted] = useState(0)
-  const [round, setRound] = useState(0)
-  const same = !!next && !!shown && next.type === shown.type && next.key === shown.key
-  const leaving = !!shown && (closing || !same)
-  if (leaving && (gone || mounted === 0)) {
-    setShown(next)
-    setClosing(false)
-    setGone(false)
-    setRound((count) => count + 1)
-  } else if (leaving) {
-    if (!closing) setClosing(true)
-  } else if (next && next !== shown) {
-    setShown(next)
-  }
+  const [state, setState] = useState<PresenceState<ReactElement>>(NO_SHEET)
+  const settled = settle(state, next)
+  if (settled !== state) setState(settled)
+  const { element, presented } = view(settled, next)
   const hold = useCallback(() => {
-    setMounted((count) => count + 1)
-    return () => setMounted((count) => count - 1)
+    setState((current) => ({ ...current, mounted: current.mounted + 1 }))
+    return () => setState((current) => ({ ...current, mounted: current.mounted - 1 }))
   }, [])
-  const dismissed = useCallback(() => setGone(true), [])
-  const presented = !leaving && !gone
+  const dismissed = useCallback(() => setState((current) => ({ ...current, gone: true })), [])
   const presence = useMemo<Presence>(
     () => ({ presented, hold, dismissed }),
     [presented, hold, dismissed],
   )
   return (
     <PresenceContext.Provider value={presence}>
-      <Fragment key={round}>{leaving ? shown : next}</Fragment>
+      <Fragment key={settled.round}>{element}</Fragment>
     </PresenceContext.Provider>
   )
 }
