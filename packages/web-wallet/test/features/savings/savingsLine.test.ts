@@ -31,6 +31,7 @@ import {
   selectSavingsLine,
   selectSavingsListed,
   selectBackupShares,
+  selectOfferedRate,
   selectSavingsRate,
   selectSavingsTokens,
   selectVaultSwappable,
@@ -385,6 +386,25 @@ describe("a vault's line beside Sky's", () => {
         expect(selectSavingsRate(savings)).toBe(savings.lines[0]!.position?.rate)
       }
       expect(cases.slice(0, 3).map((s) => selectSavingsRate(s))).toEqual(Array(3).fill(odd.rate))
+    })
+  })
+
+  describe("the rate Savings advertises", () => {
+    it("is the highest rate a listed line earns, not the rate of what the account holds", () => {
+      // Sky at 4% is all the account holds, and the vault at 8% is listed.
+      expect(selectOfferedRate(select(held(5n * WAD, 0n)))).toBe(rate(8n))
+      const higher = { ...skyPrice, rate: rate(9n) }
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [higher, vaultPrice()]))).toBe(rate(9n))
+    })
+
+    it("leaves out an exit-only line and a line without a rate, and is none with no rate", () => {
+      expect(selectOfferedRate(select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id]))).toBe(
+        rate(4n),
+      )
+      const { rate: _, ...unrated } = vaultPrice()
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyPrice, unrated]))).toBe(rate(4n))
+      const { rate: __, ...skyUnrated } = skyPrice
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyUnrated, unrated]))).toBeUndefined()
     })
   })
 })

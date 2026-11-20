@@ -61,7 +61,8 @@ export function useLandingRate(landing: LandingRate): { ready: boolean; apy: big
 
 /**
  * Desktop landing's feature column: auto-advancing cards, with the indicator as the hold timer.
- * `apy` is Sky's live rate; without one the Savings card names the reward, not a figure.
+ * `apy` is the highest live rate Savings offers; without one the Savings card names the reward, not
+ * a figure.
  */
 export function LandingFeatureCards({ apy }: { apy: bigint | undefined }) {
   // Unbounded so each step slides one card in the same direction, wrapping included.
