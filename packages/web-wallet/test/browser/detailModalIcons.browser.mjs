@@ -6,7 +6,7 @@ import { loadChromium, localBaseUrl } from "../../scripts/ui-capture/capture-sup
 
 // A detail modal opens with a half-second animation. While it runs, Chromium draws the card on a layer of its own,
 // placed on whole pixels. When it ends, the card paints at its real offset, which is fractional whenever the card's
-// height is. An icon centred against text on a fractional line height then rounds to a different pixel row from the
+// height is. An icon centered against text on a fractional line height then rounds to a different pixel row from the
 // text, so it drops or rises a pixel just after the modal opens (ZKM-2220). Each modal here opens with its card at
 // each twelfth of a pixel, and every icon beside text must keep its place against that text when the animation ends.
 const ACTIVITY = "/activity?demo=activity"
@@ -98,7 +98,7 @@ async function open(page, row, offset) {
       style.id = "detail-modal-offset"
       document.head.append(style)
     }
-    // The overlay centres the card, so a top margin moves it down by half the margin.
+    // The overlay centers the card, so a top margin moves it down by half the margin.
     const margin = offset * 2
     style.textContent = `dialog.ww-modal-overlay > .ww-modal { margin-top: ${margin}px !important }`
     window.__detailCard = null
