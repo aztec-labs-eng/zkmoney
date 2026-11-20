@@ -64,7 +64,7 @@ export function flowFixturePlugin(walletDir) {
         return resolved && modules.has(resolved.id) ? `${resolved.id}?capture-original` : null
       }
       const owner = importer.split("?")[0]
-      if (source === "@obsidion/front-core" && contextConsumers.has(owner)) {
+      if (source === "@obsidion/front-core/react" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
       }
       // The Passkeys sheet reads its keys through the backup fixture.

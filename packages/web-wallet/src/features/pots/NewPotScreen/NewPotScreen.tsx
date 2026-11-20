@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { exceedsBalance, POT_NAME_MAX_BYTES, useStore } from "@obsidion/front-core"
+import { exceedsBalance, POT_NAME_MAX_BYTES } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { POT_MAX_MEMBERS } from "@obsidion/sdk"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"

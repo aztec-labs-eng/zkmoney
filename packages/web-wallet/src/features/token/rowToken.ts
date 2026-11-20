@@ -1,4 +1,5 @@
-import { resolveAssetConstants, type TokenInTxService } from "@obsidion/front-core"
+import type { TokenInTxService } from "@obsidion/front-core"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import type { Network, Token } from "@obsidion/sdk"
 import { formatUnits } from "viem"
 

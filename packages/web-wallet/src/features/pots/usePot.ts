@@ -7,7 +7,6 @@ import {
   memoryStore,
   potSummary,
   projectPot,
-  useStore,
   type PotAction,
   type PotRecord,
   type PotSend,
@@ -16,6 +15,7 @@ import {
   type QueryState,
   type RecordSet,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { PotState } from "@obsidion/sdk"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { useSession } from "../../session/session"

@@ -5,9 +5,9 @@ import {
   decodeRequestInline,
   normalizeTag,
   serviceStatus,
-  useStore,
   type RequestInlinePacket,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { bundledLinkLocator } from "@obsidion/sdk"
 import { GradientInitialAvatar, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"

@@ -58,7 +58,7 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     ...failures(true),
   },
   "savings": {
-    live: "Moving funds",
+    live: "Moving",
     failed: "Move failed",
     busy: "Waiting for your move to finish",
     icon: "arrow.up.right",
@@ -137,7 +137,7 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     ...failures(false),
   },
   "request-link": {
-    live: "Publishing request link",
+    live: "Publishing",
     settled: "Request link ready",
     failed: "Request link not published",
     busy: "Waiting for your request link",

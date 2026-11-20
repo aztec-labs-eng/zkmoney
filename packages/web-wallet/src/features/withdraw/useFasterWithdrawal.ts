@@ -3,13 +3,13 @@ import {
   service,
   serviceStatus,
   UNREAD,
-  useStore,
   type QueryState,
   WithdrawalSpeedupEstimator,
   type BurnDurations,
   type Service,
   type WithdrawalSpeedupEstimate,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"

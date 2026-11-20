@@ -7,7 +7,6 @@ import {
   memoryStore,
   TxInFlightError,
   userFlowActive,
-  useStore,
   WalletError,
   type ErrorCode,
   type OperationEvent,
@@ -16,6 +15,7 @@ import {
   type Operations,
   type RecordSet,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { useState } from "react"
 import { openedSession, useSession, type Session } from "../../session/session"

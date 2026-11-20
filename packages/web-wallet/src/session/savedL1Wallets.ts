@@ -1,6 +1,7 @@
 import { useCallback } from "react"
 import type { Address } from "viem"
-import { isUserLabel, useStore } from "@obsidion/front-core"
+import { isUserLabel } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { Contact, RecordSet } from "@obsidion/front-core"
 import { contactBook } from "./contacts"
 import { useSession } from "./session"

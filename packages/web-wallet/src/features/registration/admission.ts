@@ -5,13 +5,13 @@
 import { registrationFloor } from "@obsidion/core/constants"
 import {
   selectSipaDeposit,
-  useStore,
   type PendingRegistrationRecord,
   type RecordSet,
   type SIPASweep,
   type SipaDeposit,
   type SipaDeposits,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { formatUnits, parseUnits, type Hex } from "viem"
 import { useSession } from "../../session/session"
 import { askedTotal, signedSchedule } from "./registrationAsk"

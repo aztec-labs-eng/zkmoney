@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { exceedsBalance, useStore } from "@obsidion/front-core"
+import { exceedsBalance } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"

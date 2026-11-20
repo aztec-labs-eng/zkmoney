@@ -4,10 +4,10 @@
  * remains.
  */
 import { REQUEST_STORAGE_KEY } from "../core/storages/storage-constants"
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { decodeRecord, encodeRecord } from "../engine/persistentStore"
-import { isReceiveCode } from "../engine/receiveCodes"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
+import { isReceiveCode } from "../engine/transfers/receiveCodes"
 
 /** Older builds' key prefix; the code's id, `<networkId>.<tag>`, follows it. */
 export const LEGACY_RECEIVE_CODE_PREFIX = "webwallet.receiveCode."

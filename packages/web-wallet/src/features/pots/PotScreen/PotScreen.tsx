@@ -1,5 +1,6 @@
 import { Navigate, useNavigate, useParams } from "react-router-dom"
-import { useStore, type PotSummary } from "@obsidion/front-core"
+import type { PotSummary } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { PotState } from "@obsidion/sdk"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
