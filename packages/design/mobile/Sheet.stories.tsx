@@ -15,34 +15,40 @@ function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
     onClose()
     setOpen(false)
   }
-  if (!open) return <Button title="Open the sheet" onPress={() => setOpen(true)} />
   return (
-    <Sheet onClose={close}>
-      <SheetHead
-        title="Send via paylink"
-        mark={<Disc icon="link" />}
-        onBack={close}
-        onClose={close}
-      />
-      {typing ? (
-        <AmountField
-          label="Amount"
-          value={amount}
-          onChangeText={setAmount}
-          autoFocus
-          note="Balance: $4,820.15"
-        />
-      ) : (
-        <DetailRows
-          rows={[
-            ["Amount", "$5.00"],
-            ["Fee", "Free"],
-            ["Expiry", "30 days"],
-          ]}
-        />
-      )}
-      <Button title="Create paylink" onPress={close} />
-    </Sheet>
+    <>
+      <Button title="Open the sheet" onPress={() => setOpen(true)} />
+      <Sheet.Presence>
+        {open && (
+          <Sheet onClose={close}>
+            <SheetHead
+              title="Send via paylink"
+              mark={<Disc icon="link" />}
+              onBack={close}
+              onClose={close}
+            />
+            {typing ? (
+              <AmountField
+                label="Amount"
+                value={amount}
+                onChangeText={setAmount}
+                autoFocus
+                note="Balance: $4,820.15"
+              />
+            ) : (
+              <DetailRows
+                rows={[
+                  ["Amount", "$5.00"],
+                  ["Fee", "Free"],
+                  ["Expiry", "30 days"],
+                ]}
+              />
+            )}
+            <Button title="Create paylink" onPress={close} />
+          </Sheet>
+        )}
+      </Sheet.Presence>
+    </>
   )
 }
 

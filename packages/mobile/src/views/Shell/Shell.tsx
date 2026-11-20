@@ -19,6 +19,7 @@ import {
   MenuItem,
   radius,
   RoundButton,
+  Sheet,
   size,
   space,
   TabBar,
@@ -198,7 +199,7 @@ export function Shell({
           <TabBar tabs={TABS} activeTab={marked(tab)} onTabChange={go} label={copy.quickNav} />
         </>
       )}
-      {sheet}
+      <Sheet.Presence>{sheet}</Sheet.Presence>
       {menu && (
         <Menu
           account={account}

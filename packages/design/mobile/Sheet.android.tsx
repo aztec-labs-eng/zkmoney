@@ -1,4 +1,5 @@
 import { Host, ModalBottomSheet, RNHostView } from "@expo/ui/jetpack-compose"
+import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { usePalette } from "./theme"
@@ -29,6 +30,13 @@ export function Sheet({ children, onClose }: SheetProps) {
     </Host>
   )
 }
+
+/** Android closes a sheet the page takes down by itself. */
+function Presence({ children }: { children?: ReactNode }) {
+  return <>{children}</>
+}
+
+Sheet.Presence = Presence
 
 const styles = StyleSheet.create({
   body: { gap: space[24], padding: space[16], paddingTop: space[24] },
