@@ -56,3 +56,10 @@ tests:
     error_regex: 'EADDRINUSE: address already in use 127\.0\.0\.1'
     retry: true
     channel: *ci_channel
+  # ZKM-2156: on the new-ui stack the session-cache spec's /enter?handle=...&strict=1 arrival stopped on the "open in
+  # another tab" gate, so Home never showed. Retry only that failure. Remove this entry once the deflake finds the cause.
+  - regex: 'web-wallet e2e/onboarding/session-cache\.spec\.ts'
+    error_regex: 'heading "zk\.money is open in another tab"'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
