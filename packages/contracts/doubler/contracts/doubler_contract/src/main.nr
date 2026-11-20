@@ -18,10 +18,11 @@ use aztec::macros::aztec;
 pub contract Doubler {
     use crate::config::{Config, Game};
     use aztec::{
+        authwit::auth::{assert_inner_hash_valid_authwit, compute_inner_authwit_hash},
         macros::{
             functions::{
                 authorize_once, external,
-                internal,
+                internal, only_self,
                 initialization_utils::{
                     assert_is_initialized_private, assert_is_initialized_utility,
                     mark_as_initialized_from_private_initializer,
@@ -35,18 +36,26 @@ pub contract Doubler {
             address::AztecAddress,
             hash::{compute_siloed_nullifier, poseidon2_hash, poseidon2_hash_with_separator},
             merkle_tree::{membership::check_membership_with_hasher, nullifier_merkle_hash},
-            traits::Hash,
+            traits::{Hash, ToField},
         },
         state_vars::{SinglePrivateImmutable, SinglePrivateMutable},
     };
     use bignum::BigNum;
-    use drand_bn254::{fp12_from_limbs, Fq, verify_beacon};
+    use drand_bn254::{
+        beacon_inputs, final_check, fp12_from_limbs, fp12_to_limbs, Fq, LOOP_STEPS, miller_steps,
+    };
     use oxide_token_contract::OxideToken;
 
     pub global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
     /// drand evmnet's genesis time and its seconds per round.
     pub global EVMNET_GENESIS: u64 = 1727521075;
     pub global DRAND_PERIOD: u64 = 3;
+    /// The Miller loop runs in four private calls of this many steps.
+    global MILLER_CHUNK: u32 = LOOP_STEPS / 4;
+    /// An Fp12 element as noir-bignum limbs: six Fp2 coefficients of two 3-limb Fq each.
+    pub type Fp12Limbs = [[[u128; 3]; 2]; 6];
+    /// Separates the player's approval to pay a win to another address from every call authorization.
+    pub global PAYOUT_TAG: Field = 0x5041594f5554;
     /// A pot nobody bets on for 48 hours goes to the treasury.
     pub global POT_TTL: u64 = 172800;
     /// Every timestamp this contract stores comes from an anchor at most this old.
@@ -162,16 +171,19 @@ pub contract Doubler {
         c: [[[u128; 3]; 2]; 6],
         c_inv: [[[u128; 3]; 2]; 6],
         s_idx: u8,
+        to: AztecAddress,
+        payout_nonce: Field,
     ) {
         assert_is_initialized_private(self.context);
-        verify_beacon(
-            round,
-            Fq::from_limbs(sig_x),
-            Fq::from_limbs(sig_y),
-            fp12_from_limbs(c),
-            fp12_from_limbs(c_inv),
-            s_idx,
-        );
+        // The drand check runs as separate private calls so no one circuit holds all of it: a prover's peak memory
+        // follows the largest piece, which keeps settle provable on a phone.
+        let loop_in = self.call_self._beacon_inputs(round, sig_x, sig_y);
+        let mut f = c_inv;
+        f = self.call_self._miller_0(f, loop_in, c, c_inv);
+        f = self.call_self._miller_1(f, loop_in, c, c_inv);
+        f = self.call_self._miller_2(f, loop_in, c, c_inv);
+        f = self.call_self._miller_3(f, loop_in, c, c_inv);
+        self.call_self._final_check(f, c, c_inv, s_idx);
         let config = self.storage.config.get_note();
         let now = bounded_anchor_timestamp(self.context);
         let game = self.storage.game.get_note().get_new_note().note;
@@ -187,7 +199,14 @@ pub contract Doubler {
         next.flips += 1;
         if heads_from_signature(sig_x, sig_y) == game.heads {
             let fee = game.pot * config.fee_bps / 10000;
-            pay_out(self.context, config.token, self.address, game.player, game.pot + game.stake - fee);
+            // A win pays the player, or wherever the player approved: a bet account sends its winnings straight home.
+            let recipient = if to.is_zero() {
+                game.player
+            } else {
+                assert_inner_hash_valid_authwit(self.context, game.player, payout_inner_hash(to, payout_nonce));
+                to
+            };
+            pay_out(self.context, config.token, self.address, recipient, game.pot + game.stake - fee);
             next.treasury += fee;
             next.pot = 0;
             next = seed_pot(config, next, now);
@@ -196,6 +215,56 @@ pub contract Doubler {
             next.opened_at = now;
         }
         self.internal.write_game(game, next);
+    }
+
+    /// The drand check's first piece: the signature is canonical and on the curve, and the round hashes to the point
+    /// the Miller loop reads. Returns the loop's inputs as limbs.
+    #[external("private")]
+    #[only_self]
+    fn _beacon_inputs(round: u64, sig_x: [u128; 3], sig_y: [u128; 3]) -> [[u128; 3]; 4] {
+        beacon_inputs(round, Fq::from_limbs(sig_x), Fq::from_limbs(sig_y)).map(|x: Fq| x.get_limbs())
+    }
+
+    #[external("private")]
+    #[only_self]
+    fn _miller_0(f: Fp12Limbs, loop_in: [[u128; 3]; 4], c: Fp12Limbs, c_inv: Fp12Limbs) -> Fp12Limbs {
+        miller::<0>(f, loop_in, c, c_inv)
+    }
+
+    #[external("private")]
+    #[only_self]
+    fn _miller_1(f: Fp12Limbs, loop_in: [[u128; 3]; 4], c: Fp12Limbs, c_inv: Fp12Limbs) -> Fp12Limbs {
+        miller::<MILLER_CHUNK>(f, loop_in, c, c_inv)
+    }
+
+    #[external("private")]
+    #[only_self]
+    fn _miller_2(f: Fp12Limbs, loop_in: [[u128; 3]; 4], c: Fp12Limbs, c_inv: Fp12Limbs) -> Fp12Limbs {
+        miller::<2 * MILLER_CHUNK>(f, loop_in, c, c_inv)
+    }
+
+    #[external("private")]
+    #[only_self]
+    fn _miller_3(f: Fp12Limbs, loop_in: [[u128; 3]; 4], c: Fp12Limbs, c_inv: Fp12Limbs) -> Fp12Limbs {
+        miller::<3 * MILLER_CHUNK>(f, loop_in, c, c_inv)
+    }
+
+    /// The drand check's last piece: the residue check that closes the Miller loop.
+    #[external("private")]
+    #[only_self]
+    fn _final_check(f: Fp12Limbs, c: Fp12Limbs, c_inv: Fp12Limbs, s_idx: u8) {
+        final_check(fp12_from_limbs(f), fp12_from_limbs(c), fp12_from_limbs(c_inv), s_idx);
+    }
+
+    /// MILLER_CHUNK steps of the Miller loop from START.
+    #[contract_library_method]
+    fn miller<let START: u32>(f: Fp12Limbs, loop_in: [[u128; 3]; 4], c: Fp12Limbs, c_inv: Fp12Limbs) -> Fp12Limbs {
+        fp12_to_limbs(miller_steps::<START, MILLER_CHUNK>(
+            fp12_from_limbs(f),
+            loop_in.map(|x| Fq::from_limbs(x)),
+            fp12_from_limbs(c),
+            fp12_from_limbs(c_inv),
+        ))
     }
 
     /// Lets the admin take treasury funds that no open pot needs.
@@ -306,6 +375,12 @@ pub contract Doubler {
         let now = context.get_anchor_block_header().timestamp();
         context.set_expiration_timestamp(now + MAX_ANCHOR_AGE);
         now
+    }
+
+    /// The inner hash a player approves to have settle pay its win to `to`.
+    #[contract_library_method]
+    pub fn payout_inner_hash(to: AztecAddress, nonce: Field) -> Field {
+        compute_inner_authwit_hash([PAYOUT_TAG, to.to_field(), nonce])
     }
 
     #[contract_library_method]

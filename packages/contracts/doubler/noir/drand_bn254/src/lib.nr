@@ -5,18 +5,27 @@ mod pairing;
 
 pub mod test_vectors;
 
-pub use fp12::{Fp12, fp12_from_limbs, Fq};
+pub use fp12::{Fp12, fp12_from_limbs, fp12_to_limbs, Fq};
+pub use pairing::{final_check, LOOP_STEPS, miller_steps};
 use bignum::BigNum;
 
 /// Verifies a drand evmnet beacon: sig is the BLS signature on G1 for the round, and (c, c_inv, s_idx) is the
 /// pairing residue witness. The signature must be canonical and on the curve, so each round has exactly one
 /// accepted (sig_x, sig_y), and the caller can derive randomness from it.
 pub fn verify_beacon(round: u64, sig_x: Fq, sig_y: Fq, c: Fp12, c_inv: Fp12, s_idx: u8) {
+    let inputs = beacon_inputs(round, sig_x, sig_y);
+    let f = miller_steps::<0, LOOP_STEPS>(c_inv, inputs, c, c_inv);
+    final_check(f, c, c_inv, s_idx);
+}
+
+/// The first piece of verify_beacon: checks the signature is canonical and on the curve, hashes the round to its
+/// message point, and returns the Miller loop's inputs. miller_steps over every step from f = c_inv, then
+/// final_check, completes the verification.
+pub fn beacon_inputs(round: u64, sig_x: Fq, sig_y: Fq) -> [Fq; 4] {
     sig_x.validate_in_field();
     sig_y.validate_in_field();
     assert(sig_y * sig_y == sig_x * sig_x * sig_x + Fq::from_limbs([3, 0, 0]), "signature not on curve");
-    let h = hash_to_curve::hash_round(round);
-    pairing::check_pairing((sig_x, sig_y), h, c, c_inv, s_idx);
+    pairing::loop_inputs((sig_x, sig_y), hash_to_curve::hash_round(round))
 }
 
 #[test]

@@ -13,7 +13,7 @@ import { computeAuthWitMessageHash } from "@aztec-labs/aztec.js/authorization"
 import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
-import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   type ContractInstanceWithAddress,
   getContractClassFromArtifact,
@@ -80,6 +80,7 @@ import {
   decodeFlipResult,
   decodeGame,
   DRAND_EVMNET_GENESIS,
+  potAfterSettle,
   gameNoteFields,
   headsFromSignature,
   type RawConfig,
@@ -411,9 +412,11 @@ export async function createDoublerClient(
     options?: DoublerSendOptions,
   ): Promise<{ txHash: string; flip: bigint }> => {
     const game = await readGame()
-    if (game.stake !== 0n) throw new WalletError("doubler.flipPending", `flip ${game.flips}`)
-    if (game.pot !== expectedPot) {
-      throw new WalletError("doubler.potMoved", `pot ${game.pot}, expected ${expectedPot}`)
+    // A flip nobody settled yet (a loss, or a win its bettor has not claimed) settles first, inside this batch.
+    const prior = game.stake === 0n ? undefined : await settlement(game)
+    const pot = prior ? prior.potAfter : game.pot
+    if (pot !== expectedPot) {
+      throw new WalletError("doubler.potMoved", `pot ${pot}, expected ${expectedPot}`)
     }
     // A game that reads its rounds off another clock, or settles too soon after a bet, can lock a
     // stake for good or leak the result before the bet lands: never stake into one.
@@ -424,7 +427,7 @@ export async function createDoublerClient(
         `genesis ${config.drandGenesis}, settle delay ${config.settleDelay}`,
       )
     }
-    const flip = game.flips
+    const flip = prior ? game.flips + 1n : game.flips
     const signedDeps = await signing()
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
@@ -496,16 +499,31 @@ export async function createDoublerClient(
       {
         operations: [
           fund,
+          ...(prior
+            ? [
+                {
+                  kind: "outerCall" as const,
+                  interaction: prior.call(),
+                  additionalScopes: [gameAddress],
+                },
+              ]
+            : []),
           {
             kind: "outerCall",
             interaction: playCall,
             additionalScopes: [bet.address, gameAddress],
           },
         ],
-        operationClassWitnesses: [undefined, await contractClassWitness(instance)],
+        operationClassWitnesses: [
+          undefined,
+          ...(prior ? [await contractClassWitness(instance)] : []),
+          await contractClassWitness(instance),
+        ],
         resolveSpendMetadata: resolverByOwner([
           [main, await account.makeSpendMetadataResolver()],
           [bet.address, await bet.makeSpendMetadataResolver()],
+          // A settled win pays out of the game's notes.
+          [gameAddress, await keyedSpendMetadata(link.secret, instance)],
         ]),
         // The funding may consume the main account's unclaimed deposits.
         resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
@@ -517,9 +535,12 @@ export async function createDoublerClient(
     return { txHash, flip }
   }
 
-  const settle = async (options?: DoublerSendOptions): Promise<FlipResult> => {
-    const [before, config] = await Promise.all([readGame(), readConfig()])
-    if (before.stake === 0n) throw new WalletError("doubler.noFlipPending")
+  /**
+   * The pending flip's settlement once its round is out: whether the bettor won, the pot it leaves, and the call,
+   * which pays a win to `payTo` when the player approved that, else to the bet account.
+   */
+  const settlement = async (before: DoublerGame) => {
+    const config = await readConfig()
     const found = await findBet(before.flips)
     if (!found) throw new WalletError("doubler.betNotFound", `flip ${before.flips}`)
     const round = targetRound(config, found.timestamp)
@@ -531,36 +552,59 @@ export async function createDoublerClient(
     if (witness.round !== round) {
       throw new WalletError("invariant", `got round ${witness.round}, the bet needs ${round}`)
     }
-    const settleCall = doubler.methods.settle!(
-      found.block,
-      round,
-      witness.sigX,
-      witness.sigY,
-      witness.c,
-      witness.cInv,
-      witness.sIdx,
-    )
-    // Only a win moves tokens (the payout), and only a batch that moves tokens needs the TEE.
     const won = (await headsFromSignature(witness.sigX, witness.sigY)) === before.heads
-    if (won) {
-      await sendTeeBatch(
-        await signing(),
-        await tokenContract(),
-        {
-          operations: [
-            { kind: "outerCall", interaction: settleCall, additionalScopes: [gameAddress] },
-          ],
-          operationClassWitnesses: [await contractClassWitness(instance)],
-          resolveSpendMetadata: resolverByOwner([
-            [gameAddress, await keyedSpendMetadata(link.secret, instance)],
-          ]),
-        },
-        [gameAddress],
-        options,
-      )
-    } else {
-      await sendPlainBatch(settleCall, [gameAddress], options)
+    return {
+      won,
+      potAfter: potAfterSettle(before, config, won),
+      call: (payTo?: { address: AztecAddress; nonce: Fr }) =>
+        doubler.methods.settle!(
+          found.block,
+          round,
+          witness.sigX,
+          witness.sigY,
+          witness.c,
+          witness.cInv,
+          witness.sIdx,
+          payTo?.address ?? AztecAddress.ZERO,
+          payTo?.nonce ?? Fr.ZERO,
+        ),
     }
+  }
+
+  const settle = async (options?: DoublerSendOptions): Promise<FlipResult> => {
+    const [before, config] = await Promise.all([readGame(), readConfig()])
+    if (before.stake === 0n) throw new WalletError("doubler.noFlipPending")
+    const { won, call } = await settlement(before)
+    // Only a win moves tokens (the payout), and only a batch that moves tokens needs the TEE.
+    if (!won) {
+      await sendPlainBatch(call(), [gameAddress], options)
+      return decodeFlipResult(before, await readGame(), config.feeBps)
+    }
+    // This wallet's own win goes straight to the main account; anyone else's waits on its bet account for a sweep.
+    const signedDeps = await signing()
+    const bet = await betAccount(before.flips, before.stake, before.heads)
+    const own = bet.address.equals(before.player)
+    const payTo = own
+      ? { address: signedDeps.account.getAddress(), nonce: Fr.random() }
+      : undefined
+    if (payTo) {
+      await bet.register()
+      await bet.approvePayout(gameAddress, payTo.nonce)
+    }
+    const scopes = own ? [gameAddress, bet.address] : [gameAddress]
+    await sendTeeBatch(
+      signedDeps,
+      await tokenContract(),
+      {
+        operations: [{ kind: "outerCall", interaction: call(payTo), additionalScopes: scopes }],
+        operationClassWitnesses: [await contractClassWitness(instance)],
+        resolveSpendMetadata: resolverByOwner([
+          [gameAddress, await keyedSpendMetadata(link.secret, instance)],
+        ]),
+      },
+      scopes,
+      options,
+    )
     return decodeFlipResult(before, await readGame(), config.feeBps)
   }
 

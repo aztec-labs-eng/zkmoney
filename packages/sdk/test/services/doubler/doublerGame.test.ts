@@ -7,6 +7,7 @@ import {
   decodeFlipResult,
   gameNoteFields,
   headsFromSignature,
+  potAfterSettle,
   roundAtOrAfter,
   roundPublishedAt,
   targetRound,
@@ -153,6 +154,30 @@ describe("doubler flip result", () => {
     )
     expect(codeOf(() => decodeFlipResult(game({}), game({ stake: 0n }), 0n))).toBe("invariant")
     expect(codeOf(() => decodeFlipResult(game({}), game({ flips: 5n }), 0n))).toBe("invariant")
+  })
+})
+
+describe("doubler pot after settle", () => {
+  const game: DoublerGame = {
+    pot: 40n,
+    treasury: 5n,
+    openedAt: 0n,
+    stake: 40n,
+    heads: true,
+    player: PLAYER,
+    flips: 3n,
+  }
+
+  it("doubles the pot on a loss", () => {
+    expect(potAfterSettle(game, { seed: 10n, feeBps: 500n }, false)).toBe(80n)
+  })
+
+  it("seeds a new pot on a win from the treasury and the cut", () => {
+    expect(potAfterSettle(game, { seed: 7n, feeBps: 500n }, true)).toBe(7n)
+  })
+
+  it("leaves no pot on a win the treasury cannot reseed", () => {
+    expect(potAfterSettle(game, { seed: 8n, feeBps: 500n }, true)).toBe(0n)
   })
 })
 

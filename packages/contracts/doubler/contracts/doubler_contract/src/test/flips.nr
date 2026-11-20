@@ -90,7 +90,7 @@ unconstrained fn expire(s: Setup, at: u64) {
 }
 
 unconstrained fn settle(s: Setup, bet_block: u32, b: Beacon) {
-    s.env.call_private_opts(s.relayer, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).settle(bet_block, b.round, b.sig_x, b.sig_y, b.c, b.c_inv, b.s_idx),
+    s.env.call_private_opts(s.relayer, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).settle(bet_block, b.round, b.sig_x, b.sig_y, b.c, b.c_inv, b.s_idx, AztecAddress::zero(), 0),
     );
 }
 

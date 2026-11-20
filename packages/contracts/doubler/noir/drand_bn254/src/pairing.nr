@@ -54,24 +54,31 @@ fn line_inputs(x: Fq, y: Fq, negate_y: bool) -> (Fq, Fq) {
     (xo, iy)
 }
 
-/// Checks e(-sig, g2) * e(h, pk) == 1 through the residue witness c of eprint 2024/640:
-/// ML(...) * s == c^(6x + 2 + p - p^2 + p^3) with s one of three fixed 27th roots of unity.
-pub fn check_pairing(sig: (Fq, Fq), h: (Fq, Fq), c: Fp12, c_inv: Fp12, s_idx: u8) {
-    assert_mul_eq(c, c_inv, fp12_one());
-    let cx = xi_fp12(c);
-    let cinvx = xi_fp12(c_inv);
+/// Steps in the Miller loop.
+pub global LOOP_STEPS: u32 = NUM_STEPS;
+
+/// The values the Miller loop reads off the signature and the message point: (x/y, 1/y) of -sig, then of h.
+pub fn loop_inputs(sig: (Fq, Fq), h: (Fq, Fq)) -> [Fq; 4] {
     let (xo1, iy1) = line_inputs(sig.0, sig.1, true);
     let (xo2, iy2) = line_inputs(h.0, h.1, false);
+    [xo1, iy1, xo2, iy2]
+}
 
-    let mut f = c_inv;
-    for s in 0..NUM_STEPS {
+/// Steps START to START + LEN of the Miller loop, carrying its running value f. Running the steps in pieces gives
+/// the same f as running them at once, so a prover can split the loop into smaller circuits.
+pub fn miller_steps<let START: u32, let LEN: u32>(f: Fp12, inputs: [Fq; 4], c: Fp12, c_inv: Fp12) -> Fp12 {
+    let cx = xi_fp12(c);
+    let cinvx = xi_fp12(c_inv);
+    let mut f = f;
+    for i in 0..LEN {
+        let s = START + i;
         let kind = STEP_KIND[s];
         if kind == 0 {
             f = sqr(f);
         }
-        let (l, lx) = eval_line(G2_LINES[s], xo1, iy1);
+        let (l, lx) = eval_line(G2_LINES[s], inputs[0], inputs[1]);
         f = mul_by_line(f, l, lx);
-        let (l, lx) = eval_line(PK_LINES[s], xo2, iy2);
+        let (l, lx) = eval_line(PK_LINES[s], inputs[2], inputs[3]);
         f = mul_by_line(f, l, lx);
         if kind == 1 {
             f = mul_with_xi(f, c_inv, cinvx);
@@ -79,11 +86,24 @@ pub fn check_pairing(sig: (Fq, Fq), h: (Fq, Fq), c: Fp12, c_inv: Fp12, s_idx: u8
             f = mul_with_xi(f, c, cx);
         }
     }
+    f
+}
 
+/// The residue check that closes the loop: ML * s == c^(6x + 2 + p - p^2 + p^3), with c * c_inv == 1. The loop
+/// must start from f = c_inv.
+pub fn final_check(f: Fp12, c: Fp12, c_inv: Fp12, s_idx: u8) {
+    assert_mul_eq(c, c_inv, fp12_one());
     let s = select3(s_idx, fp12_one_limbs(), ROOT27, ROOT27_SQ);
     let lhs = mul(mul(f, s), frobenius(c, GAMMA2, false));
     let rhs = frobenius(c, GAMMA1, true);
     assert_mul_eq(rhs, frobenius(c, GAMMA3, true), lhs);
+}
+
+/// Checks e(-sig, g2) * e(h, pk) == 1 through the residue witness c of eprint 2024/640:
+/// ML(...) * s == c^(6x + 2 + p - p^2 + p^3) with s one of three fixed 27th roots of unity.
+pub fn check_pairing(sig: (Fq, Fq), h: (Fq, Fq), c: Fp12, c_inv: Fp12, s_idx: u8) {
+    let f = miller_steps::<0, NUM_STEPS>(c_inv, loop_inputs(sig, h), c, c_inv);
+    final_check(f, c, c_inv, s_idx);
 }
 
 fn fp12_one_limbs() -> [[[u128; 3]; 2]; 6] {

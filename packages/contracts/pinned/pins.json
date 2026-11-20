@@ -95,7 +95,7 @@
   },
   "doubler_bet": {
     "dir": "packages/contracts/doubler/contracts/doubler_bet",
-    "source": "b786258d3bac14ded3591c25315e22e40763a63ba05f1a670394e5622b28d8c1",
+    "source": "e9b095d45cc3e85d03cf642cf87a41755de84ab3ad43e59ab605dd8c6474b60d",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -109,14 +109,14 @@
     ],
     "artifacts": {
       "doubler_bet-DoublerBet.json": {
-        "sha256": "03d1d56e2071b564cef68d2ea55fef2e28ad1dad4d17bea12e7d1ceed384ecae",
-        "classId": "0x0a7535ef60c121a474471d7592a84c89e57c6d27a976f80f255a902fc0c9fe9a"
+        "sha256": "9d7a45d2639844a6e9059b6ab65b1809049d16190b98bb6948bc5e23dcc8b800",
+        "classId": "0x2bfd15db895973509c4a273709cde3825e874fd86620792e65899673924bd88a"
       }
     }
   },
   "doubler_contract": {
     "dir": "packages/contracts/doubler/contracts/doubler_contract",
-    "source": "35cc8060435ec5737f2219f52aa633fec20b49aec4e59ae5e60dbbccb4db60df",
+    "source": "82725f511dffd5f4c1b14bbfea5304dd5ccac8ff52ace290a3d7b7aeafe94316",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -130,8 +130,8 @@
     ],
     "artifacts": {
       "doubler_contract-Doubler.json": {
-        "sha256": "53fb69fc67572533070adbad728e17bf7d6ea321901b9c7ad0e68613881066b1",
-        "classId": "0x251853d6eca7ed3d258e91f284eef80d5f4ef624aa6651e5e829c53a7d3cd1c9"
+        "sha256": "3f022f96c8126183e99d7eaeeee1706a969cbeccc96ae5a6476ab8b7f5bd4bb1",
+        "classId": "0x277587e0a52b813ab4b8081ad2708714d451f476a1b928222d605cded024d24d"
       }
     }
   },

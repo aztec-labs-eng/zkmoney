@@ -137,6 +137,20 @@ export function winnerPayout(game: Pick<DoublerGame, "pot" | "stake">, feeBps: b
 }
 
 /**
+ * The pot a settle leaves, as Doubler's `settle` and `seed_pot` compute it. A loss adds the stake to the pot. A win
+ * empties it, and the treasury, with the cut added, seeds a new pot when it holds the seed.
+ */
+export function potAfterSettle(
+  game: DoublerGame,
+  config: Pick<DoublerConfig, "seed" | "feeBps">,
+  won: boolean,
+): bigint {
+  if (!won) return game.pot + game.stake
+  const treasury = game.treasury + (game.pot * config.feeBps) / BPS
+  return treasury >= config.seed ? config.seed : 0n
+}
+
+/**
  * What a settle did, read from the game before and after it. A loss adds the stake to the pot and leaves the treasury
  * as it was. A win cannot look like that: its new pot is the seed or 0, and its treasury moves by the cut minus any
  * seed, where the cut is below the pot.

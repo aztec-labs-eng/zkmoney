@@ -24,6 +24,10 @@ pub fn fp12_from_limbs(v: [[[u128; 3]; 2]; 6]) -> Fp12 {
     Fp12 { c: v.map(|x| fp2_from_limbs(x)) }
 }
 
+pub fn fp12_to_limbs(a: Fp12) -> [[[u128; 3]; 2]; 6] {
+    a.c.map(|x| [x.c0.get_limbs(), x.c1.get_limbs()])
+}
+
 pub fn fp12_one() -> Fp12 {
     let zero = Fp2 { c0: Fq::zero(), c1: Fq::zero() };
     let mut c = [zero; 6];

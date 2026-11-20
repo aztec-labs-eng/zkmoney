@@ -1,4 +1,4 @@
-use crate::DoublerBet::{self, Hint, PLAY, STAKE, SWEEP, Terms, terms_hash, TRANSFER_META_LEN};
+use crate::DoublerBet::{self, Hint, PAYOUT, PLAY, STAKE, SWEEP, Terms, terms_hash, TRANSFER_META_LEN};
 use aztec::{
     authwit::auth::compute_inner_authwit_hash,
     hash::hash_args,
@@ -88,6 +88,16 @@ unconstrained fn transfer_out(s: Setup, to: AztecAddress, amount: u128, kind: u8
     s.env.call_private_opts(s.relayer, CallPrivateOptions::new().with_additional_scopes([s.bet]), call);
 }
 
+/// Settles the bet's flip, which BEACONS[0] makes a win, paying it to `to` (zero for the bet account).
+unconstrained fn settle(s: Setup, bet_block: u32, to: AztecAddress, payout_nonce: Field) {
+    let b = BEACONS[0];
+    s.env.call_private_opts(
+        s.relayer,
+        CallPrivateOptions::new().with_additional_scopes([s.game, s.bet]),
+        Doubler::at(s.game).settle(bet_block, b.round, b.sig_x, b.sig_y, b.c, b.c_inv, b.s_idx, to, payout_nonce),
+    );
+}
+
 unconstrained fn balance(s: Setup, owner: AztecAddress) -> u128 {
     s.env.execute_utility_opts(ExecuteUtilityOptions::new().with_from(owner), MockOxideToken::at(s.token).balance_of(owner))
 }
@@ -100,17 +110,30 @@ unconstrained fn a_bet_plays_without_a_signature_and_sweeps_to_its_owner() {
     let g = s.env.execute_utility_opts(ExecuteUtilityOptions::new().with_from(s.game), Doubler::at(s.game).get_game());
     assert_eq(g.player, s.bet);
 
-    let b = BEACONS[0];
-    s.env.call_private_opts(
-        s.relayer,
-        CallPrivateOptions::new().with_additional_scopes([s.game]),
-        Doubler::at(s.game).settle(bet_block, b.round, b.sig_x, b.sig_y, b.c, b.c_inv, b.s_idx),
-    );
+    settle(s, bet_block, AztecAddress::zero(), 0);
     let held = balance(s, s.bet);
     std::println(f"bet account holds {held} after the flip");
     transfer_out(s, s.owner, held, SWEEP);
     assert_eq(balance(s, s.bet), 0);
     assert_eq(balance(s, s.owner), held);
+}
+
+#[test]
+unconstrained fn a_win_pays_the_owner_directly() {
+    let s = setup();
+    let bet_block = play(s, HEADS);
+    hint(s, Doubler::payout_inner_hash(s.owner, 7), PAYOUT, s.game, 0, 7, 0);
+    settle(s, bet_block, s.owner, 7);
+    assert_eq(balance(s, s.bet), EXTRA);
+    assert_eq(balance(s, s.owner), 2 * SEED - SEED * FEE_BPS / 10000);
+}
+
+#[test(should_fail_with = "not this bet's call")]
+unconstrained fn a_win_pays_nobody_but_the_owner() {
+    let s = setup();
+    let bet_block = play(s, HEADS);
+    hint(s, Doubler::payout_inner_hash(s.relayer, 7), PAYOUT, s.game, 0, 7, 0);
+    settle(s, bet_block, s.relayer, 7);
 }
 
 #[test(should_fail_with = "not this bet's call")]
