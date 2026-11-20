@@ -4,7 +4,7 @@
  * namespace's first open. Remove when no supported build older than the one that writes
  * `acct/zkJwtProofs` v2 remains.
  */
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 
 const DEAD_KEYS = [
   "@obsidion/zkjwt/state",

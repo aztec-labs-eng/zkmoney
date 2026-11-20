@@ -46,7 +46,7 @@ import {
   type ReadonlyStore,
   type RegisteredRailDeps,
   type SipaRow,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   claimSponsorRail,
   DEFAULT_CONTRACTS,

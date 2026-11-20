@@ -5,12 +5,12 @@
  */
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { bestEffort } from "./errors"
-import type { Operations } from "./operations"
-import type { ProvingProgress } from "./prover"
-import { task, type Task } from "./runtime"
-import type { Service } from "./service"
-import type { ReadonlyStore } from "./store"
-import type { Withdrawals } from "./withdrawals"
+import type { Operations } from "./operations/operations"
+import type { ProvingProgress } from "./runtime/prover"
+import { task, type Task } from "./runtime/runtime"
+import type { Service } from "./runtime/service"
+import type { ReadonlyStore } from "./store/store"
+import type { Withdrawals } from "./withdrawals/withdrawals"
 
 const RESOLVE_SENT_MS = 10_000
 

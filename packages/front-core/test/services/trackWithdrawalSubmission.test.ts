@@ -1,13 +1,13 @@
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { openDatabase } from "../../src/engine/store/database"
 import { beforeEach, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { ProvingStage } from "@obsidion/core/types"
-import { createProver } from "../../src/engine/prover"
-import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals"
-import { stampWithdrawal, trackWithdrawalSubmission } from "../../src/engine/withdrawalTracker"
-import { createOperations } from "../../src/engine/operations"
-import type { Database } from "../../src/engine/database"
+import { createProver } from "../../src/engine/runtime/prover"
+import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { stampWithdrawal, trackWithdrawalSubmission } from "../../src/engine/withdrawals/withdrawalTracker"
+import { createOperations } from "../../src/engine/operations/operations"
+import type { Database } from "../../src/engine/store/database"
 
 const hash = `0x${"11".repeat(32)}` as const
 const prover = createProver({ now: () => Date.now() })
@@ -86,4 +86,19 @@ it("saves no hash when the withdrawal names no operation", async () => {
     stampWithdrawal({ db, withdrawals: store, operations }, "test", hash),
   ).rejects.toThrow()
   expect((await store.get("test"))?.l2TxHash).toBeUndefined()
+})
+
+it("saves the request of a burn that makes one withdrawal, never several, and a new hash drops it", async () => {
+  const request = `0x${"ab".repeat(80)}` as const
+  const monitor = trackWithdrawalSubmission(prover.progress, store, "test", "op")
+  try {
+    await monitor.stamp(hash, { finalizationRequests: [request, `0x${"cd".repeat(80)}`] })
+    expect((await store.get("test"))?.finalizationRequest).toBeUndefined()
+    await monitor.stamp(hash, { finalizationRequests: [request] })
+    expect((await store.get("test"))?.finalizationRequest).toBe(request)
+    await monitor.stamp(`0x${"33".repeat(32)}`, {})
+    expect((await store.get("test"))?.finalizationRequest).toBeUndefined()
+  } finally {
+    monitor.stop()
+  }
 })

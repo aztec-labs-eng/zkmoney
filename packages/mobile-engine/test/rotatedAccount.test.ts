@@ -1,5 +1,5 @@
 // A rotated account rides only a note it holds itself.
-import { RegistrationPendingError } from "@obsidion/front-core"
+import { RegistrationPendingError } from "@obsidion/front-core/headless"
 import type { ClaimSponsorContext } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { ownNoteOnly } from "../src/app/rotatedAccount"

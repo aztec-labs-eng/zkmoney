@@ -18,7 +18,7 @@ import {
   type ObsidionWallet,
   type RecoveryMetadata,
 } from "@obsidion/sdk"
-import type { KeyedTurn } from "../../engine/turns"
+import type { KeyedTurn } from "../../engine/store/turns"
 import type { SponsorAccounts } from "../sponsorship/subscriptions"
 import {
   discoverFeePayer,

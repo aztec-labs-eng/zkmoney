@@ -7,11 +7,11 @@ import type { PageFacts } from "../../session/pageChain"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import {
   latestRegistration,
-  useStore,
   type PendingRegistrationRecord,
   type RegistrationStore,
   type RegistrationTerms,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import errorWords from "../../errors/catalog.copy"
 

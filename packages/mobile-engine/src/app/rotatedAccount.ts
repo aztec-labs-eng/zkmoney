@@ -1,6 +1,6 @@
 // A rotated account on this page (docs/mobile/README.md, "Fees").
 import { WalletError } from "@obsidion/core/errors"
-import { RegistrationPendingError } from "@obsidion/front-core"
+import { RegistrationPendingError } from "@obsidion/front-core/headless"
 import type { ClaimSponsorContext } from "@obsidion/sdk"
 
 /**

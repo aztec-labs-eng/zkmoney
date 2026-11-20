@@ -4,10 +4,10 @@
  * a user flow waits out one in flight.
  */
 import type { FpcRefuelService, FpcRefuelTarget } from "@obsidion/sdk"
-import type { Prover } from "./prover"
-import { task, type Task } from "./runtime"
-import type { Service } from "./service"
-import type { Store } from "./store"
+import type { Prover } from "./runtime/prover"
+import { task, type Task } from "./runtime/runtime"
+import type { Service } from "./runtime/service"
+import type { Store } from "./store/store"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000

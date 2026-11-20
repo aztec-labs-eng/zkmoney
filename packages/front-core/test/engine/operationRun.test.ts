@@ -9,10 +9,10 @@ import {
   TxInFlightError,
   trackSubmission,
 } from "../../src/core/services/transactions/trackSubmission"
-import { openDatabase } from "../../src/engine/database"
+import { openDatabase } from "../../src/engine/store/database"
 import { WalletError } from "../../src/engine/errors"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createOperations } from "../../src/engine/operations"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { createOperations } from "../../src/engine/operations/operations"
 import { provingMarks, recoverInterrupted } from "../../src/engine/operationsTasks"
 import {
   currentOperation,
@@ -23,9 +23,9 @@ import {
   type OperationHandle,
   type OperationRunOptions,
 } from "../../src/engine/operationRun"
-import { createProver, userFlowActive } from "../../src/engine/prover"
-import { startRuntime } from "../../src/engine/runtime"
-import { createWithdrawals } from "../../src/engine/withdrawals"
+import { createProver, userFlowActive } from "../../src/engine/runtime/prover"
+import { startRuntime } from "../../src/engine/runtime/runtime"
+import { createWithdrawals } from "../../src/engine/withdrawals/withdrawals"
 import { sessions } from "./taskTable"
 
 const hash = `0x${"ab".repeat(32)}`
