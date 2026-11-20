@@ -7,13 +7,16 @@ export {
   type LongShotReadDeps,
 } from "./longShotClient.js"
 export {
+  assertBet,
   assertStake,
   betHistory as longShotBetHistory,
   decodeBetResult as decodeLongShotResult,
   drawFromSignature,
   maxMultiple,
+  maxMultipleForStake,
   multipleOf,
   potAfterSettle as longShotPotAfterSettle,
+  prizeForMultiple,
   revealLongShotDraw,
   stakeForMultiple,
   wins as longShotWins,

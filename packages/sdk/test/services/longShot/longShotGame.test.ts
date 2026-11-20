@@ -3,6 +3,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  assertBet,
   assertStake,
   assertTreasuryWithdrawal,
   betHistory,
@@ -10,8 +11,10 @@ import {
   drawFromSignature,
   gameNoteFields,
   maxMultiple,
+  maxMultipleForStake,
   multipleOf,
   potAfterSettle,
+  prizeForMultiple,
   revealLongShotDraw,
   stakeForMultiple,
   winnerPayout,
@@ -66,6 +69,7 @@ function game(overrides: Partial<LongShotGame>): LongShotGame {
     treasury: 99_000n,
     openedAt: 1n,
     stake: 0n,
+    prize: 0n,
     player: AztecAddress.ZERO,
     bets: 0n,
     ...overrides,
@@ -131,40 +135,70 @@ describe("Long shot odds", () => {
     expect(() => stakeForMultiple(DOLLAR, 1, CENT)).toThrow(WalletError)
   })
 
-  it("refuses a stake the contract would refuse", () => {
+  it("refuses a stake or prize the contract would refuse", () => {
     const config = { minStake: CENT }
     expect(() => assertStake(config, DOLLAR, CENT)).not.toThrow()
     expect(() => assertStake(config, DOLLAR, DOLLAR)).not.toThrow()
+    expect(() => assertBet(config, 500n * DOLLAR, DOLLAR, 9n * DOLLAR)).not.toThrow()
     expect(() => assertStake(config, DOLLAR, CENT - 1n)).toThrow(
       expect.objectContaining({ code: "longShot.stakeBelowMinimum" }),
     )
     expect(() => assertStake(config, DOLLAR, DOLLAR + 1n)).toThrow(
       expect.objectContaining({ code: "longShot.stakeAbovePot" }),
     )
+    expect(() => assertBet(config, 10n * DOLLAR, 2n * DOLLAR, DOLLAR)).toThrow(
+      expect.objectContaining({ code: "longShot.invalidTerms" }),
+    )
+    expect(() => assertBet(config, 10n * DOLLAR, DOLLAR, 11n * DOLLAR)).toThrow(
+      expect.objectContaining({ code: "longShot.invalidTerms" }),
+    )
+  })
+
+  it("computes independent prize and max multiple for a chosen stake up to the pot", () => {
+    const pot = 500n * DOLLAR
+    expect(maxMultipleForStake(pot, 10n * DOLLAR)).toBe(51)
+    expect(prizeForMultiple(DOLLAR, 10, pot)).toBe(9n * DOLLAR)
+    expect(prizeForMultiple(10n * DOLLAR, 100, pot)).toBe(pot)
+    expect(prizeForMultiple(DOLLAR, 2, pot)).toBe(DOLLAR)
   })
 })
 
 describe("Long shot settles", () => {
-  const config = { seed: 1000n, feeBps: 500n }
+  const config = { seed: 1000n, feeBps: 500n, minStake: 10n }
 
-  it("pays the pot and the stake less the cut of the pot", () => {
+  it("pays the prize and the stake less the cut of the prize", () => {
     expect(winnerPayout(5100n, 1n, 500n)).toBe(5101n - 255n)
+    expect(winnerPayout(279n, 31n, 500n)).toBe(279n + 31n - 13n)
   })
 
-  it("adds a lost stake to the pot, and reseeds after a win when the treasury holds the seed", () => {
-    const pending = game({ stake: 17n, player: PLAYER })
-    expect(potAfterSettle(pending, config, false)).toBe(1017n)
-    expect(potAfterSettle(pending, config, true)).toBe(1000n)
-    expect(potAfterSettle({ ...pending, treasury: 900n }, config, true)).toBe(0n)
-    expect(potAfterSettle({ ...pending, treasury: 950n }, config, true)).toBe(1000n)
+  it("updates the pot after a loss, a partial-pot win, a dust win, and a full-pot win", () => {
+    const full = game({ stake: 17n, prize: 1000n, player: PLAYER })
+    expect(potAfterSettle(full, config, false)).toBe(1017n)
+    expect(potAfterSettle(full, config, true)).toBe(1000n)
+    expect(potAfterSettle({ ...full, treasury: 900n }, config, true)).toBe(0n)
+    expect(potAfterSettle({ ...full, treasury: 950n }, config, true)).toBe(1000n)
+
+    const partial = game({ stake: 31n, prize: 279n, player: PLAYER })
+    expect(potAfterSettle(partial, config, true)).toBe(721n)
+    expect(potAfterSettle(partial, config, false)).toBe(1031n)
+
+    const dust = game({ stake: 22n, prize: 995n, player: PLAYER })
+    expect(potAfterSettle(dust, config, true)).toBe(1000n)
   })
 
   it("reads a win and a loss off the game before and after", () => {
-    const before = game({ stake: 17n, player: PLAYER, bets: 3n })
+    const before = game({ stake: 17n, prize: 1000n, player: PLAYER, bets: 3n })
     const lost = decodeBetResult(before, game({ pot: 1017n, bets: 4n }), 500n)
-    expect(lost).toEqual({ bet: 3n, pot: 1000n, stake: 17n, won: false, payout: 0n })
+    expect(lost).toEqual({ bet: 3n, pot: 1000n, stake: 17n, prize: 1000n, won: false, payout: 0n })
     const won = decodeBetResult(before, game({ treasury: 98_050n, bets: 4n }), 500n)
-    expect(won).toEqual({ bet: 3n, pot: 1000n, stake: 17n, won: true, payout: 967n })
+    expect(won).toEqual({
+      bet: 3n,
+      pot: 1000n,
+      stake: 17n,
+      prize: 1000n,
+      won: true,
+      payout: 967n,
+    })
     expect(() => decodeBetResult(game({}), game({ bets: 1n }), 500n)).toThrow(
       expect.objectContaining({ code: "longShot.noBetPending" }),
     )
@@ -173,30 +207,54 @@ describe("Long shot settles", () => {
   it("lists settled bets newest first, with the next bet's state standing in for a settle it swallowed", () => {
     const states = [
       game({}),
-      game({ stake: 16n, player: PLAYER }),
-      game({ pot: 1016n, bets: 1n, stake: 1n, player: PLAYER }),
+      game({ stake: 16n, prize: 1000n, player: PLAYER }),
+      game({ pot: 1016n, bets: 1n, stake: 1n, prize: 1016n, player: PLAYER }),
       game({ pot: 1000n, treasury: 98_050n, bets: 2n }),
-      game({ pot: 1000n, treasury: 98_050n, bets: 2n, stake: 10n, player: PLAYER }),
+      game({ pot: 1000n, treasury: 98_050n, bets: 2n, stake: 10n, prize: 90n, player: PLAYER }),
     ]
     const past = betHistory(states, 500n)
     expect(
-      past.map(({ bet, pot, stake, won, payout, potAfter }) => ({
+      past.map(({ bet, pot, stake, prize, won, payout, potAfter }) => ({
         bet,
         pot,
         stake,
+        prize,
         won,
         payout,
         potAfter,
       })),
     ).toEqual([
-      { bet: 1n, pot: 1016n, stake: 1n, won: true, payout: 1017n - 50n, potAfter: 1000n },
-      { bet: 0n, pot: 1000n, stake: 16n, won: false, payout: 0n, potAfter: 1016n },
+      {
+        bet: 1n,
+        pot: 1016n,
+        stake: 1n,
+        prize: 1016n,
+        won: true,
+        payout: 1017n - 50n,
+        potAfter: 1000n,
+      },
+      {
+        bet: 0n,
+        pot: 1000n,
+        stake: 16n,
+        prize: 1000n,
+        won: false,
+        payout: 0n,
+        potAfter: 1016n,
+      },
     ])
   })
 
-  it("reads a Game note's six fields in order", () => {
-    const raw = gameNoteFields([1n, 2n, 3n, 4n, PLAYER.toBigInt(), 5n].map((v) => new Fr(v)))
-    expect(raw).toMatchObject({ pot: 1n, treasury: 2n, opened_at: 3n, stake: 4n, bets: 5n })
+  it("reads a Game note's seven fields in order", () => {
+    const raw = gameNoteFields([1n, 2n, 3n, 4n, 9n, PLAYER.toBigInt(), 5n].map((v) => new Fr(v)))
+    expect(raw).toMatchObject({
+      pot: 1n,
+      treasury: 2n,
+      opened_at: 3n,
+      stake: 4n,
+      prize: 9n,
+      bets: 5n,
+    })
     expect(raw.player.equals(PLAYER)).toBe(true)
     expect(() => gameNoteFields([new Fr(1n)])).toThrow(WalletError)
   })

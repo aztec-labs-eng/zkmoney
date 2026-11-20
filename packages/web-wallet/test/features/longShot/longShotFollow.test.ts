@@ -49,7 +49,7 @@ const operatorOf = () => ({
 })
 
 describe("sessionLongShot.follow", () => {
-  /** A 100x bet of 1 on a pot of 99 whose round 100 draws `draw` at wall time 2_000, with a row for bet `bet`. */
+  /** A 100x bet of 1 for prize 99 on a pot of 500 whose round 100 draws `draw` at wall time 2_000. */
   async function following(draw: bigint, bet: bigint) {
     const clock = { wall: 1_000 }
     const seconds = memoryStore(1)
@@ -65,7 +65,7 @@ describe("sessionLongShot.follow", () => {
           ({
             settle: async () => {
               settled.push("settle")
-              return { bet, pot: 99n, stake: 1n, won: true, payout: 95n }
+              return { bet, pot: 500n, stake: 1n, prize: 99n, won: true, payout: 95n }
             },
           } as unknown as LongShotClient),
       },
@@ -76,7 +76,7 @@ describe("sessionLongShot.follow", () => {
       flow: "longshot-bet",
       summary: "$1 at 100x",
       kind: "longshot-bet",
-      payload: await longShot.payload(FRAGMENT, 1n, { bet, pot: 99n }),
+      payload: await longShot.payload(FRAGMENT, 1n, { bet, pot: 500n }),
     })
     const publish = async () => {
       clock.wall = 2_000
@@ -87,7 +87,15 @@ describe("sessionLongShot.follow", () => {
       )
     }
     const follow = () =>
-      longShot.follow(FRAGMENT, { bet, pot: 99n, stake: 1n, round: 100n, at: 2_000, payout: 95n })
+      longShot.follow(FRAGMENT, {
+        bet,
+        pot: 500n,
+        stake: 1n,
+        prize: 99n,
+        round: 100n,
+        at: 2_000,
+        payout: 95n,
+      })
     return { settled, publish, follow, id }
   }
   const record = (id: string) =>
@@ -100,7 +108,7 @@ describe("sessionLongShot.follow", () => {
       .records.filter((r) => r.kind === "longshot-claim" && r.payload.game === FRAGMENT)
 
   it("starts a win's claim the moment its round is published, once, and marks the bet won", async () => {
-    // 100 draws 0 on a span of 100: below the stake of 1.
+    // 100 draws 0 on a span of 100 (prize 99 + stake 1): below the stake of 1.
     const { settled, publish, follow, id } = await following(100n, 3n)
     follow()
     follow()
@@ -148,13 +156,14 @@ describe("openLongShotFlow", () => {
   }
   /** A game whose plays are recorded and sent nowhere; `pot` moves it under the sheet. */
   function flowOver(pot: { value: bigint }) {
-    const played: Array<[bigint, bigint]> = []
+    const played: Array<[bigint, bigint, bigint]> = []
     const client = {
       game: async () => ({
         pot: pot.value,
         treasury: 0n,
         openedAt: BigInt(Math.floor(Date.now() / 1000)),
         stake: 0n,
+        prize: 0n,
         player: AztecAddress.ZERO,
         bets: 4n,
       }),
@@ -162,8 +171,8 @@ describe("openLongShotFlow", () => {
       pending: async () => undefined,
       prepare: async () => undefined,
       sweep: async () => 0n,
-      play: async (expected: bigint, stake: bigint) => {
-        played.push([expected, stake])
+      play: async (expected: bigint, stake: bigint, prize: bigint) => {
+        played.push([expected, stake, prize])
         throw new WalletError(
           expected === pot.value ? "tx.failed" : "longShot.potMoved",
           "this test sends nothing",
@@ -196,10 +205,10 @@ describe("openLongShotFlow", () => {
     const leave = new AbortController()
     flow.start(leave.signal)
     await longShot.snapshot(GAME).read()
-    flow.openSheet(1_000n, 11)
+    flow.openSheet(1_000n, 100n, 400n)
     expect(flow.state.get()).toMatchObject({
       sheet: true,
-      offered: { pot: 1_000n, stake: 100n, multiple: 11 },
+      offered: { pot: 1_000n, stake: 100n, prize: 400n, multiple: 5 },
     })
     await flow.play()
     expect(played).toEqual([])
@@ -207,19 +216,20 @@ describe("openLongShotFlow", () => {
     await session.operations.apply(claim, { type: "settled", at: Date.now() })
     await vi.waitFor(() => expect(flow.state.get().collecting).toBe(false))
     await flow.play()
-    expect(played).toEqual([[1_000n, 100n]])
+    expect(played).toEqual([[1_000n, 100n, 400n]])
     expect(flow.state.get()).toMatchObject({ sheet: true, paying: false, error: "tx.failed" })
     leave.abort()
   })
 
-  it("offers the same odds on a pot that moved under the sheet", async () => {
+  it("keeps the player's stake and multiplier on a pot that moved under the sheet", async () => {
     const pot = { value: 1_000n }
     const { flow, played, longShot } = flowOver(pot)
     const leave = new AbortController()
     flow.start(leave.signal)
     await longShot.snapshot(GAME).read()
-    flow.openSheet(1_000n, 11)
+    flow.openSheet(1_000n, 100n, 1_000n)
     pot.value = 2_000n
+
     await longShot.snapshot(GAME).read()
     await vi.waitFor(() => expect(longShot.snapshot(GAME).get()).toMatchObject({ status: "ready" }))
     longShot.snapshot(GAME).refresh()
@@ -232,7 +242,7 @@ describe("openLongShotFlow", () => {
     flow.acceptMoved()
     expect(flow.state.get()).toMatchObject({
       moved: undefined,
-      offered: { pot: 2_000n, stake: 200n, multiple: 11 },
+      offered: { pot: 2_000n, stake: 100n, prize: 1_000n, multiple: 11 },
     })
     leave.abort()
   })

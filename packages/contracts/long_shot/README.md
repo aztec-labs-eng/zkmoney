@@ -1,10 +1,12 @@
 # Long shot
 
-Pick your odds against a shared pot, on a zk.money link. A link holder stakes S against the pot P
-and wins the pot with probability exactly S / (P + S), so the multiple they play for is (P + S) / S:
-a stake of the whole pot is an even 2x, a cent against a $10 pot is a 1001x long shot. A win pays
-the pot and the stake, less the protocol's cut of the pot, and the game's treasury seeds a new pot.
-A loss adds the stake to the pot.
+Pick your stake and your odds against a shared pot, on a zk.money link. A link holder stakes S
+and chooses a target prize Z up to the live pot P (`min_stake <= S <= Z <= P`), winning Z with
+probability exactly `S / (Z + S)`. The multiple they play for is `(Z + S) / S`: a prize equal to
+the stake is an even 2x, while a $0.01 stake targeting a $500 pot is a 50,001x long shot. A win
+pays `S + Z` less the protocol's cut of `Z`. On a partial-pot win (`P - Z >= min_stake`), the
+remaining `P - Z` stays live as the pot; when the whole pot is cleared (or less than `min_stake`
+remains), the game's refill reserve reseeds a fresh pot. A loss adds the stake to the pot.
 
 The game runs on the doubler's design (`packages/contracts/doubler`) without changing it: it is
 never deployed, its state is one private note anyone holding the link can read, bets come from a
@@ -14,26 +16,26 @@ imported unchanged.
 
 ## Exact odds
 
-The settling round's BLS signature is hashed with Poseidon2 into a draw r, its low 128 bits. The bet
-wins when r mod (P + S) < S, counted in token base units, so of every P + S consecutive draws
-exactly S win, whatever the stake. Reducing a 128-bit draw modulo a pot below 2^90 base units favors
-no outcome by more than 2^-38.
+The settling round's BLS signature is hashed with Poseidon2 into a draw `r`, its low 128 bits.
+The bet wins when `r mod (Z + S) < S`, counted in token base units, so of every `Z + S`
+consecutive draws exactly `S` win, whatever the stake and target prize. Reducing a 128-bit draw
+modulo a span below `2^90` base units favors no outcome by more than `2^-38`.
 
 ## Limits
 
-- Every stake is at least the game's `min_stake`, so the longest shot on offer is P / min_stake + 1.
-  A bigger pot unlocks longer shots.
-- No stake is above the pot, so the shortest shot is 2x.
-- Only one bet is pending at a time, and `play` names the pot it was priced against. A bet on a pot
-  someone else already grew is refused, so nobody plays at odds they never saw.
-- The bet account's address commits to the pot and the stake, so its `play` approval can't be
-  replayed at other odds.
+- Every stake is at least the game's `min_stake`, and every target prize satisfies
+  `stake <= prize <= pot`, so the longest shot on offer is `pot / min_stake + 1` and the shortest
+  is 2x.
+- Only one bet is pending at a time, and `play` names the pot it was priced against. A bet on a
+  pot someone else already moved is refused, so nobody plays at odds they never saw.
+- The bet account's address commits to the pot, the stake, and the target prize, so its `play`
+  approval can't be replayed at other terms.
 
 ## Packages
 
 - `contracts/long_shot_contract`: the game.
-- `contracts/long_shot_bet`: the keyless one-time account a bet is placed from. It approves only its
-  own bet, the stake going to the game, transfers back to its owner, and the game paying a win
+- `contracts/long_shot_bet`: the keyless one-time account a bet is placed from. It approves only
+  its own bet, the stake going to the game, transfers back to its owner, and the game paying a win
   straight to its owner.
 
 Run the contract tests from `contracts/`:

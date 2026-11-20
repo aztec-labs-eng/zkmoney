@@ -1,10 +1,8 @@
 import type { CreatedLongShotGame } from "@obsidion/sdk"
 import {
   doublerGameRecord,
-  doublerGameRows,
   NO_DOUBLER_GAMES,
   type DoublerGameRecord,
-  type DoublerGameRow,
   type DoublerGames,
 } from "../doubler/doublerGames"
 import type { OperationRecord } from "../operations/operationTransition"
@@ -21,7 +19,13 @@ export type LongShotGameRecord = DoublerGameRecord
 export type LongShotGames = DoublerGames
 
 /** A Long shot game on the account's list. */
-export type LongShotGameRow = DoublerGameRow
+export interface LongShotGameRow {
+  record: LongShotGameRecord
+  /** Whether this game's class matches the class this build opens games with. */
+  current: boolean
+  /** Its opening batch is still proving or waiting on the chain. */
+  opening: boolean
+}
 
 /** The record of a game `createLongShotGame` opened, when its link carries a seed. */
 export function longShotGameRecord(
@@ -44,7 +48,18 @@ export function longShotGameRows(
   operations: RecordSet<OperationRecord>,
   classId: string,
 ): LongShotGameRow[] {
-  return doublerGameRows(games, operations, classId)
+  const states = new Map(operations.records.map((op) => [op.operationId, op.state]))
+  const stateOf = ({ operationId }: LongShotGameRecord) =>
+    operationId === undefined ? undefined : states.get(operationId)
+  const expected = classId.toLowerCase()
+  return games.records
+    .filter((record) => stateOf(record) !== "failed")
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((record) => ({
+      record,
+      current: record.classId.toLowerCase() === expected,
+      opening: stateOf(record) === "local" || stateOf(record) === "sent",
+    }))
 }
 
 export function createLongShotGames({ db }: { db: Database }): LongShotGames {

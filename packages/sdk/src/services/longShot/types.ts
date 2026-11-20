@@ -35,6 +35,8 @@ export interface LongShotGame {
   treasury: bigint
   openedAt: bigint
   stake: bigint
+  /** What the pending bet wins from the pot on a hit: stake <= prize <= pot (0n when idle). */
+  prize: bigint
   /** The pending bet's bet address, or zero. Never a main account. */
   player: AztecAddress
   /** Settled bets. The pending bet, if any, is bet number `bets`. */
@@ -46,6 +48,7 @@ export interface PendingLongShot {
   bet: bigint
   pot: bigint
   stake: bigint
+  prize: bigint
   /** Unset until the bet's block is found on chain. */
   betBlock?: number
   betTimestamp?: number
@@ -61,10 +64,11 @@ export interface LongShotPastBet {
   /** The pot it was staked against. */
   pot: bigint
   stake: bigint
+  prize: bigint
   won: boolean
   /** What the player got back, 0n on a loss. */
   payout: bigint
-  /** The pot its settle left: the pot plus the stake after a loss, the seed (or 0) after a win. */
+  /** The pot its settle left: pot + stake after a loss, pot - prize (or reseeded seed / 0) after a win. */
   potAfter: bigint
   /** Whether this wallet placed it, from one of its own bet addresses; false without a signer. */
   mine: boolean
@@ -74,6 +78,7 @@ export interface LongShotResult {
   bet: bigint
   pot: bigint
   stake: bigint
+  prize: bigint
   won: boolean
   /** What the player got back, 0n on a loss. */
   payout: bigint
@@ -117,17 +122,18 @@ export interface LongShotClient {
   config(): Promise<LongShotConfig>
   pending(): Promise<PendingLongShot | undefined>
   /**
-   * Readies a bet of `stake` against `expectedPot`, so `play` sends straight after the passkey. Call it once the
-   * player settles on a stake; `play` prepares the bet itself when this has not run.
+   * Readies a bet of `stake` for `prize` against `expectedPot`, so `play` sends straight after the passkey. Call it
+   * once the player settles on terms; `play` prepares the bet itself when this has not run.
    */
-  prepare(expectedPot: bigint, stake: bigint): Promise<void>
+  prepare(expectedPot: bigint, stake: bigint, prize: bigint): Promise<void>
   /**
-   * Stakes `stake` against `expectedPot` from a fresh bet address funded from the main account, in one
+   * Stakes `stake` to win `prize` against `expectedPot` from a fresh bet address funded from the main account, in one
    * ClaimFPC-sponsored batch. A pending bet nobody settled yet settles first, inside the same batch.
    */
   play(
     expectedPot: bigint,
     stake: bigint,
+    prize: bigint,
     options?: LongShotPlayOptions,
   ): Promise<{ txHash: string; bet: bigint }>
   /** The game's settled bets, newest first, from its notes. */

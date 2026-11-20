@@ -54,6 +54,7 @@ export interface FollowedShot {
   bet: bigint
   pot: bigint
   stake: bigint
+  prize: bigint
   round: bigint
   /** When the round is published, ms. */
   at: number
@@ -228,7 +229,7 @@ export function sessionLongShot({
       followed.delete(key)
       landed.add(key)
       revealed(f.round, (draw) => {
-        const won = longShotWins(draw, f.pot, f.stake)
+        const won = longShotWins(draw, f.prize, f.stake)
         void bestEffort("unknown", recordLanding(f.fragment, f.bet, won))
         if (won) void bestEffort("unknown", claim(f))
       })
@@ -271,7 +272,6 @@ export function sessionLongShot({
         return { game, config, pending }
       },
       poll: LONG_SHOT_POLL_MS,
-      stale: LONG_SHOT_POLL_MS,
     }),
     history: query<[fragment: string, bets: string], LongShotPastBet[]>("longShotHistory", {
       load: async (fragment) => (await client(fragment)).history(),

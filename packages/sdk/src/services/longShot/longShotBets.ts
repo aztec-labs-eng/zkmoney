@@ -55,6 +55,7 @@ export interface LongShotBetTerms {
   token: AztecAddress
   pot: bigint
   stake: bigint
+  prize: bigint
   blinding: Fr
 }
 
@@ -102,6 +103,7 @@ export function longShotBetTermsHash({
   token,
   pot,
   stake,
+  prize,
   blinding,
 }: LongShotBetTerms): Promise<Fr> {
   return poseidon2Hash([
@@ -110,6 +112,7 @@ export function longShotBetTermsHash({
     token.toField(),
     new Fr(pot),
     new Fr(stake),
+    new Fr(prize),
     blinding,
   ])
 }

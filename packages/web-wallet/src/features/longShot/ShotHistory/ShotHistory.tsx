@@ -35,7 +35,7 @@ export function ShotHistory({
       <div className={styles.rows}>
         {shown.map((b) => {
           const n = (b.bet + 1n).toString()
-          const multiple = multipleOf(b.pot, b.stake)
+          const multiple = multipleOf(b.prize, b.stake)
           const terms = { multiple: multipleFigure(multiple), stake: longShotAmount(b.stake) }
           return (
             <ListRow

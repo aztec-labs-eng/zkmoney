@@ -8,21 +8,27 @@ import {
 } from "@obsidion/sdk"
 import {
   chancePercent,
+  clampStake,
   defaultMultiple,
+  defaultStake,
   longestShot,
   longShotAmount,
   longShotScene,
+  nearMissGapPercent,
   playablePot,
   POT_TTL_S,
   potUnlocking,
   revealedOutcome,
   revealedShot,
   shotOutcome,
+  shotPrize,
   shotStake,
   shotTerms,
   SLIDER_STEPS,
   sliderMultiple,
   sliderStep,
+  stakeMaxMultiple,
+  stakePresets,
   type PlacedShot,
 } from "../../../src/features/longShot/longShot"
 import {
@@ -49,6 +55,7 @@ const game = (over: Partial<LongShotGame> = {}): LongShotGame => ({
   treasury: 0n,
   openedAt: 1_800_000_000n,
   stake: 0n,
+  prize: 0n,
   player: AztecAddress.ZERO,
   bets: 3n,
   ...over,
@@ -58,13 +65,14 @@ const pending = (over: Partial<PendingLongShot> = {}): PendingLongShot => ({
   bet: 3n,
   pot: 10n * E,
   stake: 10n * CENT,
+  prize: 10n * E,
   mine: true,
   ...over,
 })
 
-const placed: PlacedShot = { bet: 3n, pot: 10n * E, stake: 10n * CENT }
+const placed: PlacedShot = { bet: 3n, pot: 10n * E, stake: 10n * CENT, prize: 10n * E }
 
-describe("Long shot amounts and odds", () => {
+describe("Long shot amounts, stakes, and odds", () => {
   it("shows an amount to four significant figures, never fewer than cents", () => {
     expect(longShotAmount(10n * E)).toBe("$10")
     expect(longShotAmount(951n * CENT)).toBe("$9.51")
@@ -73,40 +81,77 @@ describe("Long shot amounts and odds", () => {
     expect(longShotAmount(1_234_560n * CENT)).toBe("$12,345.60")
   })
 
-  it("offers a shot up to the pot over the smallest stake, plus one", () => {
+  it("offers up to four clean stake presets within [minStake, pot] and clamps chosen stakes", () => {
+    const presets500 = stakePresets(500n * E, config)
+    expect(presets500.length).toBe(4)
+    expect(presets500.every((p) => p >= config.minStake && p <= 500n * E)).toBe(true)
+    expect(defaultStake(500n * E, config)).toBe(presets500[1])
+    expect(clampStake(0n, 10n * E, config)).toBe(config.minStake)
+    expect(clampStake(50n * E, 10n * E, config)).toBe(10n * E)
+    expect(clampStake(2n * E, 10n * E, config)).toBe(2n * E)
+  })
+
+  it("offers a shot up to the pot over the smallest stake, plus one, and caps by chosen stake", () => {
     expect(longestShot(10n * E, config)).toBe(1001)
+    expect(stakeMaxMultiple(500n * E, 10n * E)).toBe(51)
     expect(potUnlocking(1000, config)).toBe(999n * CENT)
     expect(longestShot(potUnlocking(1000, config), config)).toBe(1000)
   })
 
-  it("opens on 100x, or the longest preset a smaller pot offers", () => {
-    expect(defaultMultiple(10n * E, config)).toBe(100)
-    expect(defaultMultiple(50n * CENT, config)).toBe(10)
+  it("opens on 10x or the stake's maximum multiple when smaller", () => {
+    expect(defaultMultiple(10n * E, E)).toBe(10)
+    expect(defaultMultiple(10n * E, 5n * E)).toBe(3)
     expect(defaultMultiple(CENT, config)).toBe(2)
   })
 
-  it("stakes the pot over the odds less one, held at the smallest stake", () => {
+  it("sizes prize independently for any stake and multiple, capped at the pot", () => {
+    expect(shotPrize(500n * E, 10n * E, 5)).toBe(40n * E)
+    expect(shotPrize(500n * E, 10n * E, 100)).toBe(500n * E)
     const stake = shotStake(10n * E, 1000, config)
     expect(stake).toBeGreaterThan(CENT)
-    expect(Math.round(shotTerms(10n * E, stake, config).multiple)).toBe(1000)
+    expect(Math.round(shotTerms(10n * E, stake, 10n * E, config).multiple)).toBe(1000)
     expect(shotStake(10n * E, 5000, config)).toBe(CENT)
     expect(shotStake(10n * E, 2, config)).toBe(10n * E)
   })
 
   it("states a chance as a percentage, to three significant figures", () => {
     expect(chancePercent(10n * E, 10n * E)).toBe("50%")
+    expect(chancePercent(90n * E, 10n * E)).toBe("10%")
     expect(chancePercent(10n * E, CENT)).toBe("0.0999%")
   })
 
-  it("pays the pot and the stake less the cut of the pot", () => {
-    expect(shotTerms(10n * E, 10n * E, config)).toEqual({
+  it("pays the prize and stake less the cut of the prize, and flags partial vs whole pot", () => {
+    expect(shotTerms(10n * E, 10n * E, 10n * E, config)).toEqual({
       multiple: 2,
       payout: 195n * (E / 10n),
       fee: 50n * CENT,
+      wholePot: true,
+      remainingPot: 0n,
+    })
+    expect(shotTerms(500n * E, 10n * E, 40n * E, config)).toEqual({
+      multiple: 5,
+      payout: 48n * E,
+      fee: 2n * E,
+      wholePot: false,
+      remainingPot: 460n * E,
     })
   })
 
-  it("runs the slider on a log scale from 2x to the longest shot, both ends exact", () => {
+  it("flags near misses within 5% of the win arc edge", () => {
+    const closeLoss = {
+      won: false,
+      pot: 500n * E,
+      stake: 10n * E,
+      prize: 90n * E,
+      payout: 0n,
+      landed: 0.125,
+    }
+    expect(nearMissGapPercent(closeLoss)).toBe(2.5)
+    expect(nearMissGapPercent({ ...closeLoss, landed: 0.5 })).toBeUndefined()
+    expect(nearMissGapPercent({ ...closeLoss, won: true, landed: 0.05 })).toBeUndefined()
+  })
+
+  it("runs the slider on a log scale from 2x to the max shot, both ends exact", () => {
     expect(sliderMultiple(0, 1001)).toBe(2)
     expect(sliderMultiple(SLIDER_STEPS, 1001)).toBe(1001)
     const middle = sliderMultiple(SLIDER_STEPS / 2, 1001)
@@ -123,21 +168,21 @@ describe("Long shot reads", () => {
   it("reads a bet's outcome off the game after it, and nothing before or past it", () => {
     expect(shotOutcome(placed, game({ bets: 3n, stake: placed.stake }), config)).toBeUndefined()
     expect(shotOutcome(placed, game({ bets: 4n, pot: placed.pot + placed.stake }), config)).toEqual(
-      { won: false, pot: placed.pot, stake: placed.stake, payout: 0n },
+      { won: false, pot: placed.pot, stake: placed.stake, prize: placed.prize, payout: 0n },
     )
     expect(shotOutcome(placed, game({ bets: 4n, pot: config.seed + 1n }), config)).toMatchObject({
       won: true,
-      payout: shotTerms(placed.pot, placed.stake, config).payout,
+      payout: shotTerms(placed.pot, placed.stake, placed.prize, config).payout,
     })
     expect(shotOutcome(placed, game({ bets: 5n }), config)).toBeUndefined()
   })
 
   it("lands a draw inside the chance's arc exactly when the bet wins", () => {
-    const shot = pending()
-    const span = shot.pot + shot.stake
+    const shot = pending({ pot: 500n * E, stake: 10n * E, prize: 90n * E })
+    const span = shot.prize + shot.stake
     for (const draw of [0n, shot.stake - 1n, shot.stake, span - 1n, span * 7n + 3n]) {
       const revealed = revealedShot(shot, draw)
-      expect(revealed.playerWon).toBe(longShotWins(draw, shot.pot, shot.stake))
+      expect(revealed.playerWon).toBe(longShotWins(draw, shot.prize, shot.stake))
       expect(revealed.landed < Number(shot.stake) / Number(span)).toBe(revealed.playerWon)
     }
   })
@@ -146,7 +191,7 @@ describe("Long shot reads", () => {
     const won = revealedShot(pending(), 0n)
     expect(revealedOutcome(placed, won, config)).toMatchObject({
       won: true,
-      payout: shotTerms(placed.pot, placed.stake, config).payout,
+      payout: shotTerms(placed.pot, placed.stake, placed.prize, config).payout,
     })
     const lost = revealedShot(pending(), placed.stake)
     expect(revealedOutcome(placed, lost, config)).toMatchObject({ won: false, payout: 0n })
@@ -156,12 +201,26 @@ describe("Long shot reads", () => {
     const open = { game: game(), config, pending: undefined }
     expect(playablePot(open, undefined)).toBe(open.game.pot)
     expect(playablePot({ ...open, game: game({ pot: 0n }) }, undefined)).toBeUndefined()
-    const betting = { game: game({ stake: placed.stake }), config, pending: pending({ bet: 4n }) }
+    const betting = {
+      game: game({ stake: placed.stake, prize: placed.prize }),
+      config,
+      pending: pending({ bet: 4n }),
+    }
     expect(playablePot(betting, undefined)).toBeUndefined()
     const lost = { bet: 4n, playerWon: false, landed: 0.5 }
     expect(playablePot(betting, lost)).toBe(betting.game.pot + placed.stake)
     expect(playablePot(betting, { ...lost, playerWon: true })).toBeUndefined()
-    const funded = { ...betting, game: game({ stake: placed.stake, treasury: config.seed }) }
+    // Partial-pot win keeps `pot - prize` open even with zero treasury.
+    const partial = {
+      game: game({ pot: 500n * E, stake: 10n * E, prize: 90n * E }),
+      config,
+      pending: pending({ bet: 4n, pot: 500n * E, stake: 10n * E, prize: 90n * E }),
+    }
+    expect(playablePot(partial, { ...lost, playerWon: true })).toBe(410n * E)
+    const funded = {
+      ...betting,
+      game: game({ stake: placed.stake, prize: placed.prize, treasury: config.seed }),
+    }
     expect(playablePot(funded, { ...lost, playerWon: true })).toBe(config.seed)
     expect(playablePot(betting, { ...lost, bet: 3n })).toBeUndefined()
   })
@@ -175,7 +234,11 @@ describe("Long shot reads", () => {
     expect(longShotScene({ ...snapshot, game: game({ pot: 0n }) }, 0)).toEqual({ kind: "expired" })
     expect(
       longShotScene(
-        { game: game({ stake: placed.stake }), config, pending: pending({ mine: false }) },
+        {
+          game: game({ stake: placed.stake, prize: placed.prize }),
+          config,
+          pending: pending({ mine: false }),
+        },
         ends + 1,
       ),
     ).toEqual({ kind: "pending", mine: false, landsAt: undefined })
@@ -185,7 +248,7 @@ describe("Long shot reads", () => {
 describe("longShotTransition", () => {
   const run = (events: Parameters<typeof longShotTransition>[1][], from = INITIAL_LONG_SHOT) =>
     events.reduce<LongShotFlowState>(longShotTransition, from)
-  const offered = { pot: placed.pot, stake: placed.stake, multiple: 101 }
+  const offered = { pot: placed.pot, stake: placed.stake, prize: placed.prize, multiple: 101 }
 
   it("keeps the sheet and its terms while a play is paying", () => {
     const paying = run([{ type: "open", offered }, { type: "paying" }])
@@ -194,10 +257,10 @@ describe("longShotTransition", () => {
     ).toEqual(paying)
   })
 
-  it("offers the same odds on a moved pot only once accepted", () => {
+  it("offers the moved pot only once accepted", () => {
     const moved = run([{ type: "open", offered }, { type: "paying" }, { type: "moved", pot: 20n }])
     expect(moved).toMatchObject({ offered, moved: 20n, paying: false })
-    const next = { pot: 20n, stake: 1n, multiple: 101 }
+    const next = { pot: 20n, stake: 1n, prize: 20n, multiple: 21 }
     expect(run([{ type: "accept", offered: { ...next, pot: 30n } }], moved)).toEqual(moved)
     expect(run([{ type: "accept", offered: next }], moved)).toMatchObject({
       offered: next,
@@ -206,7 +269,13 @@ describe("longShotTransition", () => {
   })
 
   it("shows the result only for its own bet, and only once the needle landed", () => {
-    const outcome = { won: true, pot: placed.pot, stake: placed.stake, payout: 9n }
+    const outcome = {
+      won: true,
+      pot: placed.pot,
+      stake: placed.stake,
+      prize: placed.prize,
+      payout: 9n,
+    }
     const spinning = run([{ type: "played", shot: placed }])
     expect(run([{ type: "outcome", bet: 9n, outcome }], spinning).outcome).toBeUndefined()
     expect(run([{ type: "landed" }], spinning).view).toBe("shot")
@@ -225,7 +294,13 @@ describe("longShotTransition", () => {
   })
 
   it("never spins or judges a closed result again while the chain still shows its bet pending", () => {
-    const won = { won: true, pot: placed.pot, stake: placed.stake, payout: 9n }
+    const won = {
+      won: true,
+      pot: placed.pot,
+      stake: placed.stake,
+      prize: placed.prize,
+      payout: 9n,
+    }
     const closed = run([
       { type: "played", shot: placed },
       { type: "outcome", bet: placed.bet, outcome: won },
@@ -259,7 +334,7 @@ describe("longShotTransition", () => {
     const resumed = run([{ type: "resume", shot: placed }])
     expect(run([{ type: "betFailed", bet: placed.bet, code: "tx.failed" }], resumed)).toMatchObject(
       {
-        offered: { pot: placed.pot, stake: placed.stake, multiple: 101 },
+        offered: { pot: placed.pot, stake: placed.stake, prize: placed.prize, multiple: 101 },
       },
     )
   })

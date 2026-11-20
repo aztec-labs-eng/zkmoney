@@ -83,7 +83,7 @@ import {
   type LongShotBetAccount,
 } from "./longShotBets.js"
 import {
-  assertStake,
+  assertBet,
   assertTreasuryWithdrawal,
   betHistory,
   betMarkerNullifier,
@@ -308,10 +308,16 @@ export async function createLongShotClient(
     return signed
   }
 
-  const betKey = (bet: bigint, pot: bigint, stake: bigint) => `${bet}:${pot}:${stake}`
+  const betKey = (bet: bigint, pot: bigint, stake: bigint, prize: bigint) =>
+    `${bet}:${pot}:${stake}:${prize}`
 
-  const betAccount = (bet: bigint, pot: bigint, stake: bigint): Promise<LongShotBetAccount> => {
-    const key = betKey(bet, pot, stake)
+  const betAccount = (
+    bet: bigint,
+    pot: bigint,
+    stake: bigint,
+    prize: bigint,
+  ): Promise<LongShotBetAccount> => {
+    const key = betKey(bet, pot, stake, prize)
     let known = bets.get(key)
     if (!known) {
       known = Promise.all([signing(), readConfig()]).then(([signedDeps, { token }]) =>
@@ -321,6 +327,7 @@ export async function createLongShotClient(
           token,
           pot,
           stake,
+          prize,
         }),
       )
       bets.set(key, known)
@@ -356,13 +363,14 @@ export async function createLongShotClient(
     bet: bigint,
     pot: bigint,
     stake: bigint,
+    prize: bigint,
   ): Promise<{ playCall: ContractFunctionInteraction }> => {
-    const key = betKey(bet, pot, stake)
+    const key = betKey(bet, pot, stake, prize)
     let known = prepared.get(key)
     if (!known) {
       known = (async () => {
         const [account, token, { sponsor }] = await Promise.all([
-          betAccount(bet, pot, stake),
+          betAccount(bet, pot, stake, prize),
           tokenContract(),
           signing(),
         ])
@@ -373,6 +381,7 @@ export async function createLongShotClient(
           account.address,
           pot,
           stake,
+          prize,
           transferNonce,
           playNonce,
         )
@@ -480,13 +489,14 @@ export async function createLongShotClient(
     const [game, config] = await Promise.all([readGame(), readConfig()])
     if (game.stake === 0n) return undefined
     const [account, found] = await Promise.all([
-      signer ? betAccount(game.bets, game.pot, game.stake) : undefined,
+      signer ? betAccount(game.bets, game.pot, game.stake, game.prize) : undefined,
       findBet(game.bets),
     ])
     return {
       bet: game.bets,
       pot: game.pot,
       stake: game.stake,
+      prize: game.prize,
       mine: account !== undefined && game.player.equals(account.address),
       ...(found && {
         betBlock: found.block,
@@ -513,7 +523,11 @@ export async function createLongShotClient(
     if (witness.round !== round) {
       throw new WalletError("invariant", `got round ${witness.round}, the bet needs ${round}`)
     }
-    const won = wins(await drawFromSignature(witness.sigX, witness.sigY), before.pot, before.stake)
+    const won = wins(
+      await drawFromSignature(witness.sigX, witness.sigY),
+      before.prize,
+      before.stake,
+    )
     return {
       won,
       potAfter: potAfterSettle(before, config, won),
@@ -535,6 +549,7 @@ export async function createLongShotClient(
   const play = async (
     expectedPot: bigint,
     stake: bigint,
+    prize: bigint,
     options?: LongShotPlayOptions,
   ): Promise<{ txHash: string; bet: bigint }> => {
     const game = await readGame()
@@ -553,11 +568,11 @@ export async function createLongShotClient(
         `genesis ${config.drandGenesis}, settle delay ${config.settleDelay}`,
       )
     }
-    assertStake(config, expectedPot, stake)
+    assertBet(config, expectedPot, stake, prize)
     const bet = prior ? game.bets + 1n : game.bets
     // Started before the passkey prompt and awaited after it: on a prepared bet it is already done.
     // Held as its outcome, so a failure meanwhile is not unhandled; it is thrown where the bet needs it.
-    const ready = prepareBet(bet, expectedPot, stake).then(
+    const ready = prepareBet(bet, expectedPot, stake, prize).then(
       (done) => ({ done }),
       (error: unknown) => ({ error }),
     )
@@ -565,7 +580,7 @@ export async function createLongShotClient(
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
     const [betAddress, token, chainInfo] = await Promise.all([
-      betAccount(bet, expectedPot, stake),
+      betAccount(bet, expectedPot, stake, prize),
       tokenContract(),
       chainInfoFields(wallet),
     ])
@@ -635,16 +650,16 @@ export async function createLongShotClient(
       [betAddress.address, gameAddress],
       options,
     )
-    prepared.delete(betKey(bet, expectedPot, stake))
+    prepared.delete(betKey(bet, expectedPot, stake, prize))
     return { txHash, bet }
   }
 
-  /** Readies a bet of `stake` on `expectedPot`: its bet account registered and its approvals stored. */
-  const prepare = async (expectedPot: bigint, stake: bigint): Promise<void> => {
+  /** Readies a bet of `stake` for `prize` on `expectedPot`: its bet account registered and its approvals stored. */
+  const prepare = async (expectedPot: bigint, stake: bigint, prize: bigint): Promise<void> => {
     const game = await readGame()
     const bet = game.stake === 0n ? game.bets : game.bets + 1n
     await Promise.all([classWitness(), gameSpend(), resolvers(), tokenContract()])
-    await prepareBet(bet, expectedPot, stake)
+    await prepareBet(bet, expectedPot, stake, prize)
   }
 
   const settle = async (options?: LongShotSendOptions): Promise<LongShotResult> => {
@@ -658,7 +673,7 @@ export async function createLongShotClient(
     }
     // This wallet's own win goes straight to the main account; anyone else's waits on its bet account for a sweep.
     const signedDeps = await signing()
-    const account = await betAccount(before.bets, before.pot, before.stake)
+    const account = await betAccount(before.bets, before.pot, before.stake, before.prize)
     const own = account.address.equals(before.player)
     const payTo = own ? { address: signedDeps.account.getAddress(), nonce: Fr.random() } : undefined
     if (payTo) {
@@ -704,9 +719,14 @@ export async function createLongShotClient(
       .map(({ game }) => game)
   }
 
-  /** Whether this wallet placed bet `bet` of `stake` against `pot` from `player`: never without a signer. */
-  const isMine = async (bet: bigint, pot: bigint, stake: bigint, player: AztecAddress) =>
-    signer !== undefined && (await betAccount(bet, pot, stake)).address.equals(player)
+  /** Whether this wallet placed bet `bet` of `stake` for `prize` against `pot` from `player`: never without a signer. */
+  const isMine = async (
+    bet: bigint,
+    pot: bigint,
+    stake: bigint,
+    prize: bigint,
+    player: AztecAddress,
+  ) => signer !== undefined && (await betAccount(bet, pot, stake, prize)).address.equals(player)
 
   /** Every bet account this wallet placed a bet of this game from: each pending state the game's notes kept names one. */
   const placedBets = async (): Promise<LongShotBetAccount[]> => {
@@ -715,7 +735,7 @@ export async function createLongShotClient(
         await gameStates()
       ).map(async (game) => {
         if (game.stake === 0n) return undefined
-        const account = await betAccount(game.bets, game.pot, game.stake)
+        const account = await betAccount(game.bets, game.pot, game.stake, game.prize)
         return account.address.equals(game.player) ? account : undefined
       }),
     )
@@ -727,7 +747,7 @@ export async function createLongShotClient(
     return Promise.all(
       betHistory(games, config.feeBps).map(async ({ player, ...past }) => ({
         ...past,
-        mine: await isMine(past.bet, past.pot, past.stake, player),
+        mine: await isMine(past.bet, past.pot, past.stake, past.prize, player),
       })),
     )
   }

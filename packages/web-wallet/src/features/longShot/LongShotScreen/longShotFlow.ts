@@ -1,7 +1,7 @@
 /**
- * The Long shot screen's commands: pick odds, play, and follow a bet until its draw is known. The bet proves and sends
- * after the passkey approves it, under its own operation, while the dial already spins. A bet's draw is read off its
- * drand round the moment it is published, before any settle.
+ * The Long shot screen's commands: pick stake and odds, play, and follow a bet until its draw is known. The bet proves
+ * and sends after the passkey approves it, under its own operation, while the dial already spins. A bet's draw is read
+ * off its drand round the moment it is published, before any settle.
  */
 import { bestEffort, memoryStore, type ReadonlyStore } from "@obsidion/front-core"
 import { longShotPayout, multipleOf } from "@obsidion/sdk"
@@ -17,13 +17,14 @@ import {
 } from "../../operations/operations"
 import {
   claimRunning,
+  clampStake,
   longShotAmount,
   playablePot,
   revealedOutcome,
   revealedShot,
   shotLandsAt,
   shotOutcome,
-  shotStake,
+  shotPrize,
   type PlacedShot,
 } from "../longShot"
 import shared from "../longShot.copy"
@@ -34,13 +35,14 @@ import {
   longShotTransition,
   type LongShotEvent,
   type LongShotFlowState,
+  type OfferedShot,
 } from "./longShotTransition"
 
 export interface LongShotFlow {
   state: ReadonlyStore<LongShotFlowState>
   start(signal: AbortSignal): void
-  /** Offers a shot of `multiple` on `pot`: the sheet shows its stake, payout and chance. */
-  openSheet(pot: bigint, multiple: number): void
+  /** Offers a shot of `(stake, prize)` on `pot`: the sheet shows its stake, payout and chance. */
+  openSheet(pot: bigint, stake: bigint, prize: bigint): void
   closeSheet(): void
   acceptMoved(): void
   play(): Promise<void>
@@ -50,7 +52,24 @@ export interface LongShotFlow {
 }
 
 /** The chain's pending bet, as this wallet placed it. */
-const placedOf = ({ bet, pot, stake }: PlacedShot): PlacedShot => ({ bet, pot, stake })
+const placedOf = ({ bet, pot, stake, prize }: PlacedShot): PlacedShot => ({
+  bet,
+  pot,
+  stake,
+  prize,
+})
+
+/** Re-fits an offered shot onto `pot`, keeping the player's stake when the pot still covers it. */
+export function offerForPot(
+  pot: bigint,
+  stake: bigint,
+  multiple: number,
+  config: { minStake: bigint },
+): OfferedShot {
+  const fittedStake = clampStake(stake, pot, config)
+  const prize = shotPrize(pot, fittedStake, multiple)
+  return { pot, stake: fittedStake, prize, multiple: multipleOf(prize, fittedStake) }
+}
 
 export function openLongShotFlow(
   session: Pick<Session, "operations" | "page" | "longShot">,
@@ -74,17 +93,12 @@ export function openLongShotFlow(
   }
 
   /** Readies the offered bet, so the play sends straight after the passkey; the play readies it again if this fails. */
-  const prepare = (pot: bigint, stake: bigint) => {
+  const prepare = (pot: bigint, stake: bigint, prize: bigint) => {
     if (!account) return
     void bestEffort(
       "unknown",
-      longShot.client(fragment).then((client) => client.prepare(pot, stake)),
+      longShot.client(fragment).then((client) => client.prepare(pot, stake, prize)),
     )
-  }
-  const offer = (pot: bigint, multiple: number) => {
-    const snapshot = read()
-    if (!snapshot) return undefined
-    return { pot, stake: shotStake(pot, multiple, snapshot.config), multiple }
   }
 
   /** Shows the draw of the pending bet's round, and, for this wallet's own bet, its outcome. */
@@ -123,9 +137,10 @@ export function openLongShotFlow(
         bet: pending.bet,
         pot: pending.pot,
         stake: pending.stake,
+        prize: pending.prize,
         round,
         at: landsAt,
-        payout: longShotPayout(pending.pot, pending.stake, config.feeBps),
+        payout: longShotPayout(pending.prize, pending.stake, config.feeBps),
       })
     if (page.now() < landsAt || revealing?.round === round) return
     stopRevealing()
@@ -190,20 +205,28 @@ export function openLongShotFlow(
       // Ready for the countdown a bet shows the moment its passkey approves it.
       void bestEffort("unknown", page.slotGrid.read())
     },
-    openSheet(pot, multiple) {
-      const offered = offer(pot, multiple)
-      if (!offered) return
+    openSheet(pot, stake, prize) {
+      const snapshot = read()
+      if (!snapshot) return
+      const fittedStake = clampStake(stake, pot, snapshot.config)
+      const fittedPrize = prize < fittedStake ? fittedStake : prize > pot ? pot : prize
+      const offered: OfferedShot = {
+        pot,
+        stake: fittedStake,
+        prize: fittedPrize,
+        multiple: multipleOf(fittedPrize, fittedStake),
+      }
       dispatch({ type: "open", offered })
-      prepare(offered.pot, offered.stake)
+      prepare(offered.pot, offered.stake, offered.prize)
     },
     closeSheet: () => dispatch({ type: "close" }),
     acceptMoved() {
       const { moved, offered } = state.get()
-      if (moved === undefined || !offered) return
-      const next = offer(moved, offered.multiple)
-      if (!next) return
+      const snapshot = read()
+      if (moved === undefined || !offered || !snapshot) return
+      const next = offerForPot(moved, offered.stake, offered.multiple, snapshot.config)
       dispatch({ type: "accept", offered: next })
-      prepare(next.pot, next.stake)
+      prepare(next.pot, next.stake, next.prize)
     },
     showShot() {
       const pending = read()?.pending
@@ -221,7 +244,7 @@ export function openLongShotFlow(
       if (pot !== offered.pot) return dispatch({ type: "moved", pot: pot ?? game.pot })
       // A bet still pending, its round out, is settled by this bet's batch, which then places the next bet.
       const bet = game.stake > 0n ? game.bets + 1n : game.bets
-      const { stake } = offered
+      const { stake, prize } = offered
       dispatch({ type: "paying" })
       let spun = false
       try {
@@ -232,7 +255,7 @@ export function openLongShotFlow(
             flow: "longshot-bet",
             summary: fmt(copy.playSummary, {
               amount: longShotAmount(stake),
-              multiple: multipleFigure(multipleOf(pot, stake)),
+              multiple: multipleFigure(multipleOf(prize, stake)),
             }),
           },
           async (op) => {
@@ -244,12 +267,12 @@ export function openLongShotFlow(
             const options = sendOptions(op)
             // Awaited together, so a failed play never leaves the row's filing unobserved.
             const [placed] = await Promise.all([
-              client.play(pot, stake, {
+              client.play(pot, stake, prize, {
                 ...options,
                 // The shot shows once the passkey approves; the dial rests while the bet proves behind it.
                 onAuthorized: () => {
                   spun = true
-                  dispatch({ type: "played", shot: { bet, pot, stake, proving: true } })
+                  dispatch({ type: "played", shot: { bet, pot, stake, prize, proving: true } })
                 },
                 // Sent: the CPU is free for the spin, and the bet's block lands in this slot.
                 onTxHash: async (txHash, sent) => {
