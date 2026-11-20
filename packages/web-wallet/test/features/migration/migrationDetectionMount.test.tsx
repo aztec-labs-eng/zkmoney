@@ -60,7 +60,8 @@ const notes = vi.hoisted(() => ({
   },
   bell: undefined as unknown as import("@obsidion/front-core").Notifications,
 }))
-vi.mock("../../../src/session/session", async () => {
+vi.mock("../../../src/session/session", async (importOriginal) => {
+  const { useOpenSession } = await importOriginal<typeof import("../../../src/session/session")>()
   const core = await import("@obsidion/front-core")
   const { notificationText } = await import("../../../src/ui/notificationText")
   const bell = core.createNotifications({
@@ -198,7 +199,7 @@ vi.mock("../../../src/session/session", async () => {
     // A transfer refresh the mount asks for lands in the test's `loadAssets`.
     refreshTransfers: () => h.asset.current.loadAssets(),
   }
-  return { useSession: () => session }
+  return { useOpenSession, useSession: () => session }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
