@@ -264,6 +264,9 @@
   min-width: 0;
   text-align: right;
   overflow-wrap: anywhere;
+  /* Whole pixels, so an icon in the value sits a whole number of pixels from its text and the two
+     round alike wherever the sheet rests (ZKM-2220). */
+  line-height: 20px;
 }
 
 /* ============================================================

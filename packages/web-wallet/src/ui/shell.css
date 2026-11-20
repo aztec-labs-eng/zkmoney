@@ -4722,6 +4722,9 @@ dialog.ww-modal-overlay[data-closing] {
   /* min-, not fixed: a long status value ("Waiting for Aztec confirmation") wraps at phone
      widths and must grow the row, not paint over the label. */
   min-height: 24px;
+  /* Whole pixels, so a value's icon sits a whole number of pixels from its text and the two
+     round alike wherever the card rests (ZKM-2220). */
+  line-height: 20px;
 }
 .ww-sheet__fact > span {
   flex-shrink: 0;
@@ -6003,10 +6006,14 @@ details[open] .ww-withdraw__warning-chevron {
   color: var(--text-primary);
   text-decoration: none;
 }
-.ww-txd__link {
+.zkm-btn-reset.ww-txd__link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  /* Whole pixels, so the chevron rounds alike with its text wherever the card rests (ZKM-2220).
+     Compound selector: the reset's `font: inherit` would otherwise restore the inherited
+     fractional line height. */
+  line-height: 16px;
 }
 .ww-txd__actions {
   display: grid;
