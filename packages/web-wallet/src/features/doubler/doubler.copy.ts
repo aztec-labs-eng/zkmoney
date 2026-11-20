@@ -1,6 +1,6 @@
 export default {
   heads: "Heads",
   tails: "Tails",
-  claimSummary: "{amount} winnings",
+  claimSummary: "{amount}",
   sweepSummary: "Winnings",
 } as const
