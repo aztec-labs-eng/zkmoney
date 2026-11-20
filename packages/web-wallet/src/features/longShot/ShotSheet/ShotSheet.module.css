@@ -1,0 +1,17 @@
+.dial {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-16);
+}
+
+.note {
+  color: var(--text-secondary);
+  font-size: 15px;
+  text-align: center;
+}
+
+.error {
+  color: var(--accent-pink);
+  font-size: 14px;
+  text-align: center;
+}

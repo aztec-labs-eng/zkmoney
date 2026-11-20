@@ -134,6 +134,12 @@ const DOUBLER = {
   "doubler-withdraw-pot": "doubler_withdraw_pot",
 } as const
 
+const LONG_SHOT = {
+  "longshot-open": "longshot_open",
+  "longshot-bet": "longshot_bet",
+  "longshot-claim": "longshot_claim",
+} as const
+
 const PAYOUT = {
   "paylink-claim": PaylinkActionEnum.CLAIM,
   "paylink-refund": PaylinkActionEnum.CLAIM_BACK,
@@ -169,6 +175,11 @@ export function operationRow(op: TransferOperation): Transaction {
   ) {
     const { game, heads, outcome } = op.payload
     return { ...base, action: DOUBLER[op.kind], game, heads, outcome } as Transaction
+  }
+  if (op.kind === "longshot-open" || op.kind === "longshot-bet" || op.kind === "longshot-claim") {
+    const { game, pot, outcome } = op.payload
+    const staked = pot === undefined ? {} : { pot: BigInt(pot) }
+    return { ...base, action: LONG_SHOT[op.kind], game, ...staked, outcome } as Transaction
   }
   const action = PAYOUT[op.kind]
   const { flavor } = op.payload

@@ -141,6 +141,7 @@ import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { sessionDoubler } from "../features/doubler/doublerReads"
+import { sessionLongShot } from "../features/longShot/longShotReads"
 import { WalletError } from "@obsidion/core/errors"
 import { claimSponsorContext } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
@@ -852,6 +853,48 @@ export function sessionTasks(session: Core) {
     contractService,
   })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
+  /** What the link games send with: the account, its ClaimFPC rail and the TEE signer; null for a visitor. */
+  const gameSigner =
+    account &&
+    (async () => {
+      const kit = await sponsorDeps({ ...session, sipaDiscovery })
+      const [sponsor, teeSigner, masterSecret] = await Promise.all([
+        claimSponsorContext(kit, RAIL_REGISTERED),
+        session.teeSigner.ready(),
+        deps.auth.getSecretKey(),
+      ])
+      if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+      return {
+        wallet: kit.wallet,
+        contractService: kit.contractService,
+        account: kit.account,
+        masterSecret,
+        sponsor,
+        teeSigner,
+      }
+    })
+  /** What the link games' operations run on, filing rows under the account's network and token. */
+  const gameOperator = token && {
+    operations: session.operations,
+    prover: page.prover,
+    rowBase:
+      page.loaders.doublerRowBase ??
+      (async () => {
+        const [w, info] = await Promise.all([
+          wallet.ready(),
+          token.ready().then((t) => t.fetchTokenInformation()),
+        ])
+        const asset = resolveAssetConstants(deps.page.config.network).DAI
+        return {
+          networkId: w.networkId.toLowerCase(),
+          token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+        }
+      }),
+  }
+  const gameReads = async () => ({
+    wallet: await wallet.ready(),
+    contractService: await contractService.ready(),
+  })
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -969,49 +1012,23 @@ export function sessionTasks(session: Core) {
       /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
       doubler: sessionDoubler({
         query: page.query,
-        read: async () => ({
-          wallet: await wallet.ready(),
-          contractService: await contractService.ready(),
-        }),
-        signer:
-          account &&
-          (async () => {
-            const kit = await sponsorDeps({ ...session, sipaDiscovery })
-            const [sponsor, teeSigner, masterSecret] = await Promise.all([
-              claimSponsorContext(kit, RAIL_REGISTERED),
-              session.teeSigner.ready(),
-              deps.auth.getSecretKey(),
-            ])
-            if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
-            return {
-              wallet: kit.wallet,
-              contractService: kit.contractService,
-              account: kit.account,
-              masterSecret,
-              sponsor,
-              teeSigner,
-            }
-          }),
+        read: gameReads,
+        signer: gameSigner,
         games: session.doublerGames,
         now: page.now,
         seconds: page.seconds,
-        operator: token && {
-          operations: session.operations,
-          prover: page.prover,
-          rowBase:
-            page.loaders.doublerRowBase ??
-            (async () => {
-              const [w, info] = await Promise.all([
-                wallet.ready(),
-                token.ready().then((t) => t.fetchTokenInformation()),
-              ])
-              const asset = resolveAssetConstants(deps.page.config.network).DAI
-              return {
-                networkId: w.networkId.toLowerCase(),
-                token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
-              }
-            }),
-        },
+        operator: gameOperator,
+        fakes: page.loaders,
+      }),
+      /** Each Long shot link's client and game, and opening new games; a visitor cannot play. */
+      longShot: sessionLongShot({
+        query: page.query,
+        read: gameReads,
+        signer: gameSigner,
+        games: session.longShotGames,
+        now: page.now,
+        seconds: page.seconds,
+        operator: gameOperator,
         fakes: page.loaders,
       }),
     },
@@ -1069,5 +1086,6 @@ declare module "../session/session" {
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
     doubler: Services["doubler"]
+    longShot: Services["longShot"]
   }
 }

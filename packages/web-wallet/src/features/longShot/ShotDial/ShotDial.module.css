@@ -1,0 +1,89 @@
+.dial {
+  display: block;
+  overflow: visible;
+}
+
+.track,
+.arc {
+  fill: none;
+  stroke-width: 9;
+}
+
+.track {
+  stroke: var(--border-hairline);
+}
+
+/* The winning share, clockwise from the top. A round cap keeps even a one-in-a-thousand arc visible. */
+.arc {
+  stroke: var(--accent-green);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50px 50px;
+}
+
+.needle {
+  transform-origin: 50px 50px;
+  will-change: transform;
+}
+
+.needle line {
+  stroke: var(--text-primary);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.needle circle {
+  fill: var(--text-primary);
+}
+
+/* Proving: the needle stays put; only its opacity pulses, which the compositor runs alone. */
+.resting .needle {
+  animation: pulse 1.4s ease-in-out infinite alternate;
+}
+
+.spinning .needle {
+  animation: spin 0.9s linear infinite;
+}
+
+.landing .needle {
+  animation: land 2.2s cubic-bezier(0.15, 0.7, 0.25, 1) forwards;
+}
+
+.landed .needle {
+  transform: rotate(var(--to));
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes land {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(var(--to));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resting .needle,
+  .spinning .needle {
+    animation: none;
+  }
+
+  .landing .needle {
+    animation-duration: 1ms;
+  }
+}

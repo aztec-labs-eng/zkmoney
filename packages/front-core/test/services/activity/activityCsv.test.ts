@@ -41,6 +41,9 @@ const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
   "doubler_bet": { type: "Doubler bet", side: "sent" },
   "doubler_claim": { type: "Doubler winnings", side: "received" },
   "doubler_withdraw_pot": { type: "Doubler pot withdrawn", side: "received" },
+  "longshot_open": { type: "Long shot game opened", side: "sent" },
+  "longshot_bet": { type: "Long shot bet", side: "sent" },
+  "longshot_claim": { type: "Long shot winnings", side: "received" },
 }
 
 const TRANSACTION_STATUSES: Record<string, boolean> = {
