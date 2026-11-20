@@ -37,14 +37,20 @@ export interface QueryEntry<T> extends ReadonlyStore<QueryState<T>> {
   refresh(): void
 }
 
-export interface QuerySpec<A extends unknown[], T> {
+/** How long a value is good: one number, or neither. */
+type Freshness =
+  /** The next `read()` or subscribe after `stale` ms loads it again. Never stale when omitted. */
+  | { stale?: number; poll?: never }
+  /**
+   * Also loads it again every `poll` ms while subscribed and the page is visible. Stale after the
+   * same time.
+   */
+  | { poll: number; stale?: never }
+
+export type QuerySpec<A extends unknown[], T> = Freshness & {
   /** The entry's key arguments, then the signal a `refresh()` aborts. */
   load: (...args: [...A, AbortSignal]) => Promise<T>
-  /** When a ready value must be read again: after `ms`, or when the rule says so. Never by default. */
-  stale?: number | ((value: T, ageMs: number) => boolean)
-  /** Reads again every `ms` while subscribed and the page is visible. */
-  poll?: number
-  /** A value that can no longer change: the entry stops polling and is never stale again. */
+  /** A value that can no longer change: it never goes stale, and its polls stop. */
   final?: (value: T) => boolean
   /**
    * A backoff retries a failed load while the entry is subscribed. "onRead" (default) loads it again
@@ -101,9 +107,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
   return function query<A extends unknown[], T>(name: string, spec: QuerySpec<A, T>): Query<A, T> {
     const entries = new Map<string, QueryEntry<T>>()
     const backoff = spec.retry === "onRead" ? undefined : spec.retry
-    const rule = spec.stale
-    const stale =
-      typeof rule === "number" ? (_: T, age: number) => age >= rule : rule ?? (() => false)
+    const maxAge = spec.poll ?? spec.stale
     return (...args) => {
       const key = queryKey(args)
       let entry = entries.get(key)
@@ -123,7 +127,6 @@ export function queries({ pace, visible, now }: QueryDeps) {
       const waiters = new Set<(ok: boolean, result: unknown) => void>()
       let run: AbortController | undefined
       let loadedAt = 0
-      let latched = false
       /** A refresh asked for a new value: the cached one is not fresh until a load lands. */
       let refreshed = false
       let subscribed = false
@@ -137,10 +140,12 @@ export function queries({ pace, visible, now }: QueryDeps) {
       let cancelPoll: (() => void) | undefined
       let offVisible: (() => void) | undefined
 
+      /** `s` holds a value `final` accepts: it never goes stale, and its polls stop. */
+      const done = (s: QueryState<T>) => s.status === "ready" && spec.final?.(s.value) === true
       const fresh = (s: QueryState<T>) =>
         s.status === "ready" &&
         !refreshed &&
-        (latched || (dueAt === undefined && !stale(s.value, now() - loadedAt)))
+        (done(s) || (dueAt === undefined && now() - loadedAt < (maxAge ?? Infinity)))
 
       /** A backoff holds the retry a failed load is owed. */
       const held = () => dueAt !== undefined && dueAt > now()
@@ -167,7 +172,7 @@ export function queries({ pace, visible, now }: QueryDeps) {
 
       /** The next poll, `since` the pace mark the last load began at. */
       const schedulePoll = (since: number) => {
-        if (!spec.poll || !subscribed || latched || run || !visible.get()) return
+        if (!spec.poll || !subscribed || done(state.get()) || run || !visible.get()) return
         stopPoll()
         cancelPoll = pace.after(spec.poll, load, since)
       }
@@ -196,7 +201,6 @@ export function queries({ pace, visible, now }: QueryDeps) {
             failures = 0
             dueAt = undefined
             loadedAt = now()
-            if (spec.final?.(value)) latched = true
             const settle = taken()
             state.set({ status: "ready", value, refreshing: false })
             settle(true, value)
@@ -230,13 +234,13 @@ export function queries({ pace, visible, now }: QueryDeps) {
         if (spec.poll)
           offVisible = visible.subscribe(() => {
             if (!visible.get()) return stopPoll()
-            if (!latched && !run) load()
+            if (!done(state.get()) && !run) load()
           })
         if (due(state.get())) return load()
         if (run) return
         // A retry owed outlives the subscription, whether the entry failed or kept its value.
         if (held()) return arm()
-        if (spec.poll && !latched && visible.get())
+        if (spec.poll && !done(state.get()) && visible.get())
           cancelPoll = pace.after(Math.max(0, spec.poll - (now() - loadedAt)), load)
       }
 
