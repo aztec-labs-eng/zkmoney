@@ -53,7 +53,7 @@ import {
   readSweepEmitters,
   readTokenTransfers,
 } from "@obsidion/sdk"
-import { FakeL1 } from "./fakeL1"
+import { FakeL1, batchingClient } from "./fakeL1"
 
 const deployer = privateKeyToAccount(
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
@@ -305,6 +305,31 @@ describe("the fake L1 against the L1 sim", () => {
       )
       expect(faked).toBe(real)
     }
+  })
+
+  it("answers a vault's share price at each block through a batching client, and none before it", async () => {
+    const prices = (c: PublicClient) => {
+      const batching = batchingClient(c)
+      return Promise.all(
+        [priced[0] - 1n, ...priced].map((blockNumber) =>
+          batching
+            .readContract({
+              address: vault,
+              abi: erc4626Abi,
+              functionName: "convertToAssets",
+              args: [parseEther("1")],
+              blockNumber,
+            })
+            .catch((err: BaseError) => {
+              if (err.walk((e) => e instanceof ContractFunctionZeroDataError)) return "unborn"
+              throw err
+            }),
+        ),
+      )
+    }
+    const [real, faked] = await both(prices)
+    expect(real[0]).toBe("unborn")
+    expect(faked).toEqual(real)
   })
 
   it("finds no sweep emitter in a plain transfer", async () => {

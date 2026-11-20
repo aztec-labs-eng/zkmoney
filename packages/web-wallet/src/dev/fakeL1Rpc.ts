@@ -7,7 +7,16 @@
  * Unknown methods log and resolve `null`: a demo must degrade to a blank field, never to a throw.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { encodeAbiParameters, toFunctionSelector, type Address, type Hex } from "viem"
+import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  multicall3Abi,
+  toFunctionSelector,
+  type Address,
+  type Hex,
+} from "viem"
 
 /** The demo's L1 EOA — connected wallet, transaction sender, recovery destination and tip target. */
 export const DEMO_L1_ACCOUNT = "0x7c4a1b9d2ef3a5b60c81de4f72a93b5c6d0e8f14" as Hex
@@ -347,6 +356,37 @@ interface JsonRpcRequest {
 
 /** The stub, holding the fetch it passes other requests to. */
 type StubbedFetch = typeof fetch & { passthrough?: typeof fetch }
+
+/**
+ * Answers a Multicall3 `aggregate3` whose inner calls all go to a target `owns`, asking `handle`
+ * each at the outer call's block. An inner call fails when `handle` throws an error with revert
+ * `data`; any other error fails the request. Every other request goes to `handle`.
+ */
+export function withMulticall(handle: RpcHandler, owns: (target: string) => boolean): RpcHandler {
+  return async (method, params = []) => {
+    const [call, block] = params as [{ to?: string; data?: Hex } | undefined, unknown]
+    if (method !== "eth_call" || call?.to?.toLowerCase() !== MULTICALL3_ADDRESS.toLowerCase())
+      return handle(method, params)
+    const { functionName, args } = decodeFunctionData({
+      abi: multicall3Abi,
+      data: call.data!,
+    }) as unknown as { functionName: string; args: [readonly { target: Address; callData: Hex }[]] }
+    if (functionName !== "aggregate3" || !args[0].every(({ target }) => owns(target.toLowerCase())))
+      return handle(method, params)
+    const result = await Promise.all(
+      args[0].map(({ target, callData }) =>
+        handle("eth_call", [{ to: target, data: callData }, block]).then(
+          (returnData) => ({ success: true, returnData: returnData as Hex }),
+          (err: { data?: Hex }) => {
+            if (err.data === undefined) throw err
+            return { success: false, returnData: err.data }
+          },
+        ),
+      ),
+    )
+    return encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result })
+  }
+}
 
 /**
  * Answer the app's own HTTP L1 client (`l1Transport`) from `handle`, and pass every other request

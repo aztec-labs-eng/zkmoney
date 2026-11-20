@@ -1,8 +1,10 @@
 // @vitest-environment node
-// Each holding's price is read on its own, on any rail: a vault that does not answer costs only
-// its own.
+// Every holding's price is read in one multicall, on any rail: a vault that reverts loses only its
+// own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
+import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
+import { withMulticall } from "../../src/dev/fakeL1Rpc"
 import { PORTAL } from "../fixtures/sandboxProfile"
 import { createPageChain } from "../../src/app/pageChain"
 import { sandboxConfig } from "../support/seedBootConfig"
@@ -79,31 +81,42 @@ const json = (body: unknown) =>
 
 /** The vaults whose reads the L1 node reverts. */
 let down: Set<string>
+/** The multicalls the L1 node was sent. */
+let multicalls: number
 
-function answer({ id, method, params }: Call) {
-  if (method === "eth_blockNumber") return { jsonrpc: "2.0", id, result: toHex(16n) }
-  const [{ to, data }] = params
-  if (down.has(to.toLowerCase()))
-    return { jsonrpc: "2.0", id, error: { code: 3, message: "execution reverted", data: "0x" } }
-  if (data.startsWith(SYMBOL))
-    return { jsonrpc: "2.0", id, result: encodeAbiParameters([{ type: "string" }], ["USDS"]) }
-  return { jsonrpc: "2.0", id, result: uint(data.startsWith(DECIMALS) ? 18 : PRICE) }
+const read = withMulticall(
+  async (method, params) => {
+    if (method === "eth_blockNumber") return toHex(16n)
+    const [{ to, data }] = params as Call["params"]
+    if (down.has(to.toLowerCase()))
+      throw Object.assign(new Error("execution reverted"), { data: "0x" })
+    if (data.startsWith(SYMBOL)) return encodeAbiParameters([{ type: "string" }], ["USDS"])
+    return uint(data.startsWith(DECIMALS) ? 18 : PRICE)
+  },
+  () => true,
+)
+
+async function answer({ id, method, params }: Call) {
+  if (method === "eth_call" && params[0].to.toLowerCase() === MULTICALL3_ADDRESS.toLowerCase())
+    multicalls++
+  return { jsonrpc: "2.0", id, result: await read(method, params) }
 }
 
 beforeEach(() => {
   down = new Set()
+  multicalls = 0
   vi.spyOn(console, "warn").mockImplementation(() => {})
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === MANIFEST_URL) return json(manifest)
     if (String(url).replace(/\/$/, "") !== L1_URL) throw new Error(`unexpected fetch: ${url}`)
     const body = JSON.parse(String(init?.body)) as Call | Call[]
-    return json(Array.isArray(body) ? body.map(answer) : answer(body))
+    return json(Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
 
 describe("the Savings prices", () => {
-  it("price each holding on its own, a vault's beside Sky's: one that fails leaves the others priced", async () => {
+  it("price every holding, a vault's beside Sky's: one that fails leaves the others priced", async () => {
     down.add(OLD_VAULT)
     const chain = createPageChain(await sandboxConfig(), testChain())
     const prices = await chain.savingsPrices.read()
@@ -115,6 +128,16 @@ describe("the Savings prices", () => {
     expect(prices[0]).toMatchObject({ sharePrice: PRICE, shareDecimals: 18 })
     expect(prices[1]).toEqual({ holding: prices[1]?.holding, failed: true })
     expect(prices[2]).toMatchObject({ sharePrice: PRICE })
+  })
+
+  it("read a pass's prices in one multicall", async () => {
+    const chain = createPageChain(await sandboxConfig(), testChain())
+    const first = await chain.savingsPrices.read()
+    multicalls = 0
+    chain.savingsPrices.refresh()
+    for (const { holding } of first) chain.holdingPrice(holding).refresh()
+    expect(await chain.savingsPrices.read()).toHaveLength(3)
+    expect(multicalls).toBe(1)
   })
 
   it("keep Sky's price as an older build's Savings price beside a vault's", async () => {

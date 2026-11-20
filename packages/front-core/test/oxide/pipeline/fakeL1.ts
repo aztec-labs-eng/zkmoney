@@ -31,6 +31,14 @@ import {
 } from "@oxide/l1-contracts"
 
 export const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address
+
+/** `client`'s reads, folded into Multicall3 calls as the wallet's L1 client folds them. */
+export const batchingClient = (client: PublicClient): PublicClient =>
+  createPublicClient({
+    chain: { ...client.chain!, contracts: { multicall3: { address: MULTICALL3 } } },
+    transport: custom({ request: client.request }, { retryCount: 0 }),
+    batch: { multicall: { wait: 50, batchSize: 16_384 } },
+  }) as PublicClient
 /** The address a sweep's relayer sends from. */
 export const RELAYER = "0x00000000000000000000000000000000000000e1" as Address
 
@@ -382,13 +390,13 @@ export class FakeL1 {
     }
   }
 
-  private aggregate(data: Hex): Hex {
+  private aggregate(data: Hex, block?: bigint): Hex {
     const { args } = decodeFunctionData({ abi: multicall3Abi, data }) as unknown as {
       args: [readonly { target: Address; callData: Hex }[]]
     }
     const result = args[0].map((call) => {
       try {
-        return { success: true, returnData: this.answer(call.target, call.callData) }
+        return { success: true, returnData: this.answer(call.target, call.callData, block) }
       } catch (err) {
         if (err instanceof Reverted) return { success: false, returnData: "0x" as Hex }
         throw err
@@ -456,7 +464,7 @@ export class FakeL1 {
       case "eth_call":
         try {
           return call.to === MULTICALL3 && call.fn === "aggregate3"
-            ? this.aggregate(first.data!)
+            ? this.aggregate(first.data!, call.block)
             : this.answer(first.to!, first.data!, call.block)
         } catch (err) {
           if (err instanceof Reverted) throw Object.assign(new Error("execution reverted"), err)

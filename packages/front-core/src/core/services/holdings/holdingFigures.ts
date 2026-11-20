@@ -18,7 +18,6 @@ import { heldShares } from "../../../engine/balances/holdings"
 import type { HoldingLine } from "../../../engine/balances/holdings"
 import type { RecordSet } from "../../../engine/store/persistentStore"
 import type { QueryEntry, QueryFactory, QueryState } from "../../../engine/runtime/query"
-import { makeLimiter } from "../../../utils/makeLimiter"
 import { rescale } from "../../../utils/rescale"
 
 export type HoldingsL1 = Pick<PublicClient, "readContract" | "getBlockNumber">
@@ -43,8 +42,6 @@ export interface HoldingPrice {
 
 /** How often a holding's price is read while something shows it. */
 export const HOLDING_PRICE_EVERY_MS = 60_000
-/** Holdings read at once: a few calls each, never one burst. */
-const HOLDINGS_AT_ONCE = 3
 /** A 52nd of a 365.25-day year in 12 s blocks: the rate compounds the window's growth 52 times. */
 export const RATE_WINDOW_BLOCKS = 50_573n
 const WINDOWS_PER_YEAR = 52
@@ -76,17 +73,19 @@ const unborn = (err: unknown) =>
 /**
  * Each holding's price, keyed by its vault: read when a view subscribes, every minute while it
  * does, and by a task's `read()` once a minute old. A pass reads the L1 head once, and per holding
- * the latest share price and the price a window before that head, three holdings at a time; the
- * decimals and symbols of the share and of the asset are read once. Only the earlier read is
- * pinned, so a node a block behind still prices the holding.
+ * the latest share price and the price a window before that head; the decimals and symbols of the
+ * share and of the asset are read once. Every holding reads at once, so a client that batches reads
+ * into a multicall reads a pass's prices in one call per block. Only the earlier read is pinned, so
+ * a node a block behind still prices the holding.
  */
 export function holdingPrices(
   query: QueryFactory,
-  /** Opened on the first read, so building the reads opens no client. */
-  l1: () => HoldingsL1,
+  /** Opened once, on the first read. A pass's budget is fixed only when it batches into multicalls. */
+  open: () => HoldingsL1,
   now: () => number,
 ): (holding: Pick<Holding, "held">) => QueryEntry<HoldingPrice> {
-  const limit = makeLimiter(HOLDINGS_AT_ONCE)
+  let opened: HoldingsL1 | undefined
+  const l1 = () => (opened ??= open())
   // Half the price's period, so every price of one pass shares a head and the next pass reads anew.
   const head = query<[], bigint>("holdingsHead", {
     load: () => l1().getBlockNumber({ cacheTime: 0 }),
@@ -112,43 +111,42 @@ export function holdingPrices(
     },
   })
   const price = query<[vault: string], HoldingPrice>("holdingPrice", {
-    load: (vault, signal) =>
-      limit(async () => {
-        const [at, [shareDecimals, shareSymbol, assetDecimals, assetSymbol]] = await Promise.all([
-          head.read(signal),
-          units(vault).read(signal),
-        ])
-        const unit = 10n ** BigInt(shareDecimals)
-        const priceAt = (blockNumber?: bigint) =>
-          l1().readContract({
-            address: vault as Address,
-            abi: erc4626Abi,
-            functionName: "convertToAssets",
-            args: [unit],
-            ...(blockNumber === undefined ? {} : { blockNumber }),
-          })
-        const [sharePrice, then] = await Promise.all([
-          priceAt(),
-          at > RATE_WINDOW_BLOCKS
-            ? bestEffort(
-                "holding.rateUnread",
-                priceAt(at - RATE_WINDOW_BLOCKS).catch((err: unknown) => {
-                  if (unborn(err)) return undefined
-                  throw err
-                }),
-              )
-            : undefined,
-        ])
-        return {
-          sharePrice,
-          shareDecimals,
-          shareSymbol,
-          assetDecimals,
-          assetSymbol,
-          ...(then !== undefined && then > 0n ? { rate: yearlyRate(sharePrice, then) } : {}),
-          readAt: now(),
-        }
-      }),
+    load: async (vault, signal) => {
+      const [at, [shareDecimals, shareSymbol, assetDecimals, assetSymbol]] = await Promise.all([
+        head.read(signal),
+        units(vault).read(signal),
+      ])
+      const unit = 10n ** BigInt(shareDecimals)
+      const priceAt = (blockNumber?: bigint) =>
+        l1().readContract({
+          address: vault as Address,
+          abi: erc4626Abi,
+          functionName: "convertToAssets",
+          args: [unit],
+          ...(blockNumber === undefined ? {} : { blockNumber }),
+        })
+      const [sharePrice, then] = await Promise.all([
+        priceAt(),
+        at > RATE_WINDOW_BLOCKS
+          ? bestEffort(
+              "holding.rateUnread",
+              priceAt(at - RATE_WINDOW_BLOCKS).catch((err: unknown) => {
+                if (unborn(err)) return undefined
+                throw err
+              }),
+            )
+          : undefined,
+      ])
+      return {
+        sharePrice,
+        shareDecimals,
+        shareSymbol,
+        assetDecimals,
+        assetSymbol,
+        ...(then !== undefined && then > 0n ? { rate: yearlyRate(sharePrice, then) } : {}),
+        readAt: now(),
+      }
+    },
     poll: HOLDING_PRICE_EVERY_MS,
     stale: HOLDING_PRICE_EVERY_MS,
   })

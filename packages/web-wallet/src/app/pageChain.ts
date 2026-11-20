@@ -58,6 +58,7 @@ import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
 import {
   ASSET_TUPLE_TIMEOUT_MS,
   fleetUrl,
+  l1MulticallClient,
   l1PublicClient,
   loadManifestBridges,
   loadManifestDeployments,
@@ -189,7 +190,7 @@ export function createPageChain(
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
   })()
-  const holdingPrice = holdingPrices(query, client, now)
+  const holdingPrice = holdingPrices(query, () => l1MulticallClient(config), now)
   const savingsPrices = query<[], readonly SavingsPriceRead[]>("savingsPrices", {
     load: async (signal) => {
       const priced = savingsHoldings(await holdings.read(signal), config.holdings)

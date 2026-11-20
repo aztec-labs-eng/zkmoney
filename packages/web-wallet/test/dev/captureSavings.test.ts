@@ -2,6 +2,8 @@
 /** The savings capture fixtures are deployments and vaults the wallet's own reads accept. */
 import { expect, it } from "vitest"
 import { createPublicClient, custom } from "viem"
+import { foundry } from "viem/chains"
+import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
 import { createPace } from "@obsidion/core/cadence"
 import { holdingCatalog, pinnedHoldings } from "@obsidion/core/oxide"
 import { RATE_SCALE, holdingPrices, memoryStore, queries } from "@obsidion/front-core"
@@ -15,11 +17,13 @@ import {
   savingsVaultSwapTargets,
 } from "../../scripts/ui-capture/fixtures/savings-seed"
 
-/** The wallet's price read over the fixture's L1. */
+/** The wallet's price read over the fixture's L1, batched as the wallet's client batches it. */
 const prices = () => {
   const handle = savingsRpc(createL1RpcHandler(31337))
   const l1 = createPublicClient({
+    chain: { ...foundry, contracts: { multicall3: { address: MULTICALL3_ADDRESS } } },
     transport: custom({ request: ({ method, params }) => handle(method, params) }),
+    batch: { multicall: { wait: 50, batchSize: 16_384 } },
   })
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => 0 })
   return holdingPrices(

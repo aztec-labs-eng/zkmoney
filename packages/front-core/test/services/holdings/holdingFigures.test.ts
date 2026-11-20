@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, onTestFinished, vi } from "vitest"
-import { zeroAddress, type Address } from "viem"
+import { zeroAddress, type Address, type PublicClient } from "viem"
 import { createPace } from "@obsidion/core/cadence"
 import type { Holding } from "@obsidion/core/oxide"
 import {
@@ -15,7 +15,7 @@ import type { LedgerMove } from "../../../src/engine/balances/holdingLedger"
 import { queries } from "../../../src/engine/runtime/query"
 import type { QueryState } from "../../../src/engine/runtime/query"
 import { memoryStore } from "../../../src/engine/store/store"
-import { FakeL1 } from "../../oxide/pipeline/fakeL1"
+import { FakeL1, batchingClient } from "../../oxide/pipeline/fakeL1"
 
 const ONE = 10n ** 18n
 const vault = (n: number) => `0x${String(n).padStart(2, "0").repeat(20)}` as Address
@@ -23,10 +23,7 @@ const vault = (n: number) => `0x${String(n).padStart(2, "0").repeat(20)}` as Add
 const ASSET = vault(99)
 const holdingOn = (address: string) => ({ held: { underlying: address } } as Pick<Holding, "held">)
 
-/**
- * An L1 whose vaults' share price is `now` at the head and `then` before it, which counts the most
- * vaults whose price it is answering at once.
- */
+/** An L1 whose vaults' share price is `now` at the head and `then` before it. */
 function vaultL1(vaults: Address[], now: bigint, then = ONE, head = 1_000_000n) {
   const l1 = new FakeL1({ factory: zeroAddress, table: zeroAddress, portals: [] })
   l1.head = head
@@ -35,27 +32,14 @@ function vaultL1(vaults: Address[], now: bigint, then = ONE, head = 1_000_000n) 
     l1.vault(v, 18, (block) => (block === head ? now : then), ASSET)
     l1.symbols.set(v.toLowerCase(), "svUSDC")
   }
-  const reading = new Set<string>()
-  let mostAtOnce = 0
-  l1.before = async (call) => {
-    if (call.fn !== "convertToAssets") return
-    reading.add(call.to!)
-    mostAtOnce = Math.max(mostAtOnce, reading.size)
-    await new Promise((resolve) => setTimeout(resolve, 1))
-    reading.delete(call.to!)
-  }
-  return { l1, mostAtOnce: () => mostAtOnce }
+  return l1
 }
 
-function world(l1: FakeL1) {
+function world(l1: FakeL1, open: () => PublicClient = () => l1.client) {
   let t = 1_000
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => t })
   return {
-    prices: holdingPrices(
-      query,
-      () => l1.client,
-      () => t,
-    ),
+    prices: holdingPrices(query, open, () => t),
     pass: (ms: number) => (t += ms),
   }
 }
@@ -73,9 +57,9 @@ const GROWN = (1001n * ONE) / 1000n
 const HEAD = 1_000_000n
 
 describe("holdingPrices", () => {
-  it("reads the head once a pass and three holdings at a time; the decimals and the symbols once", async () => {
+  it("reads the head once a pass; the decimals and the symbols once", async () => {
     const vaults = [1, 2, 3, 4, 5].map(vault)
-    const { l1, mostAtOnce } = vaultL1(vaults, GROWN)
+    const l1 = vaultL1(vaults, GROWN)
     const { prices, pass } = world(l1)
     const read = () => Promise.all(vaults.map((v) => prices(holdingOn(v)).read()))
 
@@ -91,7 +75,6 @@ describe("holdingPrices", () => {
     )
     // Each vault's share and asset decimals, its asset, and both symbols.
     expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
-    expect(mostAtOnce()).toBe(3)
 
     await read()
     expect(readsOf(l1)).toEqual([1, 10, 5, 10, 10])
@@ -123,7 +106,7 @@ describe("holdingPrices", () => {
       head: RATE_WINDOW_BLOCKS,
     },
   ])("rate: $case", async ({ then, now, rate, pruned, deployedAt, head = HEAD }) => {
-    const { l1 } = vaultL1([vault(1)], now, then, head)
+    const l1 = vaultL1([vault(1)], now, then, head)
     if (pruned) l1.failing = (call) => call.block === HEAD - RATE_WINDOW_BLOCKS
     if (deployedAt) l1.deployedAt.set(vault(1), deployedAt)
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
@@ -145,7 +128,7 @@ describe("holdingPrices", () => {
 
   it("fails a holding whose head or price read fails, and the next pass retries it in budget", async () => {
     const vaults = [1, 2, 3, 4].map(vault)
-    const { l1, mostAtOnce } = vaultL1(vaults, GROWN)
+    const l1 = vaultL1(vaults, GROWN)
     const { prices, pass } = world(l1)
     const read = async () =>
       (await Promise.allSettled(vaults.map((v) => prices(holdingOn(v)).read()))).map(
@@ -173,7 +156,31 @@ describe("holdingPrices", () => {
       value: { sharePrice: GROWN },
       error: expect.anything(),
     })
-    expect(mostAtOnce()).toBe(3)
+  })
+
+  it("reads a pass's prices in one multicall per block through a batching client", async () => {
+    const vaults = [1, 2, 3, 4, 5].map(vault)
+    const l1 = vaultL1(vaults, GROWN)
+    const young = vaults[4]!
+    l1.deployedAt.set(young, HEAD - RATE_WINDOW_BLOCKS + 1n)
+    // A new client per call: holdingPrices must open one and keep it, or nothing batches.
+    const { prices, pass } = world(l1, () => batchingClient(l1.client))
+    const read = () => Promise.all(vaults.map((v) => prices(holdingOn(v)).read()))
+    await read()
+
+    pass(HOLDING_PRICE_EVERY_MS)
+    const before = l1.calls.length
+    const second = await read()
+    expect(second.map((p) => p.rate !== undefined)).toEqual([true, true, true, true, false])
+    const calls = l1.calls.slice(before).map((c) => [c.method, c.fn, c.block])
+    expect(calls).toHaveLength(3)
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        ["eth_blockNumber", undefined, undefined],
+        ["eth_call", "aggregate3", undefined],
+        ["eth_call", "aggregate3", HEAD - RATE_WINDOW_BLOCKS],
+      ]),
+    )
   })
 })
 

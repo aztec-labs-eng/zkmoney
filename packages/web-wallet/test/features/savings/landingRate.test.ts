@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RATE_WINDOW_BLOCKS, yearlyRate } from "@obsidion/front-core"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
+import { withMulticall } from "../../../src/dev/fakeL1Rpc"
 import { PORTAL } from "../../fixtures/sandboxProfile"
 import { createPageChain } from "../../../src/app/pageChain"
 import { landingRate } from "../../../src/features/savings/landingRate"
@@ -80,18 +81,24 @@ let l1Asked: number
  * An L1 node's answer to each read: the head, and the vault's decimals, asset, the asset's symbol
  * and share price.
  */
-function answer({ id, method, params }: Call) {
-  const result = (value: string) => ({ jsonrpc: "2.0", id, result: value })
+const read = withMulticall(
+  async (method, params) => {
+    if (method === "eth_blockNumber") return toHex(HEAD)
+    if (method !== "eth_call") throw new Error(`unexpected L1 method: ${method}`)
+    const [{ data }, block] = params as Call["params"]
+    if (data.startsWith(DECIMALS)) return uint(18)
+    if (data.startsWith(ASSET)) return encodeAbiParameters([{ type: "address" }], [USDS])
+    if (data.startsWith(SYMBOL)) return encodeAbiParameters([{ type: "string" }], ["USDS"])
+    if (!data.startsWith(CONVERT)) throw new Error(`unexpected read: ${data}`)
+    const pinned = block !== undefined && block !== "latest"
+    return uint(pinned ? PRICE_THEN : PRICE_NOW)
+  },
+  () => true,
+)
+
+async function answer({ id, method, params }: Call) {
   calls.push(method)
-  if (method === "eth_blockNumber") return result(toHex(HEAD))
-  if (method !== "eth_call") throw new Error(`unexpected L1 method: ${method}`)
-  const [{ data }, block] = params
-  if (data.startsWith(DECIMALS)) return result(uint(18))
-  if (data.startsWith(ASSET)) return result(encodeAbiParameters([{ type: "address" }], [USDS]))
-  if (data.startsWith(SYMBOL)) return result(encodeAbiParameters([{ type: "string" }], ["USDS"]))
-  if (!data.startsWith(CONVERT)) throw new Error(`unexpected read: ${data}`)
-  const pinned = block !== undefined && block !== "latest"
-  return result(uint(pinned ? PRICE_THEN : PRICE_NOW))
+  return { jsonrpc: "2.0", id, result: await read(method, params) }
 }
 
 beforeEach(async () => {
@@ -105,7 +112,7 @@ beforeEach(async () => {
     l1Asked++
     if (l1Down) throw new Error("offline")
     const body = JSON.parse(String(init?.body)) as Call | Call[]
-    return json(Array.isArray(body) ? body.map(answer) : answer(body))
+    return json(Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body))
   })
   config = await sandboxConfig()
 })

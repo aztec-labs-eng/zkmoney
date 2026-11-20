@@ -34,6 +34,7 @@ import {
   DEMO_WITHDRAWAL_FEE,
   DEMO_WITHDRAWAL_FEE_BENEFICIARY,
   installL1RpcStub,
+  withMulticall,
   type RpcHandler,
 } from "../../../src/dev/fakeL1Rpc"
 import { moveRails } from "../../../src/features/savings/movesSession"
@@ -321,29 +322,33 @@ const LINES = [SKY, USDC_VAULT, USDT_VAULT, DAI_VAULT]
  * symbol and decimals; `vault` takes the USDC vault's price or rate away. `base` answers the rest.
  */
 export function savingsRpc(base: RpcHandler, vault?: FixtureSpec["vault"]): RpcHandler {
-  return async (method, params = []) => {
-    const [call, block] = params as [{ data?: Hex; to?: string } | undefined, unknown]
-    const to = method === "eth_call" ? call?.to?.toLowerCase() : undefined
-    const selector = call?.data?.slice(0, 10)
-    const asset = LINES.find((line) => line.asset === to)
-    if (asset && selector === SELECTOR.symbol)
-      return encodeAbiParameters([{ type: "string" }], [asset.assetSymbol])
-    if (asset?.assetDecimals !== undefined && selector === SELECTOR.decimals)
-      return word(BigInt(asset.assetDecimals))
-    const line = LINES.find((held) => held.vault === to)
-    if (line && selector === SELECTOR.convertToAssets) {
-      const latest = block === undefined || block === "latest"
-      // No data: a vault with no code at the block read, so no price or no rate.
-      const reads = line === USDC_VAULT ? vault : undefined
-      if (reads === "unpriced" || (reads === "unrated" && !latest)) return "0x"
-      return word(latest ? line.sharePrice : line.sharePriceBefore)
-    }
-    if (line && selector === SELECTOR.symbol)
-      return encodeAbiParameters([{ type: "string" }], [line.shareSymbol])
-    if (line && selector === SELECTOR.asset)
-      return encodeAbiParameters([{ type: "address" }], [line.asset])
-    return base(method, params)
-  }
+  const owned = new Set<string>(LINES.flatMap((line) => [line.vault, line.asset]))
+  return withMulticall(
+    async (method, params = []) => {
+      const [call, block] = params as [{ data?: Hex; to?: string } | undefined, unknown]
+      const to = method === "eth_call" ? call?.to?.toLowerCase() : undefined
+      const selector = call?.data?.slice(0, 10)
+      const asset = LINES.find((line) => line.asset === to)
+      if (asset && selector === SELECTOR.symbol)
+        return encodeAbiParameters([{ type: "string" }], [asset.assetSymbol])
+      if (asset?.assetDecimals !== undefined && selector === SELECTOR.decimals)
+        return word(BigInt(asset.assetDecimals))
+      const line = LINES.find((held) => held.vault === to)
+      if (line && selector === SELECTOR.convertToAssets) {
+        const latest = block === undefined || block === "latest"
+        // No data: a vault with no code at the block read, so no price or no rate.
+        const reads = line === USDC_VAULT ? vault : undefined
+        if (reads === "unpriced" || (reads === "unrated" && !latest)) return "0x"
+        return word(latest ? line.sharePrice : line.sharePriceBefore)
+      }
+      if (line && selector === SELECTOR.symbol)
+        return encodeAbiParameters([{ type: "string" }], [line.shareSymbol])
+      if (line && selector === SELECTOR.asset)
+        return encodeAbiParameters([{ type: "address" }], [line.asset])
+      return base(method, params)
+    },
+    (target) => owned.has(target),
+  )
 }
 
 /** A move's quote at its line's price and the fixture's fees, without an L1 read. */
