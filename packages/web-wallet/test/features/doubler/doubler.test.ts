@@ -99,13 +99,17 @@ describe("doubler reads", () => {
     expect(playablePot(flipping, { ...lost, flip: 3n })).toBeUndefined()
   })
 
-  it("predicts a bet's round from the slot it is sent in", () => {
+  it("predicts a bet's round from the slot proposers are building when it is sent", () => {
     const grid = { l1GenesisTime: Number(GENESIS), slotDuration: 72 }
-    // Sent 50 s into a slot: its block carries the slot's start, and its round is the first a settle delay later.
+    // Blocks carry the start of the slot they are built for: the next slot, or the one after once its window closes.
     const slotStart = GENESIS + 72n * 10n
-    const sent = Number(slotStart + 50n) * 1000
-    expect(predictedLandsAt(config, grid, sent)).toBe(
-      roundAt(config, roundAtOrAfter(config, slotStart + config.settleDelay)),
+    const early = Number(slotStart + 20n) * 1000
+    expect(predictedLandsAt(config, grid, early)).toBe(
+      roundAt(config, roundAtOrAfter(config, slotStart + 72n + config.settleDelay)),
+    )
+    const late = Number(slotStart + 60n) * 1000
+    expect(predictedLandsAt(config, grid, late)).toBe(
+      roundAt(config, roundAtOrAfter(config, slotStart + 144n + config.settleDelay)),
     )
   })
 

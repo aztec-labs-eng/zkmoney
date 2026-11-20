@@ -114,16 +114,23 @@ export function playablePot(
 }
 
 /**
- * When a flip sent at `now`, ms, is predicted to land: its block carries the start of the slot it lands in, taken as
- * the current slot, and its round is the first at or after that plus the settle delay.
+ * How far before its slot a block stops taking txs: one L1 slot and one block. Proposers build ahead, for the next
+ * slot, until then; a block carries the start of the slot it was built for.
+ */
+const BUILD_LEAD_S = 18
+
+/**
+ * When a flip sent at `now`, ms, is predicted to land: its block carries the start of the slot being built when it
+ * arrives, the slot after the one whose build window is still open, and its round is the first at or after that plus
+ * the settle delay.
  */
 export function predictedLandsAt(
   config: Pick<DoublerConfig, "drandGenesis" | "settleDelay">,
   grid: { l1GenesisTime: number; slotDuration: number },
   now: number,
 ): number {
-  const t = Math.floor(now / 1000)
-  const slotStart = t - ((t - grid.l1GenesisTime) % grid.slotDuration)
+  const t = Math.floor(now / 1000) + BUILD_LEAD_S
+  const slotStart = t - ((t - grid.l1GenesisTime) % grid.slotDuration) + grid.slotDuration
   return roundAt(config, roundAtOrAfter(config, BigInt(slotStart) + config.settleDelay))
 }
 
