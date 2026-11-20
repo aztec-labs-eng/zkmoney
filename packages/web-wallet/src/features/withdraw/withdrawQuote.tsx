@@ -21,7 +21,6 @@ import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawA
 import { withdrawalExecutor } from "./withdrawalFee"
 import {
   ACTIVE_SOURCE,
-  SWAP_QUOTE_REFRESH_MS,
   feeOf,
   priced,
   sameRoute,
