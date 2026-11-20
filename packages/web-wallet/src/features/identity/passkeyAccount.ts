@@ -3,11 +3,12 @@
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type {
-  AccountEvent,
-  AccountRecord,
-  RecoveredCandidates,
-  Session,
+import {
+  collectingDeriver,
+  type AccountEvent,
+  type AccountRecord,
+  type RecoveredCandidates,
+  type Session,
 } from "@obsidion/front-core"
 import type { ObsidionAccount, ObsidionWallet, PrfSlot, RecoverPasskeyResult } from "@obsidion/sdk"
 import { PasskeyPolicyError, type PasskeyRequestScope } from "@obsidion/passkey-web"
@@ -182,27 +183,6 @@ export const isCommittedFailure = (err: unknown): boolean =>
 
 export const markCommitted = (err: unknown): unknown =>
   typeof err === "object" && err !== null ? Object.assign(err, { committed: true }) : err
-
-/** `derive` computed once per key, and every address it produced, in derivation order. */
-export function collectingDeriver(derive: (msk: Fr) => Promise<string>) {
-  const derived = new Map<string, Promise<string>>()
-  const addresses: string[] = []
-  return {
-    addresses,
-    derive: (msk: Fr) => {
-      const key = msk.toString()
-      let pending = derived.get(key)
-      if (!pending) {
-        pending = derive(msk).then((address) => {
-          addresses.push(address)
-          return address
-        })
-        derived.set(key, pending)
-      }
-      return pending
-    },
-  }
-}
 
 /** `deriveAccountAddress` bound to the wallet and the account's key set, in the string form every anchor compares. */
 export const deriveAddressWith =
