@@ -46,6 +46,7 @@ import {
   type ClassWitnessInput,
 } from "../../feePaymentMethod/index.js"
 import {
+  encodeFinalizationRequests,
   assertTeeBatchWithdrawals,
   buildTeeBatchCalls,
   dedupeByAddressString,
@@ -263,7 +264,11 @@ export async function buildSponsoredTeeOperation(
       })
     }
 
-    return { payload: finalizedPayload, gasDelta: signed.gasDelta }
+    return {
+      payload: finalizedPayload,
+      gasDelta: signed.gasDelta,
+      finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+    }
   }
 
   // Priced as sent: each burn declares the recovery chunks it emits, and the finalized batch

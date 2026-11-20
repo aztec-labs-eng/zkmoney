@@ -4,7 +4,8 @@
  */
 import type { ReactNode } from "react"
 import { ProvingStage } from "@obsidion/core/types"
-import { selectSipaDeposit, useStore } from "@obsidion/front-core"
+import { selectSipaDeposit } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { SipaBroadcast } from "@obsidion/front-core"
 import { Spinner } from "@obsidion/web-ds"
 import { useSession } from "../../../session/session"

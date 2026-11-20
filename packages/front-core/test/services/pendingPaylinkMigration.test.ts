@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createNotifications, type Notifications } from "../../src/engine/notifications"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import {
+  createNotifications,
+  type Notifications,
+} from "../../src/engine/notifications/notifications"
 import { PendingPaylinkMigrationStore } from "../../src/core/services/paylink/PendingPaylinkMigrationStore"
 import { PendingPaylinkMigrationService } from "../../src/core/services/paylink/PendingPaylinkMigrationService"
 import type { CheckSpent } from "../../src/core/services/paylink/PaylinkClaimReconciler"

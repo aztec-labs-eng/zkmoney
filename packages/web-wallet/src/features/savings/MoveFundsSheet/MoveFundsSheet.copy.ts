@@ -1,14 +1,4 @@
 export default {
-  payback: {
-    day: "{count} day",
-    days: "{count} days",
-    month: "{count} month",
-    months: "{count} months",
-    year: "{count} year",
-    years: "{count} years",
-    line: "At {apy} APY it takes about {time} to earn back the {fee} fee to move to savings.",
-    slow: "Heads up: at {apy} APY, {amount} takes about {time} to earn back the {fee} fee. Adding more at once pays off sooner.",
-  },
   fallbackEstimate: "Usually about 40 min",
   main: "Main Account",
   mainInitial: "M",
@@ -20,7 +10,6 @@ export default {
   title: {
     in: "Add to Savings",
     out: "Move to Main Account",
-    vault: "Choose a vault",
     route: "Move funds",
   },
   from: "From",
@@ -38,8 +27,7 @@ export default {
   receives: "{account} receives",
   vaultName: "{symbol} vault",
   switchNote: {
-    higher:
-      "{from} → {to} APY. On {amount} that is about {gain} more a year, and the {fee} fee is earned back in about {time}.",
+    higher: "{from} → {to} APY. On {amount} that is about {gain} more a year.",
     lower: "{from} → {to} APY. This vault earns less.",
   },
   earnedRestarts:

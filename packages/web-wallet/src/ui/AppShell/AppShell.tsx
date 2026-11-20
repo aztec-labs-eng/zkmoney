@@ -34,7 +34,8 @@ import { PhoneIcon, type PhoneIconName } from "../PhoneIcon"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
-import { NO_SERVICE, serviceStatus, useStore, WalletError } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus, WalletError } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
 import { useSavingsAvailable } from "../../features/savings/useSavings"
@@ -107,7 +108,10 @@ const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
 const ACTIVATION_GATED = new Set(["/deposit", "/send", REQUESTS_PATH, "/withdraw"])
-/** Nav items that start an action. */
+/**
+ * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
+ * way out of the Send picker, waits for the check.
+ */
 const NAV_ACTIONS: Record<string, WalletAction> = {
   "/deposit": "deposit",
   "/send": "send",
@@ -289,10 +293,14 @@ export function SidebarLayout({
       return true
     }
     let went = false
-    guard(action, () => {
-      went = true
-      navigate(path, { replace })
-    })
+    guard(
+      action,
+      () => {
+        went = true
+        navigate(path, { replace })
+      },
+      { hold: false },
+    )
     return went
   }
 

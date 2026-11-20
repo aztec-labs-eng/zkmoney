@@ -6,7 +6,7 @@ title: SIPA Deposits
 
 SIPA is the live L1→L2 deposit flow. A sender resolves a fresh counterfactual L1 address, transfers an accepted ERC-20 to it, and a permissionless relayer deploys and sweeps that address into the Portal of that token's row. The recipient discovers a private L2 notification, records the settled deposit locally, and consumes it in a later transfer or withdrawal.
 
-The behavior below was verified against the current wallet implementation, including [the session's deposit store](../../packages/front-core/src/engine/sipaDeposits.ts) and [its transition](../../packages/front-core/src/engine/sipaDepositTransition.ts), [the scan](../../packages/front-core/src/oxide/sipaScan.ts), [the claim run](../../packages/front-core/src/oxide/sipaClaim.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipa/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipa/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
+The behavior below was verified against the current wallet implementation, including [the session's deposit store](../../packages/front-core/src/engine/deposits/sipaDeposits.ts) and [its transition](../../packages/front-core/src/engine/deposits/sipaDepositTransition.ts), [the scan](../../packages/front-core/src/oxide/sipaScan.ts), [the claim run](../../packages/front-core/src/oxide/sipaClaim.ts), the [SIPA claim and self-sweep builders](../../packages/sdk/src/services/sipa/sipaClaim.ts), [CCIP-Read resolution](../../packages/sdk/src/services/sipa/sipaResolve.ts), and the [`recoverERC20` implementation](../../packages/front-core/src/oxide/sipaRecovery.ts).
 
 ## End-to-end flow
 

@@ -9,11 +9,11 @@ import {
   formatDateLabel,
   savingsCsv,
   selectActivity,
-  useStore,
   type ActivityCsvToken,
   type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { isDemoMode } from "../../../dev/demoFlag"

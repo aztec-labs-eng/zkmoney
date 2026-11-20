@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"

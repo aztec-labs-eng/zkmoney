@@ -3,15 +3,15 @@
  * `acct/notifications`. Remove when no supported build older than the one that writes
  * `acct/notifications` v1 remains.
  */
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
 import type {
   NotificationEvent,
   NotificationRecord,
   NotificationState,
   UpgradeStop,
-} from "../engine/notifications"
-import { decodeRecord, encodeRecord } from "../engine/persistentStore"
+} from "../engine/notifications/notifications"
+import { decodeRecord, encodeRecord } from "../engine/store/persistentStore"
 
 /** The legacy bell: one JSON object of entries keyed by id, English text included. */
 export const APP_NOTIFICATION_STORAGE_KEY = "@obsidion/app-notifications/records"

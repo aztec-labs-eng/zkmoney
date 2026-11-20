@@ -1,5 +1,6 @@
 import { useMemo } from "react"
-import { nonContactInbox, useStore, type PaymentRequest } from "@obsidion/front-core"
+import { nonContactInbox, type PaymentRequest } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../session/contacts"
 import { saveSetting } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"

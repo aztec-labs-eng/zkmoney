@@ -1,4 +1,5 @@
-import { UNREAD, useStore, type QueryEntry, type QueryState } from "@obsidion/front-core"
+import { UNREAD, type QueryEntry, type QueryState } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { tableRowByToken } from "@obsidion/core/oxide"

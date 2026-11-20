@@ -2,13 +2,13 @@ import {
   WalletError,
   memoryStore,
   selectContactDirectory,
-  useStore,
   type ContactDirectory,
   type Contacts,
   type ReadonlyStore,
   type RecordSet,
   type StoredContact,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession, type Session } from "./session"
 
 const NO_CONTACTS = memoryStore<RecordSet<StoredContact>>({

@@ -8,9 +8,9 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { Database } from "../engine/database"
-import type { MovePhase, MoveQuote, MoveRecord } from "../engine/moveTransition"
-import { decodeRecord } from "../engine/persistentStore"
+import type { Database } from "../engine/store/database"
+import type { MovePhase, MoveQuote, MoveRecord } from "../engine/moves/moveTransition"
+import { decodeRecord } from "../engine/store/persistentStore"
 import { logger } from "../utils/logger"
 
 const SAVINGS_MOVES = "acct/savingsMoves"
