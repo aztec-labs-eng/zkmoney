@@ -1,4 +1,4 @@
-import type { Query, QueryFactory } from "../../../engine/query"
+import type { Query, QueryFactory } from "../../../engine/runtime/query"
 import { PREDICATE_CHAINS } from "./predicateChains"
 
 const PREDICATE_BASE_URL = "https://api.predicate.io"

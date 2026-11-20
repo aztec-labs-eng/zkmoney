@@ -13,7 +13,7 @@ import {
   StatusBadge,
   type IconName,
 } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"

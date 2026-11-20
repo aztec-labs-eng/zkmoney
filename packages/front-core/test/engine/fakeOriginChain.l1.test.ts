@@ -20,7 +20,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { deployContract, MintableTokenAbi, MintableTokenBytecode } from "@oxide/l1-contracts"
 import { rpcOriginChain } from "../../src/core/services/crossChain/rpcOriginChain"
-import type { OriginChain } from "../../src/engine/bridgeInTracker"
+import type { OriginChain } from "../../src/engine/deposits/bridgeInTracker"
 import { DEPOSITOR, fakeChain, type ChainTx } from "./fakeOriginChain"
 
 const sender = privateKeyToAccount(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { decodeRecord } from "../../src/engine/persistentStore"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { decodeRecord } from "../../src/engine/store/persistentStore"
 import { carryRecordBlob } from "../../src/storageMigrations/recordBlob"
 
 const KEY = "@obsidion/things/records"

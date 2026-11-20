@@ -1,5 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
-import { backupAddTiming, memoryStore, useStore, type BalanceView } from "@obsidion/front-core"
+import { backupAddTiming, memoryStore, type BalanceView } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { backupRecordFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"

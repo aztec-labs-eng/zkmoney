@@ -5,7 +5,7 @@
  */
 
 import type { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { Transfers } from "../engine/transfers"
+import type { Transfers } from "../engine/transfers/transfers"
 import type { TokenInTxService } from "../types/tokens"
 
 /**

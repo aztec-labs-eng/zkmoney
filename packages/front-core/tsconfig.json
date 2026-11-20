@@ -8,5 +8,5 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src", "src/**/*.json", "src/**/*.jpeg", "src/**/*.png", "test/engine/runtime.test.ts"]
+  "include": ["src", "src/**/*.json", "src/**/*.jpeg", "src/**/*.png", "test/engine/runtime/runtime.test.ts"]
 }

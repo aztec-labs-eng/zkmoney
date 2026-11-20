@@ -1,6 +1,6 @@
 // A fake kv-store map for backends built over one. Only engine types are imported, so other
 // packages use it.
-import type { StateMap } from "../../src/engine/mapRange"
+import type { StateMap } from "../../src/engine/store/mapRange"
 
 /** kv-store's map over `state`, its range bounds flipping with direction as the SQLite one does. */
 export function stateMap(state: ReadonlyMap<string, string>): StateMap {

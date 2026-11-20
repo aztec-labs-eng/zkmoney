@@ -263,6 +263,7 @@ describe("createPageChain", () => {
       executorSubsidyAt: reads.executorSubsidyAt(PORTAL),
       activeWithdrawalExecutor: reads.activeWithdrawalExecutor,
       paylinkExecutor: reads.paylinkExecutor(FEE_TOKEN),
+      paylinkTuple: reads.paylinkTuple(FEE_TOKEN),
       holdings: reads.holdings,
       holdingPrice: reads.holdingPrice({ held: DEMO_OXIDE_DEPLOYMENT.pinned }),
       savingsPrice: reads.savingsPrice,
