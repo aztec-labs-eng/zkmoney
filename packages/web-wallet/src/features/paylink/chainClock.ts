@@ -63,8 +63,6 @@ function nodeTip(
       }
     },
     poll: CHAIN_POLL_MS,
-    // A subscriber after a gap reads at once.
-    stale: CHAIN_POLL_MS,
   })()
   return tip
 }

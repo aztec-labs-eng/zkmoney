@@ -78,7 +78,7 @@ describe("sipaPool", () => {
         loaded: true,
         failed: false,
       }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
       wakeBroadcasts: () => {},
       wake: (task) => runtime.wake(task),
     })

@@ -1,7 +1,7 @@
 // The legacy store scan: a legacy store is a source file that owns persisted state through a legacy
 // channel. Lint reports each channel (`local/legacy-store`), and `scripts/store-map.mjs` counts them.
 
-const PACKAGES = ["front-core", "web-wallet", "passkey-web"]
+const PACKAGES = ["front-core", "web-wallet", "passkey-web", "wallet-features"]
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
 const isStorageMigration = (f) => f.includes("/storageMigrations/")
 
@@ -22,7 +22,13 @@ const CHANNEL_IMPLEMENTATIONS = [
 // a prefix. DEVICE mirrors `DeviceStorageKey` in packages/web-wallet/src/platform/storage/
 // rollupStorage.ts, and TAB mirrors `TabKey` in packages/web-wallet/src/platform/storage/tabStash.ts.
 const DEVICE = {
-  keys: ["webwallet.endpoints", "zkm_bid", "webwallet.attribution", "webwallet.inbound-invite"],
+  keys: [
+    "webwallet.endpoints",
+    "zkm_bid",
+    "webwallet.attribution",
+    "webwallet.inbound-invite",
+    "webwallet.theme",
+  ],
   type: "DeviceStorageKey",
 }
 const TAB = {
@@ -429,4 +435,4 @@ export const storeChannels = (file, text) => storeSites(file, text).map((s) => s
 
 /** A file's repository path, from its path on disk. */
 export const repoPath = (file) =>
-  /(?:^|[\\/])(packages[\\/](?:front-core|web-wallet|passkey-web)[\\/].*)$/.exec(file)?.[1].replace(/\\/g, "/")
+  /(?:^|[\\/])(packages[\\/](?:front-core|web-wallet|passkey-web|wallet-features)[\\/].*)$/.exec(file)?.[1].replace(/\\/g, "/")

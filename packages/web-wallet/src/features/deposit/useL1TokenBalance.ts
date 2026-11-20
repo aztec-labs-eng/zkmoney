@@ -9,6 +9,7 @@ export type { L1TokenBalance }
 /** No wallet connected: nothing to read. */
 const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
   status: "pending",
+  refreshing: false,
 } as const).readonly
 
 const answer = (s: QueryState<L1TokenBalance>) => (s.status === "ready" ? s.value : undefined)

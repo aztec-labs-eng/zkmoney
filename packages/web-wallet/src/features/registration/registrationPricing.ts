@@ -58,7 +58,7 @@ export function retryPricing(pricing: RegistrationPricing): void {
     if (r.get().status === "failed") r.refresh()
 }
 
-const UNREAD = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+const UNREAD = memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
 const valueIn = <T>(s: QueryState<T>) => (s.status === "ready" ? s.value : undefined)
 
 /**

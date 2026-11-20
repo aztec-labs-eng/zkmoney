@@ -206,6 +206,7 @@ const NO_CONTACTS: ReadonlyStore<RecordSet<Contact>> = memoryStore({
 }).readonly
 const NO_NAME: ReadonlyStore<QueryState<string | null>> = memoryStore<QueryState<string | null>>({
   status: "pending",
+  refreshing: false,
 }).readonly
 
 /**

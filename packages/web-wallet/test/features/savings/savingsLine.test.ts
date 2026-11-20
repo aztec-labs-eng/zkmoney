@@ -31,6 +31,7 @@ import {
   selectSavingsLine,
   selectSavingsListed,
   selectBackupShares,
+  selectOfferedRate,
   selectSavingsRate,
   selectSavingsTokens,
   selectVaultSwappable,
@@ -387,6 +388,25 @@ describe("a vault's line beside Sky's", () => {
       expect(cases.slice(0, 3).map((s) => selectSavingsRate(s))).toEqual(Array(3).fill(odd.rate))
     })
   })
+
+  describe("the rate Savings advertises", () => {
+    it("is the highest rate a listed line earns, not the rate of what the account holds", () => {
+      // Sky at 4% is all the account holds, and the vault at 8% is listed.
+      expect(selectOfferedRate(select(held(5n * WAD, 0n)))).toBe(rate(8n))
+      const higher = { ...skyPrice, rate: rate(9n) }
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [higher, vaultPrice()]))).toBe(rate(9n))
+    })
+
+    it("leaves out an exit-only line and a line without a rate, and is none with no rate", () => {
+      expect(selectOfferedRate(select(held(5n * WAD, 100n * WAD), undefined, [LISTED.id]))).toBe(
+        rate(4n),
+      )
+      const { rate: _, ...unrated } = vaultPrice()
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyPrice, unrated]))).toBe(rate(4n))
+      const { rate: __, ...skyUnrated } = skyPrice
+      expect(selectOfferedRate(select(held(5n * WAD, 0n), [skyUnrated, unrated]))).toBeUndefined()
+    })
+  })
 })
 
 /** What the feed counts in each holding, on profiles where no one holding can stand for Savings. */
@@ -545,7 +565,7 @@ describe("what the feed counts in each holding", () => {
       const tokens = selectSavingsTokens(holdings, listed)
       for (const holding of [first, second])
         expect(tokens?.get(holding.held.underlying.toLowerCase())).toBe(holding.id)
-      expect(selectSavingsTokens({ status: "pending" }, listed)).toBeUndefined()
+      expect(selectSavingsTokens({ status: "pending", refreshing: false }, listed)).toBeUndefined()
     })
 
     it("counts a claimed move once: it stops arriving when its own holding is read", () => {
@@ -654,6 +674,6 @@ describe("on production's deployment", () => {
     expect(selectSavingsListed(ready(PROD), undefined)).toBe(true)
     expect(selectSavingsListed(ready(PROD), ["fea-sky-v6"])).toBe(true)
     expect(selectSavingsListed(ready(PROD), [])).toBe(false)
-    expect(selectSavingsListed({ status: "pending" }, undefined)).toBe(false)
+    expect(selectSavingsListed({ status: "pending", refreshing: false }, undefined)).toBe(false)
   })
 })
