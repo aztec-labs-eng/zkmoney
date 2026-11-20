@@ -695,7 +695,7 @@ The in-app browser notice's report has the user agent as its message, so a scrub
 
 ### Sentry
 
-With `SENTRY_DSN` set in a tier's zkmoney-api, an accepted report goes to that Sentry project and no `error_reports` row is written. If Sentry refuses the report or does not answer within 5 seconds, the route answers 502 and the wallet's Report button reads Failed. The DSN must be a US-region one, `https://<key>@o<org>.ingest.us.sentry.io/<project>`; the service refuses to start with a DSN for any other host. The browser never contacts Sentry.
+With `SENTRY_DSN` set in a tier's zkmoney-api, an accepted report goes to that Sentry project and no `error_reports` row is written. If Sentry refuses the report or does not answer within 5 seconds, the route answers 502 and the wallet's Report button reads Failed. The DSN must be a US-region one, `https://<key>@o<org>.ingest.us.sentry.io/<project>`; the deploy gate stops a tier that has a DSN for any other host, and the service refuses to start with one. The browser never contacts Sentry. [Send error reports to Sentry](../../iac/docs/services.md#send-error-reports-to-sentry) is the runbook for the Sentry settings and a tier's key.
 
 zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches Sentry that this list does not name:
 
@@ -705,7 +705,7 @@ zkmoney-api builds the Sentry event itself (`src/sentry.ts`), so nothing reaches
 - the `env` values as `env.*` tags;
 - the report-scoped identifier as the user id, only when it is UUID-shaped;
 - the build version as the release, only when it is `dev`, a commit SHA or a semver;
-- the tier's environment.
+- the tier's report environment, `staging` or `production`.
 
 It sends no IP address, user agent, URL, cookie or `detail` text, and it tells Sentry not to record the address the event came from. So a report that arrives with `detail`, as the campaign's does, reaches Sentry without it. Source maps are not uploaded yet, so frames show the built bundle's names and positions.
 
