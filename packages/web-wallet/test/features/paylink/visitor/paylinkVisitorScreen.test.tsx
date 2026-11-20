@@ -1,8 +1,18 @@
 // Guards: no signup or claim on an unread, failed or spent check or below the threshold; privacy.
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest"
 import { peekTicketSignup, stashTicketSignup, TICKET_STASH_KEY } from "@obsidion/front-core"
+import type { Analytics } from "../../../../src/lib/analytics"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 
 /** Per-test voucher answer: undefined = the chain read is still in flight. */
@@ -18,9 +28,6 @@ const bell: {
   openEntry?: (entry: unknown) => (() => void) | null
   scope?: { entry: (entry: unknown) => boolean; operation: (id: string) => boolean }
 } = {}
-const fireEvent = vi.fn()
-const fireOnboardingEvent = vi.fn()
-const reportLanding = vi.fn()
 
 vi.mock("../../../../../wallet-features/src/flows/paylink/usePaylinkDeps", () => ({
   useLinkVoucher: () => voucher,
@@ -76,7 +83,6 @@ vi.mock("../../../../src/ui/NotificationsBell/NotificationsBell", () => ({
     return <div data-testid="bell" />
   },
 }))
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent, fireOnboardingEvent, reportLanding }))
 vi.mock("../../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   cashOutLink: vi.fn(),
 }))
@@ -152,6 +158,7 @@ const { PaylinkVisitorScreen } = await import(
   "../../../../src/features/paylink/PaylinkVisitorScreen"
 )
 const { closeTestSession, pageRoot } = await import("../../../support/page")
+const { testAnalytics } = await import("../../../support/analytics")
 const { openTestSession } = await import("../../../support/session")
 
 /** Another link's ticket marker this tab still holds: only a clear drops it, only a stash replaces it. */
@@ -174,6 +181,8 @@ const link = (over: Record<string, unknown> = {}) =>
 
 let container: HTMLDivElement
 let root: Root
+let fireEvent: MockInstance<Analytics["fireEvent"]>
+const analyticsSpies: MockInstance[] = []
 
 beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -181,6 +190,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  const analytics = testAnalytics()
+  fireEvent = vi.spyOn(analytics, "fireEvent").mockImplementation(() => {})
+  analyticsSpies.push(
+    fireEvent,
+    vi.spyOn(analytics, "fireOnboardingEvent").mockImplementation(() => {}),
+    vi.spyOn(analytics, "reportLanding").mockImplementation(() => {}),
+  )
   sessionStorage.clear()
   tabStash.set(TICKET_STASH_KEY, STALE)
   spent.value = false
@@ -207,6 +223,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  for (const spy of analyticsSpies.splice(0)) spy.mockRestore()
 })
 
 type Props = Parameters<typeof PaylinkVisitorScreen>[0]

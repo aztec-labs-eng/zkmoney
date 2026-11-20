@@ -27,7 +27,7 @@ import { outOfMemoryCopy, showReportableError } from "../errors/errorModal"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useOpenSession } from "../session/session"
 import { networkHasSwapStack } from "@obsidion/front-core"
-import { fireEvent } from "../lib/analytics"
+import type { Analytics } from "../lib/analytics"
 import { reloadPage } from "../platform/storage/walletStorage"
 import { NodeUnreachableError } from "../platform/wallet"
 
@@ -101,10 +101,14 @@ class ProfileRollupSkewError extends Error {
 }
 
 /** Refuses a pinned identity the profile disagrees with, and reports the skew. */
-function assertProfileAgrees(config: WebWalletConfig, identity: ChainIdentity): ChainIdentity {
+function assertProfileAgrees(
+  analytics: Analytics,
+  config: WebWalletConfig,
+  identity: ChainIdentity,
+): ChainIdentity {
   const skew = profileRollupSkew(config.profileRollupVersion, identity)
   if (!skew) return identity
-  fireEvent("profile_rollup_skew", {
+  analytics.fireEvent("profile_rollup_skew", {
     profile_version: Number(skew.profile),
     l1_version: Number(skew.l1),
   })
@@ -158,6 +162,7 @@ export function identityReads(config: WebWalletConfig, node: AztecNode) {
  * it is, and a custom node refuses on anything but agreement.
  */
 export async function verifiedIdentity(
+  analytics: Analytics,
   config: WebWalletConfig,
   node: AztecNode,
   reads = identityReads(config, node),
@@ -168,7 +173,7 @@ export async function verifiedIdentity(
   if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
   if (l1.status === "fulfilled") {
     verifyNodeIdentity({ nodeInfo: info.value, expected: l1.value })
-    return assertProfileAgrees(config, l1.value)
+    return assertProfileAgrees(analytics, config, l1.value)
   }
   const failure: unknown = l1.reason
   if (!(failure instanceof L1IdentityUnavailableError) || !config.endpoints.node.isDefault) {
@@ -183,8 +188,8 @@ export async function verifiedIdentity(
     })
   }
   console.error("L1 identity read failed; the default node boots on its own answers", failure.cause)
-  fireEvent("node_identity_unverified", { call: failure.call })
-  return assertProfileAgrees(config, identityFromNode(info.value))
+  analytics.fireEvent("node_identity_unverified", { call: failure.call })
+  return assertProfileAgrees(analytics, config, identityFromNode(info.value))
 }
 
 /** Default RPCs are checked at build and publish; custom RPCs must pass at boot. */
@@ -289,12 +294,13 @@ export function describeBootError(e: unknown, config: WebWalletConfig): BootErro
  * is unset when the boot failed before it began; `attempts` counts the opens of the PXE store it took.
  */
 export function reportBootFailure(
+  analytics: Analytics,
   e: unknown,
   config: WebWalletConfig,
   { bootStartedAt, attempts }: { bootStartedAt?: number; attempts: number },
 ): void {
   const { kind, title } = describeBootError(e, config)
-  fireEvent("pxe_boot_failed", {
+  analytics.fireEvent("pxe_boot_failed", {
     duration_ms:
       bootStartedAt === undefined ? undefined : Math.round(performance.now() - bootStartedAt),
     code: kind,
@@ -345,19 +351,19 @@ export function bootWaitsForStart(identity: IdentityView, pathname = location.pa
 /** Reports a failed boot of the page wallet; `pxeBoot` is the store the active tab opened. */
 export function PxeBootProvider({
   pxeBoot,
-  page: { config, wallet },
+  page: { config, wallet, analytics },
   children,
 }: {
   pxeBoot: PxeBootTarget
-  page: BootPage
+  page: BootPage & Pick<Session["page"], "analytics">
   children: ReactNode
 }) {
   const state = useStore(wallet)
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (state.status === "failed" && pxeBoot.kind === "pxe")
-      reportBootFailure(state.error, config, pxeBoot)
-  }, [state, pxeBoot, config])
+      reportBootFailure(analytics, state.error, config, pxeBoot)
+  }, [state, pxeBoot, config, analytics])
   return <PxeBootContext.Provider value={pxeBoot}>{children}</PxeBootContext.Provider>
 }
 

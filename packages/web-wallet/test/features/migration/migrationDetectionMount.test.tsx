@@ -2,13 +2,14 @@ import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "@obsidion/wallet-features/flows/migration/historicResiduals"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidion/front-core"
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../src/lib/fmt"
+import { testAnalytics } from "../../support/analytics"
 import { pageRoot, testCore } from "../../support/page"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
@@ -153,7 +154,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
         storage: (await import("../../../src/platform/storage/platformStorage")).platformStorage,
         telemetry: {
           event: h.event,
-          firstInTab: (await import("../../../src/lib/trafficSource")).firstInTab,
+          firstInTab: (await import("../../support/analytics")).testAnalytics().firstInTab,
         },
         now: () => Date.now(),
       },
@@ -309,10 +310,6 @@ vi.mock("../../../../wallet-features/src/flows/migration/freezeWatch", async (im
     return () => {}
   },
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent: h.event,
-}))
 
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
@@ -320,6 +317,8 @@ const { walletStorage } = await import("../../../src/platform/storage/walletStor
 const { useSession: mockedSession } = await import("../../../src/session/session")
 // The page's current session is the mocked one, as its views and the operations support read it.
 testCore().current.open.set(mockedSession())
+const fireEvent = vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(h.event)
+afterAll(() => fireEvent.mockRestore())
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")

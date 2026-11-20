@@ -3,7 +3,8 @@
  * is web-specific is what the browser persists about it — a withdrawal record nobody signed in
  * owns, in the same store as the wallet's own, so the tracker finalizes it like any other.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
+import type { Analytics } from "../../../../src/lib/analytics"
 import { assignReads, fakeExecutors } from "../../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { formatUnits, parseUnits, type Address, type Hex } from "viem"
@@ -55,13 +56,6 @@ vi.mock("../../../../../wallet-features/src/flows/migration/historicTokenContext
 }))
 
 const fakeAuth = () => ({})
-
-const analytics = vi.hoisted(() => ({ enabled: true, firePaylinkEvent: vi.fn() }))
-vi.mock("../../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/lib/analytics")>()),
-  analyticsEnabled: () => analytics.enabled,
-  firePaylinkEvent: analytics.firePaylinkEvent,
-}))
 
 const SWAP_ESCROW = `0x${"ee".repeat(20)}` as Address
 const COMMITMENT = `0x${"c0".repeat(32)}` as Hex
@@ -134,9 +128,14 @@ const { activeNamespace, switchSession } = await import("../../../../src/session
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const PH = await paylinkPh({ rollupAddress: `0x${"ab".repeat(20)}`, secret: linkSecret })
+const { testAnalytics } = await import("../../../support/analytics")
 /** The flow's own owed claims, apart from the session's: the claim lands in what the deps carry. */
 let claims: OwedClaims
+const consent = { granted: true }
+let firePaylinkEvent: MockInstance<Analytics["firePaylinkEvent"]>
 beforeEach(() => {
+  vi.spyOn(testAnalytics(), "enabled").mockImplementation(() => consent.granted)
+  firePaylinkEvent = vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
   claims = createOwedClaims({ db: openDatabase(memoryBackend()) })
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
@@ -148,7 +147,11 @@ beforeEach(() => {
   Object.assign(page.sponsors, { rail: claimSponsorRail })
   switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeTestSession)
+afterEach(async () => {
+  vi.mocked(testAnalytics().enabled).mockRestore()
+  firePaylinkEvent.mockRestore()
+  await closeTestSession()
+})
 const withdrawals = () => openTestSession().withdrawals
 const clearWithdrawals = () =>
   Promise.all(
@@ -176,9 +179,7 @@ const deps = (compliant = true, wallet = fakeWallet()) =>
   } as unknown as Parameters<typeof cashOutLink>[0])
 
 const claimedEvents = () =>
-  analytics.firePaylinkEvent.mock.calls.filter(
-    ([e]) => (e as { stage: string }).stage === "claimed",
-  )
+  firePaylinkEvent.mock.calls.filter(([e]) => (e as { stage: string }).stage === "claimed")
 
 describe("cashOutLink", () => {
   beforeEach(async () => {
@@ -375,7 +376,7 @@ describe("cashOutLink claim reporting", () => {
   beforeEach(async () => {
     localStorage.clear()
     vi.clearAllMocks()
-    analytics.enabled = true
+    consent.granted = true
   })
 
   it("reports the spent escrow as one claimed link, with no address, amount or hash", async () => {
@@ -384,7 +385,7 @@ describe("cashOutLink claim reporting", () => {
     expect(claimedEvents()[0]).toEqual([
       { stage: "claimed", flavor: "direct", amount_bucket: "<50", paylink_ph: PH },
     ])
-    const wire = JSON.stringify(analytics.firePaylinkEvent.mock.calls).toLowerCase()
+    const wire = JSON.stringify(firePaylinkEvent.mock.calls).toLowerCase()
     expect(wire).not.toContain("dd".repeat(20))
     expect(wire).not.toContain("0a".repeat(32))
     expect(wire).not.toContain(ESCROW.toString())
@@ -398,9 +399,9 @@ describe("cashOutLink claim reporting", () => {
   })
 
   it("reports nothing from a browser without analytics consent", async () => {
-    analytics.enabled = false
+    consent.granted = false
     await cashOutLink(deps(), "fragment", RECIPIENT)
-    analytics.enabled = true
+    consent.granted = true
     await reportPaylinkClaims(
       deps().session.page,
       [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),

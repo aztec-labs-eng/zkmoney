@@ -30,14 +30,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** Fresh modules, with the consent answer given; the policy package from the same registry. */
+/**
+ * Fresh modules and a page load's analytics over them, with the consent answer given; the policy
+ * package from the same registry.
+ */
 async function load(consent = true) {
-  const analytics = await import("../../src/lib/analytics")
-  analytics.bindAnalyticsConsent(() => consent)
+  const { createAnalytics } = await import("../../src/lib/analytics")
+  const { captureLanding } = await import("../../src/lib/trafficSource")
+  const analytics = createAnalytics(captureLanding())
+  analytics.bindConsent(() => consent)
   return {
+    analytics,
     telemetry: await import("../../src/lib/backupPasskeyTelemetry"),
     policy: await import("@obsidion/passkey-web"),
-    tracker: (await import("../../src/lib/passkeyTelemetry")).passkeyTelemetry,
+    tracker: analytics.passkeys.tracker,
   }
 }
 
@@ -72,18 +78,22 @@ function add(
   context?: BackupAddContext,
 ) {
   const ceremony = fake instanceof FakePasskeyCeremony ? fake : new FakePasskeyCeremony(fake)
-  return loaded.telemetry.trackBackupPasskeyAdd(async (_browser, observe) => {
-    const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
-      posture: "laptop",
-      rpId: "localhost",
-      rpName: "zk.money",
-      userName: "@alice",
-      challengeForChained: () => new Uint8Array(32),
-      observe,
-    })
-    after?.()
-    return made
-  }, context)
+  return loaded.telemetry.trackBackupPasskeyAdd(
+    loaded.analytics,
+    async (_browser, observe) => {
+      const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
+        posture: "laptop",
+        rpId: "localhost",
+        rpName: "zk.money",
+        userName: "@alice",
+        challengeForChained: () => new Uint8Array(32),
+        observe,
+      })
+      after?.()
+      return made
+    },
+    context,
+  )
 }
 
 describe("trackBackupPasskeyAdd", () => {
@@ -154,14 +164,14 @@ describe("trackBackupPasskeyAdd", () => {
   })
 
   it("rethrows an error whose name throws when read, and reports it as failed", async () => {
-    const { telemetry } = await load()
+    const { analytics, telemetry } = await load()
     const hostile = {
       get name(): string {
         throw new Error("getter")
       },
     }
     const error = await telemetry
-      .trackBackupPasskeyAdd(() => Promise.reject(hostile))
+      .trackBackupPasskeyAdd(analytics, () => Promise.reject(hostile))
       .catch((e: unknown) => e)
     expect(error).toBe(hostile)
     expect(rows("backup_passkey_add")).toEqual([{ outcome: "failed", provider: "unknown" }])
@@ -201,21 +211,27 @@ describe("trackBackupPasskeyAdd", () => {
 
 describe("reportBackupPasskeySignIn", () => {
   it("carries the id only for an other provider whose id is itself unlisted", async () => {
-    const { telemetry } = await load()
-    telemetry.reportBackupPasskeySignIn("succeeded", {
+    const { analytics, telemetry } = await load()
+    telemetry.reportBackupPasskeySignIn(analytics, "succeeded", {
       provider: "other",
       aaguid: UNLISTED.toUpperCase(),
     })
-    telemetry.reportBackupPasskeySignIn("succeeded", {
+    telemetry.reportBackupPasskeySignIn(analytics, "succeeded", {
       provider: "other",
       aaguid: APPLE_ICLOUD_AAGUID,
     })
-    telemetry.reportBackupPasskeySignIn("succeeded", {
+    telemetry.reportBackupPasskeySignIn(analytics, "succeeded", {
       provider: "icloud_keychain",
       aaguid: UNLISTED,
     })
-    telemetry.reportBackupPasskeySignIn("succeeded", { provider: "not_reported", aaguid: UNLISTED })
-    telemetry.reportBackupPasskeySignIn("succeeded", { provider: "unknown", aaguid: UNLISTED })
+    telemetry.reportBackupPasskeySignIn(analytics, "succeeded", {
+      provider: "not_reported",
+      aaguid: UNLISTED,
+    })
+    telemetry.reportBackupPasskeySignIn(analytics, "succeeded", {
+      provider: "unknown",
+      aaguid: UNLISTED,
+    })
     const ids = rows("backup_passkey_sign_in").map((row) => row.aaguid)
     expect(ids).toEqual([UNLISTED, undefined, undefined, undefined, undefined])
   })
@@ -223,10 +239,10 @@ describe("reportBackupPasskeySignIn", () => {
 
 describe("noteBackupSignIn", () => {
   it("reports the sign-in's outcome with the passkey's facts and nothing else", async () => {
-    await load()
+    const { analytics } = await load()
     const { noteBackupSignIn } = await import("../../src/telemetry/backupSignIn")
-    noteBackupSignIn("succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
-    noteBackupSignIn("failed", {})
+    noteBackupSignIn(analytics, "succeeded", { backupEligible: false, aaguid: APPLE_ICLOUD_AAGUID })
+    noteBackupSignIn(analytics, "failed", {})
     expect(rows("backup_passkey_sign_in")).toEqual([
       { outcome: "succeeded", provider: "icloud_keychain", device_bound: true },
       { outcome: "failed", provider: "unknown" },
@@ -234,10 +250,10 @@ describe("noteBackupSignIn", () => {
   })
 
   it("names how the sign-in came: the sign-in screen or an unlock", async () => {
-    await load()
+    const { analytics } = await load()
     const { noteBackupSignIn } = await import("../../src/telemetry/backupSignIn")
-    noteBackupSignIn("succeeded", { route: "enter" })
-    noteBackupSignIn("cancelled", { route: "unlock" })
+    noteBackupSignIn(analytics, "succeeded", { route: "enter" })
+    noteBackupSignIn(analytics, "cancelled", { route: "unlock" })
     expect(rows("backup_passkey_sign_in").map((row) => row.route)).toEqual(["enter", "unlock"])
   })
 })
@@ -295,7 +311,7 @@ describe("the backup ceremony", () => {
 
     const addOn = (ceremony?: import("@obsidion/passkey-web").PasskeyCeremony) =>
       loaded.tracker.track({ ceremony: "create", flow: "onboarding" }, () =>
-        loaded.telemetry.trackBackupPasskeyAdd((own, observe) =>
+        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (own, observe) =>
           loaded.policy.runBackupPasskeyCreation(ceremony ?? own, {
             posture: "laptop",
             rpId: "localhost",
@@ -355,7 +371,7 @@ describe("the backup ceremony", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
 
     await expect(
-      loaded.telemetry.trackBackupPasskeyAdd((ceremony, observe) =>
+      loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (ceremony, observe) =>
         loaded.policy.runBackupPasskeyCreation(ceremony, {
           posture: "laptop",
           rpId: "localhost",
@@ -374,15 +390,19 @@ describe("the backup ceremony", () => {
 
 describe("reportBackupRotationUnreadable", () => {
   it("reports what the row tells of funds, behind consent", async () => {
-    const { telemetry } = await load()
-    telemetry.reportBackupRotationUnreadable({ phase: "funded", outcome: "mined", unswept: true })
+    const { analytics, telemetry } = await load()
+    telemetry.reportBackupRotationUnreadable(analytics, {
+      phase: "funded",
+      outcome: "mined",
+      unswept: true,
+    })
     expect(rows("backup_rotation_unreadable")).toEqual([
       { phase: "funded", outcome: "mined", unswept: true },
     ])
 
     fetchSpy.mockClear()
     const refused = await load(false)
-    refused.telemetry.reportBackupRotationUnreadable({
+    refused.telemetry.reportBackupRotationUnreadable(refused.analytics, {
       phase: "unknown",
       outcome: "none",
       unswept: false,

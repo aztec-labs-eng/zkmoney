@@ -21,7 +21,6 @@ const depositAddress = vi.fn(async () => ({ address: ADDRESS, name: "alice.oxide
 const gateway = { depositAddress }
 
 const navigate = vi.hoisted(() => vi.fn())
-const fireEvent = vi.hoisted(() => vi.fn())
 // What the rail observes at the address, in DAI units: the coin it settles in.
 const held = vi.hoisted(() => vi.fn(async () => 0n))
 // Plenty of shared capacity, read from a fake bucket instead of the network.
@@ -37,10 +36,6 @@ const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacitySt
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
-}))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
 }))
 vi.mock("../../../src/ui/usePhoneLayout", () => ({ usePhoneLayout: () => false }))
 // The mainnet coin list: DAI settles, USDC and USDT are swapped into it.

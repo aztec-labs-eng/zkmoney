@@ -30,7 +30,7 @@ import {
   avatarColors,
 } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
-import { fireEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../../ui/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../../ui/keyboardInset"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
@@ -108,6 +108,7 @@ export function ContactDetailScreen() {
 }
 
 function ContactDetail() {
+  const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
   const guard = useActionGuard(session, isDemoMode())
@@ -321,7 +322,7 @@ function ContactDetail() {
         return
       }
       await session.requests.add(row)
-      fireEvent("request_created", {
+      analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(row.amount),
       })

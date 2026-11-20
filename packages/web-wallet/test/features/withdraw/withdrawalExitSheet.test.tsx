@@ -31,8 +31,8 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (im
   >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: vi.fn(),
+vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   failureCode: () => "x",
   lapTimer: () => () => 0,
 }))

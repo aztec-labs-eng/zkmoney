@@ -1,10 +1,13 @@
 import { sha256 } from "@noble/hashes/sha2"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import type { PaylinkLifecycleEvent } from "@obsidion/front-core"
+import { createContext, useContext } from "react"
 import { isDemoMode } from "../dev/demoFlag"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 import { removeOlderAnalyticsIds } from "../platform/storage/storageMigrations/analyticsIds"
-import { firstInTab, landingAttribution } from "./trafficSource"
+import { tabStash } from "../platform/storage/tabStash"
+import { createWalletPasskeys, type WalletPasskeys } from "./passkeyTelemetry"
+import type { Landing } from "./trafficSource"
 
 /** Every event the web wallet emits, grouped by funnel. */
 export type AnalyticsEvent =
@@ -194,25 +197,6 @@ export const analyticsUrl = (import.meta.env.VITE_ZKMONEY_API_URL as string | un
 export const appVersion = (import.meta.env.VITE_APP_VERSION as string | undefined) ?? "dev"
 
 /**
- * Opt-in consent gate. Fails closed: until App.tsx binds the config-backed getter AND the user has
- * granted consent (local config `analyticsConsent`), no event leaves the device. Three things do not
- * pass through it: an onboarding event, the daily wallet ping among them, and a passkey result the
- * signup flow opened, which carry no identifier (see `fireSignupEvent`), and a report the user
- * submits by hand, which is its own consent.
- */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let consentGranted: () => boolean = () => false
-
-export function bindAnalyticsConsent(getter: () => boolean) {
-  consentGranted = getter
-}
-
-/** Demo mode (`?demo`) reads false regardless of consent: fixture-driven UI reviews and recordings must never pollute real metrics. */
-export function analyticsEnabled(): boolean {
-  return !!analyticsUrl && !isDemoMode() && consentGranted()
-}
-
-/**
  * Consent prompt. What a yes shares and what no answer turns off (the onboarding counts and the daily
  * wallet count) are spelled out under the Settings toggle and on the docs privacy page. Paylink events
  * carry amount ranges and a hashed link identifier, so no copy may promise that amounts are never sent.
@@ -221,34 +205,6 @@ export const ANALYTICS_CONSENT_COPY =
   "Help us to improve this product by sharing anonymous usage data."
 
 const BASE_ID_KEY = "zkm_bid"
-
-const baseIdMemory: { id?: string } = {}
-
-/**
- * Base metrics identifier (ULT-740). Strictly local: it never leaves the device and no backend,
- * Postgres table, or PostHog project ever sees it. Both wire ids derive from it one-way, so the
- * server cannot link the event stream to the error-report stream — but a user who reveals the base
- * id to support lets support recompute both derivations and join their two histories on purpose.
- *
- * Storage that throws (cookie blocking, private mode, quota) degrades to an in-memory id held for
- * the page's lifetime. The memory cache is what keeps the degraded id STABLE: a fresh id per call
- * would make every event look like a new device, silently inflating funnel and retention counts —
- * worse than dropping the events. And an id lookup must never break the wallet action that fired
- * the event, hence the swallowed catch.
- */
-function baseId(): string {
-  try {
-    let id = deviceStorage.getItem(BASE_ID_KEY)
-    if (!id) {
-      id = baseIdMemory.id ?? crypto.randomUUID()
-      deviceStorage.setItem(BASE_ID_KEY, id)
-      removeOlderAnalyticsIds()
-    }
-    return (baseIdMemory.id = id)
-  } catch {
-    return (baseIdMemory.id ??= crypto.randomUUID())
-  }
-}
 
 const SID_DOMAIN = "zkm.sid.v1"
 const RID_DOMAIN = "zkm.rid.v1"
@@ -269,36 +225,6 @@ function deriveId(domain: string, base: string): string {
     16,
     20,
   )}-${hex.slice(20)}`
-}
-
-/**
- * Anonymous per-device analytics id: the base id's `sid` derivation. Stable as long as the base
- * persists (so cross-session funnels and retention are computable; wiped with site data), never
- * derived from account material, UUID-shaped so the `session_id` wire field and server schema are
- * untouched.
- */
-export function sessionId(): string {
-  return deriveId(SID_DOMAIN, baseId())
-}
-
-/**
- * Separate wire id for error reports, so a report can never join the analytics history. Reports
- * bypass the analytics consent gate and may quote raw tags or addresses in free text — under the
- * analytics id, one report would de-anonymize the device's entire event stream. Domain separation
- * keeps the two derivations unlinkable server-side; reports still correlate with each other
- * (debugging needs that), just never with `/events` rows.
- */
-export function reportId(): string {
-  return deriveId(RID_DOMAIN, baseId())
-}
-
-/**
- * The raw base id, for display and copy only (Settings → Support ID, ULT-741). Revealing it to
- * support is the user's deliberate act of joining their event and error-report histories — support
- * recomputes both derivations from it. Code must never put this value on the wire.
- */
-export function baseMetricsId(): string {
-  return baseId()
 }
 
 /** Coarse breakpoint bucket stamped on every event — mobile/tablet/desktop split, nothing finer. */
@@ -384,59 +310,176 @@ export const ATTRIBUTED_EVENTS: ReadonlySet<OnboardingEvent> = new Set<Onboardin
 
 export type LandingPage = "signup" | "login" | "paylink" | "request_link" | "pay_page"
 
-/** The first page a visitor with no account sees in a tab. */
-export function reportLanding(page: LandingPage): void {
-  if (firstInTab("landing_viewed")) fireOnboardingEvent("landing_viewed", { page })
-}
-
-export function fireOnboardingEvent(event: OnboardingEvent, props?: AnalyticsProps): void {
-  fireSignupEvent({
-    event,
-    props: ATTRIBUTED_EVENTS.has(event) ? { ...props, ...landingAttribution() } : props,
-  })
-}
-
 /**
- * Fire-and-forget POST to the self-hosted zkmoney-api events table.
- * Explicit allowlisted events only — no autocapture, no identify.
+ * The page's analytics: its sends, the consent they read, and what it counted once. The wallet's
+ * entry builds one and gives it to the Page.
  */
-export function fireEvent(event: AnalyticsEvent, props?: AnalyticsProps) {
-  try {
-    // A passkey result the signup flow opened takes the identifier-free channel instead.
-    if (
-      event === "passkey_ceremony" &&
-      typeof props?.flow === "string" &&
-      SIGNUP_FLOWS.has(props.flow)
-    ) {
-      return fireSignupEvent({ event, props })
+export interface Analytics {
+  /**
+   * Opt-in consent gate. Fails closed: until the page binds the config-backed getter AND the user
+   * has granted consent (local config `analyticsConsent`), no event leaves the device. Three things
+   * do not pass through it: an onboarding event, the daily wallet ping among them, and a passkey
+   * result the signup flow opened, which carry no identifier (see `fireSignupEvent`), and a report
+   * the user submits by hand, which is its own consent.
+   */
+  bindConsent(granted: () => boolean): void
+  /** Demo mode (`?demo`) reads false regardless of consent: fixture-driven UI reviews and recordings must never pollute real metrics. */
+  enabled(): boolean
+  /**
+   * Anonymous per-device analytics id: the base id's `sid` derivation. Stable as long as the base
+   * persists (so cross-session funnels and retention are computable; wiped with site data), never
+   * derived from account material, UUID-shaped so the `session_id` wire field and server schema
+   * are untouched.
+   */
+  sessionId(): string
+  /**
+   * Separate wire id for error reports, so a report can never join the analytics history. Reports
+   * bypass the analytics consent gate and may quote raw tags or addresses in free text — under the
+   * analytics id, one report would de-anonymize the device's entire event stream. Domain separation
+   * keeps the two derivations unlinkable server-side; reports still correlate with each other
+   * (debugging needs that), just never with `/events` rows.
+   */
+  reportId(): string
+  /**
+   * The raw base id, for display and copy only (Settings → Support ID, ULT-741). Revealing it to
+   * support is the user's deliberate act of joining their event and error-report histories —
+   * support recomputes both derivations from it. Code must never put this value on the wire.
+   */
+  baseMetricsId(): string
+  /** The first page a visitor with no account sees in a tab. */
+  reportLanding(page: LandingPage): void
+  fireOnboardingEvent(event: OnboardingEvent, props?: AnalyticsProps): void
+  /**
+   * Fire-and-forget POST to the self-hosted zkmoney-api events table.
+   * Explicit allowlisted events only — no autocapture, no identify.
+   */
+  fireEvent(event: AnalyticsEvent, props?: AnalyticsProps): void
+  /**
+   * Paylink events take their own route: fireEvent posts to /events, whose lenient table has no
+   * peppered pid column, so a paylink hash landing there would be chain-joinable. No session id —
+   * the pid is the only join, deliberately.
+   */
+  firePaylinkEvent(event: PaylinkLifecycleEvent): void
+  /** True the first time `name` is asked for in this tab; tabs without storage answer true per page. */
+  firstInTab(name: string): boolean
+  /** True the first time `key` is asked for on this page. */
+  firstInPage(key: string): boolean
+  readonly landing: Landing
+  readonly passkeys: WalletPasskeys
+}
+
+export function createAnalytics(landing: Landing): Analytics {
+  let consentGranted: () => boolean = () => false
+  const enabled = () => !!analyticsUrl && !isDemoMode() && consentGranted()
+  const baseIdMemory: { id?: string } = {}
+  /**
+   * Base metrics identifier (ULT-740). Strictly local: it never leaves the device and no backend,
+   * Postgres table, or PostHog project ever sees it. Both wire ids derive from it one-way, so the
+   * server cannot link the event stream to the error-report stream — but a user who reveals the
+   * base id to support lets support recompute both derivations and join their two histories on
+   * purpose.
+   *
+   * Storage that throws (cookie blocking, private mode, quota) degrades to an in-memory id held for
+   * the page's lifetime. The memory cache is what keeps the degraded id STABLE: a fresh id per call
+   * would make every event look like a new device, silently inflating funnel and retention counts —
+   * worse than dropping the events. And an id lookup must never break the wallet action that fired
+   * the event, hence the swallowed catch.
+   */
+  const baseId = (): string => {
+    try {
+      let id = deviceStorage.getItem(BASE_ID_KEY)
+      if (!id) {
+        id = baseIdMemory.id ?? crypto.randomUUID()
+        deviceStorage.setItem(BASE_ID_KEY, id)
+        removeOlderAnalyticsIds()
+      }
+      return (baseIdMemory.id = id)
+    } catch {
+      return (baseIdMemory.id ??= crypto.randomUUID())
     }
-    if (!analyticsEnabled()) return
-    postJson("/events", {
+  }
+  const sessionId = () => deriveId(SID_DOMAIN, baseId())
+  const asked = new Set<string>()
+  const firstInPage = (key: string): boolean => {
+    if (asked.has(key)) return false
+    asked.add(key)
+    return true
+  }
+  const firstInTab = (name: string): boolean => {
+    const key = `zkm.once.${name}` as const
+    try {
+      if (tabStash.get(key)) return false
+      tabStash.set(key, "1")
+      return true
+    } catch {
+      return firstInPage(key)
+    }
+  }
+  const fireOnboardingEvent = (event: OnboardingEvent, props?: AnalyticsProps): void =>
+    fireSignupEvent({
       event,
-      session_id: sessionId(),
-      platform: "web",
-      app_version: appVersion,
-      props: { viewport: viewportBucket(), ...props },
+      props: ATTRIBUTED_EVENTS.has(event) ? { ...props, ...landing.attribution() } : props,
     })
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Optional analytics must never break the wallet action that fired it.
+  const fireEvent = (event: AnalyticsEvent, props?: AnalyticsProps): void => {
+    try {
+      // A passkey result the signup flow opened takes the identifier-free channel instead.
+      if (
+        event === "passkey_ceremony" &&
+        typeof props?.flow === "string" &&
+        SIGNUP_FLOWS.has(props.flow)
+      ) {
+        return fireSignupEvent({ event, props })
+      }
+      if (!enabled()) return
+      postJson("/events", {
+        event,
+        session_id: sessionId(),
+        platform: "web",
+        app_version: appVersion,
+        props: { viewport: viewportBucket(), ...props },
+      })
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+    } catch {
+      // Optional analytics must never break the wallet action that fired it.
+    }
+  }
+  return {
+    bindConsent(granted) {
+      consentGranted = granted
+    },
+    enabled,
+    sessionId,
+    reportId: () => deriveId(RID_DOMAIN, baseId()),
+    baseMetricsId: baseId,
+    reportLanding(page) {
+      if (firstInTab("landing_viewed")) fireOnboardingEvent("landing_viewed", { page })
+    },
+    fireOnboardingEvent,
+    fireEvent,
+    firePaylinkEvent(event) {
+      try {
+        if (!enabled()) return
+        postJson("/paylink-events", { ...event, app_version: appVersion })
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+      } catch {
+        // Same guarantee as fireEvent.
+      }
+    },
+    firstInTab,
+    firstInPage,
+    landing,
+    passkeys: createWalletPasskeys((props) => fireEvent("passkey_ceremony", props)),
   }
 }
 
-/**
- * Paylink events take their own route: fireEvent posts to /events, whose lenient table has no
- * peppered pid column, so a paylink hash landing there would be chain-joinable. No session id —
- * the pid is the only join, deliberately.
- */
-export function firePaylinkEvent(event: PaylinkLifecycleEvent) {
-  try {
-    if (!analyticsEnabled()) return
-    postJson("/paylink-events", { ...event, app_version: appVersion })
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Same guarantee as fireEvent.
-  }
+/** The wallet's entry provides its `Analytics` to every view under it. */
+export const AnalyticsContext = createContext<Analytics | null>(null)
+
+export function useAnalytics(): Analytics {
+  const analytics = useContext(AnalyticsContext)
+  if (!analytics)
+    throw new WalletError("invariant", "A view rendered outside the wallet's analytics")
+  return analytics
 }
 
 /** ms since the last call, or since creation: one call reads elapsed time, repeated calls lap a pipeline. */

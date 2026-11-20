@@ -97,6 +97,8 @@ import { createWalletPrompt } from "@obsidion/front-core"
 import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
 import { uiRoot } from "./uiRoot"
+import { testAnalytics } from "./analytics"
+import type { Analytics } from "../../src/lib/analytics"
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -114,6 +116,7 @@ type Core = {
   device: Device
   sessionLock: SessionLock
   current: CurrentSession
+  analytics: Analytics
 }
 
 /** `test/setup.ts` reloads its device keys before each test. */
@@ -132,7 +135,13 @@ export function testCore(): Core {
     const database = openDatabase(opfsBackend)
     const device = deviceState(database)
     void device.load().then(undefined, unopened)
-    holder[TEST_PAGE] = { database, device, sessionLock: sessionLock(), current: currentSession() }
+    holder[TEST_PAGE] = {
+      database,
+      device,
+      sessionLock: sessionLock(),
+      current: currentSession(),
+      analytics: testAnalytics(),
+    }
   }
   return holder[TEST_PAGE]
 }
@@ -143,7 +152,7 @@ export function pageOver(database: Database): Core {
   if (database === core.database) return core
   const device = deviceState(database)
   void device.load().then(undefined, unopened)
-  return { database, device, sessionLock: core.sessionLock, current: core.current }
+  return { ...core, database, device }
 }
 
 /** The suite page's open session, if any. */
@@ -199,7 +208,7 @@ function lazy<T extends object>(build: () => T): T {
 
 /** The browser's reporting and its reading of wallet and helper page failures, for a flow under test. */
 export const testPlatform = () => ({
-  ...browserHost(testCore().current),
+  ...browserHost(testCore().current, testCore().analytics),
   identityMap: browserIdentityMap,
   authErrors: browserAuthErrors,
   now: () => Date.now(),
@@ -219,7 +228,10 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const provers = browserProvers(noirWasm, browserHost(testCore().current).telemetry)
+  const provers = browserProvers(
+    noirWasm,
+    browserHost(testCore().current, testCore().analytics).telemetry,
+  )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
@@ -284,7 +296,7 @@ export function testPage(
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme,
     platform: lazy(() => ({
-      ...browserHost(testCore().current),
+      ...browserHost(testCore().current, testCore().analytics),
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,

@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
-import { fireEvent } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import { amountError } from "../../ui/format"
 import { BrandLockup } from "../../ui/BrandLockup"
 import { StyledQr } from "../../ui/StyledQr"
@@ -51,6 +51,7 @@ const demoCode = (tag: string, codes: ReceiveCodes) =>
  * saves or prints the permanent one.
  */
 export function ReceiveScreen() {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
@@ -78,7 +79,7 @@ export function ReceiveScreen() {
   const handOut = () => {
     if (!code || counted.current === code.requestId) return
     counted.current = code.requestId
-    fireEvent("request_created", {
+    analytics.fireEvent("request_created", {
       source: "link",
       amount_bucket: requestAmountBucket(code.amount),
     })
@@ -147,7 +148,7 @@ export function ReceiveScreen() {
         amountDisplay: String(amount),
         note: form.note.trim() || undefined,
       })
-      fireEvent("request_created", {
+      analytics.fireEvent("request_created", {
         source: "contact",
         amount_bucket: requestAmountBucket(amount),
       })

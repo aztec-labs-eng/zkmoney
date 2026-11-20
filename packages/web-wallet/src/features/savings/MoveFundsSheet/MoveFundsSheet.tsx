@@ -25,7 +25,7 @@ import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../../ui/PickerList/PickerList"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import {
   amountError,
   decimalInput,
@@ -173,6 +173,7 @@ export function MoveFundsSheet({
   holdingId?: string
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const txAmountCap = useTxAmountCap(session)
   const savings = useStore(session.savingsLine)
@@ -539,7 +540,7 @@ export function MoveFundsSheet({
         setPhase("confirm")
         return
       }
-      fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
       if (left.current) return
       showReportableError(e, "savings:move")
       setPhase("confirm")

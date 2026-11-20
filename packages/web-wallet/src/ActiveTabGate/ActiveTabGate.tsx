@@ -117,10 +117,10 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         await carryRetiredConfig(page.database)
         await page.device.load()
         // A boot failure reports under the saved consent, which the wallet database holds.
-        bindSavedConsent(page.device)
+        bindSavedConsent(page.analytics, page.device)
         // Checked once per page, after consent is bound so the check's events are sent. The wallet
         // database is named after the profile's rollup, which the check holds to L1's.
-        identity ??= verifiedIdentity(config, node, reads)
+        identity ??= verifiedIdentity(page.analytics, config, node, reads)
         l1RpcSimulates ??= assertCustomL1RpcSimulates(config)
         const [verified] = await Promise.all([identity, l1RpcSimulates])
         const store = await openPxeStore(verified, config.nodeEndpointDigest, page.activeTab)
@@ -167,6 +167,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
             page.chain.tokenImmutablesOf(token.toString()).read(),
           ),
           page.tabState,
+          page.analytics,
         ),
       )
       bindWalletAuth(page.auth, page.wallet, () => accountsOfSession(page.current))
@@ -304,14 +305,14 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 }
 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
-  const { config, activeTab } = page
+  const { config, activeTab, analytics } = page
   const shown = useRef(false)
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (shown.current) return
     shown.current = true
-    reportBootFailure(error, config, activeTab)
-  }, [error, config, activeTab])
+    reportBootFailure(analytics, error, config, activeTab)
+  }, [error, config, activeTab, analytics])
   return (
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}

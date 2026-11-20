@@ -3,13 +3,14 @@
 import { describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { decodeLinkFragment, encodePaylinkInline, LinkKind, Network } from "@obsidion/sdk"
+import { testAnalytics } from "../support/analytics"
 
 vi.stubGlobal("location", { origin: "https://wallet.zk.money" })
 
 const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/flows/shortLinks")
 const { browserHost } = await import("../../src/app/browserHost")
 const { currentSession } = await import("../../src/session/currentSession")
-const { links } = browserHost(currentSession())
+const { links } = browserHost(currentSession(), testAnalytics())
 
 const params = {
   secret: Fr.random(),

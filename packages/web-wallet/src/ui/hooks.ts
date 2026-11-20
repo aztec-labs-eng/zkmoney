@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
-import { failureCode, fireEvent } from "../lib/analytics"
-import { holdSigningFlow } from "../lib/passkeyTelemetry"
+import { failureCode, useAnalytics } from "../lib/analytics"
 import { useDomEffect } from "./useDomEffect"
 
 /**
@@ -38,6 +37,7 @@ export function useNextRoute(): string | undefined {
 export function useAsyncAction() {
   const [busy, setBusy] = useState(false)
   const latest = useRef(0)
+  const analytics = useAnalytics()
 
   const run = useCallback(
     async (fn: () => Promise<void>, actionName?: string, reportContext?: string) => {
@@ -49,12 +49,13 @@ export function useAsyncAction() {
         // Same context convention as the screens that own their own catch (e.g. "withdraw:submit");
         // reportContext groups several actions under one triage label without renaming them.
         showReportableError(e, reportContext ?? actionName ?? "action")
-        if (actionName) fireEvent("action_failed", { action: actionName, code: failureCode(e) })
+        if (actionName)
+          analytics.fireEvent("action_failed", { action: actionName, code: failureCode(e) })
       } finally {
         if (latest.current === mine) setBusy(false)
       }
     },
-    [],
+    [analytics],
   )
 
   return { busy, run }
@@ -100,15 +101,16 @@ export function useProvingOutcome(flow: string) {
   const attempt = useRef<{ stage: string } | undefined>(undefined)
   // Lets go of the flow this attempt's passkey signatures are reported under.
   const releaseFlow = useRef<(() => void) | undefined>(undefined)
+  const analytics = useAnalytics()
   const report = useCallback(
     (event: "proving_cancelled" | "proving_abandoned") => {
       releaseFlow.current?.()
       if (!attempt.current) return
       const { stage } = attempt.current
       attempt.current = undefined
-      fireEvent(event, { flow, stage })
+      analytics.fireEvent(event, { flow, stage })
     },
-    [flow],
+    [analytics, flow],
   )
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
@@ -126,7 +128,7 @@ export function useProvingOutcome(flow: string) {
       start: (stage: string) => {
         attempt.current = { stage }
         releaseFlow.current?.()
-        releaseFlow.current = holdSigningFlow(flow)
+        releaseFlow.current = analytics.passkeys.holdSigningFlow(flow)
       },
       updateStage: (stage: string) => {
         if (attempt.current) attempt.current.stage = stage
@@ -137,7 +139,7 @@ export function useProvingOutcome(flow: string) {
       },
       cancel: () => report("proving_cancelled"),
     }),
-    [report, flow],
+    [analytics, report, flow],
   )
 }
 

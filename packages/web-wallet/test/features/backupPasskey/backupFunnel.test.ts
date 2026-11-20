@@ -16,8 +16,13 @@ import { currentSession } from "../../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
-const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(currentSession())
+const { createAnalytics } = await import("../../../src/lib/analytics")
+const { captureLanding } = await import("../../../src/lib/trafficSource")
+const analytics = createAnalytics(captureLanding())
+const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
+  currentSession(),
+  analytics,
+)
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
 
@@ -30,7 +35,7 @@ const sent = () =>
   })
 
 beforeEach(() => {
-  bindAnalyticsConsent(() => true)
+  analytics.bindConsent(() => true)
   fetchSpy.mockClear()
 })
 

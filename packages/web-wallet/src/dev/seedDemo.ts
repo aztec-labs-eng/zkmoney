@@ -76,6 +76,7 @@ import { depositMock } from "./mockDeposit"
 import { payMock } from "./mockPay"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
+import type { Analytics } from "../lib/analytics"
 
 /**
  * Demo mode owns this origin's wallet state — seeding on top of whatever is there would duplicate
@@ -237,14 +238,16 @@ function urlMock(config: WebWalletConfig): DemoMock | undefined {
 }
 
 /**
- * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, and a
- * `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, the entry's
+ * `analytics`, and a `/dev/mock/` URL's mock over it; null when this origin holds a real wallet
+ * and was left untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
   boot: WebBootConfig,
   primed: PrimedReads = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
   pace?: Pace,
+  analytics?: Analytics,
 ): Promise<Page | null> {
   const { config } = boot
   const mock = urlMock(config)
@@ -255,6 +258,7 @@ export async function seedDemo(
     demoDepositAddress,
     primed,
     pace,
+    analytics,
     ...(mock && { screens }),
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(Date.now),
     loaders: {

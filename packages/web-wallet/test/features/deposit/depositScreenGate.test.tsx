@@ -2,7 +2,7 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
@@ -31,15 +31,9 @@ const aztec = { obsidionWallet: { networkId: "0xnet" } }
 const navigate = vi.hoisted(() => vi.fn())
 // What the rail observes at the address.
 const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
-const fireEvent = vi.hoisted(() => vi.fn())
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
 const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
-  fireOnboardingEvent: fireEvent,
-}))
 vi.mock("react-router-dom", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-router-dom")>()),
   useNavigate: () => navigate,
@@ -84,6 +78,14 @@ const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
 const deviceDb = testPage().database
+const { testAnalytics } = await import("../../support/analytics")
+// Both streams into one record, as the screen sends them.
+const fireEvent = vi.fn()
+const sends = [
+  vi.spyOn(testAnalytics(), "fireEvent").mockImplementation(fireEvent),
+  vi.spyOn(testAnalytics(), "fireOnboardingEvent").mockImplementation(fireEvent),
+]
+afterAll(() => sends.forEach((send) => send.mockRestore()))
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {

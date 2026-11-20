@@ -68,9 +68,9 @@ import { createPastUser } from "@obsidion/wallet-features/flows/registration/pas
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
-import { fireOnboardingEvent } from "../lib/analytics"
+import { createAnalytics, type Analytics } from "../lib/analytics"
+import { captureLanding } from "../lib/trafficSource"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
-import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import {
@@ -179,6 +179,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   tabState: Store<TabState>
   /** Whether this origin held no wallet database when the page started. */
   freshOrigin: FreshOrigin
+  /** The wallet entry's: every view before the Page reads the same one. */
+  analytics: Analytics
   /** The pre-sign-in screens' holds on the endpoints pill, which a reload would cut short. */
   endpointHolds: Store<number>
   /** The cache the L1 wallet's React hooks read through. */
@@ -253,6 +255,7 @@ export function openPage(
     primed,
     pace = pagePace(),
     freshOrigin = createFreshOrigin(),
+    analytics = createAnalytics(captureLanding()),
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
@@ -263,6 +266,8 @@ export function openPage(
     pace?: Pace
     /** The wallet entry's, which the boot started checking before this page existed. */
     freshOrigin?: FreshOrigin
+    /** The wallet entry's, which the views before this page already send through. */
+    analytics?: Analytics
     /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
     /** A demo page's reads in place of the remote ones. */
@@ -274,7 +279,7 @@ export function openPage(
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
-  const host = browserHost(current)
+  const host = browserHost(current, analytics)
   const platform = browserPlatform(config.network, pace, {
     ...host,
     provers: browserProvers(noirWasm, host.telemetry),
@@ -290,10 +295,10 @@ export function openPage(
     sessionLock: sessionLock(),
     current,
   }
-  bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
+  analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing },
+    { ...core, signing: prover.signing, analytics },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -362,6 +367,7 @@ export function openPage(
     activeTab: { attempts: 0 },
     tabState,
     freshOrigin,
+    analytics,
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
@@ -435,7 +441,8 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
         return recordAddress(passkeyMap, page.config.rpId, credentialId)
       },
       custody: registrationCustody,
-      registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
+      registrationCommitted: (changes) =>
+        registrationFunnel(page.analytics.fireOnboardingEvent)(changes),
       features: sessionTasks(page, webFront(page)),
       page,
       rollup: page.rollup,
@@ -448,7 +455,8 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
                 walletAuth(page.auth, ready, () => accountsOfSession(page.current)),
               createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,
-              backupRotationUnreadable: reportBackupRotationUnreadable,
+              backupRotationUnreadable: (row) =>
+                reportBackupRotationUnreadable(page.analytics, row),
               previousAccount: getPreviousAccountWatcher(),
             },
           }

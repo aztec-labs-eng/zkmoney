@@ -2,7 +2,7 @@ import { p256 } from "@noble/curves/p256"
 import type { SigningReport } from "@obsidion/front-core"
 import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
 import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
-import { activeSigningFlow, passkeyTelemetry } from "../../lib/passkeyTelemetry"
+import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
 
 /**
  * The passkey signed, but not with the key this browser holds for it. The recorded key is wrong —
@@ -58,6 +58,7 @@ export interface SigningSteering {
  * passkey attempt, named for the proving flow that holds the screen when the signature is asked for.
  */
 export function makeWebauthnSignFn(
+  passkeys: Pick<WalletPasskeys, "tracker" | "activeSigningFlow">,
   ceremony: PasskeyCeremony,
   rpId: string,
   credentialId: string,
@@ -67,12 +68,12 @@ export function makeWebauthnSignFn(
 ): (challenge: Buffer, opts?: SignChallengeOptions) => Promise<WebAuthnSignResult> {
   return async (challenge: Buffer, opts?: SignChallengeOptions) => {
     // Before any await: another flow can take the screen while the steering loads.
-    const flow = activeSigningFlow()
+    const flow = passkeys.activeSigningFlow()
     signing?.start()
     let result: WebAuthnSignResult
     try {
       const steer = await steering?.transports()
-      result = await passkeyTelemetry.track({ ceremony: "approve_tx", flow }, async (own) => {
+      result = await passkeys.tracker.track({ ceremony: "approve_tx", flow }, async (own) => {
         let assertion: PasskeyAssertResult
         try {
           assertion = await own(ceremony).assert({

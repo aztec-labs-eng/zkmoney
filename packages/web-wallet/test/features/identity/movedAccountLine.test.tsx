@@ -13,8 +13,9 @@ import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccou
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
+import { testAnalytics } from "../../support/analytics"
 
-const { storage } = browserHost(currentSession())
+const { storage } = browserHost(currentSession(), testAnalytics())
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 

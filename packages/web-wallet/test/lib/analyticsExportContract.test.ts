@@ -27,8 +27,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   decodePaylinkInline: (...args: unknown[]) => decodePaylinkInline(...args),
 }))
 
-const analytics = await import("../../src/lib/analytics")
+const { createAnalytics } = await import("../../src/lib/analytics")
+const { captureLanding } = await import("../../src/lib/trafficSource")
 const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+const analytics = createAnalytics(captureLanding())
 
 const SRC = join(__dirname, "../../src/")
 
@@ -149,8 +151,12 @@ function callSites(): { props: Sent[]; actions: { where: string; name: string }[
       if (runners.has(callee) && node.arguments[1]) {
         for (const name of strings(node.arguments[1]) ?? []) actions.push({ where, name })
       }
-      const onboarding = callee === "fireOnboardingEvent"
-      if ((callee !== "fireEvent" && !onboarding) || !node.arguments[0]) return
+      // A send is a call of the page analytics' member, through whichever path reaches it.
+      const fire = ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : callee
+      const onboarding = fire === "fireOnboardingEvent"
+      if ((fire !== "fireEvent" && !onboarding) || !node.arguments[0]) return
       for (const event of strings(node.arguments[0]) ?? []) {
         if (!node.arguments[1]) continue
         for (const [key, value] of entries(node.arguments[1])) {
@@ -246,12 +252,12 @@ describe("paylink bodies through the ingest route", () => {
         return new Response(null, { status: 204 })
       }),
     )
-    analytics.bindAnalyticsConsent(() => true)
+    analytics.bindConsent(() => true)
   })
 
   afterAll(async () => {
     vi.unstubAllGlobals()
-    analytics.bindAnalyticsConsent(() => false)
+    analytics.bindConsent(() => false)
     await server.close()
   })
 

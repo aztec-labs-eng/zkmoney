@@ -93,14 +93,22 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   vi.resetModules()
   vi.stubEnv("VITE_ZKMONEY_API_URL", backend.urls[environment])
   vi.stubEnv("VITE_APP_VERSION", "1.2.3")
-  const analytics = await import("../../src/lib/analytics")
+  const { AnalyticsContext, createAnalytics } = await import("../../src/lib/analytics")
+  const { captureLanding } = await import("../../src/lib/trafficSource")
   const errors = await import("../../src/errors/errorModal")
   const Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
-  analytics.bindAnalyticsConsent(() => consent)
+  const analytics = createAnalytics(captureLanding())
+  analytics.bindConsent(() => consent)
   // Its own root, from the same module registry as the host, so the host sees the root's layers.
   const page = (await import("../support/uiRoot")).uiRoot(container)
   root = page
-  act(() => page.render(<Host network={Network.SANDBOX} />))
+  act(() =>
+    page.render(
+      <AnalyticsContext.Provider value={analytics}>
+        <Host network={Network.SANDBOX} />
+      </AnalyticsContext.Provider>,
+    ),
+  )
   return { analytics, errors }
 }
 
@@ -140,7 +148,7 @@ describe("Report button through real ingest and Postgres", () => {
     ["production", true],
   ] as const)("stores the %s report with analytics consent %s", async (environment, consent) => {
     const { analytics, errors } = await wallet(environment, consent)
-    expect(analytics.analyticsEnabled()).toBe(consent)
+    expect(analytics.enabled()).toBe(consent)
     const before = await backend.rows(environment)
     act(() =>
       errors.showReportableError(

@@ -25,7 +25,7 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import walletIcon from "../../../assets/deposit/wallet-line.svg"
-import { fireEvent } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useSession } from "../../../session/session"
@@ -232,6 +232,7 @@ export function WithdrawFlow({
   /** Where it opens, in place of its first step. */
   start?: WithdrawStart
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const { page } = session
   const { config } = page
@@ -292,7 +293,7 @@ export function WithdrawFlow({
   const [replacing, setReplacing] = useState(false)
   const [keep, setKeep] = useState(true)
   const usingSaved = onEtherfi && !!savedEtherfi && !replacing
-  useOpened(() => onEtherfi && fireEvent("withdraw_opened", { method: "etherfi" }))
+  useOpened(() => onEtherfi && analytics.fireEvent("withdraw_opened", { method: "etherfi" }))
 
   // The address and ether.fi steps read the field; later steps read the chosen address.
   const search = query.trim()

@@ -35,7 +35,7 @@ import {
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
-import { failureCode, fireEvent } from "../../../lib/analytics"
+import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../../ui/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../../ui/format"
 import {
@@ -244,6 +244,7 @@ function DepositScreenBody({
   intent: SipaIntentName
   start?: DepositStart
 }) {
+  const analytics = useAnalytics()
   const navigate = useNavigate()
   const session = useSession()
   const identity = useStore(session.identity).value
@@ -279,7 +280,9 @@ function DepositScreenBody({
   const location = useLocation()
   const startDeposit = !!(location.state as { startDeposit?: boolean } | null)?.startDeposit
   const startKey = startDeposit && !onClose ? location.key : undefined
-  useOpened(() => fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined))
+  useOpened(() =>
+    analytics.fireEvent("deposit_sheet_opened", owed ? { registration: true } : undefined),
+  )
   // Filled below once this render's callbacks exist: the flow reads it when the wallet changes.
   const screenInputs = {} as DepositScreenInputs
   const steps = useScreenFlow(screenInputs, (latest) =>
@@ -409,7 +412,7 @@ function DepositScreenBody({
       .catch((e) => {
         if (stale) return
         console.warn("[deposit] fee quote failed:", e)
-        fireEvent("action_failed", { action: "deposit:facts", code: failureCode(e) })
+        analytics.fireEvent("action_failed", { action: "deposit:facts", code: failureCode(e) })
         setFactsFailed(true)
       })
     return () => {

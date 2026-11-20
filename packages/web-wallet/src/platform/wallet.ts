@@ -14,7 +14,7 @@ import {
   type SendTurns,
 } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
-import { fireEvent } from "../lib/analytics"
+import type { Analytics } from "../lib/analytics"
 import { provingDevice } from "../lib/provingDevice"
 import type { PxeBootTarget } from "../ui/PxeBoot"
 import { barretenbergWasm } from "./barretenberg"
@@ -104,10 +104,11 @@ async function boot(
   create: CreateWallet,
   contractService: ContractServiceFactory,
   tab: ReadonlyStore<TabState>,
+  analytics: Analytics,
 ) {
   try {
     const wallet = await create(node, target, barretenbergWasm(), contractService)
-    fireEvent("pxe_boot_completed", {
+    analytics.fireEvent("pxe_boot_completed", {
       duration_ms: Math.round(performance.now() - target.bootStartedAt),
       attempts: target.attempts,
       ...provingDevice(),
@@ -127,7 +128,7 @@ async function boot(
 
 /**
  * The page wallet's boot over the active tab's `target`, the wallet built by `create`; `tab` says
- * whether this page still runs the wallet.
+ * whether this page still runs the wallet, and `analytics` hears that it booted.
  */
 export const pxeBoot =
   (
@@ -135,6 +136,7 @@ export const pxeBoot =
     target: PxeTarget,
     create: CreateWallet,
     tab: ReadonlyStore<TabState>,
+    analytics: Analytics,
   ): OpenWallet =>
   (contractService) =>
-    boot(node, target, create, contractService, tab)
+    boot(node, target, create, contractService, tab, analytics)

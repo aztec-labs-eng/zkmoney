@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, fireEvent } from "../../lib/analytics"
+import { failureCode, useAnalytics } from "../../lib/analytics"
 import { Modal } from "../../ui/Modal"
 import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { useSession } from "../../session/session"
@@ -18,6 +18,7 @@ export function CancelRequestLinkModal({
   requestId: string
   onClose: () => void
 }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const [busy, setBusy] = useState(false)
   // The row settled or left the list while this sat open, so there is nothing to cancel.
@@ -33,7 +34,10 @@ export function CancelRequestLinkModal({
       }
       setGone(true)
     } catch (cause) {
-      fireEvent("action_failed", { action: "request-link:remove", code: failureCode(cause) })
+      analytics.fireEvent("action_failed", {
+        action: "request-link:remove",
+        code: failureCode(cause),
+      })
       showReportableError(cause, "request-link:remove")
     } finally {
       setBusy(false)

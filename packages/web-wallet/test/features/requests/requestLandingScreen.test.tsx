@@ -42,17 +42,12 @@ function fragmentFor(over: Partial<RequestInlinePacket> = {}): string {
   })
 }
 
-const { resolve, tagLookup, portal, fireEvent } = vi.hoisted(() => ({
-  fireEvent: vi.fn(),
+const { resolve, tagLookup, portal } = vi.hoisted(() => ({
   resolve: vi.fn(),
   tagLookup: vi.fn(),
   portal: vi.fn(),
 }))
 
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent,
-}))
 vi.mock("../../../src/config/env", async () => {
   const { http } = await import("viem")
   return {
@@ -155,7 +150,6 @@ describe("RequestLandingScreen accountless landing", () => {
   beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     resolve.mockReset()
-    fireEvent.mockReset()
     tagLookup.mockReset()
     tagLookup.mockImplementation(async (tag: string) => ({
       status: tag === "nobody" ? "notFound" : "resolved",

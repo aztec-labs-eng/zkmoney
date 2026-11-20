@@ -18,7 +18,7 @@ import {
   providerSlugFor,
   windowsReleaseFromHints,
 } from "@obsidion/passkey-web"
-import { fireEvent } from "./analytics"
+import type { Analytics } from "./analytics"
 
 /**
  * Backup passkey reporters: one `backup_passkey_add` per add attempt, one `backup_passkey_sign_in`
@@ -69,6 +69,7 @@ function otherAaguid(facts: BackupPasskeyFacts | undefined): string | undefined 
 }
 
 function reportBackupPasskeyAdd(
+  analytics: Analytics,
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts | undefined,
   windowsRelease: "10" | "11" | undefined,
@@ -78,7 +79,7 @@ function reportBackupPasskeyAdd(
   // Telemetry never fails the add.
   bestEffortSync(
     () =>
-      fireEvent("backup_passkey_add", {
+      analytics.fireEvent("backup_passkey_add", {
         outcome,
         provider: facts?.provider ?? "unknown",
         device_bound: facts?.deviceBound,
@@ -100,6 +101,7 @@ function reportBackupPasskeyAdd(
  * whose response failed to decode still names the passkey. `context` rides on the report.
  */
 export async function trackBackupPasskeyAdd<T>(
+  analytics: Analytics,
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
   context?: BackupAddContext,
 ): Promise<T> {
@@ -125,6 +127,7 @@ export async function trackBackupPasskeyAdd<T>(
   } catch (error) {
     const known = facts ?? (saved && backupAnswerFacts(saved))
     reportBackupPasskeyAdd(
+      analytics,
       backupPasskeyOutcomeFor(error),
       known,
       await windowsRelease,
@@ -133,12 +136,13 @@ export async function trackBackupPasskeyAdd<T>(
     )
     throw error
   }
-  reportBackupPasskeyAdd("succeeded", facts, await windowsRelease, context)
+  reportBackupPasskeyAdd(analytics, "succeeded", facts, await windowsRelease, context)
   return result
 }
 
 /** One call per sign-in whose answering key is a backup passkey, once its outcome is known. */
 export function reportBackupPasskeySignIn(
+  analytics: Analytics,
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts = { provider: "unknown" },
   route?: BackupSignInRoute,
@@ -146,7 +150,7 @@ export function reportBackupPasskeySignIn(
   // Telemetry never fails a sign-in.
   bestEffortSync(
     () =>
-      fireEvent("backup_passkey_sign_in", {
+      analytics.fireEvent("backup_passkey_sign_in", {
         outcome,
         provider: facts.provider,
         device_bound: facts.deviceBound,
@@ -157,8 +161,11 @@ export function reportBackupPasskeySignIn(
   )
 }
 
-export function reportBackupRotationUnreadable(row: UnreadableRotationRow): void {
-  fireEvent("backup_rotation_unreadable", {
+export function reportBackupRotationUnreadable(
+  analytics: Analytics,
+  row: UnreadableRotationRow,
+): void {
+  analytics.fireEvent("backup_rotation_unreadable", {
     phase: row.phase,
     outcome: row.outcome,
     unswept: row.unswept,

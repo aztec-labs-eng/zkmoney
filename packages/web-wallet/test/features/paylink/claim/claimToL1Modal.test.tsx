@@ -8,8 +8,6 @@ import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"
 import { pageRoot } from "../../../support/page"
 
-vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
-
 const m = vi.hoisted(() => ({
   verify: vi.fn(),
   caller: vi.fn(async (_tuple: unknown, payee: string, _payout: string) => ({ bound: payee })),

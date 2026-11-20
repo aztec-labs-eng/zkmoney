@@ -15,6 +15,7 @@ import { committed, seedDeviceKeys } from "../../support/page"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { remember } from "../../support/signIn"
 import { asBrowser, signInSuite } from "../../support/signInFlow"
+import { testAnalytics } from "../../support/analytics"
 
 signInSuite()
 
@@ -33,7 +34,10 @@ const UA = {
   iosInstagram:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
 }
-const platform = { ...browserHost(currentSession()), authErrors: browserAuthErrors }
+const platform = {
+  ...browserHost(currentSession(), testAnalytics()),
+  authErrors: browserAuthErrors,
+}
 const classify = (e: unknown, kind: SignInKind = "enter") =>
   classifyEntryFailure(platform, e, kind, "alice")
 const closed = () => new DOMException("closed", "NotAllowedError")

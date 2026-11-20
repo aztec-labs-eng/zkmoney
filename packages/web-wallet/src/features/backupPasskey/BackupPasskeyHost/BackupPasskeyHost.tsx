@@ -1,3 +1,4 @@
+import { useAnalytics } from "../../../lib/analytics"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -19,7 +20,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { holdSigningFlow } from "../../../lib/passkeyTelemetry"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { handOffAccount, useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../../ui/useScreenFlow"
@@ -217,6 +217,7 @@ export function BackupPasskeyScreens({
   onClose,
   from,
 }: HostProps & { saved: BackupRotationState; flow: FlowDeps; walletBuilt: boolean }) {
+  const analytics = useAnalytics()
   const session = useSession()
   const { telemetry } = session.page.platform
   const record = pendingRecord(keys, saved)
@@ -278,7 +279,7 @@ export function BackupPasskeyScreens({
   ) => {
     setBusy(true)
     setFailure(undefined)
-    const release = SIGNING.has(step) ? holdSigningFlow("backup") : undefined
+    const release = SIGNING.has(step) ? analytics.passkeys.holdSigningFlow("backup") : undefined
     try {
       await action()
     } catch (err) {

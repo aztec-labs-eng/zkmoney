@@ -5,17 +5,18 @@ import { FORWARDED_PROPS } from "../../../../backend/zkmoney-api/src/routes/even
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-const { bindAnalyticsConsent, fireEvent } = await import("../../../src/lib/analytics")
-const { firstInTab } = await import("../../../src/lib/trafficSource")
+const { createAnalytics } = await import("../../../src/lib/analytics")
+const { captureLanding } = await import("../../../src/lib/trafficSource")
 const { platformStorage } = await import("../../../src/platform/storage/platformStorage")
 const f = await import("@obsidion/wallet-features/flows/migration/useMigrationFunnel")
+
+const A = "0xabc"
+const analytics = createAnalytics(captureLanding())
 const P = {
-  telemetry: { event: fireEvent, firstInTab },
+  telemetry: { event: analytics.fireEvent, firstInTab: analytics.firstInTab },
   storage: platformStorage,
   now: () => Date.now(),
 }
-
-const A = "0xabc"
 const halted = { id: "run-1", phase: "needsAttention", halt: "reverted" } as MetadataMigrationRecord
 const sent = () =>
   fetchSpy.mock.calls.map(([, init]) => {
@@ -28,12 +29,12 @@ beforeEach(() => {
   f.__newPageLoadForTests()
   localStorage.clear()
   sessionStorage.clear()
-  bindAnalyticsConsent(() => true)
+  analytics.bindConsent(() => true)
   fetchSpy.mockClear()
 })
 
 it("sends nothing without consent", () => {
-  bindAnalyticsConsent(() => false)
+  analytics.bindConsent(() => false)
   f.reportMigrationPrompted(P, A, "shown", { source: "v6", legs: 1 })
   f.reportMigrationStart(P, A, { legs: 1 })
   expect(fetchSpy).not.toHaveBeenCalled()
