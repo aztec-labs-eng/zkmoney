@@ -141,13 +141,19 @@ describe("doubler reads", () => {
     const snapshot = { game: g, config, pending: undefined, holding: false }
     expect(doublerScene(snapshot, ends - 1)).toEqual({ kind: "open", pot: g.pot, endsAt: ends })
     expect(doublerScene(snapshot, ends)).toEqual({ kind: "expired" })
-    expect(doublerScene({ ...snapshot, game: game({ pot: 0n }) }, 0)).toEqual({ kind: "expired" })
     expect(
       doublerScene(
         { game: game({ stake: g.pot }), config, pending: pending({ mine: false }), holding: false },
         ends + 1,
       ),
     ).toEqual({ kind: "pending", mine: false, landsAt: undefined })
+  })
+
+  it("shows no open pot, not an expired one, when a win left the treasury unable to reseed it", () => {
+    const g = game({ pot: 0n })
+    const snapshot = { game: g, config, pending: undefined, holding: false }
+    expect(doublerScene(snapshot, 0)).toEqual({ kind: "empty" })
+    expect(doublerScene(snapshot, Number(g.openedAt + POT_TTL_S) * 1000)).toEqual({ kind: "empty" })
   })
 })
 

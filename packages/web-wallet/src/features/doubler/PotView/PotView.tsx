@@ -5,7 +5,6 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import type { DoublerConfig } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
-import { BrandLockup } from "../../../ui/BrandLockup"
 import {
   countdown,
   doublerAmount,
@@ -16,6 +15,7 @@ import {
 } from "../doubler"
 import sides from "../doubler.copy"
 import { DoublerCoin } from "../DoublerCoin/DoublerCoin"
+import { GameExplainer } from "../GameExplainer/GameExplainer"
 import shared from "../doubler.module.css"
 import copy from "./PotView.copy"
 import styles from "./PotView.module.css"
@@ -59,14 +59,16 @@ export function PotView({
   const odds = fmt(copy.odds, { stake: amount, payout: doublerAmount(winPayout(stake, config)) })
   return (
     <div className={shared.screen}>
-      <BrandLockup />
       <div className={shared.hero}>
         <DoublerCoin heads size={96} />
         <div className={styles.kicker}>{sides.names[config.variant]}</div>
         <div className={shared.big} data-testid="doubler-pot">
           {amount}
         </div>
-        <div className={styles.sub}>{scene.kind === "expired" ? copy.expired : odds}</div>
+        <div className={styles.sub}>
+          {scene.kind === "expired" ? copy.expired : scene.kind === "empty" ? copy.empty : odds}
+        </div>
+        {scene.kind === "empty" && <div className={shared.muted}>{copy.emptyNote}</div>}
         {scene.kind === "open" && scene.endsAt !== undefined && (
           <div className={shared.muted}>
             {fmt(copy.endsIn, { time: countdown(scene.endsAt - now) })}
@@ -138,7 +140,7 @@ export function PotView({
       {withdrawError && (
         <div className={styles.error}>{errorMessage(new WalletError(withdrawError))}</div>
       )}
-      {scene.kind !== "expired" && hold?.by !== "you" && (
+      {(scene.kind === "open" || scene.kind === "pending") && hold?.by !== "you" && (
         <PrimaryGradientButton
           title={
             playPot !== undefined ? fmt(copy.play, { amount: doublerAmount(playPot) }) : copy.busy
@@ -148,6 +150,7 @@ export function PotView({
           testId="doubler-play"
         />
       )}
+      <GameExplainer variant={config.variant} />
     </div>
   )
 }

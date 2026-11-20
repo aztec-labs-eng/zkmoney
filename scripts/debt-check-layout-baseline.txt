@@ -23,7 +23,6 @@ cycle features/deposit -> features/migration  # ZKM-1881
 cycle features/deposit -> features/operations  # ZKM-1881
 cycle features/deposit -> features/requests  # ZKM-1881
 cycle features/deposit -> features/withdraw  # ZKM-1881
-cycle features/doubler -> features/operations  # ZKM-1881
 cycle features/identity -> features/contacts  # ZKM-1881
 cycle features/identity -> features/paylink  # ZKM-1881
 cycle features/limits -> features/allowance  # ZKM-1881
@@ -51,7 +50,6 @@ cycle features/paylink -> features/allowance  # ZKM-1881
 cycle features/paylink -> features/backupPasskey  # ZKM-1881
 cycle features/paylink -> features/broadcasts  # ZKM-1881
 cycle features/paylink -> features/contacts  # ZKM-1881
-cycle features/paylink -> features/doubler  # ZKM-1881
 cycle features/paylink -> features/limits  # ZKM-1881
 cycle features/paylink -> features/migration  # ZKM-1881
 cycle features/paylink -> features/onboarding  # ZKM-1881

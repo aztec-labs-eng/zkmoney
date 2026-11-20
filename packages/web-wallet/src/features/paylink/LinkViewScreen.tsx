@@ -4,7 +4,6 @@ import { serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
-  decodeDoublerInline,
   decodeLinkFragment,
   encodePaylinkInline,
   getHardcodedArtifact,
@@ -27,26 +26,16 @@ import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
-import { DoublerLinkView, ShortDoublerView } from "../doubler/DoublerLinkView/DoublerLinkView"
 
 /**
- * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
+ * `/link#fragment` for a paylink (a game's link is `LinkRoute`'s). A short link's fragment is looked up on chain first and replaced by the full
  * link, so everything past this point reads the full fragment.
  */
 export function LinkViewScreen() {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
   const short = useMemo(() => decodeLinkFragment(fragment), [fragment])
-  const doubler = useMemo(() => {
-    try {
-      return decodeDoublerInline(fragment)
-    } catch {
-      return undefined
-    }
-  }, [fragment])
   if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
-  if (short?.kind === LinkKind.Doubler) return <ShortDoublerView seed={short.seed} />
-  if (doubler) return <DoublerLinkView link={doubler} fragment={fragment} />
   return <FullLinkView fragment={fragment} />
 }
 

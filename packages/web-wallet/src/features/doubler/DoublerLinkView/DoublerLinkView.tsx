@@ -6,10 +6,9 @@ import { useStore } from "@obsidion/front-core/react"
 import { encodeDoublerInline, resolveShortDoubler, type DoublerLink } from "@obsidion/sdk"
 import { enteredIdentity } from "../../../session/account"
 import { chainOf, useSession } from "../../../session/session"
-import { OnboardingLayout } from "../../../ui/OnboardingLayout"
-import { BootSplash } from "../../../ui/PxeBoot"
 import { useShortLinkLookup } from "../../shortLinks"
 import { DoublerScreen } from "../DoublerScreen/DoublerScreen"
+import { GameLoading } from "../GameLoading/GameLoading"
 
 export function ShortDoublerView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
@@ -25,18 +24,33 @@ export function ShortDoublerView({ seed }: { seed: Uint8Array }) {
     }
   }, [session, walletBuilt, contracts, seed])
   useShortLinkLookup(resolve, (fragment) => navigate(`/link#${fragment}`, { replace: true }))
-  return <BootSplash />
+  // The game's frame shows while its link is looked up: its kind is known once the lookup lands.
+  return <GameLoading variant={undefined} />
 }
 
 export function DoublerLinkView({ link, fragment }: { link: DoublerLink; fragment: string }) {
-  const { identity, device, page } = useSession()
+  const { identity, device, page, doubler } = useSession()
   // Pinned to this mount, as the paylink page's.
   const [account] = useState(
     () => enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId) !== null,
   )
+  // The game's kind is its class: known from the bundled artifacts, long before the game is read.
+  const classic = useStore(doubler.classId("classic"))
+  const pot = useStore(doubler.classId("pot"))
+  const classId = link.classId.toString().toLowerCase()
+  const variant =
+    pot.status === "ready" && pot.value.toLowerCase() === classId
+      ? "pot"
+      : classic.status === "ready" && classic.value.toLowerCase() === classId
+      ? "classic"
+      : undefined
   return (
-    <OnboardingLayout>
-      <DoublerScreen key={fragment} link={link} fragment={fragment} account={account} />
-    </OnboardingLayout>
+    <DoublerScreen
+      key={fragment}
+      link={link}
+      fragment={fragment}
+      account={account}
+      variant={variant}
+    />
   )
 }

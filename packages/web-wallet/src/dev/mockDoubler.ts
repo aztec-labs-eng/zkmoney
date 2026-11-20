@@ -2,7 +2,8 @@
  * Dev `/dev/mock/doubler/<name>[?wait=<s>]`: the doubler screen over a fake client, for screenshots
  * only. Each mock starts the game where its name says; a play lands `wait` seconds later, won or
  * lost as the mock says. An `admin` mock's game is this wallet's, so its treasury shows and a
- * withdrawal lands `wait` seconds later. `/dev/mock/game/<name>[?wait=<s>]` is the Games page:
+ * withdrawal lands `wait` seconds later. `read=<s>` holds the game's first read that long, to show the
+ * frame it loads in. `/dev/mock/game/<name>[?wait=<s>]` is the Games page:
  * `games` lists the games this wallet opened, one of them made with an older class, `empty` lists
  * none, and `open` and `failed` set up a new game over a fake open. Nothing here reads or writes a
  * chain.
@@ -52,6 +53,8 @@ interface MockDef {
   holder?: "mine" | "other"
   /** This wallet's withdrawal of the pot it holds reverts. */
   withdrawFails?: true
+  /** A win emptied the treasury, so no pot reopened. */
+  empty?: true
 }
 
 export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
@@ -70,6 +73,8 @@ export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
   "doubler-held-fails": { wins: true, pot: true, holder: "mine", withdrawFails: true },
   "doubler-other": { wins: true, pot: true, holder: "other" },
   "history": { wins: true, hoursLeft: 30, history: true },
+  "empty": { wins: true, hoursLeft: 30, empty: true, history: true },
+  "empty-admin": { wins: true, hoursLeft: 30, empty: true, admin: true },
 }
 
 /** What a mock win pays: the pot and its stake, less a 2.5% cut. */
@@ -113,11 +118,14 @@ const PAST: DoublerPastFlip[] = [
 const MINE = AztecAddress.fromBigIntUnsafe(0xb1n)
 const OTHER = AztecAddress.fromBigIntUnsafe(0xb2n)
 
-/** The mock's link, which the dev route opens. */
-function mockDoublerFragment(config: Pick<WebWalletConfig, "l1ChainId">): string {
+/** The mock's link, which the dev route opens: its class is the game's, as a real link's. */
+async function mockDoublerFragment(
+  config: Pick<WebWalletConfig, "l1ChainId">,
+  variant: DoublerConfig["variant"],
+): Promise<string> {
   return encodeDoublerInline({
     secret: new Fr(1n),
-    classId: new Fr(2n),
+    classId: await doublerClassId(variant),
     chainId: config.l1ChainId,
     rollupVersion: 1,
     seed: Uint8Array.from({ length: 16 }, (_, i) => i * 7),
@@ -149,8 +157,8 @@ function fakeDoubler(def: MockDef, wait: number) {
   }
   const opened = now() - 172_800n + BigInt(Math.round((def.hoursLeft ?? 40) * 3600))
   let game: DoublerGame = {
-    pot: POT,
-    treasury: 1_000n * E,
+    pot: def.empty ? 0n : POT,
+    treasury: def.empty ? 0n : 1_000n * E,
     openedAt: opened,
     stake: 0n,
     heads: true,
@@ -306,6 +314,14 @@ export function doublerMock(name: string, query: URLSearchParams): DemoMock | un
   if (!def) return undefined
   const wait = Math.max(8, Number(query.get("wait") ?? 20))
   const { client, reveal } = fakeDoubler(def, wait)
+  const read = Number(query.get("read") ?? 0) * 1_000
+  const game = client.game
+  let held = read > 0
+  client.game = async () => {
+    if (held) await sleep(read)
+    held = false
+    return game()
+  }
   return {
     connected: false,
     loaders: {
@@ -314,7 +330,9 @@ export function doublerMock(name: string, query: URLSearchParams): DemoMock | un
       slotGrid: async () => ({ l1GenesisTime: 0, slotDuration: SLOT_S }),
       doublerRowBase,
     },
-    seed: async (session) => ({ doubler: mockDoublerFragment(session.page.config) }),
+    seed: async (session) => ({
+      doubler: await mockDoublerFragment(session.page.config, def.pot ? "pot" : "classic"),
+    }),
   }
 }
 

@@ -3,6 +3,9 @@ export default {
   play: "Play {amount}",
   endsIn: "Ends in {time}",
   expired: "This pot expired",
+  // Proposed copy, pending review.
+  empty: "No open pot: the treasury is empty",
+  emptyNote: "A new pot opens once the game's owner funds it.",
   yourFlip: "Your flip lands in {time}",
   otherFlip: "A flip lands in {time}",
   landing: "A flip is landing",

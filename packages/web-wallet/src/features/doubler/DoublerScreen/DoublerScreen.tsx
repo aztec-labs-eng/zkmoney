@@ -1,7 +1,6 @@
 /** A doubler link's screen: the pot, the side sheet, the flip in the air, and how it landed. */
 import { useStore } from "@obsidion/front-core/react"
-import type { DoublerLink } from "@obsidion/sdk"
-import { Spinner } from "@obsidion/web-ds"
+import type { DoublerConfig, DoublerLink } from "@obsidion/sdk"
 import { useNavigate } from "react-router-dom"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
@@ -19,6 +18,7 @@ import {
 import sides from "../doubler.copy"
 import shared from "../doubler.module.css"
 import { FlipView } from "../FlipView/FlipView"
+import { GameLoading } from "../GameLoading/GameLoading"
 import { PotView } from "../PotView/PotView"
 import { HistorySection } from "../HistorySection/HistorySection"
 import { ResultView } from "../ResultView/ResultView"
@@ -33,12 +33,15 @@ export function DoublerScreen({
   link,
   fragment,
   account,
+  variant,
 }: {
   link: DoublerLink
   /** The full link's fragment. */
   fragment: string
   /** A signed-in account is here: a visitor signs up to play. */
   account: boolean
+  /** The game's kind, from its link's class before any read; undefined until known, or for an older class. */
+  variant?: DoublerConfig["variant"]
 }) {
   const navigate = useNavigate()
   const session = useSession()
@@ -47,12 +50,7 @@ export function DoublerScreen({
   const read = useStore(session.doubler.snapshot(fragment))
   const now = useStore(session.page.seconds)
 
-  if (read.status === "pending")
-    return (
-      <div className={styles.status}>
-        <Spinner size={20} />
-      </div>
-    )
+  if (read.status === "pending") return <GameLoading variant={variant} />
   if (read.status === "failed")
     return (
       <div className={styles.status}>

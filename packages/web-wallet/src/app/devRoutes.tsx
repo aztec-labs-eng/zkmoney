@@ -18,6 +18,7 @@ import { decodeDoublerInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
+import { GameLinkFrame } from "./LinkRoute/LinkRoute"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game"
@@ -233,6 +234,8 @@ const DOUBLER_MOCKS = {
   "admin": { group: DOUBLER, about: "Your game: its treasury shows, and a withdrawal lands" },
   "admin-failed": { group: DOUBLER, about: "Your game: the treasury withdrawal fails" },
   "history": { group: DOUBLER, about: "Six past flips under the pot, two of them yours" },
+  "empty": { group: DOUBLER, about: "A win emptied the treasury: no pot is open" },
+  "empty-admin": { group: DOUBLER, about: "Your game, its treasury empty: no pot is open" },
   "doubler-won": { group: DOUBLER, about: "Doubler: play and win, then hold or withdraw the pot" },
   "doubler-lost": { group: DOUBLER, about: "Doubler: play and lose: the pot doubles" },
   "doubler-held": { group: DOUBLER, about: "Doubler: you hold the pot; the withdrawal lands" },
@@ -307,7 +310,9 @@ export function DevMock({
     )
   if (area === "doubler" && screens.doubler)
     return (
-      <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
+      <GameLinkFrame>
+        <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
+      </GameLinkFrame>
     )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }

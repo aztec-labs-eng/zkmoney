@@ -54,7 +54,10 @@ export interface RevealedFlip {
 export type DoublerScene =
   /** `endsAt`: when the house's pot expires; a player's pot never does. */
   | { kind: "open"; pot: bigint; endsAt: number | undefined }
+  /** The house's pot timed out. */
   | { kind: "expired" }
+  /** No pot is open: the treasury could not reseed it after a win. */
+  | { kind: "empty" }
   | { kind: "pending"; mine: boolean; landsAt: number | undefined }
 
 /** `$40` / `$0.50`: a game amount, in the wallet's stablecoin units. */
@@ -108,7 +111,7 @@ export function doublerScene(snapshot: DoublerSnapshot, now: number): DoublerSce
       mine: pending?.mine ?? false,
       landsAt: flipLandsAt(snapshot),
     }
-  if (game.pot === 0n) return { kind: "expired" }
+  if (game.pot === 0n) return { kind: "empty" }
   if (!game.holder.isZero()) return { kind: "open", pot: game.pot, endsAt: undefined }
   const endsAt = Number(game.openedAt + POT_TTL_S) * 1000
   return now >= endsAt ? { kind: "expired" } : { kind: "open", pot: game.pot, endsAt }
