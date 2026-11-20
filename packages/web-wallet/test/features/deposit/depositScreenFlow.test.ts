@@ -266,6 +266,15 @@ describe("the deposit modal's sheet", () => {
     expect(flow.state.get().awaiting).toBe(false)
   })
 
+  it("shows the copied note when the address is copied again while the sheet waits", () => {
+    const { flow, seconds } = world({ sheetCoin: "DAI", awaiting: true })
+    flow.coin("DAI")
+    flow.copied()
+    expect(flow.state.get()).toMatchObject({ copied: true, awaiting: true })
+    seconds.set(COPIED_MS + 1_000)
+    expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
+  })
+
   it("reopens the last coin's sheet where it was; another coin starts at its address", () => {
     const { flow } = world({ lastReadAt: 100, sheetCoin: "DAI", awaiting: true })
     flow.coin("DAI")

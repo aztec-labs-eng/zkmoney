@@ -77,7 +77,7 @@ export interface DepositScreenFlow extends ScreenFlow {
   shut(kind: DepositSheet["kind"]): void
   /** Closes the deposit modal and every sheet over it. */
   close(): void
-  /** The address was copied: after the copied note, the sheet waits for the funds. */
+  /** The address was copied: after the copied note, the sheet waits for the funds, or goes on waiting. */
   copied(): void
   /** Back to the address: a copy's pending hand-off goes with it. */
   showAddress(): void
@@ -253,7 +253,6 @@ export function openDepositScreenFlow(
       if (startKey !== undefined) clearStart()
     },
     copied() {
-      if (state.get().awaiting) return
       dropHandOff()
       dispatch({ type: "copied", on: true })
       const due = clock.now() + COPIED_MS
