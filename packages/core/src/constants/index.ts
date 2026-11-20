@@ -44,6 +44,8 @@ export const DEFAULT_CONTRACTS = {
   doubler: "doubler",
   // A doubler bet's one-time account. Never deployed: its address follows from its class, keys and terms.
   doublerBet: "doublerBet",
+  // The red envelope game. Never deployed: each link's envelope follows from its class and keys.
+  redEnvelope: "redEnvelope",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -59,6 +61,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.linkLocator,
   DEFAULT_CONTRACTS.doubler,
   DEFAULT_CONTRACTS.doublerBet,
+  DEFAULT_CONTRACTS.redEnvelope,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

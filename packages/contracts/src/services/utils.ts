@@ -28,6 +28,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.linkLocator]: () => import("../artifacts/lazy/link_locator.js"),
   [DEFAULT_CONTRACTS.doubler]: () => import("../artifacts/lazy/doubler_contract.js"),
   [DEFAULT_CONTRACTS.doublerBet]: () => import("../artifacts/lazy/doubler_bet.js"),
+  [DEFAULT_CONTRACTS.redEnvelope]: () => import("../artifacts/lazy/red_envelope.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {

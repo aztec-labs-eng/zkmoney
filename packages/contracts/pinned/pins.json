@@ -267,6 +267,27 @@
       }
     }
   },
+  "red_envelope": {
+    "dir": "packages/contracts/doubler/contracts/red_envelope",
+    "source": "0cce460350badba47bcd744817dee6fed57725e469ca3b3cd3e9fd8df1e93eeb",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "red_envelope-RedEnvelope.json": {
+        "sha256": "b2f811efd8ff6c715d12701d876a68609218c964874f2b2f0be09e25b739871b",
+        "classId": "0x0a2c95b1bc0e4d3e760eb3d5e5f9b9356cd802d129b9bf2a15aa1eb1ec6aecb2"
+      }
+    }
+  },
   "sponsor_fpc": {
     "dir": "packages/contracts/contracts/fee_paying/sponsor_fpc",
     "source": "f2dbe7b1451249fa971f2ee6dfe2b8a3c4f0bd343a8eb74ba5b0661047f9cf88",
