@@ -424,7 +424,7 @@ const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|ba
 const disableSources = (rev) =>
   readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
 const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))
-const { before, after } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
+const { before, after, total } = ratchetCounts(disableSources(mergeBase), disableSources("HEAD"), changes)
 for (const issue of [...new Set([...before.keys(), ...after.keys()])].sort())
   console.log(
     `${NAME}: ${issue} tagged disables: ${before.get(issue) ?? 0} at the base, ${after.get(issue) ?? 0} at HEAD`,
@@ -437,6 +437,16 @@ if (tagged)
       `rose from ${was} to ${now}`,
       why("Fix the code the new disables silence, so the count does not rise", "Removing debt"),
     )
+
+// A slice's debt number (preamble "Slice scope and size"): its tagged disables plus layout entries.
+const entries = (text) => (text ?? "").split("\n").filter(Boolean).length
+const atBase = [
+  [...before.values()].reduce((a, b) => a + b, 0),
+  entries(tryGit("show", `${mergeBase}:${LAYOUT_BASELINE}`)),
+]
+const atHead = [total, entries(readFileSync(LAYOUT_BASELINE, "utf8"))]
+const debt = ([tags, layout]) => `${tags + layout} (${tags} tagged disables, ${layout} layout entries)`
+console.log(`${NAME}: debt ${debt(atBase)} at the base, ${debt(atHead)} at HEAD`)
 
 for (const line of hits) console.log(line)
 console.log(
