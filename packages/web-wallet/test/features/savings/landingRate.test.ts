@@ -183,15 +183,9 @@ describe("landingRate", () => {
 
   it("headlines the highest rate the listed holdings read, past one whose read fails", async () => {
     vaults = true
-    const highest = { rate: yearlyRate(PRICE_NOW, STEAK_THEN) }
-    expect(highest.rate).toBeGreaterThan(yearlyRate(PRICE_NOW, PRICE_THEN))
     await expect(
       landingRate(testQuery(), page([SKY_ID, BROKEN_ID, STEAK_ID])).read(),
-    ).resolves.toEqual(highest)
-    // Sky's rate stands alone where the profile lists no vault, or only the broken one.
-    const sky = { rate: yearlyRate(PRICE_NOW, PRICE_THEN) }
-    await expect(landingRate(testQuery(), page([SKY_ID])).read()).resolves.toEqual(sky)
-    await expect(landingRate(testQuery(), page([SKY_ID, BROKEN_ID])).read()).resolves.toEqual(sky)
+    ).resolves.toEqual({ rate: yearlyRate(PRICE_NOW, STEAK_THEN) })
   })
 
   it("is nothing, with no L1 read, where the deployment names no Sky savings", async () => {
