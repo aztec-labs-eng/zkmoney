@@ -19,6 +19,7 @@ import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
 import { NoteStatus } from "@aztec-labs/stdlib/note"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
@@ -420,7 +421,17 @@ export async function createDoublerClient(
     return known
   }
 
+  // A game whose opening batch never landed has no Game note to read; one found open stays open.
+  let opened = false
   const readGame = async (): Promise<DoublerGame> => {
+    if (!opened) {
+      const [leaf] = await wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
+        await computeSiloedPrivateInitializationNullifier(gameAddress, instance.initializationHash),
+      ])
+      if (leaf?.data === undefined)
+        throw new WalletError("doubler.notOpened", gameAddress.toString())
+      opened = true
+    }
     const { result } = await doubler.methods.get_game!().simulate({
       from: NO_FROM,
       additionalScopes: [gameAddress],

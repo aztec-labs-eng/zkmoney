@@ -242,6 +242,9 @@ export default {
   "longShot.overTreasury": "Enter an amount up to the treasury.",
   "longShot.invalidTerms":
     "Check the terms: the smallest stake must be at most the pot, and the treasury must cover the pot.",
+  // Proposed copy, pending review.
+  "doubler.notOpened":
+    "This game hasn't opened yet. Its opening transaction is still on its way or didn't go through. This page updates once it lands.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

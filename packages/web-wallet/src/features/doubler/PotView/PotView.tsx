@@ -1,7 +1,8 @@
-/** The pot: its amount, the odds, the play button, and any flip already in the air. */
+/** The pot: its amount, the odds, the play button, any flip already in the air, and the game's link to pass on. */
+import { useState } from "react"
 import { WalletError } from "@obsidion/core/errors"
 import type { ErrorCode } from "@obsidion/front-core"
-import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { CopyableLinkRow, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { DoublerConfig } from "@obsidion/sdk"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
@@ -15,6 +16,7 @@ import {
 } from "../doubler"
 import sides from "../doubler.copy"
 import { DoublerCoin } from "../DoublerCoin/DoublerCoin"
+import { copyDoublerLink } from "../doublerShare"
 import { GameExplainer } from "../GameExplainer/GameExplainer"
 import shared from "../doubler.module.css"
 import copy from "./PotView.copy"
@@ -31,8 +33,10 @@ export function PotView({
   withdrawing = false,
   withdrawn,
   withdrawError,
+  shareUrl,
   onPlay,
   onShowFlip,
+  onShare,
   onWithdraw,
 }: {
   scene: DoublerScene
@@ -50,10 +54,14 @@ export function PotView({
   /** The pot this wallet just withdrew. */
   withdrawn?: bigint
   withdrawError?: ErrorCode
+  /** The game's link to pass on: its short link when there is one. */
+  shareUrl: string
   onPlay: () => void
   onShowFlip: () => void
+  onShare: () => void
   onWithdraw?: () => void
 }) {
+  const [copied, setCopied] = useState(false)
   const stake = playPot ?? pot
   const amount = doublerAmount(stake)
   const odds = fmt(copy.odds, { stake: amount, payout: doublerAmount(winPayout(stake, config)) })
@@ -150,6 +158,21 @@ export function PotView({
           testId="doubler-play"
         />
       )}
+      <div className={styles.share}>
+        <CopyableLinkRow
+          className={styles.link}
+          url={shareUrl.replace(/^https?:\/\//, "")}
+          copied={copied}
+          onCopy={() => void copyDoublerLink(shareUrl).then(setCopied)}
+        />
+        <PrimaryGradientButton
+          title={copy.share}
+          leadingIcon="share"
+          buttonStyle="secondary"
+          onClick={onShare}
+          testId="doubler-pot-share"
+        />
+      </div>
       <GameExplainer variant={config.variant} />
     </div>
   )

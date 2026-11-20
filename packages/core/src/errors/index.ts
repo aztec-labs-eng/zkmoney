@@ -304,6 +304,8 @@ export type ErrorCode =
   | "longShot.overTreasury"
   /** A new game's terms no pot could be played on: no minimum stake, a seed below it, or a treasury below the seed. */
   | "longShot.invalidTerms"
+  /** The game's opening batch has not landed: it is still on its way, or it failed. */
+  | "doubler.notOpened"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
