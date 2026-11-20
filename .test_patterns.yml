@@ -37,13 +37,6 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2208: the e2e harness's analytics stub (support/outside.ts:58) can find its request already handled, and
-  # route.fulfill throws. Remove this entry once ZKM-2208 finds and fixes the cause.
-  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
-    error_regex: 'route\.fulfill: Route is already handled!'
-    retry: true
-    channel: *ci_channel
-    owners: [*Cheetah0x]
   # ZKM-2213: claimTicket.test.ts's tests pass, then Vitest exits 1 because a console log is still pending as the
   # worker closes. This entry lives on the mobile branch until a fix or #4027 brings it to main. Remove it once
   # ZKM-2213 finds and fixes the cause.
