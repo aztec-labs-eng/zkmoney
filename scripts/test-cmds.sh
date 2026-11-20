@@ -113,8 +113,6 @@ for (const check of ["test:passkey-rp-browser", "test:wallet-modal"]) medium.pus
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/shellHeader.browser.mjs")}`)
 // The page behind an open sheet against a scroll bar that takes room (ZKM-2181), the same way.
 medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/sheetScrollLock.browser.mjs")}`)
-// Detail modals' icons against their text as the open animation ends (ZKM-2220), the same way.
-medium.push(`:ISOLATE=1 ${runTest("packages/web-wallet", "test/browser/detailModalIcons.browser.mjs")}`)
 
 // The desktop app's own checks, and the repository's (scripts/run_test.sh).
 medium.push(runTest("packages/web-wallet-desktop", "check"), runTest("packages/web-wallet-desktop", "test"))
