@@ -89,6 +89,7 @@ export function ConnectReceiveScreen() {
         })
         setState({ kind: "error", message: "Couldn't read this code" })
       })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
   }, [navigate, own])
 
   const dismiss = () => navigate("/contacts", { replace: true })

@@ -53,6 +53,7 @@ export function useScanNavigation() {
   const handoff = useContext(NavigationContext)
   return useCallback(
     (destination: ScanDestination) => {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!handoff) throw new Error("Scanner navigation requires AppShell")
       handoff(destination)
     },

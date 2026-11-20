@@ -34,7 +34,8 @@ const lint = migrated({
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
   ],
-  react: ["src/react/useStore.ts", "src/react/useResource.ts", "src/react/useAfter.ts"],
+  react: ["src/**/*.ts", "src/**/*.tsx"],
+  views: ["src/**/*.tsx"],
   tests: [
     "test/engine/**/*.ts",
     "test/core/failureReason.test.ts",

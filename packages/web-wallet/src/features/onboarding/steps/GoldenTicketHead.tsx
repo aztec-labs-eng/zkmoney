@@ -140,6 +140,7 @@ export function GoldenTicketIntro({
     // eslint-disable-next-line local/timer-in-view -- ZKM-1944
     const timer = setTimeout(open, INTRO_MS)
     return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944
   }, [state])
   // Past the art breakpoint the intro is hidden and nothing it waits for happens: hand back now.
   // eslint-disable-next-line local/effect-hook -- ZKM-1944
@@ -151,6 +152,7 @@ export function GoldenTicketIntro({
     }
     wide.addEventListener("change", widened)
     return () => wide.removeEventListener("change", widened)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1944
   }, [])
   // Inside the sheet, a fixed intro takes the sheet's box until its slide-in ends, then jumps to the
   // screen's: it renders in the dialog itself, which never moves, so it covers the screen from its

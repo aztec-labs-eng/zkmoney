@@ -94,6 +94,7 @@ export function prewarmGoldenTicket(
   warmGoldenTicketProver(prepared.wasm).catch((err) =>
     console.warn("golden ticket prover warm-up failed", err),
   )
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   prepared.read(chain, fragment).catch(() => {})
 }
 
@@ -109,12 +110,14 @@ async function redeemableWitness(
   head: number,
 ): Promise<{ witness: PreparedGoldenTicketWitness; settled: Promise<void> }> {
   const early = prepared.holds(chain.wallet, fragment)
+  // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const reuse = await prepared.read(chain, fragment).catch(() => undefined)
   const age = reuse ? head - reuse.blockNumber : -1
   if (reuse && age >= 0 && age <= PREPARED_ROOT_MAX_AGE_BLOCKS) {
     const settled = early
       ? assertGoldenTicketNoteSettled(chain, decodePaylinkInline(fragment), reuse)
       : Promise.resolve()
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     settled.catch(() => {})
     return { witness: reuse, settled }
   }

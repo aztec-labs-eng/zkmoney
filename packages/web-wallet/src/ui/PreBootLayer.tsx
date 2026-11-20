@@ -41,6 +41,7 @@ function preBootPage(config: WebWalletConfig): PreBootPage | undefined {
       decodeLink(config, fragment)
       return { kind: "link", fragment }
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // A link that does not decode waits for its error card.
   }

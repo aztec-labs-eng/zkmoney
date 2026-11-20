@@ -273,7 +273,7 @@ export function PaylinkVisitorScreen({
   const resumable = ticketSignupResumable(session, link.fragment)
   const sentHere = receivesToAccount(routeState)
   const resumed = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1942
+  // eslint-disable-next-line local/effect-hook, react-hooks/exhaustive-deps -- ZKM-1942
   useEffect(() => {
     if (resumed.current || signup || tracking) return
     if (offer === undefined || voucherUnread) return

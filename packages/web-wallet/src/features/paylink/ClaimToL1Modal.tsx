@@ -208,7 +208,9 @@ export function ClaimToL1Modal({
     setEmailStage(undefined)
     setEmailError(undefined)
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       attempt.current++
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       planningAttempt.current++
       emailAbort.current?.abort()
     }
@@ -274,6 +276,7 @@ export function ClaimToL1Modal({
   const overLimit = limitProblem !== undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple({ config, chain }, link.tokenAddress)
   }, [link.tokenAddress, config, chain])
@@ -339,6 +342,7 @@ export function ClaimToL1Modal({
     !receiveOption.direct &&
     amountAtomic !== undefined &&
     amountAtomic <= swapMinimumAtomic
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }

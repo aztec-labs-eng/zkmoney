@@ -133,6 +133,7 @@ function withinDeadline<T>(read: Promise<T>, what: string): Promise<T> {
   return new Promise((resolve, reject) => {
     // eslint-disable-next-line local/timer-in-view -- ZKM-1945
     const timer = setTimeout(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       () => reject(new Error(`${what} did not answer`)),
       NODE_READ_TIMEOUT_MS,
     )

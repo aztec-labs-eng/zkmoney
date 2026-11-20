@@ -20,10 +20,12 @@ export function useNotUpgradedTags(tags: readonly string[]): ReadonlySet<string>
         const resolution = await session.page.chain
           .tagResolution(tag)
           .read()
+          // eslint-disable-next-line local/no-swallow -- ZKM-1671
           .catch(() => undefined)
         if (resolution?.status === "resolved") {
           await accountContacts(session)
             .updateL2Address(tag, resolution.l2Address)
+            // eslint-disable-next-line local/no-swallow -- ZKM-1671
             .catch(() => undefined)
         }
         return resolution?.status === "staleRollup" ? tag : undefined

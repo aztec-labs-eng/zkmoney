@@ -323,6 +323,7 @@ function SignedInRequest({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [packet, standing, navigate, config, chain])
 
   // The boot screen stays up through the hand-off to the send screen.
@@ -452,6 +453,7 @@ function AccountlessRequest({
               }),
             )
           const early = standing ? resolve() : undefined
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           early?.catch(() => {})
           const [rollupAddress, tuple, payeeProblem] = await Promise.all([
             rollupAddressOf(config, node, chainIdentity),
@@ -499,6 +501,7 @@ function AccountlessRequest({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1941
   }, [packet, standing, attempt, config, chain])
 
   const result = state.kind === "resolved" ? state.result : undefined

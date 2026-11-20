@@ -20,6 +20,7 @@ export function originWasFresh(): Promise<boolean> {
       // Without OPFS the wallet database lives in memory: nothing is stored here.
       if (!(await opfsAvailable())) return true
       return !(await walletDatabasesExist())
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
     })().catch(() => false)
     void check.then(fresh.set)
   }

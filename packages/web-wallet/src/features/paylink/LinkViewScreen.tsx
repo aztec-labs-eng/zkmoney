@@ -104,6 +104,7 @@ function FullLinkView({ fragment }: { fragment: string }) {
     } catch (e) {
       return [null, e instanceof EmailPaylinkUnsupportedError]
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   }, [fragment])
   // Pinned to this mount: the signup wizard writing an identity must not unmount itself.
   const { identity, device } = session
@@ -125,10 +126,13 @@ function FullLinkView({ fragment }: { fragment: string }) {
   // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (handoff || !decoded) return
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     void session.page.noirWasm().catch(() => {})
     for (const contract of [DEFAULT_CONTRACTS.oxideToken, DEFAULT_CONTRACTS.claimFpc]) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       void getHardcodedArtifact(contract).catch(() => {})
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   }, [handoff, decoded])
 
   // Claim-funnel top for the visitor page; a handoff mount stays silent — useClaimLinkFlow emits.

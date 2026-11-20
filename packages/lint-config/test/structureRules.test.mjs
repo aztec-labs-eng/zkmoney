@@ -103,3 +103,56 @@ test("an index file under src/ is a barrel unless its package's exports name it"
   assert.equal(await at("src/ui/rows.ts"), 0)
   assert.equal(await at("src/ui/index.ts", linter(dir, { allowBarrels: true })), 0)
 })
+
+test("text a component writes into its JSX is reported: a child, a copy attribute or a branch", async () => {
+  const eslint = linter(import.meta.dirname, { views: ["src/**/*.tsx"] })
+  const count = async (code) => {
+    const [result] = await eslint.lintText(code, {
+      filePath: path.join(import.meta.dirname, "src/ui/Row.tsx"),
+    })
+    return result.messages.filter((m) => m.ruleId === "local/view-copy").length
+  }
+  for (const code of [
+    "export const A = () => <p>Send funds</p>\n",
+    'export const A = () => <img alt="Logo" />\n',
+    'export const A = () => <p>{"Send funds"}</p>\n',
+    'export const A = ({ ok }: { ok: boolean }) => <p>{ok ? "Sent" : null}</p>\n',
+    "export const A = ({ ok }: { ok: boolean }) => <p>{ok && `Sent`}</p>\n",
+    'export const A = ({ t }: { t?: string }) => <input placeholder={t ?? "Amount"} />\n',
+    'export const A = ({ t }: { t?: string }) => <p>{t || "Sent"}</p>\n',
+    "export const A = () => <p>{`Send funds`}</p>\n",
+    "export const A = () => <input title={`Amount`} />\n",
+  ])
+    assert.equal(await count(code), 1, code)
+  for (const code of [
+    "export const A = ({ copy }: { copy: { title: string } }) => <p>{copy.title}</p>\n",
+    'export const A = () => <div className="row" />\n',
+  ])
+    assert.equal(await count(code), 0, code)
+})
+
+test("a component that copyBaseline lists keeps its text, and no other rule reports the text", async () => {
+  const eslint = linter(import.meta.dirname, {
+    views: ["src/**/*.tsx"],
+    copyBaseline: ["src/ui/Old.tsx"],
+  })
+  const rules = async (file) => {
+    const code = "export const A = () => <p>Send funds</p>\n"
+    const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, file) })
+    return result.messages.map((m) => m.ruleId)
+  }
+  assert.deepEqual(await rules("src/ui/Old.tsx"), [])
+  assert.deepEqual(await rules("src/ui/New.tsx"), ["local/view-copy"])
+})
+
+test("copyBaseline switches off only local/view-copy, so a listed component keeps the other rules", async () => {
+  const eslint = linter(import.meta.dirname, {
+    views: ["src/**/*.tsx"],
+    copyBaseline: ["src/ui/Old.tsx"],
+  })
+  const code = 'export const A = () => {\n  throw new Error("no")\n}\n'
+  const [result] = await eslint.lintText(code, {
+    filePath: path.join(import.meta.dirname, "src/ui/Old.tsx"),
+  })
+  assert.ok(result.messages.some((m) => m.ruleId === "no-restricted-syntax"))
+})
