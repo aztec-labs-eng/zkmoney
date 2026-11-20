@@ -114,6 +114,7 @@ export function openDepositScreenFlow(
   )
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
+  let screen: AbortSignal | undefined
   let handOff: (() => void) | undefined
   const dropHandOff = () => {
     handOff?.()
@@ -221,6 +222,7 @@ export function openDepositScreenFlow(
     handOut,
     watched,
     start(signal) {
+      screen = signal
       handOut.start(signal)
       settle()
       sheet()
@@ -253,6 +255,7 @@ export function openDepositScreenFlow(
       if (startKey !== undefined) clearStart()
     },
     copied() {
+      if (screen?.aborted) return
       dropHandOff()
       dispatch({ type: "copied", on: true })
       const due = clock.now() + COPIED_MS

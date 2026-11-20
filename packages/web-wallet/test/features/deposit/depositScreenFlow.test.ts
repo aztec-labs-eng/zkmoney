@@ -266,6 +266,16 @@ describe("the deposit modal's sheet", () => {
     expect(flow.state.get().awaiting).toBe(false)
   })
 
+  it("starts no copied note for a copy that settles after the screen has gone", () => {
+    const { flow, seconds, screen } = world()
+    flow.coin("DAI")
+    screen.abort()
+    const gone = flow.state.get()
+    flow.copied()
+    seconds.set(COPIED_MS + 1_000)
+    expect(flow.state.get()).toBe(gone)
+  })
+
   it("shows the copied note when the address is copied again while the sheet waits", () => {
     const { flow, seconds } = world({ sheetCoin: "DAI", awaiting: true })
     flow.coin("DAI")
