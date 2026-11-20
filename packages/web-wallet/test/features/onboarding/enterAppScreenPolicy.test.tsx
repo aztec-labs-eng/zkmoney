@@ -226,6 +226,7 @@ async function openPage() {
   const { sessionPage } = await import("../../support/session")
   const { defaultConfig } = await import("../../support/page")
   const { openContractService } = await import("@obsidion/front-core")
+  const { pxeBoot } = await import("../../../src/platform/wallet")
   activateTab()
   const target = { kind: "pxe", identity: {}, bootStartedAt: 0, attempts: 1 } as never
   const auth = {
@@ -239,7 +240,7 @@ async function openPage() {
     config: { ...defaultConfig, accountServiceTestMode: h.accountServiceTestMode },
     contractService: openContractService({} as never),
   })
-  page.openWallet({} as never, target, async () => ({ wallet: true, node: {} } as never))
+  page.openWallet(pxeBoot({} as never, target, async () => ({ wallet: true, node: {} } as never)))
   page.wantWallet()
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple })

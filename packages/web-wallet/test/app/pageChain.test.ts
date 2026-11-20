@@ -2,7 +2,7 @@
 /** The page's reads beside its chain facts: each kept as long as it holds, and none starts a wallet. */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import { ASSET_TUPLE_TIMEOUT_MS, type QueryEntry } from "@obsidion/front-core"
+import { ASSET_TUPLE_TIMEOUT_MS, createPageWallet, type QueryEntry } from "@obsidion/front-core"
 import {
   createPageChain,
   depositTokenReads,
@@ -10,7 +10,6 @@ import {
   slotGrids,
 } from "../../src/app/pageChain"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../src/dev/demoFixtures"
-import { createPageWallet } from "../../src/platform/wallet"
 import type { WebWalletConfig } from "../../src/config/env"
 import type { PageChain } from "../../src/session/pageChain"
 import { testChain, testQuery } from "../support/query"
@@ -158,8 +157,8 @@ describe("createPageChain", () => {
 
   it("starts no wallet, whatever read a page starts", async () => {
     vi.useFakeTimers()
-    const { openWallet, walletWanted } = createPageWallet({} as never)
-    openWallet({} as never, {} as never, () => Promise.reject(new Error("booted")))
+    const { openWallet, walletWanted } = createPageWallet({ contractService: {} as never })
+    openWallet(() => Promise.reject(new Error("booted")))
     const reads = createPageChain(config, testChain())
     const services = {
       withdrawalRails: reads.withdrawalRails(),
