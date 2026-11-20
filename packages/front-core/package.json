@@ -13,11 +13,6 @@
       "types": "./dist/headless.d.ts",
       "default": "./dist/headless.js"
     },
-    "./kvBackend": {
-      "source": "./src/engine/store/kvBackend.ts",
-      "types": "./dist/engine/store/kvBackend.d.ts",
-      "default": "./dist/engine/store/kvBackend.js"
-    },
     "./react": {
       "source": "./src/react/index.ts",
       "types": "./dist/react/index.d.ts",
