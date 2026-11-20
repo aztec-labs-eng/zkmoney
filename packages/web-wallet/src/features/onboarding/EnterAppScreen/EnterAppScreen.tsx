@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"

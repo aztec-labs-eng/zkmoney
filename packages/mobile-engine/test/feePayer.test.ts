@@ -1,7 +1,7 @@
 // Who pays a batch's network fee: the account itself or, once it has rotated, the single-key
 // account of its keys that holds the rail's note (docs/mobile/README.md, "A rotated account").
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
-import { memoryBackend, openDatabase } from "@obsidion/front-core"
+import { memoryBackend, openDatabase } from "@obsidion/front-core/headless"
 import {
   ObsidionAccount,
   WebAuthnAlphaAuthProvider,

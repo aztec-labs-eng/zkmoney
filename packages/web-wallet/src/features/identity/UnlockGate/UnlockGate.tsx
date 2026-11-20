@@ -5,10 +5,10 @@ import {
   memoryStore,
   NO_SERVICE,
   serviceStatus,
-  useStore,
   type Service,
   type ServiceState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../../lib/analytics"

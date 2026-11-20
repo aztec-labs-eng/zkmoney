@@ -77,7 +77,7 @@ only ever valid for its `callerAddress`. A leaked proof cannot be used by anothe
 
 ## 3. Where it lives
 
-`zkJwtProofs` (`packages/front-core/src/engine/zkJwtProofs.ts`) is a persistent store in the account's namespace, `acct/zkJwtProofs/<id>`. Each record holds its save time and the proof sealed with `MskWebCryptoProvider`, under the MSK-derived `zkjwt-store` key, because the proof carries the user's email and Aztec address. Record ids are random, so no key names a commitment. The store keeps the newest 10 proofs. Version 1 opened empty: the older `@obsidion/zkjwt/*` keys are not read, and a lost proof costs one more sign-in. Version 2 removes those keys, with the issued connects and pending connect-backs older builds kept in the namespace.
+`zkJwtProofs` (`packages/front-core/src/engine/account/zkJwtProofs.ts`) is a persistent store in the account's namespace, `acct/zkJwtProofs/<id>`. Each record holds its save time and the proof sealed with `MskWebCryptoProvider`, under the MSK-derived `zkjwt-store` key, because the proof carries the user's email and Aztec address. Record ids are random, so no key names a commitment. The store keeps the newest 10 proofs. Version 1 opened empty: the older `@obsidion/zkjwt/*` keys are not read, and a lost proof costs one more sign-in. Version 2 removes those keys, with the issued connects and pending connect-backs older builds kept in the namespace.
 
 ## 4. Reuse validation
 
@@ -108,7 +108,7 @@ only ever valid for its `callerAddress`. A leaked proof cannot be used by anothe
 
 | Area                 | Path                                                                          |
 | -------------------- | ----------------------------------------------------------------------------- |
-| Proof store          | `packages/front-core/src/engine/zkJwtProofs.ts`                               |
+| Proof store          | `packages/front-core/src/engine/account/zkJwtProofs.ts`                               |
 | Proof generation     | `packages/front-core/src/core/services/zkJwt/generateZkJwtProof.ts`           |
 | Prover interface     | `packages/front-core/src/core/services/zkJwt/IZkJwtProver.ts`                 |
 | Claim flow           | `packages/web-wallet/src/features/paylink/emailClaim.ts`                       |

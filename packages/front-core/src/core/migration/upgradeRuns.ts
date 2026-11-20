@@ -1,6 +1,6 @@
-import type { ActivityItem } from "../../engine/feedRules"
+import type { ActivityItem } from "../../engine/feed/feedRules"
 import { DEPOSIT_PHASE_COPY, depositPhaseCopy } from "../services/deposits/depositCopy"
-import { isSettledSipaPhase, type SipaDeposit } from "../../engine/sipaDeposits"
+import { isSettledSipaPhase, type SipaDeposit } from "../../engine/deposits/sipaDeposits"
 import { savingsValue } from "../services/savings/savingsMath"
 import {
   upgradeBatchArrived,

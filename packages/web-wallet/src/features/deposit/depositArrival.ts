@@ -1,10 +1,6 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import {
-  depositArrivalMinutes,
-  depositArrivalSeconds,
-  memoryStore,
-  useStore,
-} from "@obsidion/front-core"
+import { depositArrivalMinutes, depositArrivalSeconds, memoryStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 
 /** A clock that never ticks, read where nothing waits on the time. */

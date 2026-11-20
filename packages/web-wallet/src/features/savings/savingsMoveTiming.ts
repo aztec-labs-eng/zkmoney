@@ -11,8 +11,8 @@ import {
   type SavingsMoveTiming,
   savingsMoveEta,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { useSession, type Session } from "../../session/session"

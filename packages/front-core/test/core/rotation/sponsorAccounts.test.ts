@@ -8,7 +8,7 @@ import {
 } from "@obsidion/sdk"
 
 import { singleKeyAccount, sponsorAccounts } from "../../../src/core/rotation/sponsorAccounts"
-import { createKeyedTurn } from "../../../src/engine/turns"
+import { createKeyedTurn } from "../../../src/engine/store/turns"
 
 /** What the front refuses a registration with once its session changed. */
 class SessionChangedError extends Error {}

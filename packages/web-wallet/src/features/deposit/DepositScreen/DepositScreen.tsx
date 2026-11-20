@@ -10,12 +10,12 @@ import {
   selectSipaDeposit,
   sipaSweepsReceived,
   unresolvedSendState,
-  useStore,
   type AddressRoute,
   type SIPADepositPhase,
   type SipaDeposit,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   ContactRow,

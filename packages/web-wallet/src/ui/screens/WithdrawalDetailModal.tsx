@@ -10,6 +10,7 @@
  */
 import {
   swapWithdrawalAmounts,
+  withdrawalOutput,
   WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type BackupFee,
@@ -166,7 +167,8 @@ export function WithdrawalDetailModal({
   const recoveryTx = recovery?.recoveryTxHash
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
-  const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
+  const output = withdrawalOutput(record)
+  const swapOption = output ? withdrawalReceiveAsset(output) : undefined
   const burnedSymbol = displayTokenSymbol(record.tokenSymbol)
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.

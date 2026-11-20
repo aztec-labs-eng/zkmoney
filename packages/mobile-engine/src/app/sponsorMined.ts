@@ -1,5 +1,5 @@
 // What the page notes once a sponsored batch lands, as the web wallet's sponsored flows do.
-import { subscriptionKey, type Store, type SubscriptionChecks } from "@obsidion/front-core"
+import { subscriptionKey, type Store, type SubscriptionChecks } from "@obsidion/front-core/headless"
 import type { ClaimSponsorContext, FpcRefuelTarget, ObsidionAccount } from "@obsidion/sdk"
 
 export interface SponsorMinedDeps {

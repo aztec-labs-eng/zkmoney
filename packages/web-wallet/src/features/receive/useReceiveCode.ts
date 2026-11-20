@@ -7,10 +7,10 @@ import {
   payerForPaidLink,
   type ContactRow,
   type ReceiveCode,
-  useStore,
   NO_SERVICE,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../session/contacts"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isDemoMode } from "../../dev/demoFlag"
