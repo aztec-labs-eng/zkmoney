@@ -48,6 +48,7 @@ export function Sheet({ children, onClose }: SheetProps) {
   const presence = useContext(PresenceContext)
   const hold = presence?.hold
   useEffect(() => hold?.(), [hold])
+  const presented = presence?.presented ?? true
   const modifiers = [
     frame({ maxWidth: Infinity, alignment: "topLeading" }),
     presentationDragIndicator(onClose ? "visible" : "hidden"),
@@ -57,11 +58,14 @@ export function Sheet({ children, onClose }: SheetProps) {
   return (
     <Host style={styles.host} pointerEvents="none">
       <BottomSheet
-        isPresented={presence?.presented ?? true}
-        onIsPresentedChange={(presented) => {
-          if (!presented) onClose?.()
+        isPresented={presented}
+        onIsPresentedChange={(next) => {
+          if (!next) onClose?.()
         }}
-        onDismiss={() => presence?.dismissed()}
+        onDismiss={() => {
+          if (presented) onClose?.()
+          presence?.dismissed()
+        }}
         fitToContents
       >
         <Group modifiers={modifiers}>
@@ -77,23 +81,29 @@ export function Sheet({ children, onClose }: SheetProps) {
 /**
  * Where a page shows its sheet. iOS must keep a sheet in place until it has slid away: one taken
  * from under it stays on screen empty, and leaves iOS unable to present another. So a sheet the
- * page takes down, or swaps for another, stays until iOS has dismissed it, and the next one waits.
- * A sheet swiped away stays down until the page takes it away, whichever of the two comes first.
- * One that renders no `Sheet` holds nothing back.
+ * page takes down, or swaps for another, stays until iOS has dismissed it, and the next one waits,
+ * even one like it, for a sheet of its own. A sheet swiped away stays down until the page takes it
+ * away, whichever of the two comes first, and its dismissal alone closes it: on a phone, the page
+ * taking it down can reach iOS first and silence the swipe. One that renders no `Sheet` holds
+ * nothing back.
  */
 function Presence({ children }: { children?: ReactNode }) {
   const next = isValidElement(children) ? children : undefined
   const [shown, setShown] = useState<ReactElement>()
+  const [closing, setClosing] = useState(false)
   const [gone, setGone] = useState(false)
   const [mounted, setMounted] = useState(0)
   const [round, setRound] = useState(0)
   const same = !!next && !!shown && next.type === shown.type && next.key === shown.key
-  const leaving = !!shown && !same
+  const leaving = !!shown && (closing || !same)
   if (leaving && (gone || mounted === 0)) {
     setShown(next)
+    setClosing(false)
     setGone(false)
     setRound((count) => count + 1)
-  } else if (next && next !== shown && (!shown || same)) {
+  } else if (leaving) {
+    if (!closing) setClosing(true)
+  } else if (next && next !== shown) {
     setShown(next)
   }
   const hold = useCallback(() => {
