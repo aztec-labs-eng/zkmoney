@@ -59,8 +59,9 @@ const lint = migrated({
   ],
 })
 
-// React stays in src/react/ and images in src/assets/, so `./headless` reaches neither
-// (scripts/check-headless.mjs checks the whole graph). src/react/ imports files, not barrels.
+// React stays in src/react/, images in src/assets/ and OPFS code in src/opfs/, so `./headless`
+// reaches none of them (scripts/check-headless.mjs checks the whole graph). src/react/ imports files,
+// not barrels.
 const folder = (name) => `^\\.\\.?/(?:\\.\\./)*${name}(?:/.*)?$`
 const REACT = [
   {
@@ -76,6 +77,10 @@ const SELF = {
 const IMAGES = [
   { regex: "\\.(png|svg|jpe?g|gif|webp)$", message: "Images live in src/assets/." },
   { regex: folder("assets"), message: "Only src/assets/ imports src/assets/." },
+]
+const OPFS = [
+  { regex: "^@aztec-labs/kv-store/sqlite-opfs$", message: "OPFS code lives in src/opfs/." },
+  { regex: folder("opfs"), message: "Only src/opfs/ imports src/opfs/." },
 ]
 const barrels = readdirSync(new URL("src", import.meta.url), { recursive: true })
   .filter((file) => /(^|\/)index\.ts$/.test(file))
@@ -94,9 +99,10 @@ export default [
   ...lint,
   {
     files: ["src/**/*.{ts,tsx}"],
-    ignores: ["src/react/**", "src/assets/**"],
-    rules: restrict([...REACT, ...IMAGES]),
+    ignores: ["src/react/**", "src/assets/**", "src/opfs/**"],
+    rules: restrict([...REACT, ...IMAGES, ...OPFS]),
   },
-  { files: ["src/react/**/*.{ts,tsx}"], rules: restrict([...IMAGES, ...BARRELS]) },
-  { files: ["src/assets/**/*.{ts,tsx}"], rules: restrict(REACT) },
+  { files: ["src/react/**/*.{ts,tsx}"], rules: restrict([...IMAGES, ...OPFS, ...BARRELS]) },
+  { files: ["src/assets/**/*.{ts,tsx}"], rules: restrict([...REACT, ...OPFS]) },
+  { files: ["src/opfs/**/*.ts"], rules: restrict([...REACT, ...IMAGES]) },
 ]

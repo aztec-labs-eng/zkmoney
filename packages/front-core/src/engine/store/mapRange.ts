@@ -1,7 +1,7 @@
-import type { RangeOptions } from "@obsidion/front-core"
+import type { RangeOptions } from "./database"
 
 /**
- * The part of kv-store's map the wallet database ranges over. Its bounds flip with direction:
+ * The part of kv-store's map a database backend ranges over. Its bounds flip with direction:
  * `[start, end)` going forward, `(start, end]` in reverse.
  */
 export interface StateMap {
