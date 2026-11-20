@@ -108,9 +108,19 @@ function useStageReads(): RegistrationReads {
 /** Whether the active wallet owes its registration deposit: the gate that sends an action to the
  *  deposit screen instead. */
 export function useRegistrationDepositOwed(): boolean {
-  const open = openRegistration(useStageReads())
+  return owes(useStageReads())
+}
+
+const owes = (own: RegistrationReads) => {
+  const open = openRegistration(own)
   return open?.stage !== undefined && depositOwed(open.stage)
 }
+
+/** `useRegistrationDepositOwed`, for code outside React. */
+export const registrationOwed = (own: RegistrationReads): ReadonlyStore<boolean> =>
+  derived([own.registrations.view, own.sipaDeposits.view, own.withdrawals.list, own.identity], () =>
+    owes(own),
+  )
 
 /** Whether the active wallet's tag is not yet claimed on L1; balance and activity wait for it. */
 export function useNameClaimPending(): boolean {
