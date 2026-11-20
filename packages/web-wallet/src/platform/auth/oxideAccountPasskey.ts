@@ -15,6 +15,7 @@ export async function oxideAccountPasskey(
       const challengeIndex = clientDataJSON.indexOf('"challenge":')
       const typeIndex = clientDataJSON.indexOf('"type":')
       if (challengeIndex < 0 || typeIndex < 0)
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error("Passkey response is missing its challenge or type")
       return toWebAuthnAuthArg({
         signature: bytesToHex(result.signature),

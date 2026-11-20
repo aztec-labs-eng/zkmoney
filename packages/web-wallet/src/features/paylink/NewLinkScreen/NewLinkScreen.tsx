@@ -2,7 +2,8 @@ import { Modal } from "../../../ui/Modal"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { exceedsBalance, parseEscrowAmount, TxInFlightError, useStore } from "@obsidion/front-core"
+import { exceedsBalance, parseEscrowAmount, TxInFlightError } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -135,7 +136,7 @@ export function NewLinkScreen() {
   const busyLabel = useBusyLabel()
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   // Resolved on the review sheet, so the row promises exactly what the create will do.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (phase !== "confirm" || !deps) return
     let stale = false

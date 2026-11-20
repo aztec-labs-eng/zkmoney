@@ -41,7 +41,7 @@
 
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
-import type { XmtpCursorMap, XmtpCursors } from "../engine/xmtpCursors"
+import type { XmtpCursorMap, XmtpCursors } from "../engine/messaging/xmtpCursors"
 import type { RequestReceiveStatus } from "./requestReceiverTypes"
 import type { InboxConversation, InboxMessage, XmtpClientManagerLike } from "./types"
 
@@ -271,6 +271,7 @@ export class XmtpInboxReceiverDriver {
    * is guaranteed to see it.
    */
   async pollNow(): Promise<void> {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (this.currentRun) await this.currentRun.catch(() => {})
     await this.pollOnce()
   }

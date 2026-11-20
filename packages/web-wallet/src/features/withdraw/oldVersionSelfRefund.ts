@@ -49,18 +49,22 @@ export async function selfRefundOldVersionWithdrawal(
 ): Promise<Hex> {
   const ran = async () =>
     !!(await deps.settle(record.id))?.refunds.find((r) => r.l2TxHash === refund.l2TxHash)?.l1TxHash
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (await ran()) throw new Error(ALREADY_RAN)
   const exit = await deps.open(deps.channel.target)
   return await exit.lock(async () => {
     const { candidates } = await exit.runtime.candidates({ fresh: true })
     const picked = refund.ids.map((id) => candidates.find((c) => c.id === id))
     if (picked.some((c) => !c)) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (await ran()) throw new Error(ALREADY_RAN)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "This withdrawal's funds can't be refunded right now. Try again in a little while.",
       )
     }
     const kind = picked[0]!.kind
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (picked.some((c) => c!.kind !== kind)) throw new Error("This refund mixes kinds of funds")
     let hash: Hex
     try {
@@ -75,11 +79,14 @@ export async function selfRefundOldVersionWithdrawal(
       )
     } catch (e) {
       // A relayer that ran it after the read fails the rebuild or the gas estimate.
+      // eslint-disable-next-line local/no-swallow, no-restricted-syntax -- ZKM-1671
       if (await ran().catch(() => false)) throw new Error(ALREADY_RAN)
       throw e
     }
     if (!(await deps.channel.waitForReceipt(hash))) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (await ran()) throw new Error(ALREADY_RAN)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         `Transaction ${hash} reverted, so nothing moved and the withdrawal can still be sent. Try again in a little while.`,
       )
@@ -143,6 +150,7 @@ export async function selfRefundOldVersion(
 ): Promise<Hex> {
   const source = withdrawableSourceFor(refund.portal)
   if (!source)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Your old version's funds aren't loaded yet. Try again in a little while.")
   const hash = await selfRefundOldVersionWithdrawal(record, refund, {
     channel: await refundChannel(config, record, refund, opts),

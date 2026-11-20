@@ -23,6 +23,7 @@ export function watchForFreeze(
 ): () => void {
   let stopped = false
   const poll = async () => {
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     const frozen = await Promise.all(tuples.map((t) => isFrozen(t).catch(() => false)))
     if (stopped || !frozen.some(Boolean)) return
     stop()

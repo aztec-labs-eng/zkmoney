@@ -49,7 +49,6 @@ import {
   startRuntime,
   openTeeSigner,
   openToken,
-  useStore,
   withdrawalTracker,
   type AccountService,
   type Balances,
@@ -71,6 +70,7 @@ import {
   type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -237,7 +237,8 @@ export function createSubscriptionChecks(query: QueryFactory) {
   return {
     held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
       load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
-      stale: (held) => !held,
+      stale: 0,
+      final: (held) => held,
     }),
     /** A subscribe of `key` landed. */
     landed: (key: string) => void landed.add(key),
@@ -793,7 +794,7 @@ export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 /** Builds the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useStartAssets(ready: boolean): void {
   const { assetsWanted } = useSession()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (ready) assetsWanted.set(true)
   }, [ready, assetsWanted])

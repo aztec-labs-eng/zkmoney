@@ -12,7 +12,7 @@ import { hexToBytes, type Address, type Hex } from "viem"
 import { logger } from "../utils/logger"
 import { WalletError } from "../engine/errors"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
-import type { Withdrawals } from "../engine/withdrawals"
+import type { Withdrawals } from "../engine/withdrawals/withdrawals"
 import { SWAP_ESCROW_RECOVERY_DEADLINE_S, type SwapEscrowExitChannel } from "./swapEscrowRecovery"
 
 export interface StablecoinPayoutRecoveryDeps {

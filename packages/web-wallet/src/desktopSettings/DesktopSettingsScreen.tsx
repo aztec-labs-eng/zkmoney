@@ -208,6 +208,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     } catch {
       return "no-answer"
     }
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     const payload = (await response.json().catch(() => ({}))) as {
       error?: string
       status?: string

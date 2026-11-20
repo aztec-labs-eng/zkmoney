@@ -3,7 +3,8 @@
  * the first balance is in, so it advances with Settings closed and after a reload.
  */
 import { useEffect } from "react"
-import { serviceStatus, useAfter, useStore, type After } from "@obsidion/front-core"
+import { serviceStatus, type After } from "@obsidion/front-core"
+import { useAfter, useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { handOffAccount, useSession } from "../../session/session"
 import { usePxeBoot } from "../../ui/PxeBoot"
@@ -18,7 +19,7 @@ export function BackupRotationMount(): null {
   const booted = usePxeBoot(session.page).bootStatus === "ready"
   const { milestones, identity, backupRotations } = session
   const ready = useAfter(milestones, AFTER)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(() => {
     if (!booted || !ready || !walletBuilt || !backupRotations) return
     const driver = getRotationDriver()

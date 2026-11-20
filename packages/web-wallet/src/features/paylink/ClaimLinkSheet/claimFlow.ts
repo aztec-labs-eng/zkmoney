@@ -65,8 +65,12 @@ export interface ClaimState {
   detectExpired: boolean
 }
 
-/** How long the sheet waits to learn whether the link funds a registration before the prompt. */
-const DETECT_BUDGET_MS = 15_000
+/**
+ * How long the sheet waits to learn whether the link funds a registration before the prompt. A slow
+ * phone takes longer than 15 s: the voucher read queues behind Home's own reads, and the quote
+ * follows it.
+ */
+export const DETECT_BUDGET_MS = 60_000
 
 /** What the sheet's render knows that the flow reads at a command. */
 export interface ClaimInputs {

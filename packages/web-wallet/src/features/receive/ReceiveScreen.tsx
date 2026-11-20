@@ -2,7 +2,8 @@ import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { NO_SERVICE, serviceStatus, useStore } from "@obsidion/front-core"
+import { NO_SERVICE, serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { fireEvent, requestAmountBucket } from "../../lib/analytics"
 import { BrandLockup } from "../../ui/BrandLockup"
@@ -63,10 +64,12 @@ export function ReceiveScreen() {
   const enterFull = () => {
     handOut()
     setFull(true)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     document.documentElement.requestFullscreen?.().catch(() => {})
   }
   const exitFull = () => {
     setFull(false)
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.

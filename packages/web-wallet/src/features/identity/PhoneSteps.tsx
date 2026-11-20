@@ -13,7 +13,7 @@ import {
 } from "@obsidion/passkey-web"
 import { useId, useRef, useState, type ReactNode } from "react"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
@@ -139,7 +139,11 @@ export function KeyWarningLine({
 function SheetLine({ line }: { line: SignUpSheetLine }) {
   if (line.kind === "unfinished" || line.kind === "blocked") {
     return (
-      <p className="ww-phone-steps__unfinished" role="alert" data-testid={`phone-steps-${line.kind}`}>
+      <p
+        className="ww-phone-steps__unfinished"
+        role="alert"
+        data-testid={`phone-steps-${line.kind}`}
+      >
         {line.text}
       </p>
     )

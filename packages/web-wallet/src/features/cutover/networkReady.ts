@@ -2,10 +2,9 @@
  * Whether this version's network has proven a checkpoint. Until it has, the upgrade and the zk.money
  * withdrawal wait ("Waiting for network"); the own-wallet route does not. Final once seen.
  */
-import { memoryStore, serviceStatus, useStore, type QueryState } from "@obsidion/front-core"
+import { UNREAD, serviceStatus } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-
-const UNREAD = memoryStore<QueryState<boolean>>({ status: "pending" }).readonly
 
 /** True once the network has proven a checkpoint. */
 export function useNetworkReady(): boolean {

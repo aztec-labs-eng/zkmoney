@@ -1,0 +1,158 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { test } from "node:test"
+import { ESLint } from "eslint"
+import { migrated } from "../index.mjs"
+
+const linter = (cwd, options = {}) =>
+  new ESLint({
+    cwd,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: cwd,
+      debt: true,
+      react: ["src/probe.ts"],
+      ...options,
+    }),
+  })
+const defaults = linter(import.meta.dirname)
+const reports = async (rule, file, code) => {
+  const [result] = await defaults.lintText(code, { filePath: path.join(import.meta.dirname, file) })
+  return result.messages.filter((m) => m.ruleId === rule).length
+}
+
+test("a ui/ file that imports from session/ reads the Session, types included", async () => {
+  for (const code of [
+    'import { useSession } from "../session/session"\nexport const a = useSession\n',
+    'import type { Session } from "../session/session"\nexport type S = Session\n',
+    'export { walletChains } from "../session/walletChains"\n',
+    'export const load = () => import("../session/account")\n',
+    "export const load = () => import(`../session/account`)\n",
+    'export * from "../session/walletChains"\n',
+    'export type S = import("../session/session").Session\n',
+  ])
+    assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", code), 1, code)
+  const nested = 'import { useSession } from "../../session/session"\nexport const a = useSession\n'
+  assert.equal(await reports("local/ui-session", "src/ui/x/Row.tsx", nested), 1)
+})
+
+test("session/ imports outside ui/, and ui/ imports of anything else, are allowed", async () => {
+  const session =
+    'import { useSession } from "../../session/session"\nexport const a = useSession\n'
+  assert.equal(await reports("local/ui-session", "src/features/x/Row.tsx", session), 0)
+  const other =
+    'import { fmt } from "../copy/fmt"\nimport { a } from "./sessionRows"\nexport const b = [fmt, a]\n'
+  assert.equal(await reports("local/ui-session", "src/ui/Row.tsx", other), 0)
+})
+
+test("an export named for tests is reported, whatever form the export takes", async () => {
+  for (const code of [
+    "export function resetForTests(): void {}\n",
+    "export const seedForTests = () => undefined\n",
+    "const reset = () => undefined\nexport { reset as resetForTests }\n",
+    "export class DriverForTests {}\n",
+    "export const { resetForTests } = { resetForTests: () => undefined }\n",
+    'export * as storeForTests from "./store"\n',
+    "export class Store {\n  static resetForTests(): void {}\n}\n",
+  ])
+    assert.equal(await reports("local/test-export", "src/a.ts", code), 1, code)
+  const local = "function resetForTests(): void {}\nexport const forTestsOnly = resetForTests\n"
+  assert.equal(await reports("local/test-export", "src/a.ts", local), 0)
+})
+
+test("a hook that returns JSX is reported, wherever in its body or a useMemo it builds it", async () => {
+  for (const code of [
+    "export function useBadge() {\n  return <span />\n}\n",
+    "export const useBadge = () => <span />\n",
+    "export const useBadge = (on: boolean) => (on ? <span /> : null)\n",
+    "export function useBadge(on: boolean) {\n  return on && <></>\n}\n",
+    "export function useBadge() {\n  return { badge: <span>{<b />}</span> }\n}\n",
+    "export function useBadge() {\n  const badge = <span />\n  return [badge, 1] as const\n}\n",
+    "export function useBadge() {\n  return useMemo(() => <span />, [])\n}\n",
+  ])
+    assert.equal(await reports("local/hook-jsx", "src/ui/useBadge.tsx", code), 1, code)
+})
+
+test("a component, or a hook that hands back a render function, returns no JSX from a hook", async () => {
+  for (const code of [
+    "export function Badge() {\n  return <span />\n}\n",
+    "export function useBadge() {\n  const render = () => <span />\n  return render\n}\n",
+    'export const useLabel = () => "label"\n',
+  ])
+    assert.equal(await reports("local/hook-jsx", "src/ui/useBadge.tsx", code), 0, code)
+})
+
+test("an index file under src/ is a barrel unless its package's exports name it", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "barrel-"))
+  writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({ exports: { ".": { source: "./src/index.ts" } } }),
+  )
+  t.after(() => rmSync(dir, { recursive: true }))
+  const eslint = linter(dir)
+  const code = 'export { a } from "./a"\n'
+  const at = async (file, lint = eslint) => {
+    const [result] = await lint.lintText(code, { filePath: path.join(dir, file) })
+    return result.messages.filter((m) => m.ruleId === "local/barrel").length
+  }
+  assert.equal(await at("src/ui/index.ts"), 1)
+  assert.equal(await at("src/ui/Row/index.tsx"), 1)
+  assert.equal(await at("src/index.ts"), 0)
+  assert.equal(await at("src/ui/rows.ts"), 0)
+  assert.equal(await at("src/ui/index.ts", linter(dir, { allowBarrels: true })), 0)
+})
+
+test("text a component writes into its JSX is reported: a child, a copy attribute or a branch", async () => {
+  const eslint = linter(import.meta.dirname, { views: ["src/**/*.tsx"] })
+  const count = async (code) => {
+    const [result] = await eslint.lintText(code, {
+      filePath: path.join(import.meta.dirname, "src/ui/Row.tsx"),
+    })
+    return result.messages.filter((m) => m.ruleId === "local/view-copy").length
+  }
+  for (const code of [
+    "export const A = () => <p>Send funds</p>\n",
+    'export const A = () => <img alt="Logo" />\n',
+    'export const A = () => <p>{"Send funds"}</p>\n',
+    'export const A = ({ ok }: { ok: boolean }) => <p>{ok ? "Sent" : null}</p>\n',
+    "export const A = ({ ok }: { ok: boolean }) => <p>{ok && `Sent`}</p>\n",
+    'export const A = ({ t }: { t?: string }) => <input placeholder={t ?? "Amount"} />\n',
+    'export const A = ({ t }: { t?: string }) => <p>{t || "Sent"}</p>\n',
+    "export const A = () => <p>{`Send funds`}</p>\n",
+    "export const A = () => <input title={`Amount`} />\n",
+  ])
+    assert.equal(await count(code), 1, code)
+  for (const code of [
+    "export const A = ({ copy }: { copy: { title: string } }) => <p>{copy.title}</p>\n",
+    'export const A = () => <div className="row" />\n',
+  ])
+    assert.equal(await count(code), 0, code)
+})
+
+test("a component that copyBaseline lists keeps its text, and no other rule reports the text", async () => {
+  const eslint = linter(import.meta.dirname, {
+    views: ["src/**/*.tsx"],
+    copyBaseline: ["src/ui/Old.tsx"],
+  })
+  const rules = async (file) => {
+    const code = "export const A = () => <p>Send funds</p>\n"
+    const [result] = await eslint.lintText(code, { filePath: path.join(import.meta.dirname, file) })
+    return result.messages.map((m) => m.ruleId)
+  }
+  assert.deepEqual(await rules("src/ui/Old.tsx"), [])
+  assert.deepEqual(await rules("src/ui/New.tsx"), ["local/view-copy"])
+})
+
+test("copyBaseline switches off only local/view-copy, so a listed component keeps the other rules", async () => {
+  const eslint = linter(import.meta.dirname, {
+    views: ["src/**/*.tsx"],
+    copyBaseline: ["src/ui/Old.tsx"],
+  })
+  const code = 'export const A = () => {\n  throw new Error("no")\n}\n'
+  const [result] = await eslint.lintText(code, {
+    filePath: path.join(import.meta.dirname, "src/ui/Old.tsx"),
+  })
+  assert.ok(result.messages.some((m) => m.ruleId === "no-restricted-syntax"))
+})

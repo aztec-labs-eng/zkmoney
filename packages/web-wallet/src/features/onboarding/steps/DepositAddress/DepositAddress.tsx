@@ -9,10 +9,10 @@ import {
   registrationAt,
   registrationPayment,
   unresolvedSendState,
-  useStore,
   type DepositAdmission,
   type PortalCapacityStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   GradientText,
   Icon,

@@ -15,7 +15,6 @@ import {
   depositDetailId,
   isSettledSipaPhase,
   upgradeRunValue,
-  useEnsName,
   withdrawalGroupAmount,
   worstWithdrawalPhase,
   type BridgeInRecord,
@@ -25,7 +24,9 @@ import {
   type WithdrawalRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
+import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"

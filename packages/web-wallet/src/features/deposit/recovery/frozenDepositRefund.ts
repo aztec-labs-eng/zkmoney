@@ -5,7 +5,7 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import { type SipaDeposit } from "@obsidion/front-core"
+import type { SipaDeposit } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { Session } from "../../../session/session"
@@ -47,6 +47,7 @@ export async function findFrozenDeposit(
 ): Promise<FrozenDeposit | null> {
   const { sipaDeposits, wallet, account, token, contractService, auth, page } = session
   const { config } = session.page
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!account || !token) throw new Error(copy.signInToRefund)
   const publicClient = l1PublicClient(config)
   const [current, sources, head] = await Promise.all([
@@ -143,6 +144,7 @@ export async function refundFrozenDeposit(
         recipient,
       ),
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!result.hashes.length) throw new Error(copy.nothingToRefund)
     return result
   } finally {
