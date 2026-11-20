@@ -415,6 +415,15 @@ export async function createDoublerClient(
     if (game.pot !== expectedPot) {
       throw new WalletError("doubler.potMoved", `pot ${game.pot}, expected ${expectedPot}`)
     }
+    // A game that reads its rounds off another clock, or settles too soon after a bet, can lock a
+    // stake for good or leak the result before the bet lands: never stake into one.
+    const config = await readConfig()
+    if (config.drandGenesis !== DRAND_EVMNET_GENESIS || config.settleDelay < SETTLE_DELAY) {
+      throw new WalletError(
+        "doubler.unsafeGame",
+        `genesis ${config.drandGenesis}, settle delay ${config.settleDelay}`,
+      )
+    }
     const flip = game.flips
     const signedDeps = await signing()
     const { contractService, account, sponsor } = signedDeps

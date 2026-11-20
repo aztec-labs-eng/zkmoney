@@ -197,6 +197,8 @@ export type ErrorCode =
   | "doubler.unknownClass"
   /** The game has a flip pending, so nobody can bet until it settles. */
   | "doubler.flipPending"
+  /** The game's drand clock or settle delay is not the one this wallet trusts, so it refuses to stake. */
+  | "doubler.unsafeGame"
   /** The pot moved since the screen read it. */
   | "doubler.potMoved"
   | "doubler.noFlipPending"
