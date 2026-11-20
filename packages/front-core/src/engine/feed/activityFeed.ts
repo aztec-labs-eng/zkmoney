@@ -56,11 +56,12 @@ import type {
   FaucetTransaction,
   PaylinkTransaction,
   DoublerTransaction,
+  LongShotTransaction,
   TokenTransaction,
   Transaction,
   TransactionStatus,
 } from "../../types/transactions"
-import { isDoublerTransaction } from "../../types/transactions"
+import { isDoublerTransaction, isLongShotTransaction } from "../../types/transactions"
 import { FUNDING_STATUS, operationIndex, withOperation } from "../operations/operations"
 import type { Funding, OperationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
@@ -202,7 +203,12 @@ export type FeedItem = Base &
     | { kind: "paidLink"; request: PaymentRequest; amount: Money }
     | {
         kind: "tx"
-        tx: TokenTransaction | FaucetTransaction | PaylinkTransaction | DoublerTransaction
+        tx:
+          | TokenTransaction
+          | FaucetTransaction
+          | PaylinkTransaction
+          | DoublerTransaction
+          | LongShotTransaction
         amount: Money
         contact?: ContactRow
         /** The counterparty's tag, saved or not: its conversation opens by it. */
@@ -440,13 +446,25 @@ const VISIBLE_ACTIONS = new Set<string>([
   "doubler_bet",
   "doubler_claim",
   "doubler_withdraw_pot",
+  "longshot_open",
+  "longshot_bet",
+  "longshot_claim",
 ])
 
-/** Doubler rows spend from the account, except a claim, which pays it. */
+/** Doubler and Long shot rows spend from the account, except a claim, which pays it. */
 const isOutgoing = (action: string) =>
-  action === "send" || action === "doubler_open" || action === "doubler_bet"
+  action === "send" ||
+  action === "doubler_open" ||
+  action === "doubler_bet" ||
+  action === "longshot_open" ||
+  action === "longshot_bet"
 
-type VisibleTx = TokenTransaction | FaucetTransaction | PaylinkTransaction | DoublerTransaction
+type VisibleTx =
+  | TokenTransaction
+  | FaucetTransaction
+  | PaylinkTransaction
+  | DoublerTransaction
+  | LongShotTransaction
 
 const isVisible = (tx: Transaction): tx is VisibleTx =>
   "token" in tx && tx.token != null && VISIBLE_ACTIONS.has(tx.action)
@@ -547,7 +565,12 @@ function txItems(
           (to ? resolveContactByCounterparty(to, directory) : undefined) ??
           (toTag ? directory.lookup(toTag) : undefined)
         counterpartyTag = toTag
-      } else if (!view && tx.action !== "faucet" && !isDoublerTransaction(tx)) {
+      } else if (
+        !view &&
+        tx.action !== "faucet" &&
+        !isDoublerTransaction(tx) &&
+        !isLongShotTransaction(tx)
+      ) {
         const { from, senderL2Address } = tx as TokenTransaction
         contact =
           from || senderL2Address

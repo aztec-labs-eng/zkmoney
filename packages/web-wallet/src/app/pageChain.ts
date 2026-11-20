@@ -101,10 +101,15 @@ import type { FasterWithdrawalQuote } from "../features/withdraw/useFasterWithdr
 import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
 import type {
   CreatedDoublerGame,
+  CreatedLongShotGame,
   DoublerClient,
   DoublerGameParams,
   DoublerLink,
   DoublerSendOptions,
+  LongShotClient,
+  LongShotGameParams,
+  LongShotLink,
+  LongShotSendOptions,
 } from "@obsidion/sdk"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
@@ -553,8 +558,18 @@ export interface PageLoaders {
   ) => Promise<CreatedDoublerGame & { txHash: string }>
   /** The side a drand round lands a flip on. */
   doublerReveal: (round: bigint) => Promise<boolean>
-  /** The network and token a doubler operation's row files under. */
+  /** The network and token a doubler or Long shot operation's row files under. */
   doublerRowBase: () => Promise<Pick<DoublerPayload, "networkId" | "token">>
+  /** A Long shot link's client. */
+  longShotClient: (link: LongShotLink) => LongShotClient
+  /** Opens a new Long shot game, saving it through `save` before the send. */
+  longShotOpen: (
+    game: LongShotGameParams,
+    save: (created: CreatedLongShotGame) => Promise<void>,
+    options: LongShotSendOptions,
+  ) => Promise<CreatedLongShotGame & { txHash: string }>
+  /** The draw a drand round makes for a Long shot bet. */
+  longShotReveal: (round: bigint) => Promise<bigint>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

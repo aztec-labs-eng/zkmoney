@@ -187,6 +187,18 @@ export default {
   "doubler.overTreasury": "Enter an amount up to the treasury.",
   // Proposed copy, pending review.
   "doubler.notHolder": "Only whoever holds this pot can withdraw it.",
+  // Proposed copy for the Long shot refusals a screen shows, pending review.
+  "longShot.invalidLink":
+    "This game link is malformed or incomplete. Check the full link was copied.",
+  "longShot.unknownClass": "This game was made with another version of zk.money.",
+  "longShot.unsafeGame": "This game doesn't match its link, so it can't be played here.",
+  "longShot.stakeBelowMinimum": "This pot is too small for those odds. Pick shorter odds.",
+  "longShot.stakeAbovePot": "The stake can't be more than the pot. Pick longer odds.",
+  "longShot.roundNotOut": "The last shot hasn't landed yet. Try again in a few seconds.",
+  "longShot.notAdmin": "Only the account that opened this game can withdraw its treasury.",
+  "longShot.overTreasury": "Enter an amount up to the treasury.",
+  "longShot.invalidTerms":
+    "Check the terms: the smallest stake must be at most the pot, and the treasury must cover the pot.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

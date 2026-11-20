@@ -6,6 +6,7 @@ import {
   DEFAULT_CONTRACTS,
   decodeDoublerInline,
   decodeLinkFragment,
+  decodeLongShotInline,
   encodePaylinkInline,
   getHardcodedArtifact,
   LINK_CLASS_REFUSAL,
@@ -28,6 +29,7 @@ import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
 import { DoublerLinkView, ShortDoublerView } from "../doubler/DoublerLinkView/DoublerLinkView"
+import { LongShotLinkView, ShortLongShotView } from "../longShot/LongShotLinkView/LongShotLinkView"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full
@@ -44,9 +46,18 @@ export function LinkViewScreen() {
       return undefined
     }
   }, [fragment])
+  const longShot = useMemo(() => {
+    try {
+      return decodeLongShotInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
   if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
   if (short?.kind === LinkKind.Doubler) return <ShortDoublerView seed={short.seed} />
+  if (short?.kind === LinkKind.LongShot) return <ShortLongShotView seed={short.seed} />
   if (doubler) return <DoublerLinkView link={doubler} fragment={fragment} />
+  if (longShot) return <LongShotLinkView link={longShot} fragment={fragment} />
   return <FullLinkView fragment={fragment} />
 }
 
