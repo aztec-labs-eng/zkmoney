@@ -226,7 +226,7 @@ export function WithdrawFlow({
 }: {
   entry: WithdrawFlowEntry
   /** The bridge chains, in profile order. */
-  routes: BridgeOutChain[]
+  routes: readonly BridgeOutChain[]
   l1ChainId: number
   onClose: () => void
   /** Where it opens, in place of its first step. */

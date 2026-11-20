@@ -167,8 +167,11 @@ const HELD = [
 ]
 // A const typed read-only, or a `memoryStore(…).readonly` sentinel, is not state.
 const STATE_CONST =
-  "VariableDeclarator:not([id.typeAnnotation.typeAnnotation.typeName.name=/^(ReadonlySet|ReadonlyMap|Readonly)$/])" +
+  "VariableDeclarator:not([id.typeAnnotation.typeAnnotation.typeName.name=/^(ReadonlySet|ReadonlyMap|ReadonlyArray|Readonly)$/])" +
+  ":not([id.typeAnnotation.typeAnnotation.operator='readonly'])" +
   ":not([init.type='MemberExpression'][init.property.name='readonly'])"
+// An array or object that starts empty, which only a later write fills.
+const EMPTY = ["ArrayExpression[elements.length=0]", "ObjectExpression[properties.length=0]"]
 const moduleState = (selector) => ({ selector, message: MODULE })
 const DEBT_SYNTAX = [
   ...TOP.map((top) => moduleState(`${top} > VariableDeclaration[kind=/^(let|var)$/][declare!=true]`)),
@@ -180,6 +183,12 @@ const DEBT_SYNTAX = [
   ),
   ...TOP.map((top) =>
     moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > MemberExpression.init[property.name='instance']`),
+  ),
+  ...TOP.flatMap((top) =>
+    EMPTY.flatMap((empty) => [
+      moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > ${empty}.init`),
+      moduleState(`${top} > VariableDeclaration[kind='const'] > ${STATE_CONST} > :matches(TSAsExpression, TSSatisfiesExpression).init > ${empty}.expression`),
+    ]),
   ),
   ...HELD.map((held) => moduleState(`${DEFAULT} > ${held}`)),
   moduleState("PropertyDefinition[static=true][readonly!=true]"),
