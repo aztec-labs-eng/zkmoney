@@ -300,7 +300,11 @@ function SignedInRequest({
           return
         }
         const amountDisplay = requestAmountDisplay(packet)
-        navigate(`/contacts/${encodeURIComponent(packet.requesterTag)}/send`, {
+        // A request open for a flip lands on its flip, which offers paying it as asked beside the flip.
+        const to = packet.flipClassId
+          ? `/flip-request${hash}`
+          : `/contacts/${encodeURIComponent(packet.requesterTag)}/send`
+        navigate(to, {
           replace: true,
           state: {
             request: {

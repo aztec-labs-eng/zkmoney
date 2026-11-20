@@ -43,6 +43,9 @@ import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScree
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
+import { NewFlipRequestScreen } from "./features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
+import { FlipRequestScreen } from "./features/flipRequest/FlipRequestScreen/FlipRequestScreen"
+import { FlipRequestsSection } from "./features/flipRequest/FlipRequestsSection/FlipRequestsSection"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -444,7 +447,25 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ClaimPendingGate />}>
                                       {/* A picker: each way out is gated on its own. */}
                                       <Route path="send" element={<SendScreen />} />
-                                      <Route path="games" element={<GamesScreen />} />
+                                      <Route
+                                        path="games"
+                                        element={
+                                          <GamesScreen>
+                                            <FlipRequestsSection />
+                                          </GamesScreen>
+                                        }
+                                      />
+                                      <Route path="flip-request" element={<FlipRequestScreen />} />
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/flip-request/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="flip-request" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
                                       <Route path="contacts" element={<ContactsScreen />} />
                                       <Route element={<ActionGate action="requests" />}>
                                         <Route path={REQUESTS_PATH} element={<RequestsScreen />} />
@@ -483,8 +504,21 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         path="doubler/new"
                                         element={
                                           <>
-                                            <GamesScreen />
+                                            <GamesScreen>
+                                              <FlipRequestsSection />
+                                            </GamesScreen>
                                             <NewDoublerScreen />
+                                          </>
+                                        }
+                                      />
+                                      <Route
+                                        path="flip-request/new"
+                                        element={
+                                          <>
+                                            <GamesScreen>
+                                              <FlipRequestsSection />
+                                            </GamesScreen>
+                                            <NewFlipRequestScreen />
                                           </>
                                         }
                                       />

@@ -199,7 +199,7 @@ async function variantOfClass(
 }
 
 /** The token at `address`, registered in this PXE with its immutables stored. */
-async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Contract> {
+export async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Contract> {
   const { wallet, contractService } = deps
   const artifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.oxideToken,
@@ -213,11 +213,11 @@ async function tokenAt(deps: DoublerReadDeps, address: AztecAddress): Promise<Co
 }
 
 /** The meta a contract's own transfer carries: none. */
-function noTransferMeta(): Fr[] {
+export function noTransferMeta(): Fr[] {
   return new Array<Fr>(TRANSFER_META_LEN).fill(Fr.ZERO)
 }
 
-function intentFor(
+export function intentFor(
   caller: AztecAddress,
   action: ContractFunctionInteraction,
   chainInfo: ChainInfo,
@@ -226,7 +226,7 @@ function intentFor(
 }
 
 /** Builds and sends a TEE-attested batch the main account pays for. */
-async function sendTeeBatch(
+export async function sendTeeBatch(
   deps: DoublerDeps,
   token: Contract,
   args: Pick<
@@ -278,7 +278,9 @@ async function sendTeeBatch(
 }
 
 /** Each nullified note's metadata from the resolver of its owner. */
-function resolverByOwner(owners: [AztecAddress, SpendMetadataResolver][]): SpendMetadataResolver {
+export function resolverByOwner(
+  owners: [AztecAddress, SpendMetadataResolver][],
+): SpendMetadataResolver {
   return async (nullified) => {
     const owned = owners.find(([owner]) => owner.equals(nullified.owner))
     if (!owned) {
@@ -288,7 +290,7 @@ function resolverByOwner(owners: [AztecAddress, SpendMetadataResolver][]): Spend
   }
 }
 
-function txHashOf(sent: unknown): string {
+export function txHashOf(sent: unknown): string {
   const txHash = (
     sent as { receipt?: { txHash?: { toString(): string } } }
   ).receipt?.txHash?.toString()
