@@ -20,6 +20,11 @@ export interface TabBarProps {
   onTabChange?: (name: string, change: { replace: boolean }) => boolean | void
   /** Space between tabs, px. */
   gap?: number
+  /**
+   * A flat bar across the full width, for docking to the bottom edge: no glass and no lens, the
+   * active tab told by its ink alone.
+   */
+  docked?: boolean
   className?: string
 }
 
@@ -60,7 +65,15 @@ const makeSwitch = (input: HTMLInputElement | null) => input?.setAttribute("swit
  * Pressing and dragging along the bar switches to each tab the pointer enters.
  * Each change of tab buzzes.
  */
-export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: TabBarProps) {
+export function TabBar({
+  tabs,
+  activeTab,
+  onTabChange,
+  gap = 16,
+  docked = false,
+  className,
+}: TabBarProps) {
+  const Bar = docked ? "div" : Glass
   const n = tabs.length
   const activeIndex = tabs.findIndex((t) => t.name === activeTab)
   /** Last tab the pressed primary pointer was on (-1 if it pressed between tabs); null when not pressed. */
@@ -129,8 +142,10 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
   }
   // Glass pins display:inline-block inline, so the flex layout must come through the style prop.
   return (
-    <Glass
-      className={["zkm-tab-bar", className].filter(Boolean).join(" ")}
+    <Bar
+      className={["zkm-tab-bar", docked && "zkm-tab-bar--docked", className]
+        .filter(Boolean)
+        .join(" ")}
       style={{ display: "flex", gap }}
       onPointerDown={(e) => {
         touched.current = e.pointerType === "touch"
@@ -166,7 +181,7 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
       onTouchEnd={endTouch}
       onTouchCancel={endTouch}
     >
-      {activeIndex >= 0 && (
+      {!docked && activeIndex >= 0 && (
         <Glass
           className="zkm-tab-bar__indicator"
           aria-hidden
@@ -217,7 +232,7 @@ export function TabBar({ tabs, activeTab, onTabChange, gap = 16, className }: Ta
           </button>
         )
       })}
-    </Glass>
+    </Bar>
   )
 }
 

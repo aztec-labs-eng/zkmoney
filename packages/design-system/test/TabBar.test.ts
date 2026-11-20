@@ -102,6 +102,34 @@ describe("TabBar lens", () => {
   })
 })
 
+describe("TabBar docked", () => {
+  it("draws no lens, keeps each tab a named button, and switches on a tap or a keyboard press", () => {
+    act(() =>
+      root.render(
+        createElement(TabBar, {
+          tabs,
+          activeTab: "home",
+          docked: true,
+          onTabChange: (name, change) => void changes.push([name, change]),
+        }),
+      ),
+    )
+    expect(host.firstElementChild!.classList.contains("zkm-tab-bar--docked")).toBe(true)
+    expect(host.querySelector(".zkm-tab-bar__indicator")).toBeNull()
+    expect([...host.querySelectorAll("button")].map((el) => el.textContent)).toEqual([
+      "Home",
+      "Send",
+      "Withdraw",
+    ])
+    fire(tab("Send"), "click", { detail: 1 })
+    fire(tab("Withdraw"), "click", { detail: 0 })
+    expect(changes).toEqual([
+      ["send", { replace: false }],
+      ["withdraw", { replace: false }],
+    ])
+  })
+})
+
 describe("TabBar drag", () => {
   it("switches to each tab a pressed pointer crosses, pushing once per drag, and the release keeps the last", () => {
     render()
