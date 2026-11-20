@@ -99,16 +99,28 @@ unconstrained fn bet_time(s: Setup, i: u32) -> u64 {
     s.first_bet_time + (i as u64) * ROUND_SPACING * PERIOD
 }
 
-/// Stakes `stake` against `expected_pot` in a block stamped `at`, and returns that block's number.
-unconstrained fn play(s: Setup, expected_pot: u128, stake: u128, nonce: Field, at: u64) -> u32 {
+/// Stakes `stake` to win `prize` against `expected_pot` in a block stamped `at`, and returns that block's number.
+unconstrained fn play_for(
+    s: Setup,
+    expected_pot: u128,
+    stake: u128,
+    prize: u128,
+    nonce: Field,
+    at: u64,
+) -> u32 {
     authorize_transfer(s.env, s.player, s.game, s.token, stake, nonce);
     s.env.set_next_block_timestamp(at);
     s.env.call_private_opts(
         s.player,
         CallPrivateOptions::new().with_additional_scopes([s.game]),
-        LongShot::at(s.game).play(s.player, expected_pot, stake, nonce, 0),
+        LongShot::at(s.game).play(s.player, expected_pot, stake, prize, nonce, 0),
     );
     s.env.last_block_number()
+}
+
+/// Stakes `stake` for the full `expected_pot` in a block stamped `at`, and returns that block's number.
+unconstrained fn play(s: Setup, expected_pot: u128, stake: u128, nonce: Field, at: u64) -> u32 {
+    play_for(s, expected_pot, stake, expected_pot, nonce, at)
 }
 
 /// Calls expire in the block after one stamped `at`, so its anchor time is `at`.
@@ -368,7 +380,7 @@ unconstrained fn play_needs_the_players_authorization() {
     s.env.call_private_opts(
         s.relayer,
         CallPrivateOptions::new().with_additional_scopes([s.game]),
-        LongShot::at(s.game).play(s.player, SEED, 1, 1, 0),
+        LongShot::at(s.game).play(s.player, SEED, 1, SEED, 1, 0),
     );
 }
 
@@ -512,4 +524,49 @@ unconstrained fn only_the_admin_withdraws() {
 unconstrained fn no_withdrawal_above_the_treasury() {
     let s = setup();
     withdraw(s, s.admin, TREASURY - SEED + 1);
+}
+
+/// A partial-pot shot (31 staked for a 279 prize out of a 1000 pot = exact 10x) pays 279 + 31 - fee and leaves
+/// 721 in the pot without reseeding.
+#[test]
+unconstrained fn a_partial_pot_win_leaves_the_remaining_pot_open() {
+    let s = setup();
+    let bet_block = play_for(s, SEED, 31, 279, 1, bet_time(s, 4));
+    let pending = game(s);
+    assert_eq(pending.stake, 31);
+    assert_eq(pending.prize, 279);
+    settle(s, bet_block, BEACONS[4]);
+    let after = game(s);
+    let fee = 279 * FEE_BPS / 10000;
+    assert_eq(balance(s, s.player), PLAYER_FUNDS - 31 + 279 + 31 - fee);
+    assert_eq(after.pot, SEED - 279);
+    assert_eq(after.prize, 0);
+    assert_eq(after.treasury, TREASURY - SEED + fee);
+    assert_books_balance(s);
+}
+
+/// A partial-pot win that leaves dust below min_stake folds the dust into treasury and reseeds a fresh pot.
+#[test]
+unconstrained fn a_partial_pot_win_leaving_dust_reseeds_from_treasury() {
+    let s = setup_with(SEED, 10, TREASURY);
+    let bet_block = play_for(s, SEED, 22, 995, 1, bet_time(s, 4));
+    settle(s, bet_block, BEACONS[4]);
+    let after = game(s);
+    let fee = 995 * FEE_BPS / 10000;
+    assert_eq(balance(s, s.player), PLAYER_FUNDS - 22 + 995 + 22 - fee);
+    assert_eq(after.pot, SEED);
+    assert_eq(after.treasury, TREASURY - 2 * SEED + fee + 5);
+    assert_books_balance(s);
+}
+
+#[test(should_fail_with = "prize below the stake")]
+unconstrained fn a_prize_below_the_stake_is_refused() {
+    let s = setup();
+    let _ = play_for(s, SEED, 50, 49, 1, bet_time(s, 0));
+}
+
+#[test(should_fail_with = "prize above the pot")]
+unconstrained fn a_prize_above_the_pot_is_refused() {
+    let s = setup();
+    let _ = play_for(s, SEED, 10, SEED + 1, 1, bet_time(s, 0));
 }

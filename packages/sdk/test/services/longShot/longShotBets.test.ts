@@ -29,10 +29,11 @@ describe("Long shot bet derivation", () => {
       token: TOKEN,
       pot: 1000n,
       stake: 17n,
+      prize: 1000n,
       blinding: new Fr(0xb11dn),
     }
     expect((await longShotBetTermsHash(terms)).toString()).toBe(
-      "0x244a17d98e572c3319ba004b1d422057d6ef80b32d2d3aea9ce85a3b3ef364e0",
+      "0x1a1ff9aa6859ec5fed6c76ab360e14c7c07d68550f1882d0df0a3e6e6dbd2c17",
     )
   })
 
@@ -56,17 +57,19 @@ describe("Long shot bet derivation", () => {
     }
   })
 
-  it("moves the terms hash with the pot and the stake, so a bet plays only its own odds", async () => {
+  it("moves the terms hash with the pot, stake, and prize, so a bet plays only its own odds", async () => {
     const terms = {
       owner: OWNER,
       game: GAME,
       token: TOKEN,
       pot: 1000n,
       stake: 17n,
+      prize: 1000n,
       blinding: new Fr(1n),
     }
     const hash = await longShotBetTermsHash(terms)
     expect((await longShotBetTermsHash({ ...terms, stake: 16n })).equals(hash)).toBe(false)
     expect((await longShotBetTermsHash({ ...terms, pot: 1001n })).equals(hash)).toBe(false)
+    expect((await longShotBetTermsHash({ ...terms, prize: 999n })).equals(hash)).toBe(false)
   })
 })

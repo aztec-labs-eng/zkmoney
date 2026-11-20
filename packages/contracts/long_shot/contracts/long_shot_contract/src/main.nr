@@ -97,7 +97,7 @@ pub contract LongShot {
         self.storage.config.initialize(config).deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
         pay_in(self.context, token, funder, self.address, amount, authwit_nonce);
         let now = bounded_anchor_timestamp(self.context);
-        let game = Game { pot: 0, treasury: amount, opened_at: now, stake: 0, player: AztecAddress::zero(), bets: 0 };
+        let game = Game { pot: 0, treasury: amount, opened_at: now, stake: 0, prize: 0, player: AztecAddress::zero(), bets: 0 };
         self.storage.game.initialize(seed_pot(config, game, now), self.address).deliver(MessageDelivery::onchain_constrained().with_sender(self.address));
         mark_as_initialized_from_private_initializer(self.context, false);
     }
@@ -134,12 +134,19 @@ pub contract LongShot {
         self.internal.write_game(game, seed_pot(config, next, now));
     }
 
-    /// `player` stakes `stake` from their own balance against the pot, for a (pot + stake) / stake shot. expected_pot
-    /// guards against the pot moving under the bet, which would change its odds. The player authorizes the whole call,
-    /// so a sponsor such as ClaimFPC can submit it, and separately lets the game pull the stake with `transfer_nonce`.
+    /// `player` stakes `stake` from their own balance to win `prize` from the pot, for a (prize + stake) / stake shot.
+    /// expected_pot guards against the pot moving under the bet. The player authorizes the whole call, so a sponsor
+    /// such as ClaimFPC can submit it, and separately lets the game pull the stake with `transfer_nonce`.
     #[authorize_once("player", "authwit_nonce")]
     #[external("private")]
-    fn play(player: AztecAddress, expected_pot: u128, stake: u128, transfer_nonce: Field, authwit_nonce: Field) {
+    fn play(
+        player: AztecAddress,
+        expected_pot: u128,
+        stake: u128,
+        prize: u128,
+        transfer_nonce: Field,
+        authwit_nonce: Field,
+    ) {
         assert_is_initialized_private(self.context);
         assert(!player.is_zero(), "player required");
         let config = self.storage.config.get_note();
@@ -150,12 +157,15 @@ pub contract LongShot {
         assert(game.pot == expected_pot, "pot moved");
         assert(stake >= config.min_stake, "stake below the minimum");
         assert(stake <= game.pot, "stake above the pot");
+        assert(prize >= stake, "prize below the stake");
+        assert(prize <= game.pot, "prize above the pot");
         assert(now < game.opened_at + POT_TTL, "pot expired");
         self.context.set_expiration_timestamp(game.opened_at + POT_TTL - 1);
 
         pay_in(self.context, config.token, player, self.address, stake, transfer_nonce);
         let mut next = game;
         next.stake = stake;
+        next.prize = prize;
         next.player = player;
         self.internal.write_game(game, next);
         self.context.push_nullifier_unsafe(bet_nullifier(game.bets));
@@ -197,10 +207,11 @@ pub contract LongShot {
 
         let mut next = game;
         next.stake = 0;
+        next.prize = 0;
         next.player = AztecAddress::zero();
         next.bets += 1;
-        if wins(draw_from_signature(sig_x, sig_y), game.pot, game.stake) {
-            let fee = game.pot * config.fee_bps / 10000;
+        if wins(draw_from_signature(sig_x, sig_y), game.prize, game.stake) {
+            let fee = game.prize * config.fee_bps / 10000;
             // A win pays the player, or wherever the player approved: a bet account sends its winnings straight home.
             let recipient = if to.is_zero() {
                 game.player
@@ -208,10 +219,16 @@ pub contract LongShot {
                 assert_inner_hash_valid_authwit(self.context, game.player, payout_inner_hash(to, payout_nonce));
                 to
             };
-            pay_out(self.context, config.token, self.address, recipient, game.pot + game.stake - fee);
+            pay_out(self.context, config.token, self.address, recipient, game.prize + game.stake - fee);
             next.treasury += fee;
-            next.pot = 0;
-            next = seed_pot(config, next, now);
+            next.pot = game.pot - game.prize;
+            if next.pot < config.min_stake {
+                next.treasury += next.pot;
+                next.pot = 0;
+                next = seed_pot(config, next, now);
+            } else {
+                next.opened_at = now;
+            }
         } else {
             next.pot += game.stake;
             next.opened_at = now;
@@ -422,9 +439,10 @@ pub contract LongShot {
         poseidon2_hash_with_separator(inputs, DRAW_SEPARATOR) as u128
     }
 
-    /// A stake wins with probability stake / (pot + stake): when the draw, reduced modulo pot + stake, lands below it.
+    /// A stake wins `prize` with probability stake / (prize + stake): when the draw, reduced modulo prize + stake,
+    /// lands below it.
     #[contract_library_method]
-    pub fn wins(draw: u128, pot: u128, stake: u128) -> bool {
-        draw % (pot + stake) < stake
+    pub fn wins(draw: u128, prize: u128, stake: u128) -> bool {
+        draw % (prize + stake) < stake
     }
 }

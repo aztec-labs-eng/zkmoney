@@ -3,11 +3,12 @@ import type { ErrorCode } from "@obsidion/front-core"
 import { multipleOf } from "@obsidion/sdk"
 import type { PlacedShot, RevealedShot, ShotOutcome } from "../longShot"
 
-/** The bet the sheet stakes: a play matches exactly this pot. */
+/** The bet the sheet stakes: a play matches exactly this pot, stake, and target prize. */
 export interface OfferedShot {
   pot: bigint
   stake: bigint
-  /** The odds the player picked: a moved pot is offered at the same odds. */
+  prize: bigint
+  /** The odds the player picked: a moved pot keeps the stake and clamps the target prize to fit. */
   multiple: number
 }
 
@@ -16,7 +17,7 @@ export interface LongShotFlowState {
   view: "pot" | "shot" | "result"
   sheet: boolean
   offered?: OfferedShot
-  /** The pot moved under the sheet to this: offer the same odds on it instead. */
+  /** The pot moved under the sheet to this: offer the bet against the moved pot instead. */
   moved?: bigint
   /** The passkey prompt is up; the dial spins once it approves. */
   paying: boolean
@@ -38,7 +39,7 @@ export interface LongShotFlowState {
 export type LongShotEvent =
   | { type: "open"; offered: OfferedShot }
   | { type: "close" }
-  /** The player takes the same odds on the moved pot. */
+  /** The player takes the shot on the moved pot. */
   | { type: "accept"; offered: OfferedShot }
   | { type: "paying" }
   | { type: "collecting"; collecting: boolean }
@@ -50,7 +51,7 @@ export type LongShotEvent =
   | { type: "playFailed"; code: ErrorCode }
   | { type: "betFailed"; bet: bigint; code: ErrorCode }
   | { type: "resume"; shot: PlacedShot }
-  /** The player asks to see their pending bet. */
+  /** The player tapped their pending shot on the pot screen: closed results reopen too. */
   | { type: "reopen"; shot: PlacedShot }
   | { type: "outcome"; bet: bigint; outcome: ShotOutcome }
   | { type: "revealed"; revealed: RevealedShot }
@@ -67,12 +68,20 @@ export const INITIAL_LONG_SHOT: LongShotFlowState = {
 export function longShotTransition(s: LongShotFlowState, e: LongShotEvent): LongShotFlowState {
   switch (e.type) {
     case "open":
-      if (s.paying) return s
-      return { ...s, sheet: true, offered: e.offered, moved: undefined, error: undefined }
+      return s.paying
+        ? s
+        : {
+            ...s,
+            sheet: true,
+            offered: e.offered,
+            moved: undefined,
+            paying: false,
+            error: undefined,
+          }
     case "close":
       return s.paying ? s : { ...s, sheet: false, moved: undefined, error: undefined }
     case "accept":
-      return s.moved === undefined || e.offered.pot !== s.moved
+      return s.moved !== e.offered.pot
         ? s
         : { ...s, offered: e.offered, moved: undefined, error: undefined }
     case "paying":
@@ -80,7 +89,16 @@ export function longShotTransition(s: LongShotFlowState, e: LongShotEvent): Long
     case "collecting":
       return s.collecting === e.collecting ? s : { ...s, collecting: e.collecting }
     case "played":
-      return { ...s, paying: false, sheet: false, view: "shot", shot: e.shot, outcome: undefined }
+      return {
+        ...s,
+        view: "shot",
+        sheet: false,
+        moved: undefined,
+        paying: false,
+        error: undefined,
+        shot: e.shot,
+        outcome: undefined,
+      }
     case "sent":
       if (s.shot?.bet !== e.bet || !s.shot.proving) return s
       return { ...s, shot: { ...s.shot, proving: undefined, predictedAt: e.predictedAt } }
@@ -93,13 +111,13 @@ export function longShotTransition(s: LongShotFlowState, e: LongShotEvent): Long
     case "betFailed": {
       // The dial spun on the passkey's approval; the bet then never landed. Back to the sheet, with why.
       if (s.shot?.bet !== e.bet || s.outcome) return s
-      const { pot, stake } = s.shot
+      const { pot, stake, prize } = s.shot
       return {
         ...s,
         view: "pot",
         shot: undefined,
         sheet: true,
-        offered: s.offered ?? { pot, stake, multiple: multipleOf(pot, stake) },
+        offered: s.offered ?? { pot, stake, prize, multiple: multipleOf(prize, stake) },
         error: e.code,
       }
     }

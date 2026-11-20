@@ -8,6 +8,12 @@
   line-height: 1.4;
 }
 
+.chips {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-8);
+}
+
 .rows {
   display: flex;
   flex-direction: column;

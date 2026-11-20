@@ -2,7 +2,7 @@
  * Dev `/dev/mock/long-shot/<name>[?wait=<s>]`: the Long shot screen over a fake client, for screenshots only. Each mock
  * starts the game where its name says; a play lands `wait` seconds later, won or lost as the mock says. `?wait=0` puts
  * every round out already, as a capture's frozen clock never reaches a later one. An `admin`
- * mock's game is this wallet's, so its treasury shows and a withdrawal lands `wait` seconds later.
+ * mock's game is this wallet's, so its reserve shows and a withdrawal lands `wait` seconds later.
  * `/dev/mock/long-shot-game/<name>[?wait=<s>]` is the Games page: `games` lists the Long shot games this wallet opened
  * beside a doubler, one of them made with an older class, and `open` and `failed` set up a new game over a fake open.
  * Nothing here reads or writes a chain.
@@ -18,6 +18,8 @@ import {
   LinkKind,
   longShotClassId,
   longShotPayout,
+  longShotPotAfterSettle,
+  prizeForMultiple,
   stakeForMultiple,
   type LongShotClient,
   type LongShotConfig,
@@ -34,7 +36,7 @@ import { DEMO_L2_ADDRESS, DEMO_L2_TOKEN, DEMO_NETWORK_ID } from "./demoFixtures"
 
 const E = 10n ** 18n
 const EVMNET_GENESIS = 1_727_521_075n
-const SEED = 10n * E
+const SEED = 500n * E
 const MIN_STAKE = E / 100n
 const FEE_BPS = 500n
 
@@ -49,7 +51,7 @@ interface MockDef {
   pending?: "mine" | "other"
   /** Another player bets the moment this wallet confirms. */
   beaten?: boolean
-  /** This wallet opened the game, so it withdraws the treasury. */
+  /** This wallet opened the game, so it withdraws the reserve. */
   admin?: true
   /** The game's six shots before the pot shows past shots. */
   history?: true
@@ -68,34 +70,34 @@ export const LONG_SHOT_MOCKS: Record<LongShotMockName, MockDef> = {
   "history": { wins: true, hoursLeft: 30, history: true },
 }
 
-/** The past shots, oldest first: the odds each played, how it landed, and whose it was. */
-const SHOTS: Array<{ multiple: number; won: boolean; mine: boolean }> = [
-  { multiple: 100, won: false, mine: false },
-  { multiple: 10, won: false, mine: true },
-  { multiple: 1000, won: true, mine: false },
-  { multiple: 2, won: false, mine: false },
-  { multiple: 1000, won: false, mine: true },
-  { multiple: 100, won: false, mine: false },
+/** The past shots, oldest first: the stake, multiplier, outcome, and owner of each. */
+const SHOTS: Array<{ stake: bigint; multiple: number; won: boolean; mine: boolean }> = [
+  { stake: 5n * E, multiple: 100, won: false, mine: false },
+  { stake: 10n * E, multiple: 10, won: false, mine: true },
+  { stake: 1n * E, multiple: 50, won: true, mine: false },
+  { stake: 25n * E, multiple: 2, won: false, mine: false },
+  { stake: 5n * E, multiple: 20, won: false, mine: true },
+  { stake: 2n * E, multiple: 100, won: false, mine: false },
 ]
 
-/** Bets 0 to 5, newest first, from the seed: a loss adds the stake to the pot, a win reseeds it. */
+/** Bets 0 to 5, newest first, from the seed: a loss grows the pot, a partial win trims it. */
 function pastShots(): { past: LongShotPastBet[]; pot: bigint } {
   let pot = SEED
-  const past = SHOTS.map(({ multiple, won, mine }, i) => {
-    const stake = stakeForMultiple(pot, multiple, MIN_STAKE)
-    const payout = won ? longShotPayout(pot, stake, FEE_BPS) : 0n
-    const potAfter = won ? SEED : pot + stake
-    const bet = { bet: BigInt(i), pot, stake, won, payout, potAfter, mine }
+  const past = SHOTS.map(({ stake, multiple, won, mine }, i) => {
+    const prize = prizeForMultiple(stake, multiple, pot)
+    const payout = won ? longShotPayout(prize, stake, FEE_BPS) : 0n
+    const potAfter = won ? (pot - prize >= MIN_STAKE ? pot - prize : SEED) : pot + stake
+    const bet: LongShotPastBet = { bet: BigInt(i), pot, stake, prize, won, payout, potAfter, mine }
     pot = potAfter
     return bet
   })
   return { past: past.reverse(), pot }
 }
 
-/** A draw that lands `stake` on `pot` as `wins` says: mid-arc on a win, past a third of the dial on a loss. */
-function drawFor(pot: bigint, stake: bigint, wins: boolean): bigint {
-  const span = pot + stake
-  return wins ? stake / 2n : stake + ((span - stake) * 37n) / 100n
+/** A draw that lands `(stake, prize)` as `wins` says: mid-arc on a win, agonizing near-miss on a loss. */
+function drawFor(prize: bigint, stake: bigint, wins: boolean): bigint {
+  const span = prize + stake
+  return wins ? stake / 2n : stake + ((span - stake) * 3n) / 100n
 }
 
 /** The mock's link, which the dev route opens. */
@@ -139,6 +141,7 @@ function fakeLongShot(def: MockDef, wait: number) {
     treasury: 1_000n * E,
     openedAt: now() - 172_800n + BigInt(Math.round((def.hoursLeft ?? 40) * 3600)),
     stake: 0n,
+    prize: 0n,
     player: AztecAddress.ZERO,
     bets: BigInt(past.length),
   }
@@ -147,31 +150,35 @@ function fakeLongShot(def: MockDef, wait: number) {
   /** Settles the pending bet as the mock says it lands, and keeps it in the history. */
   const settleBet = () => {
     if (!pending) return undefined
-    const { wins, pot, stake, mine, bet } = pending
-    const payout = wins ? longShotPayout(pot, stake, FEE_BPS) : 0n
+    const { wins, pot, stake, prize, mine, bet } = pending
+    const payout = wins ? longShotPayout(prize, stake, FEE_BPS) : 0n
+    const nextPot = longShotPotAfterSettle(game, config, wins)
     game = {
       ...game,
-      pot: wins ? config.seed : pot + stake,
+      pot: nextPot,
       stake: 0n,
+      prize: 0n,
       bets: game.bets + 1n,
       openedAt: now(),
     }
-    past = [{ bet, pot, stake, won: wins, payout, potAfter: game.pot, mine }, ...past]
+    past = [{ bet, pot, stake, prize, won: wins, payout, potAfter: game.pot, mine }, ...past]
     pending = undefined
-    return { bet, pot, stake, won: wins, payout }
+    return { bet, pot, stake, prize, won: wins, payout }
   }
   const place = (
     stake: bigint,
+    prize: bigint,
     mine: boolean,
     wins: boolean,
     betTimestamp: number,
     foundAt: number,
   ) => {
-    game = { ...game, stake }
+    game = { ...game, stake, prize }
     pending = {
       bet: game.bets,
       pot: game.pot,
       stake,
+      prize,
       mine,
       wins,
       foundAt,
@@ -183,7 +190,7 @@ function fakeLongShot(def: MockDef, wait: number) {
   if (def.pending) {
     const multiple = def.pending === "mine" ? 100 : 1000
     const stake = stakeForMultiple(game.pot, multiple, MIN_STAKE)
-    place(stake, def.pending === "mine", def.wins, Number(now()) - 5, 0)
+    place(stake, game.pot, def.pending === "mine", def.wins, Number(now()) - 5, 0)
   }
   const client: LongShotClient = {
     game: async () => game,
@@ -195,7 +202,7 @@ function fakeLongShot(def: MockDef, wait: number) {
       const { betBlock: _block, betTimestamp: _time, targetRound: _round, ...landing } = shown
       return landing
     },
-    async play(expectedPot, stake, options) {
+    async play(expectedPot, stake, prize, options) {
       await sleep(PROMPT_MS)
       if (def.beaten) {
         const theirs = stakeForMultiple(game.pot, 20, MIN_STAKE)
@@ -215,7 +222,7 @@ function fakeLongShot(def: MockDef, wait: number) {
       await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
       // Every block in a slot carries the slot's start; with no wait, the slot before, so its round is out.
       const slotStart = Number(now()) - (Number(now()) % SLOT_S) - (wait === 0 ? SLOT_S : 0)
-      place(stake, true, def.wins, slotStart, wait === 0 ? 0 : Date.now() + LAND_MS)
+      place(stake, prize, true, def.wins, slotStart, wait === 0 ? 0 : Date.now() + LAND_MS)
       return { txHash, bet: game.bets }
     },
     // The winner's claim: it settles the bet and pays the main account at once.
@@ -246,7 +253,7 @@ function fakeLongShot(def: MockDef, wait: number) {
   const reveal = async (round: bigint): Promise<bigint> => {
     if (Date.now() < roundAt(config, round)) throw new WalletError("unknown", "round not published")
     if (pending?.targetRound !== round) throw new WalletError("unknown", "no bet on this round")
-    return drawFor(pending.pot, pending.stake, pending.wins)
+    return drawFor(pending.prize, pending.stake, pending.wins)
   }
   return { client, reveal }
 }
@@ -285,7 +292,10 @@ export function longShotMock(name: string, query: URLSearchParams): DemoMock | u
 
 /** The games list's records: two Long shots this build opens, one of an older class, and a doubler. */
 async function seedGames(session: Session, config: Pick<WebWalletConfig, "l1ChainId">) {
-  const [longShotClass, doublerClass] = await Promise.all([longShotClassId(), doublerClassId()])
+  const [longShotClass, doublerClass] = await Promise.all([
+    longShotClassId(),
+    doublerClassId("classic"),
+  ])
   const now = Date.now()
   const record = (game: number, classId: string, createdAt: number) => ({
     game: AztecAddress.fromNumberUnsafe(game).toString(),

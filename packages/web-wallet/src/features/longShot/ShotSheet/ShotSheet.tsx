@@ -1,4 +1,4 @@
-/** The shot's terms over the pot: the odds, the chance, the stake, and what a win pays. */
+/** The shot's terms over the pot: the stake, the multiplier, the chance, and what a win pays. */
 import {
   ConfirmationSheetDetailRow,
   ConfirmationSheetShell,
@@ -11,7 +11,8 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { Modal } from "../../../ui/Modal"
 import { multipleFigure, oddsFigure } from "../../../ui/format"
-import { chancePercent, longShotAmount, shotStake, shotTerms } from "../longShot"
+import { chancePercent, longShotAmount, shotTerms } from "../longShot"
+import { offerForPot } from "../LongShotScreen/longShotFlow"
 import type { OfferedShot } from "../LongShotScreen/longShotTransition"
 import { ShotDial } from "../ShotDial/ShotDial"
 import copy from "./ShotSheet.copy"
@@ -41,9 +42,10 @@ export function ShotSheet({
   onClose: () => void
 }) {
   if (moved !== undefined) {
-    const stake = shotStake(moved, offered.multiple, config)
-    const multiple = multipleFigure(shotTerms(moved, stake, config).multiple)
-    const amount = longShotAmount(stake)
+    const next =
+      moved > 0n ? offerForPot(moved, offered.stake, offered.multiple, config) : undefined
+    const multiple = next ? multipleFigure(next.multiple) : ""
+    const amount = next ? longShotAmount(next.stake) : ""
     return (
       <Modal variant="bare" label={copy.movedTitle} onClose={onClose}>
         <ConfirmationSheetShell
@@ -67,8 +69,8 @@ export function ShotSheet({
       </Modal>
     )
   }
-  const { pot, stake } = offered
-  const terms = shotTerms(pot, stake, config)
+  const { pot, stake, prize } = offered
+  const terms = shotTerms(pot, stake, prize, config)
   const multiple = multipleFigure(terms.multiple)
   const amount = longShotAmount(stake)
   return (
@@ -87,7 +89,7 @@ export function ShotSheet({
         }
       >
         <div className={styles.dial}>
-          <ShotDial chance={1 / terms.multiple} size={88} />
+          <ShotDial chance={1 / terms.multiple} size={96} centerLabel={multiple} />
         </div>
         <div>
           <ConfirmationSheetDetailRow label={copy.odds} value={multiple} />
@@ -95,7 +97,7 @@ export function ShotSheet({
             label={copy.chance}
             value={fmt(copy.chanceValue, {
               odds: oddsFigure(terms.multiple),
-              percent: chancePercent(pot, stake),
+              percent: chancePercent(prize, stake),
             })}
           />
           <ConfirmationSheetDetailRow label={copy.stake} value={amount} />

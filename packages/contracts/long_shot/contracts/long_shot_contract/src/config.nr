@@ -21,7 +21,7 @@ pub struct Config {
 }
 
 /// The game's state. stake == 0 means no bet is pending. While one is, nothing moves the pot, so the note pins the
-/// pending bet's odds: stake / (pot + stake).
+/// pending bet's odds: stake / (prize + stake), playing to win `prize` from the pot.
 #[derive(Deserialize, Eq, Packable, Serialize)]
 #[note]
 pub struct Game {
@@ -31,6 +31,8 @@ pub struct Game {
     /// When the current pot opened, at seeding or growing. It expires POT_TTL later if nobody bets.
     pub opened_at: u64,
     pub stake: u128,
+    /// What the pending bet wins from the pot on a hit: stake <= prize <= pot.
+    pub prize: u128,
     /// Who the pending bet pays on a win.
     pub player: AztecAddress,
     /// Settled bets.

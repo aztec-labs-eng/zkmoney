@@ -25,6 +25,7 @@ export interface RawGame {
   treasury: bigint
   opened_at: bigint
   stake: bigint
+  prize: bigint
   player: AztecAddress
   bets: bigint
 }
@@ -42,15 +43,25 @@ export interface RawConfig {
 
 /** A `Game` note's packed fields, in the struct's order. */
 export function gameNoteFields(items: Fr[]): RawGame {
-  const [pot, treasury, openedAt, stake, player, bets] = items
-  if (items.length !== 6 || !pot || !treasury || !openedAt || !stake || !player || !bets) {
-    throw new WalletError("invariant", `a Long shot Game note has ${items.length} fields, not 6`)
+  const [pot, treasury, openedAt, stake, prize, player, bets] = items
+  if (
+    items.length !== 7 ||
+    !pot ||
+    !treasury ||
+    !openedAt ||
+    !stake ||
+    !prize ||
+    !player ||
+    !bets
+  ) {
+    throw new WalletError("invariant", `a Long shot Game note has ${items.length} fields, not 7`)
   }
   return {
     pot: pot.toBigInt(),
     treasury: treasury.toBigInt(),
     opened_at: openedAt.toBigInt(),
     stake: stake.toBigInt(),
+    prize: prize.toBigInt(),
     player: AztecAddress.fromFields([player]),
     bets: bets.toBigInt(),
   }
@@ -62,6 +73,7 @@ export function decodeGame(raw: RawGame): LongShotGame {
     treasury: BigInt(raw.treasury),
     openedAt: BigInt(raw.opened_at),
     stake: BigInt(raw.stake),
+    prize: BigInt(raw.prize),
     player: raw.player,
     bets: BigInt(raw.bets),
   }
@@ -119,29 +131,49 @@ export async function revealLongShotDraw(
   )
 }
 
-/** `wins`: a stake wins with probability stake / (pot + stake), when the draw modulo pot + stake is below it. */
-export function wins(draw: bigint, pot: bigint, stake: bigint): boolean {
-  return draw % (pot + stake) < stake
+/** `wins`: a stake wins `prize` with probability stake / (prize + stake), when draw mod (prize + stake) < stake. */
+export function wins(draw: bigint, prize: bigint, stake: bigint): boolean {
+  return draw % (prize + stake) < stake
 }
 
-/** What a winning stake against `pot` is paid: the pot plus the stake, less the protocol's cut of the pot. */
-export function winnerPayout(pot: bigint, stake: bigint, feeBps: bigint): bigint {
-  return pot + stake - (pot * feeBps) / BPS
+/** What a winning stake for `prize` is paid: the prize plus the stake, less the protocol's cut of the prize. */
+export function winnerPayout(prize: bigint, stake: bigint, feeBps: bigint): bigint {
+  return prize + stake - (prize * feeBps) / BPS
 }
 
-/** The multiple a stake plays for: (pot + stake) / stake, the inverse of its chance. */
-export function multipleOf(pot: bigint, stake: bigint): number {
-  return Number(pot + stake) / Number(stake)
+/** The multiple a bet plays for: (prize + stake) / stake, the inverse of its chance. */
+export function multipleOf(prize: bigint, stake: bigint): number {
+  return Number(prize + stake) / Number(stake)
 }
 
-/** The longest shot a pot offers: a stake of the minimum, for pot / minStake + 1. */
+/** The longest shot a pot offers: a stake of the minimum for the full pot, pot / minStake + 1. */
 export function maxMultiple(pot: bigint, minStake: bigint): number {
   return multipleOf(pot, minStake)
 }
 
+/** The highest multiple a given `stake` can play for against `pot`: (pot + stake) / stake. */
+export function maxMultipleForStake(pot: bigint, stake: bigint): number {
+  return multipleOf(pot, stake)
+}
+
 /**
- * The stake that plays for `multiple` against `pot`: pot / (multiple - 1), rounded up to a base unit so the shot is
- * never longer than asked, then held between the minimum stake and the pot.
+ * The prize that gives `stake` a target `multiple` (up to `pot`): stake * (multiple - 1), held between `stake`
+ * (an even 2x shot) and `pot` (the whole pot).
+ */
+export function prizeForMultiple(stake: bigint, multiple: number, pot: bigint): bigint {
+  if (!(multiple >= 2)) {
+    throw new WalletError("invariant", `a multiple of ${multiple} is below 2x`)
+  }
+  const scale = 1_000_000n
+  const m = BigInt(Math.round((multiple - 1) * Number(scale)))
+  const prize = (stake * m) / scale
+  if (prize < stake) return stake
+  return prize > pot ? pot : prize
+}
+
+/**
+ * The stake that plays for `multiple` against `pot` (winning the full pot): pot / (multiple - 1), rounded up to a
+ * base unit so the shot is never longer than asked, then held between the minimum stake and the pot.
  */
 export function stakeForMultiple(pot: bigint, multiple: number, minStake: bigint): bigint {
   if (!(multiple > 1)) throw new WalletError("invariant", `a multiple of ${multiple} is not a shot`)
@@ -154,37 +186,56 @@ export function stakeForMultiple(pot: bigint, multiple: number, minStake: bigint
 }
 
 /**
- * Refuses a stake `play` would revert, before anything is signed: below the game's minimum (the shot is longer than
- * the pot offers), or above the pot (shorter than an even 2x).
+ * Refuses a bet `play` would revert, before anything is signed: stake below the game's minimum or above the pot,
+ * or prize below the stake (shorter than 2x) or above the pot.
  */
-export function assertStake(
+export function assertBet(
   config: Pick<LongShotConfig, "minStake">,
   pot: bigint,
   stake: bigint,
+  prize: bigint,
 ): void {
   if (stake < config.minStake) {
     throw new WalletError("longShot.stakeBelowMinimum", `${stake} < ${config.minStake}`)
   }
   if (stake > pot) throw new WalletError("longShot.stakeAbovePot", `${stake} > ${pot}`)
+  if (prize < stake || prize > pot) {
+    throw new WalletError(
+      "longShot.invalidTerms",
+      `prize ${prize} for stake ${stake} on pot ${pot}`,
+    )
+  }
+}
+
+/** Convenience check for a full-pot bet (`prize === pot`). */
+export function assertStake(
+  config: Pick<LongShotConfig, "minStake">,
+  pot: bigint,
+  stake: bigint,
+): void {
+  assertBet(config, pot, stake, pot)
 }
 
 /**
- * The pot a settle leaves, as `settle` and `seed_pot` compute it. A loss adds the stake to the pot. A win empties it,
- * and the treasury, with the cut added, seeds a new pot when it holds the seed.
+ * The pot a settle leaves, as `settle` and `seed_pot` compute it. A loss adds the stake to the pot. A win takes
+ * `prize` from the pot; if the remainder is below `minStake`, it folds into the treasury and a fresh pot seeds when
+ * the treasury holds `seed`.
  */
 export function potAfterSettle(
-  game: Pick<LongShotGame, "pot" | "stake" | "treasury">,
-  config: Pick<LongShotConfig, "seed" | "feeBps">,
+  game: Pick<LongShotGame, "pot" | "stake" | "prize" | "treasury">,
+  config: Pick<LongShotConfig, "seed" | "feeBps" | "minStake">,
   won: boolean,
 ): bigint {
   if (!won) return game.pot + game.stake
-  const treasury = game.treasury + (game.pot * config.feeBps) / BPS
+  const remaining = game.pot - game.prize
+  if (remaining >= config.minStake) return remaining
+  const treasury = game.treasury + (game.prize * config.feeBps) / BPS + remaining
   return treasury >= config.seed ? config.seed : 0n
 }
 
 /**
- * Whether the settle from `bet` to `after` lost. A loss adds the stake to the pot and leaves the treasury as it was. A
- * win cannot look like that: its new pot is the seed or 0, both below the pot it was staked against plus the stake.
+ * Whether the settle from `bet` to `after` lost. A loss adds the stake to the pot and leaves the treasury as it was.
+ * A win never leaves both equal: a partial win shrinks the pot, and a reseed subtracts seed > fee + dust from treasury.
  */
 function lost(bet: LongShotGame, after: LongShotGame): boolean {
   return after.pot === bet.pot + bet.stake && after.treasury === bet.treasury
@@ -208,17 +259,14 @@ export function decodeBetResult(
     bet: before.bets,
     pot: before.pot,
     stake: before.stake,
+    prize: before.prize,
     won,
-    payout: won ? winnerPayout(before.pot, before.stake, feeBps) : 0n,
+    payout: won ? winnerPayout(before.prize, before.stake, feeBps) : 0n,
   }
 }
 
 /**
- * The settled bets among a game's note states, newest first. `games` holds every state in the order the game wrote
- * them: by bets, then by the note's position. A state with a stake is a bet, and its settle is the first state after it
- * one bet on. When the next bet's batch settled it, the settled state was written and spent in that one tx and never
- * kept, so the next bet's state stands in: a play changes only the stake and player, so its pot and treasury are the
- * settle's.
+ * The settled bets among a game's note states, newest first.
  */
 export function betHistory(
   games: readonly LongShotGame[],
@@ -234,8 +282,9 @@ export function betHistory(
         bet: bet.bets,
         pot: bet.pot,
         stake: bet.stake,
+        prize: bet.prize,
         won,
-        payout: won ? winnerPayout(bet.pot, bet.stake, feeBps) : 0n,
+        payout: won ? winnerPayout(bet.prize, bet.stake, feeBps) : 0n,
         potAfter: after.pot,
         player: bet.player,
       },

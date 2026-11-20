@@ -44,9 +44,10 @@ pub contract LongShotBet {
         pub owner: AztecAddress,
         pub game: AztecAddress,
         pub token: AztecAddress,
-        /// The pot the bet is priced against, and the stake: the bet's odds are stake / (pot + stake).
+        /// The pot the bet is priced against, the stake, and the target prize: odds are stake / (prize + stake).
         pub pot: u128,
         pub stake: u128,
+        pub prize: u128,
         pub blinding: Field,
     }
 
@@ -96,7 +97,7 @@ pub contract LongShotBet {
             LongShot::payout_inner_hash(terms.owner, hint.nonce)
         } else {
             let (target, selector, args_hash) = if hint.kind == PLAY {
-                let call = LongShot::at(terms.game).play(me, terms.pot, terms.stake, hint.transfer_nonce, hint.nonce);
+                let call = LongShot::at(terms.game).play(me, terms.pot, terms.stake, terms.prize, hint.transfer_nonce, hint.nonce);
                 (call.target_contract, call.selector, hash_args(call.args))
             } else {
                 let to = if hint.kind == STAKE {

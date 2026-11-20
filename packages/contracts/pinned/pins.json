@@ -184,7 +184,7 @@
   },
   "long_shot_bet": {
     "dir": "packages/contracts/long_shot/contracts/long_shot_bet",
-    "source": "113167e884a19e705321eaaaa568630b3ce285d0b069afb8522dcc0f3e202ef2",
+    "source": "7431ddaef58a031e764f17a9f1ea0b2da6be769e1d73098fa68de757fa64d7d8",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -198,14 +198,14 @@
     ],
     "artifacts": {
       "long_shot_bet-LongShotBet.json": {
-        "sha256": "b294119f450f913a80326c8f39e3850216bbbebaba57c3eec326cd5f247bd0c4",
-        "classId": "0x2757007d73863b2f02432fa016fa5b4e0121a124ed9c1b299cc3a4afae8531fc"
+        "sha256": "7d4af65b7b7512526c40a6b130d82fbf0c4329d1575fc480a21b999488091251",
+        "classId": "0x1292c6353a828e33996ad69867194173da2202fa49cd375ed2f9ee1ab3dc87ed"
       }
     }
   },
   "long_shot_contract": {
     "dir": "packages/contracts/long_shot/contracts/long_shot_contract",
-    "source": "cea8870a9b3cb3aa46619b04acc0185cd71386c154ce449347a2b31a0f035848",
+    "source": "67adb55037681967e9d8bfcc7903debfcfb3440c5671f080407ef4be0a3701ec",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -219,8 +219,8 @@
     ],
     "artifacts": {
       "long_shot_contract-LongShot.json": {
-        "sha256": "79a6c9ae15bfb98f31abc787f30bcaccfb84585e89e14ead27d561c21939613f",
-        "classId": "0x07934991a1a5687a4544a4f49cb90db35c5b62114b2cb09172758a457daab4d6"
+        "sha256": "f57ffd64422b75c01b91e8b70bcfee021f087153705365d94bd57698b21bb7ff",
+        "classId": "0x1b143da8757bcedb849f58339d03923162c6ad2c9b2cef4f3dc075d9270f61be"
       }
     }
   },

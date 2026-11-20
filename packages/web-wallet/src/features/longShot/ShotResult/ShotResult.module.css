@@ -1,27 +1,320 @@
+.screen {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Full-viewport ambient mood backdrop behind the result card. */
+.winGlow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      ellipse 70% 55% at 50% 35%,
+      rgba(var(--accent-green-rgb), 0.28) 0%,
+      rgba(var(--accent-gold-rgb), 0.14) 38%,
+      transparent 72%
+    );
+}
+
+.lossVignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse 75% 65% at 50% 42%,
+    rgba(var(--accent-pink-rgb), 0.1) 0%,
+    rgba(10, 4, 8, 0.88) 76%
+  );
+}
+
+.card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 24px;
+  border-radius: var(--radius-16);
+  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
+  text-align: center;
+  overflow: hidden;
+}
+
+.winCard {
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent-green) 60%, transparent),
+    0 24px 80px rgba(var(--accent-green-rgb), 0.24);
+  animation: winPop 0.55s cubic-bezier(0.2, 1.35, 0.35, 1) both;
+}
+
+.lossCard {
+  background: color-mix(in srgb, var(--surface-dark) 92%, rgba(var(--accent-pink-rgb), 0.08));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-pink) 38%, transparent),
+    0 24px 80px rgba(0, 0, 0, 0.65);
+  animation: lossThud 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+/* Slowly rotating celebratory sunburst rays inside the win card. */
+.rays {
+  position: absolute;
+  top: -140px;
+  left: 50%;
+  width: 620px;
+  height: 620px;
+  margin-left: -310px;
+  pointer-events: none;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(var(--accent-gold-rgb), 0.16) 0deg 10deg,
+    transparent 10deg 24deg,
+    rgba(var(--accent-green-rgb), 0.14) 24deg 34deg,
+    transparent 34deg 45deg
+  );
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 0%, transparent 64%);
+  animation: spinRays 24s linear infinite;
+}
+
+/* Pure-CSS confetti burst emitted from behind the victory wheel. */
+.confettiLayer {
+  position: absolute;
+  top: 110px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.piece {
+  position: absolute;
+  width: 9px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: 0;
+  animation: burst 1.9s cubic-bezier(0.14, 0.85, 0.32, 1) var(--d) both;
+}
+
+.dialWrap {
+  position: relative;
+  z-index: 1;
+}
+
 .verdict {
-  padding-top: 16px;
-  font-weight: 800;
-  font-size: 44px;
-  line-height: 52px;
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 36px;
+  line-height: 40px;
   letter-spacing: -0.02em;
 }
 
 .won {
   color: var(--accent-green);
+  text-shadow: 0 0 32px rgba(var(--accent-green-rgb), 0.6);
 }
 
 .lost {
   color: var(--accent-pink);
+  letter-spacing: 0.04em;
+}
+
+.winAmount {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 56px;
+  line-height: 60px;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-gold) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lossAmount {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 48px;
+  line-height: 52px;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-pink);
+}
+
+.note {
+  position: relative;
+  z-index: 1;
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.45;
+  max-width: 440px;
+}
+
+.subNote {
+  position: relative;
+  z-index: 1;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.receipt {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: var(--radius-16);
+  background: rgba(var(--ink-rgb), 0.05);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cellLabel {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cellVal {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cellWin {
+  color: var(--accent-green);
+}
+
+.cellLoss {
+  color: var(--accent-pink);
+}
+
+.struck {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+  opacity: 0.72;
 }
 
 /* The URL is one long word: it must not size the page. */
 .link {
+  position: relative;
+  z-index: 1;
   contain: inline-size;
 }
 
 .actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 12px;
   margin-top: auto;
+}
+
+@keyframes spinRays {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(1);
+  }
+}
+
+@keyframes winPop {
+  from {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lossThud {
+  0% {
+    transform: translate3d(0, -6px, 0);
+  }
+  20% {
+    transform: translate3d(-7px, 2px, 0);
+  }
+  40% {
+    transform: translate3d(6px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(2px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (max-width: 520px) {
+  .receipt {
+    grid-template-columns: 1fr;
+    text-align: left;
+  }
+
+  .cell {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rays,
+  .piece,
+  .winCard,
+  .lossCard {
+    animation: none;
+  }
+
+  .piece {
+    display: none;
+  }
 }

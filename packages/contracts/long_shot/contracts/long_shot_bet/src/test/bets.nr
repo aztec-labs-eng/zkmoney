@@ -57,7 +57,7 @@ unconstrained fn setup() -> Setup {
         LongShot::at(game).open(token, admin, SEED, FEE_BPS, 1, genesis, SETTLE_DELAY, admin, TREASURY, 1),
     );
 
-    let terms = Terms { owner, game, token, pot: SEED, stake: STAKE_AMOUNT, blinding: 0xb11d };
+    let terms = Terms { owner, game, token, pot: SEED, stake: STAKE_AMOUNT, prize: SEED, blinding: 0xb11d };
     let bet = env
         .deploy_opts(DeployOptions::new().with_secret(0xbe7).with_immutables_hash(terms_hash(terms)), "LongShotBet")
         .without_initializer();
@@ -71,15 +71,19 @@ unconstrained fn hint(s: Setup, inner_hash: Field, kind: u8, caller: AztecAddres
     s.env.execute_utility_opts(ExecuteUtilityOptions::new().with_from(s.bet), LongShotBet::at(s.bet).store_hint(inner_hash, h));
 }
 
-/// The relayer stakes `stake` from the bet account against `pot`, with the hints the wallet would store.
-unconstrained fn play(s: Setup, pot: u128, stake: u128) -> u32 {
-    let call = LongShot::at(s.game).play(s.bet, pot, stake, 2, 1);
+/// The relayer stakes `stake` from the bet account to win `prize` against `pot`, with the hints the wallet would store.
+unconstrained fn play_for(s: Setup, pot: u128, stake: u128, prize: u128) -> u32 {
+    let call = LongShot::at(s.game).play(s.bet, pot, stake, prize, 2, 1);
     hint(s, compute_inner_authwit_hash([s.relayer.to_field(), call.selector.to_field(), hash_args(call.args)]), PLAY, s.relayer, 0, 1, 2);
     let transfer = OxideToken::at(s.token).transfer(s.bet, s.game, stake, META, 2);
     hint(s, compute_inner_authwit_hash([s.game.to_field(), transfer.selector.to_field(), hash_args(transfer.args)]), STAKE, s.game, stake, 2, 0);
     s.env.set_next_block_timestamp(s.bet_time);
     s.env.call_private_opts(s.relayer, CallPrivateOptions::new().with_additional_scopes([s.game, s.bet]), call);
     s.env.last_block_number()
+}
+
+unconstrained fn play(s: Setup, pot: u128, stake: u128) -> u32 {
+    play_for(s, pot, stake, pot)
 }
 
 unconstrained fn transfer_out(s: Setup, to: AztecAddress, amount: u128, kind: u8) {
@@ -155,6 +159,12 @@ unconstrained fn a_bet_plays_only_against_its_own_pot() {
     let _ = play(s, SEED + 1, STAKE_AMOUNT);
 }
 
+#[test(should_fail_with = "not this bet's call")]
+unconstrained fn a_bet_plays_only_its_own_prize() {
+    let s = setup();
+    let _ = play_for(s, SEED, STAKE_AMOUNT, SEED - 1);
+}
+
 #[test(should_fail_with = "only the game takes the stake")]
 unconstrained fn only_the_game_takes_the_stake() {
     let s = setup();
@@ -179,7 +189,8 @@ unconstrained fn the_terms_hash_matches_the_sdk() {
         token: AztecAddress::from_field(0x9abc),
         pot: 1000,
         stake: 17,
+        prize: 1000,
         blinding: 0xb11d,
     };
-    assert_eq(terms_hash(terms), 0x244a17d98e572c3319ba004b1d422057d6ef80b32d2d3aea9ce85a3b3ef364e0);
+    assert_eq(terms_hash(terms), 0x1a1ff9aa6859ec5fed6c76ab360e14c7c07d68550f1882d0df0a3e6e6dbd2c17);
 }

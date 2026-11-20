@@ -1,27 +1,35 @@
-/** A Long shot link's screen: the pot and its odds, the shot sheet, the shot in the air, and how it landed. */
+/** A Long shot link's screen: the arena and stake/odds ticket, the shot sheet, the shot in flight, and how it landed. */
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { parseEscrowAmount } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { LongShotLink } from "@obsidion/sdk"
 import { Spinner } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { multipleFigure } from "../../../ui/format"
+import { multipleFigure, parseAmount } from "../../../ui/format"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { shareDoublerLink } from "../../doubler/doublerShare"
 import { longShotShareUrl } from "../../shortLinks"
 import {
+  clampStake,
   defaultMultiple,
+  defaultStake,
   longestShot,
   longShotAmount,
   longShotScene,
   playablePot,
   shotLandsAt,
+  shotPrize,
+  shotStake,
+  stakeMaxMultiple,
 } from "../longShot"
 import shared from "../longShot.module.css"
 import { LongShotPot } from "../LongShotPot/LongShotPot"
 import { LongShotTreasury } from "../LongShotTreasury/LongShotTreasury"
+import oddsCopy from "../OddsPicker/OddsPicker.copy"
 import { ShotHistory } from "../ShotHistory/ShotHistory"
 import { ShotResult } from "../ShotResult/ShotResult"
 import { ShotSheet } from "../ShotSheet/ShotSheet"
@@ -29,6 +37,12 @@ import { ShotView } from "../ShotView/ShotView"
 import copy from "./LongShotScreen.copy"
 import styles from "./LongShotScreen.module.css"
 import { openLongShotFlow } from "./longShotFlow"
+
+/** Parses a typed stake string into atomic units; 0n for blank or invalid input. */
+function atomicOf(text: string): bigint {
+  const value = parseAmount(text)
+  return Number.isFinite(value) && value > 0 ? parseEscrowAmount(text, DEFAULT_DECIMALS).atomic : 0n
+}
 
 export function LongShotScreen({
   link,
@@ -47,7 +61,9 @@ export function LongShotScreen({
   const s = useStore(flow.state)
   const read = useStore(session.longShot.snapshot(fragment))
   const now = useStore(session.page.seconds)
-  const [picked, setPicked] = useState<number>()
+  const [pickedStake, setPickedStake] = useState<bigint>()
+  const [stakeText, setStakeText] = useState<string>()
+  const [pickedMultiple, setPickedMultiple] = useState<number>()
 
   if (read.status === "pending")
     return (
@@ -75,17 +91,52 @@ export function LongShotScreen({
   const revealed = s.revealed?.bet === pending?.bet ? s.revealed : undefined
   const playPot = playablePot(snapshot, revealed)
   const shownPot = playPot ?? game.pot
-  const longest = longestShot(shownPot, config)
-  const multiple = Math.max(2, Math.min(picked ?? defaultMultiple(shownPot, config), longest))
+  const stake = clampStake(pickedStake ?? defaultStake(shownPot, config), shownPot, config)
+  const typedAtomic = stakeText !== undefined ? atomicOf(stakeText) : undefined
+  const stakeError =
+    stakeText === undefined
+      ? undefined
+      : typedAtomic === 0n || (typedAtomic !== undefined && typedAtomic < config.minStake)
+      ? fmt(oddsCopy.stakeMinError, { min: longShotAmount(config.minStake) })
+      : typedAtomic !== undefined && typedAtomic > shownPot
+      ? fmt(oddsCopy.stakeMaxError, { pot: longShotAmount(shownPot) })
+      : undefined
+  const maxForStake = stakeMaxMultiple(shownPot, stake)
+  const multiple = Math.max(
+    2,
+    Math.min(pickedMultiple ?? defaultMultiple(shownPot, stake), maxForStake),
+  )
+  const prize = shotPrize(shownPot, stake, multiple)
+
+  const handleStakeText = (raw: string) => {
+    setStakeText(raw)
+    const atomic = atomicOf(raw)
+    if (atomic >= config.minStake && atomic <= shownPot) setPickedStake(atomic)
+  }
+
+  const handlePickStake = (amount: bigint) => {
+    setPickedStake(amount)
+    setStakeText(undefined)
+  }
+
+  const handlePickMultiple = (m: number) => {
+    setPickedMultiple(m)
+    if (m > stakeMaxMultiple(shownPot, stake)) {
+      setPickedStake(shotStake(shownPot, m, config))
+      setStakeText(undefined)
+    }
+  }
+
   const again = () => {
     flow.showPot()
-    if (playPot !== undefined) flow.openSheet(playPot, multiple)
+    if (playPot !== undefined && !stakeError) flow.openSheet(playPot, stake, prize)
   }
 
   if (s.view === "result" && s.outcome)
     return (
       <ShotResult
         outcome={s.outcome}
+        config={config}
         pot={playPot ?? 0n}
         shareUrl={url}
         onShare={share}
@@ -107,7 +158,7 @@ export function LongShotScreen({
     )
 
   return (
-    <>
+    <div className={styles.arena}>
       <LongShotPot
         scene={longShotScene(snapshot, now)}
         pot={shownPot}
@@ -116,15 +167,26 @@ export function LongShotScreen({
         now={now}
         revealed={revealed}
         playable={playPot !== undefined}
+        stake={stake}
+        stakeText={stakeText}
+        stakeError={stakeError}
+        prize={prize}
         multiple={multiple}
-        onPick={setPicked}
+        onStakeText={handleStakeText}
+        onPickStake={handlePickStake}
+        onPickMultiple={handlePickMultiple}
+        onSlideMultiple={setPickedMultiple}
         onPlay={() =>
-          !account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot, multiple)
+          !account
+            ? navigate("/")
+            : playPot !== undefined && !stakeError && flow.openSheet(playPot, stake, prize)
         }
         onShowShot={flow.showShot}
       />
-      <ShotHistory fragment={fragment} bets={game.bets} />
-      {account && <LongShotTreasury fragment={fragment} game={game} config={config} />}
+      <div className={styles.below}>
+        <ShotHistory fragment={fragment} bets={game.bets} />
+        {account && <LongShotTreasury fragment={fragment} game={game} config={config} />}
+      </div>
       {s.sheet && s.offered && (
         <ShotSheet
           offered={s.offered}
@@ -138,6 +200,6 @@ export function LongShotScreen({
           onClose={flow.closeSheet}
         />
       )}
-    </>
+    </div>
   )
 }

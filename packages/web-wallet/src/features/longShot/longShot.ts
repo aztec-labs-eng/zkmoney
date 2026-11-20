@@ -6,7 +6,9 @@ import {
   longShotPotAfterSettle,
   longShotWins,
   maxMultiple,
+  maxMultipleForStake,
   multipleOf,
+  prizeForMultiple,
   roundPublishedAt,
   stakeForMultiple,
   type LongShotConfig,
@@ -18,17 +20,38 @@ import type { LongShotSnapshot } from "./longShotReads"
 /** The contract's POT_TTL: a pot nobody bets on for this long goes to the treasury. */
 export const POT_TTL_S = 172_800n
 
-/** The shots offered with one tap. */
+/** The multipliers offered with one tap. */
 export const PRESETS = [2, 10, 100, 1000] as const
 
-/** The shot a screen opens on, when its pot offers it. */
-const DEFAULT_MULTIPLE = 100
+/** The multiplier a screen opens on when the chosen stake supports it. */
+const DEFAULT_MULTIPLE = 10
 
 /** A chance's precision, in parts of a percent. */
 const PRECISION = 10n ** 12n
 
-/** The slider's steps from 2x to the pot's longest shot. */
+/** The slider's steps from 2x to the stake's maximum multiplier against the pot. */
 export const SLIDER_STEPS = 1000
+
+/** Candidate dollar stakes for quick-pick chips, in whole cents (scaled to DEFAULT_DECIMALS). */
+const STAKE_LADDER_CENTS = [
+  1n,
+  5n,
+  10n,
+  25n,
+  50n,
+  100n,
+  200n,
+  500n,
+  1_000n,
+  2_500n,
+  5_000n,
+  10_000n,
+  25_000n,
+  50_000n,
+  100_000n,
+] as const
+
+const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
 
 /**
  * Whether this account's claim of a win in `fragment` still runs. Until it lands the chain shows the bet pending, and
@@ -45,6 +68,7 @@ export interface PlacedShot {
   bet: bigint
   pot: bigint
   stake: bigint
+  prize: bigint
   /** The bet still proves: the dial rests until its tx is sent, as the spin would fight the proof for the CPU. */
   proving?: boolean
   /** When its round is predicted out, ms, from the slot it was sent in: shown until its block is found. */
@@ -55,6 +79,7 @@ export interface ShotOutcome {
   won: boolean
   pot: bigint
   stake: bigint
+  prize: bigint
   /** What the player got back, 0n on a loss. */
   payout: bigint
   /** Where the draw landed on the dial, from 0 to 1; unknown when the outcome was read off the game after its settle. */
@@ -87,79 +112,163 @@ export function longShotAmount(atomic: bigint): string {
   const rounded = (atomic + step / 2n) / step
   const scale = 10n ** BigInt(places)
   const fraction = (rounded % scale).toString().padStart(places, "0").replace(/0+$/, "")
-  const shown = fraction.length === 0 ? "" : `.${fraction.padEnd(2, "0")}`
-  return `$${(rounded / scale).toLocaleString("en-US")}${shown}`
+  const integer = (rounded / scale).toLocaleString("en-US")
+  if (!fraction) return `$${integer}`
+  return `$${integer}.${fraction.length === 1 ? `${fraction}0` : fraction}`
 }
 
-/** The zeros after the point before a fraction's first digit. */
 function leadingZeros(fraction: bigint): number {
   if (fraction === 0n) return 0
   return DEFAULT_DECIMALS - fraction.toString().length
 }
 
-/** `0.0999%`, `10%`: a chance as a percentage, to three significant figures. */
-export function chancePercent(pot: bigint, stake: bigint): string {
-  const chance = Number((stake * 100n * PRECISION) / (pot + stake)) / Number(PRECISION)
-  return `${chance.toLocaleString("en-US", { maximumSignificantDigits: 3 })}%`
+/** Up to four clean quick-pick stake amounts in `[minStake, pot]`, spread across the playable range. */
+export function stakePresets(
+  pot: bigint,
+  config: Pick<LongShotConfig, "minStake">,
+): readonly bigint[] {
+  if (pot < config.minStake || pot === 0n) return []
+  const candidates = STAKE_LADDER_CENTS.map((c) => c * CENT).filter(
+    (amount) => amount >= config.minStake && amount <= pot,
+  )
+  if (candidates.length === 0) return [config.minStake]
+  if (candidates.length <= 4) return candidates
+  // Favor the upper playable range (ending around pot/2 or pot) so the four chips feel tailored to this pot's scale.
+  const top = candidates.filter((c) => c * 2n <= pot)
+  const pool = top.length >= 4 ? top : candidates
+  const last = pool.length - 1
+  const picks = [
+    pool[Math.max(0, last - 4)]!,
+    pool[Math.max(0, last - 2)]!,
+    pool[Math.max(0, last - 1)]!,
+    pool[last]!,
+  ]
+  return picks.filter((value, i, arr) => arr.indexOf(value) === i)
 }
 
-/** The protocol's cut of a win on `pot`. */
-export function winFee(pot: bigint, config: Pick<LongShotConfig, "feeBps">): bigint {
-  return (pot * config.feeBps) / 10_000n
+/** The stake a screen starts on: an inviting middle chip within `[minStake, pot]`. */
+export function defaultStake(pot: bigint, config: Pick<LongShotConfig, "minStake">): bigint {
+  const presets = stakePresets(pot, config)
+  if (presets.length === 0) return config.minStake
+  return presets[Math.min(1, presets.length - 1)]!
 }
 
-/** What a shot of `multiple` on `pot` stakes, held between the game's minimum and the pot. */
+/** Clamps a chosen stake into `[minStake, pot]`. */
+export function clampStake(
+  stake: bigint,
+  pot: bigint,
+  config: Pick<LongShotConfig, "minStake">,
+): bigint {
+  if (pot <= config.minStake) return config.minStake
+  if (stake < config.minStake) return config.minStake
+  if (stake > pot) return pot
+  return stake
+}
+
+/** The highest multiple `pot` offers at `minStake`, at least 2. */
+export function longestShot(pot: bigint, config: Pick<LongShotConfig, "minStake">): number {
+  return Math.max(2, maxMultiple(pot, config.minStake))
+}
+
+/** The highest multiple `pot` offers for a chosen `stake`, at least 2. */
+export function stakeMaxMultiple(pot: bigint, stake: bigint): number {
+  return Math.max(2, maxMultipleForStake(pot, stake))
+}
+
+/** The opening multiple for `stake` against `pot`. */
+export function defaultMultiple(
+  pot: bigint,
+  stakeOrConfig: bigint | Pick<LongShotConfig, "minStake">,
+): number {
+  const max =
+    typeof stakeOrConfig === "bigint"
+      ? stakeMaxMultiple(pot, stakeOrConfig)
+      : longestShot(pot, stakeOrConfig)
+  return Math.min(DEFAULT_MULTIPLE, Math.floor(max))
+}
+
+/** The exact prize for `multiple` on `stake`, capped to `pot` and at least `stake`. */
+export function shotPrize(pot: bigint, stake: bigint, multiple: number): bigint {
+  return prizeForMultiple(stake, Math.max(2, multiple), pot)
+}
+
+/** The stake for `multiple` when targeting the entire `pot`, clamped to `[minStake, pot]`. */
 export function shotStake(
   pot: bigint,
   multiple: number,
   config: Pick<LongShotConfig, "minStake">,
 ): bigint {
-  return stakeForMultiple(pot, multiple, config.minStake)
+  if (pot === 0n) return config.minStake
+  return stakeForMultiple(pot, Math.max(2, multiple), config.minStake)
 }
 
-/** The longest shot `pot` offers: the minimum stake against it. */
-export function longestShot(pot: bigint, config: Pick<LongShotConfig, "minStake">): number {
-  return maxMultiple(pot, config.minStake)
-}
-
-/** The smallest pot that offers a shot of `multiple`: (multiple - 1) minimum stakes. */
+/** The smallest pot that unlocks `multiple` at `minStake`. */
 export function potUnlocking(multiple: number, config: Pick<LongShotConfig, "minStake">): bigint {
-  return BigInt(multiple - 1) * config.minStake
+  return config.minStake * BigInt(Math.max(1, Math.ceil(multiple) - 1))
 }
 
-/** The shot a screen opens on: 100x where the pot offers it, else the longest preset it does. */
-export function defaultMultiple(pot: bigint, config: Pick<LongShotConfig, "minStake">): number {
-  const longest = longestShot(pot, config)
-  if (longest >= DEFAULT_MULTIPLE) return DEFAULT_MULTIPLE
-  return [...PRESETS].reverse().find((m) => m <= longest) ?? 2
+/** The slider position of `multiple` on a logarithmic scale from 2x to `max`. */
+export function sliderStep(multiple: number, max: number): number {
+  if (max <= 2) return 0
+  const ratio = Math.log(Math.max(2, Math.min(multiple, max)) / 2) / Math.log(max / 2)
+  return Math.round(ratio * SLIDER_STEPS)
 }
 
-/** The multiple at `step` of the slider: a log scale from 2x to `longest`, whole from 10x up. */
-export function sliderMultiple(step: number, longest: number): number {
-  if (longest <= 2 || step <= 0) return 2
-  if (step >= SLIDER_STEPS) return longest
-  const m = 2 * Math.pow(longest / 2, step / SLIDER_STEPS)
-  return Math.min(longest, m < 10 ? Math.round(m * 10) / 10 : Math.round(m))
+/** The multiple a slider position stands for, snapped to an integer from 2x to `max`. */
+export function sliderMultiple(step: number, max: number): number {
+  if (max <= 2) return 2
+  const clamped = Math.max(0, Math.min(SLIDER_STEPS, step))
+  if (clamped === SLIDER_STEPS) return Math.floor(max)
+  return Math.max(
+    2,
+    Math.min(Math.floor(max), Math.round(2 * (max / 2) ** (clamped / SLIDER_STEPS))),
+  )
 }
 
-/** The slider step that shows `multiple`. */
-export function sliderStep(multiple: number, longest: number): number {
-  if (longest <= 2) return 0
-  const step = (SLIDER_STEPS * Math.log(multiple / 2)) / Math.log(longest / 2)
-  return Math.min(SLIDER_STEPS, Math.max(0, Math.round(step)))
+/** `50%`, `10%`, `1%`, `0.1%`, `0.0999%`: the exact win chance `stake / (prize + stake)`. */
+export function chancePercent(prize: bigint, stake: bigint): string {
+  const total = prize + stake
+  if (total === 0n) return "0%"
+  const percent = Number((stake * 100n * PRECISION) / total) / Number(PRECISION)
+  return `${Number(percent.toPrecision(3))}%`
 }
 
-/** What a shot of `stake` on `pot` plays for: its multiple, its payout, and the fee a win pays. */
-export function shotTerms(pot: bigint, stake: bigint, config: Pick<LongShotConfig, "feeBps">) {
+/** What a bet of `(stake, prize)` against `pot` pays, its fee, and its real multiple. */
+export function shotTerms(
+  pot: bigint,
+  stake: bigint,
+  prize: bigint,
+  config: Pick<LongShotConfig, "feeBps">,
+) {
+  const gross = prize + stake
+  const payout = longShotPayout(prize, stake, config.feeBps)
+  const multiple = multipleOf(prize, stake)
+  const remainingPot = pot > prize ? pot - prize : 0n
   return {
-    multiple: multipleOf(pot, stake),
-    payout: longShotPayout(pot, stake, config.feeBps),
-    fee: winFee(pot, config),
+    multiple,
+    payout,
+    fee: gross - payout,
+    wholePot: prize === pot,
+    remainingPot,
   }
 }
 
-/** When `round` is published, ms. */
-export function roundAt(config: Pick<LongShotConfig, "drandGenesis">, round: bigint): number {
+/**
+ * When a loss landed within 5% of the wheel from the win arc, returns how close it was in percent (e.g. `1.2` for 1.2%).
+ * Undefined for wins, misses further away, or outcomes without a known draw position.
+ */
+export function nearMissGapPercent(outcome: ShotOutcome): number | undefined {
+  if (outcome.won || outcome.landed === undefined) return undefined
+  const total = Number(outcome.prize + outcome.stake)
+  if (total <= 0) return undefined
+  const chance = Number(outcome.stake) / total
+  const dist = Math.min(Math.max(0, outcome.landed - chance), Math.max(0, 1 - outcome.landed))
+  if (dist > 0.05) return undefined
+  return Math.max(0.1, Math.round(dist * 1000) / 10)
+}
+
+/** When a drand round is published, ms. */
+function roundAt(config: Pick<LongShotConfig, "drandGenesis">, round: bigint) {
   return Number(roundPublishedAt(config.drandGenesis, round)) * 1000
 }
 
@@ -183,8 +292,8 @@ export function longShotScene(snapshot: LongShotSnapshot, now: number): LongShot
 
 /**
  * The pot a bet stakes against now: the open pot, or, once the pending bet's round is out, the pot its settle leaves
- * (the bet's batch settles it first): the pot and its stake after a loss, a fresh seed after a win. Undefined while a
- * shot is in the air.
+ * (the bet's batch settles it first): the pot and its stake after a loss, the remaining pot after a partial win, or a
+ * fresh seed after a full win. Undefined while a shot is in the air.
  */
 export function playablePot(
   { game, config, pending }: Pick<LongShotSnapshot, "game" | "config" | "pending">,
@@ -201,10 +310,11 @@ export function playablePot(
  * held on its own side of it, which a float would blur.
  */
 export function revealedShot(pending: PendingLongShot, draw: bigint): RevealedShot {
-  const span = Number(pending.pot + pending.stake)
+  const total = pending.prize + pending.stake
+  const span = Number(total)
   const chance = Number(pending.stake) / span
-  const at = Number(draw % (pending.pot + pending.stake)) / span
-  const playerWon = longShotWins(draw, pending.pot, pending.stake)
+  const at = Number(draw % total) / span
+  const playerWon = longShotWins(draw, pending.prize, pending.stake)
   return {
     bet: pending.bet,
     playerWon,
@@ -212,26 +322,27 @@ export function revealedShot(pending: PendingLongShot, draw: bigint): RevealedSh
   }
 }
 
-/** How `placed` lands once revealed: a win pays the pot and the stake less the fee. */
+/** How `placed` lands once revealed: a win pays the prize and the stake less the fee. */
 export function revealedOutcome(
   placed: PlacedShot,
   revealed: RevealedShot,
   config: Pick<LongShotConfig, "feeBps">,
 ): ShotOutcome {
-  const { pot, stake } = placed
+  const { pot, stake, prize } = placed
   const won = revealed.playerWon
   return {
     won,
     pot,
     stake,
-    payout: won ? longShotPayout(pot, stake, config.feeBps) : 0n,
+    prize,
+    payout: won ? longShotPayout(prize, stake, config.feeBps) : 0n,
     landed: revealed.landed,
   }
 }
 
 /**
- * How `placed` ended, read off the game after it: a loss adds the stake to the pot, a win seeds a new one (the seed, or
- * nothing, both below the pot and the stake). Undefined while it is pending, and once a later settle hides it.
+ * How `placed` ended, read off the game after it: a loss adds the stake to the pot, a win leaves `pot - prize` or seeds
+ * a new pot. Undefined while it is pending, and once a later settle hides it.
  */
 export function shotOutcome(
   placed: PlacedShot,
@@ -240,6 +351,6 @@ export function shotOutcome(
 ): ShotOutcome | undefined {
   if (game.bets !== placed.bet + 1n) return undefined
   const won = game.pot !== placed.pot + placed.stake
-  const { pot, stake } = placed
-  return { won, pot, stake, payout: won ? longShotPayout(pot, stake, config.feeBps) : 0n }
+  const { pot, stake, prize } = placed
+  return { won, pot, stake, prize, payout: won ? longShotPayout(prize, stake, config.feeBps) : 0n }
 }
