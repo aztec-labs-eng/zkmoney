@@ -20,7 +20,7 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
 import { deriveKeys } from "@aztec-labs/stdlib/keys"
-import { type ContractService, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, getHardcodedArtifact } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { SpendMetadataResolver } from "../../oxide/index.js"
 
@@ -117,7 +117,8 @@ export async function deriveBetAccount(
 ): Promise<BetAccount> {
   const { secret, blinding } = await deriveBetSecrets(masterSecret, bet.game, flip)
   const terms = { ...bet, blinding }
-  const artifact = await deps.contractService.getArtifactForContract(DEFAULT_CONTRACTS.doublerBet)
+  // Never deployed and named by no deployment profile: the class is the one this wallet bundles.
+  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.doublerBet)
   const instance = await getContractInstanceFromInstantiationParams(artifact, {
     salt: Fr.ZERO,
     publicKeys: (await deriveKeys(secret)).publicKeys,

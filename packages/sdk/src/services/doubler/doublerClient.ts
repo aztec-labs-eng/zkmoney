@@ -29,6 +29,7 @@ import {
   type ContractService,
   DEFAULT_CONTRACTS,
   ensureContractRegisteredInPXE,
+  getHardcodedArtifact,
 } from "@obsidion/contracts"
 import type { RegisteredTeeSigner } from "@oxide/oxide-client/types.js"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
@@ -658,7 +659,8 @@ export async function createDoublerGame(
   const tokenAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new WalletError("invariant", "this deployment states no L2 token")
   const key = randomLinkKey()
-  const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.doubler)
+  // A new game runs the class this wallet bundles; no deployment profile names it.
+  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.doubler)
   const link: DoublerLink = {
     secret: await linkSecret(LinkKind.Doubler, key.seed),
     classId: (await getContractClassFromArtifact(artifact)).id,
