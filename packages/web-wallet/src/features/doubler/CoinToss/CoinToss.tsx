@@ -1,5 +1,5 @@
 /**
- * The coin in the air: tossed up fast, spinning and hovering while its round is pending, then, once
+ * The coin: at rest while its bet proves, then tossed up fast, spinning and hovering while its round is pending, then, once
  * `landing` names the side, falling and bouncing onto it before `onLanded`. CSS runs the motion.
  */
 import type { AnimationEvent } from "react"
@@ -7,13 +7,22 @@ import { CoinFace } from "../DoublerCoin/DoublerCoin"
 import styles from "./CoinToss.module.css"
 
 export function CoinToss({
+  resting,
   landing,
   onLanded,
 }: {
+  /** The bet still proves: the coin stays down, only pulsing its opacity. */
+  resting?: boolean
   landing?: { heads: boolean }
   onLanded: () => void
 }) {
-  const phase = landing ? (landing.heads ? styles.landHeads : styles.landTails) : styles.tossed
+  const phase = landing
+    ? landing.heads
+      ? styles.landHeads
+      : styles.landTails
+    : resting
+    ? styles.resting
+    : styles.tossed
   const fell = (e: AnimationEvent) => {
     if (landing && e.target === e.currentTarget) onLanded()
   }

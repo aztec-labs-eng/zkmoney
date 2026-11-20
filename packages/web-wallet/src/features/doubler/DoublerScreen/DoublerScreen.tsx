@@ -83,6 +83,7 @@ export function DoublerScreen({
     return (
       <FlipView
         heads={s.flip.heads}
+        proving={s.flip.proving === true}
         landsAt={s.outcome ? undefined : flipLandsAt(snapshot) ?? s.flip.predictedAt}
         now={now}
         landing={s.outcome && { heads: s.outcome.landedHeads }}

@@ -16,6 +16,8 @@ export interface PlacedFlip {
   pot: bigint
   stake: bigint
   heads: boolean
+  /** The bet still proves: the coin rests until its tx is sent, as the spin would fight the proof for the CPU. */
+  proving?: boolean
   /** When its round is predicted out, ms, from the slot it was sent in: shown until its block is found. */
   predictedAt?: number
 }

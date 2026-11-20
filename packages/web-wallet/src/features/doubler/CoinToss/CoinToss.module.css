@@ -52,9 +52,14 @@
   background: #7a4f06;
 }
 
-/* Pending: up fast, then a hover while it spins. */
+/* Proving: the coin stays down; only its opacity pulses, which the compositor runs alone. */
+.resting .toss {
+  animation: pulse 1.4s ease-in-out infinite alternate;
+}
+
+/* Pending: up fast, then a hover while it spins, slow enough that a dropped frame does not read as a jump. */
 .tossed .coin {
-  animation: spin 220ms linear infinite;
+  animation: spin 700ms linear infinite;
 }
 
 .tossed .toss {
@@ -65,18 +70,14 @@
   animation: shrink 0.8s forwards;
 }
 
-/* Landing: seven turns onto the side that came up, with a small overshoot. */
-.landHeads {
-  --coin-end: 2520deg;
+/* Landing: seven turns onto the side that came up, with a small overshoot. Each side has its own keyframes, with no
+   custom property in them, so WebKit can run them on the compositor. */
+.landHeads .coin {
+  animation: settleHeads 3s forwards;
 }
 
-.landTails {
-  --coin-end: 2700deg;
-}
-
-.landHeads .coin,
 .landTails .coin {
-  animation: settleSpin 3s forwards;
+  animation: settleTails 3s forwards;
 }
 
 .landHeads .toss,
@@ -95,6 +96,15 @@
   }
   to {
     transform: rotateY(360deg);
+  }
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.7;
   }
 }
 
@@ -132,21 +142,39 @@
   }
 }
 
-@keyframes settleSpin {
+@keyframes settleHeads {
   0% {
     transform: rotateY(0deg);
     animation-timing-function: cubic-bezier(0.25, 0.55, 0.45, 1);
   }
   62% {
-    transform: rotateY(calc(var(--coin-end) + 28deg));
+    transform: rotateY(2548deg);
     animation-timing-function: ease-in-out;
   }
   82% {
-    transform: rotateY(calc(var(--coin-end) - 9deg));
+    transform: rotateY(2511deg);
     animation-timing-function: ease-in-out;
   }
   100% {
-    transform: rotateY(var(--coin-end));
+    transform: rotateY(2520deg);
+  }
+}
+
+@keyframes settleTails {
+  0% {
+    transform: rotateY(0deg);
+    animation-timing-function: cubic-bezier(0.25, 0.55, 0.45, 1);
+  }
+  62% {
+    transform: rotateY(2728deg);
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: rotateY(2691deg);
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: rotateY(2700deg);
   }
 }
 

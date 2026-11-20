@@ -161,6 +161,16 @@ describe("doublerTransition", () => {
     expect(run([{ type: "showPot" }], shown)).toMatchObject({ view: "pot", flip: undefined })
   })
 
+  it("rests the coin while the bet proves, and tosses it once that bet is sent", () => {
+    const proving = run([{ type: "played", flip: { ...placed, proving: true } }])
+    expect(proving).toMatchObject({ view: "flip", flip: { proving: true } })
+    expect(run([{ type: "sent", flip: 9n, predictedAt: 5 }], proving)).toEqual(proving)
+    const sent = run([{ type: "sent", flip: placed.flip, predictedAt: 5 }], proving)
+    expect(sent.flip).toEqual({ ...placed, predictedAt: 5 })
+    expect(run([{ type: "sent", flip: placed.flip, predictedAt: 9 }], sent)).toEqual(sent)
+    expect(run([{ type: "resume", flip: placed }], proving).flip?.proving).toBeUndefined()
+  })
+
   it("resumes a held flip without replacing it", () => {
     const flipping = run([{ type: "played", flip: placed }, { type: "showPot" }])
     expect(run([{ type: "resume", flip: { ...placed, pot: 1n } }], flipping)).toMatchObject({

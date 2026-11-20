@@ -28,6 +28,8 @@ export type DoublerEvent =
   | { type: "accept" }
   | { type: "paying" }
   | { type: "played"; flip: PlacedFlip }
+  /** The bet's tx is sent: the coin goes up, and its round is predicted from this moment's slot. */
+  | { type: "sent"; flip: bigint; predictedAt?: number }
   | { type: "cancelled" }
   | { type: "moved"; pot: bigint }
   | { type: "playFailed"; code: ErrorCode }
@@ -70,6 +72,9 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
         outcome: undefined,
         offered: undefined,
       }
+    case "sent":
+      if (s.flip?.flip !== e.flip || !s.flip.proving) return s
+      return { ...s, flip: { ...s.flip, proving: undefined, predictedAt: e.predictedAt } }
     case "cancelled":
       return { ...s, paying: false }
     case "moved":
@@ -82,7 +87,9 @@ export function doublerTransition(s: DoublerFlowState, e: DoublerEvent): Doubler
       return { ...s, view: "pot", flip: undefined, sheet: true, offered: s.flip.pot, error: e.code }
     case "resume":
       // Only a flip the screen does not hold yet: a shown one keeps its send time.
-      if (s.flip?.flip === e.flip.flip) return { ...s, view: "flip" }
+      // A flip the chain shows is sent, whatever its tx hash told.
+      if (s.flip?.flip === e.flip.flip)
+        return { ...s, view: "flip", flip: { ...s.flip, proving: undefined } }
       return { ...s, view: "flip", flip: e.flip, outcome: undefined }
     case "outcome":
       if (s.flip?.flip !== e.flip || s.outcome) return s

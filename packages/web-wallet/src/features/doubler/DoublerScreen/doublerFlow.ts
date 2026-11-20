@@ -212,7 +212,6 @@ export function openDoublerFlow(
       let tossed = false
       try {
         const side = (heads ? sides.heads : sides.tails).toLowerCase()
-        const grid = page.slotGrid.get()
         await runOperation(
           session,
           {
@@ -226,18 +225,28 @@ export function openDoublerFlow(
               .payload(fragment, offered, { flip, heads })
               .then((payload) => op.transfer({ kind: "doubler-bet", payload }))
             const client = await doubler.client(fragment)
+            const options = sendOptions(op)
             const placed = await client.play(heads, offered, {
-              ...sendOptions(op),
-              // The coin goes up once the passkey approves; the bet proves and sends behind it.
+              ...options,
+              // The flip shows once the passkey approves; the coin rests while the bet proves behind it.
               onAuthorized: () => {
                 tossed = true
-                const predictedAt =
-                  grid.status === "ready"
-                    ? predictedLandsAt(snapshot.config, grid.value, page.now())
-                    : undefined
                 dispatch({
                   type: "played",
-                  flip: { flip, pot: offered, stake: offered, heads, predictedAt },
+                  flip: { flip, pot: offered, stake: offered, heads, proving: true },
+                })
+              },
+              // Sent: the CPU is free for the toss, and the bet's block lands in this slot.
+              onTxHash: async (txHash, sent) => {
+                await options.onTxHash?.(txHash, sent)
+                const grid = page.slotGrid.get()
+                dispatch({
+                  type: "sent",
+                  flip,
+                  predictedAt:
+                    grid.status === "ready"
+                      ? predictedLandsAt(snapshot.config, grid.value, page.now())
+                      : undefined,
                 })
               },
             })
