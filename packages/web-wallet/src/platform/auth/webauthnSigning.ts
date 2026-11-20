@@ -42,6 +42,9 @@ export interface SigningSteering {
   refused(): void
 }
 
+/** The passkey telemetry a signature runs under: its tracker and the flow that holds the screen. */
+export type SigningPasskeys = Pick<WalletPasskeys, "tracker" | "activeSigningFlow">
+
 /**
  * signFn for `WebAuthnAlphaAuthProvider`: assert with the 32-byte messageHash as the WebAuthn
  * challenge and convert the DER signature to the 64-byte low-S r||s the account contract
@@ -58,7 +61,7 @@ export interface SigningSteering {
  * passkey attempt, named for the proving flow that holds the screen when the signature is asked for.
  */
 export function makeWebauthnSignFn(
-  passkeys: Pick<WalletPasskeys, "tracker" | "activeSigningFlow">,
+  passkeys: SigningPasskeys,
   ceremony: PasskeyCeremony,
   rpId: string,
   credentialId: string,

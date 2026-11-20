@@ -142,7 +142,7 @@ export async function trackBackupPasskeyAdd<T>(
 
 /** One call per sign-in whose answering key is a backup passkey, once its outcome is known. */
 export function reportBackupPasskeySignIn(
-  analytics: Analytics,
+  analytics: Pick<Analytics, "fireEvent">,
   outcome: BackupPasskeyOutcome,
   facts: BackupPasskeyFacts = { provider: "unknown" },
   route?: BackupSignInRoute,

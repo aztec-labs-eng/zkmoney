@@ -70,6 +70,7 @@ import {
 } from "@obsidion/passkey-web"
 import type { Address } from "viem"
 import {
+  type BackupSignInAnalytics,
   type BackupSignInFacts,
   type BackupSignInRoute,
   noteBackupSignIn,
@@ -102,8 +103,7 @@ import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
-import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import type { Analytics } from "../../lib/analytics"
+import { type SigningPasskeys, type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
@@ -228,9 +228,12 @@ const backupFactsOf = (
 })
 /** The wallet's address derivation from a master key and the account's key set. */
 export type AddressDeriver = (msk: Fr, passkeys: readonly string[]) => Promise<string>
+/** What the service reports to the page's analytics: each signature's passkey attempt and the backup sign-in. */
+type AuthAnalytics = BackupSignInAnalytics & { readonly passkeys: SigningPasskeys }
+
 export type WebAlphaAuthServiceOptions = {
   /** The page's analytics: its passkey tracker, the flow each signature belongs to, and the backup sign-in's report. */
-  analytics: Analytics
+  analytics: AuthAnalytics
   /** Holds the passkey identity map. */
   database: Database
   /** The page's device keys, over `database`. */
@@ -289,7 +292,7 @@ export type WebAlphaAuthServiceOptions = {
  */
 export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private readonly ceremony: PasskeyCeremony
-  private readonly analytics: Analytics
+  private readonly analytics: AuthAnalytics
   private readonly signing: SigningReport | undefined
   private readonly identityMap: WebPasskeyIdentityMap
   private readonly database: Database

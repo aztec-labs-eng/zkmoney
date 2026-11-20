@@ -12,9 +12,12 @@ export type { BackupSignInFacts, BackupSignInRoute }
  */
 export type BackupSignInOutcome = "succeeded" | "failed" | "cancelled" | "refused"
 
+/** What a backup sign-in's report needs of the page's analytics. */
+export type BackupSignInAnalytics = Pick<Analytics, "fireEvent">
+
 /** The sign-in's first end is the one it reports. */
 export function noteBackupSignIn(
-  analytics: Analytics,
+  analytics: BackupSignInAnalytics,
   outcome: BackupSignInOutcome,
   facts: BackupSignInFacts,
 ): void {
