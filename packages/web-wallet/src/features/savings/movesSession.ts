@@ -39,11 +39,16 @@ import {
   type L1Call,
   type MovePorts,
   type MoveRecord,
+  type MoveRail,
   type MovesAccount,
   type ReadonlyStore,
   type RecordSet,
   type Service,
+  type Task,
   type WithdrawalRecord,
+  type moveQuotes,
+  type openMoves,
+  type vaultSwapQuotes,
 } from "@obsidion/front-core"
 import {
   buildBurnReleaseArgs,
@@ -63,6 +68,7 @@ import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "../operations/operations"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
+import type { SavingsLine } from "./savingsLine"
 import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
 import { l2TokenService } from "../token/l2TokenService"
 import { portalContract } from "@obsidion/front-core"
@@ -483,3 +489,18 @@ export async function moveFinalizeDeployment(
 
 /** A move's operation id: one per `add` or `withdraw`. */
 export const moveOperationId = (): string => nextOperationId("withdraw")
+
+declare module "../../session/session" {
+  interface SessionParts {
+    moveCommands: ReturnType<typeof openMoves> | null
+    moveQuote: ReturnType<typeof moveQuotes> | null
+    vaultSwapQuote: ReturnType<typeof vaultSwapQuotes> | null
+    vaultSwapTargets: ReadonlyStore<ReadonlyMap<string, readonly string[]>>
+    recoverableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    runnableRails: ReadonlyStore<ReadonlySet<MoveRail>>
+    savingsLine: ReadonlyStore<SavingsLine>
+  }
+  interface SessionTasks {
+    settleMoves: Task | null
+  }
+}

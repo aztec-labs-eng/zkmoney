@@ -40,7 +40,7 @@ import {
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { ExecutorSession } from "../../session/session"
+import type { ExecutorSession } from "./rotationBroadcastExecutor"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
 import { predictSipaCandidate } from "../deposit/sipaPredict"

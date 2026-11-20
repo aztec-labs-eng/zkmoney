@@ -59,7 +59,11 @@ import {
   type ResolverDeployments,
   type SipaDiscovery,
   type SipaKeys,
+  type openSipaDiscovery,
+  type openSipaKeys,
 } from "./sipaRail"
+import type { createSipaAddresses } from "./sipaAddresses"
+import type { fundDeposit, FundDepositParams } from "./fundDeposit"
 
 /** While a screen watches an address, L1 is read this often. */
 const WATCH_MS = 4_000
@@ -449,5 +453,22 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
         return { completed: scanned.complete && settled.complete }
       })
     },
+  }
+}
+
+declare module "../../session/session" {
+  interface SessionParts {
+    sipaKeys: ReturnType<typeof openSipaKeys> | null
+    sipaDiscovery: ReturnType<typeof openSipaDiscovery>
+    sipaAddresses: ReturnType<typeof createSipaAddresses> | null
+    sipaPipeline: ReturnType<typeof sipaPipeline> | null
+    fundDeposit: (params: FundDepositParams) => ReturnType<typeof fundDeposit>
+  }
+  interface SessionTasks {
+    bridgeInTracker: Task
+    bridgeInRebuild: Task
+    sipaCheck: Task | null
+    sipaScan: Task | null
+    sipaClaim: Task | null
   }
 }

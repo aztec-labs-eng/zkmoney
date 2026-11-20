@@ -11,7 +11,12 @@ import {
   type ContractService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import type { AccountService, AllowanceRead, Service } from "@obsidion/front-core"
+import type {
+  AccountService,
+  AllowanceRead,
+  Service,
+  SponsoredAllowance,
+} from "@obsidion/front-core"
 import {
   claimSponsorContext,
   claimSponsorRail,
@@ -58,5 +63,11 @@ export async function readSponsoredAllowance(deps: ClaimSponsorDeps): Promise<Al
     railId: sponsor.railId,
     payer: payer.toString(),
     allowance,
+  }
+}
+
+declare module "../../session/session" {
+  interface SessionParts {
+    sponsoredAllowance: SponsoredAllowance | null
   }
 }

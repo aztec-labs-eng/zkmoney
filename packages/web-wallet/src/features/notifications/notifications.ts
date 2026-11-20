@@ -219,3 +219,9 @@ export function bell(
     }),
   )
 }
+
+declare module "../../session/session" {
+  interface SessionParts {
+    bell: ReadonlyStore<Bell>
+  }
+}

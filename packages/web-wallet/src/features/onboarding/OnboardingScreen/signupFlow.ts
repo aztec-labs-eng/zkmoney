@@ -1744,3 +1744,9 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     },
   }
 }
+
+declare module "../../../session/session" {
+  interface SessionParts {
+    onboardingMock: (() => OnboardingMock | null) | undefined
+  }
+}

@@ -102,3 +102,9 @@ export function fpcRefuels(deps: {
     },
   })
 }
+
+declare module "../../session/session" {
+  interface SessionParts {
+    oweFpcRefuel: (fpc: FpcRefuelTarget) => void
+  }
+}

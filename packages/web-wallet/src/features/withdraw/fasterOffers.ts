@@ -41,3 +41,9 @@ export function fasterOffers(
 }
 
 export type FasterOffer = ReturnType<typeof fasterOffers>
+
+declare module "../../session/session" {
+  interface SessionParts {
+    fasterOffer: FasterOffer
+  }
+}

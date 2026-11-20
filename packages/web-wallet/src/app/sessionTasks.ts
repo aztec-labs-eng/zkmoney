@@ -1,5 +1,5 @@
 /**
- * A session's feature tasks, services and views, built over its core. `openSession` takes them from
+ * A session's feature tasks and parts, built over its core. `openSession` takes them from
  * here through its deps, so `session/` imports no feature.
  */
 import type { Holding } from "@obsidion/core/oxide"
@@ -11,6 +11,7 @@ import {
   bestEffort,
   bridgeInRebuild,
   bridgeInTracker,
+  createBackupNudges,
   createCatchUp,
   createRequests,
   createTagForwardResolver,
@@ -68,6 +69,7 @@ import {
   createTransferEventSource,
   createWalletSyncSource,
   encodePaylinkInline,
+  type FpcRefuelTarget,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -78,6 +80,7 @@ import { webAccountRecordState } from "../features/migration/createWebMetadataMi
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
+import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView } from "../features/backupPasskey/backupRotations"
 import { broadcastState } from "../features/broadcasts/broadcastState"
@@ -115,13 +118,10 @@ import { NO_SWEEP, chainPass, paylinkSweep } from "../features/paylink/paylinkTa
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
+import { createSubscriptionChecks } from "../features/registration/subscriptionChecks"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
-import {
-  chainPricing,
-  registrationPricing,
-  type RegistrationPricing,
-} from "../features/registration/registrationPricing"
+import { chainPricing, registrationPricing } from "../features/registration/registrationPricing"
 import { registrationRecovery } from "../features/registration/registrationRecovery"
 import {
   registrationDetection,
@@ -154,8 +154,7 @@ import { saveIdentity } from "../session/account"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
-import type { Page } from "./sessionDeps"
-import type { SessionDeps, SignInDeps } from "../session/session"
+import type { SessionDeps, SessionFeatures, SignInDeps } from "../session/session"
 import {
   activityReads,
   contactActivity,
@@ -316,11 +315,22 @@ const broadcastGate = (
         },
 })
 
-/** Builds the session's feature tasks, services and views over its core, `session`. */
-export function sessionTasks(session: Core) {
-  const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = session
+/** Builds the session's feature tasks and parts over its core. */
+export function sessionTasks(core: Core): SessionFeatures {
+  const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
-  const { account, token, wake, contacts, balanceStore, page } = session
+  const { account, token, wake, contacts, balanceStore, page } = core
+  /** The FPCs this session's sponsored flows owe a refuel check, by address. */
+  const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
+  /** The core, and what its sponsored flows use: the subscription checks and the refuels owed. */
+  const session = {
+    ...core,
+    subscriptionChecks: createSubscriptionChecks(page.query),
+    /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
+    oweFpcRefuel(fpc: FpcRefuelTarget) {
+      owedRefuels.set(new Map(owedRefuels.get()).set(fpc.address.toString(), fpc))
+    },
+  }
   const stops: Array<() => void> = []
   const registrationPayloads: RegistrationPayloads = new Map()
   /** This page sends the address's broadcast itself: the task leaves it until released. */
@@ -634,7 +644,7 @@ export function sessionTasks(session: Core) {
   const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
   const refuels = fpcRefuels({
-    owed: session.owedRefuels,
+    owed: owedRefuels,
     refuel: page.fpcRefuel,
     prover: page.prover,
   })
@@ -852,7 +862,6 @@ export function sessionTasks(session: Core) {
     named: {
       bridgeInTracker: bridgeIns.tracker,
       bridgeInRebuild: bridgeIns.rebuild,
-      transferScan: work?.scan.task ?? null,
       sipaBroadcasts: broadcasts.task,
       sipaCheck: pipeline?.check ?? null,
       sipaScan: pipeline?.scan ?? null,
@@ -881,8 +890,7 @@ export function sessionTasks(session: Core) {
         )
       }
     },
-    views: open,
-    services: {
+    parts: {
       signup: page.signup,
       pastUser: page.pastUser,
       claims: page.claims,
@@ -961,6 +969,39 @@ export function sessionTasks(session: Core) {
       sponsoredAllowance: allowance,
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
+      subscriptionChecks: session.subscriptionChecks,
+      oweFpcRefuel: session.oweFpcRefuel,
+      /** When the account's nudges to add a backup passkey were put off; none without the add. */
+      backupNudges: signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null,
+      get requests() {
+        return open().requests
+      },
+      /** What every activity feed reads beside its rows. */
+      get feedBase() {
+        return open().base
+      },
+      /** Home's reads beside its window. */
+      get reads() {
+        return open().reads
+      },
+      /** Home's rows. */
+      get homeRows() {
+        return open().homeRows
+      },
+      /** Home's feed: the newest rows. */
+      get feed() {
+        return open().feed
+      },
+      get contactActivity() {
+        return open().contactActivity
+      },
+      get bell() {
+        return open().bell
+      },
+      /** Settings → Account history. */
+      get accountHistory() {
+        return open().accountHistory
+      },
     },
     close() {
       for (const stop of stops) stop()
@@ -971,49 +1012,5 @@ export function sessionTasks(session: Core) {
       registrationReads.close()
       sipaDiscovery.close()
     },
-  }
-}
-
-type Services = ReturnType<typeof sessionTasks>["services"]
-
-declare module "../session/session" {
-  interface SessionParts {
-    features: ReturnType<typeof sessionTasks>
-    page: Page
-  }
-  /** Each by name: a `Pick` of the session resolves without building these services' types. */
-  interface Session extends RegistrationPricing {
-    signup: Services["signup"]
-    pastUser: Services["pastUser"]
-    claims: Services["claims"]
-    onboardingMock: Services["onboardingMock"]
-    demoDepositAddress: Services["demoDepositAddress"]
-    holdBroadcast: Services["holdBroadcast"]
-    oweRegistrationBroadcast: Services["oweRegistrationBroadcast"]
-    registrationPayloads: Services["registrationPayloads"]
-    confirmTag: Services["confirmTag"]
-    registrationRecovery: Services["registrationRecovery"]
-    fundingTransfers: Services["fundingTransfers"]
-    railPending: Services["railPending"]
-    contractAddresses: Services["contractAddresses"]
-    accountKeys: Services["accountKeys"]
-    metadataRecordState: Services["metadataRecordState"]
-    sipaKeys: Services["sipaKeys"]
-    sipaDiscovery: Services["sipaDiscovery"]
-    sipaAddresses: Services["sipaAddresses"]
-    sipaPipeline: Services["sipaPipeline"]
-    fundDeposit: Services["fundDeposit"]
-    fasterOffer: Services["fasterOffer"]
-    backupAddRelease: Services["backupAddRelease"]
-    moveCommands: Services["moveCommands"]
-    moveQuote: Services["moveQuote"]
-    vaultSwapQuote: Services["vaultSwapQuote"]
-    vaultSwapTargets: Services["vaultSwapTargets"]
-    recoverableRails: Services["recoverableRails"]
-    runnableRails: Services["runnableRails"]
-    savingsLine: Services["savingsLine"]
-    upgradePricing: Services["upgradePricing"]
-    sponsoredAllowance: Services["sponsoredAllowance"]
-    paylinkSweep: Services["paylinkSweep"]
   }
 }

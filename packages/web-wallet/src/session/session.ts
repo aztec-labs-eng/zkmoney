@@ -12,7 +12,6 @@ import {
   type OldVersionWithdrawal,
   type UpgradeActivity,
   createAccountRecord,
-  createBackupNudges,
   createBackupRotations,
   createBalanceStore,
   createContacts,
@@ -63,7 +62,6 @@ import {
   type SipaProcessingObserver,
   type Task,
   type TeeSignerSource,
-  type QueryFactory,
   type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
@@ -72,7 +70,6 @@ import type {
   AlphaAuthService,
   CommitSecretInput,
   ContractService,
-  FpcRefuelTarget,
   Network,
   ObsidionAccount,
   ObsidionWallet,
@@ -81,7 +78,6 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
-import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
@@ -103,7 +99,16 @@ export const activeNamespace = (device: ReadonlyStore<DeviceState>): Namespace =
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "contractService">
+  session: Pick<
+    Session,
+    | "auth"
+    | "nameClaims"
+    | "identity"
+    | "page"
+    | "subscriptionChecks"
+    | "oweFpcRefuel"
+    | "contractService"
+  >
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -176,7 +181,7 @@ export interface SessionDeps {
     upgrades: UpgradeActivity
     oldVersionWithdrawals(): ReadonlyStore<Loaded<OldVersionWithdrawal>>
   }
-  /** The feature tasks, services and views over the session's core (`app/sessionTasks.ts`). */
+  /** The feature tasks and parts over the session's core (`app/sessionTasks.ts`). */
   features(core: Core): SessionFeatures
   /** What every session of the page shares (`app/sessionDeps.ts`). */
   page: SessionPage
@@ -191,25 +196,28 @@ export interface PageSessions {
 }
 
 /**
- * `app/sessionTasks.ts` adds its builder's result here as `features` and the page as `page`, so
- * `session/` names those types without importing `app/`.
+ * What a session holds beside its core: the page it shares (`page`, which `app/sessionDeps.ts`
+ * declares), and the views, services and stores its features build. Each domain declares the members
+ * it builds, by declaration merging, so `session/` names no feature.
  */
 export interface SessionParts {}
-type SessionFeatures = SessionParts extends { features: infer F } ? F : never
 type SessionPage = SessionParts extends { page: infer P } ? P : never
 
-/**
- * What a sponsored batch uses of its session: the page's sponsors name the payer, and the batch owes
- * its FPC a refuel check.
- */
-export type SponsorParts = Pick<
-  Session,
-  "auth" | "nameClaims" | "identity" | "page" | "subscriptionChecks" | "oweFpcRefuel"
->
+/** The session's Tasks a caller wakes by name: each domain declares the ones it builds. */
+export interface SessionTasks {
+  withdrawalTracker: Task
+}
 
-/** The session's stores its executors send over: a visitor has no rotations. */
-export type ExecutorSession = SponsorParts &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
+/** What a session's features build over its core: `app/sessionTasks.ts` builds them. */
+export interface SessionFeatures {
+  tasks: readonly Task[]
+  named: Omit<SessionTasks, "withdrawalTracker">
+  /** Each part the session holds, or a getter that builds it on its first read. */
+  parts: Omit<SessionParts, "page">
+  /** Called once the session's runtime runs `tasks`. */
+  started(): void
+  close(): void
+}
 
 const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   records: [],
@@ -217,29 +225,6 @@ const NO_RECORDS: ReadonlyStore<RecordSet<never>> = memoryStore({
   failed: false,
 }).readonly
 const NOTHING_STORED = memoryStore({ value: undefined, loaded: true }).readonly
-
-/** One subscription read: it keys by its (account, ClaimFPC, rail), and `read` asks the PXE. */
-export interface SubscriptionRead {
-  toString(): string
-  read(): Promise<boolean>
-}
-
-/**
- * Whether each (account, ClaimFPC, rail) holds its subscription. A held one stays known. A missing
- * one is read again next time, unless a subscribe of its key landed since.
- */
-export function createSubscriptionChecks(query: QueryFactory) {
-  const landed = new Set<string>()
-  return {
-    held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
-      load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
-      stale: 0,
-      final: (held) => held,
-    }),
-    /** A subscribe of `key` landed. */
-    landed: (key: string) => void landed.add(key),
-  }
-}
 
 /**
  * What a session builds before its features: its stores, services and milestones. `detect` wakes
@@ -310,7 +295,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const backupRotations = signIn
     ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
     : null
-  const backupNudges = signIn && backupPasskeySettingsEnabled ? createBackupNudges({ db }) : null
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
     withdrawals: withdrawals.ready,
@@ -341,8 +325,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
           create: (wallet, account) => signIn.createToken(wallet, account),
         })
       : null
-  /** The FPCs this session's sponsored flows owe a refuel check, by address. */
-  const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
   return {
     deps,
     ended,
@@ -370,7 +352,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     accountRecord,
     contacts,
     backupRotations,
-    backupNudges,
     backupFunnel,
     moves,
     receiveCodes,
@@ -384,7 +365,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     account,
     token,
     page: deps.page,
-    subscriptionChecks: createSubscriptionChecks(deps.page.query),
     withdrawalTracker: withdrawalTracker({
       wallet,
       store: withdrawals,
@@ -394,39 +374,26 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     }),
     wake,
     auth: deps.auth,
-    owedRefuels,
-    /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
-    oweFpcRefuel(fpc: FpcRefuelTarget) {
-      owedRefuels.set(new Map(owedRefuels.get()).set(fpc.address.toString(), fpc))
-    },
   }
 }
 
 /** What `app/sessionTasks.ts` builds a session's features over. */
 type Core = ReturnType<typeof openCore>
-type Views = ReturnType<SessionFeatures["views"]>
 
 /**
- * An open session: its stores, services and tasks, and the feature services over them, which
- * `app/sessionTasks.ts` declares. Deps a task builds take a `Pick` of it, which the core it is
- * built over satisfies.
+ * An open session: its stores, services and tasks, and the parts its features build over them,
+ * which each domain declares in `SessionParts`. Deps a task builds take a `Pick` of it, which the
+ * core it is built over satisfies.
  */
 export interface Session
-  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver" | "owedRefuels">,
-    Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving"> {
+  extends Omit<Core, "deps" | "ended" | "rollup" | "sipaProcessingObserver">,
+    Pick<SessionDeps, "namespace" | "database" | "device" | "sessionLock" | "leaving">,
+    SessionParts {
   readonly network: Network
   readonly sipaProcessingObserver: SipaProcessingObserver | undefined
-  tasks: Pick<Core, "withdrawalTracker"> & SessionFeatures["named"]
+  tasks: SessionTasks
   readonly balances: Balances
   readonly mainToken: ReadonlyStore<Token | null>
-  readonly requests: Views["requests"]
-  readonly feedBase: Views["base"]
-  readonly reads: Views["reads"]
-  readonly homeRows: Views["homeRows"]
-  readonly feed: Views["feed"]
-  readonly contactActivity: Views["contactActivity"]
-  readonly bell: Views["bell"]
-  readonly accountHistory: Views["accountHistory"]
   close(): void
 }
 
@@ -457,7 +424,7 @@ export function openSession(deps: SessionDeps): Session {
     sinceLoad: () => performance.now(),
   })
   features.started()
-  return {
+  const session = {
     namespace,
     page: deps.page,
     /** The page's database, every namespace's. */
@@ -474,7 +441,6 @@ export function openSession(deps: SessionDeps): Session {
     transfers,
     /** This namespace's user transactions. */
     operations: core.operations,
-    subscriptionChecks: core.subscriptionChecks,
     /** The links this account made. */
     paylinks,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
@@ -495,8 +461,6 @@ export function openSession(deps: SessionDeps): Session {
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
-    oweFpcRefuel: core.oweFpcRefuel,
-    ...features.services,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()
@@ -506,7 +470,7 @@ export function openSession(deps: SessionDeps): Session {
     wallet,
     contractService,
     /** The withdrawal tracker and the reorg pass run in every session, a visitor's too; the scan in an account's. */
-    tasks,
+    tasks: tasks satisfies SessionTasks,
     withdrawalTracker: tracker,
     wake: (task: Task) => runtime.wake(task),
     /** The signed-in account's record; null for a visitor. */
@@ -515,8 +479,6 @@ export function openSession(deps: SessionDeps): Session {
     contacts: core.contacts,
     /** The account's pending backup passkey rotations; a visitor has none. */
     backupRotations: core.backupRotations,
-    /** When the account's nudges to add a backup passkey were put off; none without the add. */
-    backupNudges: core.backupNudges,
     /** The backup passkey funnel steps already reported; a visitor has none. */
     backupFunnel: core.backupFunnel,
     /** The account's holding moves; a visitor's stays empty. */
@@ -558,35 +520,6 @@ export function openSession(deps: SessionDeps): Session {
         deps.page.now,
       ))
     },
-    get requests() {
-      return features.views().requests
-    },
-    /** What every activity feed reads beside its rows. */
-    get feedBase() {
-      return features.views().base
-    },
-    /** Home's reads beside its window. */
-    get reads() {
-      return features.views().reads
-    },
-    /** Home's rows. */
-    get homeRows() {
-      return features.views().homeRows
-    },
-    /** Home's feed: the newest rows. */
-    get feed() {
-      return features.views().feed
-    },
-    get contactActivity() {
-      return features.views().contactActivity
-    },
-    get bell() {
-      return features.views().bell
-    },
-    /** Settings → Account history. */
-    get accountHistory() {
-      return features.views().accountHistory
-    },
     /** Stops the session's tasks, watchers and services; its namespace stops hearing commits. */
     close: () => {
       runtime.stop()
@@ -598,6 +531,9 @@ export function openSession(deps: SessionDeps): Session {
       core.ended.abort()
     },
   }
+  // Copied as descriptors, so a part built on its first read is not built here.
+  const parts = Object.getOwnPropertyDescriptors(features.parts)
+  return Object.defineProperties(session, parts) as typeof session & SessionFeatures["parts"]
 }
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1778

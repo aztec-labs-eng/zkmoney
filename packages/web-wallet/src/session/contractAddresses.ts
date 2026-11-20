@@ -161,3 +161,9 @@ async function addressGroups(
     { title: "Aztec protocol", rows: nodeRows },
   ]
 }
+
+declare module "./session" {
+  interface SessionParts {
+    contractAddresses: ReturnType<typeof contractAddresses>
+  }
+}

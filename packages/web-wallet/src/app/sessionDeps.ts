@@ -347,3 +347,9 @@ export const pageSessionDeps =
         : {}),
     }
   }
+
+declare module "../session/session" {
+  interface SessionParts {
+    page: Page
+  }
+}

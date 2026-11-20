@@ -41,14 +41,22 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { readSipaDeployed } from "../sipa/sipaSweep"
 import { getSipaSweepRoutes } from "../sipa/sipaSweepRoutes"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
+import {
+  claimSponsorContext,
+  noteSubscribed,
+  type SponsorParts,
+} from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { registeredBroadcaster } from "../registration/webRegistrationBroadcast"
-import type { ExecutorSession, Session } from "../../session/session"
+import type { Session } from "../../session/session"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">
+
+/** The session's stores its executors send over: a visitor has no rotations. */
+export type ExecutorSession = SponsorParts &
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
