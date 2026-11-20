@@ -109,6 +109,11 @@ export interface DoublerClient {
   config(): Promise<DoublerConfig>
   pending(): Promise<PendingFlip | undefined>
   /**
+   * Readies both sides of a bet on `expectedPot` (the pot the next `play` stakes), so `play` sends straight after
+   * the passkey. Call it as soon as the pot is known; `play` prepares the side it needs when this has not run.
+   */
+  prepare(expectedPot: bigint): Promise<void>
+  /**
    * Bets `expectedPot` on heads (true) or tails from a fresh bet address funded from the main account, in one
    * ClaimFPC-sponsored batch where the token allows it.
    */

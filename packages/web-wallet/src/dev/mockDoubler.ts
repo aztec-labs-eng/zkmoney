@@ -99,6 +99,7 @@ function fakeDoubler(def: MockDef, wait: number): DoublerClient {
     game: async () => game,
     config: async () => config,
     pending: async () => flip && { ...flip },
+    prepare: async () => undefined,
     async play(heads, expectedPot) {
       await sleep(1_200)
       if (def.beaten) {

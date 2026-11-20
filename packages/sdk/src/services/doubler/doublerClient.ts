@@ -318,6 +318,74 @@ export async function createDoublerClient(
     return known
   }
 
+  /** Memoizes `load`; a failed load is tried again on the next call. */
+  const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
+    let loaded: Promise<T> | undefined
+    return () => {
+      loaded ??= load()
+      loaded.catch(() => (loaded = undefined))
+      return loaded
+    }
+  }
+  const classWitness = once(() => contractClassWitness(instance))
+  const gameSpend = once(() => keyedSpendMetadata(link.secret, instance))
+  const resolvers = once(async () => {
+    const { account } = await signing()
+    const [spend, deposit] = await Promise.all([
+      account.makeSpendMetadataResolver(),
+      account.makeDepositSpendMetadataResolver(),
+    ])
+    return { spend, deposit }
+  })
+
+  const betKey = (flip: bigint, pot: bigint, heads: boolean) => `${flip}:${pot}:${heads}`
+  const prepared = new Map<string, Promise<{ playCall: ContractFunctionInteraction }>>()
+
+  /** One side of a bet, ready to send: its bet account registered, and its `play` and stake approvals stored. */
+  const prepareBet = (
+    flip: bigint,
+    pot: bigint,
+    heads: boolean,
+  ): Promise<{ playCall: ContractFunctionInteraction }> => {
+    const key = betKey(flip, pot, heads)
+    let known = prepared.get(key)
+    if (!known) {
+      known = (async () => {
+        const [bet, token, { sponsor }] = await Promise.all([
+          betAccount(flip, pot, heads),
+          tokenContract(),
+          signing(),
+        ])
+        // The bet account approves `play` and the stake inside it from its hints; only the funding needs a signature.
+        const [transferNonce, playNonce] = [Fr.random(), Fr.random()]
+        const noMeta = noTransferMeta()
+        const playCall = doubler.methods.play!(bet.address, pot, heads, transferNonce, playNonce)
+        const stakeCall = token.methods.transfer!(bet.address, gameAddress, pot, noMeta, transferNonce)
+        await bet.register()
+        await bet.approve(playCall, {
+          kind: BET_PLAY,
+          caller: sponsor.fpcAddress,
+          amount: 0n,
+          meta: noMeta,
+          nonce: playNonce,
+          transferNonce,
+        })
+        await bet.approve(stakeCall, {
+          kind: BET_STAKE,
+          caller: gameAddress,
+          amount: pot,
+          meta: noMeta,
+          nonce: transferNonce,
+          transferNonce: Fr.ZERO,
+        })
+        return { playCall }
+      })()
+      prepared.set(key, known)
+      known.catch(() => prepared.delete(key))
+    }
+    return known
+  }
+
   const readGame = async (): Promise<DoublerGame> => {
     const { result } = await doubler.methods.get_game!().simulate({
       from: NO_FROM,
@@ -369,7 +437,7 @@ export async function createDoublerClient(
       policy: sponsor.policy,
       ...paying.args,
       innerCalls,
-      classWitnesses: [await contractClassWitness(instance)],
+      classWitnesses: [await classWitness()],
     }
     const payload: ExecutionPayload = sponsor.subscribe
       ? await buildClaimSubscribePayload({ ...common, gate: sponsor.subscribe.gate })
@@ -428,6 +496,9 @@ export async function createDoublerClient(
       )
     }
     const flip = prior ? game.flips + 1n : game.flips
+    // Started before the passkey prompt and awaited after it: on a prepared side it is already done.
+    const ready = prepareBet(flip, expectedPot, heads)
+    ready.catch(() => undefined)
     const signedDeps = await signing()
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
@@ -444,23 +515,6 @@ export async function createDoublerClient(
       authwitNonce: Fr.random(),
       meta: buildTransferMetaForSend({}),
     }
-    // The bet account approves `play` and the stake inside it from its hints; only the funding needs a signature.
-    const [transferNonce, playNonce] = [Fr.random(), Fr.random()]
-    const noMeta = noTransferMeta()
-    const playCall = doubler.methods.play!(
-      bet.address,
-      expectedPot,
-      heads,
-      transferNonce,
-      playNonce,
-    )
-    const stakeCall = token.methods.transfer!(
-      bet.address,
-      gameAddress,
-      expectedPot,
-      noMeta,
-      transferNonce,
-    )
     const fundIntent = await intentFor(
       sponsor.fpcAddress,
       buildTokenOperationCall(token, fund, []),
@@ -476,23 +530,7 @@ export async function createDoublerClient(
       [fundIntent],
       chainInfo,
     )
-    await bet.register()
-    await bet.approve(playCall, {
-      kind: BET_PLAY,
-      caller: sponsor.fpcAddress,
-      amount: 0n,
-      meta: noMeta,
-      nonce: playNonce,
-      transferNonce,
-    })
-    await bet.approve(stakeCall, {
-      kind: BET_STAKE,
-      caller: gameAddress,
-      amount: expectedPot,
-      meta: noMeta,
-      nonce: transferNonce,
-      transferNonce: Fr.ZERO,
-    })
+    const { playCall } = await ready
     const txHash = await sendTeeBatch(
       signedDeps,
       await tokenContract(),
@@ -516,23 +554,35 @@ export async function createDoublerClient(
         ],
         operationClassWitnesses: [
           undefined,
-          ...(prior ? [await contractClassWitness(instance)] : []),
-          await contractClassWitness(instance),
+          ...(prior ? [await classWitness()] : []),
+          await classWitness(),
         ],
         resolveSpendMetadata: resolverByOwner([
-          [main, await account.makeSpendMetadataResolver()],
+          [main, (await resolvers()).spend],
           [bet.address, await bet.makeSpendMetadataResolver()],
           // A settled win pays out of the game's notes.
-          [gameAddress, await keyedSpendMetadata(link.secret, instance)],
+          [gameAddress, await gameSpend()],
         ]),
         // The funding may consume the main account's unclaimed deposits.
-        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
+        resolveDepositSpendMetadata: (await resolvers()).deposit,
         ...authorized,
       },
       [bet.address, gameAddress],
       options,
     )
+    prepared.delete(betKey(flip, expectedPot, heads))
     return { txHash, flip }
+  }
+
+  /**
+   * Readies both sides of the next bet on `expectedPot` before the player picks one: each side's bet account is
+   * registered with its terms, and its `play` and stake approvals are stored, so a bet sends straight after the passkey.
+   */
+  const prepare = async (expectedPot: bigint): Promise<void> => {
+    const game = await readGame()
+    const flip = game.stake === 0n ? game.flips : game.flips + 1n
+    await Promise.all([classWitness(), gameSpend(), resolvers(), tokenContract()])
+    for (const heads of [true, false]) await prepareBet(flip, expectedPot, heads)
   }
 
   /**
@@ -597,9 +647,9 @@ export async function createDoublerClient(
       await tokenContract(),
       {
         operations: [{ kind: "outerCall", interaction: call(payTo), additionalScopes: scopes }],
-        operationClassWitnesses: [await contractClassWitness(instance)],
+        operationClassWitnesses: [await classWitness()],
         resolveSpendMetadata: resolverByOwner([
-          [gameAddress, await keyedSpendMetadata(link.secret, instance)],
+          [gameAddress, await gameSpend()],
         ]),
       },
       scopes,
@@ -693,7 +743,7 @@ export async function createDoublerClient(
     return funded.reduce((sum, { amount }) => sum + amount, 0n)
   }
 
-  return { game: readGame, config: readConfig, pending, play, settle, sweep }
+  return { game: readGame, config: readConfig, pending, prepare, play, settle, sweep }
 }
 
 /**
