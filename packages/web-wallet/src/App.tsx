@@ -29,7 +29,7 @@ import { UnlockGate } from "./features/identity/UnlockGate/UnlockGate"
 import { EnterAppScreen } from "./features/onboarding/EnterAppScreen/EnterAppScreen"
 import { useNameClaimPending } from "./features/registration/openRegistration"
 import { OnboardingScreen } from "./features/onboarding/OnboardingScreen/OnboardingScreen"
-import { LinkViewScreen } from "./features/paylink/LinkViewScreen"
+import { LinkRoute } from "./app/LinkRoute/LinkRoute"
 import { ClaimRoute } from "./features/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
@@ -647,9 +647,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                             </Route>
                             {/* Link view is identity-free but needs the token or co-signer to claim. */}
                             <Route element={<BootHold />}>
-                              <Route path="link" element={<LinkViewScreen />} />
+                              <Route path="link" element={<LinkRoute />} />
                               {/* The zk.money apex's short paylink path. */}
-                              <Route path="p" element={<LinkViewScreen />} />
+                              <Route path="p" element={<LinkRoute />} />
                             </Route>
                           </Route>
                         </Route>

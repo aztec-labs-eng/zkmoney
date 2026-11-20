@@ -29,6 +29,7 @@ import { HotPotatoLinkView } from "../features/doubler/hotPotato/HotPotatoLinkVi
 import { NewHotPotatoScreen } from "../features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
 import { LongShotLinkView } from "../features/longShot/LongShotLinkView/LongShotLinkView"
 import { NewLongShotScreen } from "../features/longShot/NewLongShotScreen/NewLongShotScreen"
+import { GameLinkFrame } from "./LinkRoute/LinkRoute"
 import copy from "./devRoutes.copy"
 
 export type MockArea =
@@ -256,6 +257,8 @@ const DOUBLER_MOCKS = {
   "admin": { group: DOUBLER, about: "Your game: its treasury shows, and a withdrawal lands" },
   "admin-failed": { group: DOUBLER, about: "Your game: the treasury withdrawal fails" },
   "history": { group: DOUBLER, about: "Six past flips under the pot, two of them yours" },
+  "empty": { group: DOUBLER, about: "A win emptied the treasury: no pot is open" },
+  "empty-admin": { group: DOUBLER, about: "Your game, its treasury empty: no pot is open" },
   "doubler-won": { group: DOUBLER, about: "Doubler: play and win, then hold or withdraw the pot" },
   "doubler-lost": { group: DOUBLER, about: "Doubler: play and lose: the pot doubles" },
   "doubler-held": { group: DOUBLER, about: "Doubler: you hold the pot; the withdrawal lands" },
@@ -509,7 +512,9 @@ export function DevMock({
     return <FlipRequestScreen fragment={screens.flipRequest} />
   if (area === "doubler" && screens.doubler)
     return (
-      <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
+      <GameLinkFrame>
+        <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
+      </GameLinkFrame>
     )
   if (area === "potatoes" && name === "games") return <GamesScreen />
   if (area === "potatoes")
