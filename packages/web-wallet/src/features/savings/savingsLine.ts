@@ -364,6 +364,21 @@ export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
   )
 
+/** The highest of `rates`, leaving out the unread ones; none while none is read. */
+export const highestRate = (rates: readonly (bigint | undefined)[]): bigint | undefined =>
+  rates.reduce<bigint | undefined>(
+    (top, rate) => (rate !== undefined && (top === undefined || rate > top) ? rate : top),
+    undefined,
+  )
+
+/**
+ * The rate Savings advertises: the highest rate among the lines a move in can go to, whatever the
+ * account holds. An exit-only line and a line without a rate are left out, so none while no listed
+ * line has one. `selectSavingsRate` is the account's own rate.
+ */
+export const selectOfferedRate = (savings: SavingsLine): bigint | undefined =>
+  highestRate(moveLines(savings, "in").map(({ price }) => price?.rate))
+
 /**
  * Whether shares of a line can swap into another vault: of `holdingId`'s line, or of any line.
  * What names a move out "Move funds".
