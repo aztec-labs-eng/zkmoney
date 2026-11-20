@@ -69,6 +69,7 @@ import {
   createTransferEventSource,
   createWalletSyncSource,
   encodePaylinkInline,
+  type ClaimSponsorContext,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -880,6 +881,10 @@ export function sessionTasks(session: Core) {
         masterSecret,
         sponsor,
         teeSigner,
+        onSponsored: (used: ClaimSponsorContext) => {
+          if (used.subscribe) noteSubscribed(kit, used.fpcAddress, used.railId)
+          session.oweFpcRefuel({ address: used.fpcAddress, artifact: used.fpcArtifact })
+        },
       }
     })
   /** The network and token an envelope's row files under; null without a token. */
