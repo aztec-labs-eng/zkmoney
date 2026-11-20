@@ -49,6 +49,11 @@ export type OperationFlow =
   | "flip-request-open"
   | "flip-request-flip"
   | "flip-request-settle"
+  | "hot-potato-open"
+  | "hot-potato-grab"
+  | "hot-potato-settle"
+  | "hot-potato-sweep"
+  | "hot-potato-cancel"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

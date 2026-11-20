@@ -225,5 +225,6 @@ export default migrated({
     "test/features/redEnvelope/newEnvelopeFlow.test.ts",
     "test/features/redEnvelope/redEnvelope.test.ts",
     "test/features/redEnvelope/redEnvelopeFollow.test.ts",
+    "test/features/doubler/hotPotato/hotPotato.test.ts",
   ],
 })

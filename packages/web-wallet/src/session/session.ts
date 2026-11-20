@@ -34,6 +34,7 @@ import {
   createDoublerGames,
   createRedEnvelopes,
   createFlipRequests,
+  createHotPotatoGames,
   createBalances,
   createBridgeIns,
   createMilestones,
@@ -368,6 +369,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     redEnvelopes: signIn ? createRedEnvelopes({ db }) : null,
     /** The flip requests this account opened; a visitor opens none. */
     flipRequests: signIn ? createFlipRequests({ db }) : null,
+    /** The hot potato games this account opened; a visitor opens none. */
+    hotPotatoGames: signIn ? createHotPotatoGames({ db }) : null,
     withdrawals,
     bridgeIns,
     sipaDeposits,
@@ -496,6 +499,7 @@ export function openSession(deps: SessionDeps): Session {
     doublerGames: core.doublerGames,
     redEnvelopes: core.redEnvelopes,
     flipRequests: core.flipRequests,
+    hotPotatoGames: core.hotPotatoGames,
     /** A visitor's withdrawals stay in the anonymous namespace when it signs in. */
     withdrawals,
     /** Bridge-ins from other chains; the tracker follows them in every session. */

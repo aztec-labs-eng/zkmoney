@@ -31,6 +31,7 @@ const HARDCODED_ARTIFACT_IMPORTS: Partial<
   [DEFAULT_CONTRACTS.potDoubler]: () => import("../artifacts/lazy/pot_doubler.js"),
   [DEFAULT_CONTRACTS.redEnvelope]: () => import("../artifacts/lazy/red_envelope.js"),
   [DEFAULT_CONTRACTS.flipRequest]: () => import("../artifacts/lazy/flip_request.js"),
+  [DEFAULT_CONTRACTS.hotPotato]: () => import("../artifacts/lazy/hot_potato.js"),
 }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {

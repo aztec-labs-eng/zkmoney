@@ -50,6 +50,9 @@ export const DEFAULT_CONTRACTS = {
   redEnvelope: "redEnvelope",
   // Double or nothing on a payment request. Never deployed: each request's flip follows from its class, keys and terms.
   flipRequest: "flipRequest",
+  // Hot potato: the last holder when the timer runs out takes the pot. Never deployed, like the doubler; its holders
+  // are doubler bet accounts.
+  hotPotato: "hotPotato",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -68,6 +71,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.potDoubler,
   DEFAULT_CONTRACTS.redEnvelope,
   DEFAULT_CONTRACTS.flipRequest,
+  DEFAULT_CONTRACTS.hotPotato,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

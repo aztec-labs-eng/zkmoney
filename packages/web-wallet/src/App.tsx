@@ -47,6 +47,7 @@ import { NewEnvelopeScreen } from "./features/redEnvelope/NewEnvelopeScreen/NewE
 import { NewFlipRequestScreen } from "./features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
 import { FlipRequestScreen } from "./features/flipRequest/FlipRequestScreen/FlipRequestScreen"
 import { FlipRequestsSection } from "./features/flipRequest/FlipRequestsSection/FlipRequestsSection"
+import { NewHotPotatoScreen } from "./features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -408,6 +409,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                         )}
                         {DevMock && (
                           <Route
+                            path="dev/mock/potato/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="potato" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
+                        {DevMock && (
+                          <Route
                             path="dev/mock/pay/:name?"
                             element={
                               <Suspense fallback={null}>
@@ -533,6 +544,15 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           </>
                                         }
                                       />
+                                      <Route
+                                        path="hot-potato/new"
+                                        element={
+                                          <>
+                                            <GamesScreen />
+                                            <NewHotPotatoScreen />
+                                          </>
+                                        }
+                                      />
                                       {DevMock && (
                                         <Route
                                           path="dev/mock/game/:name?"
@@ -558,6 +578,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           element={
                                             <Suspense fallback={null}>
                                               <DevMock area="envelope-new" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/potatoes/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="potatoes" node={services.node} />
                                             </Suspense>
                                           }
                                         />

@@ -37,6 +37,7 @@ export enum LinkKind {
   Request = 2,
   Doubler = 3,
   RedEnvelope = 5,
+  HotPotato = 6,
 }
 
 // Frozen 4-byte ASCII selectors ("LKSE" / "LKTG"). Changing one strands every link minted under it.
@@ -188,7 +189,8 @@ export function decodeLinkFragment(
     kind !== LinkKind.Paylink &&
     kind !== LinkKind.Request &&
     kind !== LinkKind.Doubler &&
-    kind !== LinkKind.RedEnvelope
+    kind !== LinkKind.RedEnvelope &&
+    kind !== LinkKind.HotPotato
   ) {
     return undefined
   }

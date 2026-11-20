@@ -8,6 +8,8 @@ export default {
     "envelope": "Red envelope mocks",
     "envelope-new": "Red envelope Games page mocks",
     "flip-request": "Flip request mocks",
+    "potato": "Hot potato mocks",
+    "potatoes": "Hot potato Games page mocks",
   },
   hint: {
     "deposit": "Add ?network=base|arbitrum|optimism|ethereum or ?coin=USDT to any link.",
@@ -21,6 +23,9 @@ export default {
     "envelope-new":
       "A fake open and envelopes: nothing here touches a chain. Add ?wait=<seconds> to the open.",
     "flip-request": "A fake flip: nothing here touches a chain. Add ?wait=<seconds> to a flip.",
+    "potato": "A fake client: nothing here touches a chain. Add ?wait=<seconds> to a grab.",
+    "potatoes":
+      "A fake open and games: nothing here touches a chain. Add ?wait=<seconds> to the open.",
   },
   notSeeded: "Open this page in demo mode (?demo=fresh) to see the mock.",
 } as const

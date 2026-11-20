@@ -17,6 +17,7 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import sides from "../doubler.copy"
 import { EnvelopeGames } from "../../redEnvelope/EnvelopeGames/EnvelopeGames"
+import { HotPotatoGames } from "../hotPotato/HotPotatoGames/HotPotatoGames"
 import copy from "./GamesScreen.copy"
 import styles from "./GamesScreen.module.css"
 
@@ -111,6 +112,7 @@ export function GamesScreen({ children }: { children?: ReactNode }) {
           {yours}
         </section>
         <EnvelopeGames />
+        <HotPotatoGames />
         {children}
       </div>
     </div>

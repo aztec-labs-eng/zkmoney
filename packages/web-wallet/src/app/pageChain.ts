@@ -113,6 +113,11 @@ import type {
   FlipRequestClient,
   FlipRequestLink,
   FlipRequestSendOptions,
+  CreatedHotPotatoGame,
+  HotPotatoClient,
+  HotPotatoLink,
+  HotPotatoParams,
+  HotPotatoSendOptions,
 } from "@obsidion/sdk"
 import { acrossBridge } from "../session/walletChains"
 import type { ArrivalGrid } from "../features/deposit/depositArrival"
@@ -595,6 +600,14 @@ export interface PageLoaders {
     link: FlipRequestLink,
     options: FlipRequestSendOptions,
   ) => Promise<{ txHash: string }>
+  /** A hot potato link's client. */
+  hotPotatoClient: (link: HotPotatoLink) => HotPotatoClient
+  /** Opens a new hot potato game, saving it through `save` before the send. */
+  hotPotatoOpen: (
+    params: HotPotatoParams,
+    save: (created: CreatedHotPotatoGame) => Promise<void>,
+    options: HotPotatoSendOptions,
+  ) => Promise<CreatedHotPotatoGame & { txHash: string }>
 }
 
 /** The page's bridge and L1-address Services and Queries, each built once. */

@@ -7,6 +7,7 @@ export default migrated({
     "src/oxide/escrow/skyEscrowBurns.ts",
     "src/services/doubler/*.ts",
     "src/services/redEnvelope/*.ts",
+    "src/services/hotPotato/*.ts",
   ],
   tests: ["test/**/*.ts"],
 })
