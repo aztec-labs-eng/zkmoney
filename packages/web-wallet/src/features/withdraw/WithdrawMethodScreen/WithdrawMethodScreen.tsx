@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useLocation, useMatch, useNavigate } from "react-router-dom"
 import { ContactRow, Icon, NumberedStepRow, RowChevron } from "@obsidion/web-ds"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -249,7 +249,7 @@ export function WithdrawMethodScreen({
               <div className="ww-method-banners">
                 {available && (
                   <MethodOption
-                    glow="green"
+                    banner
                     title={copy.fresh.title}
                     body={copy.fresh.body}
                     testId="withdraw-fresh"
@@ -264,7 +264,7 @@ export function WithdrawMethodScreen({
                 )}
                 {routes.length > 0 && (
                   <MethodOption
-                    glow="blue"
+                    banner
                     title={copy.bridge.title}
                     body={copy.bridge.body}
                     testId="withdraw-bridge-out"

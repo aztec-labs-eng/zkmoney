@@ -10,12 +10,12 @@ import {
   selectSipaDeposit,
   sipaSweepsReceived,
   unresolvedSendState,
-  useStore,
   type AddressRoute,
   type SIPADepositPhase,
   type SipaDeposit,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
   ContactRow,
@@ -92,6 +92,7 @@ import { IconStack } from "../../../ui/IconStack/IconStack"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { BridgeInModal } from "../BridgeInModal/BridgeInModal"
 import { SwitchAccountModal } from "../SwitchAccountModal/SwitchAccountModal"
+import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { bridgeRoutes } from "../bridgeChains"
 import { acrossBridge } from "../../../session/walletChains"
 import {
@@ -129,6 +130,7 @@ import { useDepositArrivalMinutes } from "../depositArrival"
 import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
+import { spottedFunds } from "./spottedFunds"
 import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
@@ -818,11 +820,19 @@ function DepositScreenBody({
           token.decimals,
         )
       : undefined
+  const spotted =
+    funded == null
+      ? undefined
+      : spottedFunds(coins, token, funded, addressRecord?.fundingTokenSymbol)
+  const sentCoin = spotted?.coin ?? token
+  const sentFunded = spotted?.funded
   const arriving =
-    !swap && funded != null && depositFee != null
+    !sentCoin.swapped && sentFunded != null && depositFee != null
       ? tokenFigure(
-          String(Math.max(0, Number(formatUnits(funded, token.decimals)) - Number(depositFee))),
-          token.symbol,
+          String(
+            Math.max(0, Number(formatUnits(sentFunded, sentCoin.decimals)) - Number(depositFee)),
+          ),
+          sentCoin.symbol,
         )
       : undefined
   const bridgeRecipient = async () =>
@@ -949,7 +959,7 @@ function DepositScreenBody({
   }
   const addressSheet = (flow?: InFlow) => (
     <DepositAddressSheet
-      token={token}
+      token={sentCoin}
       chainId={l1ChainId}
       chainName={chainName}
       phase={phase}
@@ -965,9 +975,9 @@ function DepositScreenBody({
       lastReadAt={lastReadAt}
       checking={refreshing}
       onCheck={refresh}
-      funded={funded}
+      funded={sentFunded}
       arriving={arriving}
-      swapInto={swap ? settlement : undefined}
+      swapInto={sentCoin.swapped ? settlementOf(tokens, sentCoin) : undefined}
       limitNow={limitNow}
       limits={limitsDrawer}
       capacityNote={capacityNote}
@@ -1063,7 +1073,7 @@ function DepositScreenBody({
   /** A sent deposit's status, or its detail once it needs recovery. */
   const sentSheet = (record: SipaDeposit, onDone: () => void) =>
     SENT_ENDED.includes(record.phase) ? (
-      <DepositDetailModal record={record} onClose={onDone} />
+      <DepositDetailModal readsFills={readsBridgeFills(config)} record={record} onClose={onDone} />
     ) : (
       <Modal
         variant="bare"
@@ -1088,6 +1098,7 @@ function DepositScreenBody({
     <>
       {arrivedShown && (
         <DepositDetailModal
+          readsFills={readsBridgeFills(config)}
           record={arrivedShown}
           onClose={() => {
             steps.arrivalClosed(arrivedShown.sipaAddress)
@@ -1113,6 +1124,7 @@ function DepositScreenBody({
       {sentRecord &&
         (target ? (
           <DepositDetailModal
+            readsFills={readsBridgeFills(config)}
             record={sentRecord}
             onClose={() => {
               steps.shut("sent")
@@ -1366,7 +1378,7 @@ function DepositScreenBody({
               <div className="ww-method-banners">
                 {bridgeChains.length > 0 && (
                   <MethodOption
-                    glow="blue"
+                    banner
                     title={depositCopy.landing.bridgeTitle}
                     body={depositCopy.landing.bridgeBody}
                     testId="deposit-bridge-in"
@@ -1384,7 +1396,7 @@ function DepositScreenBody({
                   </MethodOption>
                 )}
                 <MethodOption
-                  glow="purple"
+                  banner
                   title={depositCopy.landing.addressTitle}
                   body={fmt(depositCopy.landing.addressBody, { chain: chainName })}
                   testId="deposit-show-address"

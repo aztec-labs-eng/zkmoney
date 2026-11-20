@@ -647,7 +647,6 @@ describe("backup passkey rotation on the sandbox L1", () => {
         relayerTip: WITHDRAW_RELAYER_TIP,
         sweepTip: TIP,
         beneficiaryFee: 0n,
-        minCredited: MIN_CREDITED,
       })
       expect(one.held).toBe(one.credited + TIP)
 
@@ -760,7 +759,7 @@ describe("backup passkey rotation on the sandbox L1", () => {
       try {
         await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited + 1n })
         expect(await reimbursement()).toBe(0n)
-        await configureSubsidy(LIVE_SUBSIDY)
+        await configureSubsidy({ ...LIVE_SUBSIDY, minCredited: rotation.credited })
         expect(await reimbursement()).toBeGreaterThan(0n)
         const subsidized = await quote(rotation)
         console.log(

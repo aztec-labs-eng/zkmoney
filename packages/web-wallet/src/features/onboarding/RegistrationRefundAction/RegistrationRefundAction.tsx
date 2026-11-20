@@ -4,8 +4,8 @@ import {
   type SipaDeposit,
   WalletError,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"

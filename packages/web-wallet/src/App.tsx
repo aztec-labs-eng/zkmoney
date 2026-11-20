@@ -1,13 +1,8 @@
 import { setPerfLogFlag, TokenService } from "@obsidion/sdk"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
-import {
-  ScreeningProvider,
-  serviceStatus,
-  useStore,
-  type ReadonlyStore,
-  type ServiceState,
-} from "@obsidion/front-core"
+import { serviceStatus, type ReadonlyStore, type ServiceState } from "@obsidion/front-core"
+import { ScreeningProvider, useStore } from "@obsidion/front-core/react"
 import {
   BrowserRouter,
   Navigate,
@@ -97,6 +92,7 @@ import { HomeScreen } from "./ui/screens/HomeScreen/HomeScreen"
 import { NotFoundScreen } from "./ui/screens/NotFoundScreen"
 import { SettingsScreen } from "./ui/screens/SettingsScreen"
 import { LeaveGuardMount } from "./features/operations/LeaveGuardMount"
+import { KeepOpenNotice } from "./features/operations/KeepOpenNotice/KeepOpenNotice"
 import type { DeviceState } from "./platform/storage/deviceKeys"
 import type { PageFacts } from "./session/pageChain"
 
@@ -328,6 +324,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
           <style>{rainbowkitLightCss}</style>
           <RainbowKitModalLayer>
             <LeaveGuardMount />
+            <KeepOpenNotice />
             {ProfilePanel && (
               <Suspense fallback={null}>
                 <ProfilePanel />

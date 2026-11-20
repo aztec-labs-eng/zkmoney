@@ -17,7 +17,7 @@ import {
 import { logger } from "../../../utils/logger"
 import { bestEffort } from "../../../engine/errors"
 import { notElsewhere } from "../../../types/networkStamp"
-import type { Notifications } from "../../../engine/notifications"
+import type { Notifications } from "../../../engine/notifications/notifications"
 import type {
   PendingPaylinkMigrationStore,
   PendingPaylinkMigrationRecord,

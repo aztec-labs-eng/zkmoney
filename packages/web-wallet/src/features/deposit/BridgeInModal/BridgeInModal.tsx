@@ -3,11 +3,10 @@ import { formatUnits, parseUnits, type Address, type Hex } from "viem"
 import {
   admitDeposit,
   depositTokenValuation,
-  useLookup,
-  useStore,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
 } from "@obsidion/front-core"
+import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
 import { GradientText } from "@obsidion/web-ds"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
@@ -577,7 +576,7 @@ export function BridgeInModal({
             />
           ),
           symbol: origin.symbol,
-          chain: chainName,
+          detail: chainName,
           onPick: onChangeOrigin ?? (() => flow.go("chain")),
         },
       }}
@@ -602,7 +601,7 @@ export function BridgeInModal({
         asset: {
           icon: <CoinIcon token={settlement ?? coins[0]} size={32} badge="brand" />,
           symbol: settlement?.symbol ?? "",
-          chain: brandCopy.name,
+          detail: brandCopy.name,
         },
       }}
       errors={[typedError, short && copy.short].filter((e): e is string => !!e)}

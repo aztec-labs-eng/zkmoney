@@ -1,6 +1,5 @@
 export * from "./shortenAddr"
 export * from "./explorer"
-export * from "./constants"
 export * from "./compAddrToAztecAddr"
 export * from "./validate"
 export * from "./amountInput"

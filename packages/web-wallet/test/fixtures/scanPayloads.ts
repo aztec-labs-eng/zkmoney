@@ -71,8 +71,8 @@ export async function walletQrCorpus() {
     }),
   )
   return {
-    paylink: `https://paylink.zk.money/claim#${PAYLINK_FRAGMENT}`,
-    request: `https://paylink.zk.money/request#${REQUEST_FRAGMENT}`,
+    paylink: `https://wallet.zk.money/link#${PAYLINK_FRAGMENT}`,
+    request: `https://wallet.zk.money/request#${REQUEST_FRAGMENT}`,
     connect: CONNECT_LINK,
     longConnect,
   }

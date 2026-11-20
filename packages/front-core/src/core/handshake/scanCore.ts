@@ -1,4 +1,4 @@
-import type { Contact } from "../../engine/contacts"
+import type { Contact } from "../../engine/contacts/contacts"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
 import { normalizeTag } from "../../utils/normalizeTag"

@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe } from "vitest"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { executorRoutes } from "../../../src/core/services/moves/executorRoutes"
-import { createWithdrawals } from "../../../src/engine/withdrawals"
+import { createWithdrawals } from "../../../src/engine/withdrawals/withdrawals"
 import {
   DAI,
   DAI_PORTAL,
@@ -12,7 +12,6 @@ import {
   fakeEscrowRoutes,
   fakeL1,
   frontAccount,
-  LIMITS,
   RECOVERY_KEYS,
   SKY_HOLDING,
   SUSDS_PORTAL,
@@ -31,7 +30,6 @@ describe("fakeEscrowRoutes keeps the MoveRoutes contract", () => {
     holding: SKY_HOLDING,
     amount: 100n,
     token: { address: DAI, symbol: "DAI", decimals: 18 },
-    limits: LIMITS,
     keys: RECOVERY_KEYS,
     escrowTip: (quote) => quote.escrowTip,
     recoveredToken: (route, direction) => sides(route, direction).source.token,

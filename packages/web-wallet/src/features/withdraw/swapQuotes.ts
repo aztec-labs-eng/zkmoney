@@ -52,7 +52,7 @@ export const swapQuotes = (query: QueryFactory, deps: SwapQuoteDeps): SwapQuotes
 /** Whether the key's route runs a swap: anything but DAI with no gas share. */
 export const swapsTo = (key: SwapArgs) => key.output !== "DAI" || (key.daiForGas ?? 0n) > 0n
 
-/** The same deployment and route: DAI with a gas swap is an escrow, priced apart from direct DAI. */
+/** The same deployment and route: DAI with a gas share is a swapped payout, priced apart from direct DAI. */
 export const sameRoute = (a: RouteKey, b: RouteKey) =>
   a.source === b.source &&
   a.output === b.output &&

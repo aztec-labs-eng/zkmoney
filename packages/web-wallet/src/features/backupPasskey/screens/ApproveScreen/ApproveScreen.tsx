@@ -1,18 +1,7 @@
-import { useRef, useState, type ReactNode, type Ref } from "react"
-import {
-  backupFundingQuote,
-  untippedFunding,
-  useStore,
-  type BackupFundingQuote,
-} from "@obsidion/front-core"
-import {
-  FactBox,
-  InfoBox,
-  KeyStatusRow,
-  SheetCard,
-  SheetShell,
-  type SheetAction,
-} from "@obsidion/web-ds"
+import { useRef, useState, type Ref } from "react"
+import { backupFundingQuote, untippedFunding, type BackupFundingQuote } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { FactBox, KeyStatusRow, SheetCard, SheetShell, type SheetAction } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"
 import { HIDDEN_BALANCE, usdAtomicFloor, usdFromCents } from "../../../../ui/format"
@@ -27,6 +16,7 @@ import {
 } from "../../../withdraw/speedChoice"
 import { SpeedCheckingPill, SpeedChoicePill } from "../../../withdraw/WithdrawalSpeedPicker"
 import { addCost, feeSplit } from "../../backupCost"
+import { reportPaySubmitted } from "../../backupFunnel"
 import { costCopy, holdCopy } from "../../backupPasskeyCopy"
 import type { BackupPayFacts, BackupScreenProps } from "../../backupScreen"
 import { mainBalance } from "../../useBackupNudge"
@@ -63,9 +53,13 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
   }, [shown])
   const hero = failure ? "warning" : "key"
   const cancel: SheetAction | undefined = screen.canCancel
-    ? { label: copy.cancel, onClick: actions.askCancel, disabled: busy, testId: "backup-cancel" }
+    ? {
+        label: copy.cancel,
+        onClick: () => actions.askCancel(),
+        disabled: busy,
+        testId: "backup-cancel",
+      }
     : undefined
-  const stays = screen.canCancel && <InfoBox title={copy.stays.title}>{copy.stays.body}</InfoBox>
   if (shown === "sign")
     return (
       <SheetShell
@@ -93,11 +87,7 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
       </SheetShell>
     )
   if (pay)
-    return (
-      <PaySheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel}>
-        {stays}
-      </PaySheet>
-    )
+    return <PaySheet ref={sheet} screen={screen} actions={actions} pay={pay} cancel={cancel} />
   // The driver publishes the deposit address, then reads what the payment needs.
   return (
     <SheetShell
@@ -114,13 +104,13 @@ export function ApproveScreen({ screen, actions }: BackupScreenProps<"approve">)
     >
       <AddTracker screen={screen} line={{ detail: copy.ready.detail }} />
       {screen.sipa && <BroadcastStatusRow address={screen.sipa.toLowerCase()} />}
-      {stays}
     </SheetShell>
   )
 }
 
 /**
- * The payment from Main Account, as its fee, the hold that comes back and their total. Its
+ * The payment from Main Account, as its fee. A plan an older build saved with a hold also shows
+ * the hold that comes back and the total. Its
  * Standard/Faster choice opens on Faster: the tip is small next to the wait it saves, and the
  * funding has to settle before the key is installed. The tip rides inside the funding, so Faster is
  * refused when the one-key account cannot fund both in one transfer; a fit read that fails lets the
@@ -132,12 +122,10 @@ function PaySheet({
   actions,
   pay,
   cancel,
-  children,
   ref,
 }: BackupScreenProps<"approve"> & {
   pay: BackupPayFacts
   cancel?: SheetAction
-  children: ReactNode
   ref: Ref<HTMLDivElement>
 }) {
   const busy = screen.busy || screen.sending === true
@@ -198,6 +186,12 @@ function PaySheet({
         label: fmt(copy.pay.pay, { amount }),
         onClick: () => {
           setSent({ choice, outcome })
+          reportPaySubmitted({
+            speed: choice.speed,
+            faster: !offer ? "none" : outcome.blocked ? "blocked" : "offered",
+            fee: cost.fee,
+            approvals: pay.approvals,
+          })
           actions.fund(proverTip)
         },
         loading: busy,
@@ -219,16 +213,19 @@ function PaySheet({
               rows: feeRows(quote, cost.fee),
             },
           },
-          {
-            label: holdCopy.label,
-            value: fmt(holdCopy.value, { amount: usdFromCents(cost.hold) }),
-          },
-          { label: copy.pay.total, value: amount },
+          ...(cost.hold > 0n
+            ? [
+                {
+                  label: holdCopy.label,
+                  value: fmt(holdCopy.value, { amount: usdFromCents(cost.hold) }),
+                },
+                { label: copy.pay.total, value: amount },
+              ]
+            : []),
           ...(speed ? [{ label: copy.pay.speed, value: speed }] : []),
           ...(time ? [{ label: copy.pay.time, value: time }] : []),
         ]}
       />
-      {children}
     </SheetShell>
   )
 }

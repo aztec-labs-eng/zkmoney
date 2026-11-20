@@ -2,10 +2,10 @@ import { useMemo, useSyncExternalStore } from "react"
 import {
   evaluateCapacityEligibility,
   UNREAD,
-  useStore,
   type PortalCapacityKey,
   type PortalCapacityState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { depositCapacityStore } from "../deposit/capacityStore"
 import { fundingCapacityView } from "../deposit/fundingCapacity"

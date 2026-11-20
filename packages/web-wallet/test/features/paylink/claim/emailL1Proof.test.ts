@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     EmailMismatchError: class extends Error {},
     paylinkL1Caller: actual.paylinkL1Caller,
     plainUserPayload: actual.plainUserPayload,
+    stablecoinUserPayload: actual.stablecoinUserPayload,
   }
 })
 vi.mock("@obsidion/front-core", () => ({
@@ -32,13 +34,18 @@ vi.mock("@obsidion/front-core", () => ({
 const { emailL1Caller, obtainEmailL1Proof } = await import(
   "../../../../src/features/paylink/emailClaim"
 )
-const { paylinkL1Caller, plainUserPayload } = await vi.importActual<typeof import("@obsidion/sdk")>(
-  "@obsidion/sdk",
-)
+const { paylinkL1Caller, plainUserPayload, stablecoinUserPayload } = await vi.importActual<
+  typeof import("@obsidion/sdk")
+>("@obsidion/sdk")
 const page = { config: { googleClientId: "google-client" }, noirWasm: async () => {} } as never
 const recipient = "0x2222222222222222222222222222222222222222"
 const executor = "0x3333333333333333333333333333333333333333"
-const caller = await emailL1Caller(executor, recipient)
+const stablecoinExecutor = "0x5555555555555555555555555555555555555555"
+const tuple = {
+  plainWithdrawalExecutor: executor,
+  stablecoinWithdrawalExecutor: stablecoinExecutor,
+} as OxideEnvTuple
+const caller = await emailL1Caller(tuple, recipient, "stablecoin")
 const params = {
   paylinkType: "paylinkEmail",
   commitment: new Fr(3).toString(),
@@ -58,20 +65,27 @@ beforeEach(() => {
 })
 
 describe("email withdrawal caller", () => {
-  it("binds the executor and the plain payload paying the payee", async () => {
+  it("binds the stablecoin executor and its payload to the recipient, the plain ones to a swap escrow", async () => {
     expect(caller.equals(EthAddress.fromString(recipient).toField())).toBe(false)
     expect(
       caller.equals(
         await paylinkL1Caller({
-          executor: EthAddress.fromString(executor),
-          userPayload: plainUserPayload(EthAddress.fromString(recipient)),
+          executor: EthAddress.fromString(stablecoinExecutor),
+          userPayload: stablecoinUserPayload(EthAddress.fromString(recipient)),
         }),
       ),
     ).toBe(true)
-    // Another payee (a swap escrow) or another executor is another caller.
     const escrow = "0x4444444444444444444444444444444444444444"
-    expect((await emailL1Caller(executor, escrow)).equals(caller)).toBe(false)
-    expect((await emailL1Caller(escrow, recipient)).equals(caller)).toBe(false)
+    expect(
+      (await emailL1Caller(tuple, escrow, "plain")).equals(
+        await paylinkL1Caller({
+          executor: EthAddress.fromString(executor),
+          userPayload: plainUserPayload(EthAddress.fromString(escrow)),
+        }),
+      ),
+    ).toBe(true)
+    expect((await emailL1Caller(tuple, escrow, "stablecoin")).equals(caller)).toBe(false)
+    expect((await emailL1Caller(tuple, recipient, "plain")).equals(caller)).toBe(false)
   })
 })
 

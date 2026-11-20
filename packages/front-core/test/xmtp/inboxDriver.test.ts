@@ -7,9 +7,9 @@ import {
 } from "../../src/xmtp/inboxDriver"
 import type { XmtpClientManagerLike } from "../../src/xmtp/types"
 import type { RequestReceiveStatus } from "../../src/xmtp/requestReceiverTypes"
-import { openDatabase } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { createXmtpCursors } from "../../src/engine/xmtpCursors"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { createXmtpCursors } from "../../src/engine/messaging/xmtpCursors"
 import { LEGACY_XMTP_CURSORS_KEY } from "../../src/storageMigrations/xmtpCursors"
 
 const REQUEST_TYPE = "obsidion.xyz/payment-request:1.0"

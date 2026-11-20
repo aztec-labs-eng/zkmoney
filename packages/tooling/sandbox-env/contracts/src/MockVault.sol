@@ -11,8 +11,9 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 
 /// @notice A sandbox stand-in for a MetaMorpho vault. `liquidity` is what its markets can pay out
 /// now; past it a withdrawal reverts as MetaMorpho's does. Paused, it takes and pays out nothing.
-/// Assets sent to it straight raise the share price. Its fees, in basis points, come out of what
-/// enters and leaves and go to its owner; the previews quote them.
+/// `depositCap` is the most assets it holds; a deposit past it reverts, as MetaMorpho's does at its
+/// supply caps. Assets sent to it straight raise the share price. Its fees, in basis points, come
+/// out of what enters and leaves and go to its owner; the previews quote them.
 contract MockVault is ERC4626, Ownable, Pausable {
     using Math for uint256;
 
@@ -21,14 +22,18 @@ contract MockVault is ERC4626, Ownable, Pausable {
 
     /// @notice Assets that can leave now. Deposits add to it and withdrawals spend it.
     uint256 public liquidity = UNLIMITED;
+    /// @notice The most assets the vault holds.
+    uint256 public depositCap = UNLIMITED;
     uint256 public depositFeeBps;
     uint256 public redeemFeeBps;
 
     event LiquiditySet(uint256 assets);
     event FeesSet(uint256 depositBps, uint256 redeemBps);
+    event DepositCapSet(uint256 assets);
 
     error NotEnoughLiquidity();
     error FeeTooHigh();
+    error AllCapsReached();
 
     constructor(IERC20 asset_, string memory name_, string memory symbol_, address owner_)
         ERC20(name_, symbol_)
@@ -39,6 +44,11 @@ contract MockVault is ERC4626, Ownable, Pausable {
     function setLiquidity(uint256 assets) external onlyOwner {
         liquidity = assets;
         emit LiquiditySet(assets);
+    }
+
+    function setDepositCap(uint256 assets) external onlyOwner {
+        depositCap = assets;
+        emit DepositCapSet(assets);
     }
 
     function setFees(uint256 depositBps, uint256 redeemBps) external onlyOwner {
@@ -57,11 +67,16 @@ contract MockVault is ERC4626, Ownable, Pausable {
     }
 
     function maxDeposit(address receiver) public view override returns (uint256) {
-        return paused() ? 0 : super.maxDeposit(receiver);
+        if (paused()) return 0;
+        if (depositCap == UNLIMITED) return super.maxDeposit(receiver);
+        uint256 held = totalAssets();
+        return held >= depositCap ? 0 : depositCap - held;
     }
 
     function maxMint(address receiver) public view override returns (uint256) {
-        return paused() ? 0 : super.maxMint(receiver);
+        if (paused()) return 0;
+        if (depositCap == UNLIMITED) return super.maxMint(receiver);
+        return convertToShares(maxDeposit(receiver));
     }
 
     function maxWithdraw(address owner) public view override returns (uint256) {
@@ -121,6 +136,7 @@ contract MockVault is ERC4626, Ownable, Pausable {
         whenNotPaused
     {
         uint256 fee = _feeOnTotal(assets, depositFeeBps);
+        if (depositCap != UNLIMITED && totalAssets() + assets - fee > depositCap) revert AllCapsReached();
         liquidity = Math.saturatingAdd(liquidity, assets - fee);
         super._deposit(caller, receiver, assets, shares);
         if (fee > 0) SafeERC20.safeTransfer(IERC20(asset()), owner(), fee);

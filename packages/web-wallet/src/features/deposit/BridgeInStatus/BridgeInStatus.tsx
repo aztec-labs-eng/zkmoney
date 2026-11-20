@@ -2,9 +2,10 @@ import { formatUnits } from "viem"
 import {
   selectSipaDeposit,
   sipaSweepsReceived,
-  useStore,
   type BridgeInRecord,
+  bridgeInReturned,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { tokenFigure } from "../../../ui/format"
 import { coinFigure } from "../../../ui/coinDecimals"
 import { Link } from "react-router-dom"
@@ -75,31 +76,39 @@ export function BridgeInStatus({
   const landing =
     arriving ?? (credit?.approx ? fmt(sendCopy.arrived.approx, { amount: figure }) : figure)
 
+  // A refund of another token than the one sent names both.
+  const returned = bridgeInReturned(record)
   const failedLine = fmt(
     record.status === "failed"
       ? copy.failed.notSent
       : record.status === "refunded"
-      ? copy.failed.refunded
+      ? returned.other
+        ? copy.failed.refundedAs
+        : copy.failed.refunded
+      : returned.other
+      ? copy.failed.expiredAs
       : copy.failed.expired,
-    { amount, chain: chainName },
+    {
+      amount,
+      returned: coinFigure(returned.amount, returned.decimals, returned.symbol),
+      chain: chainName,
+    },
   )
   const blocks: RingStageBlock[] = [
     {
       key: "bridging",
-      chip: {
-        text:
-          fillMinutes === undefined
-            ? copy.bridging.chip
-            : fmt(sendCopy.chipAbout, { chip: copy.bridging.chip, minutes: fillMinutes }),
-        tone: "live",
-      },
       title: payee
         ? fmt(copy.paying.title, { payee })
         : fmt(copy.bridging.title, { coin: record.symbol }),
       line: payee
         ? fmt(copy.paying.line, { amount, chain: chainName, payee })
         : fmt(copy.bridging.line, { amount, chain: chainName }),
-      note: fmt(sendCopy.confirming, { network: chainName }),
+      noteLines: [
+        fillMinutes === undefined
+          ? fmt(copy.bridging.confirming, { chain: chainName })
+          : fmt(copy.bridging.confirmingAbout, { chain: chainName, minutes: fillMinutes }),
+        copy.bridging.activity,
+      ],
       noteTone: "pending",
     },
     {

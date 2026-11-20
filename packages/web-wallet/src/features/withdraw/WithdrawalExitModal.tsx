@@ -4,6 +4,7 @@
  * The node and the TEE signer come from React context, which is why `selfFinalize` takes them as
  * an argument.
  */
+import { displayTokenSymbol } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { RegisteredTeeSigner } from "@obsidion/sdk"
 import {
@@ -12,8 +13,8 @@ import {
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
@@ -21,7 +22,7 @@ import { failureCode, fireEvent } from "../../lib/analytics"
 import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
-import { selfFinalize } from "./selfFinalize"
+import { finalizeWalletFor, selfFinalize } from "./selfFinalize"
 import { useSession } from "../../session/session"
 
 const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
@@ -50,7 +51,7 @@ export function WithdrawalExitModal({
   deployment?: () => Promise<{ tuple: OxideEnvTuple; signer: RegisteredTeeSigner }>
   onClose: () => void
 }) {
-  const amount = `${record.amount} ${record.tokenSymbol}`
+  const amount = `${record.amount} ${displayTokenSymbol(record.tokenSymbol)}`
   const recipient = record.recipientAlias ?? truncateMiddle(record.recipient, 12)
   const { release, viaEscrow } = withdrawalRecipients(record)
   const swap = viaEscrow ? record.swapOutput : undefined
@@ -94,20 +95,12 @@ export function WithdrawalExitModal({
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
         const own = deployment ? await deployment() : undefined
-        const { account } = session
-        const wallet =
-          walletBuilt && unlocked && account && (own?.signer || signerBuilt)
-            ? await Promise.all([
-                session.wallet.ready(),
-                account.ready(),
-                own?.signer ?? session.teeSigner.ready(),
-              ]).then(([built, unlockedAccount, signer]) => ({
-                node: built.node,
-                signer,
-                wallet: built,
-                owner: unlockedAccount.getAddress(),
-              }))
-            : null
+        const wallet = await finalizeWalletFor(
+          session,
+          record,
+          { wallet: walletBuilt, account: unlocked, signer: signerBuilt },
+          own,
+        )
         return await selfFinalize(record, wallet, {
           wagmi,
           tuple: own?.tuple,

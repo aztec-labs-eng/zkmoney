@@ -115,14 +115,26 @@ try {
   const version =
     process.env.CONTRACT_VERSION ??
     (await import("@obsidion/core/constants")).CONTRACT_SERVICE_VERSION
+  // Not `pnpm deploy:contracts`, which first rebuilds service-runtime's dist in place: CI3's unit tests run beside
+  // this build and import that dist, absent while it is rebuilt. bootstrap.sh's web-deps built it.
   await run(
     "deploy:contracts",
     "pnpm",
-    ["deploy:contracts", "--version", String(version), "--l1RpcUrl", http.l1Url],
+    [
+      "exec",
+      "tsx",
+      "scripts/deployContracts.ts",
+      "--version",
+      String(version),
+      "--l1RpcUrl",
+      http.l1Url,
+    ],
     {
       ...env,
       OXIDE_MANIFEST_URL: manifestPath,
       MANIFEST_SLICE_PATH: join(out, "obsidion-envelope.json"),
+      // No E2E test uses the live Google/Apple keys, so the world build does not fetch them.
+      SKIP_OIDC_JWKS_ON_SANDBOX: "true",
     },
   )
   // The mock enclave, with the seeded keys every world's enclave boots with, registered on the portal's TeeRegistry.
@@ -153,7 +165,7 @@ try {
   }
   // The profile the wallet build bakes as its fallback: every endpoint a placeholder, so one build serves every world.
   // The world and the build are cached by content hash, so the profile never expires.
-  const { buildSandboxProfile } = await import(
+  const { buildSandboxProfile, SANDBOX_HOLDING_COPY_PATH } = await import(
     "../../../../backend/config-service/src/generateSandboxProfile.js"
   )
   const { createPublicClient, erc20Abi, http: viemHttp } = await import("viem")
@@ -166,11 +178,12 @@ try {
       l1RpcUrl: PLACEHOLDERS.l1,
       accountServiceUrl: PLACEHOLDERS.account,
       zkmoneyApiUrl: "http://analytics.e2e.invalid",
-      paylinkDomain: "https://paylink.zk.money",
+      paylinkDomain: "http://wallet.e2e.invalid",
       oxideManifestUrl: `${PLACEHOLDERS.config}/oxide/sandbox.json`,
     },
     readSymbol: (token: string) =>
       l1.readContract({ address: token as `0x${string}`, abi: erc20Abi, functionName: "symbol" }),
+    holdingCopy: JSON.parse(readFileSync(SANDBOX_HOLDING_COPY_PATH, "utf8")),
     expires: false,
   })
   writeFileSync(join(out, "profile-placeholder.json"), JSON.stringify(placeholderProfile, null, 2))

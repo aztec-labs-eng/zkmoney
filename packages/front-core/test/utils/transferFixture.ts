@@ -1,10 +1,10 @@
-import { createTransfers, type Transfers } from "../../src/engine/transfers"
-import { openDatabase, type Database, type Write } from "../../src/engine/database"
-import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
-import { operationIndex } from "../../src/engine/operations"
-import { createPaylinks, legacyLinkRows, type Paylinks } from "../../src/engine/paylinks"
-import type { PaylinkEvent, PaylinkRecord } from "../../src/engine/paylinkTransition"
-import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
+import { createTransfers, type Transfers } from "../../src/engine/transfers/transfers"
+import { openDatabase, type Database, type Write } from "../../src/engine/store/database"
+import { memoryBackend, type MemoryBackend } from "../../src/engine/store/memoryBackend"
+import { operationIndex } from "../../src/engine/operations/operations"
+import { createPaylinks, legacyLinkRows, type Paylinks } from "../../src/engine/paylinks/paylinks"
+import type { PaylinkEvent, PaylinkRecord } from "../../src/engine/paylinks/paylinkTransition"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 import type { Transaction } from "../../src/types/transactions"
 
 /** An activity store over `db`. */
