@@ -3,7 +3,8 @@
  * memory **Store** on the **Page**, and where the account's upgrade stands, derived on the
  * **Session**.
  */
-import { useStore, type MetadataMigrationPhase, type Store } from "@obsidion/front-core"
+import type { MetadataMigrationPhase, Store } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import type { WalletAction } from "../actionGate"
 

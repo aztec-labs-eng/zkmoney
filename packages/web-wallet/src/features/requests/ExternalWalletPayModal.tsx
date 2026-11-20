@@ -18,12 +18,12 @@ import {
   maximumCreditAtomic,
   maximumSendAtomic,
   maximumSendForCapacity,
-  useStore,
   type AddressRoute,
   type RequestInlinePacket,
   type RequiredCredit,
   valueOf,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { Modal } from "../../ui/Modal"

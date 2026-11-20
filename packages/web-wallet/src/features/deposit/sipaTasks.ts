@@ -384,6 +384,8 @@ export function sipaPipeline(deps: SipaPipelineDeps) {
     check,
     scan,
     claim,
+    /** `observedAt` without asking for reads: a flow follows the passes a screen asked for. */
+    passedAt: observedAt.readonly,
     /**
      * When a pass last read the chain, ms epoch: what a screen shows as last checked. While
      * subscribed, L1 is read on the watch cadence, and at once when the last read is older.

@@ -231,6 +231,7 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
           undefined,
           false,
         ),
+        // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1940
         availableAmount: useAvailable(
           input,
           eligibility.snapshot.availableAtomic,
@@ -247,6 +248,7 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
           `${what} needs ${needs}; ${available} is available now.`,
           refillText(eligibility.estimate),
         ),
+        // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1940
         availableAmount: useAvailable(input, snapshot.availableAtomic, snapshot.decimals),
       }
     }

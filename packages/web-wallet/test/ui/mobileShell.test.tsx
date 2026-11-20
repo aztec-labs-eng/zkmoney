@@ -136,7 +136,7 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { openTestSession } from "../support/session"
 import { seedOnboarded, setIdentity } from "../support/identity"
 import { REQUESTS_PATH } from "../../src/features/requests/nonContactView"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 
 /** The session's identity, and the passkey record that entered it while `state.onboarded`. */
 async function seedIdentityState() {

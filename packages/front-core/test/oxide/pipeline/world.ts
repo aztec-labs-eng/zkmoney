@@ -11,15 +11,15 @@ import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
 import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
-import { openDatabase } from "../../../src/engine/database"
-import { memoryBackend } from "../../../src/engine/memoryBackend"
-import { loadRecords } from "../../../src/engine/persistentStore"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
 import {
   createSipaDeposits,
   sipaCursorKey,
   type SipaDeposit,
   type SipaDepositFields,
-} from "../../../src/engine/sipaDeposits"
+} from "../../../src/engine/deposits/sipaDeposits"
 import { computeStealthRecipientHash } from "../../../src/core/services/deposits/sipa/stealth"
 import { deriveStealthKey } from "../../../src/oxide/oxideAccountKeys"
 import { claimSipaDeposits, type SipaClaimDeps } from "../../../src/oxide/sipaClaim"

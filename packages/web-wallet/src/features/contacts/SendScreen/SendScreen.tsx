@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
@@ -40,7 +40,7 @@ export function SendScreen() {
   const deps = usePaylinkDeps()
   // Undefined while the allowance read is in flight.
   const [voucher, setVoucher] = useState<boolean>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     setVoucher(undefined)
     if (!deps) return

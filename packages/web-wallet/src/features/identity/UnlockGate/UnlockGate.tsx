@@ -5,10 +5,10 @@ import {
   memoryStore,
   NO_SERVICE,
   serviceStatus,
-  useStore,
   type Service,
   type ServiceState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { failureCode, fireEvent } from "../../../lib/analytics"
@@ -195,7 +195,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
   const phoneRef = useRef(false)
 
   // Leaving the screen ends the attempt behind its prompt: nothing commits for a pane that is gone.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(
     () => () => {
       attemptRef.current?.unmounted()

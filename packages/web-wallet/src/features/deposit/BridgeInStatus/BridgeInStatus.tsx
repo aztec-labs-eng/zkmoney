@@ -2,10 +2,10 @@ import { formatUnits } from "viem"
 import {
   selectSipaDeposit,
   sipaSweepsReceived,
-  useStore,
   type BridgeInRecord,
   bridgeInReturned,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { tokenFigure } from "../../../ui/format"
 import { coinFigure } from "../../../ui/coinDecimals"
 import { Link } from "react-router-dom"

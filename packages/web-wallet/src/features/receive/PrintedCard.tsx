@@ -51,6 +51,7 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   canvas.width = 1200
   canvas.height = 1700
   const ctx = canvas.getContext("2d")
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!ctx) throw new Error("no canvas")
   const font = getComputedStyle(document.body).fontFamily
   const text = (s: string, y: number, size: number, weight = 700, color = "#141413") => {
@@ -69,6 +70,7 @@ async function cardPng(qr: SVGSVGElement, tag: string): Promise<Blob> {
   ctx.font = `500 36px ${font}`
   wrap(ctx, blurb(tag), 960).forEach((line, i) => text(line, 1390 + i * 50, 36, 500, "#141413"))
   return new Promise((resolve, reject) =>
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/png"),
   )
 }
@@ -107,7 +109,7 @@ export function useSaveCard(tag: string) {
       a.href = url
       a.download = `${tag}-zk-money.png`
       a.click()
-      // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+      // eslint-disable-next-line local/timer-in-view -- ZKM-1941
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (err) {
       console.warn("[receive] card image failed:", err)

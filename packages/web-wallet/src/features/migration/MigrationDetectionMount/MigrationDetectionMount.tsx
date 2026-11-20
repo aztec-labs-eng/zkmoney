@@ -24,7 +24,6 @@ import {
   bestEffort,
   checkSpentViaPaylinkService,
   dataKey,
-  useStore,
   retryableStop,
   runMetadataMigration,
   savingsValue,
@@ -33,9 +32,9 @@ import {
   paylinkRefundEligibility,
   type ResidualItem,
   UNREAD,
-  useResource,
   WalletSyncCoordinator,
 } from "@obsidion/front-core"
+import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { PaylinkService, type MigrationSourceQuote } from "@obsidion/sdk"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -1088,6 +1087,17 @@ export function MigrationDetectionMount() {
       if (lead) setUpdatesAccount(true)
       if (upgradeSources.length > 1 || registers || lead) {
         const jobs = await queueJobs(lead, run.signal)
+        const handle = identity.get().value?.handle
+        // What the queued old versions move, in DAI: a source that couldn't be opened moves nothing.
+        const queued = jobs.map((job) => job.tuple.portal.toLowerCase())
+        const legsMoving = residuals
+          .filter((r) => {
+            const portal = r.tuple.portal.toLowerCase()
+            return (
+              queued.includes(portal) && legSources.some((t) => t.portal.toLowerCase() === portal)
+            )
+          })
+          .reduce((total, r) => total + valueOf(r, quoteOf(r)?.movable ?? 0n), 0n)
         const count = () => {
           const records = jobs.map((job) => job.controller.getSnapshot())
           setQueueRecords(records)
@@ -1103,7 +1113,10 @@ export function MigrationDetectionMount() {
             {
               operationId: `migration_${crypto.randomUUID()}`,
               flow: "migration",
-              summary: copy.summary,
+              summary:
+                legsMoving > 0n || !handle
+                  ? migrationSummary(formatUnits(legsMoving, DEFAULT_DECIMALS))
+                  : fmt(copy.summary, { handle }),
             },
             jobs,
             {

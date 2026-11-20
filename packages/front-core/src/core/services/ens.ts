@@ -6,7 +6,7 @@ import {
   type PublicClient,
 } from "viem"
 import { normalize } from "viem/ens"
-import type { QueryEntry, QueryFactory } from "../../engine/query"
+import type { QueryEntry, QueryFactory } from "../../engine/runtime/query"
 
 /** A client on the L1 whose ENS names the lookups resolve. */
 export type EnsClient = Pick<PublicClient, "getEnsName" | "getEnsAddress">

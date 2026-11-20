@@ -773,6 +773,7 @@ export function getPreviousAccountWatcher(): PreviousAccountWatcher {
 }
 
 /** Test seam: the next `getPreviousAccountWatcher` builds a fresh watcher. */
+// eslint-disable-next-line local/test-export -- ZKM-1710
 export function resetPreviousAccountWatcherForTests(): void {
   watcher?.stop()
   watcher = undefined

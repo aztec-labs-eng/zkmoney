@@ -6,7 +6,8 @@
  * still passes. A refusal from both blocks the sheet: funds sent elsewhere never reach the Cash
  * balance.
  */
-import { useLookup, type QueryFactory } from "@obsidion/front-core"
+import type { QueryFactory } from "@obsidion/front-core"
+import { useLookup } from "@obsidion/front-core/react"
 import { bestEffort } from "@obsidion/core/errors"
 import { makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import { createPublicClient, http, parseAbi, type Address, type PublicClient } from "viem"

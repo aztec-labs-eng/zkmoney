@@ -274,6 +274,9 @@ importers:
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../../lint-config
+      '@obsidion/metrics-policy':
+        specifier: workspace:*
+        version: link:../../metrics-policy
       '@obsidion/passkey-web':
         specifier: workspace:*
         version: link:../../passkey-web
@@ -618,21 +621,12 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
-      '@react-oauth/google':
-        specifier: ^0.12.1
-        version: 0.12.2(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
-      '@testing-library/react':
-        specifier: ^16.3.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.1.11(@types/react@19.1.17))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
-      classnames:
-        specifier: ^2.5.1
-        version: 2.5.1
       eventemitter3:
         specifier: ^5.0.1
         version: 5.0.4
@@ -642,15 +636,6 @@ importers:
       ox:
         specifier: ^0.6.9
         version: 0.6.12(typescript@5.7.3)(zod@4.4.3)
-      react:
-        specifier: 19.2.0
-        version: 19.2.0
-      react-dom:
-        specifier: 19.2.0
-        version: 19.2.0(react@19.2.0)
-      react-router-dom:
-        specifier: ^6.30.0
-        version: 6.30.4(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       ts-essentials:
         specifier: ^10.0.2
         version: 10.2.1(typescript@5.7.3)
@@ -688,6 +673,9 @@ importers:
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
+      '@testing-library/react':
+        specifier: ^16.3.0
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.1.11(@types/react@19.1.17))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
@@ -715,6 +703,12 @@ importers:
       prettier-plugin-packagejson:
         specifier: ^2.5.8
         version: 2.5.22(prettier@2.8.8)
+      react:
+        specifier: 19.2.0
+        version: 19.2.0
+      react-dom:
+        specifier: 19.2.0
+        version: 19.2.0(react@19.2.0)
       rollup-plugin-visualizer:
         specifier: ^5.14.0
         version: 5.14.0(rolldown@1.2.18)(rollup@4.61.1)
@@ -812,18 +806,6 @@ importers:
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.50.0)(tsx@4.22.4))
-
-  packages/paylink-web:
-    devDependencies:
-      jsdom:
-        specifier: ^25.0.1
-        version: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
-      vite:
-        specifier: ^6.0.11
-        version: 6.4.3(@types/node@22.19.20)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4)
-      vitest:
-        specifier: ^4.1.12
-        version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@6.4.3(@types/node@22.19.20)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.50.0)(tsx@4.22.4))
 
   packages/sdk:
     dependencies:
@@ -4595,12 +4577,6 @@ packages:
       viem: 2.x
       wagmi: ^2.9.0
 
-  '@react-oauth/google@0.12.2':
-    resolution: {integrity: sha512-d1GVm2uD4E44EJft2RbKtp8Z1fp/gK8Lb6KHgs3pHlM0PxCXGLaq8LLYQYENnN4xPWO1gkL4apBtlPKzpLvZwg==}
-    peerDependencies:
-      react: 19.2.0
-      react-dom: 19.2.0
-
   '@remix-run/router@1.23.3':
     resolution: {integrity: sha512-4An71tdz9X8+3sI4Qqqd2LWd9vS39J7sqd9EU4Scw7TJE/qB10Flv/UuqbPVgfQV9XoK8Np6jNquZitnZq5i+Q==}
     engines: {node: '>=14.0.0'}
@@ -6801,9 +6777,6 @@ packages:
 
   cjs-module-lexer@2.2.0:
     resolution: {integrity: sha512-4bHTS2YuzUvtoLjdy+98ykbNB5jS0+07EvFNXerqZQJ89F7DI6ET7OQo/HJuW6K0aVsKA9hj9/RVb2kQVOrPDQ==}
-
-  classnames@2.5.1:
-    resolution: {integrity: sha512-saHYOzhIQs6wy2sVxTM6bUDsQO4F50V9RQ22qBpEdCW+I+/Wmke2HOl6lS6dTpdxVhb88/I6+Hs+438c3lfUow==}
 
   cliui@6.0.0:
     resolution: {integrity: sha512-t6wbgtoCXvAzst7QgXxJYqPt0usEfbgQdftEPbLL/cvv6HPE5VgvqCuAIDR0NgU52ds6rFwqrgakNLrHEjCbrQ==}
@@ -15719,11 +15692,6 @@ snapshots:
       - babel-plugin-macros
       - typescript
 
-  '@react-oauth/google@0.12.2(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
-    dependencies:
-      react: 19.2.0
-      react-dom: 19.2.0(react@19.2.0)
-
   '@remix-run/router@1.23.3': {}
 
   '@reown/appkit-common@1.8.19(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
@@ -18882,8 +18850,6 @@ snapshots:
   cjs-module-lexer@1.2.3: {}
 
   cjs-module-lexer@2.2.0: {}
-
-  classnames@2.5.1: {}
 
   cliui@6.0.0:
     dependencies:

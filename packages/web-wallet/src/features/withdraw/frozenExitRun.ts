@@ -78,6 +78,7 @@ export async function runFrozenExit(
   onBatch?: (progress: FrozenExitProgress) => void,
   recipient: Address = channel.target,
 ) {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (running) throw new Error("A withdrawal is already running. Wait for it to finish.")
   running = true
   try {
@@ -107,11 +108,13 @@ async function refundAll(
     if (!next.refund) return { ...progress, stranded: next.remaining, waiting: next.waiting }
     const { ids, amount, to, data } = next.refund
     if (ids.some((id) => sent.has(id)))
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("A refund already sent is still unconfirmed. Wait a minute and try again.")
     const hash = await channel.sendTransaction(to, data)
     pending = { hash, deposits: next.refund.deposits, to: recipient }
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!ok) throw new Error(`Refund transaction ${hash} reverted, so nothing moved. Try again.`)
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount

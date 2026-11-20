@@ -413,6 +413,7 @@ export async function runBurn<R extends BurnResult>(
   } finally {
     submission.stop()
   }
+  // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const figures = await input.minedFigures?.(result).catch(() => undefined)
   let mined: WithdrawalRecord
   try {
@@ -423,6 +424,7 @@ export async function runBurn<R extends BurnResult>(
       rawAmount: figures?.amount ?? record.rawAmount ?? "0",
       relayerTip: figures?.relayerTip ?? record.relayerTip,
     })
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!marked) throw new Error(`no withdrawal record ${localId}`)
     mined = marked
   } catch (err) {
@@ -473,6 +475,7 @@ export async function planSwapLeg(
   proverTip = 0n,
 ): Promise<SwapLeg | undefined> {
   if (receiveAsset === "DAI") return undefined
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!commit) throw new Error("Swap fee unavailable. Withdraw DAI instead.")
   const tuple = source ?? (await reads.oxideTuple.read())
   requireTupleField(tuple, "l2Broadcaster")
@@ -692,6 +695,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address, chainId
   // swap-output recipient is the only meaningful one.
   const verdict = await deps.screener.screen(recipient, chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
 
@@ -826,6 +830,7 @@ export async function sessionSwapRecoverer(
   secret?: Fr,
 ): Promise<SwapRecoverer> {
   const msk = secret ?? (await session.auth.getSecretKey())
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!msk) throw new Error("Unlock your wallet with your passkey and try again.")
   const account = await predictAccountAddress(
     l1PublicClient(session.page.config),

@@ -527,7 +527,6 @@ export function bridgeFills(config: WebWalletConfig, query: QueryFactory): FillR
   if (detectors.length === 0) return undefined
   const logs = query<[Hex], readonly ReceiptLog[]>("fundingReceiptLogs", {
     load: async (hash) => (await l1PublicClient(config).getTransactionReceipt({ hash })).logs,
-    final: () => true,
   })
   return {
     fill: async (hash, recipient) => bridgeFillIn(detectors, await logs(hash).read(), recipient),

@@ -2,8 +2,8 @@
 import { expect } from "vitest"
 import { parseUnits } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import type { SipaDeposit, SIPASweep } from "../../../src/engine/sipaDeposits"
-import type { ActivityItem } from "../../../src/engine/feedRules"
+import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
+import type { ActivityItem } from "../../../src/engine/feed/feedRules"
 import type { Transaction } from "../../../src/types/transactions"
 import {
   buildActivityCsvRows,

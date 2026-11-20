@@ -7,13 +7,12 @@ import { useMemo } from "react"
 import {
   derived,
   memoryStore,
-  useLookup,
-  useStore,
   type QueryFactory,
   type QueryState,
   type ReadonlyStore,
   type RecordSet,
 } from "@obsidion/front-core"
+import { useLookup, useStore } from "@obsidion/front-core/react"
 import type {
   BridgeInRecord,
   Contact,
@@ -207,6 +206,7 @@ const NO_CONTACTS: ReadonlyStore<RecordSet<Contact>> = memoryStore({
 }).readonly
 const NO_NAME: ReadonlyStore<QueryState<string | null>> = memoryStore<QueryState<string | null>>({
   status: "pending",
+  refreshing: false,
 }).readonly
 
 /**

@@ -23,6 +23,7 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 
 async function fetchManifest(manifestUrl: string): Promise<unknown> {
   const response = await fetch(manifestUrl)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!response.ok) throw new Error(`oxide manifest HTTP ${response.status} (${manifestUrl})`)
   return response.json()
 }
@@ -129,6 +130,7 @@ export function requireTupleField<K extends keyof OxideEnvTuple>(
 ): NonNullable<OxideEnvTuple[K]> {
   const value = tuple[field]
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`oxide manifest lacks ${String(field)}`)
   }
   return value
@@ -167,6 +169,7 @@ export function l1MulticallClient(config: WebWalletConfig): PublicClient {
  */
 function namePortalRecipient(config: WebWalletConfig): Hex {
   if (!config.claimFpcAddress) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "the config profile carries no claimFpc address — a registration would name no recipient " +
         "for the name message, and the sponsored rail would never admit this account",

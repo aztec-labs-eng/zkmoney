@@ -18,7 +18,7 @@ const input = {
   tokenDecimals: 18,
   tokenSymbol: "DAI",
   networkId: "0xrollup",
-  baseUrl: "https://paylink.test.zk.money",
+  baseUrl: "https://wallet.staging.zk.money",
   amountInput: "25",
   noteInput: "dinner",
   durationMs: 30 * 86_400_000,

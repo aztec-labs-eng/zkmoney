@@ -93,7 +93,7 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
       loaded: true,
       failed: false,
     }).readonly,
-    railPending: memoryStore({ status: "pending" } as const).readonly,
+    railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
     wakeBroadcasts: () => {},
     wake,
   })
