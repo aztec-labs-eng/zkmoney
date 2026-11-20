@@ -16,14 +16,6 @@ names:
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
 
 tests:
-  # ZKM-2155: the desktop smoke test listens on a fixed loopback port, one above a port the system gave it, and another
-  # process on a shared CI host can hold that port. The listen fails with EADDRINUSE and the test waits until CI3's
-  # timeout. Remove this entry once ZKM-2155 is fixed.
-  - regex: 'scripts/run_test\.sh packages/web-wallet-desktop test'
-    error_regex: 'EADDRINUSE'
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
   # the aztec-node#551 fix.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/'
