@@ -237,7 +237,7 @@ export function directQuote(
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
  * direct route's fee is the executor's fee and the fixed tips, so it reads only the executor's fee.
  * A swap route, and DAI with a gas share, reads the page's simulation of the inputs the user has held
- * for {@link SWAP_DEBOUNCE_MS}, re-run every {@link SWAP_QUOTE_REFRESH_MS} while shown.
+ * for {@link SWAP_DEBOUNCE_MS}, re-run every `SWAP_QUOTE_REFRESH_MS` while shown.
  */
 export function useSwapSimulation({
   receiveAsset,

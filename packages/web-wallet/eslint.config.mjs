@@ -32,7 +32,6 @@ export default migrated({
     "src/features/requests/RequestLandingScreen.tsx",
     "src/features/requests/SharePaylinkModal.tsx",
     // ZKM-1942
-    "src/features/invite/InviteFriendRow.tsx",
     "src/features/paylink/ClaimLinkModal.tsx",
     "src/features/paylink/ClaimProgressModal.tsx",
     "src/features/paylink/ClaimToL1Modal.tsx",
@@ -60,6 +59,7 @@ export default migrated({
     "src/features/identity/KeyCards.tsx",
     "src/features/identity/PasskeyRefusal.tsx",
     "src/features/identity/PhoneSteps.tsx",
+    "src/features/invite/InviteFriendRow.tsx",
     "src/features/onboarding/InvitationChrome.tsx",
     "src/features/onboarding/OnboardingCard.tsx",
     "src/features/onboarding/steps/ClaimReviewStep.tsx",
