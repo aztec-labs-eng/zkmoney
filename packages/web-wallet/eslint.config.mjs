@@ -221,5 +221,6 @@ export default migrated({
     "test/features/doubler/doubler.test.ts",
     "test/features/doubler/doublerFollow.test.ts",
     "test/features/doubler/newDoublerFlow.test.ts",
+    "test/features/doubler/hotPotato/hotPotato.test.ts",
   ],
 })

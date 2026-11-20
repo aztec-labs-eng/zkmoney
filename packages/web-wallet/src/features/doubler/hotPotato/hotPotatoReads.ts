@@ -22,9 +22,9 @@ import {
   type HotPotatoState,
   type PastGrab,
 } from "@obsidion/sdk"
-import type { PageLoaders } from "../../app/pageChain"
-import type { OperationHandle } from "../operations/operations"
-import { sendOptions } from "../doubler/doublerReads"
+import type { PageLoaders } from "../../../app/pageChain"
+import type { OperationHandle } from "../../operations/operations"
+import { sendOptions } from "../doublerReads"
 
 /** A game this account opened, with the hash of the batch that opened it. */
 export type OpenedHotPotatoGame = CreatedHotPotatoGame & { txHash: string }

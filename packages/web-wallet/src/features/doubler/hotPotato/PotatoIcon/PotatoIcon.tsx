@@ -1,4 +1,5 @@
 /** The potato: a lumpy brown blob, drawn here so no emoji font decides how it looks. */
+import copy from "./PotatoIcon.copy"
 import styles from "./PotatoIcon.module.css"
 
 export function PotatoIcon({
@@ -16,7 +17,7 @@ export function PotatoIcon({
       height={size}
       viewBox="0 0 64 64"
       role="img"
-      aria-label="Hot potato"
+      aria-label={copy.label}
     >
       <defs>
         <radialGradient id="potato-skin" cx="38%" cy="32%" r="75%">

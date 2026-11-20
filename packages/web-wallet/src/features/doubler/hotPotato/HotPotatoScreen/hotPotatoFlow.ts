@@ -5,11 +5,11 @@
  */
 import { bestEffort, memoryStore, type ErrorCode, type ReadonlyStore } from "@obsidion/front-core"
 import type { HotPotatoState } from "@obsidion/sdk"
-import { fmt } from "../../../lib/fmt"
-import type { Session } from "../../../session/session"
-import { failureCodeOf, isFlowCancelled, runOperation } from "../../operations/operations"
-import { doublerAmount } from "../../doubler/doubler"
-import { sendOptions } from "../../doubler/doublerReads"
+import { fmt } from "../../../../lib/fmt"
+import type { Session } from "../../../../session/session"
+import { failureCodeOf, isFlowCancelled, runOperation } from "../../../operations/operations"
+import { doublerAmount } from "../../doubler"
+import { sendOptions } from "../../doublerReads"
 import { grabbable, hotPotatoScene } from "../hotPotato"
 import copy from "./HotPotatoScreen.copy"
 
