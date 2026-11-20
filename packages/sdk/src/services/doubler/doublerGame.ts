@@ -26,8 +26,6 @@ export const SETTLE_DELAY = 3n
 /** `BET_SEPARATOR`: "DBET". */
 const BET_SEPARATOR = 0x44424554
 
-const BPS = 10_000n
-
 /** The contract's `Game` note as the utility view returns it. */
 export interface RawGame {
   pot: bigint
@@ -37,6 +35,7 @@ export interface RawGame {
   heads: boolean
   player: AztecAddress
   flips: bigint
+  holder: AztecAddress
 }
 
 /** The contract's `Config` note as the utility view returns it. */
@@ -44,25 +43,25 @@ export interface RawConfig {
   token: AztecAddress
   admin: AztecAddress
   seed: bigint
-  fee_bps: bigint
   drand_genesis: bigint
   settle_delay: bigint
 }
 
 /** A `Game` note's packed fields, in the struct's order. */
 export function gameNoteFields(items: Fr[]): RawGame {
-  const [pot, treasury, openedAt, stake, heads, player, flips] = items
+  const [pot, treasury, openedAt, stake, heads, player, flips, holder] = items
   if (
-    items.length !== 7 ||
+    items.length !== 8 ||
     !pot ||
     !treasury ||
     !openedAt ||
     !stake ||
     !heads ||
     !player ||
-    !flips
+    !flips ||
+    !holder
   ) {
-    throw new WalletError("invariant", `a Game note has ${items.length} fields, not 7`)
+    throw new WalletError("invariant", `a Game note has ${items.length} fields, not 8`)
   }
   return {
     pot: pot.toBigInt(),
@@ -72,6 +71,7 @@ export function gameNoteFields(items: Fr[]): RawGame {
     heads: !heads.isZero(),
     player: AztecAddress.fromFields([player]),
     flips: flips.toBigInt(),
+    holder: AztecAddress.fromFields([holder]),
   }
 }
 
@@ -84,6 +84,7 @@ export function decodeGame(raw: RawGame): DoublerGame {
     heads: Boolean(raw.heads),
     player: raw.player,
     flips: BigInt(raw.flips),
+    holder: raw.holder,
   }
 }
 
@@ -92,7 +93,6 @@ export function decodeConfig(raw: RawConfig): DoublerConfig {
     token: raw.token,
     admin: raw.admin,
     seed: BigInt(raw.seed),
-    feeBps: BigInt(raw.fee_bps),
     drandGenesis: BigInt(raw.drand_genesis),
     settleDelay: BigInt(raw.settle_delay),
   }
@@ -132,35 +132,16 @@ export async function headsFromSignature(
   return (hash.toBigInt() & 1n) === 1n
 }
 
-/** What the winner of the pending flip is paid: the pot plus the stake, less the protocol's cut of the pot. */
-export function winnerPayout(game: Pick<DoublerGame, "pot" | "stake">, feeBps: bigint): bigint {
-  return game.pot + game.stake - (game.pot * feeBps) / BPS
+/**
+ * The pot a settle leaves, as Doubler's `settle` computes it: the stake joins the pot whoever wins. Only its holder
+ * depends on the flip.
+ */
+export function potAfterSettle(game: Pick<DoublerGame, "pot" | "stake">): bigint {
+  return game.pot + game.stake
 }
 
-/**
- * The pot a settle leaves, as Doubler's `settle` and `seed_pot` compute it. A loss adds the stake to the pot. A win
- * empties it, and the treasury, with the cut added, seeds a new pot when it holds the seed.
- */
-export function potAfterSettle(
-  game: DoublerGame,
-  config: Pick<DoublerConfig, "seed" | "feeBps">,
-  won: boolean,
-): bigint {
-  if (!won) return game.pot + game.stake
-  const treasury = game.treasury + (game.pot * config.feeBps) / BPS
-  return treasury >= config.seed ? config.seed : 0n
-}
-
-/**
- * What a settle did, read from the game before and after it. A loss adds the stake to the pot and leaves the treasury
- * as it was. A win cannot look like that: its new pot is the seed or 0, and its treasury moves by the cut minus any
- * seed, where the cut is below the pot.
- */
-export function decodeFlipResult(
-  before: DoublerGame,
-  after: DoublerGame,
-  feeBps: bigint,
-): FlipResult {
+/** What a settle did, read from the game before and after it: a win hands the pot to the flip's player. */
+export function decodeFlipResult(before: DoublerGame, after: DoublerGame): FlipResult {
   if (before.stake === 0n) throw new WalletError("doubler.noFlipPending")
   if (after.flips !== before.flips + 1n || after.stake !== 0n) {
     throw new WalletError(
@@ -168,38 +149,30 @@ export function decodeFlipResult(
       `flip ${before.flips} did not settle into the game read after it`,
     )
   }
-  const lost = after.pot === before.pot + before.stake && after.treasury === before.treasury
-  return {
-    flip: before.flips,
-    heads: lost ? !before.heads : before.heads,
-    won: !lost,
-    payout: lost ? 0n : winnerPayout(before, feeBps),
-  }
+  const won = after.holder.equals(before.player)
+  return { flip: before.flips, heads: won ? before.heads : !before.heads, won, pot: after.pot }
 }
 
 /**
  * The settled flips among a game's note states, newest first. `games` holds every state in the order the game wrote
  * them: by flips, then by the note's position. A state with a stake is a bet, and its settle is the first state after it
  * one flip on. When the next bet's batch settled it, the settled state was written and spent in that one tx and never
- * kept, so the next bet's state stands in: a play changes only the stake, side and player, so its pot and treasury are
+ * kept, so the next bet's state stands in: a play changes only the stake, side and player, so its pot and holder are
  * the settle's.
  */
 export function flipHistory(
   games: readonly DoublerGame[],
-  feeBps: bigint,
 ): (Omit<DoublerPastFlip, "mine"> & { player: AztecAddress })[] {
   const past = games.flatMap((bet, i) => {
     if (bet.stake === 0n) return []
     const after = games.slice(i + 1).find((g) => g.flips === bet.flips + 1n)
     if (!after) return []
-    const lost = after.pot === bet.pot + bet.stake && after.treasury === bet.treasury
     return [
       {
         flip: bet.flips,
         heads: bet.heads,
         stake: bet.stake,
-        won: !lost,
-        payout: lost ? 0n : winnerPayout(bet, feeBps),
+        won: after.holder.equals(bet.player),
         potAfter: after.pot,
         player: bet.player,
       },

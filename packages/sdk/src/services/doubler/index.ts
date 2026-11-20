@@ -17,7 +17,6 @@ export {
   SETTLE_DELAY,
   targetRound,
   potAfterSettle,
-  winnerPayout,
 } from "./doublerGame.js"
 export { deriveBetAccount, type BetAccount, type BetTerms } from "./doublerBets.js"
 export * from "./doublerLinkCodec.js"

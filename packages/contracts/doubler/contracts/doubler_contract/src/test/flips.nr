@@ -11,7 +11,6 @@ use mock_oxide_token::MockOxideToken;
 use oxide_token_contract::OxideToken;
 
 global SEED: u128 = 10;
-global FEE_BPS: u128 = 500;
 global TREASURY: u128 = 1000;
 global PLAYER_FUNDS: u128 = 100000;
 global SETTLE_DELAY: u64 = 81;
@@ -49,7 +48,7 @@ unconstrained fn setup() -> Setup {
     env.call_private_opts(
         admin,
         CallPrivateOptions::new().with_additional_scopes([game]),
-        Doubler::at(game).open(token, admin, SEED, FEE_BPS, genesis, SETTLE_DELAY, admin, TREASURY, 1),
+        Doubler::at(game).open(token, admin, SEED, genesis, SETTLE_DELAY, admin, TREASURY, 1),
     );
     Setup { env, game, token, admin, player, relayer, first_bet_time }
 }
@@ -90,8 +89,13 @@ unconstrained fn expire(s: Setup, at: u64) {
 }
 
 unconstrained fn settle(s: Setup, bet_block: u32, b: Beacon) {
-    s.env.call_private_opts(s.relayer, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).settle(bet_block, b.round, b.sig_x, b.sig_y, b.c, b.c_inv, b.s_idx, AztecAddress::zero(), 0),
+    s.env.call_private_opts(s.relayer, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).settle(bet_block, b.round, b.sig_x, b.sig_y, b.c, b.c_inv, b.s_idx),
     );
+}
+
+/// `holder` takes the pot to itself.
+unconstrained fn withdraw(s: Setup, holder: AztecAddress) {
+    s.env.call_private_opts(holder, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).withdraw_pot(holder, holder, 0));
 }
 
 unconstrained fn game(s: Setup) -> Game {
@@ -122,11 +126,11 @@ unconstrained fn opening_seeds_the_first_pot() {
 unconstrained fn a_game_opens_once() {
     let s = setup();
     authorize_transfer(s.env, s.admin, s.game, s.token, SEED, 2);
-    s.env.call_private_opts(s.admin, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).open(s.token, s.admin, SEED, FEE_BPS, 0, SETTLE_DELAY, s.admin, SEED, 2),
+    s.env.call_private_opts(s.admin, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).open(s.token, s.admin, SEED, 0, SETTLE_DELAY, s.admin, SEED, 2),
     );
 }
 
-/// Plays every beacon in order with the same call and checks each payout. Returns (wins, losses).
+/// Plays every beacon in order with the same call and checks each settle. Returns (wins, losses).
 unconstrained fn play_all(heads: bool) -> (u32, u32) {
     let s = setup();
     let mut wins = 0;
@@ -148,16 +152,17 @@ unconstrained fn play_all(heads: bool) -> (u32, u32) {
         let after = game(s);
         assert_eq(after.stake, 0);
         assert_eq(after.flips, i as u64 + 1);
-        if after.pot == 2 * pot {
-            losses += 1;
-            assert_eq(balance(s, s.player), funds - pot);
-            assert_eq(after.treasury, before.treasury);
-        } else {
+        // Win or lose, the stake joins the pot and nothing is paid out: only the holder changes.
+        assert_eq(after.pot, 2 * pot);
+        assert_eq(after.treasury, before.treasury);
+        assert_eq(balance(s, s.player), funds - pot);
+        let b = BEACONS[i];
+        if Doubler::heads_from_signature(b.sig_x, b.sig_y) == heads {
             wins += 1;
-            let fee = pot * FEE_BPS / 10000;
-            assert_eq(balance(s, s.player), funds + pot - fee);
-            assert_eq(after.pot, SEED);
-            assert_eq(after.treasury, before.treasury + fee - SEED);
+            assert_eq(after.holder, s.player);
+        } else {
+            losses += 1;
+            assert_eq(after.holder, before.holder);
         }
         assert_books_balance(s);
     }
@@ -165,7 +170,7 @@ unconstrained fn play_all(heads: bool) -> (u32, u32) {
 }
 
 #[test]
-unconstrained fn flips_pay_winners_and_double_losing_pots() {
+unconstrained fn flips_double_the_pot_and_hand_it_to_winners() {
     let (wins, losses) = play_all(true);
     std::println(f"heads: wins {wins}, losses {losses}");
     assert(wins > 0);
@@ -258,7 +263,8 @@ unconstrained fn play_needs_the_players_authorization() {
 #[test]
 unconstrained fn an_idle_pot_expires_to_the_treasury() {
     let s = setup();
-    let bet_block = play(s, SEED, 1, bet_time(s, 0));
+    // BEACONS[0] lands heads, so a tails call loses and the treasury keeps the pot.
+    let bet_block = call(s, SEED, false, 1, bet_time(s, 0));
     settle(s, bet_block, BEACONS[0]);
     let g = game(s);
     let at = g.opened_at + POT_TTL;
@@ -305,4 +311,77 @@ unconstrained fn the_admin_withdraws_spare_treasury() {
 unconstrained fn only_the_admin_withdraws() {
     let s = setup();
     s.env.call_private_opts(s.player, CallPrivateOptions::new().with_additional_scopes([s.game]), Doubler::at(s.game).withdraw_treasury(s.player, s.player, 100, 0));
+}
+
+/// BEACONS[0] lands heads, so a heads call wins the pot: it stays in the game, held by the winner, until withdrawn.
+#[test]
+unconstrained fn a_winner_holds_the_pot_and_withdraws_it() {
+    let s = setup();
+    let funds = balance(s, s.player);
+    let bet_block = play(s, SEED, 1, bet_time(s, 0));
+    settle(s, bet_block, BEACONS[0]);
+    let won = game(s);
+    assert_eq(won.holder, s.player);
+    assert_eq(won.pot, 2 * SEED);
+    assert_eq(balance(s, s.player), funds - SEED);
+    withdraw(s, s.player);
+    let after = game(s);
+    assert_eq(balance(s, s.player), funds + SEED);
+    assert_eq(after.pot, SEED);
+    assert(after.holder.is_zero());
+    assert_eq(after.treasury, won.treasury - SEED);
+    assert_books_balance(s);
+}
+
+#[test(should_fail_with = "only the pot's holder")]
+unconstrained fn only_the_holder_withdraws() {
+    let s = setup();
+    let bet_block = play(s, SEED, 1, bet_time(s, 0));
+    settle(s, bet_block, BEACONS[0]);
+    withdraw(s, s.admin);
+}
+
+#[test(should_fail_with = "only the pot's holder")]
+unconstrained fn a_player_cannot_take_the_treasurys_pot() {
+    let s = setup();
+    withdraw(s, s.player);
+}
+
+#[test]
+unconstrained fn the_admin_withdraws_the_treasurys_pot() {
+    let s = setup();
+    withdraw(s, s.admin);
+    let g = game(s);
+    assert_eq(balance(s, s.admin), SEED);
+    assert_eq(g.pot, SEED);
+    assert_eq(g.treasury, TREASURY - 2 * SEED);
+    assert_books_balance(s);
+}
+
+#[test(should_fail_with = "flip already pending")]
+unconstrained fn a_challenged_pot_cannot_be_withdrawn() {
+    let s = setup();
+    let bet_block = play(s, SEED, 1, bet_time(s, 0));
+    settle(s, bet_block, BEACONS[0]);
+    let _ = play(s, 2 * SEED, 2, bet_time(s, 1));
+    withdraw(s, s.player);
+}
+
+#[test(should_fail_with = "a player's pot never expires")]
+unconstrained fn a_players_pot_never_expires() {
+    let s = setup();
+    let bet_block = play(s, SEED, 1, bet_time(s, 0));
+    settle(s, bet_block, BEACONS[0]);
+    expire(s, game(s).opened_at + POT_TTL);
+}
+
+#[test]
+unconstrained fn a_players_pot_takes_bets_after_the_ttl() {
+    let s = setup();
+    let bet_block = play(s, SEED, 1, bet_time(s, 0));
+    settle(s, bet_block, BEACONS[0]);
+    let at = game(s).opened_at + POT_TTL;
+    s.env.mine_block_at(at);
+    let _ = play(s, 2 * SEED, 2, at + 10);
+    assert_eq(game(s).stake, 2 * SEED);
 }

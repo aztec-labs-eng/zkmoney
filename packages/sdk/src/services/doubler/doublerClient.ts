@@ -40,7 +40,6 @@ import {
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   claimFpcSponsoredFee,
-  MAX_SPONSORED_CALLS,
 } from "../../feePaymentMethod/index.js"
 import {
   authorizeSponsoredBatch,
@@ -69,7 +68,7 @@ import { buildTransferMetaForSend } from "../token/transferMeta.js"
 import {
   BET_PLAY,
   BET_STAKE,
-  BET_SWEEP,
+  BET_WITHDRAW,
   type BetAccount,
   deriveBetAccount,
   keyedSpendMetadata,
@@ -576,8 +575,6 @@ export async function createDoublerClient(
         resolveSpendMetadata: resolverByOwner([
           [main, (await resolvers()).spend],
           [bet.address, await bet.makeSpendMetadataResolver()],
-          // A settled win pays out of the game's notes.
-          [gameAddress, await gameSpend()],
         ]),
         // The funding may consume the main account's unclaimed deposits.
         resolveDepositSpendMetadata: (await resolvers()).deposit,
@@ -602,8 +599,7 @@ export async function createDoublerClient(
   }
 
   /**
-   * The pending flip's settlement once its round is out: whether the bettor won, the pot it leaves, and the call,
-   * which pays a win to `payTo` when the player approved that, else to the bet account.
+   * The pending flip's settlement once its round is out: whether the bettor won, the pot it leaves, and the call.
    */
   const settlement = async (before: DoublerGame) => {
     const config = await readConfig()
@@ -621,8 +617,8 @@ export async function createDoublerClient(
     const won = (await headsFromSignature(witness.sigX, witness.sigY)) === before.heads
     return {
       won,
-      potAfter: potAfterSettle(before, config, won),
-      call: (payTo?: { address: AztecAddress; nonce: Fr }) =>
+      potAfter: potAfterSettle(before),
+      call: () =>
         doubler.methods.settle!(
           found.block,
           round,
@@ -631,43 +627,17 @@ export async function createDoublerClient(
           witness.c,
           witness.cInv,
           witness.sIdx,
-          payTo?.address ?? AztecAddress.ZERO,
-          payTo?.nonce ?? Fr.ZERO,
         ),
     }
   }
 
+  /** A settle moves no tokens: the stake stays in the pot, so no TEE signs it. */
   const settle = async (options?: DoublerSendOptions): Promise<FlipResult> => {
-    const [before, config] = await Promise.all([readGame(), readConfig()])
+    const before = await readGame()
     if (before.stake === 0n) throw new WalletError("doubler.noFlipPending")
-    const { won, call } = await settlement(before)
-    // Only a win moves tokens (the payout), and only a batch that moves tokens needs the TEE.
-    if (!won) {
-      await sendPlainBatch(call(), [gameAddress], options)
-      return decodeFlipResult(before, await readGame(), config.feeBps)
-    }
-    // This wallet's own win goes straight to the main account; anyone else's waits on its bet account for a sweep.
-    const signedDeps = await signing()
-    const bet = await betAccount(before.flips, before.stake, before.heads)
-    const own = bet.address.equals(before.player)
-    const payTo = own ? { address: signedDeps.account.getAddress(), nonce: Fr.random() } : undefined
-    if (payTo) {
-      await bet.register()
-      await bet.approvePayout(gameAddress, payTo.nonce)
-    }
-    const scopes = own ? [gameAddress, bet.address] : [gameAddress]
-    await sendTeeBatch(
-      signedDeps,
-      await tokenContract(),
-      {
-        operations: [{ kind: "outerCall", interaction: call(payTo), additionalScopes: scopes }],
-        operationClassWitnesses: [await classWitness()],
-        resolveSpendMetadata: resolverByOwner([[gameAddress, await gameSpend()]]),
-      },
-      scopes,
-      options,
-    )
-    return decodeFlipResult(before, await readGame(), config.feeBps)
+    const { call } = await settlement(before)
+    await sendPlainBatch(call(), [gameAddress], options)
+    return decodeFlipResult(before, await readGame())
   }
 
   /** Every state the game's notes kept, spent or not, in the order the game wrote them: by flips, then by position. */
@@ -712,76 +682,87 @@ export async function createDoublerClient(
   }
 
   const history = async (): Promise<DoublerPastFlip[]> => {
-    const [games, config] = await Promise.all([gameStates(), readConfig()])
     return Promise.all(
-      flipHistory(games, config.feeBps).map(async ({ player, ...past }) => ({
+      flipHistory(await gameStates()).map(async ({ player, ...past }) => ({
         ...past,
         mine: await isMine(past.flip, past.stake, past.heads, player),
       })),
     )
   }
 
-  // Each bet account takes one transfer, and `publish_da` takes the last call.
-  const betsPerSweep = MAX_SPONSORED_CALLS - 1
+  /** This wallet's bet address that holds the pot, when one won it. */
+  const holderBet = async (game: DoublerGame): Promise<BetAccount | undefined> => {
+    if (!signer || game.holder.isZero()) return undefined
+    return (await placedBets()).find((bet) => bet.address.equals(game.holder))
+  }
 
-  const sweep = async (options?: DoublerSendOptions): Promise<bigint> => {
-    const signedDeps = await signing()
-    const { sponsor } = signedDeps
-    const main = signedDeps.account.getAddress()
-    const token = await tokenContract()
-    const funded: { bet: BetAccount; amount: bigint }[] = []
-    for (const bet of await placedBets()) {
-      if (funded.length === betsPerSweep) break
+  const holding = async (): Promise<boolean> => (await holderBet(await readGame())) !== undefined
+
+  const withdrawPot = async (options?: DoublerSendOptions): Promise<string> => {
+    const [game, config, signedDeps, token] = await Promise.all([
+      readGame(),
+      readConfig(),
+      signing(),
+      tokenContract(),
+    ])
+    if (game.stake !== 0n) throw new WalletError("doubler.flipPending", `flip ${game.flips}`)
+    const { contractService, account, sponsor } = signedDeps
+    const main = account.getAddress()
+    const nonce = Fr.random()
+    const bet = await holderBet(game)
+    if (bet) {
+      // The bet account approves only a withdrawal to its owner, from its hint: no passkey prompt.
+      const call = doubler.methods.withdraw_pot!(bet.address, main, nonce)
       await bet.register()
-      const { result } = await token.methods.balance_of!(bet.address).simulate({
-        from: bet.address,
+      await bet.approve(call, {
+        kind: BET_WITHDRAW,
+        caller: sponsor.fpcAddress,
+        amount: 0n,
+        meta: noTransferMeta(),
+        nonce,
+        transferNonce: Fr.ZERO,
       })
-      const amount = BigInt(result as bigint)
-      if (amount > 0n) funded.push({ bet, amount })
+      const scopes = [gameAddress, bet.address]
+      return sendTeeBatch(
+        signedDeps,
+        token,
+        {
+          operations: [{ kind: "outerCall", interaction: call, additionalScopes: scopes }],
+          operationClassWitnesses: [await classWitness()],
+          resolveSpendMetadata: resolverByOwner([[gameAddress, await gameSpend()]]),
+        },
+        scopes,
+        options,
+      )
     }
-    if (funded.length === 0) return 0n
-    const transfers = await Promise.all(
-      funded.map(async ({ bet, amount }) => {
-        const transfer = {
-          kind: "transfer",
-          from: bet.address,
-          to: main,
-          amount,
-          authwitNonce: Fr.random(),
-          meta: buildTransferMetaForSend({}),
-        } satisfies Operation
-        await bet.approve(buildTokenOperationCall(token, transfer, []), {
-          kind: BET_SWEEP,
-          caller: sponsor.fpcAddress,
-          amount,
-          meta: transfer.meta,
-          nonce: transfer.authwitNonce,
-          transferNonce: Fr.ZERO,
-        })
-        return transfer
-      }),
+    if (!game.holder.isZero() || !config.admin.equals(main)) {
+      throw new WalletError("doubler.notHolder", `${main.toString()} does not hold the pot`)
+    }
+    // The treasury's pot: sponsored calls run with the FPC as msg_sender, so the admin authorizes it through an intent.
+    const call = doubler.methods.withdraw_pot!(main, main, nonce)
+    const chainInfo = await chainInfoFields(wallet)
+    // The passkey prompt first: it has to land inside the click's user-activation window.
+    const authorized = await authorizeSponsoredBatch(
+      wallet,
+      contractService,
+      sponsor,
+      main,
+      account.getAuthProvider(),
+      [await intentFor(sponsor.fpcAddress, call, chainInfo)],
+      chainInfo,
     )
-    await sendTeeBatch(
+    return sendTeeBatch(
       signedDeps,
-      await tokenContract(),
+      token,
       {
-        operations: transfers,
-        operationClassWitnesses: transfers.map(() => undefined),
-        resolveSpendMetadata: resolverByOwner(
-          await Promise.all(
-            funded.map(
-              async ({ bet }): Promise<[AztecAddress, SpendMetadataResolver]> => [
-                bet.address,
-                await bet.makeSpendMetadataResolver(),
-              ],
-            ),
-          ),
-        ),
+        operations: [{ kind: "outerCall", interaction: call, additionalScopes: [gameAddress] }],
+        operationClassWitnesses: [await classWitness()],
+        resolveSpendMetadata: resolverByOwner([[gameAddress, await gameSpend()]]),
+        ...authorized,
       },
-      funded.map(({ bet }) => bet.address),
+      [gameAddress],
       options,
     )
-    return funded.reduce((sum, { amount }) => sum + amount, 0n)
   }
 
   const withdrawTreasury = async (
@@ -831,7 +812,8 @@ export async function createDoublerClient(
     prepare,
     play,
     settle,
-    sweep,
+    holding,
+    withdrawPot,
     withdrawTreasury,
     history,
   }
@@ -909,7 +891,6 @@ export async function createDoublerGame(
     tokenAddress,
     main,
     params.seed,
-    params.feeBps,
     DRAND_EVMNET_GENESIS,
     SETTLE_DELAY,
     main,

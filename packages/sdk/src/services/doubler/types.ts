@@ -21,7 +21,6 @@ export interface DoublerConfig {
   token: AztecAddress
   admin: AztecAddress
   seed: bigint
-  feeBps: bigint
   drandGenesis: bigint
   settleDelay: bigint
 }
@@ -36,6 +35,8 @@ export interface DoublerGame {
   /** The pending flip's bet address, or zero. Never a main account. */
   player: AztecAddress
   flips: bigint
+  /** Who holds the pot and alone can withdraw it: the bet address that won it, or zero while the treasury does. */
+  holder: AztecAddress
 }
 
 /** The pending flip, with the block that holds it once found. */
@@ -76,9 +77,7 @@ export interface DoublerPastFlip {
   heads: boolean
   stake: bigint
   won: boolean
-  /** What the player got back, 0n on a loss. */
-  payout: bigint
-  /** The pot its settle left: the pot doubled after a loss, the seed (or 0) after a win. */
+  /** The pot its settle left, doubled either way: the player's after a win. */
   potAfter: bigint
   /** Whether this wallet placed it, from one of its own bet addresses; false without a signer. */
   mine: boolean
@@ -88,8 +87,8 @@ export interface FlipResult {
   flip: bigint
   heads: boolean
   won: boolean
-  /** What the bettor got back, 0n on a loss. */
-  payout: bigint
+  /** The pot after the flip, doubled either way: the bettor's to withdraw after a win. */
+  pot: bigint
 }
 
 /**
@@ -106,11 +105,10 @@ export interface DoublerPlayOptions extends DoublerSendOptions {
   onAuthorized?: () => void
 }
 
-/** A new game's terms: its first pot, the protocol's cut of each winning pot, and the treasury that funds both. */
+/** A new game's terms: its first pot, and the treasury that seeds it and every pot after a withdrawal. */
 export interface DoublerGameParams {
   /** The pot every round opens with, paid from the treasury. */
   seed: bigint
-  feeBps: bigint
   /** What the creator moves into the game from the main account. */
   treasury: bigint
 }
@@ -149,11 +147,13 @@ export interface DoublerClient {
   history(): Promise<DoublerPastFlip[]>
   /** Settles the pending flip once its round is out. Anyone holding the link can. */
   settle(options?: DoublerSendOptions): Promise<FlipResult>
+  /** Whether one of this wallet's bet addresses won the pot and holds it now; false without a signer. */
+  holding(): Promise<boolean>
   /**
-   * Moves what this wallet's bet addresses hold back to the main account, in one batch of at most four bet addresses.
-   * Returns the amount moved; 0n once none holds anything.
+   * Withdraws the whole pot to the main account: one this wallet won, or the treasury's when this wallet is the admin.
+   * The treasury then seeds a new pot. Refuses while a flip is pending. Returns the tx hash.
    */
-  sweep(options?: DoublerSendOptions): Promise<bigint>
+  withdrawPot(options?: DoublerSendOptions): Promise<string>
   /**
    * Moves `amount` of the treasury to the main account, which must be the game's admin. Refuses an amount of 0 or
    * above the treasury before anything is signed. Returns the tx hash.

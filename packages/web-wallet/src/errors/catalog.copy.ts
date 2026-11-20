@@ -185,6 +185,8 @@ export default {
   // Proposed copy for the doubler treasury refusals, pending review.
   "doubler.notAdmin": "Only the account that opened this game can withdraw its treasury.",
   "doubler.overTreasury": "Enter an amount up to the treasury.",
+  // Proposed copy, pending review.
+  "doubler.notHolder": "Only whoever holds this pot can withdraw it.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

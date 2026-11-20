@@ -210,6 +210,8 @@ export type ErrorCode =
   | "doubler.notAdmin"
   /** A treasury withdrawal of nothing, or of more than the treasury holds. */
   | "doubler.overTreasury"
+  /** Only the pot's holder withdraws it: the player who won it, or the admin while the treasury holds it. */
+  | "doubler.notHolder"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

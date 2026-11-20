@@ -13,13 +13,13 @@ import {
   roundAtOrAfter,
   roundPublishedAt,
   targetRound,
-  winnerPayout,
 } from "../../../src/services/doubler/doublerGame.js"
 import type { DoublerGame } from "../../../src/services/doubler/types.js"
 
 const GENESIS = 1_727_521_075n
 const GAME = AztecAddress.fromBigIntUnsafe(0x1234n)
 const PLAYER = AztecAddress.fromBigIntUnsafe(0x5678n)
+const HOLDER = AztecAddress.fromBigIntUnsafe(0x4321n)
 
 type Limbs = [bigint, bigint, bigint]
 
@@ -66,6 +66,7 @@ function game(overrides: Partial<DoublerGame>): DoublerGame {
     heads: true,
     player: PLAYER,
     flips: 4n,
+    holder: AztecAddress.ZERO,
     ...overrides,
   }
 }
@@ -123,69 +124,43 @@ describe("doubler coin", () => {
 })
 
 describe("doubler flip result", () => {
-  it("pays the pot and the stake less the cut of the pot", () => {
-    expect(winnerPayout({ pot: 1_000n, stake: 1_000n }, 250n)).toBe(1_975n)
-    expect(winnerPayout({ pot: 1_000n, stake: 1_000n }, 0n)).toBe(2_000n)
-  })
-
-  it("reads a loss: the stake joins the pot and the treasury holds", () => {
+  it("reads a loss: the stake joins the pot and the holder keeps it", () => {
     const before = game({})
     const after = game({ pot: 200n, stake: 0n, flips: 5n })
-    expect(decodeFlipResult(before, after, 250n)).toEqual({
+    expect(decodeFlipResult(before, after)).toEqual({
       flip: 4n,
       heads: false,
       won: false,
-      payout: 0n,
+      pot: 200n,
     })
   })
 
-  it("reads a win: the pot reseeds and the treasury takes the cut less the seed", () => {
+  it("reads a win: the doubled pot passes to the player", () => {
     const before = game({})
-    const after = game({ pot: 10n, treasury: 1_000n + 2n - 10n, stake: 0n, flips: 5n })
-    expect(decodeFlipResult(before, after, 250n)).toEqual({
-      flip: 4n,
-      heads: true,
-      won: true,
-      payout: winnerPayout(before, 250n),
-    })
+    const after = game({ pot: 200n, stake: 0n, flips: 5n, holder: PLAYER })
+    expect(decodeFlipResult(before, after)).toEqual({ flip: 4n, heads: true, won: true, pot: 200n })
   })
 
   it("refuses a game with no flip pending, or one the settle did not advance", () => {
-    expect(codeOf(() => decodeFlipResult(game({ stake: 0n }), game({}), 0n))).toBe(
+    expect(codeOf(() => decodeFlipResult(game({ stake: 0n }), game({})))).toBe(
       "doubler.noFlipPending",
     )
-    expect(codeOf(() => decodeFlipResult(game({}), game({ stake: 0n }), 0n))).toBe("invariant")
-    expect(codeOf(() => decodeFlipResult(game({}), game({ flips: 5n }), 0n))).toBe("invariant")
+    expect(codeOf(() => decodeFlipResult(game({}), game({ stake: 0n })))).toBe("invariant")
+    expect(codeOf(() => decodeFlipResult(game({}), game({ flips: 5n })))).toBe("invariant")
   })
 })
 
 describe("doubler pot after settle", () => {
-  const game: DoublerGame = {
-    pot: 40n,
-    treasury: 5n,
-    openedAt: 0n,
-    stake: 40n,
-    heads: true,
-    player: PLAYER,
-    flips: 3n,
-  }
-
-  it("doubles the pot on a loss", () => {
-    expect(potAfterSettle(game, { seed: 10n, feeBps: 500n }, false)).toBe(80n)
-  })
-
-  it("seeds a new pot on a win from the treasury and the cut", () => {
-    expect(potAfterSettle(game, { seed: 7n, feeBps: 500n }, true)).toBe(7n)
-  })
-
-  it("leaves no pot on a win the treasury cannot reseed", () => {
-    expect(potAfterSettle(game, { seed: 8n, feeBps: 500n }, true)).toBe(0n)
+  it("doubles the pot whoever wins", () => {
+    expect(potAfterSettle({ pot: 40n, stake: 40n })).toBe(80n)
   })
 })
 
 describe("doubler game note", () => {
   it("reads the Game struct's fields in order", () => {
-    const items = [7n, 8n, 9n, 10n, 1n, PLAYER.toBigInt(), 11n].map((v) => new Fr(v))
+    const items = [7n, 8n, 9n, 10n, 1n, PLAYER.toBigInt(), 11n, HOLDER.toBigInt()].map(
+      (v) => new Fr(v),
+    )
     const raw = gameNoteFields(items)
     expect(raw).toMatchObject({
       pot: 7n,
@@ -196,6 +171,7 @@ describe("doubler game note", () => {
       flips: 11n,
     })
     expect(raw.player.equals(PLAYER)).toBe(true)
+    expect(raw.holder.equals(HOLDER)).toBe(true)
   })
 
   it("refuses a note of another shape", () => {
@@ -231,66 +207,54 @@ describe("doubler treasury withdrawal", () => {
 
 describe("doubler flip history", () => {
   const OTHER = AztecAddress.fromBigIntUnsafe(0x9abcn)
-  const open = (flips: bigint, pot: bigint, treasury: bigint) =>
-    game({ flips, pot, treasury, stake: 0n, player: AztecAddress.ZERO })
-  const bet = (flips: bigint, pot: bigint, treasury: bigint, heads: boolean, player = PLAYER) =>
-    game({ flips, pot, treasury, stake: pot, heads, player })
+  const open = (flips: bigint, pot: bigint, holder = AztecAddress.ZERO, treasury = 100n) =>
+    game({ flips, pot, treasury, stake: 0n, player: AztecAddress.ZERO, holder })
+  const bet = (
+    flips: bigint,
+    pot: bigint,
+    heads: boolean,
+    player = PLAYER,
+    holder = AztecAddress.ZERO,
+  ) => game({ flips, pot, treasury: 100n, stake: pot, heads, player, holder })
 
   it("pairs each bet with the state one flip on, newest first, and leaves a pending bet out", () => {
-    // Seed 10, a 5% cut: flip 0 loses and doubles the pot; flip 1 wins, and its settle reseeds the pot from the
-    // treasury, taking the cut; flip 2 is pending.
+    // Flip 0 loses into the treasury's pot; flip 1 wins it for OTHER; flip 2 is pending.
     const states = [
-      open(0n, 10n, 100n),
-      bet(0n, 10n, 100n, true),
-      open(1n, 20n, 100n),
-      bet(1n, 20n, 100n, false, OTHER),
-      open(2n, 10n, 100n + 1n - 10n),
-      bet(2n, 10n, 91n, true),
+      open(0n, 10n),
+      bet(0n, 10n, true),
+      open(1n, 20n),
+      bet(1n, 20n, false, OTHER),
+      open(2n, 40n, OTHER),
+      bet(2n, 40n, true, PLAYER, OTHER),
     ]
-    expect(flipHistory(states, 500n)).toEqual([
-      {
-        flip: 1n,
-        heads: false,
-        stake: 20n,
-        won: true,
-        payout: winnerPayout({ pot: 20n, stake: 20n }, 500n),
-        potAfter: 10n,
-        player: OTHER,
-      },
-      { flip: 0n, heads: true, stake: 10n, won: false, payout: 0n, potAfter: 20n, player: PLAYER },
+    expect(flipHistory(states)).toEqual([
+      { flip: 1n, heads: false, stake: 20n, won: true, potAfter: 40n, player: OTHER },
+      { flip: 0n, heads: true, stake: 10n, won: false, potAfter: 20n, player: PLAYER },
     ])
   })
 
   it("reads a flip the next bet's batch settled, whose settled state was never kept", () => {
     // Flip 0 wins and flip 1 loses, each settled inside the next bet's batch: the next bet's state carries the pot and
-    // treasury its settle left.
+    // holder its settle left.
     const states = [
-      open(0n, 10n, 100n),
-      bet(0n, 10n, 100n, true),
-      bet(1n, 10n, 91n, false),
-      bet(2n, 20n, 91n, true),
+      open(0n, 10n),
+      bet(0n, 10n, true),
+      bet(1n, 20n, false, OTHER, PLAYER),
+      bet(2n, 40n, true, OTHER, PLAYER),
     ]
-    expect(
-      flipHistory(states, 500n).map(({ flip, won, potAfter }) => [flip, won, potAfter]),
-    ).toEqual([
-      [1n, false, 20n],
-      [0n, true, 10n],
+    expect(flipHistory(states).map(({ flip, won, potAfter }) => [flip, won, potAfter])).toEqual([
+      [1n, false, 40n],
+      [0n, true, 20n],
     ])
   })
 
-  it("reads a win whose short treasury could not reseed the pot", () => {
-    const states = [bet(0n, 10n, 5n, true), open(1n, 0n, 5n)]
-    expect(flipHistory(states, 500n)).toMatchObject([{ flip: 0n, won: true, potAfter: 0n }])
-  })
-
-  it("skips treasury withdrawals between flips", () => {
+  it("skips withdrawals between flips", () => {
     const states = [
-      open(0n, 10n, 100n),
-      open(0n, 10n, 50n),
-      bet(0n, 10n, 50n, true),
-      open(1n, 20n, 50n),
-      open(1n, 20n, 20n),
+      open(0n, 10n),
+      bet(0n, 10n, true),
+      open(1n, 20n, PLAYER),
+      open(1n, 10n, AztecAddress.ZERO, 90n),
     ]
-    expect(flipHistory(states, 500n)).toMatchObject([{ flip: 0n, won: false, potAfter: 20n }])
+    expect(flipHistory(states)).toMatchObject([{ flip: 0n, won: true, potAfter: 20n }])
   })
 })
