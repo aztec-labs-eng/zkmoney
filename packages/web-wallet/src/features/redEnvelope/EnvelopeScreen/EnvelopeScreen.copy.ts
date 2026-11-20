@@ -34,4 +34,5 @@ export default {
   shareTitle: "Red envelope",
   shareText: "A red envelope for you on zk.money. Open it for a share.",
   done: "Done",
+  details: "Show details",
 } as const

@@ -198,6 +198,7 @@ export default {
     "This game hasn't opened yet. Its opening transaction is still on its way or didn't go through. This page updates once it lands.",
   // Proposed copy for the red envelope refusals, pending review.
   "redEnvelope.invalidLink": "This red envelope link is broken. Ask the sender for it again.",
+  "redEnvelope.notOpenYet": "This envelope is still on its way. It shows here as soon as it lands.",
   "redEnvelope.unknownClass": "This red envelope was made with another version of zk.money.",
   "redEnvelope.invalidTerms": "Check the total, the shares and the message, then try again.",
   "redEnvelope.unsafe":

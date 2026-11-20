@@ -40,8 +40,18 @@ export function LinkRoute() {
       return undefined
     }
   }, [fragment])
-  if (short?.kind === LinkKind.RedEnvelope) return <ShortEnvelopeView seed={short.seed} />
-  if (envelope) return <EnvelopeLinkView link={envelope} fragment={fragment} />
+  if (short?.kind === LinkKind.RedEnvelope)
+    return (
+      <GameLinkFrame>
+        <ShortEnvelopeView seed={short.seed} />
+      </GameLinkFrame>
+    )
+  if (envelope)
+    return (
+      <GameLinkFrame>
+        <EnvelopeLinkView link={envelope} fragment={fragment} />
+      </GameLinkFrame>
+    )
   if (short?.kind === LinkKind.Doubler)
     return (
       <GameLinkFrame>
