@@ -1,9 +1,10 @@
 /** Guards: /claim resumes a funded registration, starting the token only for a link-funded one. */
 import { act, Component, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   fireEvent: vi.fn(),
@@ -127,7 +128,6 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
 let container: HTMLDivElement
 let root: Root
 
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 /** Whether a host asked for the session's token and co-signer. */
 let started: () => boolean
@@ -137,7 +137,7 @@ beforeEach(async () => {
   started = () => session.assetsWanted.get()
   await session.registrations.ready
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -146,7 +146,7 @@ beforeEach(async () => {
   sessionStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {

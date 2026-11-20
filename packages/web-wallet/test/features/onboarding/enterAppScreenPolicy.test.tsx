@@ -1,9 +1,10 @@
 /** Guards: the signup card's Continue, the committed card's exits, the reserved step's close. */
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession } from "../../support/page"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -245,10 +246,10 @@ async function openPage() {
   await vi.waitFor(() => expect(page.wallet.get().status).toBe("ready"))
   assignReads(page.chain, { oxideTuple: h.getOxideTuple, resolveTag: vi.fn() })
   const deps = pageSessionDeps(page)
-  switchSession(namespaceOf(page.device.get().storageId), (namespace) => ({
-    ...deps(namespace),
-    signIn: undefined,
-  }))
+  switchSession(namespaceOf(page.device.get().storageId), {
+    ...deps,
+    open: (namespace) => ({ ...deps.open(namespace), signIn: undefined }),
+  })
 }
 
 async function render(path: string | Entry = "/enter") {
@@ -300,7 +301,7 @@ const click = async (id: string) => {
   await flush()
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules()
   h.navigate.mockClear()
   h.enterWithPasskey.mockReset()
@@ -322,12 +323,13 @@ beforeEach(() => {
   localStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../../support/page")).pageRoot(container)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  closeTestSession()
 })
 
 describe("EnterAppScreen refusals", () => {

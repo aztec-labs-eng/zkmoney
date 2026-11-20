@@ -1,8 +1,9 @@
 /** Home's one-time line after a reload into the account a backup add elsewhere moved the wallet to. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { MovedAccountLine } from "../../../src/features/identity/MovedAccountLine/MovedAccountLine"
 import {
   markMovedAccount,
@@ -10,10 +11,10 @@ import {
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
-const { storage } = browserHost()
+const { storage } = browserHost(currentSession())
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 
@@ -24,7 +25,7 @@ describe("MovedAccountLine", () => {
   async function show() {
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => root!.render(<MovedAccountLine />))
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
   }

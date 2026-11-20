@@ -1,9 +1,10 @@
 // Guards: the submitted swap, proof and tip stay bound to the plan the user verified.
 import { act } from "react"
 import { getAddress } from "viem"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../../support/session"
+import { pageRoot } from "../../../support/page"
 
 vi.mock("../../../../src/lib/analytics", () => ({ fireEvent: vi.fn(), failureCode: vi.fn() }))
 
@@ -112,7 +113,7 @@ beforeEach(() => {
   }))
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())

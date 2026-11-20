@@ -87,13 +87,8 @@ import {
   isWalletRejection,
   isWrongNetwork,
 } from "../session/l1Wallet"
-import {
-  activeNamespace,
-  handOffAccount,
-  servesAnotherAccount,
-  signedInAccount,
-  stopSession,
-} from "../session/session"
+import { servesAnotherAccount, stopSession, type CurrentSession } from "../session/currentSession"
+import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
 import { WalletPromptOpenError } from "@obsidion/front-core"
@@ -104,7 +99,9 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
  * report, and the origins a shared link opens on. Each member reads its module's export when it is
  * called, so a suite that mocks or spies on that module after the page opens is the one it calls.
  */
-export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
+export function browserHost(
+  current: CurrentSession,
+): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   const askedThisPage = new Set<string>()
   return {
     registrationAsks,
@@ -147,12 +144,12 @@ export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> 
       clearSessionEverywhere,
       stageSignedOutKeys: (w, keepPointers) =>
         stageDeviceKeys(w, keepPointers ? { msk: null } : NO_SESSION),
-      stopSession,
+      stopSession: () => stopSession(current),
       handOff: (session, account) => handOffAccount(session, account),
       signedInAccount: (session) => signedInAccount(session),
       stillCommitted: (session) => stillCommitted(session),
-      servesAnotherAccount: (...args: Parameters<typeof servesAnotherAccount>) =>
-        servesAnotherAccount(...args),
+      servesAnotherAccount: (device: Parameters<typeof servesAnotherAccount>[1]) =>
+        servesAnotherAccount(current, device),
       saveIdentity: (page, identity, stillOwns) => saveIdentity(page, identity, stillOwns),
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),

@@ -1,6 +1,6 @@
 /** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { formatUnits, parseUnits, type Hex } from "viem"
@@ -29,6 +29,7 @@ import flowCopy from "../../../src/ui/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
 import type { CapacityFake } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
 const balanceLine = (figure: string) => `${amountCopy.balance} ${figure}`
@@ -123,12 +124,11 @@ vi.mock("../../../src/lib/analytics", () => ({
 const { DepositFromWalletModal } = await import(
   "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
 )
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
 beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 const l1 = {
   account: ACCOUNT,
@@ -234,7 +234,7 @@ const checkedDeposit = (feeDisplay = "0.5", approval = false) =>
 beforeEach(() => {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   balance.current = holds("10")
   useL1TokenBalance.mockReset().mockImplementation(() => balance.current)
   screening.cleared = true

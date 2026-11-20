@@ -69,7 +69,7 @@ function open(
     tasks = names === "all" ? real.tasks : real.tasks.filter((t) => names.includes(t.name))
     return { ...real, tasks }
   }
-  const page = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+  const page = pageSessionDeps(testPage()).open({ id: "a", prefix: "a." })
   const previous = {
     state: memoryStore({ checking: false, signs: false, moving: false, refusals: 0 }).readonly,
     serve: () => () => {},

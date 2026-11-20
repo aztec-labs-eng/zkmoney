@@ -1,6 +1,6 @@
 // Guards: no signup or claim on an unread, failed or spent check or below the threshold; privacy.
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { peekTicketSignup, stashTicketSignup, TICKET_STASH_KEY } from "@obsidion/front-core"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
@@ -151,7 +151,7 @@ vi.mock("@obsidion/web-ds", () => ({
 const { PaylinkVisitorScreen } = await import(
   "../../../../src/features/paylink/PaylinkVisitorScreen"
 )
-const { closeSession } = await import("../../../../src/session/session")
+const { closeTestSession, pageRoot } = await import("../../../support/page")
 const { openTestSession } = await import("../../../support/session")
 
 /** Another link's ticket marker this tab still holds: only a clear drops it, only a stash replaces it. */
@@ -197,11 +197,11 @@ beforeEach(() => {
   bell.scope = undefined
   chain.now = 1_000
   // A visitor's session; the wallet is not up unless a test says so.
-  closeSession()
+  closeTestSession()
   openTestSession()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {

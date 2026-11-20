@@ -1,5 +1,5 @@
 import React, { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -9,6 +9,7 @@ import type { BalanceStore, IdentityView, Store, WalletIdentity } from "@obsidio
 import { operationRecord, startTabBoundOperation, testOperations } from "../../support/operations"
 import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../src/lib/fmt"
+import { pageRoot, testCore } from "../../support/page"
 
 const BOOTED_PORTAL = "0x" + "AA".repeat(20)
 const ACCOUNT = { getAddress: () => ({ toString: () => "0xabc" }) }
@@ -197,10 +198,7 @@ vi.mock("../../../src/session/session", async () => {
     // A transfer refresh the mount asks for lands in the test's `loadAssets`.
     refreshTransfers: () => h.asset.current.loadAssets(),
   }
-  return {
-    openedSession: core.memoryStore({ operations }).readonly,
-    useSession: () => session,
-  }
+  return { useSession: () => session }
 })
 vi.mock("@obsidion/front-core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@obsidion/front-core")>()
@@ -318,7 +316,9 @@ vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
 const { showReportableError } = await import("../../../src/errors/errorModal")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { walletStorage } = await import("../../../src/platform/storage/walletStorage")
-const { useSession } = await import("../../../src/session/session")
+const { useSession: mockedSession } = await import("../../../src/session/session")
+// The page's current session is the mocked one, as its views and the operations support read it.
+testCore().current.open.set(mockedSession())
 const upsert = vi.spyOn(notes.store, "upsert")
 const dismiss = vi.spyOn(notes.store, "dismiss")
 const remove = vi.spyOn(notes.store, "remove")
@@ -403,7 +403,7 @@ beforeEach(() => {
   client = new QueryClient()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
@@ -1524,7 +1524,7 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
     })
   const remount = async () => {
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await render()
   }
   const listModal = () => document.querySelector('[data-testid="migration-residuals-modal"]')
@@ -1982,7 +1982,7 @@ describe("MigrationDetectionMount — the upgrade's run", () => {
     expect(operation()?.state).toBe("local")
     expect(detectedModal()?.textContent).toContain("Keep zk.money open")
     const shell = document.createElement("div")
-    const shellRoot = createRoot(shell)
+    const shellRoot = pageRoot(shell)
     await act(async () => shellRoot.render(<KeepOpenNotice />))
     const line = () =>
       shell.querySelector("[data-testid=keep-open-notice]")?.getAttribute("data-line")
@@ -2297,7 +2297,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(detectedModal()).toBeNull()
     prompted("withdraw")
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await render({ request: false })
     expect(detectedModal()?.textContent).toContain("Upgrade to keep using zk.money")
   })
@@ -2600,7 +2600,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     )
   let pending = () => false
   function Waiting() {
-    const { pending: now } = useOldVersionHoldings(useSession(), h.demo)
+    const { pending: now } = useOldVersionHoldings(mockedSession(), h.demo)
     pending = () => now
     return null
   }
@@ -2676,7 +2676,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     expect(h.oldVersionsRead).not.toHaveBeenCalled()
 
     act(() => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await renderWithHome()
     expect(pending()).toBe(false)
     expect(h.oldVersionsRead).toHaveBeenCalled()
@@ -2770,7 +2770,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     /** Boots again with the probe still running. */
     async function reboot() {
       act(() => root.unmount())
-      root = createRoot(container)
+      root = pageRoot(container)
       let answer = (_: unknown) => {}
       h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
       await render({ request: false })
@@ -2830,7 +2830,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       let stale = (_: string) => {}
       h.recordState.mockReturnValue(new Promise((resolve) => (stale = resolve)))
       act(() => root.unmount())
-      root = createRoot(container)
+      root = pageRoot(container)
       h.probe.mockRejectedValue(new Error("node unreachable"))
 
       await render({ request: false })
@@ -3031,7 +3031,7 @@ describe("MigrationDetectionMount — residuals without the metadata flow", () =
     const remount = async () => {
       vi.setSystemTime(Date.now() + 60_000)
       act(() => root.unmount())
-      root = createRoot(container)
+      root = pageRoot(container)
       await render()
     }
     h.probe.mockResolvedValue(inTransit(2))

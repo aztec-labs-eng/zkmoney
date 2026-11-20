@@ -3,8 +3,12 @@ import { AccountServiceError } from "@obsidion/front-core"
 import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 
-const { claimErrorMessage } = onboardingErrors({ ...browserHost(), now: () => Date.now() })
+const { claimErrorMessage } = onboardingErrors({
+  ...browserHost(currentSession()),
+  now: () => Date.now(),
+})
 
 const SERVER_MESSAGE = "a still-live NameClaim binds this device/name to another address"
 const conflict = new AccountServiceError(409, SERVER_MESSAGE, {

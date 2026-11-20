@@ -3,9 +3,10 @@
  * being sent, and no node API key sent to a node it was not saved for.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { startTabBoundOperation, testSession } from "../../support/operations"
+import { pageRoot } from "../../support/page"
 
 type Kind = "node" | "l1Rpc" | "enclave"
 
@@ -41,7 +42,7 @@ const reload = vi.fn()
 async function mount() {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () =>
     root.render(
       <EndpointsModal

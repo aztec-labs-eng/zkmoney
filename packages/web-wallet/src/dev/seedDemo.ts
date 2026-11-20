@@ -34,13 +34,7 @@ import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
 import type { PrimedReads } from "@obsidion/front-core"
-import {
-  activeNamespace,
-  closeSession,
-  commitSecret,
-  sessionLoaded,
-  signedInAccount,
-} from "../session/session"
+import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import {
   disableDemoMode,
   DEMO_DEFAULT_SCENARIO,
@@ -294,9 +288,6 @@ export async function seedDemo(
   console.info(`[demo] seeding scenario "${scenario}" — this origin's wallet state is replaced`)
   console.info(demoHelp())
 
-  // A mock switch seeds a new page in this document: the last page's session stops before its
-  // storage goes.
-  closeSession()
   await resetWalletStorage()
   await page.device.load()
   // A hidden-balance pref the load carried in would blank the seeded figure.

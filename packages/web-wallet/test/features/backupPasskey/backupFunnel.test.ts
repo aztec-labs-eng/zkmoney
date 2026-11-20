@@ -12,11 +12,12 @@ import type { OpenEntryBlock } from "@obsidion/wallet-features/backupPasskey/bac
 import type { BackupAddState } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import type { PreviousMoveOutcome } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import { createdRecord, sent as funding } from "../../support/backupAdd"
+import { currentSession } from "../../../src/session/currentSession"
 
 vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { bindAnalyticsConsent } = await import("../../../src/lib/analytics")
-const { telemetry } = (await import("../../../src/app/browserHost")).browserHost()
+const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(currentSession())
 const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
 

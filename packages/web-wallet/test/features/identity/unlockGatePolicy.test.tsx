@@ -1,10 +1,10 @@
 /** Guards: only a verified passkey unlock opens the wallet, and a stale one shows nothing. */
 import type { PasskeyRequestScope } from "@obsidion/passkey-web"
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { committed, seedDeviceKeys } from "../../support/page"
+import { closeTestSession, committed, seedDeviceKeys } from "../../support/page"
 import catalogCopy from "../../../src/errors/catalog.copy"
 
 declare global {
@@ -140,8 +140,12 @@ const tapUnlock = async () => {
   await flush()
 }
 
+/** The root over the graph each test imports again. */
+let pageRoot: typeof import("../../support/page").pageRoot
+
 beforeEach(async () => {
   vi.resetModules()
+  ;({ pageRoot } = await import("../../support/page"))
   localStorage.clear()
   h.unlock.mockReset()
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
@@ -156,12 +160,13 @@ beforeEach(async () => {
   await seedRecord()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  closeTestSession()
 })
 
 describe("UnlockGate", () => {
@@ -388,7 +393,7 @@ describe("UnlockGate", () => {
     await act(async () => finish())
     await flush()
     expect(h.retryUnlock).not.toHaveBeenCalled()
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {

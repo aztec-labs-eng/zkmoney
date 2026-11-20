@@ -84,8 +84,8 @@ import {
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
+import { accountsOfSession, currentSession, type CurrentSession } from "../session/currentSession"
 import {
-  accountsOfSession,
   followSavedSession,
   switchSession,
   type PageSessionDeps,
@@ -154,6 +154,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
   sessionLock: SessionLock
+  /** The page's one current session. */
+  current: CurrentSession
   /** This tab's signup before its passkey. */
   signup: SignupStash
   /** What a sign-in takes of the session it starts in. */
@@ -257,7 +259,8 @@ export function openPage(
 ): Page {
   const wagmi = wagmiConfig(config)
   const noirWasm = pageNoirWasm()
-  const host = browserHost()
+  const current = currentSession()
+  const host = browserHost(current)
   const platform = browserPlatform(config.network, pace, {
     ...host,
     provers: browserProvers(noirWasm, host.telemetry),
@@ -267,7 +270,12 @@ export function openPage(
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
-  const core = { database, device: deviceState(database), sessionLock: sessionLock() }
+  const core = {
+    database,
+    device: deviceState(database),
+    sessionLock: sessionLock(),
+    current,
+  }
   bindPasskeyEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
@@ -387,9 +395,9 @@ export function openPage(
   return page
 }
 
-export const pageSessionDeps =
-  (page: Page): PageSessionDeps =>
-  (namespace, handoff) => {
+export const pageSessionDeps = (page: Page): PageSessionDeps => ({
+  current: page.current,
+  open: (namespace, handoff) => {
     return {
       namespace,
       database: page.database,
@@ -417,7 +425,8 @@ export const pageSessionDeps =
             sipaProcessingObserver: page.sipaProcessingObserver,
             signIn: {
               storageId: namespace.id,
-              auth: (ready: ObsidionWallet) => walletAuth(page.auth, ready, accountsOfSession),
+              auth: (ready: ObsidionWallet) =>
+                walletAuth(page.auth, ready, () => accountsOfSession(page.current)),
               createToken: (wallet, account) => TokenService.create(wallet, account),
               handoff,
               backupRotationUnreadable: reportBackupRotationUnreadable,
@@ -426,7 +435,8 @@ export const pageSessionDeps =
           }
         : {}),
     }
-  }
+  },
+})
 
 declare module "@obsidion/front-core" {
   interface SessionParts {

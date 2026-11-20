@@ -1,6 +1,6 @@
 /** Guards: B1, B3 and B4 show what holds the add and what clears it. */
 import { act, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Before any import evaluates the feature flags.
@@ -22,7 +22,7 @@ import { UnreadableScreen } from "../../../src/features/backupPasskey/screens/Un
 import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
 import { HIDDEN_BALANCE } from "../../../src/ui/format"
 import { ENTRY_READY } from "../../support/backupAdd"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, pageRoot } from "../../support/page"
 import { openTestSession } from "../../support/session"
 
 const DAI = 10n ** 18n
@@ -52,7 +52,7 @@ let container: HTMLDivElement
 async function show(node: ReactNode) {
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root!.render(node))
 }
 

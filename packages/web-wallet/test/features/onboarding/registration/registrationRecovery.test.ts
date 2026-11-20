@@ -3,6 +3,7 @@ import { assignReads } from "../../../support/fakeReads"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PendingRegistrationRecord, SipaDeposit, SipaRecoveryDeps } from "@obsidion/front-core"
+import { closeTestSession } from "../../../support/page"
 
 const h = vi.hoisted(() => ({
   derive: vi.fn(),
@@ -35,7 +36,6 @@ vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (im
 })
 
 const { recoverDeposit } = await import("@obsidion/wallet-features/flows/deposit/sipaRecovery")
-const { closeSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { seedRegistration } = await import("../../../support/registrationFixtures")
 let session: ReturnType<typeof openTestSession>
@@ -46,11 +46,13 @@ beforeEach(() => {
     oxideTuple: async () => h.tuple,
     oxideEnv: async () => env,
   })
-  vi.spyOn(session.page.chain, "l1Client").mockReturnValue({ readContract: h.readContract } as never)
+  vi.spyOn(session.page.chain, "l1Client").mockReturnValue({
+    readContract: h.readContract,
+  } as never)
 })
 /** front-core's recovery run and registration deriver, as fakes. */
 const steps = { run: h.run, registrationDeriver: h.makeDeriver }
-afterEach(closeSession)
+afterEach(closeTestSession)
 const sipa = `0x${"33".repeat(20)}` as Address
 const owner = `0x${"44".repeat(20)}` as Address
 const beneficiary = `0x${"55".repeat(20)}` as Address
@@ -106,9 +108,9 @@ describe("registration recovery derivation", () => {
       h.readDeployed.mockResolvedValueOnce(false)
       pending.fee = fee
       await seedRegistration(pending)
-      await expect(
-        recoverDeposit(deposit, { session, destination: owner }, steps),
-      ).resolves.toBe(nameHash)
+      await expect(recoverDeposit(deposit, { session, destination: owner }, steps)).resolves.toBe(
+        nameHash,
+      )
       expect(h.derive).toHaveBeenCalledTimes(1)
       expect(h.derive).toHaveBeenCalledWith({
         owner,

@@ -3,7 +3,7 @@
  * while leaving would lose the transaction, and never otherwise.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const fireEvent = vi.hoisted(() => vi.fn())
@@ -11,6 +11,7 @@ vi.mock("../../../src/lib/analytics", () => ({ fireEvent }))
 
 import { ProvingStage } from "@obsidion/core/types"
 import { resetModulesAsActiveTab } from "../../support/activeTab"
+import { closeTestSession } from "../../support/page"
 
 /** Each test is a new page, running as the active tab. */
 async function page() {
@@ -36,7 +37,7 @@ beforeEach(async () => {
   const { LeaveGuardMount } = m
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = (await import("../../support/page")).pageRoot(container)
   await act(async () => root.render(<LeaveGuardMount />))
 })
 
@@ -46,6 +47,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   fireEvent.mockClear()
+  closeTestSession()
 })
 
 function leave(): boolean {

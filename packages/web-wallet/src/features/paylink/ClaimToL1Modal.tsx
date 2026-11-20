@@ -31,7 +31,7 @@ import { useProvingOutcome } from "../../ui/hooks"
 import { useScreenFlow } from "../../ui/useScreenFlow"
 import { ScreeningNotice, useScreenedAddress } from "../../ui/screening"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import { useSession, openedSession } from "../../session/session"
+import { useSession, useOpenSession } from "../../session/session"
 import { useSavedL1Wallets } from "../../session/savedL1Wallets"
 import { WithdrawalAssetPicker } from "../withdraw/WithdrawalAssetPicker"
 import { FASTER_BLOCKED_COPY, SpeedRow } from "../withdraw/speedChoice"
@@ -143,7 +143,7 @@ export function ClaimToL1Modal({
 }) {
   const txAmountCap = useTxAmountCap(useSession())
   const busy = useUserFlowActive(useSession())
-  const busyLabel = busyLabelOf(useCurrentOperation(useStore(openedSession)))
+  const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const { page } = useSession()
   const { config, chain } = page
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })

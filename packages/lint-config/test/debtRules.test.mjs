@@ -220,31 +220,26 @@ const lintAt = async (file, code) => {
 }
 
 const CURRENT = "local/session-accessor"
-test("code outside React reads no current session, through any import", async () => {
+test("code outside the session modules reaches for no current session", async () => {
   for (const [code, reads] of [
-    ['import { openedSession } from "../session/session"\nexport const a = () => openedSession.get()\n', 1],
-    ['import { openedSession as o } from "./session"\nexport const a = () => o.get()\n', 1],
-    ['import { session } from "../../session/session"\nexport const a = () => [session(), session()]\n', 2],
-    ['import * as s from "../session/session"\nexport const a = () => [s.session(), s.openedSession.get()]\n', 2],
-    ['export const a = async () => {\n  const { session: o } = await import("../session/session")\n  return o()\n}\n', 1],
-    ['export const a = async () => {\n  const m = await import("../session/session")\n  return m.openedSession.get()\n}\n', 1],
-    ['export const a = async () => (await import("../session/session")).session()\n', 1],
-    ['export const a = async () => {\n  let m: any\n  m = await import("../session/session")\n  return m.session()\n}\n', 1],
-    ['export const a = async () => {\n  let o: any\n  ;({ openedSession: o } = await import("../session/session"))\n  return o.get()\n}\n', 1],
+    ['export const a = (page: any) => page.current.open.get()\n', 1],
+    ['export const a = (session: any) => session.page.current?.open.subscribe(() => {})\n', 1],
+    ['export const a = (page: any) => {\n  const { open } = page.current\n  return open\n}\n', 1],
+    ['export const a = (current: any) => current.open.get()\n', 1],
   ])
     assert.equal(count(await lintAt("src/flow.ts", code), CURRENT), reads, code)
-  const script = 'import { openedSession } from "../src/session/session"\nexport const a = () => openedSession.get()\n'
+  const script = 'export const a = (page: any) => page.current.open.get()\n'
   assert.equal(count(await lintAt("scripts/fixture.ts", script), CURRENT), 1)
   assert.equal(count(await lintAt("src/flow.test.ts", script), CURRENT), 1)
 })
 
-test("a subscription, a type, another module, the defining module and a test read no current session", async () => {
+test("a holder passed on, a ref's open call, the session modules and a test reach for no current session", async () => {
   for (const [file, code] of [
-    ["src/View.tsx", 'import { openedSession } from "../session/session"\nexport const a = (u: any) => u(openedSession)\n'],
-    ["src/flow.ts", 'import type { Session } from "../session/session"\nexport const a = (s: Session) => s\n'],
-    ["src/flow.ts", 'import { session } from "../dev/demoFlag"\nexport const a = () => session()\n'],
-    ["src/session/session.ts", "const c: any = 0\nexport const openedSession = c\nexport const a = () => openedSession.get()\n"],
-    ["test/flow.test.ts", 'import { openedSession } from "../src/session/session"\nopenedSession.get()\n'],
+    ["src/flow.ts", 'import { stopSession } from "../session/currentSession"\nexport const a = (page: any) => stopSession(page.current)\n'],
+    ["src/flow.ts", 'export const a = (latest: any, link: string) => latest.current.open(link)\n'],
+    ["src/session/currentSession.ts", 'export const a = (current: any) => current.open.get()\n'],
+    ["src/session/session.ts", 'export const a = (sessions: any) => sessions.current.open.get()\n'],
+    ["test/flow.test.ts", 'export const a = (page: any) => page.current.open.get()\n'],
   ])
     assert.equal(count(await lintAt(file, code), CURRENT), 0, `${file}: ${code}`)
 })

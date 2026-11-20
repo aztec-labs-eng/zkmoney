@@ -1,6 +1,6 @@
 /** Guards: an over-limit or uncapacitated deposit waits; failed reads show; closed sheets stop. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
@@ -9,7 +9,7 @@ import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
 import { fmt } from "../../../src/lib/fmt"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const ADDRESS = "0x7b3E9c41aD02f8B5c6E1d7a9F04c3B8e2A61d9F0"
@@ -81,7 +81,6 @@ const sheet = depositAddressSheet
 /** The spotted stage's block on show; the others only reserve its height. */
 const shownBlock = () => sheet()!.querySelector("[data-testid='deposit-spotted'] [data-active]")
 
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
@@ -92,7 +91,7 @@ beforeEach(
       sipaAddresses: gateway,
     }).registrations.ready,
 )
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen with the address sheet", () => {
   let container: HTMLDivElement
@@ -128,7 +127,7 @@ describe("DepositScreen with the address sheet", () => {
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1 })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {

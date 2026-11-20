@@ -1,6 +1,6 @@
 /** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
-import { testScreenings } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
@@ -80,7 +80,6 @@ import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarge
  * tag is unconfirmed. A settled tag reads the pool on open and derives one on the coin row, which
  * opens the address sheet.
  */
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 const { writeDeviceKeys } = await import("../../../src/platform/storage/deviceKeys")
 const { testPage } = await import("../../support/page")
@@ -90,7 +89,8 @@ let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
-  const session = openTestSession({ capacity: capacityFake,
+  const session = openTestSession({
+    capacity: capacityFake,
     wallet: aztec.obsidionWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },
@@ -100,7 +100,7 @@ beforeEach(async () => {
   withL1Wallet(session, wallet.wallet)
   await session.registrations.ready
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("DepositScreen — claiming gate", () => {
   let container: HTMLDivElement
@@ -185,7 +185,7 @@ describe("DepositScreen — claiming gate", () => {
     })
     container = document.createElement("div")
     document.body.appendChild(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
 
   afterEach(async () => {

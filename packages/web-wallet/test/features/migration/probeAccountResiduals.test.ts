@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ProbeSteps } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import { assignReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
-import { testPage } from "../../support/page"
+import { testPage, closeTestSession } from "../../support/page"
 
 const h = vi.hoisted(() => ({
   resolverSender: `0x${"ab".repeat(32)}`,
@@ -109,7 +109,7 @@ const { migrationFeatureListed, probeAccountResiduals, reconcilePendingPaylinks 
 const { ManifestUnavailableError } = await import(
   "@obsidion/wallet-features/flows/migration/freezeWatch"
 )
-const { closeSession, switchSession } = await import("../../../src/session/session")
+const { switchSession } = await import("../../../src/session/session")
 const { fixed } = await import("@obsidion/front-core")
 const { pageSessionDeps } = await import("../../../src/app/sessionDeps")
 
@@ -154,7 +154,7 @@ let session: Session
 beforeEach(() => {
   vi.clearAllMocks()
   h.config = { oxideProfile: {}, network: "sandbox", l1ChainId: 1, assets: [], features: {} }
-  closeSession()
+  closeTestSession()
   // The account's session, its own tasks left out; `h.storageId` is the device's committed account.
   const page = { ...testPage(fakeAuth()), device: { get: () => ({ storageId: h.storageId }) } }
   page.contractService = fixed("contractService", {} as never)
@@ -180,10 +180,10 @@ beforeEach(() => {
     },
   })
   const deps = pageSessionDeps(page as never)
-  session = switchSession({ id: "acct", prefix: "obsidion.acct." }, (namespace) => ({
-    ...deps(namespace),
-    signIn: undefined,
-  }))
+  session = switchSession(
+    { id: "acct", prefix: "obsidion.acct." },
+    { ...deps, open: (namespace) => ({ ...deps.open(namespace), signIn: undefined }) },
+  )
   session.milestones.mark("firstBalance")
   session.milestones.mark("depositsReplayed")
   session.milestones.mark("historyAtHead")
