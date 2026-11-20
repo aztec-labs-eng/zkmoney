@@ -1,7 +1,8 @@
 import { WalletError } from "@obsidion/core/errors"
 import { useNavigate } from "react-router-dom"
 import { parseUnits } from "viem"
-import { bestEffort, useStore } from "@obsidion/front-core"
+import { bestEffort } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -40,7 +41,7 @@ import {
 import { claimLinkId, claimRefused } from "../ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
 import copy from "./ClaimLinkSheet.copy"
-import { openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
+import { DETECT_BUDGET_MS, openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
 
 /**
  * Home's claim of an inbound paylink (ULT-671 pages 6–7). The prompt gives way to the claim sheet
@@ -165,7 +166,9 @@ export function ClaimLinkSheet({
 
   // The registration this link may fund: its split, shown before the claim, with the speed choice
   // that commits the tip. A link with no voucher, or a note short of the split, claims as any other.
-  const voucher = useLinkVoucher(unfunded ? link : null)
+  // The sheet's decision budget bounds the voucher read: a slow phone answers after the visitor
+  // page's deadline.
+  const voucher = useLinkVoucher(unfunded ? link : null, { deadlineMs: DETECT_BUDGET_MS })
   const fundSchedule = unfunded?.schedule
   const fundFee = useActiveWithdrawalFee(!!unfunded)
   const fundSpeed = useRegistrationSpeed({

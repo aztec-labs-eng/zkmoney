@@ -39,6 +39,7 @@ function lowS(s: bigint): bigint {
 export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
   const raw = pubkeyHex.startsWith("0x") ? pubkeyHex.slice(2) : pubkeyHex
   if (raw.length !== 128) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `pubkeyToR1KeyArg: expected a 64-byte (x‖y) passkey key, got ${raw.length / 2} bytes`,
     )
@@ -50,6 +51,7 @@ export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
 export function toWebAuthnAuthArg(result: PasskeySignResult): WebAuthnAuthArg {
   const raw = result.signature.startsWith("0x") ? result.signature.slice(2) : result.signature
   if (raw.length !== 128) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `toWebAuthnAuthArg: expected a 64-byte (r‖s) signature, got ${raw.length / 2} bytes`,
     )
@@ -75,6 +77,7 @@ export function credentialIdToMetadata(credentialId: string): Hex {
   // silently drop stray characters. (Normalize to "base64" first — some Buffer polyfills lack
   // "base64url"; the same idiom the handshake/paymentRequest codecs use.)
   if (credentialId.length === 0 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("credentialIdToMetadata: not a base64url string")
   }
   let b64 = credentialId.replace(/-/g, "+").replace(/_/g, "/")
@@ -89,6 +92,7 @@ export function credentialIdToMetadata(credentialId: string): Hex {
 export function metadataToCredentialId(metadata: Hex): string {
   const raw = metadata.startsWith("0x") ? metadata.slice(2) : undefined
   if (!raw || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("metadataToCredentialId: not a non-empty 0x-hex byte string")
   }
   // Some Buffer polyfills lack the "base64url" encoding, so go through "base64" and swap.

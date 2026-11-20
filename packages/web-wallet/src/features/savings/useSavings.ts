@@ -1,11 +1,5 @@
-import {
-  memoryStore,
-  type HoldingPrice,
-  useAfter,
-  useStore,
-  type After,
-  type QueryState,
-} from "@obsidion/front-core"
+import { memoryStore, type HoldingPrice, type After, type QueryState } from "@obsidion/front-core"
+import { useAfter, useStore } from "@obsidion/front-core/react"
 import { useMemo } from "react"
 import { useSession } from "../../session/session"
 import {
@@ -29,7 +23,10 @@ export function useSavings(): SavingsLine & { available: boolean } {
   return { available: shown && line.lines.length > 0, ...line }
 }
 
-const NO_HOLDINGS = memoryStore<QueryState<never>>({ status: "pending" }).readonly
+const NO_HOLDINGS = memoryStore<QueryState<never>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /**
  * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for

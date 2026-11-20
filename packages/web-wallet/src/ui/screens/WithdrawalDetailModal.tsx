@@ -10,6 +10,7 @@
  */
 import {
   swapWithdrawalAmounts,
+  withdrawalOutput,
   WITHDRAWAL_PHASE_COPY,
   withdrawalAmounts,
   type BackupFee,
@@ -26,6 +27,7 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
 import { ChainIcon } from "../ChainIcon/ChainIcon"
 import { costCopy, recoveryCopy } from "../../features/backupPasskey/backupPasskeyCopy"
@@ -166,7 +168,8 @@ export function WithdrawalDetailModal({
   const recoveryTx = recovery?.recoveryTxHash
   const amounts = withdrawalAmounts(record)
   const swap = swapWithdrawalAmounts(record)
-  const swapOption = record.swapOutput ? withdrawalReceiveAsset(record.swapOutput) : undefined
+  const output = withdrawalOutput(record)
+  const swapOption = output ? withdrawalReceiveAsset(output) : undefined
   const burnedSymbol = displayTokenSymbol(record.tokenSymbol)
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.

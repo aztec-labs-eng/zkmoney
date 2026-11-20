@@ -35,6 +35,7 @@ import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   trackSubmission,
   trackWithdrawalSubmission,
+  type BurnTx,
   TxInFlightError,
   type PaylinkRecovery,
   type SubmissionTracker,
@@ -127,14 +128,18 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
+  burnPayout,
   currentDeployment,
-  planSwapLeg,
+  payoutOptions,
+  planPayoutLeg,
+  splitLeg,
+  stablecoinRecordFields,
   sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
   withdrawalOptions,
   type SwapCommit,
-  type SwapLeg,
+  type PlannedLeg,
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
@@ -591,6 +596,7 @@ function emitPaylinkStage(
         paylink_ph: ph,
       }),
     )
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     .catch(() => {})
 }
 
@@ -740,6 +746,7 @@ async function createSponsoredLinkFlow(
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
+  // eslint-disable-next-line local/no-swallow -- ZKM-1671
   const voucherRail = voucher ? await voucherSponsor(deps).catch(() => undefined) : undefined
   await redeemPendingDeposits(deps.session, deps)
 
@@ -751,6 +758,7 @@ async function createSponsoredLinkFlow(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     if (!registryAddress) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(
         "Identity registry not available — email links can't be created on this network",
       )
@@ -779,6 +787,7 @@ async function createSponsoredLinkFlow(
     ? BigInt(GRACE_PERIOD_OVERRIDE)
     : PAYLINK_GRACE_PERIOD_SECONDS
   if (windowSeconds <= graceSeconds) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `paylink grace period (${graceSeconds}s) must be shorter than the claim window (${windowSeconds}s)`,
     )
@@ -856,6 +865,7 @@ async function createSponsoredLinkFlow(
     if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
     deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     onStage?.("submitting")
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link) throw new Error("sponsored paylink create never prepared its link")
     // The link now carries the tx-bearing URL: later copies let a claimer read the memo.
     link = { ...linkShape(network, encodePaylinkInline(params), amount, flavor, email), memo }
@@ -940,6 +950,7 @@ async function claimSponsoredLinkFlow(
   const params = decodePaylinkInline(fragment)
   const isEmail = params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail
   if (isEmail && !zkProof) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("This link is locked to an email — sign in first to prove ownership")
   }
   // The operation's row is up already; the note read fills it in. The payload names the link, so
@@ -990,11 +1001,11 @@ async function claimSponsoredLinkFlow(
         operationId,
         // The claim's operation and the burn riding it hold the hash, in one write, before the
         // node takes it.
-        onTxHash: async (hash) => {
+        onTxHash: async (hash, tx) => {
           await writing(stores, async (w) => {
             if (!(await stores.operations.apply(operationId, { type: "sent", txHash: hash }, w)))
               throw new WalletError("invariant", "paylink claim: no record for its hash")
-            await burn?.stamp(hash, w)
+            await burn?.stamp(hash, w, tx)
           })
         },
         ...(isEmail ? { zkProof } : {}),
@@ -1112,6 +1123,7 @@ export async function claimRail(
   if (fundRegistration) {
     const voucherRail = await linkVoucher(deps, params, REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("this link's voucher is spent, so it cannot pay for the account")
     return { sponsor: voucherRail, voucherRail }
   }
@@ -1186,7 +1198,7 @@ export async function registrationSlice(
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
-    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple)
+    withdrawalFee = await withdrawalExecutorFee(deps.session.page.chain, tuple, "stablecoin")
   } catch (err) {
     throw unpriced("withdrawal fee", err)
   }
@@ -1199,7 +1211,7 @@ export async function registrationSlice(
   }
   let withdrawal: WithdrawalOptions
   try {
-    withdrawal = withdrawalOptions(deps.session.page.config, tuple)
+    withdrawal = payoutOptions(deps.session.page.config, tuple)
   } catch (err) {
     throw unpriced("withdrawal state", err)
   }
@@ -1299,6 +1311,7 @@ async function registrationPublish(
         if (!noted) throw err
         await noted
         await withTimeout(broadcastAttemptEnded(store.view, address), PUBLISH_SETTLE_MS).catch(
+          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
           () => {},
         )
         if (job()?.state !== "landed") throw err
@@ -1355,7 +1368,7 @@ async function seedRegistrationBurn(
     tokenDecimals: token.decimals,
     phase: "submitting",
     startTime,
-    deployment: await currentDeployment(tuple),
+    deployment: await currentDeployment(tuple, "stablecoin"),
   })
   // The claim's own write sends the operation.
   const submission = trackWithdrawalSubmission(
@@ -1365,8 +1378,8 @@ async function seedRegistrationBurn(
     operationId,
   )
   return {
-    /** Saves the burn's hash on its record; rejects when it did not persist. */
-    stamp: (hash: string, w?: Write) => submission.stampIn(hash, w),
+    /** Saves the burn's hash and its finalization request on its record; rejects when they did not persist. */
+    stamp: (hash: string, w?: Write, tx?: BurnTx) => submission.stampIn(hash, w, tx),
     /**
      * After a failed send: the burn's hash when the batch was broadcast and not seen failing, so
      * the claim went out with it; null once the record is dropped (a cancel) or failed.
@@ -1400,6 +1413,7 @@ async function seedRegistrationBurn(
       try {
         const receipt = await deps.wallet.node
           .getTxReceipt(TxHash.fromString(txHash))
+          // eslint-disable-next-line local/no-swallow -- ZKM-1671
           .catch(() => undefined)
         if (receipt?.blockNumber !== undefined) {
           await store.apply(localId, {
@@ -1444,7 +1458,7 @@ export function claimLinkToL1(
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
   /** A leg planned ahead of the burn (an email proof binds to its escrow); planned here otherwise. */
-  swap?: SwapLeg,
+  swap?: PlannedLeg,
   /** Paid to the first prover of the burn's checkpoint; a planned leg's must match. */
   proverTip = 0n,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
@@ -1470,7 +1484,10 @@ export function claimLinkToL1(
   )
 }
 
-/** The swap leg of a link claim, sized off the escrow note's `amount` (the link carries none). */
+/**
+ * The leg of a link claim, sized off the escrow note's `amount` (the link carries none). A swapped payout's recovery
+ * commits to the session's recovery account.
+ */
 export async function planLinkClaimSwap(
   session: ChainSession & Pick<Session, "auth" | "page">,
   fragment: string,
@@ -1479,11 +1496,12 @@ export async function planLinkClaimSwap(
   receiveAsset: WithdrawalReceiveAsset,
   quote?: SwapCommit,
   proverTip = 0n,
-): Promise<SwapLeg | undefined> {
+): Promise<PlannedLeg | undefined> {
   const chain = await chainOf(session)
   const { note, tuple } = await readPaylinkSource(chain, fragment, session.page)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
-  return planSwapLeg(
+  return planPayoutLeg(
     session.page.chain,
     (tuple) => sessionSwapRecoverer(session, tuple),
     receiveAsset,
@@ -1506,7 +1524,7 @@ async function claimLinkToL1Flow(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
   zkProof?: PaylinkL1Proof,
-  planned?: SwapLeg,
+  planned?: PlannedLeg,
   proverTip = 0n,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -1532,16 +1550,12 @@ async function claimLinkToL1Flow(
     "link",
     decimals,
   )
-  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple)
-  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
-  if (amount <= fee) {
-    throw new Error("This link holds too little to cover the withdrawal fee")
-  }
   // Same commit-point screen as a balance withdrawal: oxide's relayer enforces the policy at
   // batching time, where a blocked recipient means a burned-but-never-finalized withdrawal. A
   // bridge screens on its destination chain.
   const verdict = await screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
   const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
@@ -1556,22 +1570,28 @@ async function claimLinkToL1Flow(
       proverTip,
       recoverer: await sessionSwapRecoverer(deps.session, tuple),
     }))
-  const swap = bridgeLeg
-    ? undefined
-    : planned ??
-      (await planLinkClaimSwap(
-        deps.session,
-        fragment,
-        amount,
-        recipient,
-        receiveAsset,
-        quote,
-        proverTip,
-      ))
+  const { swap, stablecoin } = splitLeg(
+    bridgeLeg
+      ? undefined
+      : planned ??
+          (await planLinkClaimSwap(
+            deps.session,
+            fragment,
+            amount,
+            recipient,
+            receiveAsset,
+            quote,
+            proverTip,
+          )),
+  )
   assertPaylinkSwapSource(swap, tuple)
+  const payout = burnPayout({ swap, escrow: bridgeLeg })
+  const withdrawalFee = await withdrawalExecutorFee(input.session.page.chain, tuple, payout)
+  const fee = withdrawalFee + WITHDRAW_RELAYER_TIP + proverTip
+  if (amount <= fee) throw new WalletError("paylink.belowWithdrawalFee", `${amount} <= ${fee}`)
   const withdrawal = bridgeLeg
     ? { ...withdrawalOptions(config, tuple), escrow: bridgeLeg.escrow }
-    : withdrawalOptions(config, tuple, swap)
+    : payoutOptions(config, tuple, swap, stablecoin)
   const token = await deps.tokenService.fetchTokenInformation()
   op.describe(`$${formatUnits(amount - fee, decimals)} to ${recipientAlias?.trim() || "Ethereum"}`)
   const paylinkId = paylinkIdentity(params)
@@ -1600,8 +1620,10 @@ async function claimLinkToL1Flow(
       tokenDecimals: token.decimals,
       phase: "submitting",
       startTime: Date.now(),
-      deployment: await currentDeployment(tuple),
-      ...(bridgeLeg ? bridgeLeg.record : swapRecordFields(swap, quote)),
+      deployment: await currentDeployment(tuple, payout),
+      ...(bridgeLeg
+        ? bridgeLeg.record
+        : { ...swapRecordFields(swap, quote), ...stablecoinRecordFields(stablecoin) }),
     },
     burn: (seeded, onTxHash) => {
       onStage("proving")
@@ -1722,6 +1744,7 @@ export async function refundDepsForRow(
   const { config, chain } = deps.session.page
   const historic = await findHistoricTuple(config, tokenAddress)
   if (!historic) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`The refund token ${tokenAddress} has no available deployment`)
   }
   const context = await historicTokenContext(chain, deps.wallet, deps.account, historic)
@@ -1747,6 +1770,7 @@ async function recoverSponsoredLinkFlow(
   const now = await latestChainSeconds(liveDeps.wallet.node)
   // The escrow pays only its creator: another account's refund would fail after proving.
   if (row && !linkMadeBy(row, liveDeps.account.getAddress().toString())) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Only the account that made this link can take it back")
   }
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
@@ -1877,7 +1901,9 @@ export function emitLinkOpened(rollupAddress: string, fragment: string): void {
           paylink_ph: ph,
         }),
       )
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       .catch(() => {})
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   } catch {
     // Malformed fragment: the screen shows its own error card; nothing to report.
   }

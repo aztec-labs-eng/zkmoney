@@ -7,7 +7,8 @@ import {
   RatePill,
   Spinner,
 } from "@obsidion/web-ds"
-import { type SavingsDirection, selectHome, selectHomeMain, useStore } from "@obsidion/front-core"
+import { type SavingsDirection, selectHome, selectHomeMain } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { DepositArt } from "../../DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../../features/fees/HighGasNotice/HighGasNotice"
@@ -20,6 +21,7 @@ import { ActivationHome } from "../../../features/onboarding/ActivationHome/Acti
 import { useNameClaimPending } from "../../../features/registration/openRegistration"
 import { useActionGuard } from "../../../features/actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { peekClaimStash } from "../../../features/paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
@@ -39,6 +41,7 @@ import {
   moveInLine,
   savingsTotal,
   selectEarnedPending,
+  selectOfferedRate,
   selectSavingsRate,
   selectVaultSwappable,
   type SavingsLine,
@@ -76,6 +79,7 @@ import quickFresh from "../../../assets/home/quick-fresh.webp"
 import quickPaylink from "../../../assets/home/quick-paylink.webp"
 import shareTag from "../../../assets/home/share-tag.webp"
 import { useFreshAddressAvailable } from "../../../features/withdraw/freshAddressAvailability"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import { useCopy, useLinkSharing } from "../../hooks"
 import styles from "./HomeScreen.module.css"
@@ -119,8 +123,7 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
-  const { feed } = useActivityHost()
-  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
       ? [
@@ -361,7 +364,7 @@ function Home() {
     onSavings && !hideBal && earned === undefined && !calculating
       ? `${earnedInputsNote(savings)}; estimate=${estimate.value ?? "none"}`
       : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (hidden !== undefined) console.info(`[savings] earnings hidden: ${hidden}`)
   }, [hidden])

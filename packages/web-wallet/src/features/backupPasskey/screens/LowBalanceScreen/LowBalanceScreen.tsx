@@ -1,5 +1,5 @@
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { SheetShell } from "@obsidion/web-ds"
 import { fmt } from "../../../../lib/fmt"
 import { useSession } from "../../../../session/session"

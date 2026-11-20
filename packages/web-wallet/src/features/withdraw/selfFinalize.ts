@@ -4,11 +4,11 @@
  * recipient before it was ever signed. The call names who takes the relayer tip the burn offered,
  * plus the deployment's withdrawal subsidy: the channel's `target`.
  *
- * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the burn's recovery events;
- * this file supplies the browser collaborators — the portal domain and the record's executor, the
- * pre-submit already-released read, and the submission channel it shares with the deposit exits. A
- * paylink cash-out's burn is the link escrow's and carries no recovery data, so only a relayer
- * releases it.
+ * The sdk owns the calldata (`buildWithdrawFinalizationCall`), from the finalization request the
+ * record kept or the burn's recovery events; this file supplies the browser collaborators — the
+ * portal domain and the record's executor, the pre-submit already-released read, and the submission
+ * channel it shares with the deposit exits. A paylink cash-out's burn is the link escrow's, whose
+ * recovery events this wallet can't read, so it finalizes only from its request.
  *
  * The node and the TEE signer live in React context, so the call site hands them in — or hands in
  * nothing, which is what a locked or still-connecting wallet looks like from here.
@@ -29,7 +29,7 @@ import {
   type WithdrawFinalizationCall,
 } from "@obsidion/sdk"
 import {
-  isEscrowBurn,
+  canBuildRelease,
   resolveWithdrawalWiring,
   withdrawalRecipients,
   type WithdrawalRecord,
@@ -55,10 +55,46 @@ const ALREADY_RELEASED =
 export interface FinalizeWallet {
   node: AztecNode
   signer: RegisteredTeeSigner
-  /** Reads the burn's recovery events. */
-  wallet: Pick<Wallet, "getPrivateEvents">
+  /** Reads the burn's recovery events. A record that kept its finalization request needs neither this nor `owner`. */
+  wallet?: Pick<Wallet, "getPrivateEvents">
   /** The account the burn spent from. */
-  owner: AztecAddress
+  owner?: AztecAddress
+}
+
+/** Which of the page's services are ready, as the exit sheet reads them. */
+export interface FinalizeReady {
+  wallet: boolean
+  /** The account is unlocked. */
+  account: boolean
+  signer: boolean
+}
+
+/**
+ * What finalizing `record` needs from this page, null until it is ready: the node, the co-signer of
+ * the deployment the burn named, and, for a record with no finalization request, the unlocked
+ * account that burned. `own` is the burn's deployment and co-signer where the caller resolved it.
+ */
+export async function finalizeWalletFor(
+  session: Pick<Session, "wallet" | "account" | "teeSigner" | "page">,
+  record: WithdrawalRecord,
+  ready: FinalizeReady,
+  own?: { signer: RegisteredTeeSigner },
+): Promise<FinalizeWallet | null> {
+  const account = ready.account ? session.account : undefined
+  const l2Token = record.deployment?.l2Token
+  if (!ready.wallet || !(account || record.finalizationRequest)) return null
+  if (!own?.signer && !l2Token && !ready.signer) return null
+  const [built, unlocked, signer] = await Promise.all([
+    session.wallet.ready(),
+    account?.ready(),
+    own?.signer ??
+      (l2Token ? session.page.chain.teeSignerOfToken(l2Token) : session.teeSigner.ready()),
+  ])
+  return {
+    node: built.node,
+    signer,
+    ...(unlocked ? { wallet: built, owner: unlocked.getAddress() } : {}),
+  }
 }
 
 /** The calldata builder, already bound to whatever chain access it needs. */
@@ -86,23 +122,26 @@ export function walletFinalizationBuilder(
     /** The executor the burn's record names. */
     executor: Hex
     l1: PublicClient
+    /** The record's finalization request, else the owner's recovery events give the burn's data. */
+    finalizationRequest?: Hex
   },
 ): FinalizationBuilder {
+  const { finalizationRequest } = ctx
+  const { owner } = wallet
+  const deps = {
+    node: wallet.node,
+    wallet: wallet.wallet,
+    signer: wallet.signer,
+    portal: ctx.portal,
+    executor: ctx.executor,
+    l1: ctx.l1,
+  }
   return (burnTxHash, tipRecipient) =>
     buildWithdrawFinalizationCall(
-      {
-        node: wallet.node,
-        wallet: wallet.wallet,
-        signer: wallet.signer,
-        portal: ctx.portal,
-        executor: ctx.executor,
-        l1: ctx.l1,
-      },
-      {
-        burnTxHash,
-        owner: wallet.owner,
-        tipRecipient,
-      },
+      deps,
+      finalizationRequest
+        ? { burnTxHash, finalizationRequest, tipRecipient }
+        : { burnTxHash, owner: owner!, tipRecipient },
     )
 }
 
@@ -117,12 +156,14 @@ export async function selfFinalizeWithdrawal(
   deps: SelfFinalizeDeps,
 ): Promise<Hex> {
   if (!record.l2TxHash) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal hasn't been submitted to Aztec yet, so there is nothing to finalize.",
     )
   }
   const isSpent = deps.isSpent ?? isWithdrawalSpent
   if (record.withdrawalId && (await isSpent(deps.l1, deps.portal, record.withdrawalId))) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(ALREADY_RELEASED)
   }
 
@@ -130,15 +171,19 @@ export async function selfFinalizeWithdrawal(
   try {
     call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(finalizationFailureMessage(err), { cause: err })
   }
 
   const hash = await deps.channel.sendTransaction(call.to, call.data)
   if (!(await deps.channel.waitForReceipt(hash))) {
     // A relayer that released it while this transaction was in flight is the likely revert.
+    // eslint-disable-next-line local/no-swallow -- ZKM-1671
     if (await isSpent(deps.l1, deps.portal, call.withdrawalId).catch(() => false)) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(ALREADY_RELEASED)
     }
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       `Finalization transaction ${hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.`,
     )
@@ -256,9 +301,11 @@ export async function selfFinalize(
     recordWiring(record) ??
     legacyWiring(record, resolveWithdrawalWiring(opts.tuple ?? (await chain.oxideTuple.read())))
   if (!wiring) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Finalizing by hand isn't available on this network.")
   }
-  if (isEscrowBurn(record)) {
+  if (!canBuildRelease(record)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("A relayer releases a link's withdrawal. Try again in a little while.")
   }
   const ctx = { portal: wiring.portal, l1: publicClient }
@@ -268,6 +315,7 @@ export async function selfFinalize(
       portal: await chain.portalDomain(wiring.portal).read(),
       executor: wiring.plainWithdrawalExecutor,
       l1: publicClient,
+      finalizationRequest: record.finalizationRequest,
     })
   const channel = await finalizeChannel({ config, record, publicClient, opts })
 
@@ -300,6 +348,7 @@ function legacyWiring(
 ): WithdrawalWiring | null {
   const portal = record.deployment?.portal
   if (listed && portal && portal.toLowerCase() !== listed.portal.toLowerCase()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal was made on an earlier deployment, so it can't be finalized by hand here.",
     )
@@ -309,6 +358,7 @@ function legacyWiring(
 
 function needWallet(wallet: FinalizeWallet | null): FinalizeWallet {
   if (!wallet) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Unlock your wallet with your passkey and try again.")
   }
   return wallet

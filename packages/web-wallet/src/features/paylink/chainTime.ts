@@ -1,5 +1,6 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { memoryStore, serviceStatus, useStore, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, serviceStatus, type ReadonlyStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 
 /**
@@ -9,6 +10,7 @@ import { useSession } from "../../session/session"
  */
 export async function latestChainSeconds(node: AztecNode): Promise<number> {
   const header = (await node.getBlockData("latest"))?.header
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!header) throw new Error("no L2 block — is the node running?")
   return Number(header.globalVariables.timestamp)
 }

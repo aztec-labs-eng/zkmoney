@@ -14,6 +14,7 @@ const POLL_MS = 60_000
 /** A read the notice never makes, or has not made yet. */
 export const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
   status: "pending",
+  refreshing: false,
 } as const).readonly
 
 export type HighFees = ReturnType<typeof highFees>

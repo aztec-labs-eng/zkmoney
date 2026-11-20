@@ -60,6 +60,14 @@ export type ErrorCode =
   /** A bridge-out under the least burn that pays its escrow; `data.floor` is that burn, atomic. */
   | "withdraw.bridgeBelowFloor"
   | "withdraw.escrowRan"
+  /** This wallet's account does not open a payout's recovery commitment, so its `recover` would revert. */
+  | "withdraw.recoveryAccountMismatch"
+  /** A gas share would go to an address with code, which the stablecoin withdrawal subsidy refuses to pay for. */
+  | "withdraw.gasShareToContract"
+  /** A swapped payout has no fee quote, so nothing prices its swap. */
+  | "withdraw.swapFeeUnavailable"
+  /** A withdrawal record lacks the fields its exit needs; `detail` names the record. */
+  | "withdraw.detailsUnstored"
   | "deposit.overCap"
   | "deposit.fundingReverted"
   | "deposit.fundingFailed"
@@ -133,6 +141,7 @@ export type ErrorCode =
   | "refund.receiptUnread"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
+  | "paylink.belowWithdrawalFee"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */

@@ -7,14 +7,14 @@ import {
   WalletError,
   contactRowFromEntry,
   isPaymentContactEntry,
-  resolveAssetConstants,
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
-  useStore,
   type Contact,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
   GlassCircleButton,
@@ -193,7 +193,7 @@ function ContactDetail() {
 
   // A person the book did not hold when the visit first read it is asked of the registry.
   const asksRegistry = loaded && firstSeen === null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1943
   useEffect(() => {
     if (!asksRegistry) return
     let cancelled = false

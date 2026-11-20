@@ -2,13 +2,14 @@
 /** A route's fee: the direct route off the executor alone, the floor it sets, and when it settles. */
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { formatUnits, type Address } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   ProtocolFeeNote,
   directQuote,
   settledFloor,
+  simulateSwapForTuple,
   swapTipIsHigh,
   withdrawalFeeDisplay,
   type WithdrawalQuoteState,
@@ -45,8 +46,12 @@ describe("directQuote", () => {
   })
 
   it("loads while the executor is read, and closes without one or once its read failed", () => {
-    expect(directQuote({ status: "pending" }, 0n, 5n)).toEqual({ status: "loading" })
-    expect(directQuote({ status: "failed", error: new Error("rpc") }, 0n, 5n)).toEqual({
+    expect(directQuote({ status: "pending", refreshing: false }, 0n, 5n)).toEqual({
+      status: "loading",
+    })
+    expect(
+      directQuote({ status: "failed", error: new Error("rpc"), refreshing: false }, 0n, 5n),
+    ).toEqual({
       status: "unavailable",
     })
     expect(directQuote(null, 0n, 5n)).toEqual({ status: "unavailable" })
@@ -103,5 +108,39 @@ describe("ProtocolFeeNote", () => {
 
   it("shows nothing when the executor charges no fee", () => {
     expect(note(0n)).toBe("")
+  })
+})
+
+describe("simulateSwapForTuple", () => {
+  const PORTAL = `0x${"70".repeat(20)}` as Address
+  const tuple = {
+    portal: PORTAL,
+    token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+    plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
+    stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+  }
+
+  it("prices an ETH swap on its escrow, with the escrow's relayer tip", async () => {
+    const simulate = vi.fn(async () => ({
+      relayerTip: TIP,
+      amountOut: 3n * 10n ** 16n,
+      decimals: 18,
+    }))
+    const page = {
+      chain: {
+        swapSimulator: () => ({ ready: async () => ({ simulate }) }),
+        withdrawalExecutorAt: (address: Address) => ({
+          read: async () => ({ address, fee: FEE, portal: PORTAL }),
+        }),
+      },
+    }
+    const quote = await simulateSwapForTuple(
+      { output: "ETH", amountAtomic: 100n * 10n ** 18n },
+      tuple as never,
+      page as never,
+    )
+    expect(simulate).toHaveBeenCalledOnce()
+    expect(quote.fee).toEqual(fee())
+    expect(quote.estimate).toEqual({ amountOut: 3n * 10n ** 16n, decimals: 18 })
   })
 })

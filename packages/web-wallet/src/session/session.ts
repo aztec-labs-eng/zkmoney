@@ -18,7 +18,6 @@ import {
   createContacts,
   createMoveStore,
   savingsHoldingRef,
-  findBlockAtTime,
   createReceiveCodes,
   createXmtpCursors,
   createXmtpInbox,
@@ -47,7 +46,6 @@ import {
   startRuntime,
   openTeeSigner,
   openToken,
-  useStore,
   withdrawalTracker,
   type AccountService,
   type Balances,
@@ -69,6 +67,7 @@ import {
   type UnreadableRotationRow,
   type Withdrawals,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type {
   AlphaAuthService,
   CommitSecretInput,
@@ -82,7 +81,6 @@ import type {
 } from "@obsidion/sdk"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { useEffect } from "react"
-import { l1PublicClient } from "../config/oxideTuple"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -235,7 +233,8 @@ export function createSubscriptionChecks(query: QueryFactory) {
   return {
     held: query<[SubscriptionRead], boolean>("claimFpcSubscription", {
       load: (check) => (landed.has(String(check)) ? Promise.resolve(true) : check.read()),
-      stale: (held) => !held,
+      stale: 0,
+      final: (held) => held,
     }),
     /** A subscribe of `key` landed. */
     landed: (key: string) => void landed.add(key),
@@ -317,11 +316,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     withdrawals: withdrawals.ready,
     sky: async () =>
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
-    blockAt: async (timeMs) => {
-      const l1 = l1PublicClient(deps.page.config)
-      const head = await l1.getBlockNumber()
-      return (await findBlockAtTime(l1, Math.ceil(timeMs / 1000), head)) ?? head
-    },
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
@@ -783,7 +777,7 @@ export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>
 /** Builds the session's token and TEE signer once `ready`; they stay up for the session. */
 export function useStartAssets(ready: boolean): void {
   const { assetsWanted } = useSession()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (ready) assetsWanted.set(true)
   }, [ready, assetsWanted])

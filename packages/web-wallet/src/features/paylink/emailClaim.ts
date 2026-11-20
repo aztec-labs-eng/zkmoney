@@ -5,15 +5,20 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Address } from "viem"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertJwtEmailMatchesCommitment,
   EmailMismatchError,
   PaylinkService,
   paylinkL1Caller,
   plainUserPayload,
+  stablecoinUserPayload,
+  type SwappedStablecoinPayout,
 } from "@obsidion/sdk"
 import { generateZkJwtProof, type ZkJwtProof, type ZkJwtProofs } from "@obsidion/front-core"
+import { requireTupleField } from "../../config/oxideTuple"
 import type { Session } from "../../session/session"
+import type { WithdrawalPayout } from "../withdraw/withdrawalFee"
 import { MskWebCryptoProvider } from "../../platform/storage/MskWebCryptoProvider"
 import { signInWithGoogleIdToken } from "./googleRelay"
 import { WebZkJwtProver } from "./zkJwtProver"
@@ -47,14 +52,26 @@ export type EmailClaimStage = "signing-in" | "proving-jwt"
 export type EmailLock = { paylinkType: string; commitment?: string; email?: string }
 
 /**
- * The zkJWT `caller` an email link's L1 claim binds: the deployment's plain withdrawal executor and
- * the payload paying `payee` — the recipient, or the swap escrow on a swap route.
+ * The zkJWT `caller` an email link's L1 claim binds: the executor the burn pays and the payload paying `payee`. A burn
+ * to its recipient pays the stablecoin withdrawal executor, in DAI or under the planned USDC or USDT `terms`; a swap
+ * route's burn pays its escrow through the plain one.
  */
-export function emailL1Caller(executor: Address, payee: Address): Promise<Fr> {
-  return paylinkL1Caller({
-    executor: EthAddress.fromString(executor),
-    userPayload: plainUserPayload(EthAddress.fromString(payee)),
-  })
+export function emailL1Caller(
+  tuple: OxideEnvTuple,
+  payee: Address,
+  payout: WithdrawalPayout,
+  terms?: SwappedStablecoinPayout,
+): Promise<Fr> {
+  const recipient = EthAddress.fromString(payee)
+  return payout === "stablecoin"
+    ? paylinkL1Caller({
+        executor: EthAddress.fromString(requireTupleField(tuple, "stablecoinWithdrawalExecutor")),
+        userPayload: stablecoinUserPayload(recipient, terms),
+      })
+    : paylinkL1Caller({
+        executor: EthAddress.fromString(requireTupleField(tuple, "plainWithdrawalExecutor")),
+        userPayload: plainUserPayload(recipient),
+      })
 }
 
 /**
@@ -69,13 +86,16 @@ export async function obtainEmailL1Proof(
   isActive: () => boolean,
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!params.commitment) throw new Error("This link's escrow has not been read yet — try again")
   const clientId = config.googleClientId
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!clientId) throw new Error("Google sign-in is not configured here")
   const preimage = Fr.random().toBigInt()
   const nonce = PaylinkService.computeNonce(preimage, caller.toBigInt())
   onStage("signing-in")
   const jwt = await signInWithGoogleIdToken(nonce, clientId, params.email, signal)
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!isActive()) throw new Error("Cancelled")
   assertJwtEmailMatchesCommitment(jwt, "google", BigInt(params.commitment), params.email)
   onStage("proving-jwt")
@@ -86,11 +106,14 @@ export async function obtainEmailL1Proof(
     preimage,
     caller.toString(),
     () => {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!isActive()) throw new Error("Cancelled")
     },
   )
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!isActive()) throw new Error("Cancelled")
   if (BigInt(bundle.publicInputs[0]!) !== caller.toBigInt()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Email proof does not match the withdrawal destination")
   }
   if (BigInt(bundle.publicInputs[2]!) !== BigInt(params.commitment)) {
@@ -112,6 +135,7 @@ export async function obtainEmailClaimProof(
   signal?: AbortSignal,
 ): Promise<CachedZkProof> {
   const commitment = params.commitment
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!commitment) throw new Error("This link's escrow has not been read yet — try again")
   const caller = claimerAddress.toString()
   const sealer = new MskWebCryptoProvider(own.auth, "zkjwt-store")
@@ -121,6 +145,7 @@ export async function obtainEmailClaimProof(
 
   const clientId = own.page.config.googleClientId
   if (!clientId) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Google sign-in is not configured here — claim this link in the zk.money app")
   }
   onStage?.("signing-in")

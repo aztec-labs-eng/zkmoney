@@ -1,4 +1,4 @@
-import { useStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { offerFailed, shownOffer, type GoldenTicketOffer } from "./ticketOffer"
 

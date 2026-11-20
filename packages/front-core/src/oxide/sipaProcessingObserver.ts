@@ -9,11 +9,11 @@
  */
 import { parseUnits, type Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
-import type { RecordSet } from "../engine/persistentStore"
-import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/sipaDeposits"
-import { liveStore } from "../engine/liveStore"
-import type { QueryEntry } from "../engine/query"
-import type { ReadonlyStore } from "../engine/store"
+import type { RecordSet } from "../engine/store/persistentStore"
+import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/deposits/sipaDeposits"
+import { liveStore } from "../engine/store/liveStore"
+import type { QueryEntry } from "../engine/runtime/query"
+import type { ReadonlyStore } from "../engine/store/store"
 import {
   isAwaitingSweep,
   nextSipaSweepBlocker,
@@ -328,6 +328,7 @@ export function createSipaProcessingObserver(
     const entry = termsOf(record)
     if (entry) {
       const before = entry.get()
+      // eslint-disable-next-line local/no-swallow -- ZKM-1671
       await entry.read().catch(() => undefined)
       if (entry.get() !== before) lookups += 1
       const portal = portalOf(record)

@@ -26,20 +26,16 @@ import type {
   TransferEventSource,
 } from "@obsidion/sdk"
 import type { OnNetwork, PaylinkTransaction } from "../../../types"
-import type { Transfers } from "../../../engine/transfers"
-import type { Database, Write } from "../../../engine/database"
-import { fundingOf, linkIdFor, recordOf, type Paylinks } from "../../../engine/paylinks"
-import type { PaylinkRecord } from "../../../engine/paylinkTransition"
+import type { Transfers } from "../../../engine/transfers/transfers"
+import type { Database, Write } from "../../../engine/store/database"
+import { fundingOf, linkIdFor, recordOf, type Paylinks } from "../../../engine/paylinks/paylinks"
+import type { PaylinkRecord } from "../../../engine/paylinks/paylinkTransition"
 import {
   buildTokenInTxService,
   payoutRow,
   TRANSFER_SCAN_REORG_MARGIN,
 } from "../transactions/TransferEventScanner"
 import { logger } from "../../../utils/logger"
-import {
-  LEGACY_PAYLINK_RESCAN_CURSOR,
-  carriedScanCursor,
-} from "../../../storageMigrations/scanCursors"
 
 const CURSOR_PREFIX = "acct/paylinkRescanCursor/"
 
@@ -94,12 +90,9 @@ export async function rebuildPaylinks(deps: PaylinkRescanDeps): Promise<PaylinkR
   // PXE's synced block: events past it are not decryptable yet, so the cursor never passes it.
   const anchor = Math.min(head, (await deps.source.anchorBlock?.()) ?? head)
   const scope = deps.endpointScope ? `/${deps.endpointScope}` : ""
-  const suffix = `${deps.networkId}${scope}/${me}`
-  const cursorKey = CURSOR_PREFIX + suffix
+  const cursorKey = `${CURSOR_PREFIX}${deps.networkId}${scope}/${me}`
   const start = deps.fromBlock ?? 1
-  const cursor = block(
-    await carriedScanCursor(deps.db, cursorKey, LEGACY_PAYLINK_RESCAN_CURSOR + suffix),
-  )
+  const cursor = block(await deps.db.get(cursorKey))
   // A cursor past the anchor means PXE was rebuilt or head regressed: resume from the anchor.
   const from = Math.max(start, Math.min(cursor ?? start, anchor) - TRANSFER_SCAN_REORG_MARGIN)
   if (deps.signal?.aborted) return partial

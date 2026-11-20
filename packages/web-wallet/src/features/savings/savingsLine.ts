@@ -287,9 +287,15 @@ export function selectSavingsRate(
   return weight > 0n ? weighted / weight : first
 }
 
-/** The line a move in goes to: the first the profile lists. */
-export const moveInLine = (savings: SavingsLine): SavingsLineFigures | undefined =>
-  savings.lines.find(({ line }) => !line.exitOnly)
+/**
+ * The line a move in goes to when none is picked: the listed one with the highest rate, so the one
+ * Savings advertises. The first the profile lists while no listed line has a rate.
+ */
+export const moveInLine = (savings: SavingsLine): SavingsLineFigures | undefined => {
+  const listed = moveLines(savings, "in")
+  const top = highestRate(listed.map(({ price }) => price?.rate))
+  return listed.find(({ price }) => price?.rate === top)
+}
 
 /**
  * The holding a deposit swept on each L1 token lands in, by that token in lowercase: every holding
@@ -344,7 +350,7 @@ export function moveOutSource(savings: SavingsLine): PricedLine | undefined {
 
 /**
  * The line a move uses: the one picked, or none when it cannot take the move, as a line the profile
- * no longer lists takes no move in. With nothing picked, a move in's first listed line, or the line
+ * no longer lists takes no move in. With nothing picked, a move in's `moveInLine`, or the line
  * `moveOutSource` empties first.
  */
 export function moveLine(
@@ -363,6 +369,21 @@ export const moveLines = (savings: SavingsLine, direction: SavingsDirection) =>
   savings.lines.filter(({ line, shares }) =>
     direction === "in" ? !line.exitOnly : (shares ?? 0n) > 0n,
   )
+
+/** The highest of `rates`, leaving out the unread ones; none while none is read. */
+export const highestRate = (rates: readonly (bigint | undefined)[]): bigint | undefined =>
+  rates.reduce<bigint | undefined>(
+    (top, rate) => (rate !== undefined && (top === undefined || rate > top) ? rate : top),
+    undefined,
+  )
+
+/**
+ * The rate Savings advertises: that of the line a move in goes to, the highest a listed line has,
+ * whatever the account holds. None while no listed line has one. `selectSavingsRate` is the
+ * account's own rate.
+ */
+export const selectOfferedRate = (savings: SavingsLine): bigint | undefined =>
+  moveInLine(savings)?.price?.rate
 
 /**
  * Whether shares of a line can swap into another vault: of `holdingId`'s line, or of any line.

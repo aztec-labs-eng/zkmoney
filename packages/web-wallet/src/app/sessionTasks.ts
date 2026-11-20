@@ -164,13 +164,17 @@ import {
   mergedRows,
 } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
+import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
 ).readonly
 /** A visitor has no account to ride the rail. */
-const UNREAD_RAIL: RailQuery = memoryStore({ status: "pending" } as const).readonly
+const UNREAD_RAIL: RailQuery = memoryStore({
+  status: "pending",
+  refreshing: false,
+} as const).readonly
 const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
   records: [],
   hydrated: true,
@@ -542,6 +546,7 @@ export function sessionTasks(session: Core) {
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
         : []),
+      walletOpenedReport({ account, database: deps.database, now: deps.page.now }),
     ]
     const previous = signIn.previousAccount
     if (previous) {

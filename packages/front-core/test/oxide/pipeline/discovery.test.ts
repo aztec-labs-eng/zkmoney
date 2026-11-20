@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { tagPriceOf } from "../../../src/engine/feedRules"
+import { tagPriceOf } from "../../../src/engine/feed/feedRules"
 import {
   DAI,
   FEE,
