@@ -818,7 +818,7 @@ describe("MoveFundsSheet, notes", () => {
 })
 
 describe("MoveFundsSheet, move in", () => {
-  it("notes nothing under a quoted fee, small move or large, on a vault not yet held", async () => {
+  it("notes the fee's payback only when a year's earnings fall short of it, on a vault not yet held", async () => {
     const price = { assetDecimals: 18, shareDecimals: 18, sharePrice: ONE, rate: 55n * 10n ** 15n }
     line.set({
       lines: [{ ...figures(LINE, null), price: price as SavingsLineFigures["price"] }],
@@ -830,12 +830,16 @@ describe("MoveFundsSheet, move in", () => {
         ".ww-fund__fields .ww-withdraw__warning, .ww-fund__fields .ww-sheet__note",
       )
     act(() => root.render(<MoveFundsSheet direction="in" onClose={() => {}} />))
-    // A $2 fee on $10 at 5.5% takes years to earn back; the sheet no longer says how long.
-    for (const figure of ["10", "45"]) {
+    // At 5.5%, a $2 fee on $10 takes about 3.5 years to earn back; on $45 it is under a year.
+    for (const [figure, count] of [
+      ["10", 1],
+      ["45", 0],
+    ] as const) {
       type(figure)
       await settle()
       expect(button("Review").disabled).toBe(false)
-      expect(notes()).toHaveLength(0)
+      expect(notes()).toHaveLength(count)
+      expect(host.querySelectorAll('[data-testid="move-payback"]')).toHaveLength(count)
     }
   })
 })

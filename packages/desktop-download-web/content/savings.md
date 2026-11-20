@@ -65,7 +65,8 @@ treasury holdings, and Sky's governance sets the rate. zk.money takes nothing fr
 
 1. **Open Savings from Home** and choose **Add to Savings**, or open Move funds and pick the
    direction. Enter the amount Savings should receive. zk.money quotes the L1 fee and what Main
-   Account pays, which is the amount plus the fee.
+   Account pays, which is the amount plus the fee. If the current rate would take more than a year
+   to earn back the fee, the sheet says so.
 2. **Review.** The sheet shows the amount, the L1 fee, what Main Account pays, and the estimated
    time, usually about 40 minutes.
 3. **Accept the terms.** Savings is governed by zk.money's [Terms of Use](/terms) and Sky's

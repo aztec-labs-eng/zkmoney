@@ -22,7 +22,7 @@ A move pays three amounts, all in DAI. The port's `quote` prices them on L1 befo
 - **Release tip**: what the release pays the relayer that finalizes it on L1, net of the source's withdrawal subsidy.
 - **Escrow tip**: what the escrow pays whoever runs it.
 
-The burn's DAI value is the amount on a move in and the shares' redemption value on a move out. The release leaves `value - withdrawalFee - releaseTip` at the escrow, the run takes the escrow tip from it, and the destination receives the rest (`conversionOut`). The move sheet shows `value - conversionOut` as its L1 fee row, says how much of it is the protocol fee and who receives it ("Includes a $0.10 protocol fee paid to 0x…"), and shows what the destination receives. An amount that cannot cover the fees is refused with what they come to (`move.tipsExceedAmount`).
+The burn's DAI value is the amount on a move in and the shares' redemption value on a move out. The release leaves `value - withdrawalFee - releaseTip` at the escrow, the run takes the escrow tip from it, and the destination receives the rest (`conversionOut`). The move sheet shows `value - conversionOut` as its L1 fee row, says how much of it is the protocol fee and who receives it ("Includes a $0.10 protocol fee paid to 0x…"), and shows what the destination receives. A move in warns when the Savings rate takes more than a year to earn back its fee (`savingsFeePaybackNotice`). An amount that cannot cover the fees is refused with what they come to (`move.tipsExceedAmount`).
 
 ## Where the fee goes
 
