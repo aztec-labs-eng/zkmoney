@@ -11,12 +11,8 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import {
-  depositRows,
-  depositTokenRoutes,
-  useStore,
-  type SipaFundingToken,
-} from "@obsidion/front-core"
+import { depositRows, depositTokenRoutes, type SipaFundingToken } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { useSession } from "../../session/session"

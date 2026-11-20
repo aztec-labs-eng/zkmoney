@@ -1,8 +1,8 @@
 import { QueueStatus } from "@obsidion/core/constants"
 import type { Transaction } from "../types/transactions"
-import type { PaymentRequest } from "../engine/requests"
-import { l1WalletProvidersMatch, type ContactRow } from "../engine/contacts"
-import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/sipaDeposits"
+import type { PaymentRequest } from "../engine/messaging/requests"
+import { l1WalletProvidersMatch, type ContactRow } from "../engine/contacts/contacts"
+import { isUnfundedSipaDeposit, type SipaDeposit } from "../engine/deposits/sipaDeposits"
 import type { WithdrawalRecord } from "../core/services/bridge/types"
 import { normalizeTag } from "./normalizeTag"
 

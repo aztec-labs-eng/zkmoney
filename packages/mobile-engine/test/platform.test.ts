@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { bootWallet } from "../src/app/boot"
 import { readEngineConfig } from "../src/app/config"
-import { nativeHost, nativeSign } from "../src/platform/host"
+import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
 describe("engine config", () => {
@@ -10,9 +11,30 @@ describe("engine config", () => {
   })
 })
 
+describe("wallet boot", () => {
+  it("refuses to open the page's data without the app's store key, off the sandbox", async () => {
+    const config = { network: "testnet", profileUrl: "https://config.test/profile.json" }
+    const page = { query: () => undefined, now: Date.now } as never
+    await expect(bootWallet(config, page, {})).rejects.toMatchObject({ code: "config.invalid" })
+  })
+})
+
 describe("native host", () => {
   it("is absent in a plain browser", () => {
     expect(nativeHost({})).toBeUndefined()
+    expect(nativeHold({})).toBeUndefined()
+  })
+
+  it("tells the app when the page's work begins and when the last of it ends", () => {
+    const posted: unknown[] = []
+    const zkmEngine = { postMessage: (message: unknown) => Promise.resolve(posted.push(message)) }
+    const hold = nativeHold({ webkit: { messageHandlers: { zkmEngine } } })!
+    hold(true)
+    hold(false)
+    expect(posted).toEqual([
+      { kind: "work", body: "start" },
+      { kind: "work", body: "end" },
+    ])
   })
 
   it("posts each state to the app's handler as JSON text", () => {
@@ -22,6 +44,7 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
+      protocol: 1,
       build: "b",
       network: "sandbox",
       wallet: "loading",
@@ -56,5 +79,40 @@ describe("native signer", () => {
     const { posted, sign } = asked(reply)
     expect(await sign(new Uint8Array([0, 255, 16]))).toEqual(answer)
     expect(posted).toEqual([{ kind: "sign", body: "00ff10" }])
+  })
+})
+
+describe("native store key", () => {
+  const KEY = "00".repeat(31) + "ff"
+  const asked = (reply: unknown) => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (posted.push(message), Promise.resolve(reply)),
+    }
+    return { posted, key: nativeStoreKey({ webkit: { messageHandlers: { zkmEngine } } })! }
+  }
+
+  it("is absent in a plain browser", () => {
+    expect(nativeStoreKey({})).toBeUndefined()
+  })
+
+  it("reads the app's key as 32 bytes", async () => {
+    const { posted, key } = asked(KEY)
+    expect(Buffer.from(await key.read()).toString("hex")).toBe(KEY)
+    expect(posted).toEqual([{ kind: "storeKey" }])
+  })
+
+  it.each([
+    { name: "a short key", reply: "ff".repeat(31) },
+    { name: "text that is not hex", reply: "zz".repeat(32) },
+    { name: "no text", reply: null },
+  ])("refuses $name", async ({ reply }) => {
+    await expect(asked(reply).key.read()).rejects.toMatchObject({ code: "invariant" })
+  })
+
+  it("asks the app to forget its key", async () => {
+    const { posted, key } = asked(null)
+    await key.forget()
+    expect(posted).toEqual([{ kind: "forgetStoreKey" }])
   })
 })

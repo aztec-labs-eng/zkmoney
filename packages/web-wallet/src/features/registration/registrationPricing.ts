@@ -4,11 +4,11 @@ import { OxideSipaIntent, readDepositFee } from "@obsidion/sdk"
 import {
   deploymentSipaRoute,
   memoryStore,
-  useStore,
   type QueryEntry,
   type QueryFactory,
   type QueryState,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"

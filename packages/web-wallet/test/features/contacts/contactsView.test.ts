@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { Contact, ContactRow, InlineResolveResult } from "@obsidion/front-core"
+import type { Contact, ContactRow } from "@obsidion/front-core"
+import type { InlineResolveResult } from "@obsidion/front-core/react"
 import {
   addressKindLabel,
   contactDetail,

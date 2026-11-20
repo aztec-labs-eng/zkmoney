@@ -1,0 +1,149 @@
+package money.zk.walletengine
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import androidx.core.os.bundleOf
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/** An error the app's JavaScript receives, named as the iOS module names it. */
+internal class EngineException(code: String, message: String) : CodedException(code, message, null)
+
+class WalletEngineModule : Module() {
+  companion object {
+    /**
+     * One for the process. Reloading the app's JavaScript makes a new module, and a second page
+     * could not open the PXE's data while the first holds it.
+     */
+    private var host: EngineHost? = null
+
+    /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
+    private val creating = setOf("createPasskey")
+    /** The page's requests that take a recorded passkey answer, which a release build refuses. */
+    private val recorded = setOf("signIn", "createPasskeyFromRecord")
+
+    /** A debug build: one a person can attach a debugger to, which no store build is. */
+    internal fun debuggable(context: Context): Boolean =
+      (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    /** Whether the page's reply, an `EngineReply`, says the request went through. */
+    private fun accepted(reply: String): Boolean =
+      runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
+
+    private fun started(): EngineHost =
+      host ?: throw EngineException("WalletEngineNotStarted", "The wallet page has not started.")
+  }
+
+  private val context: Context
+    get() = appContext.reactContext ?: throw EngineException(
+      "WalletEngineNoContext", "The app has no context to host the wallet page yet.")
+
+  private fun activity(): Activity = appContext.currentActivity ?: throw EngineException(
+    "WalletEngineNoWindow", "The app has no window to hold the wallet page yet.")
+
+  override fun definition() = ModuleDefinition {
+    Name("WalletEngine")
+
+    Events("onState")
+
+    /** Starts the page if it is not running. Resolves with the page's last state, as JSON, or null. */
+    AsyncFunction("start") Coroutine { ->
+      withContext(Dispatchers.Main) {
+        val host = host ?: makeHost()
+        appContext.currentActivity?.let(host::attach)
+        host.onState = { json -> sendEvent("onState", bundleOf("state" to json)) }
+        host.state
+      }
+    }
+
+    AsyncFunction("request") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
+        // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+        if (method in recorded && !debuggable(context)) {
+          throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
+        }
+        started().request(method, params)
+      }
+    }
+
+    /**
+     * A payment the user has just confirmed: the page may ask the signed-in passkey for one
+     * signature while the request runs. Only a request the page's signing policy allows opens
+     * that window, and an action request only for the action it names.
+     */
+    AsyncFunction("requestSigned") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (SigningPolicy.bundled(context)?.signs(method, params) != true) {
+          throw EngineException("WalletEngineRefused", "$method takes no signature.")
+        }
+        host.signer.approving { host.request(method, params) }
+      }
+    }
+
+    /**
+     * A sign-up the user has just confirmed: the page may have Android create one passkey while the
+     * request runs, and read it once. The passkey it created signs from then on.
+     */
+    AsyncFunction("requestCreating") Coroutine { method: String, params: String ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        if (method !in creating) throw EngineException("WalletEngineRefused", "$method creates no passkey.")
+        val (reply, created) = host.creator.approving { host.request(method, params) }
+        // The page creates a passkey only while no account is signed in, and the account that
+        // follows opens with it.
+        if (accepted(reply) && created != null) host.signer.credential = created
+        reply
+      }
+    }
+
+    /** The bundled page's passkey domain, null when it names none. */
+    Function("passkeyDomain") {
+      PasskeyRequest.bundled(context)?.rpId
+    }
+
+    /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
+     * dismissed the sheet. */
+    AsyncFunction("signInWithPasskey") Coroutine { ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        val request = PasskeyRequest.bundled(context) ?: throw EngineException(
+          "WalletEnginePasskeyUnavailable", "This build cannot ask Android for a passkey.")
+        val asked = PasskeyPrompt(activity()).ask(request) ?: return@withContext null
+        val reply = host.request("signIn", asked.first)
+        // The passkey of the account the page holds signs its payments. A sign-in the page
+        // refused leaves the account it held, and its passkey, as they were.
+        if (accepted(reply)) host.signer.credential = asked.second
+        reply
+      }
+    }
+
+    /** An activity made again, as after Android ended it in the background, takes the web view. */
+    OnActivityEntersForeground {
+      val activity = appContext.currentActivity ?: return@OnActivityEntersForeground
+      host?.attach(activity)
+    }
+  }
+
+  private fun makeHost(): EngineHost {
+    val activity = activity()
+    if (!EnginePage.bundled(activity.assets)) {
+      throw EngineException(
+        "WalletEnginePageMissing",
+        "The app was built without the wallet page. Run `pnpm engine:sync`, then build it again.")
+    }
+    if (!EngineHost.supported()) {
+      throw EngineException(
+        "WalletEngineWebViewOutdated",
+        "This phone's Android System WebView is too old to host the wallet. Update it from Google Play.")
+    }
+    return EngineHost(activity).also { host = it }
+  }
+}

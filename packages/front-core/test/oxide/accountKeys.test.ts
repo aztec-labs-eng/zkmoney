@@ -8,8 +8,8 @@ import { passkeyMetadata } from "@oxide/oxide-client/add_passkey.js"
 import type { AuthKeyEntry } from "@oxide/l1-contracts"
 import { hexToBytes, type Address, type Hex } from "viem"
 import { describe, expect, it } from "vitest"
-import { queries, type QueryState } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries, type QueryState } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 import {
   accountKeys,
   selectKeyList,

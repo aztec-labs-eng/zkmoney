@@ -1,12 +1,15 @@
 // A registration's refund read off L1 receipts and balances, over the real stores.
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, type Address, type Hex } from "viem"
-import { openDatabase, type Database } from "../../src/engine/database"
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { encodeRecord, loadRecords } from "../../src/engine/persistentStore"
-import type { PendingRegistrationRecord } from "../../src/engine/registrationRecord"
-import { createRegistrations, latestRegistration } from "../../src/engine/registrations"
-import { createSipaDeposits, type SipaDeposit } from "../../src/engine/sipaDeposits"
+import { openDatabase, type Database } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
+import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
+import {
+  createRegistrations,
+  latestRegistration,
+} from "../../src/engine/registration/registrations"
+import { createSipaDeposits, type SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
 import {
   createRegistrationRecovery,
   registrationNeedsRefund,

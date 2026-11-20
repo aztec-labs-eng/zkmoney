@@ -1,4 +1,4 @@
-import { mapRange } from "../../../front-core/src/engine/mapRange"
+import { mapRange } from "../../../front-core/src/engine/store/mapRange"
 import { stateMap } from "../../../front-core/test/engine/stateMap"
 import type { WalletDb, WalletDbBackend, WalletOp } from "../../src/platform/storage/walletStorage"
 

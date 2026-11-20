@@ -1,5 +1,5 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import type { BadgeTone, IconName } from "@obsidion/mobile-ds"
+import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { exactDollars } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
@@ -100,36 +100,58 @@ export interface RowView {
   counterparty: string
   amount: string
   status?: Badge
+  /** The row's disc. */
+  mark: { icon: IconName; tone: ActivityTone }
+  /** Whoever the funds moved with, or the item's glyph: what its detail sheet shows over its title. */
   avatar: { name: string } | { icon: IconName }
 }
 
-/** What an item's row shows, as the web wallet's activity row. */
+/** The tones whose item still waits on something: its row's disc reads as on its way. */
+const WAITING: readonly BadgeTone[] = ["pending", "awaitingClaim", "request"]
+
+/** The row's disc: which way the funds moved, or a paylink's link, colored by where they stand. */
+function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] {
+  const icon =
+    item.kind === "paylink"
+      ? "link"
+      : item.direction === "in"
+      ? "arrow-down-left"
+      : "arrow-up-right"
+  if (status?.tone === "failed") return { icon, tone: "failed" }
+  if (item.pending || (status && WAITING.includes(status.tone))) return { icon, tone: "pending" }
+  return { icon, tone: item.direction === "in" ? "credit" : "debit" }
+}
+
+/** What an item's row shows: the redesign's activity row. */
 export function rowView(item: ActivityItem): RowView {
-  switch (item.kind) {
-    case "transfer": {
-      const counterparty = counterpartyName(item)
-      return {
-        counterparty,
-        amount: signed(item),
-        status: badge(stateLabel(item.state)),
-        avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
+  const view = ((): Omit<RowView, "mark"> => {
+    switch (item.kind) {
+      case "transfer": {
+        const counterparty = counterpartyName(item)
+        return {
+          counterparty,
+          amount: signed(item),
+          status: badge(stateLabel(item.state)),
+          avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
+        }
       }
+      case "paylink":
+        return {
+          counterparty: item.title,
+          amount: signed(item),
+          status: badge(item.label),
+          avatar: { icon: "link" },
+        }
+      case "deposit":
+        return {
+          counterparty: copy.counterparty.deposit,
+          amount: signed(item),
+          status: badge(item.label),
+          avatar: { icon: "arrow-down-circle" },
+        }
     }
-    case "paylink":
-      return {
-        counterparty: item.title,
-        amount: signed(item),
-        status: badge(item.label),
-        avatar: { icon: "link" },
-      }
-    case "deposit":
-      return {
-        counterparty: copy.counterparty.deposit,
-        amount: signed(item),
-        status: badge(item.label),
-        avatar: { icon: "arrow-down-circle" },
-      }
-  }
+  })()
+  return { ...view, mark: markOf(item, view.status) }
 }
 
 export interface SheetHead {

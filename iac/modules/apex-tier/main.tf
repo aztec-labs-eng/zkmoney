@@ -15,6 +15,9 @@ terraform {
 
 locals {
   apex = var.hosts[0]
+  # The short-link paths function/apex-site.js redirects, as iOS 14+ AASA components: an app the
+  # AASA lists under applinks opens these links instead of Safari.
+  link_components = [for path in ["/p", "/r", "/connect", "/pay/?*"] : { "/" = path }]
 }
 
 resource "aws_cloudfront_function" "apex_links" {
@@ -27,19 +30,31 @@ resource "aws_cloudfront_function" "apex_links" {
     # A JS literal: each well-known path the apex answers, to a string holding its JSON document.
     well_known = jsonencode({
       for uri, document in {
-        "/.well-known/assetlinks.json" = length(var.android_apps) == 0 ? null : jsonencode([
-          for app in var.android_apps : {
+        # Passkeys (get_login_creds) and app links (handle_all_urls), one statement per app and relation.
+        "/.well-known/assetlinks.json" = length(var.android_apps) + length(var.android_link_apps) == 0 ? null : jsonencode(concat(
+          [for app in var.android_apps : {
             relation = ["delegate_permission/common.get_login_creds"]
             target = {
               namespace                = "android_app"
               package_name             = app.package_name
               sha256_cert_fingerprints = app.sha256_cert_fingerprints
             }
-          }
-        ])
-        "/.well-known/apple-app-site-association" = length(var.ios_apps) == 0 ? null : jsonencode({
-          webcredentials = { apps = var.ios_apps }
-        })
+          }],
+          [for app in var.android_link_apps : {
+            relation = ["delegate_permission/common.handle_all_urls"]
+            target = {
+              namespace                = "android_app"
+              package_name             = app.package_name
+              sha256_cert_fingerprints = app.sha256_cert_fingerprints
+            }
+          }],
+        ))
+        "/.well-known/apple-app-site-association" = length(var.ios_apps) + length(var.ios_link_apps) == 0 ? null : jsonencode(merge(
+          length(var.ios_link_apps) == 0 ? {} : {
+            applinks = { details = [{ appIDs = var.ios_link_apps, components = local.link_components }] }
+          },
+          length(var.ios_apps) == 0 ? {} : { webcredentials = { apps = var.ios_apps } },
+        ))
       } : uri => document if document != null
     })
   })

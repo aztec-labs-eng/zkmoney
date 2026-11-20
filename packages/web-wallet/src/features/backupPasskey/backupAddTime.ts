@@ -9,7 +9,6 @@ import {
   DEFAULT_PROOF_LATENCY,
   serviceStatus,
   UNREAD,
-  useStore,
   type BackupAddRelease,
   type BackupRotationRecord,
   type BurnDurations,
@@ -18,6 +17,7 @@ import {
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimator,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { withTimeout } from "../../lib/withTimeout"
 import { useSession, type Session } from "../../session/session"

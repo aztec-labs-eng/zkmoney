@@ -1,9 +1,10 @@
+import { readdirSync } from "node:fs"
 import { migrated } from "@obsidion/lint-config"
 
-export default migrated({
+const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
-  effectPrimitives: ["src/hooks/useAfter.ts", "src/hooks/useLookup.ts"],
+  effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
   pageTime: [
     "src/engine/**/*.ts",
     "src/core/services/holdings/*.ts",
@@ -31,12 +32,7 @@ export default migrated({
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
   ],
-  react: [
-    "src/hooks/useStore.ts",
-    "src/hooks/useResource.ts",
-    "src/hooks/createAccount.ts",
-    "src/hooks/useAfter.ts",
-  ],
+  react: ["src/react/useStore.ts", "src/react/useResource.ts", "src/react/useAfter.ts"],
   tests: [
     "test/engine/**/*.ts",
     "test/hooks/useStore.test.tsx",
@@ -62,3 +58,45 @@ export default migrated({
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],
 })
+
+// React stays in src/react/ and images in src/assets/, so `./headless` reaches neither
+// (scripts/check-headless.mjs checks the whole graph). src/react/ imports files, not barrels.
+const folder = (name) => `^\\.\\.?/(?:\\.\\./)*${name}(?:/.*)?$`
+const REACT = [
+  {
+    regex: "^(react|react-dom|react-router-dom)(/.*)?$",
+    message: "React code lives in src/react/.",
+  },
+  { regex: folder("react"), message: "Only src/react/ imports src/react/." },
+]
+const SELF = {
+  regex: "^@obsidion/front-core(/.*)?$",
+  message: "Import front-core's own files by path.",
+}
+const IMAGES = [
+  { regex: "\\.(png|svg|jpe?g|gif|webp)$", message: "Images live in src/assets/." },
+  { regex: folder("assets"), message: "Only src/assets/ imports src/assets/." },
+]
+const barrels = readdirSync(new URL("src", import.meta.url), { recursive: true })
+  .filter((file) => /(^|\/)index\.ts$/.test(file))
+  .map((file) => file.replace(/\/?index\.ts$/, ""))
+const BARRELS = [
+  {
+    regex: `^\\.\\.?(?:/(?:${["headless", ...barrels].filter(Boolean).join("|")}))?(?:/index)?$`,
+    message: "src/react/ imports the file that defines a name, not a barrel.",
+  },
+]
+const restrict = (patterns) => ({
+  "@typescript-eslint/no-restricted-imports": ["error", { patterns: [SELF, ...patterns] }],
+})
+
+export default [
+  ...lint,
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/react/**", "src/assets/**"],
+    rules: restrict([...REACT, ...IMAGES]),
+  },
+  { files: ["src/react/**/*.{ts,tsx}"], rules: restrict([...IMAGES, ...BARRELS]) },
+  { files: ["src/assets/**/*.{ts,tsx}"], rules: restrict(REACT) },
+]

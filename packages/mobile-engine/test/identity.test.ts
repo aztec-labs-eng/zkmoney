@@ -3,7 +3,7 @@ import {
   L1IdentityUnavailableError,
   PortalIdentityMismatchError,
   type NodeIdentityInfo,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { checkedIdentity } from "../src/app/identity"
 

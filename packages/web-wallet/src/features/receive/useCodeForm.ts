@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { amountError, decimalInput } from "../../ui/format"
-import { useLookup } from "@obsidion/front-core"
+import { useLookup } from "@obsidion/front-core/react"
 import type { ReceiveCode } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import type { CodeForm } from "./receiveCode"

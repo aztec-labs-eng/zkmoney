@@ -1,6 +1,6 @@
 import type { Address } from "viem"
 import { WalletError } from "../engine/errors"
-import type { Query, QueryFactory, QueryState } from "../engine/query"
+import type { Query, QueryFactory, QueryState } from "../engine/runtime/query"
 import type { OxideIdentityOutcome } from "./oxideIdentityGeneration"
 import type { OxideL1Reader } from "./oxideRegistration"
 import { MAX_PASSKEY_CANDIDATES, authKeyPubkeyHex } from "./passkeyCredentialByTag"

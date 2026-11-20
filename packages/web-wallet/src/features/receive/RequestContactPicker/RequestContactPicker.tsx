@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react"
-import { normalizeTag, useStore } from "@obsidion/front-core"
+import { normalizeTag } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useContactDirectory } from "../../../session/contacts"
 import { ContactRow, TextField, avatarColors } from "@obsidion/web-ds"
 import { filterContacts } from "../../contacts/contactsView"
