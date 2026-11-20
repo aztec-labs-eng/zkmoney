@@ -369,10 +369,12 @@ export function DevMock({
     )
   if (area === "potato" && screens.hotPotato)
     return (
-      <HotPotatoLinkView
-        link={decodeHotPotatoInline(screens.hotPotato)}
-        fragment={screens.hotPotato}
-      />
+      <GameLinkFrame>
+        <HotPotatoLinkView
+          link={decodeHotPotatoInline(screens.hotPotato)}
+          fragment={screens.hotPotato}
+        />
+      </GameLinkFrame>
     )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }

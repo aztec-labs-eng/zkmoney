@@ -6,7 +6,6 @@ import { useStore } from "@obsidion/front-core/react"
 import { encodeHotPotatoInline, resolveShortHotPotato, type HotPotatoLink } from "@obsidion/sdk"
 import { enteredIdentity } from "../../../../session/account"
 import { chainOf, useSession } from "../../../../session/session"
-import { OnboardingLayout } from "../../../../ui/OnboardingLayout"
 import { BootSplash } from "../../../../ui/PxeBoot"
 import { useShortLinkLookup } from "../../../shortLinks"
 import { HotPotatoScreen } from "../HotPotatoScreen/HotPotatoScreen"
@@ -34,9 +33,5 @@ export function HotPotatoLinkView({ link, fragment }: { link: HotPotatoLink; fra
   const [account] = useState(
     () => enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId) !== null,
   )
-  return (
-    <OnboardingLayout>
-      <HotPotatoScreen key={fragment} link={link} fragment={fragment} account={account} />
-    </OnboardingLayout>
-  )
+  return <HotPotatoScreen key={fragment} link={link} fragment={fragment} account={account} />
 }

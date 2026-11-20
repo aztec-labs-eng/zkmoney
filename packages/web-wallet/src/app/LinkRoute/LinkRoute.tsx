@@ -4,12 +4,21 @@
  */
 import { useMemo, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
-import { decodeDoublerInline, decodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import {
+  decodeDoublerInline,
+  decodeHotPotatoInline,
+  decodeLinkFragment,
+  LinkKind,
+} from "@obsidion/sdk"
 import { useSession } from "../../session/session"
 import {
   DoublerLinkView,
   ShortDoublerView,
 } from "../../features/doubler/DoublerLinkView/DoublerLinkView"
+import {
+  HotPotatoLinkView,
+  ShortHotPotatoView,
+} from "../../features/doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
 import { InvitationChrome } from "../../features/onboarding/InvitationChrome"
 import { LinkViewScreen } from "../../features/paylink/LinkViewScreen"
 import styles from "./LinkRoute.module.css"
@@ -24,6 +33,13 @@ export function LinkRoute() {
       return undefined
     }
   }, [fragment])
+  const hotPotato = useMemo(() => {
+    try {
+      return decodeHotPotatoInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
   if (short?.kind === LinkKind.Doubler)
     return (
       <GameLinkFrame>
@@ -34,6 +50,18 @@ export function LinkRoute() {
     return (
       <GameLinkFrame>
         <DoublerLinkView link={doubler} fragment={fragment} />
+      </GameLinkFrame>
+    )
+  if (short?.kind === LinkKind.HotPotato)
+    return (
+      <GameLinkFrame>
+        <ShortHotPotatoView seed={short.seed} />
+      </GameLinkFrame>
+    )
+  if (hotPotato)
+    return (
+      <GameLinkFrame>
+        <HotPotatoLinkView link={hotPotato} fragment={fragment} />
       </GameLinkFrame>
     )
   return <LinkViewScreen />
