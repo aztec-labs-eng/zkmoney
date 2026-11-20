@@ -36,10 +36,3 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2208: the e2e harness's analytics stub (support/outside.ts:58) can find its request already handled, and
-  # route.fulfill throws. Remove this entry once ZKM-2208 finds and fixes the cause.
-  - regex: 'web-wallet e2e/payments/send\.spec\.ts'
-    error_regex: 'route\.fulfill: Route is already handled!'
-    retry: true
-    channel: *ci_channel
-    owners: [*Cheetah0x]
