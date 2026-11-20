@@ -16,9 +16,8 @@ import {
   type Session,
   type SessionDeps,
 } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { useSessionOf } from "@obsidion/front-core/react"
 import type { CommitSecretInput, ObsidionAccount } from "@obsidion/sdk"
-import { useEffect } from "react"
 import type { DeviceState } from "../platform/storage/deviceKeys"
 import { WEB_STORAGE_PREFIX } from "../platform/storage/storageKeys"
 
@@ -182,17 +181,4 @@ export function signedInAccount(
 }
 
 /** The open session; a view renders only once boot opens one. */
-export function useSession(): Session {
-  const open = useStore(current.readonly)
-  if (!open) throw new WalletError("unknown", "no session is open")
-  return open
-}
-
-/** Builds the session's token and TEE signer once `ready`; they stay up for the session. */
-export function useStartAssets(ready: boolean): void {
-  const { assetsWanted } = useSession()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    if (ready) assetsWanted.set(true)
-  }, [ready, assetsWanted])
-}
+export const useSession = (): Session => useSessionOf(current.readonly)
