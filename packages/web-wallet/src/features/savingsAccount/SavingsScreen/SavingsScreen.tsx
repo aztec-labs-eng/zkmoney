@@ -46,10 +46,8 @@ import {
   ActivityDetailHost,
   useActivityHost,
 } from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
-import {
-  SavingsFeedEntry,
-  useVaultFaces,
-} from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { SavingsFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { useVaultFaces } from "../../savings/vaultFaces"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"

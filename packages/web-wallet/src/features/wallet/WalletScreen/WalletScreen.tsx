@@ -53,8 +53,8 @@ import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import {
   ActivityFeedEntry,
   RequestFeedEntry,
-  useVaultFaces,
 } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
+import { useVaultFaces } from "../../savings/vaultFaces"
 import { fmt } from "../../../lib/fmt"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
@@ -276,7 +276,11 @@ function Wallet() {
           ) : (
             <div className={styles.rows}>
               {transactions.slice(0, PREVIEW_ROWS).map((item) => (
-                <ActivityFeedEntry key={item.id} item={item} vaults={vaultNames} />
+                <ActivityFeedEntry
+                  key={item.id}
+                  item={item}
+                  source={{ vaults: vaultNames, config: page.config, ensNames: page.chain.ensName }}
+                />
               ))}
               {transactions.length === 0 && (
                 <span className={styles.empty}>{copy.noTransactions}</span>

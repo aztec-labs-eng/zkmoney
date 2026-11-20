@@ -1,4 +1,3 @@
-import { useMemo } from "react"
 import {
   ActivityFeedRow,
   GradientInitialAvatar,
@@ -8,11 +7,6 @@ import {
 import type { FeedItem, MoveItem } from "@obsidion/front-core"
 import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
-// eslint-disable-next-line local/ui-session -- ZKM-1668
-import { useSession } from "../../../session/session"
-import { selectHoldingRows } from "../../../features/savings/holdingRows"
-import { holdingFace } from "../../../features/savings/HoldingLineRow/HoldingLineRow"
-import { useSavings } from "../../../features/savings/useSavings"
 import moveRowCopy from "../../../features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import { rowTimestamp } from "../../format"
 import { useRequestRow, useRowBehavior, type Of } from "../ActivityRow/ActivityRow"
@@ -24,7 +18,6 @@ import {
   type ActivityType,
 } from "../../../features/activity/activityView"
 import { CoinIcon } from "../../CoinIcon/CoinIcon"
-import { ICONS } from "../../CoinIcon/coinIcons"
 import { usePhoneLayout } from "../../usePhoneLayout"
 import {
   entryLine,
@@ -33,32 +26,12 @@ import {
   rowFigure,
   rowTitle,
   type EntryWords,
-  type VaultFace,
   type VaultFaces,
+  type WordsContext,
 } from "./entryWords"
 import copy from "./ActivityFeedEntry.copy"
 
 export type { VaultFace, VaultFaces } from "./entryWords"
-
-/** Savings' vaults, named as the Savings page names them. */
-export function useVaults(): readonly ({ id: string } & VaultFace)[] {
-  const savings = useSavings()
-  const { holdingCopy } = useSession().page.config
-  return useMemo(
-    () =>
-      selectHoldingRows(savings, holdingCopy).map((row) => ({
-        id: row.id,
-        name: holdingFace(row).title,
-        coin: row.symbol === undefined ? undefined : ICONS[row.symbol],
-      })),
-    [savings, holdingCopy],
-  )
-}
-
-export function useVaultFaces(): VaultFaces {
-  const vaults = useVaults()
-  return useMemo(() => new Map(vaults.map((v) => [v.id, v])), [vaults])
-}
 
 const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
   sent: { icon: "arrow-right-up-line", tone: "out" },
@@ -68,12 +41,18 @@ const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
   moves: { icon: "arrow-left-right-fill", tone: "move" },
 }
 
-function useWords(item: FeedItem, vaults: VaultFaces): EntryWords {
+/** What a feed entry reads from the wallet, handed down by the feature that renders it. */
+export interface EntrySource {
+  vaults: VaultFaces
+  config: WordsContext["config"]
+  ensNames: Parameters<typeof useEnsName>[1]
+}
+
+function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): EntryWords {
   const host = useActivityHost()
-  const { page } = useSession()
   const recipient = item.kind === "withdrawal" ? item.record.recipient : undefined
-  const ensName = useEnsName(recipient, page.chain.ensName)
-  return entryWords(item, { host, config: page.config, ensName: ensName ?? undefined, vaults })
+  const ensName = useEnsName(recipient, ensNames)
+  return entryWords(item, { host, config, ensName: ensName ?? undefined, vaults })
 }
 
 /** Each kind's button name, as the feed's rows have always named it. */
@@ -147,8 +126,8 @@ function Entry({ item, words, type }: { item: FeedItem; words: EntryWords; type:
 }
 
 /** One entry of Main's feed, in the Activity page's row. */
-export function ActivityFeedEntry({ item, vaults }: { item: FeedItem; vaults: VaultFaces }) {
-  const words = useWords(item, vaults)
+export function ActivityFeedEntry({ item, source }: { item: FeedItem; source: EntrySource }) {
+  const words = useWords(item, source)
   return <Entry item={item} words={words} type={activityType(item) ?? "received"} />
 }
 
