@@ -4,8 +4,6 @@ import {
   projectSavings,
   projectSavingsMonthly,
   projectValueAtomic,
-  savingsFeePaybackNotice,
-  savingsFeePaybackYears,
   savingsVaultSwapGain,
   savingsValue,
 } from "../../../src/core/services/savings/savingsMath"
@@ -87,49 +85,5 @@ describe("projectSavings", () => {
   it("grows nothing at a zero rate", () => {
     const [row] = projectSavings(100, 10, 1, 0n)
     expect(row).toEqual({ year: 1, added: 220, earned: 0, balance: 220 })
-  })
-})
-
-describe("savingsFeePaybackYears", () => {
-  const DOLLAR = 10n ** 18n
-  /** 3.8% a year, at `RATE_SCALE`. */
-  const SKY = 38n * 10n ** 15n
-
-  it("takes about 14 years for $1.00 at 3.8% to earn back a $0.66 fee", () => {
-    const years = savingsFeePaybackYears(DOLLAR, (66n * DOLLAR) / 100n, SKY)
-    expect(years).toBeCloseTo(13.59, 2)
-  })
-
-  it("pays back sooner on a larger amount", () => {
-    const fee = (66n * DOLLAR) / 100n
-    const small = savingsFeePaybackYears(10n * DOLLAR, fee, SKY)!
-    const large = savingsFeePaybackYears(1000n * DOLLAR, fee, SKY)!
-    expect(large).toBeLessThan(small)
-    expect(large).toBeCloseTo(Math.log1p(0.00066) / Math.log1p(0.038), 10)
-  })
-
-  it("is zero with no fee, and never with no amount or no rate", () => {
-    expect(savingsFeePaybackYears(DOLLAR, 0n, SKY)).toBe(0)
-    expect(savingsFeePaybackYears(0n, DOLLAR, SKY)).toBeUndefined()
-    expect(savingsFeePaybackYears(DOLLAR, DOLLAR, 0n)).toBeUndefined()
-    expect(savingsFeePaybackYears(DOLLAR, DOLLAR, -SKY)).toBeUndefined()
-  })
-})
-
-describe("savingsFeePaybackNotice", () => {
-  const DOLLAR = 10n ** 18n
-  const SKY = 38n * 10n ** 15n
-  const FEE = (66n * DOLLAR) / 100n
-
-  it("warns of a move whose first year's earnings do not cover its fee", () => {
-    expect(savingsFeePaybackNotice(DOLLAR, FEE, SKY)).toBeCloseTo(13.59, 2)
-    // $17 at 3.8% earns about $0.65 a year: just short of the fee.
-    expect(savingsFeePaybackNotice(17n * DOLLAR, FEE, SKY)).toBeGreaterThan(1)
-  })
-
-  it("stays quiet once a year covers the fee, and when the rate says nothing", () => {
-    expect(savingsFeePaybackNotice(18n * DOLLAR, FEE, SKY)).toBeUndefined()
-    expect(savingsFeePaybackNotice(1000n * DOLLAR, FEE, SKY)).toBeUndefined()
-    expect(savingsFeePaybackNotice(DOLLAR, FEE, 0n)).toBeUndefined()
   })
 })

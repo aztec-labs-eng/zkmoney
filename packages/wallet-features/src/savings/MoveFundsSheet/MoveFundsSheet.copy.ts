@@ -43,9 +43,4 @@ export default {
   estimatedTime: "Estimated time",
   keepOpen: "Keep this tab open until the move is sent.",
   confirm: "Confirm move",
-  // Proposed copy, pending review.
-  payback:
-    "Heads up: at {apy} APY, {amount} takes about {years} to earn back the {fee} fee. Adding more at once pays off sooner.",
-  // Proposed copy, pending review.
-  paybackYears: { one: "a year", many: "{n} years", over: "more than 100 years" },
 } as const
