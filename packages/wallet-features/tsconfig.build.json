@@ -4,10 +4,9 @@
     "rootDir": "src",
     "outDir": "dist",
     "forceConsistentCasingInFileNames": true,
-    "noUncheckedIndexedAccess": true,
-    // The web wallet and the React Native app both run this code, the app in Hermes: no DOM and no
-    // Node types.
-    "lib": ["ES2022"],
+    // Typecheck reads front-core's source under these options, so they match front-core's. Lint
+    // keeps browser globals out, and the Hermes check proves the app can run what Metro bundles.
+    // No Node types.
     "types": []
   },
   "include": ["src/**/*.ts"],
