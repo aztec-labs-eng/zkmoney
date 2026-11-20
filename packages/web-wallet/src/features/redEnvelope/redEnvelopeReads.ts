@@ -177,7 +177,11 @@ export function sessionRedEnvelope({
   const settle = async (fragment: string): Promise<boolean> => {
     const result = await runBackgroundOperation(
       operating().session,
-      { operationId: crypto.randomUUID(), flow: "red-envelope-settle", summary: copy.settleSummary },
+      {
+        operationId: crypto.randomUUID(),
+        flow: "red-envelope-settle",
+        summary: copy.settleSummary,
+      },
       async (op) => (await client(fragment)).settle(sendOptions(op)),
     )
     if (result.mine === undefined) return false
@@ -192,7 +196,9 @@ export function sessionRedEnvelope({
       operating().session,
       { operationId: crypto.randomUUID(), flow: "red-envelope-sweep", summary: copy.sweepSummary },
       async (op) =>
-        (await client(fragment)).sweep({
+        (
+          await client(fragment)
+        ).sweep({
           operationId: op.operationId,
           onTxHash: async (hash) => {
             txHash = hash
@@ -229,7 +235,8 @@ export function sessionRedEnvelope({
           f.busy = false
           if (done === undefined) {
             f.failures++
-            f.retryAt = now() + Math.min(SETTLE_RETRY_MAX_MS, SETTLE_RETRY_MS * 2 ** (f.failures - 1))
+            f.retryAt =
+              now() + Math.min(SETTLE_RETRY_MAX_MS, SETTLE_RETRY_MS * 2 ** (f.failures - 1))
           } else f.failures = 0
           if (done) f.stop()
           entry.refresh()

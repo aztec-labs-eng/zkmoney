@@ -3,7 +3,8 @@
  * rising on a card. The count, the flap, the card and the burst run on CSS alone, and only on the reveal itself.
  */
 import type { CSSProperties } from "react"
-import { CENT, envelopeAmount } from "../redEnvelope"
+import { SHARE_UNIT } from "@obsidion/sdk"
+import { envelopeAmount } from "../redEnvelope"
 import copy from "./EnvelopeArt.copy"
 import styles from "./EnvelopeArt.module.css"
 
@@ -25,8 +26,11 @@ export function EnvelopeArt({
   /** The reveal ended. */
   onRevealed?: () => void
 }) {
-  const cents = share ? share.amount / CENT : 0n
-  const count = { "--envelope-dollars": String(cents / 100n), "--envelope-cents": String(cents % 100n) } as CSSProperties
+  const cents = share ? share.amount / SHARE_UNIT : 0n
+  const count = {
+    "--envelope-dollars": String(cents / 100n),
+    "--envelope-cents": String(cents % 100n),
+  } as CSSProperties
   return (
     <div
       className={[styles.art, styles[stage], animate ? styles.animate : ""].join(" ")}

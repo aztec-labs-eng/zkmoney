@@ -37,7 +37,7 @@ export function EnvelopeGames() {
   const operations = useStore(session.operations.view)
   const classId = useStore(session.redEnvelope.classId())
   const open = (record: RedEnvelopeRecord) =>
-    void bestEffort("doubler.invalidLink", envelopeFragment(record)).then(
+    void bestEffort("redEnvelope.invalidLink", envelopeFragment(record)).then(
       (fragment) => fragment && navigate(`/link#${fragment}`),
     )
 

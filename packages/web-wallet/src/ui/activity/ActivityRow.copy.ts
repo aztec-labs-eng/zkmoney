@@ -21,6 +21,10 @@ export default {
     doublerWon: "Won on {side}",
     doublerLost: "Lost on {side}",
     doublerClaim: "Double-or-nothing winnings",
+    // Proposed copy for the red envelope rows, pending review.
+    redEnvelopeOpen: "Red envelope sent",
+    redEnvelopeShare: "Red envelope share",
+    redEnvelopeRefund: "Red envelope returned",
     heads: "heads",
     tails: "tails",
   },

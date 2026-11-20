@@ -53,6 +53,7 @@ import {
   type RegistryTagResolution,
   type SipaRecordRoute,
   type DoublerPayload,
+  type RedEnvelopePayload,
 } from "@obsidion/front-core"
 import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
@@ -564,6 +565,8 @@ export interface PageLoaders {
   redEnvelopeClient: (link: RedEnvelopeLink) => RedEnvelopeClient
   /** The class this build opens envelopes with. */
   redEnvelopeClassId: () => Promise<string>
+  /** The network and token a red envelope operation's row files under. */
+  redEnvelopeRowBase: () => Promise<Pick<RedEnvelopePayload, "networkId" | "token">>
   /** Opens a new red envelope, saving it through `save` before the send. */
   redEnvelopeOpen: (
     terms: RedEnvelopeParams,

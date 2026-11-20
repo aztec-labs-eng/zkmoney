@@ -67,7 +67,11 @@ export function openEnvelopeFlow(
       try {
         await runOperation(
           session,
-          { operationId: crypto.randomUUID(), flow: "red-envelope-claim", summary: copy.claimSummary },
+          {
+            operationId: crypto.randomUUID(),
+            flow: "red-envelope-claim",
+            summary: copy.claimSummary,
+          },
           async (op) => {
             const options = sendOptions(op)
             return (await redEnvelope.client(fragment)).claim({
@@ -83,7 +87,11 @@ export function openEnvelopeFlow(
         entry.refresh()
       } catch (e) {
         entry.refresh()
-        dispatch(isFlowCancelled(e) ? { type: "cancelled" } : { type: "claimFailed", code: failureCodeOf(e) })
+        dispatch(
+          isFlowCancelled(e)
+            ? { type: "cancelled" }
+            : { type: "claimFailed", code: failureCodeOf(e) },
+        )
       }
     },
     async refund() {
@@ -94,7 +102,10 @@ export function openEnvelopeFlow(
       try {
         // The sender gets the rest back: a row of its own. Anyone else only sends it.
         const row = view.fromMe
-          ? ({ kind: "red-envelope-refund", payload: await redEnvelope.payload(fragment, rest) } as const)
+          ? ({
+              kind: "red-envelope-refund",
+              payload: await redEnvelope.payload(fragment, rest),
+            } as const)
           : {}
         await runOperation(
           session,

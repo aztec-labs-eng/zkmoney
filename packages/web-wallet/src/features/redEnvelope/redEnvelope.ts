@@ -14,9 +14,6 @@ export function envelopeAmount(atomic: bigint): string {
   return usdAtomicFloor(atomic, DEFAULT_DECIMALS)
 }
 
-/** One cent in base units: the smallest share. */
-export const CENT = 10n ** BigInt(DEFAULT_DECIMALS - 2)
-
 /** `0:07` under an hour, `23:59:12` above. */
 export function clock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000))
@@ -47,7 +44,9 @@ export const openedCount = (view: Pick<RedEnvelopeView, "config" | "state">): nu
  * The drand round that decides this wallet's waiting claim: the next settle's when the claim is among the claims that
  * settle takes, else its own. Undefined with no claim waiting, or until its block is found.
  */
-export function claimRound(view: Pick<RedEnvelopeView, "mine" | "pending" | "nextRound">): bigint | undefined {
+export function claimRound(
+  view: Pick<RedEnvelopeView, "mine" | "pending" | "nextRound">,
+): bigint | undefined {
   const { mine, pending, nextRound } = view
   if (mine?.status !== "pending") return undefined
   const place = pending.findIndex((claim) => claim.mine)

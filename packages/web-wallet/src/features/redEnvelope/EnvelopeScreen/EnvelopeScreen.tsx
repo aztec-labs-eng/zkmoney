@@ -56,7 +56,8 @@ export function EnvelopeScreen({
   const scene = envelopeScene(view, account, now)
   const opening = s.phase === "claiming" || s.phase === "waiting" || scene.kind === "opening"
   const share = s.share ?? (scene.kind === "opened" ? scene : undefined)
-  const shown = share && (s.phase === "revealing" || s.phase === "revealed" || scene.kind === "opened")
+  const shown =
+    share && (s.phase === "revealing" || s.phase === "revealed" || scene.kind === "opened")
   const rest = envelopeAmount(state.remaining)
   const done = () => navigate("/")
   const linkRow = (
@@ -119,7 +120,11 @@ export function EnvelopeScreen({
     actions = <PrimaryGradientButton title={copy.done} onClick={done} testId="envelope-done" />
   } else if (scene.kind === "refunded") {
     title = copy.closed
-    lines = [fmt(view.fromMe ? copy.refundedYours : copy.refunded, { amount: envelopeAmount(scene.amount) })]
+    lines = [
+      fmt(view.fromMe ? copy.refundedYours : copy.refunded, {
+        amount: envelopeAmount(scene.amount),
+      }),
+    ]
     actions = <PrimaryGradientButton title={copy.done} onClick={done} testId="envelope-done" />
   } else if (scene.kind === "expired") {
     title = copy.closed
@@ -147,7 +152,11 @@ export function EnvelopeScreen({
     else if (scene.kind === "visitor") {
       lines = [...lines, copy.visitorNote]
       actions = (
-        <PrimaryGradientButton title={copy.signUp} onClick={() => navigate("/")} testId="envelope-signup" />
+        <PrimaryGradientButton
+          title={copy.signUp}
+          onClick={() => navigate("/")}
+          testId="envelope-signup"
+        />
       )
     } else
       actions = (
@@ -168,7 +177,9 @@ export function EnvelopeScreen({
         <div className={styles.title} data-testid="envelope-title">
           {title}
         </div>
-        {config.message && <p className={styles.message}>{fmt(copy.message, { message: config.message })}</p>}
+        {config.message && (
+          <p className={styles.message}>{fmt(copy.message, { message: config.message })}</p>
+        )}
         <div className={styles.progress}>
           {fmt(copy.progress, {
             opened: String(openedCount(view)),

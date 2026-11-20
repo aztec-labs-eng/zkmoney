@@ -4,7 +4,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { exceedsBalance, parseEscrowAmount } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { MAX_MESSAGE_BYTES } from "@obsidion/sdk"
+import { MAX_MESSAGE_BYTES, MAX_SHARES, SHARE_UNIT } from "@obsidion/sdk"
 import {
   ConfirmationSheetDetailRow,
   ConfirmationSheetShell,
@@ -21,13 +21,10 @@ import { Modal } from "../../../ui/Modal"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { EnvelopeIcon } from "../EnvelopeIcon/EnvelopeIcon"
-import { CENT, envelopeAmount } from "../redEnvelope"
+import { envelopeAmount } from "../redEnvelope"
 import copy from "./NewEnvelopeScreen.copy"
 import styles from "./NewEnvelopeScreen.module.css"
 import { openNewEnvelopeFlow } from "./newEnvelopeFlow"
-
-/** The most shares one envelope splits into, as this screen offers. */
-const MAX_SHARES = 100
 
 /** How long an envelope takes claims, s; a day unless the sender picks another. */
 const EXPIRIES = [
@@ -106,7 +103,10 @@ export function NewEnvelopeScreen() {
           }
         >
           <div className={styles.rows}>
-            <ConfirmationSheetDetailRow label={copy.rows.total} value={envelopeAmount(terms.total)} />
+            <ConfirmationSheetDetailRow
+              label={copy.rows.total}
+              value={envelopeAmount(terms.total)}
+            />
             <ConfirmationSheetDetailRow label={copy.rows.shares} value={String(terms.shares)} />
             <ConfirmationSheetDetailRow
               label={copy.rows.each}
@@ -129,10 +129,10 @@ export function NewEnvelopeScreen() {
   const totalValue = parseAmount(total)
   const totalOk = Number.isFinite(totalValue) && totalValue > 0
   const funds = totalOk ? atomic(total) : 0n
-  const wholeCents = funds % CENT === 0n
+  const wholeCents = funds % SHARE_UNIT === 0n
   const count = /^\d+$/.test(shares) ? Number(shares) : NaN
   const sharesOk = Number.isInteger(count) && count >= 1 && count <= MAX_SHARES
-  const coversShares = !sharesOk || funds >= BigInt(count) * CENT
+  const coversShares = !sharesOk || funds >= BigInt(count) * SHARE_UNIT
   const bytes = bytesOf(message)
   const messageOk = bytes <= MAX_MESSAGE_BYTES
   const overspent = totalOk && exceedsBalance(balance, funds)
@@ -197,9 +197,7 @@ export function NewEnvelopeScreen() {
           onChange={setMessage}
           onSubmit={confirm}
           error={messageOk ? undefined : copy.messageTooLong}
-          trailing={
-            <span className={styles.bytes}>{String(MAX_MESSAGE_BYTES - bytes)}</span>
-          }
+          trailing={<span className={styles.bytes}>{String(MAX_MESSAGE_BYTES - bytes)}</span>}
         />
         <div className={styles.expiry} role="radiogroup" aria-label={copy.closesIn}>
           <span className={styles.expiryLabel}>{copy.closesIn}</span>

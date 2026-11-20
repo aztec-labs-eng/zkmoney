@@ -14,7 +14,8 @@ export default {
     week: "7 days",
   },
   available: "Available:",
-  split: "{amount} split into {shares} lucky shares. Each share is random; the rest comes back if the envelope closes.",
+  split:
+    "{amount} split into {shares} lucky shares. Each share is random; the rest comes back if the envelope closes.",
   splitOne: "{amount} in one share. The rest comes back if nobody opens it in time.",
   totalTooSmall: "Enter a total above $0",
   wholeCents: "Enter whole cents",

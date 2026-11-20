@@ -16,6 +16,7 @@ import {
   LinkKind,
   roundAtOrAfter,
   SETTLE_BATCH,
+  SHARE_UNIT,
   splitShare,
   type MyClaim,
   type OpenedShare,
@@ -26,7 +27,7 @@ import {
 } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../config/env"
 import type { EnvelopeMockName, EnvelopeNewMockName } from "../app/devRoutes"
-import { CENT, roundAt } from "../features/redEnvelope/redEnvelope"
+import { roundAt } from "../features/redEnvelope/redEnvelope"
 import type { Session } from "../session/session"
 import type { DemoMock } from "./demoMock"
 import { DEMO_L2_ADDRESS, DEMO_NETWORK_ID, DEMO_L2_TOKEN } from "./demoFixtures"
@@ -34,11 +35,10 @@ import { DEMO_L2_ADDRESS, DEMO_NETWORK_ID, DEMO_L2_TOKEN } from "./demoFixtures"
 const E = 10n ** 18n
 const SHARES = 8
 /** $8.88, the lucky total. */
-const TOTAL = 888n * CENT
+const TOTAL = 888n * SHARE_UNIT
 const MESSAGE = "恭喜发财! Best wishes for the year ahead"
-/** The mock's own class: the Games list compares each envelope's against it. */
-const CLASS_ID = new Fr(5n).toString()
-const OLDER_CLASS_ID = new Fr(4n).toString()
+/** The mock's own class, as the Games list compares each envelope's against it, and an older one. */
+const classIdOf = (older = false) => new Fr(older ? 4n : 5n).toString()
 
 interface MockDef {
   /** Shares other link holders opened before this wallet looks. */
@@ -87,7 +87,7 @@ const LOW_DRAW = 41n
 
 /** The draw that gives the biggest share the split allows: twice the average left, or what leaves a cent each. */
 function luckyDraw(remaining: bigint, sharesLeft: number): bigint {
-  const units = remaining / CENT
+  const units = remaining / SHARE_UNIT
   const left = BigInt(sharesLeft)
   const doubleAverage = (2n * units) / left
   const roomAfter = units - (left - 1n)
@@ -124,7 +124,7 @@ function fakeEnvelope(def: MockDef, wait: number): RedEnvelopeClient {
     sender: def.fromMe ? AztecAddress.fromStringUnsafe(DEMO_L2_ADDRESS) : AztecAddress.ZERO,
     total: TOTAL,
     shares: SHARES,
-    unit: CENT,
+    unit: SHARE_UNIT,
     expiresAt: nowS() + BigInt(Math.round(def.hoursLeft * 3600)),
     drandGenesis: DRAND_EVMNET_GENESIS,
     settleDelay: BigInt(wait),
@@ -147,7 +147,7 @@ function fakeEnvelope(def: MockDef, wait: number): RedEnvelopeClient {
         ? luckyDraw(state.remaining, state.sharesLeft)
         : LOW_DRAW
       : DRAWS[draws++ % DRAWS.length]!
-    const amount = splitShare(state.remaining, state.sharesLeft, CENT, draw)
+    const amount = splitShare(state.remaining, state.sharesLeft, SHARE_UNIT, draw)
     opened.push({ seq: state.settled, amount, mine })
     state = {
       ...state,
@@ -265,8 +265,8 @@ export function envelopeMock(name: string, query: URLSearchParams): DemoMock | u
     connected: false,
     loaders: {
       redEnvelopeClient: () => client,
-      redEnvelopeClassId: async () => CLASS_ID,
-      doublerRowBase: rowBase,
+      redEnvelopeClassId: async () => classIdOf(),
+      redEnvelopeRowBase: rowBase,
     },
     seed: async (session) => ({ envelope: mockEnvelopeFragment(session.page.config) }),
   }
@@ -276,9 +276,9 @@ export function envelopeMock(name: string, query: URLSearchParams): DemoMock | u
 async function seedEnvelopes(session: Session, config: Pick<WebWalletConfig, "l1ChainId">) {
   const now = Date.now()
   const envelopes = [
-    { n: 1, total: TOTAL, shares: SHARES, classId: CLASS_ID, createdAt: now - 3_600_000 },
-    { n: 2, total: 20n * E, shares: 5, classId: CLASS_ID, createdAt: now - 7 * 86_400_000 },
-    { n: 3, total: 6n * E, shares: 3, classId: OLDER_CLASS_ID, createdAt: now - 30 * 86_400_000 },
+    { n: 1, total: TOTAL, shares: SHARES, classId: classIdOf(), createdAt: now - 3_600_000 },
+    { n: 2, total: 20n * E, shares: 5, classId: classIdOf(), createdAt: now - 7 * 86_400_000 },
+    { n: 3, total: 6n * E, shares: 3, classId: classIdOf(true), createdAt: now - 30 * 86_400_000 },
   ]
   for (const { n, total, shares, classId, createdAt } of envelopes)
     await session.redEnvelopes?.put({
@@ -316,9 +316,9 @@ export function envelopeNewMock(name: string, query: URLSearchParams): DemoMock 
     connected: false,
     balance: 2_500n * E,
     loaders: {
-      doublerRowBase: rowBase,
+      redEnvelopeRowBase: rowBase,
       redEnvelopeClient: () => client,
-      redEnvelopeClassId: async () => CLASS_ID,
+      redEnvelopeClassId: async () => classIdOf(),
       async redEnvelopeOpen(_terms, save, options) {
         const seed = Uint8Array.from({ length: 16 }, (_, i) => i * 13)
         const created = {

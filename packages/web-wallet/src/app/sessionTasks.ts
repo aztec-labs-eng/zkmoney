@@ -850,13 +850,13 @@ export function sessionTasks(session: Core) {
     contractService,
   })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
-  /** What reading a game's or an envelope's contract takes; a visitor has it too. */
-  const gameRead = async () => ({
+  /** What reading an envelope takes; a visitor has it too. */
+  const envelopeRead = async () => ({
     wallet: await wallet.ready(),
     contractService: await contractService.ready(),
   })
-  /** The account's sponsored send deps for the games; null for a visitor. */
-  const gameSigner =
+  /** The account's sponsored send deps for its envelopes; null for a visitor. */
+  const envelopeSigner =
     account &&
     (async () => {
       const kit = await sponsorDeps({ ...session, sipaDiscovery })
@@ -875,10 +875,10 @@ export function sessionTasks(session: Core) {
         teeSigner,
       }
     })
-  /** The network and token a game's or an envelope's row files under; null without a token. */
-  const gameRowBase =
+  /** The network and token an envelope's row files under; null without a token. */
+  const envelopeRowBase =
     token &&
-    (page.loaders.doublerRowBase ??
+    (page.loaders.redEnvelopeRowBase ??
       (async () => {
         const [w, info] = await Promise.all([
           wallet.ready(),
@@ -1007,29 +1007,62 @@ export function sessionTasks(session: Core) {
       /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
       doubler: sessionDoubler({
         query: page.query,
-        read: gameRead,
-        signer: gameSigner,
+        read: async () => ({
+          wallet: await wallet.ready(),
+          contractService: await contractService.ready(),
+        }),
+        signer:
+          account &&
+          (async () => {
+            const kit = await sponsorDeps({ ...session, sipaDiscovery })
+            const [sponsor, teeSigner, masterSecret] = await Promise.all([
+              claimSponsorContext(kit, RAIL_REGISTERED),
+              session.teeSigner.ready(),
+              deps.auth.getSecretKey(),
+            ])
+            if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+            return {
+              wallet: kit.wallet,
+              contractService: kit.contractService,
+              account: kit.account,
+              masterSecret,
+              sponsor,
+              teeSigner,
+            }
+          }),
         games: session.doublerGames,
         now: page.now,
         seconds: page.seconds,
-        operator: gameRowBase && {
+        operator: token && {
           operations: session.operations,
           prover: page.prover,
-          rowBase: gameRowBase,
+          rowBase:
+            page.loaders.doublerRowBase ??
+            (async () => {
+              const [w, info] = await Promise.all([
+                wallet.ready(),
+                token.ready().then((t) => t.fetchTokenInformation()),
+              ])
+              const asset = resolveAssetConstants(deps.page.config.network).DAI
+              return {
+                networkId: w.networkId.toLowerCase(),
+                token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+              }
+            }),
         },
         fakes: page.loaders,
       }),
       /** Each red envelope link's client and state, opening new envelopes, and following this account's claims. */
       redEnvelope: sessionRedEnvelope({
         query: page.query,
-        read: gameRead,
-        signer: gameSigner,
+        read: envelopeRead,
+        signer: envelopeSigner,
         envelopes: session.redEnvelopes,
         now: page.now,
         seconds: page.seconds,
-        operator: gameRowBase && {
+        operator: envelopeRowBase && {
           session: { operations: session.operations, page },
-          rowBase: gameRowBase,
+          rowBase: envelopeRowBase,
         },
         fakes: page.loaders,
       }),

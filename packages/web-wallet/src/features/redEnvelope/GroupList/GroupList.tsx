@@ -28,7 +28,11 @@ export function GroupList({ view }: { view: RedEnvelopeView }) {
           {shares.map((share, i) => (
             <li
               key={share.seq}
-              className={[styles.row, share.mine ? styles.mine : "", share.best ? styles.best : ""].join(" ")}
+              className={[
+                styles.row,
+                share.mine ? styles.mine : "",
+                share.best ? styles.best : "",
+              ].join(" ")}
               data-testid={share.best ? "envelope-group-best" : undefined}
             >
               <span className={styles.place}>{i + 1}</span>

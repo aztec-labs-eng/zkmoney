@@ -1,6 +1,6 @@
 /** The new envelope's commands: hold the terms on the confirm sheet, open the envelope, and keep its link. */
 import { memoryStore, type ErrorCode, type ReadonlyStore } from "@obsidion/front-core"
-import type { RedEnvelopeParams } from "@obsidion/sdk"
+import { assertEnvelopeTerms, type RedEnvelopeParams } from "@obsidion/sdk"
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
 import { failureCodeOf, isFlowCancelled, runOperation } from "../../operations/operations"
@@ -41,6 +41,7 @@ export function openNewEnvelopeFlow(
       if (!confirming || opening) return
       state.set({ confirming, opening: true })
       try {
+        assertEnvelopeTerms(confirming)
         const opened = await runOperation(
           session,
           {
