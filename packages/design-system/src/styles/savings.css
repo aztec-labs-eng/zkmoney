@@ -59,12 +59,10 @@
   white-space: nowrap;
 }
 .zkm-vault-card__subtitle {
-  overflow: hidden;
   font-size: var(--font-size-14);
   line-height: 1.2;
   color: var(--text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .zkm-vault-card__rate {
   display: inline-flex;

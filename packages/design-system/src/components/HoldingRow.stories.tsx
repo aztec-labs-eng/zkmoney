@@ -37,6 +37,12 @@ export const New: Story = {
   },
 }
 
+/** A long rate name at phone width wraps onto a second line rather than being cut off. */
+export const LongName: Story = {
+  decorators: [(Story) => <div style={{ width: 300 }}>{Story()}</div>],
+  args: New.args,
+}
+
 /** A row that opens the holding: a button ending in a chevron. */
 export const Clickable: Story = {
   args: { ...Funded.args, onClick: () => {} },
