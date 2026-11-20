@@ -1,10 +1,8 @@
-import { describe, expect, it, vi } from "vitest"
-import {
-  TRANSFER_SCAN_REORG_MARGIN,
-  TransferEventScanner,
-} from "../../../src/core/services/transactions/TransferEventScanner"
+import { describe, expect, it } from "vitest"
+import { TransferEventScanner } from "../../../src/core/services/transactions/TransferEventScanner"
 import type { ScannedTransferEvent } from "@obsidion/sdk"
 import { seededActivity } from "../../utils/transferFixture"
+import { harness } from "./transferScannerHarness"
 
 const ME = "0x" + "aa".repeat(32)
 const ALICE = "0x" + "bb".repeat(32)
@@ -50,26 +48,15 @@ describe("transfer scan: rows and cursor save together", () => {
     expect(backend.entries.get(`acct/transfers/${HASH}`)).toBeDefined()
   })
 
-  it("resumes from an older build's cursor and saves its own key with the rows, never the older", async () => {
-    const OLDER = `@obsidion/transfer-scan/cursor/v1/net/${ME}`
-    const transfers = seededActivity()
-    const { db, backend } = transfers
-    await transfers.ready
-    backend.entries.set(OLDER, "1000")
-    const event = { txHash: HASH, from: ALICE, to: ME, amount: "5", blockNumber: 1_050 }
-    const listIncoming = vi.fn(async () => [event])
-    const scanner = new TransferEventScanner({
-      source: { headBlock: async () => 1_100, listIncoming, blockTimestampMs: async (b) => b },
-      db,
-      transactionStore: transfers,
-      tags: { resolveL2: async () => null },
-      contacts: { findByL2Address: async () => null },
-      token: { address: "0xtok", symbol: "DAI", decimals: 6 },
+  it("ignores an older build's cursor, so the pass files what lies below it, as a fresh device's does", async () => {
+    const below = { txHash: HASH, from: ALICE, to: ME, amount: "5", blockNumber: 10 }
+    const h = harness({
+      head: 1_100,
+      list: (from, to) => [below].filter((e) => e.blockNumber >= from && e.blockNumber < to),
     })
-    await scanner.pass({ accountAddress: ME, accountTag: "me", networkId: "net" })
-    expect(listIncoming).toHaveBeenCalledWith(1_000 - TRANSFER_SCAN_REORG_MARGIN, 1_101)
-    expect(await transfers.hasTxHash(HASH)).toBe(true)
-    expect(backend.entries.get(CURSOR)).toBe("1100")
-    expect(backend.entries.get(OLDER)).toBe("1000")
+    h.backend.entries.set(`@obsidion/transfer-scan/cursor/v1/net/${ME}`, "1000")
+    await h.pass()
+    expect(await h.transfers.hasTxHash(HASH)).toBe(true)
+    expect(h.backend.entries.get(CURSOR)).toBe("1100")
   })
 })
