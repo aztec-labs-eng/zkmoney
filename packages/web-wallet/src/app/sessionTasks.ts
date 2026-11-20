@@ -176,7 +176,10 @@ const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = m
   new Map(),
 ).readonly
 /** A visitor has no account to ride the rail. */
-const UNREAD_RAIL: RailQuery = memoryStore({ status: "pending" } as const).readonly
+const UNREAD_RAIL: RailQuery = memoryStore({
+  status: "pending",
+  refreshing: false,
+} as const).readonly
 const NO_OLD_VERSION_WITHDRAWALS: ReadonlyStore<Loaded<OldVersionWithdrawal>> = memoryStore({
   records: [],
   hydrated: true,

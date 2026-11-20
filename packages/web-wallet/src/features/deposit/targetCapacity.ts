@@ -14,7 +14,6 @@ import {
   sipaRecordRoute,
   sipaRequiredCredit,
   UNREAD,
-  useStore,
   type CapacityEligibility,
   type DepositAdmission,
   type PortalCapacityKey,
@@ -23,6 +22,7 @@ import {
   type RequiredCredit,
   type SipaDeposit,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { depositCapacityStore } from "./capacityStore"
 

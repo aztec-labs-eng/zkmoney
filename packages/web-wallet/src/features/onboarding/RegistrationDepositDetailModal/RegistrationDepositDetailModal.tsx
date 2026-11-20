@@ -11,12 +11,11 @@ import {
   isTerminalRegistrationPhase,
   sipaSweepAllowed,
   truncateMiddle,
-  useScreener,
   type PendingRegistrationRecord,
   type RegistrationStage,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
 import { useRegistrationStage } from "../../registration/openRegistration"
 import { useSipaRecord } from "../../sipa/useDepositWatch"
@@ -409,7 +408,7 @@ export function ManualSweepAction({
   // sweep, whether it is at a prompt or adopting the key this tab already holds. The close has
   // already marked that cancel; any other removal is only an unmount.
   const op = useRef<AbortController | undefined>(undefined)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1944
   useEffect(
     () => () => {
       attempt.current?.unmounted()

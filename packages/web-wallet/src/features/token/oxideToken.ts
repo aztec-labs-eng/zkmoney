@@ -57,6 +57,7 @@ export async function readTokenImmutables(
       teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
       maxNoteAmount !== BigInt(published.maxNoteAmount)
     ) {
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(`Published L2 token immutables disagree with portal ${portal}`)
     }
     return {
@@ -76,6 +77,7 @@ export async function bridgeOfToken(
   const key = token.toLowerCase()
   const find = (bridges: OxideEnvTuple[]) => bridges.find((t) => t.l2Token.toLowerCase() === key)
   const bridge = find(await reads.manifestBridges.read()) ?? find(await freshBridges(reads))
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!bridge) throw new Error(`No oxide bridge lists the token ${token}`)
   return bridge
 }

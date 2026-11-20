@@ -31,10 +31,6 @@ export function useRegistrationDepositTarget(
         floor,
         ask: total,
         held: seen,
-        // The deposit rail's own cadence picks this up from here; nothing to push by hand. The
-        // funnel reports the address from the write that created its record.
-        onFunded: () => {},
-        onShown: () => {},
       },
     [address, spent, floor, total, seen],
   )

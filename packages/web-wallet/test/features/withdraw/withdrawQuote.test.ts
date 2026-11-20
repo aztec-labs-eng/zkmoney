@@ -46,8 +46,12 @@ describe("directQuote", () => {
   })
 
   it("loads while the executor is read, and closes without one or once its read failed", () => {
-    expect(directQuote({ status: "pending" }, 0n, 5n)).toEqual({ status: "loading" })
-    expect(directQuote({ status: "failed", error: new Error("rpc") }, 0n, 5n)).toEqual({
+    expect(directQuote({ status: "pending", refreshing: false }, 0n, 5n)).toEqual({
+      status: "loading",
+    })
+    expect(
+      directQuote({ status: "failed", error: new Error("rpc"), refreshing: false }, 0n, 5n),
+    ).toEqual({
       status: "unavailable",
     })
     expect(directQuote(null, 0n, 5n)).toEqual({ status: "unavailable" })

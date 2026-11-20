@@ -1,4 +1,5 @@
-import { memoryStore, useStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import { memoryStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import type { Address } from "viem"
 import { useSession } from "../../session/session"
 import type { L1TokenBalance } from "./l1DepositTokenBalance"
@@ -8,6 +9,7 @@ export type { L1TokenBalance }
 /** No wallet connected: nothing to read. */
 const UNREAD: ReadonlyStore<QueryState<never>> = memoryStore({
   status: "pending",
+  refreshing: false,
 } as const).readonly
 
 const answer = (s: QueryState<L1TokenBalance>) => (s.status === "ready" ? s.value : undefined)

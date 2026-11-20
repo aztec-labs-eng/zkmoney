@@ -11,8 +11,8 @@ import {
   type SavingsMoveTiming,
   savingsMoveEta,
   serviceStatus,
-  useStore,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { loadArrivalGrid } from "../deposit/depositArrival"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { useSession, type Session } from "../../session/session"
@@ -48,7 +48,10 @@ export const savingsMoveTimings = (query: QueryFactory, page: () => TimingPage) 
 
 export type SavingsMoveTimings = ReturnType<typeof savingsMoveTimings>
 
-const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({ status: "pending" }).readonly
+const UNREAD = memoryStore<QueryState<SavingsMoveTiming>>({
+  status: "pending",
+  refreshing: false,
+}).readonly
 
 /** The shared timing once the wallet is up; undefined while it loads or where a read failed. */
 export function useSavingsMoveTiming(): SavingsMoveTiming | undefined {

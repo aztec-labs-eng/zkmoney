@@ -29,6 +29,7 @@ export async function sourceSavingsDeposits(o: {
       moves.push(...(await o.chain.session.savingsMoves({ tuple })))
     } else {
       if (!tuple.plainWithdrawalExecutor)
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error("The source deployment has no withdrawal executor")
       const source = createWithdrawEventSource({
         wallet: o.chain.wallet,

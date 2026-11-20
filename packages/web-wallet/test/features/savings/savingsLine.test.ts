@@ -545,7 +545,7 @@ describe("what the feed counts in each holding", () => {
       const tokens = selectSavingsTokens(holdings, listed)
       for (const holding of [first, second])
         expect(tokens?.get(holding.held.underlying.toLowerCase())).toBe(holding.id)
-      expect(selectSavingsTokens({ status: "pending" }, listed)).toBeUndefined()
+      expect(selectSavingsTokens({ status: "pending", refreshing: false }, listed)).toBeUndefined()
     })
 
     it("counts a claimed move once: it stops arriving when its own holding is read", () => {
@@ -654,6 +654,6 @@ describe("on production's deployment", () => {
     expect(selectSavingsListed(ready(PROD), undefined)).toBe(true)
     expect(selectSavingsListed(ready(PROD), ["fea-sky-v6"])).toBe(true)
     expect(selectSavingsListed(ready(PROD), [])).toBe(false)
-    expect(selectSavingsListed({ status: "pending" }, undefined)).toBe(false)
+    expect(selectSavingsListed({ status: "pending", refreshing: false }, undefined)).toBe(false)
   })
 })

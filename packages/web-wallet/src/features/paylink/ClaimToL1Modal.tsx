@@ -4,7 +4,8 @@ import { formatUnits, getAddress, isAddress, parseUnits, type Address } from "vi
 import { DEFAULT_CONTRACTS, DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { memoryStore, useLookup, useStore, type AddressScreener } from "@obsidion/front-core"
+import { memoryStore, type AddressScreener } from "@obsidion/front-core"
+import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { PaylinkL1Proof, SwappedStablecoinPayout } from "@obsidion/sdk"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -195,7 +196,7 @@ export function ClaimToL1Modal({
     { chainId: route.kind === "bridge" ? route.chainId : undefined, debounceMs: 300 },
   )
 
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     emailAbort.current?.abort()
     attempt.current++
@@ -207,7 +208,9 @@ export function ClaimToL1Modal({
     setEmailStage(undefined)
     setEmailError(undefined)
     return () => {
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       attempt.current++
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
       planningAttempt.current++
       emailAbort.current?.abort()
     }
@@ -273,6 +276,7 @@ export function ClaimToL1Modal({
   const overLimit = limitProblem !== undefined
   const receiveOption = withdrawalReceiveAsset(receiveAsset)
   const readSource = useCallback(async () => {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     if (!link.tokenAddress) throw new Error("The link token is not available yet")
     return paylinkTuple({ config, chain }, link.tokenAddress)
   }, [link.tokenAddress, config, chain])
@@ -338,6 +342,7 @@ export function ClaimToL1Modal({
     !receiveOption.direct &&
     amountAtomic !== undefined &&
     amountAtomic <= swapMinimumAtomic
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1942
   const swapCommit =
     !receiveOption.direct && quote.status === "ready" && quote.fee && quote.estimate
       ? { relayerTip: quote.fee.swapRelayerTip, ...quote.estimate }
@@ -368,7 +373,7 @@ export function ClaimToL1Modal({
     emailCaller.terms === payoutTerms
       ? emailCaller.caller
       : undefined
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!emailPayee) return
     let live = true
@@ -384,7 +389,7 @@ export function ClaimToL1Modal({
           })
       })
       .catch((e) => {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1806
+        // eslint-disable-next-line local/message-in-state -- ZKM-1942
         if (live) setEmailError(e instanceof Error ? e.message : "Email verification failed")
       })
     return () => {
@@ -394,7 +399,7 @@ export function ClaimToL1Modal({
 
   // A speed choice that changes the tip moves the escrow, so its plan and the proof bound to it go.
   const replan = !!swapLeg && (speedChoice.held ? speed === "standard" : proverTip > 0n)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!replan) return
     emailAbort.current?.abort()
@@ -409,7 +414,7 @@ export function ClaimToL1Modal({
 
   // A failed plan stays failed until the address or asset changes: re-planning on every quote
   // refresh would loop on a persistent error.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     if (!isEmail || receiveOption.direct || !ready || !valid || !cleared || planned.current) return
     if (!swapCommit || belowSwapFloor || amountAtomic === undefined || overLimit) return
@@ -426,7 +431,7 @@ export function ClaimToL1Modal({
       })
       .catch((e) => {
         if (planningAttempt.current === owned)
-          // eslint-disable-next-line local/message-in-state -- ZKM-1806
+          // eslint-disable-next-line local/message-in-state -- ZKM-1942
           setEmailError(e instanceof Error ? e.message : "Swap unavailable")
       })
   }, [

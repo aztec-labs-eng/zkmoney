@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { Address, Hex } from "viem"
-import { sipaCursorKey } from "../../../src/engine/sipaDeposits"
+import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
   FACTORY,

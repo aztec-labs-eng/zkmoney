@@ -4,10 +4,10 @@
  * reads no withdrawal blob.
  */
 import type { WithdrawalPhase, WithdrawalRecord } from "../core/services/bridge/types"
-import type { Write } from "../engine/database"
+import type { Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
-import { withdrawalFailure } from "../engine/withdrawalTransition"
+import { encodeRecord } from "../engine/store/persistentStore"
+import { withdrawalFailure } from "../engine/withdrawals/withdrawalTransition"
 
 /** The blob older builds kept every withdrawal in, one JSON object keyed by lowercase `localId`. */
 export const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"

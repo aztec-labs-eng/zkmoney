@@ -5,11 +5,11 @@ import {
   bestEffort,
   notificationsStamped,
   selectNotifications,
-  useStore,
   type NotificationEntry,
   type NotificationState,
   type OperationRecord,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../lib/fmt"
 import { rowTimestamp } from "../format"
 import { Modal } from "../Modal"
@@ -19,7 +19,9 @@ import { notificationText } from "../notificationText"
 import { flowCopy } from "../../features/operations/operationCopy"
 import { openMigrationDialog } from "../../features/migration/migrationDialog"
 import type { Bell } from "../../features/notifications/notifications"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession, type Session } from "../../session/session"
+// eslint-disable-next-line local/ui-session -- ZKM-1668
 import { acrossBridge } from "../../session/walletChains"
 import { operationIdOf } from "../../features/operations/operationEntries"
 import { openTicketClaimReview } from "../../features/paylink/ticketContinuation"

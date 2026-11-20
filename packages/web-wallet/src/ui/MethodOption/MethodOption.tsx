@@ -59,9 +59,7 @@ export function MethodOption({
       data-testid={testId}
       onClick={onOpen}
     >
-      <span className={`ww-deposit__connect-icon ${styles.icon}`}>
-        {icon}
-      </span>
+      <span className={`ww-deposit__connect-icon ${styles.icon}`}>{icon}</span>
       <span className="ww-deposit__connect-text">
         <b>{title}</b>
         <span className={styles.body}>{body}</span>

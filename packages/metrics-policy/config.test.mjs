@@ -117,6 +117,23 @@ test("PostHog uses only the selected environment's key and rejects shared keys",
   )
 })
 
+test("error reports go to Sentry only on a US-region DSN", () => {
+  const dsn = `https://${"0a".repeat(16)}@o1234.ingest.us.sentry.io/42`
+  assert.equal(read("staging").sentry, false)
+  const f = fixture("staging")
+  f.api.SENTRY_DSN = dsn
+  assert.equal(read("staging", f).sentry, true)
+  assert.equal(validateWalletConfig("staging", f.api, {}, { allowMissingProxy: true }).sentry, true)
+  for (const other of [
+    dsn.replace(".us.", ".de."),
+    dsn.replace("@", "@evil.example/"),
+    "REPLACE",
+  ]) {
+    f.api.SENTRY_DSN = other
+    assert.throws(() => read("staging", f), /US-region/)
+  }
+})
+
 test("only provisioning can defer an absent optional proxy", () => {
   const f = fixture("staging")
   const options = { allowMissingProxy: true }

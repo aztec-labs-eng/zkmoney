@@ -4,7 +4,7 @@ import { isWithdrawalSpent, readPortalDeposits, readWithdrawalRelease } from "@o
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
 import { erc20Abi } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
-import type { MoveDirection } from "../../../engine/moveTransition"
+import type { MoveDirection } from "../../../engine/moves/moveTransition"
 import { findBlockAtTime } from "../../../oxide/deploymentScanRange"
 import type { MoveRoute, MoveRoutes, RouteHolding } from "./types"
 

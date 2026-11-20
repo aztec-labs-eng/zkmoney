@@ -2,10 +2,10 @@
  * Storage migration: the upgrade lock older builds kept at the page's root, one key per mark. Remove
  * when no supported build older than the one that writes `webwallet.upgrade/locks` v1 remains.
  */
-import type { Database, Write } from "../engine/database"
+import type { Database, Write } from "../engine/store/database"
 import { WalletError } from "../engine/errors"
-import { encodeRecord } from "../engine/persistentStore"
-import type { L1Tip, UpgradeLockRecord } from "../engine/upgradeLocks"
+import { encodeRecord } from "../engine/store/persistentStore"
+import type { L1Tip, UpgradeLockRecord } from "../engine/account/upgradeLocks"
 
 const LOCK = "webwallet.upgradeLock/"
 const VERSION = "webwallet.version/"
