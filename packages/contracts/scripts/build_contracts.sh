@@ -194,6 +194,7 @@ SEARCH_ROOTS=()
 [[ -d "packages/contracts/doubler/contracts/doubler_contract" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_contract")
 [[ -d "packages/contracts/doubler/contracts/pot_doubler" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/pot_doubler")
 [[ -d "packages/contracts/doubler/contracts/doubler_bet" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_bet")
+[[ -d "packages/contracts/doubler/contracts/hot_potato" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/hot_potato")
 
 # `aztec compile` arguments for a contract package.
 #

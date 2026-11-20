@@ -46,6 +46,9 @@ export const DEFAULT_CONTRACTS = {
   doublerBet: "doublerBet",
   // The no-fee doubler, where a winner holds the pot until they withdraw it. Never deployed, like the doubler.
   potDoubler: "potDoubler",
+  // Hot potato: the last holder when the timer runs out takes the pot. Never deployed, like the doubler; its holders
+  // are doubler bet accounts.
+  hotPotato: "hotPotato",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -62,6 +65,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.doubler,
   DEFAULT_CONTRACTS.doublerBet,
   DEFAULT_CONTRACTS.potDoubler,
+  DEFAULT_CONTRACTS.hotPotato,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

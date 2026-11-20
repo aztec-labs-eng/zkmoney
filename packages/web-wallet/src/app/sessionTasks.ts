@@ -141,6 +141,7 @@ import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { sessionDoubler } from "../features/doubler/doublerReads"
+import { sessionHotPotato } from "../features/hotPotato/hotPotatoReads"
 import { WalletError } from "@obsidion/core/errors"
 import { claimSponsorContext } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
@@ -1014,6 +1015,36 @@ export function sessionTasks(session: Core) {
         },
         fakes: page.loaders,
       }),
+      /** Each hot potato link's client and state, and opening new games; a visitor watches and plays none. */
+      hotPotato: sessionHotPotato({
+        query: page.query,
+        read: async () => ({
+          wallet: await wallet.ready(),
+          contractService: await contractService.ready(),
+        }),
+        signer:
+          account &&
+          (async () => {
+            const kit = await sponsorDeps({ ...session, sipaDiscovery })
+            const [sponsor, teeSigner, masterSecret] = await Promise.all([
+              claimSponsorContext(kit, RAIL_REGISTERED),
+              session.teeSigner.ready(),
+              deps.auth.getSecretKey(),
+            ])
+            if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+            return {
+              wallet: kit.wallet,
+              contractService: kit.contractService,
+              account: kit.account,
+              masterSecret,
+              sponsor,
+              teeSigner,
+            }
+          }),
+        games: session.hotPotatoGames,
+        now: page.now,
+        fakes: page.loaders,
+      }),
     },
     close() {
       for (const stop of stops) stop()
@@ -1069,5 +1100,6 @@ declare module "../session/session" {
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
     doubler: Services["doubler"]
+    hotPotato: Services["hotPotato"]
   }
 }

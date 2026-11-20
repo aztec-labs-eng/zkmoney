@@ -212,6 +212,28 @@ export type ErrorCode =
   | "doubler.overTreasury"
   /** Only the pot's holder withdraws it: the player who won it, or the admin while the treasury holds it. */
   | "doubler.notHolder"
+  /** A hot potato link that does not decode, or decodes as another kind of link. */
+  | "hotPotato.invalidLink"
+  /** A hot potato link to a contract class this wallet does not know, or a different rollup's. */
+  | "hotPotato.unknownClass"
+  /** Another grab landed first, so the potato costs more now. */
+  | "hotPotato.priceMoved"
+  /** The timer ran out: the game takes no more grabs, and its holder wins. */
+  | "hotPotato.timerRanOut"
+  /** The timer is still running, so nobody can settle yet. */
+  | "hotPotato.timerRunning"
+  /** The game was settled or cancelled. */
+  | "hotPotato.over"
+  /** Nobody has grabbed the potato, so there is nobody to pay. */
+  | "hotPotato.noHolder"
+  /** The last grab's block is not on chain yet. */
+  | "hotPotato.grabNotFound"
+  /** Only the account that opened the game can cancel it. */
+  | "hotPotato.notAdmin"
+  /** Someone grabbed the potato, so the game can no longer be cancelled. */
+  | "hotPotato.grabbed"
+  /** A new game's terms are outside what the contract takes. */
+  | "hotPotato.invalidTerms"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */
