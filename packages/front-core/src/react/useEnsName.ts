@@ -1,7 +1,7 @@
 import type { Address } from "viem"
 import type { EnsNames } from "../core/services/ens"
-import type { QueryState } from "../engine/query"
-import { memoryStore } from "../engine/store"
+import type { QueryState } from "../engine/runtime/query"
+import { memoryStore } from "../engine/store/store"
 import { useStore } from "./useStore"
 
 const NO_ADDRESS = memoryStore<QueryState<string | null>>({ status: "pending" }).readonly

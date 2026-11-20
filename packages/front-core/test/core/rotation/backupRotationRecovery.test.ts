@@ -7,7 +7,7 @@ import {
   recoveryState,
   resumeRotation,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { fundingLocalId } from "../../../src/engine/backupRotations"
+import { fundingLocalId } from "../../../src/engine/backup/backupRotations"
 import {
   funding,
   OWNER,

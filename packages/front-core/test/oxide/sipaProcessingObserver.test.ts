@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import type { PortalCapacitySnapshot, SipaPortalTerms } from "@obsidion/sdk"
 
-import type { RecordSet } from "../../src/engine/persistentStore"
-import type { SipaDeposit } from "../../src/engine/sipaDeposits"
-import { memoryStore } from "../../src/engine/store"
+import type { RecordSet } from "../../src/engine/store/persistentStore"
+import type { SipaDeposit } from "../../src/engine/deposits/sipaDeposits"
+import { memoryStore } from "../../src/engine/store/store"
 import { sipaSweepAllowed } from "../../src/core/services/deposits/sipaProcessing"
 import { createPace } from "@obsidion/core/cadence"
 import {
   createPortalCapacityRegistry,
   type PortalCapacityKey,
 } from "../../src/oxide/portalCapacityStore"
-import { queries } from "../../src/engine/query"
+import { queries } from "../../src/engine/runtime/query"
 import { createSipaProcessingObserver } from "../../src/oxide/sipaProcessingObserver"
 import type { SipaRecordRoute } from "../../src/oxide/sipaRoute"
 import { SipaIntent } from "@oxide/l1-contracts"

@@ -1,13 +1,13 @@
-import { memoryBackend } from "../../src/engine/memoryBackend"
-import { openDatabase } from "../../src/engine/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { openDatabase } from "../../src/engine/store/database"
 import { beforeEach, expect, it, vi } from "vitest"
 import { TxStatus, TxExecutionResult } from "@aztec-labs/stdlib/tx"
 import { ProvingStage } from "@obsidion/core/types"
-import { createProver } from "../../src/engine/prover"
-import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals"
-import { stampWithdrawal, trackWithdrawalSubmission } from "../../src/engine/withdrawalTracker"
-import { createOperations } from "../../src/engine/operations"
-import type { Database } from "../../src/engine/database"
+import { createProver } from "../../src/engine/runtime/prover"
+import { createWithdrawals, type Withdrawals } from "../../src/engine/withdrawals/withdrawals"
+import { stampWithdrawal, trackWithdrawalSubmission } from "../../src/engine/withdrawals/withdrawalTracker"
+import { createOperations } from "../../src/engine/operations/operations"
+import type { Database } from "../../src/engine/store/database"
 
 const hash = `0x${"11".repeat(32)}` as const
 const prover = createProver({ now: () => Date.now() })

@@ -8,8 +8,8 @@ import {
   ensNames,
   type EnsClient,
 } from "../../src/core/services/ens"
-import { queries } from "../../src/engine/query"
-import { memoryStore } from "../../src/engine/store"
+import { queries } from "../../src/engine/runtime/query"
+import { memoryStore } from "../../src/engine/store/store"
 
 const addr = (digit: number) => `0x${String(digit).repeat(40)}` as const
 const client = (getEnsName: () => Promise<string | null>) => () =>
