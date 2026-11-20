@@ -2936,6 +2936,12 @@ dialog.ww-modal-overlay[data-closing] {
   font-weight: 700;
   color: var(--text-primary);
 }
+/* Whole pixels for the 24px title and the handle under it, so the review card below sits a whole
+   number of pixels into the sheet and rounds alike with it as the modal finishes opening
+   (ZKM-2220). */
+.ww-share-modal__title > .zkm-gradient-text {
+  line-height: 35px;
+}
 .ww-share-modal__caption {
   margin-top: 4px;
   font-size: 14px;
@@ -2943,6 +2949,7 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-request-contact__handle {
   font-size: 12px;
+  line-height: 17px;
   color: var(--text-secondary);
 }
 .ww-request-detail__hash {
@@ -4835,7 +4842,7 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-sheet__note {
   margin: 0;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 20px;
   color: var(--text-secondary);
 }
 /* A status with its reason beneath, right-aligned in a fact or detail row. */
@@ -4850,7 +4857,7 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-status-reason > small {
   font-size: 13px;
   font-weight: 400;
-  line-height: 1.4;
+  line-height: 18px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
@@ -5972,7 +5979,7 @@ details[open] .ww-withdraw__warning-chevron {
   background: var(--surface-faint);
   box-shadow: inset 0 0 0 1px var(--border-hairline);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 19px;
   color: var(--text-secondary);
 }
 .ww-txd__notice--live {
@@ -6040,6 +6047,11 @@ details[open] .ww-withdraw__warning-chevron {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
+}
+/* Whole pixels, so the sheet keeps a whole height (ZKM-2220). Compound selector: the reset's
+   `font: inherit` would otherwise restore the inherited fractional line height. */
+.zkm-btn-reset.ww-txd__all {
+  line-height: 20px;
 }
 /* Settings: same 560 panel as contacts; head carries a hairline under the title. */
 .ww-panel--settings .ww-panel__head {
