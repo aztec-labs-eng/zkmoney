@@ -214,6 +214,8 @@ export type ErrorCode =
   | "doubler.notHolder"
   /** A red envelope link's fragment or locator payload does not decode. */
   | "redEnvelope.invalidLink"
+  /** The envelope's open has not landed in the chain this wallet reads: it is still being sent, or it never landed. */
+  | "redEnvelope.notOpenYet"
   /** A red envelope link made with a class this build does not know. */
   | "redEnvelope.unknownClass"
   /** A red envelope's total, shares, message or deadline that the contract would refuse. */

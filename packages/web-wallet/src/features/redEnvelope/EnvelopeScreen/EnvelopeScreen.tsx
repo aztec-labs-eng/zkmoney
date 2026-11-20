@@ -4,10 +4,10 @@ import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { RedEnvelopeLink } from "@obsidion/sdk"
 import { CopyableLinkRow, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
-import { errorMessage } from "../../../errors/catalog"
+import { errorCopy, errorMessage } from "../../../errors/catalog"
+import { showReportableError } from "../../../errors/errorModal"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
-import { BrandLockup } from "../../../ui/BrandLockup"
 import { useLinkSharing } from "../../../ui/hooks"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
 import { redEnvelopeShareUrl } from "../../shortLinks"
@@ -44,12 +44,27 @@ export function EnvelopeScreen({
         <Spinner size={20} />
       </div>
     )
-  if (read.status === "failed")
+  if (read.status === "failed") {
+    // The read is polled, so an envelope still on its way shows once its open lands.
+    const notOpenYet =
+      read.error instanceof WalletError && read.error.code === "redEnvelope.notOpenYet"
+    const known = errorCopy(read.error)
     return (
-      <div className={styles.status}>
+      <div className={`${styles.status} ${styles.failed}`} data-testid="envelope-failed">
+        {notOpenYet && <Spinner size={20} />}
         <p className={styles.muted}>{errorMessage(read.error)}</p>
+        {known === undefined && (
+          <button
+            type="button"
+            className={styles.details}
+            onClick={() => showReportableError(read.error, "redEnvelope:read")}
+          >
+            {copy.details}
+          </button>
+        )}
       </div>
     )
+  }
 
   const view = read.value
   const { config, state } = view
@@ -171,7 +186,6 @@ export function EnvelopeScreen({
   const error = s.error ?? s.refundError
   return (
     <div className={styles.screen} data-testid="envelope-screen" data-scene={scene.kind}>
-      <BrandLockup />
       <div className={styles.hero}>
         {art}
         <div className={styles.title} data-testid="envelope-title">

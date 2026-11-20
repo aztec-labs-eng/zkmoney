@@ -60,6 +60,10 @@ interface MockDef {
   refunded?: true
   /** A claim this wallet sends fails. */
   claimFails?: true
+  /** Seconds until the envelope's open lands: reads refuse with `redEnvelope.notOpenYet` until then. */
+  landsIn?: number
+  /** Every read fails with an error the catalog has no words for. */
+  readFails?: true
 }
 
 export const ENVELOPE_MOCKS: Record<EnvelopeMockName, MockDef> = {
@@ -78,6 +82,8 @@ export const ENVELOPE_MOCKS: Record<EnvelopeMockName, MockDef> = {
   "sender-expired": { taken: 5, hoursLeft: -1, fromMe: true },
   "group": { taken: SHARES, hoursLeft: 20, mine: "opened" },
   "claim-failed": { taken: 3, hoursLeft: 20, claimFails: true },
+  "on-its-way": { taken: 0, hoursLeft: 20, landsIn: 20 },
+  "read-failed": { taken: 3, hoursLeft: 20, readFails: true },
 }
 
 /** The draws the other claims settle with, in turn; each becomes a share through the contract's split. */
@@ -188,8 +194,11 @@ function fakeEnvelope(def: MockDef, wait: number): RedEnvelopeClient {
       ? { status: "pending" }
       : { status: "pending", targetRound: claim.targetRound }
   }
+  const landsAt = Date.now() + (def.landsIn ?? 0) * 1000
   return {
     read: async () => {
+      if (def.readFails) throw new WalletError("invariant", "mock read failure")
+      if (Date.now() < landsAt) throw new WalletError("redEnvelope.notOpenYet", "mock envelope")
       const round = nextRound()
       const mine = myClaim()
       return {

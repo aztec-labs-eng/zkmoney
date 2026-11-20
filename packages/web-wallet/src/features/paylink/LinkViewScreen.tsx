@@ -6,7 +6,6 @@ import {
   DEFAULT_CONTRACTS,
   decodeHotPotatoInline,
   decodeLinkFragment,
-  decodeRedEnvelopeInline,
   decodeLongShotInline,
   encodePaylinkInline,
   getHardcodedArtifact,
@@ -30,10 +29,6 @@ import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
 import {
-  EnvelopeLinkView,
-  ShortEnvelopeView,
-} from "../redEnvelope/EnvelopeLinkView/EnvelopeLinkView"
-import {
   HotPotatoLinkView,
   ShortHotPotatoView,
 } from "../doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
@@ -47,13 +42,6 @@ export function LinkViewScreen() {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
   const short = useMemo(() => decodeLinkFragment(fragment), [fragment])
-  const envelope = useMemo(() => {
-    try {
-      return decodeRedEnvelopeInline(fragment)
-    } catch {
-      return undefined
-    }
-  }, [fragment])
   const hotPotato = useMemo(() => {
     try {
       return decodeHotPotatoInline(fragment)
@@ -69,10 +57,8 @@ export function LinkViewScreen() {
     }
   }, [fragment])
   if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
-  if (short?.kind === LinkKind.RedEnvelope) return <ShortEnvelopeView seed={short.seed} />
   if (short?.kind === LinkKind.HotPotato) return <ShortHotPotatoView seed={short.seed} />
   if (short?.kind === LinkKind.LongShot) return <ShortLongShotView seed={short.seed} />
-  if (envelope) return <EnvelopeLinkView link={envelope} fragment={fragment} />
   if (hotPotato) return <HotPotatoLinkView link={hotPotato} fragment={fragment} />
   if (longShot) return <LongShotLinkView link={longShot} fragment={fragment} />
   return <FullLinkView fragment={fragment} />

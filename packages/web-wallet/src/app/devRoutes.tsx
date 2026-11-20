@@ -301,6 +301,11 @@ const ENVELOPE_MOCKS = {
   "refunded": { group: ENVELOPE, about: "The unclaimed rest went back to the sender" },
   "group": { group: ENVELOPE, about: "All 8 shares opened, this wallet's fourth" },
   "claim-failed": { group: ENVELOPE, about: "Open: the claim fails" },
+  "on-its-way": {
+    group: ENVELOPE,
+    about: "The envelope's open lands in 20s: it shows once it has",
+  },
+  "read-failed": { group: ENVELOPE, about: "Reading the envelope fails: Show details reports it" },
   "sender": { group: ENVELOPE_SENDER, about: "Your envelope, 5 of 8 opened: its link to share" },
   "sender-expired": { group: ENVELOPE_SENDER, about: "Your envelope closed: get the rest back" },
 } satisfies Record<string, MockListing>
@@ -486,11 +491,13 @@ export function DevMock({
     )
   if (area === "envelope" && screens.envelope)
     return (
-      <EnvelopeLinkView
-        link={decodeRedEnvelopeInline(screens.envelope)}
-        fragment={screens.envelope}
-        visitor={name === "visitor"}
-      />
+      <GameLinkFrame>
+        <EnvelopeLinkView
+          link={decodeRedEnvelopeInline(screens.envelope)}
+          fragment={screens.envelope}
+          visitor={name === "visitor"}
+        />
+      </GameLinkFrame>
     )
   if (area === "flip-request" && name === "games") return <GamesTab />
   if (area === "flip-request" && name.startsWith("new"))

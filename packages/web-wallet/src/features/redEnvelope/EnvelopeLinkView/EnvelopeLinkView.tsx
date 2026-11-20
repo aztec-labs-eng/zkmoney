@@ -1,8 +1,12 @@
-/** `/link#…` for a red envelope: a short link is looked up on chain, a full one opens the envelope. */
+/**
+ * `/link#…` for a red envelope, inside `LinkRoute`'s single-column game frame: a short link is looked up on chain, a
+ * full one opens the envelope.
+ */
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { Spinner } from "@obsidion/web-ds"
 import {
   encodeRedEnvelopeInline,
   resolveShortRedEnvelope,
@@ -10,10 +14,9 @@ import {
 } from "@obsidion/sdk"
 import { enteredIdentity } from "../../../session/account"
 import { chainOf, useSession } from "../../../session/session"
-import { OnboardingLayout } from "../../../ui/OnboardingLayout"
-import { BootSplash } from "../../../ui/PxeBoot"
 import { useShortLinkLookup } from "../../shortLinks"
 import { EnvelopeScreen } from "../EnvelopeScreen/EnvelopeScreen"
+import styles from "./EnvelopeLinkView.module.css"
 
 export function ShortEnvelopeView({ seed }: { seed: Uint8Array }) {
   const navigate = useNavigate()
@@ -29,7 +32,11 @@ export function ShortEnvelopeView({ seed }: { seed: Uint8Array }) {
     }
   }, [session, walletBuilt, contracts, seed])
   useShortLinkLookup(resolve, (fragment) => navigate(`/link#${fragment}`, { replace: true }))
-  return <BootSplash />
+  return (
+    <div className={styles.lookup}>
+      <Spinner size={20} />
+    </div>
+  )
 }
 
 export function EnvelopeLinkView({
@@ -49,9 +56,5 @@ export function EnvelopeLinkView({
       !visitor &&
       enteredIdentity(identity.get(), device.get().passkeyMap, page.config.rpId) !== null,
   )
-  return (
-    <OnboardingLayout>
-      <EnvelopeScreen key={fragment} link={link} fragment={fragment} account={account} />
-    </OnboardingLayout>
-  )
+  return <EnvelopeScreen key={fragment} link={link} fragment={fragment} account={account} />
 }

@@ -149,7 +149,12 @@ export async function createRedEnvelopeClient(
     const [config, greeting] = await Promise.all([
       envelope.methods.get_config!().simulate(utility),
       envelope.methods.get_greeting!().simulate(utility),
-    ])
+    ]).catch((e: unknown) => {
+      // aztec-nr's utility guard: the open's initialization nullifier is not in the synced tree.
+      if (String((e as Error)?.message).includes("Not initialized"))
+        throw new WalletError("redEnvelope.notOpenYet", envelopeAddress.toString(), { cause: e })
+      throw e
+    })
     const raw = config.result as RawConfig
     return {
       token: raw.token,
