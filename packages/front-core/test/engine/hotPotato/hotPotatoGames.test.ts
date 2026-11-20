@@ -3,7 +3,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { openDatabase } from "../../../src/engine/store/database"
 import { createDoublerGames, doublerGameRecord } from "../../../src/engine/doubler/doublerGames"
-import { createHotPotatoGames } from "../../../src/engine/hotPotato/hotPotatoGames"
+import {
+  createHotPotatoGames,
+  hotPotatoGameRows,
+} from "../../../src/engine/hotPotato/hotPotatoGames"
+import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
 import { loadRecords } from "../../../src/engine/store/persistentStore"
 
@@ -36,5 +40,37 @@ describe("createHotPotatoGames", () => {
     const reopened = createHotPotatoGames({ db: db() })
     await reopened.ready
     expect(await loadRecords(reopened.view)).toEqual([potato])
+  })
+})
+
+const op = (operationId: string, state: OperationRecord["state"]): OperationRecord => ({
+  operationId,
+  flow: "hot-potato-open",
+  state,
+  startedAt: 1,
+})
+
+describe("hotPotatoGameRows", () => {
+  it("drops failed openings, sorts newest first, and flags current class and opening state", () => {
+    const older = doublerGameRecord(
+      { ...created(0x1n), link: { ...created(0x1n).link, classId: new Fr(0x01dn) } },
+      100,
+      "op-old",
+    )
+    const failed = doublerGameRecord(created(0x2n), 200, "op-fail")
+    const opening = doublerGameRecord(created(0x3n), 300, "op-open")
+    const rows = hotPotatoGameRows(
+      { records: [older, failed, opening], loaded: true, failed: false },
+      {
+        records: [op("op-old", "settled"), op("op-fail", "failed"), op("op-open", "sent")],
+        loaded: true,
+        failed: false,
+      },
+      new Fr(0xc1a55n).toString(),
+    )
+    expect(rows).toEqual([
+      { record: opening, current: true, opening: true },
+      { record: older, current: false, opening: false },
+    ])
   })
 })

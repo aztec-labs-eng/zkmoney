@@ -170,7 +170,7 @@
   },
   "hot_potato": {
     "dir": "packages/contracts/doubler/contracts/hot_potato",
-    "source": "c978746ad72e309e07a516fd65d2634ca81c71987178bfc5f6c01e9488dfcbcf",
+    "source": "dce473e5dd1053c2c83880631d92984b1ae3c3aa7f3fade79fc58bd195ddb16b",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
@@ -184,8 +184,8 @@
     ],
     "artifacts": {
       "hot_potato-HotPotato.json": {
-        "sha256": "6adf1f99a6cf3443d0dfca93feec20d1dc94436375766f947579bac1998a3ee4",
-        "classId": "0x0bb589b66b6f863d7fce2535518a985e77f1b65bbc378fe875fc40c73cff5abb"
+        "sha256": "ee8cf505c9668451510e84708477e68e8563b63191114510d766015508fb5aee",
+        "classId": "0x2b8a06cb001a9bb793060e7a396d325a52338fad6f750999c92d55f296e36d00"
       }
     }
   },

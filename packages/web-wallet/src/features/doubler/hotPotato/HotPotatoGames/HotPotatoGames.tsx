@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   bestEffort,
-  doublerGameRows,
   formatDateLabel,
+  hotPotatoGameRows,
   NO_DOUBLER_GAMES,
   type HotPotatoGameRecord,
 } from "@obsidion/front-core"
@@ -37,7 +37,7 @@ export function HotPotatoGames() {
     void bestEffort("hotPotato.invalidLink", gameFragment(record)).then(
       (fragment) => fragment && navigate(`/link#${fragment}`),
     )
-  const rows = classId.status === "ready" ? doublerGameRows(games, operations, classId.value) : []
+  const rows = classId.status === "ready" ? hotPotatoGameRows(games, operations, classId.value) : []
 
   return (
     <>
