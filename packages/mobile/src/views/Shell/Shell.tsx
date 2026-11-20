@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Divider,
+  type IconName,
   IdentityChip,
   layer,
   layout,
@@ -24,7 +25,6 @@ import {
   type TabBarItem,
   themedStyles,
   TopBar,
-  useTabBarHeight,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -38,14 +38,20 @@ export type Tab = "home" | "request" | "send" | "activity" | "contacts"
 
 const marked = (tab: Tab): Tab => (tab === "contacts" ? "send" : tab)
 
-/** The tab bar: every page but Activity, which Home's card and the menu open. */
-const TABS: readonly TabBarItem<Tab>[] = [
+type BarTab = "home" | "request" | "send"
+
+/** The tab that holds a page: Activity, which Home's card and the menu open, is Home's. */
+const holder = (tab: Tab): BarTab =>
+  tab === "contacts" ? "send" : tab === "activity" ? "home" : tab
+
+/** The tab bar: every page but Activity. */
+const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "home", icon: "home", label: copy.nav.home },
   { name: "request", icon: "arrow-down-left", label: copy.nav.request },
   { name: "send", icon: "arrow-up-right", label: copy.nav.send },
 ]
 
-const MENU: readonly TabBarItem<Tab>[] = [
+const MENU: readonly { name: Tab; icon: IconName; label: string }[] = [
   ...TABS,
   { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
@@ -63,7 +69,11 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
-  children: ReactNode
+  /**
+   * The page each tab holds: the open page in the tab that holds it, and each other tab's own page, which it keeps
+   * from the first time it opens. The open tab's page gives way to someone's page while it is `over`.
+   */
+  children(page: Tab, over: boolean): ReactNode
   /** A sheet over the page. */
   sheet?: ReactNode
   /** Called once per page length as the page nears its end, so a long list can show more. */
@@ -74,7 +84,7 @@ interface Props {
   toEnd?: boolean
 }
 
-/** The phone shell: the top bar, the page, and the tab bar. */
+/** The phone shell: the top bar, and the tab bar with the pages its tabs hold. */
 export function Shell({
   engine,
   account,
@@ -92,13 +102,13 @@ export function Shell({
   toEnd,
 }: Props) {
   const styles = useStyles()
-  const insets = useSafeAreaInsets()
-  const endedAt = useRef(0)
-  const scroll = useRef<ScrollViewInstance>(null)
+  const open = holder(tab)
   const [searching, setSearching] = useState(false)
   const [menu, setMenu] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  const tabBarHeight = useTabBarHeight()
+  const [scrolled, setScrolled] = useState<Partial<Record<BarTab, boolean>>>({})
+  // A tab's page mounts when the tab first opens, so Requests makes no link before it shows.
+  const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
+  if (!opened.has(open)) setOpened(new Set(opened).add(open))
   const go = (next: Tab) => {
     setMenu(false)
     onTab(next)
@@ -129,69 +139,51 @@ export function Shell({
   }
   return (
     <View style={styles.screen}>
-      <ScrollView
-        ref={scroll}
-        style={styles.page}
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        scrollEventThrottle={16}
-        onContentSizeChange={(_, height) => {
-          // A shorter page, such as another tab or filter, starts the paging over.
-          if (height < endedAt.current) endedAt.current = 0
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-          setScrolled(contentOffset.y > 8)
-          // Within a screen of the end, once per length: the rows it adds move the end away.
-          const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-          if (!onEnd || !near || endedAt.current === contentSize.height) return
-          endedAt.current = contentSize.height
-          onEnd()
-        }}
-        contentContainerStyle={[
-          styles.pageBody,
-          bare
-            ? { paddingTop: insets.top + space[16], paddingBottom: insets.bottom + space[24] }
-            : {
-                paddingTop: insets.top + layout.pageInset,
-                paddingBottom: tabBarHeight + space[24],
-              },
-        ]}
-      >
-        {children}
-      </ScrollView>
-      {searching && (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          onPress={() => Keyboard.dismiss()}
-        />
-      )}
+      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={go} hidden={bare}>
+        {(holds) =>
+          opened.has(holds) && (
+            <>
+              <Page
+                bare={holds === open && !!bare}
+                onEnd={holds === open ? onEnd : undefined}
+                toEnd={holds === open && !!toEnd}
+                onScrolled={(on) =>
+                  setScrolled((all) => (all[holds] === on ? all : { ...all, [holds]: on }))
+                }
+              >
+                {children(holds === open ? tab : holds, holds === open)}
+              </Page>
+              {holds === open && searching && (
+                <Pressable
+                  style={StyleSheet.absoluteFill}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                  onPress={() => Keyboard.dismiss()}
+                />
+              )}
+            </>
+          )
+        }
+      </TabBar>
       {!bare && (
-        <>
-          <TopBar scrolled={scrolled}>
-            <RoundButton
-              big
-              tone="brand"
-              icon="person"
-              iconSize={size.menuIcon}
-              label={copy.openMenu}
-              onPress={openMenu}
-            />
-            <TagSearch
-              engine={engine}
-              contacts={account.contacts?.all ?? []}
-              ownTag={account.tag}
-              onOpen={onOpen}
-              onAll={onContacts}
-              onFocusChange={setSearching}
-            />
-          </TopBar>
-          <TabBar tabs={TABS} activeTab={marked(tab)} onTabChange={go} label={copy.quickNav} />
-        </>
+        <TopBar scrolled={!!scrolled[open]}>
+          <RoundButton
+            big
+            tone="brand"
+            icon="person"
+            iconSize={size.menuIcon}
+            label={copy.openMenu}
+            onPress={openMenu}
+          />
+          <TagSearch
+            engine={engine}
+            contacts={account.contacts?.all ?? []}
+            ownTag={account.tag}
+            onOpen={onOpen}
+            onAll={onContacts}
+            onFocusChange={setSearching}
+          />
+        </TopBar>
       )}
       {sheet}
       {menu && (
@@ -207,6 +199,59 @@ export function Shell({
         />
       )}
     </View>
+  )
+}
+
+/** A tab's page, scrolling under the top bar and the tab bar, whose safe area counts the tab bar. */
+function Page({
+  bare,
+  onEnd,
+  toEnd,
+  onScrolled,
+  children,
+}: {
+  bare: boolean
+  onEnd?(): void
+  toEnd: boolean
+  onScrolled(scrolled: boolean): void
+  children: ReactNode
+}) {
+  const styles = useStyles()
+  const insets = useSafeAreaInsets()
+  const endedAt = useRef(0)
+  const scroll = useRef<ScrollViewInstance>(null)
+  return (
+    <ScrollView
+      ref={scroll}
+      style={styles.page}
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      scrollEventThrottle={16}
+      onContentSizeChange={(_, height) => {
+        // A shorter page, such as another page or filter, starts the paging over.
+        if (height < endedAt.current) endedAt.current = 0
+        if (toEnd) scroll.current?.scrollToEnd({ animated: false })
+      }}
+      onScroll={(e) => {
+        const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+        onScrolled(contentOffset.y > 8)
+        // Within a screen of the end, once per length: the rows it adds move the end away.
+        const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+        if (!onEnd || !near || endedAt.current === contentSize.height) return
+        endedAt.current = contentSize.height
+        onEnd()
+      }}
+      contentContainerStyle={[
+        styles.pageBody,
+        {
+          paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
+          paddingBottom: insets.bottom + space[24],
+        },
+      ]}
+    >
+      {children}
+    </ScrollView>
   )
 }
 
