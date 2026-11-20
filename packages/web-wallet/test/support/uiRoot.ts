@@ -1,19 +1,34 @@
 import { createElement, type ReactNode } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { BootScreenContext, createBootScreen } from "../../src/ui/bootScreen"
-import { createDialogLayers, DialogLayersContext } from "../../src/ui/dialogLayers"
+import { BootScreenContext, createBootScreen, type BootScreen } from "../../src/ui/bootScreen"
+import {
+  createDialogLayers,
+  DialogLayersContext,
+  type DialogLayers,
+} from "../../src/ui/dialogLayers"
+
+/** Survives a suite that imports the wallet's modules afresh, as the page core does. */
+const SUITE_UI = Symbol.for("zk.money/test-ui")
 
 /**
- * A root whose trees render under its own boot screen and dialog layers, as the wallet entry's do,
- * each wrapped by `wrap`.
+ * The suite's boot screen and dialog layers, built on first use, as the wallet entry builds them
+ * once per page: a later splash cancels an earlier one's release.
+ */
+function suiteUi(): { bootScreen: BootScreen; dialogs: DialogLayers } {
+  const holder = globalThis as { [SUITE_UI]?: { bootScreen: BootScreen; dialogs: DialogLayers } }
+  return (holder[SUITE_UI] ??= { bootScreen: createBootScreen(), dialogs: createDialogLayers() })
+}
+
+/**
+ * A root whose trees render under the suite's boot screen and dialog layers, as the wallet entry's
+ * do, each wrapped by `wrap`.
  */
 export function uiRoot(
   container: Element | DocumentFragment,
   wrap: (children: ReactNode) => ReactNode = (children) => children,
 ): Root {
   const root = createRoot(container)
-  const bootScreen = createBootScreen()
-  const dialogs = createDialogLayers()
+  const { bootScreen, dialogs } = suiteUi()
   return {
     render: (children: ReactNode) =>
       root.render(
