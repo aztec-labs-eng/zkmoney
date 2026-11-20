@@ -57,6 +57,12 @@ export interface SideNavItemProps {
   comingSoon?: string
   /** Trailing node, such as an AlertBadge. */
   badge?: ReactNode
+  /** A count pill at the trailing edge, such as the open requests; hidden at zero. */
+  count?: number
+  /** What the count counts, read after the label, such as "3 open requests". */
+  countLabel?: string
+  /** A sub-entry under a SideNavExpandable: a 36px row, indented to the header's label. */
+  sub?: boolean
   onClick?: () => void
   testId?: string
 }
@@ -68,16 +74,26 @@ export function SideNavItem({
   selected = false,
   comingSoon,
   badge,
+  count = 0,
+  countLabel,
+  sub = false,
   onClick,
   testId,
 }: SideNavItemProps) {
+  const countId = useId()
+  const counted = count > 0
   return (
     <button
       type="button"
-      className={["zkm-btn-reset zkm-side-nav-item", selected && "zkm-side-nav-item--selected"]
+      className={[
+        "zkm-btn-reset zkm-side-nav-item",
+        sub && "zkm-side-nav-item--sub",
+        selected && "zkm-side-nav-item--selected",
+      ]
         .filter(Boolean)
         .join(" ")}
       aria-current={selected ? "page" : undefined}
+      aria-describedby={counted && countLabel ? countId : undefined}
       onClick={onClick}
       data-testid={testId}
     >
@@ -85,6 +101,16 @@ export function SideNavItem({
       <span className="zkm-side-nav-item__label">{label}</span>
       {comingSoon && <ComingSoonPill tone="neutral" label={comingSoon} />}
       {badge}
+      {counted && (
+        <span className="zkm-side-nav-item__count" aria-hidden>
+          {count}
+        </span>
+      )}
+      {counted && countLabel && (
+        <span id={countId} hidden>
+          {countLabel}
+        </span>
+      )}
     </button>
   )
 }
@@ -102,9 +128,11 @@ export interface SideNavExpandableProps {
   /** One of the sub-entries' pages is current. */
   childSelected?: boolean
   onSelect: () => void
-  /** Accessible name of the chevron button. */
-  toggleLabel: string
-  /** SideNavItems shown under the header while expanded. */
+  /** False drops the chevron: the sub-entries always show, under a plain SideNavItem header. */
+  collapsible?: boolean
+  /** Accessible name of the chevron button; required while collapsible. */
+  toggleLabel?: string
+  /** SideNavItems shown under the header while expanded; pass `sub` on each when not collapsible. */
   children: ReactNode
   /** With `onExpandedChange`, the open state from `useSideNavExpanded` held by the caller, so it
    * survives the entry remounting. Without it the entry holds its own. */
@@ -134,6 +162,7 @@ export function SideNavExpandable({
   selected = false,
   childSelected = false,
   onSelect,
+  collapsible = true,
   toggleLabel,
   children,
   expanded: heldExpanded,
@@ -146,6 +175,13 @@ export function SideNavExpandable({
   const setExpanded = held ? onExpandedChange : setOwnExpanded
   // Collapsed over a current sub-entry, the header carries the selection so the page stays located.
   const showSelected = selected || (childSelected && !expanded)
+  if (!collapsible)
+    return (
+      <div className="zkm-side-nav-expandable zkm-side-nav-expandable--open">
+        <SideNavItem icon={icon} label={label} selected={selected} onClick={onSelect} />
+        <div className="zkm-side-nav-expandable__items">{children}</div>
+      </div>
+    )
   return (
     <div className="zkm-side-nav-expandable">
       <div
