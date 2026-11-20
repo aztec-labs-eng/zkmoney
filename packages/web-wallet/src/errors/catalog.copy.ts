@@ -196,6 +196,20 @@ export default {
     "That's more than the token moves in one transfer. Withdraw a smaller amount, then the rest.",
   "doubler.notOpened":
     "This game hasn't opened yet. Its opening transaction is still on its way or didn't go through. This page updates once it lands.",
+  // Proposed copy for the red envelope refusals, pending review.
+  "redEnvelope.invalidLink": "This red envelope link is broken. Ask the sender for it again.",
+  "redEnvelope.unknownClass": "This red envelope was made with another version of zk.money.",
+  "redEnvelope.invalidTerms": "Check the total, the shares and the message, then try again.",
+  "redEnvelope.unsafe":
+    "This envelope's timing isn't one the wallet trusts, so it won't open a share.",
+  "redEnvelope.expired": "This envelope has closed.",
+  "redEnvelope.alreadyClaimed": "You've already opened a share of this envelope.",
+  "redEnvelope.empty": "Every share of this envelope has been taken.",
+  "redEnvelope.nothingPending": "No share is waiting to open.",
+  "redEnvelope.claimNotFound": "Your share is still on its way. It opens shortly.",
+  "redEnvelope.roundNotOut": "Your share opens in a few seconds.",
+  "redEnvelope.stillOpen": "The rest goes back once the envelope has closed.",
+  "redEnvelope.nothingLeft": "Nothing is left in this envelope to send back.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

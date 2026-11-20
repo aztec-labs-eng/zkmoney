@@ -141,6 +141,7 @@ import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { sessionDoubler } from "../features/doubler/doublerReads"
+import { sessionRedEnvelope } from "../features/redEnvelope/redEnvelopeReads"
 import { WalletError } from "@obsidion/core/errors"
 import { claimSponsorContext } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
@@ -852,6 +853,46 @@ export function sessionTasks(session: Core) {
     contractService,
   })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
+  /** What reading an envelope takes; a visitor has it too. */
+  const envelopeRead = async () => ({
+    wallet: await wallet.ready(),
+    contractService: await contractService.ready(),
+  })
+  /** The account's sponsored send deps for its envelopes; null for a visitor. */
+  const envelopeSigner =
+    account &&
+    (async () => {
+      const kit = await sponsorDeps({ ...session, sipaDiscovery })
+      const [sponsor, teeSigner, masterSecret] = await Promise.all([
+        claimSponsorContext(kit, RAIL_REGISTERED),
+        session.teeSigner.ready(),
+        deps.auth.getSecretKey(),
+      ])
+      if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+      return {
+        wallet: kit.wallet,
+        contractService: kit.contractService,
+        account: kit.account,
+        masterSecret,
+        sponsor,
+        teeSigner,
+      }
+    })
+  /** The network and token an envelope's row files under; null without a token. */
+  const envelopeRowBase =
+    token &&
+    (page.loaders.redEnvelopeRowBase ??
+      (async () => {
+        const [w, info] = await Promise.all([
+          wallet.ready(),
+          token.ready().then((t) => t.fetchTokenInformation()),
+        ])
+        const asset = resolveAssetConstants(deps.page.config.network).DAI
+        return {
+          networkId: w.networkId.toLowerCase(),
+          token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+        }
+      }))
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -1014,6 +1055,20 @@ export function sessionTasks(session: Core) {
         },
         fakes: page.loaders,
       }),
+      /** Each red envelope link's client and state, opening new envelopes, and following this account's claims. */
+      redEnvelope: sessionRedEnvelope({
+        query: page.query,
+        read: envelopeRead,
+        signer: envelopeSigner,
+        envelopes: session.redEnvelopes,
+        now: page.now,
+        seconds: page.seconds,
+        operator: envelopeRowBase && {
+          session: { operations: session.operations, page },
+          rowBase: envelopeRowBase,
+        },
+        fakes: page.loaders,
+      }),
     },
     close() {
       for (const stop of stops) stop()
@@ -1069,5 +1124,6 @@ declare module "../session/session" {
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
     doubler: Services["doubler"]
+    redEnvelope: Services["redEnvelope"]
   }
 }

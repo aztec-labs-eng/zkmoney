@@ -2,6 +2,7 @@ import {
   decodeDoublerInline,
   decodeLinkFragment,
   decodePaylinkInline,
+  decodeRedEnvelopeInline,
   LinkKind,
 } from "@obsidion/sdk"
 import { decodeRequestInline } from "@obsidion/front-core"
@@ -30,6 +31,11 @@ export function pastedLinkRoute(text: string): string | null {
     return true
   }, false)
   if (doubler) return `/link#${fragment}`
+  const envelope = bestEffortSync(() => {
+    decodeRedEnvelopeInline(fragment)
+    return true
+  }, false)
+  if (envelope) return `/link#${fragment}`
   if (paylink) return `/link#${fragment}`
   try {
     decodeRequestInline(fragment)

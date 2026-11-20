@@ -41,6 +41,9 @@ const TRANSACTION_ACTIONS: Record<string, Expected | null> = {
   "doubler_bet": { type: "Doubler bet", side: "sent" },
   "doubler_claim": { type: "Doubler winnings", side: "received" },
   "doubler_withdraw_pot": { type: "Doubler pot withdrawn", side: "received" },
+  "red_envelope_open": { type: "Red envelope sent", side: "sent" },
+  "red_envelope_share": { type: "Red envelope share", side: "received" },
+  "red_envelope_refund": { type: "Red envelope returned", side: "received" },
 }
 
 const TRANSACTION_STATUSES: Record<string, boolean> = {
