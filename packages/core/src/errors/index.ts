@@ -206,6 +206,10 @@ export type ErrorCode =
   | "doubler.betNotFound"
   /** The drand round that decides the flip is not published yet. */
   | "doubler.roundNotOut"
+  /** Only the game's admin, the account that opened it, withdraws its treasury. */
+  | "doubler.notAdmin"
+  /** A treasury withdrawal of nothing, or of more than the treasury holds. */
+  | "doubler.overTreasury"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

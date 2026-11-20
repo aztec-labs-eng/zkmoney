@@ -9,7 +9,10 @@
  * from its master secret finds every bet account again from the game's notes.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
-import { computeInnerAuthWitHash, computeInnerAuthWitHashFromAction } from "@aztec-labs/aztec.js/authorization"
+import {
+  computeInnerAuthWitHash,
+  computeInnerAuthWitHashFromAction,
+} from "@aztec-labs/aztec.js/authorization"
 import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"

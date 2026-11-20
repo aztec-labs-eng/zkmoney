@@ -75,6 +75,7 @@ import {
   keyedSpendMetadata,
 } from "./doublerBets.js"
 import {
+  assertTreasuryWithdrawal,
   betMarkerNullifier,
   decodeConfig,
   decodeFlipResult,
@@ -360,7 +361,13 @@ export async function createDoublerClient(
         const [transferNonce, playNonce] = [Fr.random(), Fr.random()]
         const noMeta = noTransferMeta()
         const playCall = doubler.methods.play!(bet.address, pot, heads, transferNonce, playNonce)
-        const stakeCall = token.methods.transfer!(bet.address, gameAddress, pot, noMeta, transferNonce)
+        const stakeCall = token.methods.transfer!(
+          bet.address,
+          gameAddress,
+          pot,
+          noMeta,
+          transferNonce,
+        )
         await bet.register()
         await bet.approve(playCall, {
           kind: BET_PLAY,
@@ -634,9 +641,7 @@ export async function createDoublerClient(
     const signedDeps = await signing()
     const bet = await betAccount(before.flips, before.stake, before.heads)
     const own = bet.address.equals(before.player)
-    const payTo = own
-      ? { address: signedDeps.account.getAddress(), nonce: Fr.random() }
-      : undefined
+    const payTo = own ? { address: signedDeps.account.getAddress(), nonce: Fr.random() } : undefined
     if (payTo) {
       await bet.register()
       await bet.approvePayout(gameAddress, payTo.nonce)
@@ -648,9 +653,7 @@ export async function createDoublerClient(
       {
         operations: [{ kind: "outerCall", interaction: call(payTo), additionalScopes: scopes }],
         operationClassWitnesses: [await classWitness()],
-        resolveSpendMetadata: resolverByOwner([
-          [gameAddress, await gameSpend()],
-        ]),
+        resolveSpendMetadata: resolverByOwner([[gameAddress, await gameSpend()]]),
       },
       scopes,
       options,
@@ -743,7 +746,62 @@ export async function createDoublerClient(
     return funded.reduce((sum, { amount }) => sum + amount, 0n)
   }
 
-  return { game: readGame, config: readConfig, pending, prepare, play, settle, sweep }
+  const withdrawTreasury = async (
+    amount: bigint,
+    options?: DoublerSendOptions,
+  ): Promise<string> => {
+    const signedDeps = await signing()
+    const { contractService, account, sponsor } = signedDeps
+    const main = account.getAddress()
+    const [game, config, token, chainInfo] = await Promise.all([
+      readGame(),
+      readConfig(),
+      tokenContract(),
+      chainInfoFields(wallet),
+    ])
+    assertTreasuryWithdrawal(config, game, main, amount)
+    // Sponsored calls run with the FPC as msg_sender, so the admin authorizes it through the batch's intents.
+    const call = doubler.methods.withdraw_treasury!(main, main, amount, Fr.random())
+    // The passkey prompt first: it has to land inside the click's user-activation window.
+    const authorized = await authorizeSponsoredBatch(
+      wallet,
+      contractService,
+      sponsor,
+      main,
+      account.getAuthProvider(),
+      [await intentFor(sponsor.fpcAddress, call, chainInfo)],
+      chainInfo,
+    )
+    return sendTeeBatch(
+      signedDeps,
+      token,
+      {
+        operations: [{ kind: "outerCall", interaction: call, additionalScopes: [gameAddress] }],
+        operationClassWitnesses: [await classWitness()],
+        resolveSpendMetadata: resolverByOwner([[gameAddress, await gameSpend()]]),
+        ...authorized,
+      },
+      [gameAddress],
+      options,
+    )
+  }
+
+  return {
+    game: readGame,
+    config: readConfig,
+    pending,
+    prepare,
+    play,
+    settle,
+    sweep,
+    withdrawTreasury,
+  }
+}
+
+/** The class a new game runs: the Doubler artifact this wallet bundles, which no deployment profile names. */
+export async function doublerClassId(): Promise<Fr> {
+  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.doubler)
+  return (await getContractClassFromArtifact(artifact)).id
 }
 
 /**
@@ -762,11 +820,9 @@ export async function createDoublerGame(
   const tokenAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.oxideToken)
   if (!tokenAddress) throw new WalletError("invariant", "this deployment states no L2 token")
   const key = randomLinkKey()
-  // A new game runs the class this wallet bundles; no deployment profile names it.
-  const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.doubler)
   const link: DoublerLink = {
     secret: await linkSecret(LinkKind.Doubler, key.seed),
-    classId: (await getContractClassFromArtifact(artifact)).id,
+    classId: await doublerClassId(),
     ...(await linkChainInfo(wallet)),
     seed: key.seed,
   }

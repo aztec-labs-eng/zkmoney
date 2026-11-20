@@ -129,4 +129,9 @@ export interface DoublerClient {
    * Returns the amount moved; 0n once none holds anything.
    */
   sweep(options?: DoublerSendOptions): Promise<bigint>
+  /**
+   * Moves `amount` of the treasury to the main account, which must be the game's admin. Refuses an amount of 0 or
+   * above the treasury before anything is signed. Returns the tx hash.
+   */
+  withdrawTreasury(amount: bigint, options?: DoublerSendOptions): Promise<string>
 }

@@ -14,6 +14,7 @@ import { FlipView } from "../FlipView/FlipView"
 import { PotView } from "../PotView/PotView"
 import { ResultView } from "../ResultView/ResultView"
 import { SideSheet } from "../SideSheet/SideSheet"
+import { TreasurySection } from "../TreasurySection/TreasurySection"
 import copy from "./DoublerScreen.copy"
 import styles from "./DoublerScreen.module.css"
 import { shareDoublerLink } from "../doublerShare"
@@ -99,6 +100,7 @@ export function DoublerScreen({
         onPlay={() => (account ? flow.openSheet(game.pot) : navigate("/"))}
         onShowFlip={flow.showFlip}
       />
+      {account && <TreasurySection fragment={fragment} game={game} config={config} />}
       {s.sheet && s.offered !== undefined && (
         <SideSheet
           pot={s.offered}

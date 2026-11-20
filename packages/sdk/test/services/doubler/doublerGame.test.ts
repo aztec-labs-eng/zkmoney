@@ -3,6 +3,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { WalletError } from "@obsidion/core/errors"
 import {
+  assertTreasuryWithdrawal,
   betMarkerNullifier,
   decodeFlipResult,
   gameNoteFields,
@@ -198,5 +199,31 @@ describe("doubler game note", () => {
 
   it("refuses a note of another shape", () => {
     expect(codeOf(() => gameNoteFields([new Fr(1n)]))).toBe("invariant")
+  })
+})
+
+describe("doubler treasury withdrawal", () => {
+  const ADMIN = AztecAddress.fromBigIntUnsafe(0x9abcn)
+  const config = { admin: ADMIN }
+  const treasury = { treasury: 1_000n }
+
+  it("lets the admin take any part of the treasury, all of it included", () => {
+    expect(codeOf(() => assertTreasuryWithdrawal(config, treasury, ADMIN, 1n))).toBeUndefined()
+    expect(codeOf(() => assertTreasuryWithdrawal(config, treasury, ADMIN, 1_000n))).toBeUndefined()
+  })
+
+  it("refuses anyone but the admin", () => {
+    expect(codeOf(() => assertTreasuryWithdrawal(config, treasury, PLAYER, 1n))).toBe(
+      "doubler.notAdmin",
+    )
+  })
+
+  it("refuses nothing, and more than the treasury", () => {
+    expect(codeOf(() => assertTreasuryWithdrawal(config, treasury, ADMIN, 0n))).toBe(
+      "doubler.overTreasury",
+    )
+    expect(codeOf(() => assertTreasuryWithdrawal(config, treasury, ADMIN, 1_001n))).toBe(
+      "doubler.overTreasury",
+    )
   })
 })

@@ -17,6 +17,7 @@ import { claimChosenName } from "../features/onboarding/oxideOnboarding"
 import { decodeDoublerInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
+import { YourGamesScreen } from "../features/doubler/YourGamesScreen/YourGamesScreen"
 import { SendScreen } from "../features/contacts/SendScreen/SendScreen"
 import copy from "./devRoutes.copy"
 
@@ -227,6 +228,9 @@ const DOUBLER_MOCKS = {
   "pending-mine": { group: DOUBLER, about: "This wallet's flip in the air" },
   "pending-other": { group: DOUBLER, about: "Another player's flip: the screen settles it" },
   "expired": { group: DOUBLER, about: "Nobody played for 48h" },
+  "admin": { group: DOUBLER, about: "Your game: its treasury shows, and a withdrawal lands" },
+  "admin-failed": { group: DOUBLER, about: "Your game: the treasury withdrawal fails" },
+  "games": { group: DOUBLER, about: "Your games, one made with an older version" },
 } satisfies Record<string, MockListing>
 
 const GAME_MOCKS = {
@@ -286,6 +290,13 @@ export function DevMock({
       <>
         <SendScreen />
         <NewDoublerScreen />
+      </>
+    )
+  if (area === "doubler" && name === "games")
+    return (
+      <>
+        <SendScreen />
+        <YourGamesScreen />
       </>
     )
   if (area === "doubler" && screens.doubler)

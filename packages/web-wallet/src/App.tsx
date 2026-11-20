@@ -47,6 +47,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
+import { YourGamesScreen } from "./features/doubler/YourGamesScreen/YourGamesScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -488,6 +489,15 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           <>
                                             <SendScreen />
                                             <NewDoublerScreen />
+                                          </>
+                                        }
+                                      />
+                                      <Route
+                                        path="doubler/games"
+                                        element={
+                                          <>
+                                            <SendScreen />
+                                            <YourGamesScreen />
                                           </>
                                         }
                                       />

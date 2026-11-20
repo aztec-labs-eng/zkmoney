@@ -2,6 +2,7 @@ export * from "./types.js"
 export {
   createDoublerClient,
   createDoublerGame,
+  doublerClassId,
   type DoublerDeps,
   type DoublerReadDeps,
 } from "./doublerClient.js"

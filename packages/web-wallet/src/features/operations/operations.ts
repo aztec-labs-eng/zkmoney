@@ -38,6 +38,7 @@ export type OperationFlow =
   | "doubler-settle"
   | "doubler-sweep"
   | "doubler-open"
+  | "doubler-withdraw"
 
 /** The user stopped the flow before anything was sent: a closed passkey prompt, or a cancel. */
 export function isFlowCancelled(err: unknown): boolean {

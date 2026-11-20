@@ -3,9 +3,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { base64UrlToBytes } from "@obsidion/sdk"
 import { openDatabase } from "../../src/engine/database"
-import { createDoublerGames, doublerGameRecord } from "../../src/engine/doublerGames"
+import {
+  createDoublerGames,
+  doublerGameRecord,
+  doublerGameRows,
+  type DoublerGameRecord,
+} from "../../src/engine/doublerGames"
 import { memoryBackend, type MemoryBackend } from "../../src/engine/memoryBackend"
-import { loadRecords } from "../../src/engine/persistentStore"
+import type { OperationRecord } from "../../src/engine/operationTransition"
+import { loadRecords, type RecordSet } from "../../src/engine/persistentStore"
 
 const NS = "obsidion.ns."
 const SEED = Uint8Array.from({ length: 16 }, (_, i) => i + 1)
@@ -51,5 +57,51 @@ describe("createDoublerGames", () => {
     expect(() => doublerGameRecord(created(), 1_000)).toThrow(
       expect.objectContaining({ code: "invariant" }),
     )
+  })
+})
+
+describe("doublerGameRows", () => {
+  const CURRENT = new Fr(0xc1a55n).toString()
+  const record = (game: string, createdAt: number, extra: Partial<DoublerGameRecord> = {}) => ({
+    game,
+    seed: "c2VlZA",
+    classId: CURRENT,
+    chainId: 31337,
+    rollupVersion: 7,
+    createdAt,
+    ...extra,
+  })
+  const set = <T>(records: T[]): RecordSet<T> => ({ records, loaded: true, failed: false })
+  const op = (operationId: string, state: OperationRecord["state"]) =>
+    ({ operationId, flow: "doubler-open", summary: "", state, startedAt: 0 } as OperationRecord)
+
+  it("lists the newest game first, and marks a game of another class", () => {
+    const rows = doublerGameRows(
+      set([record("0xa", 1_000), record("0xb", 2_000, { classId: new Fr(0x01dn).toString() })]),
+      set([]),
+      CURRENT.toUpperCase(),
+    )
+    expect(rows.map((r) => [r.record.game, r.current])).toEqual([
+      ["0xb", false],
+      ["0xa", true],
+    ])
+  })
+
+  it("marks a game still opening, and leaves off one whose opening failed", () => {
+    const rows = doublerGameRows(
+      set([
+        record("0xa", 1_000, { operationId: "sent" }),
+        record("0xb", 2_000, { operationId: "failed" }),
+        record("0xc", 3_000, { operationId: "settled" }),
+        record("0xd", 4_000, { operationId: "pruned" }),
+      ]),
+      set([op("sent", "sent"), op("failed", "failed"), op("settled", "settled")]),
+      CURRENT,
+    )
+    expect(rows.map((r) => [r.record.game, r.opening])).toEqual([
+      ["0xd", false],
+      ["0xc", false],
+      ["0xa", true],
+    ])
   })
 })

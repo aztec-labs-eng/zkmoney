@@ -10,6 +10,7 @@ import {
   createDoublerClient,
   createDoublerGame,
   decodeDoublerInline,
+  doublerClassId,
   type CreatedDoublerGame,
   type DoublerClient,
   type DoublerConfig,
@@ -40,6 +41,8 @@ export interface SessionDoubler {
   client(fragment: string): Promise<DoublerClient>
   /** Opens a new game from the account's balance; its record is saved before the batch is sent. */
   open(game: DoublerGameParams, options: DoublerSendOptions): Promise<OpenedDoublerGame>
+  /** The class this build opens games with, which a game this account opened before may predate. */
+  classId: Query<[], string>
 }
 
 /** A send's hand-back to its operation: the id, and the hash saved before the node takes the tx. */
@@ -102,6 +105,9 @@ export function sessionDoubler(
       },
       poll: DOUBLER_POLL_MS,
       stale: DOUBLER_POLL_MS,
+    }),
+    classId: query<[], string>("doublerClassId", {
+      load: async () => (await doublerClassId()).toString(),
     }),
   }
 }

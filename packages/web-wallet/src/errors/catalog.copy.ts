@@ -182,6 +182,9 @@ export default {
   "move.exitOnly": "This vault no longer takes new funds. You can still move funds out.",
   "move.routeUnread": "Couldn't get a quote for this move. Try again.",
   "holding.noRoute": "The wallet can't move funds for this vault.",
+  // Proposed copy for the doubler treasury refusals, pending review.
+  "doubler.notAdmin": "Only the account that opened this game can withdraw its treasury.",
+  "doubler.overTreasury": "Enter an amount up to the treasury.",
   // Proposed copy for the two operation refusals, pending review.
   "operation.running": "This transaction is already in progress.",
   "operation.sent": "This transaction was already sent.",

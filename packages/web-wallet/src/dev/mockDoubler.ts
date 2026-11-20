@@ -1,14 +1,18 @@
 /**
  * Dev `/dev/mock/doubler/<name>[?wait=<s>]`: the doubler screen over a fake client, for screenshots
  * only. Each mock starts the game where its name says; a play lands `wait` seconds later, won or
- * lost as the mock says. `/dev/mock/game/<name>[?wait=<s>]` sets up a new game over a fake open.
- * Nothing here reads or writes a chain.
+ * lost as the mock says. An `admin` mock's game is this wallet's, so its treasury shows and a
+ * withdrawal lands `wait` seconds later; `games` lists the games this wallet opened, one of them
+ * made with an older class. `/dev/mock/game/<name>[?wait=<s>]` sets up a new game over a fake
+ * open. Nothing here reads or writes a chain.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WalletError } from "@obsidion/core/errors"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import {
   encodeDoublerInline,
+  bytesToBase64Url,
+  doublerClassId,
   encodeLinkFragment,
   LinkKind,
   type DoublerClient,
@@ -20,7 +24,9 @@ import {
 import type { WebWalletConfig } from "../config/env"
 import type { DoublerMockName, GameMockName } from "../app/devRoutes"
 import { roundAt, roundAtOrAfter } from "../features/doubler/doubler"
+import type { Session } from "../session/session"
 import type { DemoMock } from "./demoMock"
+import { DEMO_L2_ADDRESS } from "./demoFixtures"
 
 const E = 10n ** 18n
 const EVMNET_GENESIS = 1_727_521_075n
@@ -35,6 +41,10 @@ interface MockDef {
   pending?: "mine" | "other"
   /** Another player flips the moment this wallet confirms. */
   beaten?: boolean
+  /** This wallet opened the game, so it withdraws the treasury; `"fails"` reverts the withdrawal. */
+  admin?: true | "fails"
+  /** The screen lists this wallet's games instead of opening one. */
+  games?: boolean
 }
 
 export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
@@ -45,6 +55,9 @@ export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
   "pending-mine": { wins: true, pending: "mine" },
   "pending-other": { wins: false, pending: "other" },
   "expired": { wins: true, hoursLeft: -1 },
+  "admin": { wins: true, hoursLeft: 30, admin: true },
+  "admin-failed": { wins: true, hoursLeft: 30, admin: "fails" },
+  "games": { wins: true, hoursLeft: 30, admin: true, games: true },
 }
 
 /** The mock's link, which the dev route opens. */
@@ -64,7 +77,7 @@ function fakeDoubler(def: MockDef, wait: number): DoublerClient {
   const now = () => BigInt(Math.floor(Date.now() / 1000))
   const config: DoublerConfig = {
     token: AztecAddress.ZERO,
-    admin: AztecAddress.ZERO,
+    admin: def.admin ? AztecAddress.fromStringUnsafe(DEMO_L2_ADDRESS) : AztecAddress.ZERO,
     seed: 10n * E,
     feeBps: 250n,
     drandGenesis: EVMNET_GENESIS,
@@ -125,7 +138,36 @@ function fakeDoubler(def: MockDef, wait: number): DoublerClient {
       return result
     },
     sweep: async () => 0n,
+    async withdrawTreasury(amount, options) {
+      await sleep(wait * 1_000)
+      if (def.admin === "fails") throw new WalletError("unknown", "withdrawal reverted")
+      if (amount <= 0n || amount > game.treasury) throw new WalletError("doubler.overTreasury")
+      game = { ...game, treasury: game.treasury - amount }
+      const txHash = `0x${"ef".repeat(32)}`
+      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      return txHash
+    },
   }
+}
+
+/** The games list's records: two this build opens, a day and a week old, and one of an older class. */
+async function seedGames(session: Session, config: Pick<WebWalletConfig, "l1ChainId">) {
+  const classId = (await doublerClassId()).toString()
+  const now = Date.now()
+  const games = [
+    { game: 1, classId, createdAt: now - 26 * 3_600_000 },
+    { game: 2, classId, createdAt: now - 7 * 86_400_000 },
+    { game: 3, classId: new Fr(2n).toString(), createdAt: now - 30 * 86_400_000 },
+  ]
+  for (const { game, classId: gameClass, createdAt } of games)
+    await session.doublerGames?.put({
+      game: AztecAddress.fromNumberUnsafe(game).toString(),
+      seed: bytesToBase64Url(Uint8Array.from({ length: 16 }, (_, i) => i * game)),
+      classId: gameClass,
+      chainId: config.l1ChainId,
+      rollupVersion: 1,
+      createdAt,
+    })
 }
 
 export function doublerMock(name: string, query: URLSearchParams): DemoMock | undefined {
@@ -136,7 +178,10 @@ export function doublerMock(name: string, query: URLSearchParams): DemoMock | un
   return {
     connected: false,
     loaders: { doublerClient: () => client },
-    seed: async (session) => ({ doubler: mockDoublerFragment(session.page.config) }),
+    async seed(session) {
+      if (def.games) await seedGames(session, session.page.config)
+      return { doubler: mockDoublerFragment(session.page.config) }
+    },
   }
 }
 

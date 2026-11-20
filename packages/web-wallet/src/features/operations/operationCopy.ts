@@ -169,6 +169,16 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     outcome: "operation",
     ...failures(true),
   },
+  // Proposed copy, pending review.
+  "doubler-withdraw": {
+    live: "Withdrawing treasury",
+    settled: "Treasury withdrawn",
+    failed: "Couldn't withdraw the treasury",
+    busy: "Waiting for your treasury withdrawal",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
   // Background: nothing lists it.
   "doubler-sweep": {
     live: "Moving winnings",

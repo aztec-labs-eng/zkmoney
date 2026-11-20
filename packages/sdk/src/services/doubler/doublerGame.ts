@@ -175,3 +175,24 @@ export function decodeFlipResult(
     payout: lost ? 0n : winnerPayout(before, feeBps),
   }
 }
+
+/**
+ * Refuses a treasury withdrawal `withdraw_treasury` would revert, before anything is signed: one not from the game's
+ * admin, or of more than the treasury. A withdrawal of nothing is refused too.
+ */
+export function assertTreasuryWithdrawal(
+  config: Pick<DoublerConfig, "admin">,
+  game: Pick<DoublerGame, "treasury">,
+  from: AztecAddress,
+  amount: bigint,
+): void {
+  if (!config.admin.equals(from)) {
+    throw new WalletError(
+      "doubler.notAdmin",
+      `${from.toString()} is not ${config.admin.toString()}`,
+    )
+  }
+  if (amount <= 0n || amount > game.treasury) {
+    throw new WalletError("doubler.overTreasury", `${amount} of ${game.treasury}`)
+  }
+}

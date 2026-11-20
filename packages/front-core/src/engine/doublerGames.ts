@@ -1,8 +1,9 @@
 import { bytesToBase64Url, type CreatedDoublerGame } from "@obsidion/sdk"
 import type { Database, Write } from "./database"
 import { WalletError } from "./errors"
+import type { OperationRecord } from "./operationTransition"
 import { persistentStore, type RecordSet } from "./persistentStore"
-import type { ReadonlyStore } from "./store"
+import { memoryStore, type ReadonlyStore } from "./store"
 
 /**
  * A doubler game this account opened. Its seed is the one thing the chain cannot give back: the game's secret, its
@@ -47,6 +48,44 @@ export function doublerGameRecord(
     ...(operationId !== undefined && { operationId }),
     createdAt,
   }
+}
+
+/** A visitor's games: none. */
+export const NO_DOUBLER_GAMES = memoryStore<RecordSet<DoublerGameRecord>>({
+  records: [],
+  loaded: true,
+  failed: false,
+}).readonly
+
+/** A game on the account's list. */
+export interface DoublerGameRow {
+  record: DoublerGameRecord
+  /** Its class is the one this build opens games with; an older class's game does not open here. */
+  current: boolean
+  /** Its opening batch is still proving or waiting on the chain. */
+  opening: boolean
+}
+
+/**
+ * The account's games, newest first, each against `classId`, the class this build opens games with. A game whose
+ * opening failed holds nothing, and is left off.
+ */
+export function doublerGameRows(
+  games: RecordSet<DoublerGameRecord>,
+  operations: RecordSet<OperationRecord>,
+  classId: string,
+): DoublerGameRow[] {
+  const states = new Map(operations.records.map((op) => [op.operationId, op.state]))
+  const stateOf = ({ operationId }: DoublerGameRecord) =>
+    operationId === undefined ? undefined : states.get(operationId)
+  return games.records
+    .filter((record) => stateOf(record) !== "failed")
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((record) => ({
+      record,
+      current: record.classId.toLowerCase() === classId.toLowerCase(),
+      opening: stateOf(record) === "local" || stateOf(record) === "sent",
+    }))
 }
 
 export function createDoublerGames({ db }: { db: Database }): DoublerGames {
