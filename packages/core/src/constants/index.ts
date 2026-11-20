@@ -40,6 +40,10 @@ export const DEFAULT_CONTRACTS = {
   passwordFPC: "passwordFPC",
   // Short links' announcements. Never deployed: its address follows from its class.
   linkLocator: "linkLocator",
+  // The double-or-nothing game. Never deployed: each link's game follows from its class and keys.
+  doubler: "doubler",
+  // A doubler bet's one-time account. Never deployed: its address follows from its class, keys and terms.
+  doublerBet: "doublerBet",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -53,6 +57,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
+  DEFAULT_CONTRACTS.doubler,
+  DEFAULT_CONTRACTS.doublerBet,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

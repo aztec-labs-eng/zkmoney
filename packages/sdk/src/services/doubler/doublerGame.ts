@@ -1,0 +1,163 @@
+/**
+ * The doubler's pure rules, mirrored from packages/contracts/doubler/contracts/doubler_contract/src/main.nr: the drand
+ * round a bet targets, the nullifier that marks the block holding a bet, the coin a signature lands on, and what a
+ * settle did to the game.
+ */
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { WalletError } from "@obsidion/core/errors"
+import { siloNullifier } from "@aztec-labs/stdlib/hash"
+import type { DoublerConfig, DoublerGame, FlipResult } from "./types.js"
+
+/** drand evmnet's seconds per round (`DRAND_PERIOD`). */
+export const DRAND_PERIOD = 3n
+
+/** drand evmnet's genesis, in unix seconds: every production game's `drand_genesis`. */
+export const DRAND_EVMNET_GENESIS = 1_727_521_075n
+
+/**
+ * Seconds from a bet's block to the round that decides it in production games: at least one slot, since a block can
+ * be built up to a slot after its timestamp.
+ */
+export const SETTLE_DELAY = 81n
+
+/** `BET_SEPARATOR`: "DBET". */
+const BET_SEPARATOR = 0x44424554
+
+const BPS = 10_000n
+
+/** The contract's `Game` note as the utility view returns it. */
+export interface RawGame {
+  pot: bigint
+  treasury: bigint
+  opened_at: bigint
+  stake: bigint
+  heads: boolean
+  player: AztecAddress
+  flips: bigint
+}
+
+/** The contract's `Config` note as the utility view returns it. */
+export interface RawConfig {
+  token: AztecAddress
+  admin: AztecAddress
+  seed: bigint
+  fee_bps: bigint
+  drand_genesis: bigint
+  settle_delay: bigint
+}
+
+/** A `Game` note's packed fields, in the struct's order. */
+export function gameNoteFields(items: Fr[]): RawGame {
+  const [pot, treasury, openedAt, stake, heads, player, flips] = items
+  if (
+    items.length !== 7 ||
+    !pot ||
+    !treasury ||
+    !openedAt ||
+    !stake ||
+    !heads ||
+    !player ||
+    !flips
+  ) {
+    throw new WalletError("invariant", `a Game note has ${items.length} fields, not 7`)
+  }
+  return {
+    pot: pot.toBigInt(),
+    treasury: treasury.toBigInt(),
+    opened_at: openedAt.toBigInt(),
+    stake: stake.toBigInt(),
+    heads: !heads.isZero(),
+    player: AztecAddress.fromFields([player]),
+    flips: flips.toBigInt(),
+  }
+}
+
+export function decodeGame(raw: RawGame): DoublerGame {
+  return {
+    pot: BigInt(raw.pot),
+    treasury: BigInt(raw.treasury),
+    openedAt: BigInt(raw.opened_at),
+    stake: BigInt(raw.stake),
+    heads: Boolean(raw.heads),
+    player: raw.player,
+    flips: BigInt(raw.flips),
+  }
+}
+
+export function decodeConfig(raw: RawConfig): DoublerConfig {
+  return {
+    token: raw.token,
+    admin: raw.admin,
+    seed: BigInt(raw.seed),
+    feeBps: BigInt(raw.fee_bps),
+    drandGenesis: BigInt(raw.drand_genesis),
+    settleDelay: BigInt(raw.settle_delay),
+  }
+}
+
+/** `round_at_or_after`: the first round published at or after `t`. Round r is out at genesis + (r - 1) period. */
+export function roundAtOrAfter(genesis: bigint, t: bigint): bigint {
+  if (t < genesis)
+    throw new WalletError("invariant", `time ${t} is before the drand genesis ${genesis}`)
+  return (t - genesis + DRAND_PERIOD - 1n) / DRAND_PERIOD + 1n
+}
+
+/** When `round` is published, in unix seconds. */
+export function roundPublishedAt(genesis: bigint, round: bigint): bigint {
+  return genesis + (round - 1n) * DRAND_PERIOD
+}
+
+/** The round that decides a bet in a block stamped `betTimestamp`. */
+export function targetRound(
+  config: Pick<DoublerConfig, "drandGenesis" | "settleDelay">,
+  betTimestamp: bigint,
+): bigint {
+  return roundAtOrAfter(config.drandGenesis, betTimestamp + config.settleDelay)
+}
+
+/** `bet_nullifier(flip)` siloed by the game: what `play` pushes and `settle` proves the block of. */
+export async function betMarkerNullifier(game: AztecAddress, flip: bigint): Promise<Fr> {
+  return siloNullifier(game, await poseidon2HashWithSeparator([new Fr(flip)], BET_SEPARATOR))
+}
+
+/** `heads_from_signature`: the low bit of a Poseidon2 hash of the signature's six limbs. */
+export async function headsFromSignature(
+  sigX: readonly [bigint, bigint, bigint],
+  sigY: readonly [bigint, bigint, bigint],
+): Promise<boolean> {
+  const hash = await poseidon2Hash([...sigX, ...sigY].map((limb) => new Fr(limb)))
+  return (hash.toBigInt() & 1n) === 1n
+}
+
+/** What the winner of the pending flip is paid: the pot plus the stake, less the protocol's cut of the pot. */
+export function winnerPayout(game: Pick<DoublerGame, "pot" | "stake">, feeBps: bigint): bigint {
+  return game.pot + game.stake - (game.pot * feeBps) / BPS
+}
+
+/**
+ * What a settle did, read from the game before and after it. A loss adds the stake to the pot and leaves the treasury
+ * as it was. A win cannot look like that: its new pot is the seed or 0, and its treasury moves by the cut minus any
+ * seed, where the cut is below the pot.
+ */
+export function decodeFlipResult(
+  before: DoublerGame,
+  after: DoublerGame,
+  feeBps: bigint,
+): FlipResult {
+  if (before.stake === 0n) throw new WalletError("doubler.noFlipPending")
+  if (after.flips !== before.flips + 1n || after.stake !== 0n) {
+    throw new WalletError(
+      "invariant",
+      `flip ${before.flips} did not settle into the game read after it`,
+    )
+  }
+  const lost = after.pot === before.pot + before.stake && after.treasury === before.treasury
+  return {
+    flip: before.flips,
+    heads: lost ? !before.heads : before.heads,
+    won: !lost,
+    payout: lost ? 0n : winnerPayout(before, feeBps),
+  }
+}

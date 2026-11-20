@@ -77,6 +77,32 @@ export interface FlipResult {
   payout: bigint
 }
 
+/**
+ * What a send hands back before the chain decides: the operation it belongs to, and the hash, saved before the node
+ * receives the transaction.
+ */
+export interface DoublerSendOptions {
+  operationId?: string
+  onTxHash?: (txHash: string, tx: { expiresAtMs: number }) => Promise<void>
+}
+
+/** A new game's terms: its first pot, the protocol's cut of each winning pot, and the treasury that funds both. */
+export interface DoublerGameParams {
+  /** The pot every round opens with, paid from the treasury. */
+  seed: bigint
+  feeBps: bigint
+  /** What the creator moves into the game from the main account. */
+  treasury: bigint
+}
+
+/** A game this wallet opened: its link and the short-link fragment that shares it. */
+export interface CreatedDoublerGame {
+  link: DoublerLink
+  /** The game's address, which the link derives. */
+  game: AztecAddress
+  shortFragment: string
+}
+
 /** Everything the doubler screens need. Every method reads or writes the real chain; nothing is simulated. */
 export interface DoublerClient {
   game(): Promise<DoublerGame>
@@ -86,9 +112,16 @@ export interface DoublerClient {
    * Bets `expectedPot` on heads (true) or tails from a fresh bet address funded from the main account, in one
    * ClaimFPC-sponsored batch where the token allows it.
    */
-  play(heads: boolean, expectedPot: bigint): Promise<{ txHash: string; flip: bigint }>
+  play(
+    heads: boolean,
+    expectedPot: bigint,
+    options?: DoublerSendOptions,
+  ): Promise<{ txHash: string; flip: bigint }>
   /** Settles the pending flip once its round is out. Anyone holding the link can. */
-  settle(): Promise<FlipResult>
-  /** Moves everything on this wallet's bet addresses back to the main account. Returns the amount moved. */
-  sweep(): Promise<bigint>
+  settle(options?: DoublerSendOptions): Promise<FlipResult>
+  /**
+   * Moves what this wallet's bet addresses hold back to the main account, in one batch of at most four bet addresses.
+   * Returns the amount moved; 0n once none holds anything.
+   */
+  sweep(options?: DoublerSendOptions): Promise<bigint>
 }

@@ -191,6 +191,17 @@ export type ErrorCode =
   | "move.overspent"
   /** The co-signer a burn out of Savings needs could not be reached. */
   | "move.signerUnreachable"
+  /** A doubler link made with a class this build does not know. */
+  | "doubler.unknownClass"
+  /** The game has a flip pending, so nobody can bet until it settles. */
+  | "doubler.flipPending"
+  /** The pot moved since the screen read it. */
+  | "doubler.potMoved"
+  | "doubler.noFlipPending"
+  /** The pending bet's block is not on chain yet. */
+  | "doubler.betNotFound"
+  /** The drand round that decides the flip is not published yet. */
+  | "doubler.roundNotOut"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  betMarkerNullifier,
+  decodeFlipResult,
+  gameNoteFields,
+  headsFromSignature,
+  roundAtOrAfter,
+  roundPublishedAt,
+  targetRound,
+  winnerPayout,
+} from "../../../src/services/doubler/doublerGame.js"
+import type { DoublerGame } from "../../../src/services/doubler/types.js"
+
+const GENESIS = 1_727_521_075n
+const GAME = AztecAddress.fromBigIntUnsafe(0x1234n)
+const PLAYER = AztecAddress.fromBigIntUnsafe(0x5678n)
+
+type Limbs = [bigint, bigint, bigint]
+
+// The six drand evmnet beacons of doubler_contract/src/test/vectors.nr. Its flips test wins 2 of the 6 on heads.
+const BEACONS: { round: number; sigX: Limbs; sigY: Limbs }[] = [
+  {
+    round: 1000,
+    sigX: [0x857d0a9559ddd216ca31a286f6a8ccn, 0x5996329504d3a56b482d9222bf7205n, 0x6fdn],
+    sigY: [0x32c76dea88a777b39bcf3cac5fdbd6n, 0xf021aac2f13553fb164f62bc3a5can, 0xa12n],
+  },
+  {
+    round: 1100,
+    sigX: [0x7b65b06c1738f7bee5e4cb9426329en, 0x43fb43764b9e6318608a0799e0f65n, 0x6d1n],
+    sigY: [0x213375ccb527d78fe54b15deee443en, 0x52bd977b912efd739677051f1b9cbfn, 0x1b77n],
+  },
+  {
+    round: 1200,
+    sigX: [0x939a80a1bf81fda412c070daee03b3n, 0x73f3ca2c77cf50ccb7f0ac2690cf77n, 0x3afn],
+    sigY: [0x784d71289a92b4ae845a97731f95a3n, 0xe9284ae87bcd5f0ac5957ee7fc6dffn, 0x1e79n],
+  },
+  {
+    round: 1300,
+    sigX: [0xdd13abb9071174ea61c25f29e2d7e2n, 0x35f06fa1f423f74ecf82b23a4466f3n, 0x156dn],
+    sigY: [0x1176975702ab714da8994ae13b6d38n, 0x6b83810e21515a2ac52c4c525c0a9bn, 0x14e5n],
+  },
+  {
+    round: 1400,
+    sigX: [0x4eb4ab943825a1268ff11a697d665bn, 0x7c480c065b0fd11b44e278838a6255n, 0x2ce6n],
+    sigY: [0x583135211cc4ace7d920db81f0d46bn, 0xca83a9393210ad9731fe89e1205fd2n, 0x7ccn],
+  },
+  {
+    round: 1500,
+    sigX: [0x776a3e8e71cc9fc2c8f1aed5730849n, 0x51c66d6ac931ca4e8237884601f8b7n, 0x1a5en],
+    sigY: [0xe93a278b9f2a42b2705b56113d1895n, 0x3bf4e347c9be8724ea53203664ade4n, 0x1a5en],
+  },
+]
+
+function game(overrides: Partial<DoublerGame>): DoublerGame {
+  return {
+    pot: 100n,
+    treasury: 1_000n,
+    openedAt: 0n,
+    stake: 100n,
+    heads: true,
+    player: PLAYER,
+    flips: 4n,
+    ...overrides,
+  }
+}
+
+function codeOf(run: () => unknown): string | undefined {
+  try {
+    run()
+  } catch (error) {
+    return error instanceof WalletError ? error.code : "not a WalletError"
+  }
+  return undefined
+}
+
+describe("doubler rounds", () => {
+  it("takes the first round published at or after a time", () => {
+    expect(roundAtOrAfter(GENESIS, GENESIS)).toBe(1n)
+    expect(roundAtOrAfter(GENESIS, GENESIS + 1n)).toBe(2n)
+    expect(roundAtOrAfter(GENESIS, GENESIS + 3n)).toBe(2n)
+    expect(roundAtOrAfter(GENESIS, GENESIS + 4n)).toBe(3n)
+  })
+
+  it("never picks a round published before the time, nor skips one after it", () => {
+    for (let t = GENESIS; t < GENESIS + 20n; t++) {
+      const round = roundAtOrAfter(GENESIS, t)
+      expect(roundPublishedAt(GENESIS, round)).toBeGreaterThanOrEqual(t)
+      if (round > 1n) expect(roundPublishedAt(GENESIS, round - 1n)).toBeLessThan(t)
+    }
+  })
+
+  it("refuses a time before genesis", () => {
+    expect(codeOf(() => roundAtOrAfter(GENESIS, GENESIS - 1n))).toBe("invariant")
+  })
+
+  it("targets the round settleDelay after the bet's block", () => {
+    const config = { drandGenesis: GENESIS, settleDelay: 36n }
+    expect(targetRound(config, GENESIS + 100n)).toBe(roundAtOrAfter(GENESIS, GENESIS + 136n))
+  })
+})
+
+describe("doubler coin", () => {
+  it("lands heads on the same beacons as the contract", async () => {
+    const heads = await Promise.all(BEACONS.map((b) => headsFromSignature(b.sigX, b.sigY)))
+    expect(heads.filter(Boolean)).toHaveLength(2)
+    expect(BEACONS.filter((_, i) => heads[i]).map((b) => b.round)).toEqual([1000, 1200])
+  })
+
+  it("keeps the bet marker nullifier", async () => {
+    expect((await betMarkerNullifier(GAME, 3n)).toString()).toBe(
+      "0x228f661d61eed91dd83d24c310df4e8fe5240d60a0592ad83e6c059b6fe7f853",
+    )
+    expect((await betMarkerNullifier(GAME, 4n)).equals(await betMarkerNullifier(GAME, 3n))).toBe(
+      false,
+    )
+  })
+})
+
+describe("doubler flip result", () => {
+  it("pays the pot and the stake less the cut of the pot", () => {
+    expect(winnerPayout({ pot: 1_000n, stake: 1_000n }, 250n)).toBe(1_975n)
+    expect(winnerPayout({ pot: 1_000n, stake: 1_000n }, 0n)).toBe(2_000n)
+  })
+
+  it("reads a loss: the stake joins the pot and the treasury holds", () => {
+    const before = game({})
+    const after = game({ pot: 200n, stake: 0n, flips: 5n })
+    expect(decodeFlipResult(before, after, 250n)).toEqual({
+      flip: 4n,
+      heads: false,
+      won: false,
+      payout: 0n,
+    })
+  })
+
+  it("reads a win: the pot reseeds and the treasury takes the cut less the seed", () => {
+    const before = game({})
+    const after = game({ pot: 10n, treasury: 1_000n + 2n - 10n, stake: 0n, flips: 5n })
+    expect(decodeFlipResult(before, after, 250n)).toEqual({
+      flip: 4n,
+      heads: true,
+      won: true,
+      payout: winnerPayout(before, 250n),
+    })
+  })
+
+  it("refuses a game with no flip pending, or one the settle did not advance", () => {
+    expect(codeOf(() => decodeFlipResult(game({ stake: 0n }), game({}), 0n))).toBe(
+      "doubler.noFlipPending",
+    )
+    expect(codeOf(() => decodeFlipResult(game({}), game({ stake: 0n }), 0n))).toBe("invariant")
+    expect(codeOf(() => decodeFlipResult(game({}), game({ flips: 5n }), 0n))).toBe("invariant")
+  })
+})
+
+describe("doubler game note", () => {
+  it("reads the Game struct's fields in order", () => {
+    const items = [7n, 8n, 9n, 10n, 1n, PLAYER.toBigInt(), 11n].map((v) => new Fr(v))
+    const raw = gameNoteFields(items)
+    expect(raw).toMatchObject({
+      pot: 7n,
+      treasury: 8n,
+      opened_at: 9n,
+      stake: 10n,
+      heads: true,
+      flips: 11n,
+    })
+    expect(raw.player.equals(PLAYER)).toBe(true)
+  })
+
+  it("refuses a note of another shape", () => {
+    expect(codeOf(() => gameNoteFields([new Fr(1n)]))).toBe("invariant")
+  })
+})

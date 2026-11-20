@@ -93,6 +93,48 @@
       }
     }
   },
+  "doubler_bet": {
+    "dir": "packages/contracts/doubler/contracts/doubler_bet",
+    "source": "b786258d3bac14ded3591c25315e22e40763a63ba05f1a670394e5622b28d8c1",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "doubler_bet-DoublerBet.json": {
+        "sha256": "03d1d56e2071b564cef68d2ea55fef2e28ad1dad4d17bea12e7d1ceed384ecae",
+        "classId": "0x0a7535ef60c121a474471d7592a84c89e57c6d27a976f80f255a902fc0c9fe9a"
+      }
+    }
+  },
+  "doubler_contract": {
+    "dir": "packages/contracts/doubler/contracts/doubler_contract",
+    "source": "35cc8060435ec5737f2219f52aa633fec20b49aec4e59ae5e60dbbccb4db60df",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/balance-set",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/compressed-string",
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/contract-instance-registry-interface",
+      "https://github.com/noir-lang/keccak256@v0.1.3:",
+      "https://github.com/noir-lang/noir-bignum@v0.10.0:",
+      "https://github.com/noir-lang/noir_base64@v0.5.1:",
+      "https://github.com/noir-lang/sha256@v0.2.1:"
+    ],
+    "artifacts": {
+      "doubler_contract-Doubler.json": {
+        "sha256": "53fb69fc67572533070adbad728e17bf7d6ea321901b9c7ad0e68613881066b1",
+        "classId": "0x251853d6eca7ed3d258e91f284eef80d5f4ef624aa6651e5e829c53a7d3cd1c9"
+      }
+    }
+  },
   "eligibility": {
     "dir": "packages/contracts/circuits/eligibility",
     "source": "a72331bd367f9e47d7695236389f11d5f985be5d986256742161d1326c353124",

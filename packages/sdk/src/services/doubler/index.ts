@@ -1,0 +1,14 @@
+export * from "./types.js"
+export { createDoublerClient, createDoublerGame, type DoublerDeps } from "./doublerClient.js"
+export {
+  betMarkerNullifier,
+  decodeFlipResult,
+  DRAND_EVMNET_GENESIS,
+  headsFromSignature,
+  roundAtOrAfter,
+  roundPublishedAt,
+  SETTLE_DELAY,
+  targetRound,
+  winnerPayout,
+} from "./doublerGame.js"
+export { deriveBetAccount, type BetAccount, type BetTerms } from "./doublerBets.js"
