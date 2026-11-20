@@ -6,13 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import {
   exceedsBalance,
-  useStore,
   TxInFlightError,
   type Contact,
   WalletError,
   NO_SERVICE,
   serviceStatus,
 } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
 import { showReportableError } from "../../../errors/errorModal"
