@@ -17,10 +17,10 @@ export const DRAND_PERIOD = 3n
 export const DRAND_EVMNET_GENESIS = 1_727_521_075n
 
 /**
- * Seconds from a bet's block to the round that decides it in production games: at least one slot, since a block can
- * be built up to a slot after its timestamp.
+ * Seconds from a bet's block to the round that decides it in production games: one 72 s slot, since a block can be
+ * built up to a slot after its timestamp, plus 3 s for the block to reach the network.
  */
-export const SETTLE_DELAY = 81n
+export const SETTLE_DELAY = 75n
 
 /** `BET_SEPARATOR`: "DBET". */
 const BET_SEPARATOR = 0x44424554
