@@ -19,7 +19,7 @@ if (!args.base) {
 // Paths are the repository's, wherever the caller runs.
 process.chdir(execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim())
 
-const PACKAGES = ["front-core", "web-wallet", "passkey-web"]
+const PACKAGES = ["front-core", "web-wallet", "passkey-web", "wallet-features"]
 const BUCKETS = ["app", "storageMigrations", "tests"]
 const LABELS = { app: "app source", storageMigrations: "storage migrations", tests: "tests" }
 const CODE = /\.(ts|tsx|mjs|js|css)$/
@@ -78,8 +78,11 @@ const head = args.head ?? "working tree"
 if (args.json) console.log(JSON.stringify({ base: args.base, head, ...report }, null, 2))
 else {
   console.log(`base ${args.base}, head ${head}`)
+  const width = Math.max(...PACKAGES.map((p) => p.length)) + 2
   const row = (name, label, ...cols) =>
-    console.log(name.padEnd(12) + label.padEnd(20) + cols.map((c) => `${c}`.padStart(8)).join(""))
+    console.log(
+      name.padEnd(width) + label.padEnd(20) + cols.map((c) => `${c}`.padStart(8)).join(""),
+    )
   row("", "", "base", "head", "delta")
   for (const [name, pkg] of Object.entries(report))
     for (const [i, bucket] of BUCKETS.entries()) {

@@ -1,0 +1,34 @@
+# @obsidion/wallet-features
+
+Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for both fronts. The web wallet's views and the React Native app's screens draw what a Selector returns, in words from the domain's copy file. The React Native app runs these Selectors in Hermes, over stores mirrored from its hidden web view, so nothing here may need React, the DOM or a browser global.
+
+The package holds no domain yet. Domains move in from `packages/web-wallet/src/features/`, and `src/placeholder.ts` goes with the first one.
+
+## Where it sits
+
+Above `@obsidion/front-core`, below `web-wallet`. It reaches front-core only through `@obsidion/front-core/headless`, never the root, `./react` or `./assets`. Its dependencies are declared in `package.json`, so `pnpm graph:check` fails if one of them ever imports it back.
+
+## Layout
+
+`src/<domain>/` holds one domain, named after the web wallet's `features/<domain>/` and ranked in the same order ([the refactor preamble](../../docs/proposals/web-wallet-refactor-preamble.md), "The order:"). A domain imports only domains ranked below it, and nothing here imports web-wallet. `scripts/debt-check.mjs` checks both over one feature graph that spans this package and web-wallet's `features/`.
+
+A domain's words live beside it in a `<name>.copy.ts` file, which imports nothing. Selectors return codes, and a view turns a code into words from the copy file.
+
+There are no barrels. Each file is its own entry: `@obsidion/wallet-features/<domain>/<file>` resolves to `src/<domain>/<file>.ts` under the `source` condition (typecheck, tests, the dev server and the Hermes check), and to `dist/<domain>/<file>.js` for a production build.
+
+## Checks
+
+| Command | What it checks |
+| --- | --- |
+| `pnpm typecheck` | tsc with `lib: ["ES2022"]` and no DOM or Node types, then ESLint: the wallet rules (`@obsidion/lint-config`, with all of `src/` on the engine list) and this package's own rules in `eslint.config.mjs`. |
+| `pnpm test` | The node tests. `test/eslintConfig.test.ts` lints fixture snippets to prove each of this package's rules fires. |
+| `pnpm test:hermes` | Metro bundles every source file for iOS and Android with React Native's Babel transformer, and the Hermes compiler from `hermes-compiler` compiles each bundle. It needs Linux x64 or macOS. CI3 runs it (`scripts/test-cmds.sh`). |
+
+This package's lint rules:
+
+- No React, React DOM, React Native or `@obsidion/web-ds` import, and no JSX.
+- No import of front-core but `./headless`, and no import of this package by its own name.
+- An `import()` call or an `import()` type meets the same import rules.
+- No browser global (`window`, `document`, `navigator`, `localStorage` and the rest), bare or through `globalThis`.
+- A `.copy.ts` file imports nothing.
+- No barrel: no file named `index`, no re-export, and no import of a folder or an `index` file.
