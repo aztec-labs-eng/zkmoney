@@ -7,7 +7,9 @@ export default {
   fromEarnings: "+{amount}",
   // Proposed copy, pending review.
   fromEarningsTail: " from earnings",
+  // Proposed copy, pending review.
   year: "{n} year",
+  // Proposed copy, pending review.
   years: "{n} years",
   // Proposed copy, pending review.
   combinedRate: "Based on your combined Savings APY of {apy}",
@@ -17,7 +19,9 @@ export default {
   added: "What you add",
   // Proposed copy, pending review.
   earnings: "Earnings",
+  // Proposed copy, pending review.
   chartYears: "What you add and earn, year by year, over {years}",
+  // Proposed copy, pending review.
   chartMonths: "What you add and earn, month by month, over {years}",
   horizon: "Horizon",
   // Proposed copy, pending review.

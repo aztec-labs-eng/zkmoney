@@ -7,7 +7,7 @@
     {
       "action": "screenshot",
       "file": "switched-list.png",
-      "state": "Savings activity: a switch pending, done, delayed and recovered"
+      "state": "Transactions: a switch pending, done, delayed and recovered"
     },
     { "action": "click", "role": "button", "name": "Open move details", "nth": 0 },
     { "action": "waitFor", "role": "dialog", "name": "Move details" },

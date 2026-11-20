@@ -20,7 +20,7 @@
     {
       "action": "screenshot",
       "file": "sky-switch-from-sky-picker.png",
-      "state": "Move to from Sky: Main Account, then the USDC vault"
+      "state": "Move to from Sky: Wallet, then the USDC vault"
     },
     { "action": "click", "testId": "picker-fea-vault-capture" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
@@ -51,7 +51,7 @@
     {
       "action": "screenshot",
       "file": "sky-switch-to-sky-picker.png",
-      "state": "Move to from the USDC vault: Main Account, then Sky"
+      "state": "Move to from the USDC vault: Wallet, then Sky"
     },
     { "action": "click", "testId": "picker-fea-sky-capture" },
     { "action": "waitFor", "selector": "dialog button:has-text(\"Review\"):enabled" },
