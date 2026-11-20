@@ -32,7 +32,7 @@ import { DoublerLinkView, ShortDoublerView } from "../doubler/DoublerLinkView/Do
 import {
   HotPotatoLinkView,
   ShortHotPotatoView,
-} from "../hotPotato/HotPotatoLinkView/HotPotatoLinkView"
+} from "../doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
 
 /**
  * `/link#fragment`. A short link's fragment is looked up on chain first and replaced by the full

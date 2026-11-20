@@ -1,6 +1,6 @@
 /** What the hot potato screens read off a game's state; every clock is an argument. */
 import { encodeLinkFragment, holderPayout, LinkKind, type HotPotatoState } from "@obsidion/sdk"
-import { shortDoublerUrl } from "../shortLinks"
+import { shortDoublerUrl } from "../../shortLinks"
 
 /**
  * Under this much time left, a grab may not land before the deadline: it still has to prove and reach a block stamped

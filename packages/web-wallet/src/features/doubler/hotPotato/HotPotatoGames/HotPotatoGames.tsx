@@ -11,9 +11,9 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { base64UrlToBytes, encodeHotPotatoInline, hotPotatoLinkOfSeed } from "@obsidion/sdk"
 import { Icon, RowChevron, SettingsRow } from "@obsidion/web-ds"
-import { fmt } from "../../../lib/fmt"
-import { useSession } from "../../../session/session"
-import styles from "../../doubler/GamesScreen/GamesScreen.module.css"
+import { fmt } from "../../../../lib/fmt"
+import { useSession } from "../../../../session/session"
+import styles from "../../GamesScreen/GamesScreen.module.css"
 import { PotatoIcon } from "../PotatoIcon/PotatoIcon"
 import copy from "./HotPotatoGames.copy"
 

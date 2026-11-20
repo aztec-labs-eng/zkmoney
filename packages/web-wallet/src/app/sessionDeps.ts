@@ -238,6 +238,8 @@ export interface PageScreens {
   pay?: PayStart
   /** The full fragment of the doubler link a mock opens. */
   doubler?: string
+  /** The full fragment of the hot potato link a mock opens. */
+  hotPotato?: string
 }
 
 /** The boot's result: the resolved config and the page built over it. */
