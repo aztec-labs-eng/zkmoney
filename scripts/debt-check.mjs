@@ -5,8 +5,8 @@
 // A line ending in `// debt-check-ignore: <reason>` is skipped; an ignore with no reason is a hit.
 // The lines count from the merge base with the target branch, main unless CI3 names another
 // (see countFrom).
-// The layout check reads the web wallet's imports at HEAD and fails on each one the baseline does not
-// list; `--write-layout-baseline` rewrites the baseline from HEAD.
+// The layout check reads the web wallet's and wallet-features' imports at HEAD and fails on each one
+// the baseline does not list; `--write-layout-baseline` rewrites the baseline from HEAD.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -23,7 +23,12 @@ const writeLayoutBaseline = process.argv.includes("--write-layout-baseline")
 const TARGET = process.env.TARGET_BRANCH || "main"
 const remote = `origin/${TARGET}`
 const base = process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? remote
-const SCOPE = ["packages/web-wallet", "packages/front-core", "packages/passkey-web"]
+const SCOPE = [
+  "packages/web-wallet",
+  "packages/front-core",
+  "packages/passkey-web",
+  "packages/wallet-features",
+]
 
 const isTest = (f) => /\/(test|e2e)\/|\.(test|spec)\.tsx?$/.test(f)
 const isComponent = (f) => !isTest(f) && f.endsWith(".tsx")
@@ -253,46 +258,69 @@ for (const [i, { file, line, text }] of added.entries()) {
 // feature and nothing from app/, platform/ imports only platform/, no import joins two features
 // into a cycle, and production code imports nothing from dev/ but dev/demoFlag.ts. Engine code
 // (stores, selectors, transitions, tasks) stays out of ui/ and component folders, and a component on
-// a lint list has its folder, copy file and CSS module.
+// a lint list has its folder, copy file and CSS module. wallet-features holds features that moved out
+// of web-wallet, one folder each (`src/<x>/` for `features/<x>/`): they join the same ranked graph,
+// and nothing in wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
+const FEATURES = "packages/wallet-features/src"
+const FEATURES_PACKAGE = "@obsidion/wallet-features/"
+const WEB_WALLET = /^(@obsidion\/web-wallet(\/|$)|packages\/web-wallet\/)/
 const LAYOUT_BASELINE = `scripts/${NAME}-layout-baseline.txt`
 const PREAMBLE = "docs/proposals/web-wallet-refactor-preamble.md"
 const order = /The order: (.*?)\. A slice/s.exec(readFileSync(PREAMBLE, "utf8"))?.[1]
 if (!order) throw new Error(`${NAME}: no "The order:" feature list in ${PREAMBLE}`)
 const rank = new Map([...order.matchAll(/`(\w+)`/g)].map(([, name], i) => [name, i]))
 
-const srcFiles = [...headFiles].filter(
-  (f) => f.startsWith(`${SRC}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts"),
-)
+const isSource = (f, dir) => f.startsWith(`${dir}/`) && /\.tsx?$/.test(f) && !f.endsWith(".d.ts")
+const srcFiles = [...headFiles].filter((f) => isSource(f, SRC))
 const contents = readTree("HEAD", (f) => srcFiles.includes(f))
+const featureContents = readTree("HEAD", (f) => isSource(f, FEATURES))
 const areaOf = (file) => {
+  if (file.startsWith(`${FEATURES}/`)) {
+    const parts = path.posix.relative(FEATURES, file).split("/")
+    return parts.length === 1 ? "wallet-features" : `features/${parts[0]}`
+  }
   const parts = path.posix.relative(SRC, file).split("/")
   if (parts[0] === "features" && parts.length > 2) return `features/${parts[1]}`
   return parts.length === 1 ? "(root)" : parts[0]
 }
 const featureOf = (area) => (area.startsWith("features/") ? area.slice(9) : undefined)
+const folderOf = (file) =>
+  file.startsWith(`${FEATURES}/`)
+    ? `${FEATURES}/${featureOf(areaOf(file))}`
+    : `${SRC}/${areaOf(file)}`
+// A web-wallet file by its path under src/, a wallet-features file by its repository path.
+const where = (file) => (file.startsWith(`${SRC}/`) ? path.posix.relative(SRC, file) : file)
 const IMPORT =
-  /(?:import|export)\s[^'"]*?from\s*["'](\.[^"']+)["']|import\(\s*["'](\.[^"']+)["']\s*\)|import\s+["'](\.[^"']+)["']/g
+  /(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|import\s+["']([^"']+)["']/g
 const layout = new Set()
 const featureEdges = new Map()
 const unranked = new Set()
-for (const [file, text] of contents) {
+for (const [file, text] of [...contents, ...featureContents]) {
   const from = areaOf(file)
   for (const m of text.matchAll(IMPORT)) {
-    const target = resolveMock(m[1] ?? m[2] ?? m[3], file, headFiles)
-    if (!target.startsWith(`${SRC}/`)) continue
+    const spec = m[1] ?? m[2] ?? m[3]
+    const target = spec.startsWith(FEATURES_PACKAGE)
+      ? `${FEATURES}/${spec.slice(FEATURES_PACKAGE.length)}.ts`
+      : resolveMock(spec, file, headFiles)
+    if (file.startsWith(`${FEATURES}/`) && WEB_WALLET.test(target)) {
+      layout.add(`upward ${file} -> ${target}`)
+      continue
+    }
+    if (!target.startsWith(`${SRC}/`) && !target.startsWith(`${FEATURES}/`)) continue
     const to = areaOf(target)
     if (from === to) continue
-    const edge = `${path.posix.relative(SRC, file)} -> ${path.posix.relative(SRC, target)}`
+    const edge = `${where(file)} -> ${where(target)}`
     const [a, b] = [featureOf(from), featureOf(to)]
-    for (const name of [a, b]) if (name && !rank.has(name)) unranked.add(name)
+    if (a && !rank.has(a)) unranked.add(folderOf(file))
+    if (b && !rank.has(b)) unranked.add(folderOf(target))
     if (a && b && rank.has(a) && rank.has(b)) {
       if (rank.get(b) > rank.get(a)) layout.add(`rank ${edge}`)
       if (!featureEdges.has(a)) featureEdges.set(a, new Set())
       featureEdges.get(a).add(b)
     }
     if (from === "session" && (b || to === "app")) layout.add(`session ${edge}`)
-    if (from === "platform") layout.add(`platform ${edge}`)
+    if (from === "platform" && target.startsWith(`${SRC}/`)) layout.add(`platform ${edge}`)
     if (to === "dev" && !target.endsWith("/dev/demoFlag.ts")) layout.add(`dev ${edge}`)
   }
 }
@@ -401,18 +429,19 @@ const LAYOUT_WHY = {
   platform: why("Move the code platform/ needs into platform/, or have its caller pass it in", STRUCTURE),
   dev: why("Move the imported code out of dev/, since production imports only dev/demoFlag.ts", STRUCTURE),
   cycle: why("Move the code both features share into the lower-ranked one", STRUCTURE),
+  upward: why("Move the code wallet-features needs out of web-wallet, into wallet-features or below it", STRUCTURE),
   engine: why("Move this store, selector, transition or task out of ui/ and component folders", "Component structure"),
   "no-folder": why("Move the component into a folder named after it", "Component structure"),
   "no-copy": why("Move the component's text into a Foo.copy.ts beside it", "Component structure"),
   "no-css": why("Move the component's own styles into a Foo.module.css beside it", "Component structure"),
 }
 const UNRANKED = why(`Add the feature to "The order:" in ${PREAMBLE}, or move its code into a ranked feature`)
-for (const name of unranked) hit(`${SRC}/features/${name}`, "layout-unranked", UNRANKED)
+for (const folder of unranked) hit(folder, "layout-unranked", UNRANKED)
 const layoutFlag = "--write-layout-baseline"
 for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layoutFlag)) {
   const words = entry.split(" ")
   const kind = words[0] === "folder" ? words.at(-1) : words[0]
-  hit(SRC, `layout-${entry}`, LAYOUT_WHY[kind])
+  hit(kind === "upward" ? FEATURES : SRC, `layout-${entry}`, LAYOUT_WHY[kind])
 }
 
 // Debt disables (preamble "Lint and format"): each `eslint-disable… <rules> -- ZKM-<n>` comment
@@ -420,7 +449,8 @@ for (const entry of unlisted(LAYOUT_BASELINE, layout, writeLayoutBaseline, layou
 // A tag the change adds over a line whose code the base already had is old debt made visible, and
 // does not count; a tag the base had there counts on both sides (debtTags.mjs). A base whose lint config has no tagged-disable rule predates the tags, so
 // the counts only print.
-const DISABLE_SCOPE = /^packages\/(core|sdk|front-core|passkey-web|web-wallet|backend\/[\w-]+)\/(src|test)\//
+const DISABLE_SCOPE =
+  /^packages\/(core|sdk|front-core|passkey-web|wallet-features|web-wallet|backend\/[\w-]+)\/(src|test)\//
 const disableSources = (rev) =>
   readTree(rev, (f) => DISABLE_SCOPE.test(f) && /\.(tsx?|m?js)$/.test(f))
 const changes = changesIn(git("diff", "-U0", "-M", `${mergeBase}..HEAD`, "--", "packages"))

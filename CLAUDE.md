@@ -52,7 +52,7 @@ When adding or moving tests, follow [write-tests](.claude/skills/write-tests/SKI
 
 ## Workflow rule: wallet code follows the wallet guidelines
 
-Before changing code in `web-wallet`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
+Before changing code in `web-wallet`, `wallet-features`, `front-core` or `passkey-web`, read [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They are the reference for its **Stores**, **Services**, **Queries**, **Tasks**, errors, tests and layout, and they win over any other document. A refactor slice also follows the [preamble](./docs/proposals/web-wallet-refactor-preamble.md)'s process.
 
 ## Workflow rule: public wallet export
 
@@ -185,11 +185,12 @@ packages/
   config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
-  passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
+  passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers, an Aztec-free MSK derivation. Depends on core and @noble/curves only. Taken by web-wallet and wallet-features; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
   front-core/        — Shared front-end library (published as @obsidion/front-core)
+  wallet-features/   — Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for the web wallet and the mobile app (@obsidion/wallet-features). No React, DOM or browser globals; takes front-core only through `./headless`. Holds no domain yet.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipe (Dockerfile.service, images.json)
@@ -232,7 +233,7 @@ This monorepo enforces a strict dependency layering. Pick the right package for 
 _kind_ of code it is, not by who happens to import it first. The rules below are load-bearing — past
 merges that put the wrong thing in the wrong package cost real time to undo.
 
-### The five layers
+### The six layers
 
 Listed bottom-up; each layer may import from any layer below it, never from a layer above. The
 numbering is a strict ordering — `core` is the deepest, `web-wallet` is the shallowest, and the
@@ -259,7 +260,14 @@ Depends on sdk for on-chain types and a few utility entry points; never originat
 call of its own. Its engine, the **Stores**, **Services**, **Queries**, **Tasks** and **Runtime**, follows
 the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine).
 
-**5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
+**5. `@obsidion/wallet-features`** — Each wallet domain's view **Selectors**, screen flows,
+**Tasks** and copy, which the web wallet and the mobile app both run, the app in Hermes. It sits on
+front-core, through `./headless` only, and on passkey-web. It has no React, DOM or browser globals
+and no barrels, and a domain's copy file imports nothing. Its domains keep web-wallet's feature
+ranking, and nothing in it imports web-wallet. It holds no domain yet: each moves in from
+`web-wallet/src/features/`.
+
+**6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
 Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
 
 ### Where the config-client leaf sits
@@ -276,14 +284,14 @@ This is **not** precedent for putting general HTTP clients outside `front-core`.
 ### Where the passkey-web leaf sits
 
 `@obsidion/passkey-web` is the second leaf beside the chain: it sits on `core` (the salt, the
-provider ids, the field modulus, `PrfSlot`) plus `@noble/curves`, and nothing in the chain imports
-it. It holds the browser passkey policy the web fronts run — device posture, the route and slot
-rules, the backup, PRF and provider gates, the typed refusals and their copy, the two ceremony
-drivers, the WebAuthn wrapper, and an Aztec-free MSK derivation pinned to sdk's `Fr` derivation by
-shared vectors. It is a leaf because a web front without the Aztec stack cannot take sdk (sdk
+provider ids, the field modulus, `PrfSlot`) plus `@noble/curves`, and nothing in the chain below
+`wallet-features` imports it. It holds the browser passkey policy the web fronts run — device
+posture, the route and slot rules, the backup, PRF and provider gates, the typed refusals and their
+copy, the two ceremony drivers, the WebAuthn wrapper, and an Aztec-free MSK derivation pinned to
+sdk's `Fr` derivation by shared vectors. It is a leaf because a web front without the Aztec stack cannot take sdk (sdk
 compiles the contract artifacts into whatever builds it) and because `front-core` sits above sdk.
 
-**May import it:** `web-wallet` (which composes it), any later web front.
+**May import it:** `web-wallet` (which composes it), `wallet-features`, any later web front.
 **Must not import it:** sdk and front-core. The wallet keeps its anchors, identity map, key cache, hand-off material and
 screens; only the rules and the ceremony live in the leaf. A change that relaxes a rule there
 reaches every front that composes it, the funded wallet among them.
@@ -306,6 +314,8 @@ new code touches .nr / Noir / contract codegen / artifact loader
 calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
+a domain's view Selector, screen flow, Task or copy that
+  the mobile app also runs                                  → wallet-features
 browser-only runtime adapters or wallet UI                  → web-wallet
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env

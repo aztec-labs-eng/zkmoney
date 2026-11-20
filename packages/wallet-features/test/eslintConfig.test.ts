@@ -1,0 +1,137 @@
+import path from "node:path"
+import { ESLint } from "eslint"
+import { beforeAll, describe, expect, it } from "vitest"
+
+// The package's own lint config over fixture files that exist only in memory, under src/demo/. The
+// project service gives them the package's tsconfig, as it does the files on disk.
+const root = path.resolve(import.meta.dirname, "..")
+const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx"]
+const eslint = new ESLint({
+  cwd: root,
+  overrideConfig: {
+    files: FIXTURES,
+    languageOptions: {
+      parserOptions: {
+        projectService: { allowDefaultProject: FIXTURES, defaultProject: "tsconfig.json" },
+      },
+    },
+  },
+})
+
+async function rulesFor(file: string, code: string) {
+  const [result] = await eslint.lintText(code, { filePath: path.join(root, file) })
+  return result?.messages.map((message) => message.ruleId) ?? []
+}
+
+// The parser and the project service load once, before the first case.
+beforeAll(() => rulesFor("src/demo/selectDemo.ts", "export {}\n"), 60_000)
+
+const IMPORT = "@typescript-eslint/no-restricted-imports"
+const GLOBAL = "no-restricted-globals"
+
+describe("wallet-features lint", () => {
+  it.each([
+    ["react", 'import { useState } from "react"\n\nexport const hook = useState\n'],
+    [
+      "react-dom",
+      'import { createRoot } from "react-dom/client"\n\nexport const root = createRoot\n',
+    ],
+    ["react-native", 'import { Platform } from "react-native"\n\nexport const os = Platform.OS\n'],
+    [
+      "a React Native library",
+      'import { Svg } from "react-native-svg"\n\nexport const svg = Svg\n',
+    ],
+    [
+      "the web design system",
+      'import { Button } from "@obsidion/web-ds"\n\nexport const button = Button\n',
+    ],
+    [
+      "front-core's root",
+      'import { memoryStore } from "@obsidion/front-core"\n\nexport const store = memoryStore\n',
+    ],
+    [
+      "front-core's ./react",
+      'import { useStore } from "@obsidion/front-core/react"\n\nexport const hook = useStore\n',
+    ],
+    [
+      "front-core's ./assets",
+      'import * as assets from "@obsidion/front-core/assets"\n\nexport const all = assets\n',
+    ],
+    [
+      "its own package name",
+      'import { selectOther } from "@obsidion/wallet-features/demo/selectOther"\n\nexport const other = selectOther\n',
+    ],
+    [
+      "a barrel by its index",
+      'import { selectOther } from "./other/index"\n\nexport const other = selectOther\n',
+    ],
+    [
+      "a barrel by its folder",
+      'import { selectOther } from ".."\n\nexport const other = selectOther\n',
+    ],
+  ])("rejects an import of %s", async (_, code) => {
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
+  })
+
+  it.each([
+    ["window", "export const width = () => window.innerWidth\n"],
+    ["document", "export const title = () => document.title\n"],
+    ["localStorage", 'export const theme = () => localStorage.getItem("theme")\n'],
+    ["navigator", "export const online = () => navigator.onLine\n"],
+    ["a feature check", 'export const browser = () => typeof window !== "undefined"\n'],
+  ])("rejects the browser global %s", async (_, code) => {
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(GLOBAL)
+  })
+
+  it("rejects a browser global read through globalThis", async () => {
+    const code = "export const title = () => globalThis.document.title\n"
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain("no-restricted-properties")
+  })
+
+  it("rejects JSX", async () => {
+    const code = "export const Demo = () => <div />\n"
+    expect(await rulesFor("src/demo/Demo.tsx", code)).toContain("features/no-jsx")
+  })
+
+  it.each([
+    ["a module", 'import { fmt } from "../fmt"\n\nexport default { sent: fmt } as const\n'],
+    [
+      "a type",
+      'import type { Code } from "./codes"\n\nexport default { sent: "Sent" } satisfies Record<Code, string>\n',
+    ],
+    ["a re-export", 'export { default } from "../shared.copy"\n'],
+  ])("rejects a copy file that imports %s", async (_, code) => {
+    expect(await rulesFor("src/demo/demo.copy.ts", code)).toContain("features/copy-imports-nothing")
+  })
+
+  it.each([
+    ["a file named index", "src/demo/index.ts", "export const demo = 1\n"],
+    [
+      "a re-export of names",
+      "src/demo/selectDemo.ts",
+      'export { selectOther } from "./selectOther"\n',
+    ],
+    ["a re-export of a module", "src/demo/selectDemo.ts", 'export * from "./selectOther"\n'],
+  ])("rejects %s", async (_, file, code) => {
+    expect(await rulesFor(file, code)).toContain("features/no-barrel")
+  })
+
+  it("accepts a Selector over its domain's files, front-core's ./headless and passkey-web", async () => {
+    const code = [
+      'import type { ReadonlyStore } from "@obsidion/front-core/headless"',
+      'import { selectWebPasskeyRpId } from "@obsidion/passkey-web"',
+      'import { selectOther } from "./selectOther"',
+      "",
+      "export function selectDemo(store: ReadonlyStore<number>, now: number) {",
+      "  return { other: selectOther(now), rpId: selectWebPasskeyRpId, store }",
+      "}",
+      "",
+    ].join("\n")
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
+  })
+
+  it("accepts a copy file that holds only words", async () => {
+    const code = 'export default {\n  sent: "Sent",\n} as const\n'
+    expect(await rulesFor("src/demo/demo.copy.ts", code)).toEqual([])
+  })
+})
