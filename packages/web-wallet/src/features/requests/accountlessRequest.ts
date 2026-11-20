@@ -242,6 +242,7 @@ async function resolveSipaViaCcip(
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       () => reject(new Error("Address resolution timed out — try again")),
       timeoutMs,
     )

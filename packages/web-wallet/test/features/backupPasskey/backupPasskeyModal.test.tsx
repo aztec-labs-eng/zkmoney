@@ -285,7 +285,7 @@ beforeEach(async () => {
   backend = memoryBackend()
   rotations = testRotations(backend)
   rail = memoryStore<QueryState<RegistrationPending | false>>(answer(false))
-  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending" })
+  release = memoryStore<QueryState<BackupAddRelease>>({ status: "pending", refreshing: false })
   session = openTestSession({
     auth: fakeAuth(),
     ...chain(),
@@ -466,7 +466,7 @@ describe("the Passkeys modal's add entry", () => {
     expect(proceed()).toBeNull()
     await act(async () => root.unmount())
     container.remove()
-    rail.set({ status: "pending" })
+    rail.set({ status: "pending", refreshing: false })
     await mount()
     expect(start()?.disabled).toBe(true)
   })

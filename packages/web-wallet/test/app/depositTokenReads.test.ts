@@ -121,7 +121,7 @@ it("keeps each intent's tokens apart: another intent waits for its own read", as
   const offRegistration = show(tokens("registration"))
   await flush()
   expect(tokens("deposit").get()).toMatchObject({ status: "ready", value: DAI })
-  expect(tokens("registration").get()).toEqual({ status: "pending" })
+  expect(tokens("registration").get()).toEqual({ status: "pending", refreshing: true })
 
   land(USDC)
   await flush()

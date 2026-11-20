@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
+import { COPIED_MS } from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
 import { fmt } from "../../../src/lib/fmt"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 import { testScreenings } from "../../support/page"
@@ -109,6 +110,8 @@ describe("DepositScreen with the address sheet", () => {
   const openCoin = openDepositSheet
   const closeSheet = () =>
     act(async () => sheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click())
+  // The copied note ends on the first Page clock second past COPIED_MS, so a wait past it ticks a
+  // second more.
   const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
 
   beforeEach(async () => {
@@ -139,7 +142,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 
@@ -161,7 +164,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     held.mockResolvedValue(50n * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(shownBlock()!.textContent).toContain(sendCopy.arriving.chip)
@@ -190,7 +193,7 @@ describe("DepositScreen with the address sheet", () => {
     expect(byTestId("deposit-copy")!.textContent).toBe("Address copied!")
     await closeSheet()
     await openCoin("USDC")
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     expect(sheet()!.textContent).toContain("Send USDC to this address")
     expect(sheet()!.textContent).not.toContain("Waiting for your USDC")
     expect(byTestId("deposit-copy")).not.toBeNull()
@@ -201,7 +204,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("USDC")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
 
     held.mockRejectedValueOnce(new Error("rpc down"))
     await act(async () => byTestId("deposit-check-again")!.click())
@@ -225,7 +228,7 @@ describe("DepositScreen with the address sheet", () => {
     await render()
     await openCoin("DAI")
     await act(async () => byTestId("deposit-copy")!.click())
-    await tick(2000)
+    await tick(COPIED_MS + 1_000)
     held.mockResolvedValue(BigInt(LIMIT + 100) * 10n ** 18n)
     await act(async () => byTestId("deposit-check-again")!.click())
 

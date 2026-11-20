@@ -157,10 +157,10 @@ export const usePot: typeof actual.usePot = (key) => {
   const me = ME.toString()
   if (key?.secret === OPENING.secret) {
     const summary = potSummary(opening.state, me)
-    return { read: { status: "pending" }, ...opening, summary, me }
+    return { read: { status: "pending", refreshing: false }, ...opening, summary, me }
   }
   const state = key && STATES[key.secret]
-  if (!state) return { read: { status: "pending" }, unsettled: POT_SETTLED }
+  if (!state) return { read: { status: "pending", refreshing: false }, unsettled: POT_SETTLED }
   return {
     read: { status: "ready", value: state, refreshing: false },
     state,

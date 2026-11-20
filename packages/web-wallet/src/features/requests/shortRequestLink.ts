@@ -168,7 +168,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
   const unlocked = useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready"
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const [, rerender] = useReducer((n: number) => n + 1, 0)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     listeners.add(rerender)
     return () => void listeners.delete(rerender)
@@ -228,7 +228,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
 function useShortLinksEnabled(contracts: boolean): boolean {
   const { contractService } = useSession()
   const [enabled, setEnabled] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1941
   useEffect(() => {
     if (!contracts) return
     let stopped = false

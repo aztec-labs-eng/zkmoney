@@ -62,8 +62,12 @@ describe("coinUsdRate", () => {
 
 describe("readValue", () => {
   it("reads nothing while pending or failed", () => {
-    const pending: QueryState<bigint> = { status: "pending" }
-    const failed: QueryState<bigint> = { status: "failed", error: new Error("rpc") }
+    const pending: QueryState<bigint> = { status: "pending", refreshing: false }
+    const failed: QueryState<bigint> = {
+      status: "failed",
+      error: new Error("rpc"),
+      refreshing: false,
+    }
     expect(readValue(pending)).toBeUndefined()
     expect(readValue(failed)).toBeUndefined()
   })

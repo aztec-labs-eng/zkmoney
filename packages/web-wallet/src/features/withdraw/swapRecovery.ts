@@ -136,10 +136,12 @@ export async function recoverSwapWithdrawal(
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
   if (!isAddress(target)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Enter the Ethereum address that should receive the recovered funds.")
   }
   const nonce = escrowLeg(record)?.nonce
   if (!nonce) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(
       "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
     )
@@ -282,6 +284,7 @@ export async function walletRecoverer(
 ): Promise<Recoverer> {
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
   const tuple = await chain.oxideTuple.read()
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
@@ -309,6 +312,7 @@ function bearerRecoverer(
   { wagmi, from }: Pick<SwapExitOptions, "wagmi" | "from">,
 ): Recoverer {
   if (isDesktopL1SubmitActive()) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error("Open this link in a browser with the recipient's wallet to recover the funds.")
   }
   const account = record.recipient as Address
@@ -320,6 +324,7 @@ function bearerRecoverer(
     signAccount: async (signer, digest) => {
       const { walletClient, account: connected } = await getL1Clients(wagmi, l1ChainId, from)
       if (connected.toLowerCase() !== signer.toLowerCase()) {
+        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
         throw new Error(
           `Connect ${signer} — the address this link was claimed to — to sign the recovery.`,
         )

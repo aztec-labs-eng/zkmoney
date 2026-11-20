@@ -23,7 +23,7 @@ import { accountsOfSession, activeNamespace, sessionLoaded } from "../session/se
 import type { Page, PageBoot } from "../app/sessionDeps"
 import { activateTab, revokeTab, sendOnlyWhileActive } from "../platform/storage/activeTab"
 import { ActiveTabLifecycle, type ActiveTabDeps } from "../platform/storage/activeTabLifecycle"
-import { createPxeStore, opfsAvailable } from "../platform/storage/createPxeStore"
+import { createPxeStore, opfsAvailable } from "@obsidion/front-core/opfs"
 import { originWasFresh } from "../platform/storage/freshOrigin"
 import { carryRetiredConfig } from "../platform/storage/retiredConfig"
 import { removeOldWalletKeys } from "../platform/storage/storageMigrations/oldLocalStorage"
@@ -294,7 +294,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
   const { config, activeTab } = page
   const shown = useRef(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1945
   useEffect(() => {
     if (shown.current) return
     shown.current = true

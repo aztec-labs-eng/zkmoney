@@ -127,8 +127,12 @@ describe("swapQuotes", () => {
 describe("shownQuote", () => {
   const ready = (value: SwapQuote, refreshing = false, error?: Error): QueryState<SwapQuote> =>
     error ? { status: "ready", value, refreshing, error } : { status: "ready", value, refreshing }
-  const pending: QueryState<SwapQuote> = { status: "pending" }
-  const failed: QueryState<SwapQuote> = { status: "failed", error: new Error("rpc down") }
+  const pending: QueryState<SwapQuote> = { status: "pending", refreshing: false }
+  const failed: QueryState<SwapQuote> = {
+    status: "failed",
+    error: new Error("rpc down"),
+    refreshing: false,
+  }
   const typed = key(6n)
 
   it.each([

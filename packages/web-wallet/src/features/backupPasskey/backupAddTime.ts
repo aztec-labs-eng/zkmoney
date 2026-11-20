@@ -22,7 +22,7 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import { withTimeout } from "../../lib/withTimeout"
 import { useSession, type Session } from "../../session/session"
 import { burnLanding } from "../withdraw/burnTiming"
-import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "../withdraw/swapQuotes"
+import { SWAP_QUOTE_REFRESH_MS } from "../withdraw/swapQuotes"
 
 /** A cold proof calibration scans L1 logs; past this the bound takes the usual proof time. */
 const CALIBRATE_WITHIN_MS = 10_000
@@ -97,7 +97,6 @@ export const backupAddReleases = (
   query<[landedBlock: number | undefined], BackupAddRelease>("backupAddRelease", {
     load: (landedBlock, signal) => loadRelease(durations, page(), landedBlock, signal),
     poll: SWAP_QUOTE_REFRESH_MS,
-    stale: SWAP_QUOTE_MAX_AGE_MS,
   })
 
 export type BackupAddReleases = ReturnType<typeof backupAddReleases>

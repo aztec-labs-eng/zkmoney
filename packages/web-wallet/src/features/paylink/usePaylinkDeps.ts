@@ -94,7 +94,7 @@ export function useLinkVoucher(
   // The token the page's own read found, so the voucher read skips its own read of the note.
   const token = useRef(link?.tokenAddress)
   token.current = link?.tokenAddress
-  // eslint-disable-next-line local/effect-hook -- ZKM-1806
+  // eslint-disable-next-line local/effect-hook -- ZKM-1942
   useEffect(() => {
     setUses(undefined)
     setError(undefined)
@@ -107,7 +107,7 @@ export function useLinkVoucher(
     }
     // The deadline bounds the chain read, not the wallet boot that precedes it.
     if (!walletBuilt || !contracts) return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1806
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1942
     const timer = setTimeout(fail, deadlineMs)
     void linkVoucherUses(session, fragment, token.current).then(
       (n) => {

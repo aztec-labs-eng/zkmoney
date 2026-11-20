@@ -67,7 +67,7 @@ type FundingRead = (token: Address, sipa: Address) => Promise<RegistrationFundin
 
 type FundingState = QueryState<RegistrationFunding | null>
 
-const UNREAD = memoryStore<FundingState>({ status: "pending" }).readonly
+const UNREAD = memoryStore<FundingState>({ status: "pending", refreshing: false }).readonly
 
 /**
  * The session's funding reads, one per registration address, read while subscribed and retried on

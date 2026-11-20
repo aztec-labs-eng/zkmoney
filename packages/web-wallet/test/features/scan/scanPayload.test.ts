@@ -39,7 +39,7 @@ describe("scanPayload", () => {
     })
   })
   it.each([
-    [`https://paylink.zk.money/claim#${PAYLINK_FRAGMENT}`, `/link#${PAYLINK_FRAGMENT}`],
+    [`https://wallet.zk.money/link#${PAYLINK_FRAGMENT}`, `/link#${PAYLINK_FRAGMENT}`],
     [PAYLINK_FRAGMENT, `/link#${PAYLINK_FRAGMENT}`],
     [`https://wallet.zk.money/request#${REQUEST_FRAGMENT}`, `/request#${REQUEST_FRAGMENT}`],
     [REQUEST_FRAGMENT, `/request#${REQUEST_FRAGMENT}`],
@@ -51,7 +51,7 @@ describe("scanPayload", () => {
     async (flavor, fragment) => {
       const decoded = decodePaylinkInline(fragment)
       expect(decoded.paylinkType).toBe(flavor === "email" ? "paylinkEmail" : "paylinkDirect")
-      for (const payload of [fragment, `https://paylink.zk.money/claim#${fragment}`]) {
+      for (const payload of [fragment, `https://wallet.zk.money/link#${fragment}`]) {
         expect(await scanPayload(payload, identity)).toEqual(destination(`/link#${fragment}`))
       }
       expect(identity.contacts).toEqual([])

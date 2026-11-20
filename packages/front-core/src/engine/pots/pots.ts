@@ -236,7 +236,6 @@ export function openPotChain(query: QueryFactory, deps: PotServiceDeps): PotChai
         return pots.read(pot)
       },
       poll: POT_POLL_MS,
-      stale: POT_POLL_MS,
     }),
   }
 }

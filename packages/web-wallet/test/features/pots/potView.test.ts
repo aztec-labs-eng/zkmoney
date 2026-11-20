@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest"
 import type { PotRecord } from "@obsidion/front-core"
 import {
