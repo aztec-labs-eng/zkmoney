@@ -384,6 +384,6 @@ export function installL1RpcStub(rpcUrl: string, handle: RpcHandler): void {
       headers: { "Content-Type": "application/json" },
     })
   }
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
+  // The demo answers every L1 client from fixtures by design, wagmi's and the ENS client included.
   globalThis.fetch = Object.assign(stub, { passthrough })
 }
