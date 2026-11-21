@@ -12,9 +12,6 @@ import {
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
-  Divider,
-  type IconName,
-  IdentityChip,
   layer,
   layout,
   MenuItem,
@@ -30,31 +27,20 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { TagSearch } from "../TagSearch/TagSearch"
 import { copy } from "./Shell.copy"
 
-/** The pages the app shows. Contacts is Send's, as on the web, so it marks Send in the tab bar. */
-export type Tab = "home" | "request" | "send" | "activity" | "contacts"
+/** The pages the app shows: each tab's own, and Receive, Send and Contacts, which open over Wallet. */
+export type Tab = "wallet" | "activity" | "request" | "send" | "contacts"
 
-const marked = (tab: Tab): Tab => (tab === "contacts" ? "send" : tab)
+type BarTab = "wallet" | "activity"
 
-type BarTab = "home" | "request" | "send"
+/** The tab that holds a page: Wallet holds the pages it opens. */
+const holder = (tab: Tab): BarTab => (tab === "activity" ? "activity" : "wallet")
 
-/** The tab that holds a page: Activity, which Home's card and the menu open, is Home's. */
-const holder = (tab: Tab): BarTab =>
-  tab === "contacts" ? "send" : tab === "activity" ? "home" : tab
-
-/** The tab bar: every page but Activity. */
 const TABS: readonly TabBarItem<BarTab>[] = [
-  { name: "home", icon: "home", label: copy.nav.home },
-  { name: "request", icon: "arrow-down-left", label: copy.nav.request },
-  { name: "send", icon: "arrow-up-right", label: copy.nav.send },
-]
-
-const MENU: readonly { name: Tab; icon: IconName; label: string }[] = [
-  ...TABS,
+  { name: "wallet", icon: "wallet", label: copy.nav.wallet },
   { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
@@ -71,6 +57,9 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
+  /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
+  menu: boolean
+  onMenu(open: boolean): void
   /**
    * The page each tab holds: the open page in the tab that holds it, and each other tab's own page, which it keeps
    * from the first time it opens. The open tab's page gives way to someone's page while it is `over`.
@@ -80,7 +69,7 @@ interface Props {
   sheet?: ReactNode
   /** Called once per page length as the page nears its end, so a long list can show more. */
   onEnd?(): void
-  /** The page has its own head, as Contacts does, so the top bar and the tab bar step aside. */
+  /** The page has its own head, as Receive, Send and Contacts do, so the top bar and the tab bar step aside. */
   bare?: boolean
   /** The page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
   toEnd?: boolean
@@ -97,6 +86,8 @@ export function Shell({
   signingOut,
   signOutFailure,
   onSignOut,
+  menu,
+  onMenu,
   children,
   sheet,
   onEnd,
@@ -106,18 +97,17 @@ export function Shell({
   const styles = useStyles()
   const open = holder(tab)
   const [searching, setSearching] = useState(false)
-  const [menu, setMenu] = useState(false)
   const [scrolled, setScrolled] = useState<Partial<Record<BarTab, boolean>>>({})
-  // A tab's page mounts when the tab first opens, so Requests makes no link before it shows.
+  // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
   const go = (next: Tab) => {
-    setMenu(false)
+    onMenu(false)
     onTab(next)
   }
   const openMenu = () => {
     Keyboard.dismiss()
-    setMenu(true)
+    onMenu(true)
   }
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
@@ -190,14 +180,11 @@ export function Shell({
       <Sheet.Presence>{sheet}</Sheet.Presence>
       {menu && (
         <Menu
-          account={account}
-          tab={tab}
-          onTab={go}
           signingOut={signingOut}
           failure={signOutFailure}
           onSignOut={confirmSignOut}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
-          onClose={() => !signingOut && setMenu(false)}
+          onClose={() => !signingOut && onMenu(false)}
         />
       )}
     </View>
@@ -281,19 +268,13 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: who is signed in, the pages, and log out. */
+/** The menu, dropped from its button: log out. */
 function Menu({
-  account,
-  tab,
-  onTab,
   signingOut,
   failure,
   onSignOut,
   onClose,
 }: {
-  account: EngineAccount
-  tab: Tab
-  onTab(tab: Tab): void
   signingOut: boolean
   failure?: EngineFailure
   onSignOut(): void
@@ -301,7 +282,6 @@ function Menu({
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
-  const name = account.tag ? `@${account.tag}` : `${account.address.slice(0, 10)}…`
   return (
     <View style={styles.menuLayer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
       <Pressable
@@ -316,29 +296,6 @@ function Menu({
           { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
         ]}
       >
-        <IdentityChip
-          name={name}
-          domain={account.tag ? copy.domain : copy.noName}
-          codeLabel={copy.receiveCode}
-          nameLabel={fill(copy.home, {
-            identity: account.tag ? `${name}${copy.domain}` : `${name} ${copy.noName}`,
-          })}
-          disabled={signingOut}
-          onCode={() => onTab("request")}
-          onName={() => onTab("home")}
-        />
-        <Divider />
-        {MENU.map((item) => (
-          <MenuItem
-            key={item.name}
-            icon={item.icon}
-            label={item.label}
-            active={item.name === marked(tab)}
-            disabled={signingOut}
-            onPress={() => onTab(item.name)}
-          />
-        ))}
-        <Divider />
         <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
         {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
       </View>

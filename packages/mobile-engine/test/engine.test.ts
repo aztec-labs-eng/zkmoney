@@ -27,6 +27,7 @@ import type {
   AppEvent,
   EngineActivity,
   EngineContacts,
+  EnginePrefs,
   EngineState,
   PasskeyAssertion,
 } from "../src/protocol"
@@ -104,7 +105,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 1, ...facts } as const
+const posted = { protocol: 1, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -117,7 +118,12 @@ const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
 function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
+  saved: EnginePrefs = { hideBalances: false },
+  /** The phone's storage refuses every write. */
+  unwritable = false,
 ) {
+  /** Each time the page kept the phone's settings, what it kept. */
+  const written: EnginePrefs[] = []
   const pace = createPace()
   /** Each time the page told the app its work began, true, and that the last of it ended. */
   const holds: boolean[] = []
@@ -140,6 +146,13 @@ function running(
     removeData,
     reload: () => void reloads++,
     ...BROWSER,
+    prefs: {
+      read: () => saved,
+      write: (prefs) => {
+        if (unwritable) throw new Error("storage full")
+        written.push(prefs)
+      },
+    },
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -149,7 +162,18 @@ function running(
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
   const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
-  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
+  return {
+    engine,
+    states,
+    stop,
+    settled,
+    request,
+    balance,
+    hear,
+    holds,
+    reloads: () => reloads,
+    written,
+  }
 }
 
 let open: { engine: Engine; stop: () => void } | undefined
@@ -185,6 +209,31 @@ describe("engine state", () => {
     })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
+  })
+
+  it("tells the app the phone's settings, and keeps those the app changes", async () => {
+    const page = (open = running(() => Promise.resolve(booted()), undefined, {
+      hideBalances: true,
+    }))
+    await page.settled()
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(await page.request("savePrefs", JSON.stringify({ hideBalances: false }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false })
+    expect(page.written).toEqual([{ hideBalances: false }])
+  })
+
+  it("keeps the settings the app changes while the phone cannot store them", async () => {
+    const page = (open = running(() => Promise.resolve(booted()), undefined, undefined, true))
+    await page.settled()
+    expect(await page.request("savePrefs", JSON.stringify({ hideBalances: true }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(page.written).toEqual([])
   })
 })
 

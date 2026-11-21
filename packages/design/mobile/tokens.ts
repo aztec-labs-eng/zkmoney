@@ -72,20 +72,10 @@ function palette(theme: Theme) {
       /** The main action and an option's mark. */
       brand: design["gradient-action"],
     },
-    /** An activity row's disc by where its funds stand: the disc, its glyph, and the badge on its corner. */
+    /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
     tone: {
-      credit: { fill: design["tone-credit-fill"], glyph: design["tone-credit-glyph"] },
-      debit: { fill: design["surface-control"], glyph: design["text-strong"] },
-      pending: {
-        fill: design["tone-pending-fill"],
-        glyph: design["tone-pending-glyph"],
-        badge: design["tone-pending-badge"],
-      },
-      failed: {
-        fill: design["tone-failed-fill"],
-        glyph: design["tone-failed-glyph"],
-        badge: design["tone-failed-badge"],
-      },
+      pending: { fill: design["tone-pending-fill"], glyph: design["tone-pending-glyph"] },
+      failed: { fill: design["tone-failed-fill"], glyph: design["tone-failed-glyph"] },
     },
     /** A status badge's text color, by tone. */
     badge: Object.fromEntries(
@@ -155,13 +145,13 @@ export const size = {
   readable: 306,
   /** A button that fits its label, such as a sheet's "Got it". */
   compactButton: 168,
-  qr: 132,
+  qr: 160,
   /** A paylink's code on the sheet that shares it. */
   paylinkQr: 160,
   /** A person's disc in a list row, and the spinner that holds its place. */
   avatar: 40,
   /** The disc leading an activity row, and the badge on its corner. */
-  rowMark: 48,
+  rowMark: 40,
   rowBadge: 22,
   /** The mark leading an option, such as Send a paylink. */
   optionMark: 40,
@@ -181,6 +171,12 @@ export const size = {
   rowGlyph: 20,
   /** The clock on a status badge. */
   badgeIcon: 12,
+  /** The icon before a status badge's word, such as Private payment's shield. */
+  badgeLeadIcon: 14,
+  /** The eye beside the wallet's balance, which hides it. */
+  balanceEye: 16,
+  /** The disc on the card of the person Send found. */
+  foundAvatar: 48,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -220,7 +216,6 @@ export const layout = {
 
 /** Illustrations, at the size they show. */
 export const art = {
-  envelope: { width: 120, height: 102 },
   /** Contacts' empty state. */
   contacts: { width: 88, height: 86 },
   /** A contact page with no transfers yet. */
