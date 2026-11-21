@@ -1,8 +1,9 @@
 // Renders the app's icons, launch screen marks and store graphics from the vector master,
 // assets/brand-tile.svg, the web wallet's brand tile with its text outlined.
 //
-//   node scripts/brand-assets.mjs           writes every raster
-//   node scripts/brand-assets.mjs --check   fails when a committed raster is missing or drifts from the master
+//   node scripts/brand-assets.mjs   writes every raster, and assets/brand-assets.json with the hashes of the master,
+//                                   this script and each raster, which src/brand.test.ts compares without rendering
+import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -19,8 +20,6 @@ export const LAUNCH_TILE = 120
 /** The tile's fill, and the dark page behind the Play feature graphic: the launch screen's dark color. */
 const FILL = "#181818"
 const PAGE = "#070707"
-/** A channel may differ by this much from a fresh render, for rasterizer builds on other platforms. */
-const DRIFT = 2
 
 const rect = (width, height, fill) => '<rect width="' + width + '" height="' + height + '" fill="' + fill + '"/>'
 /** The master's tile units, placed at x, y and scaled to side. */
@@ -91,36 +90,18 @@ function encode(target, pixels) {
   return PNG.sync.write(png, { colorType: target.alpha ? 6 : 2, inputHasAlpha: true })
 }
 
-function drift(target, pixels) {
-  let file
-  try {
-    file = PNG.sync.read(readFileSync(join(app, target.file)))
-  } catch (error) {
-    return "missing or unreadable (" + error.message + ")"
-  }
-  if (file.width !== target.width || file.height !== target.height) return "is " + file.width + "x" + file.height + ", not " + target.width + "x" + target.height
-  if (file.alpha !== target.alpha) return target.alpha ? "has no alpha channel" : "has an alpha channel"
-  let worst = 0
-  for (let i = 0; i < pixels.length; i++) worst = Math.max(worst, Math.abs(pixels[i] - file.data[i]))
-  return worst > DRIFT ? "differs from the master by up to " + worst + " in a channel" : undefined
-}
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex")
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const check = process.argv.includes("--check")
-  const problems = []
+  const rasters = {}
   for (const target of targets) {
-    const pixels = render(target)
-    if (check) {
-      const problem = drift(target, pixels)
-      if (problem) problems.push(target.file + " " + problem)
-      continue
-    }
+    const png = encode(target, render(target))
     mkdirSync(dirname(join(app, target.file)), { recursive: true })
-    writeFileSync(join(app, target.file), encode(target, pixels))
+    writeFileSync(join(app, target.file), png)
+    rasters[target.file] = sha256(png)
     console.log("wrote " + target.file)
   }
-  if (problems.length) {
-    console.error(problems.join("\n") + "\nRun node scripts/brand-assets.mjs to render them from assets/brand-tile.svg.")
-    process.exit(1)
-  }
+  const sources = Object.fromEntries(["assets/brand-tile.svg", "scripts/brand-assets.mjs"].map((file) => [file, sha256(readFileSync(join(app, file)))]))
+  writeFileSync(join(app, "assets/brand-assets.json"), JSON.stringify({ sources, rasters }, null, 2) + "\n")
+  console.log("wrote assets/brand-assets.json")
 }
