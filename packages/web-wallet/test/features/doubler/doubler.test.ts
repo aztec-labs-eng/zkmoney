@@ -98,6 +98,7 @@ describe("doubler reads", () => {
       pending: undefined,
       holding: false,
       maxTransfer: undefined,
+      chainNow: 0,
     }
     expect(playablePot(open, undefined)).toBe(open.game.pot)
     expect(playablePot({ ...open, game: game({ pot: 0n }) }, undefined)).toBeUndefined()
@@ -107,6 +108,7 @@ describe("doubler reads", () => {
       pending: pending({ flip: 4n }),
       holding: false,
       maxTransfer: undefined,
+      chainNow: 0,
     }
     expect(playablePot(flipping, undefined)).toBeUndefined()
     const lost = { flip: 4n, landedHeads: false, playerWon: false }
@@ -145,7 +147,14 @@ describe("doubler reads", () => {
   it("shows an open pot until its TTL, then expired, and a pending flip over both", () => {
     const g = game()
     const ends = Number(g.openedAt + POT_TTL_S) * 1000
-    const snapshot = { game: g, config, pending: undefined, holding: false, maxTransfer: undefined }
+    const snapshot = {
+      game: g,
+      config,
+      pending: undefined,
+      holding: false,
+      maxTransfer: undefined,
+      chainNow: 0,
+    }
     expect(doublerScene(snapshot, ends - 1)).toEqual({ kind: "open", pot: g.pot, endsAt: ends })
     expect(doublerScene(snapshot, ends)).toEqual({ kind: "expired" })
     expect(
@@ -156,6 +165,7 @@ describe("doubler reads", () => {
           pending: pending({ mine: false }),
           holding: false,
           maxTransfer: undefined,
+          chainNow: 0,
         },
         ends + 1,
       ),
@@ -164,7 +174,14 @@ describe("doubler reads", () => {
 
   it("shows no open pot, not an expired one, when a win left the treasury unable to reseed it", () => {
     const g = game({ pot: 0n })
-    const snapshot = { game: g, config, pending: undefined, holding: false, maxTransfer: undefined }
+    const snapshot = {
+      game: g,
+      config,
+      pending: undefined,
+      holding: false,
+      maxTransfer: undefined,
+      chainNow: 0,
+    }
     expect(doublerScene(snapshot, 0)).toEqual({ kind: "empty" })
     expect(doublerScene(snapshot, Number(g.openedAt + POT_TTL_S) * 1000)).toEqual({ kind: "empty" })
   })
@@ -183,6 +200,7 @@ describe("a pot game", () => {
     pending: rest.pending,
     holding: rest.holding ?? false,
     maxTransfer: undefined,
+    chainNow: 0,
   })
   const landed = (playerWon: boolean) => ({ flip: 3n, landedHeads: true, playerWon })
 

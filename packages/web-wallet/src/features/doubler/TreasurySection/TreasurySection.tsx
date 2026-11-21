@@ -1,5 +1,5 @@
-/** A game this account opened: its treasury beside the live pot, and withdrawing from it. */
-import { useState } from "react"
+/** A game this account opened: its treasury beside the live pot, withdrawing from it, and closing an idle pot. */
+import { useState, type ReactNode } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
@@ -19,7 +19,7 @@ import { useSession } from "../../../session/session"
 import { decimalInput, parseAmount } from "../../../ui/format"
 import { Modal } from "../../../ui/Modal"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
-import { doublerAmount } from "../doubler"
+import { countdown, doublerAmount, POT_TTL_S } from "../doubler"
 import copy from "./TreasurySection.copy"
 import styles from "./TreasurySection.module.css"
 import { openTreasuryFlow } from "./treasuryFlow"
@@ -37,6 +37,8 @@ export function TreasurySection({
   game,
   config,
   maxTransfer,
+  lostFlip,
+  chainNow,
 }: {
   /** The full link's fragment. */
   fragment: string
@@ -44,6 +46,10 @@ export function TreasurySection({
   config: DoublerConfig
   /** The most the token moves in one transfer: a bigger withdrawal is taken in parts. */
   maxTransfer: bigint | undefined
+  /** The pending flip's round is out and it lost: only a settle, or the next bet, moves the game on. */
+  lostFlip: boolean
+  /** The chain's clock at the last read, ms: the pot's time to live runs on it. */
+  chainNow: number
 }) {
   const session = useSession()
   const address = useStore(session.identity, (s) => s.value?.address)
@@ -64,6 +70,44 @@ export function TreasurySection({
     flow.openSheet()
   }
   const close = s.withdrawing ? undefined : flow.closeSheet
+  // The house's pot, with no flip on it, moves into the treasury once nobody has played it for its time to live.
+  const retireAt =
+    game.stake === 0n && game.pot > 0n && game.holder.isZero()
+      ? Number(game.openedAt + POT_TTL_S) * 1000
+      : undefined
+  let closing: ReactNode
+  if (lostFlip)
+    closing = (
+      <>
+        <p className={styles.note}>{copy.settleNote}</p>
+        <PrimaryGradientButton
+          title={copy.settle}
+          buttonStyle="secondary"
+          isLoading={s.closing}
+          onClick={() => void flow.settle()}
+          testId="doubler-settle"
+        />
+      </>
+    )
+  else if (retireAt !== undefined && chainNow >= retireAt)
+    closing = (
+      <PrimaryGradientButton
+        title={fmt(copy.expire, { pot: doublerAmount(game.pot) })}
+        buttonStyle="secondary"
+        isLoading={s.closing}
+        onClick={() => void flow.expire()}
+        testId="doubler-expire"
+      />
+    )
+  else if (retireAt !== undefined)
+    closing = (
+      <p className={styles.note} data-testid="doubler-expire-wait">
+        {fmt(copy.expireWait, {
+          pot: doublerAmount(game.pot),
+          time: countdown(retireAt - chainNow),
+        })}
+      </p>
+    )
 
   return (
     <section className={styles.section} data-testid="doubler-treasury">
@@ -81,6 +125,15 @@ export function TreasurySection({
         onClick={open}
         testId="doubler-withdraw"
       />
+      {closing && (
+        <div className={styles.close} data-testid="doubler-close">
+          <span className={styles.title}>{copy.close}</span>
+          {closing}
+          {s.closeError && (
+            <div className={styles.error}>{errorMessage(new WalletError(s.closeError))}</div>
+          )}
+        </div>
+      )}
       {s.sheet && (
         <Modal variant="bare" label={copy.sheetTitle} onClose={close}>
           <ConfirmationSheetShell

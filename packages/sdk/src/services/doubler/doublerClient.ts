@@ -910,6 +910,18 @@ export async function createDoublerClient(
     )
   }
 
+  const chainTime = async (): Promise<bigint> => {
+    const data = await wallet.node.getBlockData("latest")
+    if (!data) throw new WalletError("invariant", "the node has no latest block")
+    return BigInt(data.header.globalVariables.timestamp)
+  }
+
+  const expire = async (options?: DoublerSendOptions): Promise<string> => {
+    const game = await readGame()
+    if (game.stake !== 0n) throw new WalletError("doubler.flipPending", `flip ${game.flips}`)
+    return sendPlainBatch(doubler.methods.expire!(), [gameAddress], options)
+  }
+
   const withdrawTreasury = async (
     amount: bigint,
     options?: DoublerSendOptions,
@@ -966,6 +978,8 @@ export async function createDoublerClient(
     holding,
     withdrawPot,
     withdrawTreasury,
+    expire,
+    chainTime,
     history,
   }
 }

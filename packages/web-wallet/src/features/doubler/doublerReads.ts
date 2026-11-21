@@ -48,6 +48,8 @@ export interface DoublerSnapshot {
   holding: boolean
   /** The most the game's token moves in one transfer; undefined where it is not known. */
   maxTransfer: bigint | undefined
+  /** The chain's clock at this read, ms: the game's deadlines run on it, not on the page's. */
+  chainNow: number
 }
 
 /** A game this account opened, with the hash of the batch that opened it. */
@@ -270,14 +272,15 @@ export function sessionDoubler({
     snapshot: query<[fragment: string], DoublerSnapshot>("doublerGame", {
       load: async (fragment) => {
         const doubler = await client(fragment)
-        const [game, config, pending, maxTransfer] = await Promise.all([
+        const [game, config, pending, maxTransfer, chainTime] = await Promise.all([
           doubler.game(),
           doubler.config(),
           doubler.pending(),
           doubler.maxTransfer(),
+          doubler.chainTime(),
         ])
         const holding = config.variant === "pot" && signer !== null && (await doubler.holding())
-        return { game, config, pending, holding, maxTransfer }
+        return { game, config, pending, holding, maxTransfer, chainNow: Number(chainTime) * 1000 }
       },
       poll: DOUBLER_POLL_MS,
     }),
