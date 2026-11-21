@@ -68,8 +68,12 @@ const VOUCHER_ANSWER_MS = 12_000
 export function useLinkVoucher(
   link: PaymentLink | null | undefined,
   /** `enabled: false` holds the read (answer stays unknown): for a caller whose own read of the
-   *  escrow is still running, which a fresh escrow's note must land for first. */
-  { enabled = true }: { enabled?: boolean } = {},
+   *  escrow is still running, which a fresh escrow's note must land for first. `deadlineMs`: how
+   *  long the read may take before it counts as failed, for a caller with a wait budget of its own. */
+  {
+    enabled = true,
+    deadlineMs = VOUCHER_ANSWER_MS,
+  }: { enabled?: boolean; deadlineMs?: number } = {},
 ): {
   uses: number | undefined
   deps: PaylinkExitDeps | undefined
@@ -104,7 +108,7 @@ export function useLinkVoucher(
     // The deadline bounds the chain read, not the wallet boot that precedes it.
     if (!walletBuilt || !contracts) return
     // eslint-disable-next-line local/timer-in-view -- ZKM-1806
-    const timer = setTimeout(fail, VOUCHER_ANSWER_MS)
+    const timer = setTimeout(fail, deadlineMs)
     void linkVoucherUses(session, fragment, token.current).then(
       (n) => {
         if (stale) return
@@ -120,7 +124,7 @@ export function useLinkVoucher(
       stale = true
       clearTimeout(timer)
     }
-  }, [eligible, enabled, walletBuilt, contracts, session, fragment, attempt])
+  }, [eligible, enabled, deadlineMs, walletBuilt, contracts, session, fragment, attempt])
   return { uses: eligible ? uses : 0, deps, error: eligible ? error : undefined, retry }
 }
 

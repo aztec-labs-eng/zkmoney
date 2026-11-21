@@ -89,6 +89,7 @@ import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import { backupMoveTokens, moveCap, moveCount, readMoveBalances } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
+import { fundingSummary } from "./backupPasskeyCopy"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -722,7 +723,7 @@ export async function buildBackupFlowDeps(input: {
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",
-          summary: "Backup passkey funding",
+          summary: fundingSummary(amount),
         },
         (op) =>
           runBurn({

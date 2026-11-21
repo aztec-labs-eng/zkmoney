@@ -35,6 +35,7 @@ import type {
   AppEvent,
   EngineActivity,
   EngineContacts,
+  EnginePrefs,
   EngineState,
   PasskeyAssertion,
 } from "../src/protocol"
@@ -173,7 +174,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-export const posted = { protocol: 1, ...facts } as const
+export const posted = { protocol: 1, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -187,7 +188,12 @@ export function running(
   boot: () => Promise<BootedWallet>,
   removeData: () => Promise<void> = () => Promise.resolve(),
   runtimeVisible?: ReadonlyStore<boolean>,
+  saved: EnginePrefs = { hideBalances: false },
+  /** The phone's storage refuses every write. */
+  unwritable = false,
 ) {
+  /** Each time the page kept the phone's settings, what it kept. */
+  const written: EnginePrefs[] = []
   const pace = createPace()
   /** Each time the page told the app its work began, true, and that the last of it ended. */
   const holds: boolean[] = []
@@ -211,6 +217,13 @@ export function running(
     removeData,
     reload: () => void reloads++,
     ...BROWSER,
+    prefs: {
+      read: () => saved,
+      write: (prefs) => {
+        if (unwritable) throw new Error("storage full")
+        written.push(prefs)
+      },
+    },
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -220,5 +233,16 @@ export function running(
     JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
   const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
-  return { engine, states, stop, settled, request, balance, hear, holds, reloads: () => reloads }
+  return {
+    engine,
+    states,
+    stop,
+    settled,
+    request,
+    balance,
+    hear,
+    holds,
+    reloads: () => reloads,
+    written,
+  }
 }

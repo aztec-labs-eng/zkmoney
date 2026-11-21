@@ -1,6 +1,6 @@
 import { kvBackend, type KvMap } from "../../../src/engine/store/kvBackend"
 import { backendContract } from "../backendContract"
-import { stateMap } from "../stateMap"
+import { stateMap } from "./stateMap"
 
 let state = new Map<string, string>()
 let failing = false

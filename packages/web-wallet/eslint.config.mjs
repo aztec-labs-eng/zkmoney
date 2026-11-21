@@ -304,8 +304,6 @@ export default migrated({
     "src/platform/auth/webauthnSigning.ts",
     "src/platform/barretenberg.ts",
     "src/platform/contracts/BrowserContractServiceStorage.ts",
-    "src/platform/storage/createPxeStore.ts",
-    "src/platform/storage/openPooledStore.ts",
     "src/platform/storage/storageKeys.ts",
     "src/platform/xmtp/codecs.ts",
     "src/profiling/types.ts",

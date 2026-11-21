@@ -31,13 +31,13 @@ function palette(theme: Theme) {
       /** The menu's fill, and its rim. */
       menu: design["surface-tile"],
       menuRim: design["surface-control"],
-      /** A card's, a row's, a field's, a round button's and the tab bar's fill. */
+      /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
       tile: design["surface-tile"],
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control: design["surface-control"],
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
-      /** The flat color under the action gradient, for what cannot draw a gradient. */
+      /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
       action: design["border-active"],
       /** A small label capsule's fill, such as the currency beside an amount. */
       chip: design["surface-control"],
@@ -69,23 +69,13 @@ function palette(theme: Theme) {
       white: design["surface-white"],
     },
     gradient: {
-      /** The main action, the tab that is on, and an option's mark. */
+      /** The main action and an option's mark. */
       brand: design["gradient-action"],
     },
-    /** An activity row's disc by where its funds stand: the disc, its glyph, and the badge on its corner. */
+    /** The badge on an activity row's disc while its funds are on their way or failed: its fill and its glyph. */
     tone: {
-      credit: { fill: design["tone-credit-fill"], glyph: design["tone-credit-glyph"] },
-      debit: { fill: design["surface-control"], glyph: design["text-strong"] },
-      pending: {
-        fill: design["tone-pending-fill"],
-        glyph: design["tone-pending-glyph"],
-        badge: design["tone-pending-badge"],
-      },
-      failed: {
-        fill: design["tone-failed-fill"],
-        glyph: design["tone-failed-glyph"],
-        badge: design["tone-failed-badge"],
-      },
+      pending: { fill: design["tone-pending-fill"], glyph: design["tone-pending-glyph"] },
+      failed: { fill: design["tone-failed-fill"], glyph: design["tone-failed-glyph"] },
     },
     /** A status badge's text color, by tone. */
     badge: Object.fromEntries(
@@ -94,7 +84,7 @@ function palette(theme: Theme) {
     /** Gradients drawn in SVG, as their stops from start to end. */
     stops: { spinner: [design["spinner-start"], design["spinner-end"]] },
     shadow: {
-      /** The lift of the tab bar and the menu off the page. */
+      /** The lift of what floats over the page, such as the menu. */
       float: design["shadow-float"],
     },
   } as const
@@ -149,23 +139,19 @@ export const size = {
   sheetButton: 36,
   /** A list row's least height. */
   row: 52,
-  /** The tab bar's height, the floating capsule's own. */
-  tabBar: 64,
-  /** A tab's button, and the tab that is on. */
-  tab: 48,
   /** An empty list's least height. */
   emptyList: 72,
   /** The widest a centered lead line runs. */
   readable: 306,
   /** A button that fits its label, such as a sheet's "Got it". */
   compactButton: 168,
-  qr: 132,
+  qr: 160,
   /** A paylink's code on the sheet that shares it. */
   paylinkQr: 160,
   /** A person's disc in a list row, and the spinner that holds its place. */
   avatar: 40,
   /** The disc leading an activity row, and the badge on its corner. */
-  rowMark: 48,
+  rowMark: 40,
   rowBadge: 22,
   /** The mark leading an option, such as Send a paylink. */
   optionMark: 40,
@@ -185,6 +171,12 @@ export const size = {
   rowGlyph: 20,
   /** The clock on a status badge. */
   badgeIcon: 12,
+  /** The icon before a status badge's word, such as Private payment's shield. */
+  badgeLeadIcon: 14,
+  /** The eye beside the wallet's balance, which hides it. */
+  balanceEye: 16,
+  /** The disc on the card of the person Send found. */
+  foundAvatar: 48,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -224,7 +216,6 @@ export const layout = {
 
 /** Illustrations, at the size they show. */
 export const art = {
-  envelope: { width: 120, height: 102 },
   /** Contacts' empty state. */
   contacts: { width: 88, height: 86 },
   /** A contact page with no transfers yet. */
