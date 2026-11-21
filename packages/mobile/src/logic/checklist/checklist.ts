@@ -58,8 +58,10 @@ export type ChecklistPage =
       tag?: string
       notice?: WayInNotice
       options: WayInOption[]
-      /** The last sign-in ended with the passkey sheet closed. */
-      closed: boolean
+      /** The last sign-in ended with the passkey sheet closed: the remembered account's ask, or any passkey's. */
+      closed?: "remembered" | "any"
+      /** The wallet's boot can't reach the network, or tries again after another failure. */
+      boot?: "offline" | "retrying"
     }
 
 export interface ChecklistInput {
@@ -83,7 +85,8 @@ const accountSteps = ["idle", "waiting", "finding", "clearing", "opening", "done
 /**
  * What the checklist page shows, from where the way in stands. While a sign-in runs, or before the
  * early ask on a returning launch, it lists every step, and the boot and the passkey can run at once.
- * Otherwise it offers the ways in: the remembered account's first, or a first run's.
+ * Otherwise it offers the ways in: the remembered account's first, or a first run's, or another
+ * device's once the phone has no zk.money passkey.
  */
 export function checklist({
   way,
@@ -97,17 +100,21 @@ export function checklist({
   const running = way.passkey === "asking" || way.passkey === "answered"
   if (!running && !(early && way.passkey === "idle" && !way.error)) {
     const notice = way.error ?? (dataStayed && { kind: "dataStayed" as const, failure: dataStayed })
-    const options: WayInOption[] = remembered
-      ? ["remembered", "another", "create"]
-      : way.error?.kind === "noPasskey"
+    const options: WayInOption[] =
+      way.error?.kind === "noPasskey"
         ? ["otherDevice", "create"]
+        : remembered
+        ? ["remembered", "another", "create"]
         : ["logIn", "create"]
     return {
       kind: "options",
       ...(remembered && { tag: remembered }),
       ...(notice && { notice }),
       options,
-      closed: way.passkey === "closed",
+      ...(way.passkey === "closed" && {
+        closed: signingInAs ? ("remembered" as const) : ("any" as const),
+      }),
+      ...((way.boot === "offline" || way.boot === "retrying") && { boot: way.boot }),
     }
   }
   const at = accountSteps.indexOf(way.account)
@@ -116,8 +123,8 @@ export function checklist({
     way.boot === "done"
       ? { name: "start", state: "done" }
       : way.boot === "running"
-        ? { name: "start", state: "now" }
-        : { name: "start", state: "warn", note: way.boot },
+      ? { name: "start", state: "now" }
+      : { name: "start", state: "warn", note: way.boot },
     {
       name: "passkey",
       state: way.passkey === "answered" ? "done" : way.passkey === "asking" ? "now" : "next",
@@ -130,8 +137,8 @@ export function checklist({
     ...(way.account === "clearing"
       ? [{ name: "clear", state: "now" } as const]
       : cleared && past("clearing")
-        ? [{ name: "clear", state: "done" } as const]
-        : []),
+      ? [{ name: "clear", state: "done" } as const]
+      : []),
     {
       name: "open",
       state: way.account === "opening" ? "now" : way.account === "done" ? "done" : "next",
@@ -147,14 +154,14 @@ export function checklist({
     way.boot === "offline"
       ? "offline"
       : way.boot === "retrying" || (way.account === "finding" && way.slow)
-        ? "slow"
-        : longSync
-          ? "almost"
-          : way.passkey === "asking"
-            ? way.boot === "done"
-              ? "confirm"
-              : "confirmWhileStarting"
-            : "starting"
+      ? "slow"
+      : longSync
+      ? "almost"
+      : way.passkey === "asking"
+      ? way.boot === "done"
+        ? "confirm"
+        : "confirmWhileStarting"
+      : "starting"
   const tag = opened ?? signingInAs ?? (way.passkey === "idle" ? remembered : undefined)
   return {
     kind: "steps",

@@ -15,7 +15,10 @@ const LOADING: EngineState = { ...page, wallet: "loading" }
 const READY: EngineState = { ...page, wallet: "ready" }
 const FAILED: EngineState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }
 const opening = { address: "0x1f" }
-const account = { ...opening, balance: { atomic: "0", decimals: 6, symbol: "USDC", complete: true } }
+const account = {
+  ...opening,
+  balance: { atomic: "0", decimals: 6, symbol: "USDC", complete: true },
+}
 const HOME: AppScreen = { name: "home", account }
 const WAY_IN: AppScreen = { name: "wayIn" }
 /** A page bundled from a build before the app's protocol, which posts no version. */

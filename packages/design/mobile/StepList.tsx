@@ -50,7 +50,7 @@ export function StepList({ steps }: StepListProps) {
           accessibilityLabel={[step.label, copy[step.state], step.aside, step.detail]
             .filter(Boolean)
             .join(", ")}
-          accessibilityState={{ busy: step.state === "now" }}
+          accessibilityState={{ busy: step.state === "now" || step.state === "warn" }}
         >
           <View style={styles.rail}>
             <Mark key={step.state} state={step.state} />
@@ -122,7 +122,12 @@ function Mark({ state }: { state: StepState }) {
 const useStyles = themedStyles(({ color }) => ({
   step: { flexDirection: "row", gap: space[12] },
   rail: { alignItems: "center", width: size.stepMark },
-  mark: { width: size.stepMark, height: size.stepMark, alignItems: "center", justifyContent: "center" },
+  mark: {
+    width: size.stepMark,
+    height: size.stepMark,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   circle: {
     width: size.stepMark,
     height: size.stepMark,

@@ -3,7 +3,12 @@ import { test } from "node:test"
 import type { EngineFailure, EngineState } from "@obsidion/mobile-engine/protocol"
 import { afterSignIn, asking, IDLE, type SignIn } from "../signIn/signIn.ts"
 import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn } from "../wayIn/wayIn.ts"
-import { checklist, type ChecklistInput, type ChecklistPage, type ChecklistStep } from "./checklist.ts"
+import {
+  checklist,
+  type ChecklistInput,
+  type ChecklistPage,
+  type ChecklistStep,
+} from "./checklist.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
@@ -53,7 +58,9 @@ function pageFor(
 /** The steps' states in order, with a step's note where it has one: "find:warn:slow". */
 const marks = (got: ChecklistPage) =>
   got.kind === "steps"
-    ? got.steps.map(({ name, state, note }: ChecklistStep) => [name, state, note].filter(Boolean).join(":"))
+    ? got.steps.map(({ name, state, note }: ChecklistStep) =>
+        [name, state, note].filter(Boolean).join(":"),
+      )
     : []
 
 const RETURNING_OPTIONS = ["remembered", "another", "create"]
@@ -62,7 +69,10 @@ test("boot, about a second in: the wallet starts, and the remembered passkey is 
   const got = pageFor(undefined, IDLE, { early: true })
   assert.equal(got.kind, "steps")
   assert.deepEqual(marks(got), ["start:now", "passkey:next", "find:next", "open:next", "read:next"])
-  assert.deepEqual({ tag: got.tag, lead: got.kind === "steps" && got.lead }, { tag: "maya", lead: "starting" })
+  assert.deepEqual(
+    { tag: got.tag, lead: got.kind === "steps" && got.lead },
+    { tag: "maya", lead: "starting" },
+  )
 })
 
 test("passkey sheet up: the boot and the passkey run at once", () => {
@@ -106,7 +116,6 @@ test("the returning sign-in page offers the remembered account, another passkey 
     kind: "options",
     tag: "maya",
     options: RETURNING_OPTIONS,
-    closed: false,
   })
 })
 
@@ -115,13 +124,35 @@ test("a build that can't ask early offers the ways in while the wallet starts", 
 })
 
 test("passkey sheet closed: the returning page says so, and offers it again", () => {
-  assert.deepEqual(pageFor(READY, afterSignIn(undefined)), {
+  assert.deepEqual(pageFor(READY, afterSignIn(undefined), { signingInAs: "maya" }), {
     kind: "options",
     tag: "maya",
     options: RETURNING_OPTIONS,
-    closed: true,
+    closed: "remembered",
   })
   assert.equal(pageFor(LOADING, afterSignIn(undefined)).kind, "options")
+})
+
+test("another passkey's sheet closed: trying again asks for any passkey, not the remembered one", () => {
+  const got = pageFor(READY, afterSignIn(undefined), { signingInAs: undefined })
+  assert.equal(got.kind === "options" && got.closed, "any")
+})
+
+test("the ways in say the boot is held up while the page tries again", () => {
+  const boot = (state: EngineState, input: Partial<ChecklistInput> = {}) => {
+    const got = pageFor(state, IDLE, input)
+    return got.kind === "options" ? got.boot : "steps"
+  }
+  assert.deepEqual(
+    [
+      boot(OFFLINE),
+      boot(BROKEN),
+      boot(OFFLINE, { remembered: undefined }),
+      boot(LOADING),
+      boot(READY),
+    ],
+    ["offline", "retrying", "offline", undefined, undefined],
+  )
 })
 
 test("another passkey that opens no wallet: the returning page names it, @maya stays", () => {
@@ -130,7 +161,6 @@ test("another passkey that opens no wallet: the returning page names it, @maya s
     tag: "maya",
     notice: { kind: "noWallet", failure: NO_WALLET },
     options: RETURNING_OPTIONS,
-    closed: false,
   })
 })
 
@@ -146,7 +176,13 @@ test("a sign-in the network failed, or that failed otherwise, says why above the
 test("finding the account on a slow network, 24 s in: the row is held up with its time", () => {
   const got = pageFor(step(READY, "finding", 24_000), IDLE)
   assert.ok(24_000 >= SLOW_FIND_MS)
-  assert.deepEqual(marks(got), ["start:done", "passkey:done", "find:warn:slow", "open:next", "read:next"])
+  assert.deepEqual(marks(got), [
+    "start:done",
+    "passkey:done",
+    "find:warn:slow",
+    "open:next",
+    "read:next",
+  ])
   assert.deepEqual(got.kind === "steps" && [got.lead, got.steps[2]?.elapsedMs], ["slow", 24_000])
 })
 
@@ -211,7 +247,7 @@ test("another passkey greets nobody until its account opens", () => {
 
 test("first run, no remembered tag: the landing offers Log in and sign-up, even while it starts", () => {
   const first = { remembered: undefined }
-  const want = { kind: "options", options: ["logIn", "create"], closed: false }
+  const want = { kind: "options", options: ["logIn", "create"] }
   assert.deepEqual(pageFor(LOADING, IDLE, first), want)
   assert.deepEqual(pageFor(READY, IDLE, first), want)
 })
@@ -222,7 +258,16 @@ test("first run, no passkey on this phone: another device's, or sign-up", () => 
     kind: "options",
     notice: { kind: "noPasskey", failure: none },
     options: ["otherDevice", "create"],
-    closed: false,
+  })
+})
+
+test("no passkey on this phone for the remembered account: @maya stays, another device's or sign-up", () => {
+  const none = { code: "passkey.none" }
+  assert.deepEqual(pageFor(READY, failed(none)), {
+    kind: "options",
+    tag: "maya",
+    notice: { kind: "noPasskey", failure: none },
+    options: ["otherDevice", "create"],
   })
 })
 

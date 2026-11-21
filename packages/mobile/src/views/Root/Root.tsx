@@ -9,7 +9,7 @@ import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
-import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
+import { afterSignIn, asking, earlyAsk, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
@@ -37,8 +37,8 @@ export function Root({ engine, testPasskey }: Props) {
   const [signIn, setSignIn] = useState(IDLE)
   /** The @tag the running or last sign-in asked for: the remembered account's, none for any passkey. */
   const [signingInAs, setSigningInAs] = useState<string>()
-  /** The launch asked for the remembered account's passkey without a tap. */
-  const [askedEarly, setAskedEarly] = useState(false)
+  /** The launch's early ask is spent: made, overtaken by a tap, or not called for by the first state. */
+  const [earlySpent, setEarlySpent] = useState(false)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -66,6 +66,7 @@ export function Root({ engine, testPasskey }: Props) {
   /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
   const onSignIn = async (credentialId?: string) => {
     if (!route) return
+    setEarlySpent(true)
     setSignIn(asking(Date.now()))
     setSigningInAs(credentialId ? remembered?.tag : undefined)
     setTab("wallet")
@@ -89,14 +90,18 @@ export function Root({ engine, testPasskey }: Props) {
   }
 
   // A returning launch asks for the remembered account's passkey at once, while the wallet starts.
-  // It waits for the page's first state, which names the network: no build signs in on mainnet.
-  const early = !askedEarly && !!remembered && route?.kind === "prompt"
-  const askNow = early && !!state && !state.account
+  // It decides once, on the page's first state, which names the network: no build signs in on mainnet.
+  const early = earlyAsk({
+    spent: earlySpent,
+    remembered: !!remembered,
+    prompt: route?.kind === "prompt",
+    state,
+  })
   useEffect(() => {
-    if (!askNow || !remembered) return
-    setAskedEarly(true)
-    void onSignIn(remembered.credentialId)
-  }, [askNow])
+    if (earlySpent || !state) return
+    setEarlySpent(true)
+    if (early === "ask" && remembered) void onSignIn(remembered.credentialId)
+  }, [early, earlySpent, state])
 
   const closePay = useCallback(() => setPaying(undefined), [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
@@ -245,7 +250,7 @@ export function Root({ engine, testPasskey }: Props) {
       state={state}
       signIn={signIn}
       remembered={remembered?.tag}
-      early={early}
+      early={early !== "no"}
       signingInAs={signingInAs}
       dataStayed={signOut.dataStayed}
       route={route?.kind}

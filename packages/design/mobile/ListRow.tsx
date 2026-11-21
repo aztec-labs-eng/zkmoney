@@ -4,7 +4,7 @@ import { Announced } from "./Announced"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
-import { radius, size, space } from "./tokens"
+import { opacity, radius, size, space } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
 
 export interface ListRowProps {
@@ -20,6 +20,8 @@ export interface ListRowProps {
   aside?: string
   /** Shows a chevron and makes the row a button. */
   onPress?(): void
+  /** Dims the row, a choice this build can't take yet. */
+  disabled?: boolean
   accessibilityLabel?: string
   accessibilityHint?: string
   /** In place of the title and subtitle. */
@@ -35,6 +37,7 @@ export function ListRow({
   announce,
   aside,
   onPress,
+  disabled,
   accessibilityLabel,
   accessibilityHint,
   children,
@@ -67,13 +70,18 @@ export function ListRow({
       {onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />}
     </>
   )
-  const style = [styles.row, rowSize === "large" ? styles.large : styles.regular]
+  const style = [
+    styles.row,
+    rowSize === "large" ? styles.large : styles.regular,
+    disabled && styles.off,
+  ]
   if (!onPress) {
     return (
       <View
         style={style}
         accessible={!!(title || accessibilityLabel)}
         accessibilityLabel={accessibilityLabel}
+        accessibilityState={disabled ? { disabled } : undefined}
       >
         {body}
       </View>
@@ -102,4 +110,5 @@ const useStyles = themedStyles(({ color }) => ({
     borderRadius: radius[12],
   },
   text: { flex: 1, gap: space[4] },
+  off: { opacity: opacity.off },
 }))

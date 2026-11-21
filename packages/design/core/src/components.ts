@@ -109,11 +109,7 @@ export const components = {
   Spinner: { web: "Spinner" },
   StatusBadge: { web: "StatusBadge", native: "StatusBadge" },
   StatusPill: { web: "StatusPill", native: "StatusPill" },
-  StepList: {
-    native: "StepList",
-    note: "the web design system's StepTracker, without its caption, and with more than one step running at once",
-  },
-  StepTracker: { web: "StepTracker" },
+  StepTracker: { web: "StepTracker", native: "StepList" },
   StoryRingAvatar: { web: "StoryRingAvatar" },
   TabBar: { web: "TabBar", native: "TabBar" },
   TabBarShell: { web: "TabBarShell" },

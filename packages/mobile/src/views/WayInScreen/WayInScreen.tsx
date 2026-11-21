@@ -1,8 +1,9 @@
 import type { EngineFailure, EngineState } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState, type ReactNode } from "react"
-import { Linking, Platform, View } from "react-native"
+import { AccessibilityInfo, Linking, Platform, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
+  Announced,
   Avatar,
   BrandLockup,
   Card,
@@ -11,6 +12,7 @@ import {
   LinkRow,
   ListRow,
   Notice,
+  type NoticeProps,
   size,
   space,
   StatusPill,
@@ -31,7 +33,7 @@ import { debugText, failureWords } from "../../logic/failure/failure"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import type { SignIn } from "../../logic/signIn/signIn"
 import { elapsed } from "../../logic/time/time"
-import { wayIn } from "../../logic/wayIn/wayIn"
+import { wayIn, type WayIn } from "../../logic/wayIn/wayIn"
 import { Debug } from "../FailureMessage/FailureMessage"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { copy } from "./WayInScreen.copy"
@@ -65,7 +67,8 @@ interface Props {
 /**
  * The way in as one checklist, from the launch to the first balance: the wallet starting, the
  * passkey, the account and its first read, with the time a long step has run. Nothing runs, and it
- * offers the ways in. It keeps the clock that times the steps.
+ * offers the ways in. It keeps the clock that times the steps, and a boot's last failure while the
+ * page tries again, since each try reads as running.
  */
 export function WayInScreen({
   state,
@@ -79,7 +82,16 @@ export function WayInScreen({
   onAnyPasskey,
 }: Props) {
   const [now, setNow] = useState(Date.now)
-  const way = wayIn(state, signIn, now)
+  const live = wayIn(state, signIn, now)
+  const [failedBoot, setFailedBoot] = useState<Pick<WayIn, "boot" | "bootFailure">>()
+  if (
+    (live.boot === "offline" || live.boot === "retrying") &&
+    failedBoot?.bootFailure !== live.bootFailure
+  ) {
+    setFailedBoot({ boot: live.boot, ...(live.bootFailure && { bootFailure: live.bootFailure }) })
+  }
+  if (live.boot === "done" && failedBoot) setFailedBoot(undefined)
+  const way = live.boot === "running" && failedBoot ? { ...live, ...failedBoot } : live
   // A sign-in that cleared another account's data keeps that step, done, until the next ask.
   const [cleared, setCleared] = useState(false)
   if (way.account === "clearing" && !cleared) setCleared(true)
@@ -120,11 +132,16 @@ interface PageProps {
   onAnyPasskey(): void
 }
 
-/** One state of the way in, as the checklist draws it. */
+/**
+ * One state of the way in, as the checklist draws it. Its rows wait for the network, which the page's
+ * first state names, since a sign-in runs on the page.
+ */
 export function WayInPage({ page, route, network, onSignIn, onAnyPasskey }: PageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const device = copy.device(Platform.OS === "ios")
+  const started = network !== undefined
+  const ask = started ? route : undefined
   const header = (
     <View style={[styles.header, { top: insets.top + space[16] }]}>
       <BrandLockup />
@@ -154,35 +171,41 @@ export function WayInPage({ page, route, network, onSignIn, onAnyPasskey }: Page
       mark: <Avatar name={page.tag ?? ""} size={size.optionMark} />,
       title: copy.options.remembered(page.tag ?? ""),
       line: copy.options.rememberedLine(device),
-      onPress: route && onSignIn,
+      onPress: ask && onSignIn,
     },
     another: {
       icon: "fingerprint",
       title: copy.options.another,
       line: copy.options.anotherLine(device),
-      onPress: route && onAnyPasskey,
+      onPress: ask && onAnyPasskey,
     },
     logIn: {
       icon: "key",
       title: copy.options.logIn,
       line: copy.options.rememberedLine(device),
-      onPress: route && onAnyPasskey,
+      onPress: ask && onAnyPasskey,
     },
     otherDevice: {
       icon: "scan",
       title: copy.options.otherDevice,
       line: copy.options.otherDeviceLine,
-      onPress: route && onAnyPasskey,
+      onPress: ask && onAnyPasskey,
     },
     create: {
       icon: "person",
       title: copy.options.create,
       line: copy.options.createLine,
       hint: copy.options.createHint,
-      onPress: () => void Linking.openURL(webWallet(network)),
+      onPress: started ? () => void Linking.openURL(webWallet(network)) : undefined,
     },
   }
-  const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
+  const note = !started
+    ? undefined
+    : route === "recorded"
+    ? copy.testPasskey
+    : route
+    ? undefined
+    : copy.unavailable
   return (
     <View style={styles.screen}>
       {header}
@@ -199,6 +222,7 @@ export function WayInPage({ page, route, network, onSignIn, onAnyPasskey }: Page
             </Text>
           </View>
         )}
+        {page.boot && <StatusPill icon="alert" tone="warn" label={copy.bootPill[page.boot]} />}
         {page.notice && <PageNotice notice={page.notice} device={device} />}
         <View style={styles.rows}>
           {page.options.map((option) => (
@@ -208,7 +232,7 @@ export function WayInPage({ page, route, network, onSignIn, onAnyPasskey }: Page
             <HintRow
               label={copy.closedHint}
               action={copy.tryAgain}
-              onPress={page.tag ? onSignIn : onAnyPasskey}
+              onPress={page.closed === "remembered" ? onSignIn : onAnyPasskey}
             />
           )}
         </View>
@@ -276,9 +300,9 @@ function Who({ tag, lead }: { tag?: string; lead?: string }) {
         </Text>
       )}
       {lead && (
-        <Text variant="lead" tone="secondary">
+        <Announced variant="lead" tone="secondary">
           {lead}
-        </Text>
+        </Announced>
       )}
     </View>
   )
@@ -291,7 +315,7 @@ interface OptionProps {
   title: string
   line: string
   hint?: string
-  /** Absent when this build cannot take it: the row shows, with no chevron. */
+  /** Absent when this build cannot take it, or not yet: the row shows dimmed, with no chevron. */
   onPress?: () => void
 }
 
@@ -302,47 +326,50 @@ function Option({ mark, icon, title, line, hint, onPress }: OptionProps) {
       leading={mark ?? <Disc icon={icon} shape="tile" size={size.optionMark} />}
       title={title}
       subtitle={line}
+      accessibilityLabel={`${title}, ${line}`}
       accessibilityHint={hint}
       onPress={onPress}
+      disabled={!onPress}
     />
   )
 }
 
-/** Why the last sign-in failed, or what the last sign-out left behind. */
+/**
+ * Why the last sign-in failed, or what the last sign-out left behind. VoiceOver and TalkBack read it
+ * out as it appears, since their focus was on the passkey sheet or the menu.
+ */
 function PageNotice({ notice, device }: { notice: WayInNotice; device: string }) {
   const { notices } = copy
-  switch (notice.kind) {
-    case "noWallet":
-      return (
-        <Notice
-          icon="alert"
-          tone="bad"
-          title={notices.noWallet}
-          body={notice.failure.refusal?.message ?? notices.noWalletBody}
-        />
-      )
-    case "noPasskey":
-      return <Notice icon="key" title={notices.noPasskey(device)} body={notices.noPasskeyBody} />
-    case "offline":
-      return <Notice icon="alert" tone="warn" title={notices.offline} body={notices.offlineBody} />
-    case "failed":
-      return (
-        <Notice
-          icon="alert"
-          tone="bad"
-          title={notices.failed}
-          body={failureWords(notice.failure, failureCopy)}
-        >
-          <Debug text={debugText(notice.failure)} />
-        </Notice>
-      )
-    case "dataStayed":
-      return (
-        <Notice icon="alert" tone="warn" title={notices.dataStayed} body={notices.dataStayedBody}>
-          <Debug text={debugText(notice.failure)} />
-        </Notice>
-      )
-  }
+  const { failure } = notice
+  const shown = {
+    noWallet: {
+      icon: "alert",
+      tone: "bad",
+      title: notices.noWallet,
+      body: failure.refusal?.message ?? notices.noWalletBody,
+    },
+    noPasskey: { icon: "key", title: notices.noPasskey(device), body: notices.noPasskeyBody },
+    offline: { icon: "alert", tone: "warn", title: notices.offline, body: notices.offlineBody },
+    failed: {
+      icon: "alert",
+      tone: "bad",
+      title: notices.failed,
+      body: failureWords(failure, failureCopy),
+      debug: true,
+    },
+    dataStayed: {
+      icon: "alert",
+      tone: "warn",
+      title: notices.dataStayed,
+      body: notices.dataStayedBody,
+      debug: true,
+    },
+  } satisfies Record<WayInNotice["kind"], NoticeProps & { debug?: true }>
+  const { debug, ...props }: NoticeProps & { debug?: true } = shown[notice.kind]
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(`${props.title}. ${props.body}`)
+  }, [props.title, props.body])
+  return <Notice {...props}>{debug && <Debug text={debugText(failure)} />}</Notice>
 }
 
 const useStyles = themedStyles(({ color }) => ({

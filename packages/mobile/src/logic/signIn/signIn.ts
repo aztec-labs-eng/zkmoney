@@ -1,4 +1,4 @@
-import type { EngineFailure, EngineReply } from "@obsidion/mobile-engine/protocol"
+import type { EngineFailure, EngineReply, EngineState } from "@obsidion/mobile-engine/protocol"
 
 /** Where the app's last sign-in stands, from the tap or the early ask on. */
 export interface SignIn {
@@ -16,6 +16,29 @@ export const IDLE: SignIn = { busy: false }
 
 /** A sign-in asked at `now`. */
 export const asking = (now: number): SignIn => ({ busy: true, since: now })
+
+/**
+ * The launch's one ask for the remembered account's passkey without a tap. It waits for the page's
+ * first state, which names the network, and asks only if no account is open then. A sign-in or that
+ * first state spends it, so a later sign-out, or a page iOS ended, never asks by itself.
+ */
+export function earlyAsk({
+  spent,
+  remembered,
+  prompt,
+  state,
+}: {
+  spent: boolean
+  /** The phone remembers an account. */
+  remembered: boolean
+  /** The build asks for a passkey, rather than signing in with a recorded answer. */
+  prompt: boolean
+  state: EngineState | undefined
+}): "wait" | "ask" | "no" {
+  if (spent || !remembered || !prompt) return "no"
+  if (!state) return "wait"
+  return state.account ? "no" : "ask"
+}
 
 /** Where a sign-in's reply leaves the screen. No reply: the user closed the passkey sheet. */
 export function afterSignIn(reply: EngineReply<"signIn"> | undefined): SignIn {

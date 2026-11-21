@@ -36,6 +36,11 @@ export const copy = {
       "Your first sign-in on this phone reads your history from the network. This can take a few minutes.",
   },
   keepOpen: "Keep zk.money open. It pauses when you switch apps.",
+  /** Over the ways in while the wallet's boot is held up, by its state. */
+  bootPill: {
+    offline: "Can't reach the network. Trying again.",
+    retrying: "zk.money couldn't start. Trying again.",
+  },
   /** The phone, as the option rows name it. */
   device: (ios: boolean) => (ios ? "iPhone" : "phone"),
   options: {
