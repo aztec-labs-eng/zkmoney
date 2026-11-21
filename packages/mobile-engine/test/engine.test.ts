@@ -1,6 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createOperations,
+  createPaylinks,
+  createProver,
+  createTransfers,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -20,6 +24,7 @@ import {
 } from "../src/app/engine"
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
+import { TakeBackRefusedError } from "../src/app/payments"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
@@ -54,12 +59,20 @@ const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>, scan = () => {}): AccountActivity => ({
-  scan: () => Promise.resolve((scan(), true)),
-  links: () => Promise.resolve(true),
-  list,
-  transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
-})
+const activity = (
+  list: ReadonlyStore<EngineActivity>,
+  scan = () => {},
+  links = () => {},
+): AccountActivity => {
+  const db = openDatabase(memoryBackend())
+  return {
+    scan: () => Promise.resolve((scan(), true)),
+    links: () => Promise.resolve((links(), true)),
+    list,
+    transactions: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+    paylinks: createPaylinks({ db, transfers: createTransfers({ db, now: Date.now }) }),
+  }
+}
 
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
@@ -76,6 +89,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  recoverPaylink: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+  operations: createOperations({ db: openDatabase(memoryBackend()), now: Date.now }),
   ...over,
 })
 
@@ -133,6 +148,7 @@ function running(
   let reloads = 0
   const engine = createEngine({
     ...facts,
+    gate: createProver({ now }),
     boot,
     query: queries({ pace, visible, now }),
     lifecycle,
@@ -398,6 +414,8 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    { method: "recoverPaylink", params: '{"id":"0x02"}', value: SENT },
+    { method: "recheckLinks", params: "null", value: null },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
     const page = (open = running(holding(account())))
     await page.settled()
@@ -468,6 +486,80 @@ describe("engine payments", () => {
     include()
     await vi.advanceTimersByTimeAsync(0)
     expect(page.balance()?.atomic).toBe("7")
+  })
+
+  it("takes a link back as one operation, whose record settles with the refund's hash", async () => {
+    const ran: { id: string; operationId: string }[] = []
+    const held = account({
+      recoverPaylink: (id, op) => {
+        ran.push({ id, operationId: op.operationId })
+        return Promise.resolve({ ...SENT, included: Promise.resolve() })
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("recoverPaylink", '{"id":"0x02"}')).toEqual({ ok: true, value: SENT })
+    expect(ran).toEqual([{ id: "0x02", operationId: expect.any(String) }])
+    const { operationId } = ran[0]!
+    expect(await held.operations.get(operationId)).toMatchObject({
+      flow: "paylink-reclaim",
+      state: "settled",
+      txHash: SENT.txHash,
+    })
+  })
+
+  it.each([{ refusal: "paylink.claimed" as const }, { refusal: "paylink.windowClosed" as const }])(
+    "says the chain refused a take-back with $refusal",
+    async ({ refusal }) => {
+      const held = account({
+        recoverPaylink: () =>
+          Promise.reject(
+            new TakeBackRefusedError(refusal, { cause: new WalletError("tx.failed") }),
+          ),
+      })
+      const page = (open = running(holding(held)))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request("recoverPaylink", '{"id":"0x02"}')).toEqual({
+        ok: false,
+        failure: { code: refusal },
+      })
+    },
+  )
+
+  it("keeps no record of a take-back whose passkey sheet was closed", async () => {
+    let begun: string | undefined
+    const held = account({
+      recoverPaylink: (_id, op) => {
+        begun = op.operationId
+        return Promise.reject(new WalletError("aborted"))
+      },
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("recoverPaylink", '{"id":"0x02"}')).toEqual({
+      ok: false,
+      failure: { code: "aborted" },
+    })
+    expect(begun).toBeDefined()
+    expect(await held.operations.get(begun!)).toBeUndefined()
+    // The closed sheet gave the next payment its turn.
+    expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
+  it("reads the account's links again when the app asks, ahead of their pass's cadence", async () => {
+    let passes = 0
+    const held = account({
+      activity: activity(memoryStore(NOTHING_YET).readonly, undefined, () => passes++),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await vi.waitFor(() => expect(passes).toBe(1))
+    expect(await page.request("recheckLinks")).toEqual({ ok: true, value: null })
+    await vi.waitFor(() => expect(passes).toBe(2))
   })
 
   it("lists the transfer a payment made once it is in a block, ahead of the scan's cadence", async () => {

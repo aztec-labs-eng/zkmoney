@@ -6,9 +6,12 @@ import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import {
   createContacts,
+  createPaylinks,
+  createTransfers,
   decodeRequestInline,
   memoryBackend,
   openDatabase,
+  type LinkRecoveryDeps,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import {
@@ -97,6 +100,7 @@ function payments({
   } as unknown as AztecNode
   const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => clock })
   const made = openPayments({
+    recovery: () => Promise.reject(new Error("this test takes no link back")),
     node,
     account: {
       getAddress: () => SENDER,
@@ -296,6 +300,24 @@ describe("a paylink", () => {
       code: "sponsorship.paused",
     })
     expect(createPaylinkContract).not.toHaveBeenCalled()
+  })
+})
+
+describe("a paylink's take-back", () => {
+  it("refuses an item that names no link the account made, before anything is proven", async () => {
+    const db = openDatabase(memoryBackend())
+    const paylinks = createPaylinks({ db, transfers: createTransfers({ db, now: () => NOW }) })
+    const proven = vi.fn()
+    const { made } = payments({
+      recovery: () =>
+        Promise.resolve({
+          links: { paylinks },
+          paylinks: () => ({ refundSponsoredPaylink: proven }),
+        } as unknown as LinkRecoveryDeps),
+    })
+    const op = { operationId: "op", describe: () => {}, transfer: () => Promise.resolve() }
+    await expect(made.recoverPaylink("0x09", op)).rejects.toMatchObject({ code: "invariant" })
+    expect(proven).not.toHaveBeenCalled()
   })
 })
 

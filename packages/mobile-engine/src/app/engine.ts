@@ -3,6 +3,7 @@ import {
   createCatchUp,
   createMilestones,
   derived,
+  linkSummary,
   liveStore,
   memoryStore,
   service,
@@ -13,10 +14,14 @@ import {
   valueOf,
   within,
   type Backoff,
+  type Operations,
+  type Prover,
   type QueryFactory,
   type ReadonlyStore,
   type RuntimeDeps,
 } from "@obsidion/front-core/headless"
+import { nextOperationId } from "@obsidion/sdk"
+import { failureCodeOf, runOperation } from "@obsidion/wallet-features/operations/operations"
 import {
   PasskeyPolicyError,
   decodeUserHandle,
@@ -41,7 +46,7 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
-import type { Paid, Payments } from "./payments"
+import { TakeBackRefusedError, type Paid, type Payments } from "./payments"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -70,6 +75,8 @@ export interface OpenedAccount extends Payments {
   balance(): Promise<AccountBalance>
   activity: AccountActivity
   contacts: AccountContacts
+  /** The account's operations: each take-back of a link is one, which its activity lists. */
+  operations: Operations
 }
 
 /** The account a passkey's answer opens, before it joins the PXE. */
@@ -94,6 +101,8 @@ export interface EngineDeps {
   network: string
   threads: boolean
   prover: EngineState["prover"]
+  /** The page's one prover, which the wallet's sends take their turns on. */
+  gate: Prover
   boot(): Promise<BootedWallet>
   query: QueryFactory
   /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
@@ -154,11 +163,17 @@ function parse(params: string): unknown {
   }
 }
 
-const failureOf = (e: unknown): EngineFailure => ({
-  ...toFailure(e),
-  ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
-  ...(passkeyWritten(e) && { passkeyWritten: true as const }),
-})
+const failureOf = (e: unknown): EngineFailure => {
+  if (e instanceof TakeBackRefusedError) return { ...toFailure(e.cause), code: e.code }
+  return {
+    ...toFailure(e),
+    ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
+    ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+  }
+}
+
+/** The person closed the passkey sheet, so nothing was sent (`signer.ts`). */
+const closedSheet = (e: unknown) => failureCodeOf(e) === "aborted"
 
 // A balance poll republishes an equal value, which the app need not hear again.
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
@@ -384,11 +399,31 @@ export function createEngine(deps: EngineDeps): Engine {
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) => pay("send", (held) => held.send(payment)),
     createPaylink: (payment) => pay("createPaylink", (held) => held.createPaylink(payment)),
+    // One operation, as the web wallet's take-back is: its record is the refund's row.
+    recoverPaylink: ({ id }) =>
+      pay("recoverPaylink", (held) =>
+        runOperation(
+          { operations: held.operations, page: { prover: deps.gate, now: deps.runtime.now } },
+          closedSheet,
+          {
+            operationId: nextOperationId("paylink-refund"),
+            flow: "paylink-reclaim",
+            summary: linkSummary(null),
+          },
+          (op) => held.recoverPaylink(id, op),
+          (paid) => paid.txHash,
+        ),
+      ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }
       prefs.set(next)
       bestEffortSync(() => deps.prefs.write(next), undefined)
+      return null
+    },
+    async recheckLinks() {
+      signedIn()
+      void runtime.wake(links)
       return null
     },
   }

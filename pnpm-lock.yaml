@@ -824,6 +824,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@obsidion/wallet-features':
+        specifier: workspace:*
+        version: link:../wallet-features
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts

@@ -9,12 +9,18 @@ import type { Pace } from "@obsidion/core/cadence"
 import { FEE_MULTIPLIER, Network, PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
   mintRequestLink,
   normalizeTag,
   paylinkWindows,
   randomCodeRequestId,
+  recoverSponsoredLinkFlow,
+  refundParamsFromRow,
   RequestLinkMintError,
   type Contacts,
+  type LinkRecoveryDeps,
+  type RecoveryOperation,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import {
@@ -30,7 +36,7 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
+import type { FoundTag, Payment, Sent, TagQuery, TakeBackRefusal } from "../protocol"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
@@ -67,6 +73,11 @@ export interface PaymentsDeps {
   /** The web wallet a link opens in. */
   linkOrigin: string
   now: () => number
+  /**
+   * What a take-back of one of the account's links runs with. It connects the TEE signer, and its
+   * fee rides the ClaimFPC's registered rail, as the web wallet's take-back does.
+   */
+  recovery(): Promise<LinkRecoveryDeps>
 }
 
 /**
@@ -80,13 +91,28 @@ export interface Payments {
   send(payment: Payment & TagQuery): Promise<Paid<Sent>>
   createPaylink(payment: Payment): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
+  /**
+   * Takes back, as `op`, the link the activity item `id` names: by its funding's hash, so a
+   * refund's item names none. It answers once the refund is in a block.
+   */
+  recoverPaylink(id: string, op: RecoveryOperation): Promise<Paid<Sent>>
 }
 
-/** A link's address: the short form when the create announced it, else the whole link. */
+/** What follows a link's `#`: the short form when the create announced it, else the whole link. */
+export const paylinkFragment = (link: PaylinkParams) =>
+  link.seed ? encodeLinkFragment(LinkKind.Paylink, link.seed) : encodePaylinkInline(link)
+
+/** A link's address, as it is shared. */
 export const paylinkUrl = (origin: string, link: PaylinkParams) =>
-  `${origin}/link#${
-    link.seed ? encodeLinkFragment(LinkKind.Paylink, link.seed) : encodePaylinkInline(link)
-  }`
+  `${origin}/link#${paylinkFragment(link)}`
+
+/** The chain refused a take-back: `code` says why, and nothing was sent. */
+export class TakeBackRefusedError extends Error {
+  constructor(readonly code: TakeBackRefusal, options: { cause: unknown }) {
+    super(code, options)
+    this.name = "TakeBackRefusedError"
+  }
+}
 
 export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
@@ -256,6 +282,34 @@ export function openPayments(deps: PaymentsDeps): Payments {
       } catch (e) {
         if (e instanceof RequestLinkMintError)
           throw new WalletError("invariant", e.message, { cause: e })
+        throw e
+      }
+    },
+
+    async recoverPaylink(id, op) {
+      const recovery = await deps.recovery()
+      const { paylinks } = recovery.links
+      const found = (await paylinks.byHash(id)) ?? (await paylinks.get(id))
+      const params =
+        found && (found.txHash ? found.txHash.toLowerCase() : found.id) === id
+          ? await refundParamsFromRow(found)
+          : null
+      if (!params)
+        throw new WalletError("invariant", "the account made no link it can take back as that item")
+      try {
+        const txHash = await recoverSponsoredLinkFlow(
+          op,
+          recovery,
+          encodePaylinkInline(params),
+          params,
+        )
+        // The refund answers with its receipt, so it is in a block already.
+        return { txHash, included: Promise.resolve() }
+      } catch (e) {
+        if (isPaylinkAlreadySpentRevert(e))
+          throw new TakeBackRefusedError("paylink.claimed", { cause: e })
+        if (isPaylinkWindowRevert(e))
+          throw new TakeBackRefusedError("paylink.windowClosed", { cause: e })
         throw e
       }
     },
