@@ -12,6 +12,7 @@ import type { ContactRequests, EngineContacts } from "./protocol/contacts"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
+import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
 import type { signedRequests } from "./protocol/signing"
 
 export type * from "./protocol/account"
@@ -21,6 +22,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
+export type * from "./protocol/prefs"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -72,6 +74,8 @@ export interface EngineState {
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */
   busy?: EngineBusy
+  /** The phone's settings. Absent from a page older than them. */
+  prefs?: EnginePrefs
 }
 
 /** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
@@ -79,7 +83,8 @@ export interface EngineRequests
   extends AccountRequests,
     PaymentRequests,
     ContactRequests,
-    PasskeyCreationRequests {}
+    PasskeyCreationRequests,
+    PrefsRequests {}
 
 export type EngineMethod = keyof EngineRequests
 

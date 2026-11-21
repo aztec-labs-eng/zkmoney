@@ -7,7 +7,7 @@ import { themedStyles } from "./theme"
 export interface QrCardProps {
   /** What a scanner gets. Without one, the card keeps the code's place empty. */
   value?: string
-  /** A spinner in the coin's place, while the code is about to change. */
+  /** A spinner in the tile's place, while the code is about to change. */
   busy?: boolean
   /** What VoiceOver calls the code. */
   label: string

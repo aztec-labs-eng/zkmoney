@@ -71,6 +71,37 @@ describe("engine state", () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
   })
+
+  it("tells the app the phone's settings, and keeps those the app changes", async () => {
+    const page = (open = running(() => Promise.resolve(booted()), undefined, undefined, {
+      hideBalances: true,
+    }))
+    await page.settled()
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(await page.request("savePrefs", JSON.stringify({ hideBalances: false }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: false })
+    expect(page.written).toEqual([{ hideBalances: false }])
+  })
+
+  it("keeps the settings the app changes while the phone cannot store them", async () => {
+    const page = (open = running(
+      () => Promise.resolve(booted()),
+      undefined,
+      undefined,
+      undefined,
+      true,
+    ))
+    await page.settled()
+    expect(await page.request("savePrefs", JSON.stringify({ hideBalances: true }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.prefs).toEqual({ hideBalances: true })
+    expect(page.written).toEqual([])
+  })
 })
 
 describe("engine account", () => {

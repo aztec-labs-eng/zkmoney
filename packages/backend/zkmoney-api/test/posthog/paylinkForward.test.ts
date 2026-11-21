@@ -248,7 +248,7 @@ describe("forwardPaylinkEvents", () => {
     table = [
       row({ id: "1", app_version: "f".repeat(40) }), // shape-indistinguishable from an address
       row({ id: "2", app_version: "12345678901234567890" }), // digit blob
-      row({ id: "3", app_version: "1" }), // the paylink-web beacon's declared version
+      row({ id: "3", app_version: "1" }), // an allowlisted declared version
     ]
     await forwardPaylinkEvents(pool, posthog, PEPPER)
 

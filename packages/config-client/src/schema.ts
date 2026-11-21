@@ -140,7 +140,7 @@ const versionSchema = z.strictObject({
   /** Obsidion's own account-service. Oxide's manifest has a same-named field for their resolver-side service; these are different deployments. */
   accountServiceUrl: httpUrl,
   zkmoneyApiUrl: httpUrl.optional(),
-  /** Origin the wallet composes claim/request links against, e.g. `https://paylink.test.zk.money`. */
+  /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
   paylinkDomain: httpUrl,
   // Oxide by pointer, never copied. `expectedGitSha` is optional here but required on mainnet by
   // the document check — a missing pin would degrade the same-sha gate to schema-only.

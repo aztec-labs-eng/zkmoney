@@ -14,8 +14,7 @@ Publish this document before deploying the production wallet, campaign and deskt
 
 ## Hosting
 
-Its own Vercel project (kept separate from `@obsidion/paylink-web` so the RP host and its
-related-origins file are not co-served on paylink domains). DNS CNAME lives in `iac/accounts/prod/dns.tf`.
+Its own Vercel project. DNS CNAME lives in `iac/accounts/prod/dns.tf`.
 
 ## Develop
 

@@ -1,4 +1,4 @@
-import { toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   liveStore,
@@ -43,6 +43,7 @@ import type {
   EngineAccount,
   EngineFailure,
   EngineMethod,
+  EnginePrefs,
   EngineRequests,
   EngineState,
   PasskeyAssertion,
@@ -136,6 +137,8 @@ export interface EngineDeps {
   ceremony: PasskeyCeremony | undefined
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
+  /** The phone's settings, kept apart from the data a sign-out deletes. */
+  prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
 }
 
 /** The page's wallet, as the app sees it. */
@@ -206,6 +209,7 @@ export function createEngine(deps: EngineDeps): Engine {
     () => deps.boot(),
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  const prefs = memoryStore(deps.prefs.read())
   const account = service(
     "account",
     { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
@@ -300,8 +304,19 @@ export function createEngine(deps: EngineDeps): Engine {
   const actions = ofAccount((held) => accountActions(held.address))
 
   const state = derived(
-    [wallet, opened, figure, replayed, storedAt, activity, contacts, actions, deps.lifecycle.busy],
-    (booted, held, view, stored, depositAt, list, people, verdicts, busy): EngineState => ({
+    [
+      wallet,
+      opened,
+      figure,
+      replayed,
+      storedAt,
+      activity,
+      contacts,
+      actions,
+      deps.lifecycle.busy,
+      prefs,
+    ],
+    (booted, held, view, stored, depositAt, list, people, verdicts, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -327,6 +342,7 @@ export function createEngine(deps: EngineDeps): Engine {
         },
       }),
       ...(busy && { busy }),
+      prefs: set,
     }),
     sameState,
   )
@@ -462,6 +478,12 @@ export function createEngine(deps: EngineDeps): Engine {
         held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async savePrefs(changes) {
+      const next = { ...prefs.get(), ...changes }
+      prefs.set(next)
+      bestEffortSync(() => deps.prefs.write(next), undefined)
+      return null
+    },
   }
   return {
     state,
