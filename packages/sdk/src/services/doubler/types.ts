@@ -167,6 +167,11 @@ export interface DoublerClient {
   /** Settles the pending flip once its round is out. Anyone holding the link can. */
   settle(options?: DoublerSendOptions): Promise<FlipResult>
   /**
+   * Moves a house pot nobody has played for its time to live into the treasury, which seeds a new pot. Anyone holding
+   * the link can; the game refuses it before then, under a pending flip, and on a pot a player holds.
+   */
+  expire(options?: DoublerSendOptions): Promise<string>
+  /**
    * Moves what this wallet's bet addresses hold back to the main account, in one batch of at most four bet addresses:
    * a classic win that someone else settled pays the bet address. Returns the amount moved; 0n once none holds anything.
    */

@@ -281,6 +281,15 @@ function fakeDoubler(def: MockDef, wait: number) {
       await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
       return txHash
     },
+    async expire(options) {
+      if (game.stake > 0n) throw new WalletError("doubler.flipPending")
+      await sleep(PROVE_MS)
+      const txHash = `0x${"ab".repeat(32)}`
+      await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
+      const treasury = game.treasury + game.pot
+      game = { ...game, treasury: treasury - config.seed, pot: config.seed, openedAt: now() }
+      return txHash
+    },
     prepare: async () => undefined,
     history: async () => past,
   }
