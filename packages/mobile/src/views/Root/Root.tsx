@@ -18,6 +18,7 @@ import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
+import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
 import { SignInScreen } from "../SignInScreen/SignInScreen"
@@ -50,6 +51,10 @@ export function Root({ engine, testPasskey }: Props) {
   const [detail, setDetail] = useState<ActivityItem>()
   /** The shell's menu is open. */
   const [menu, setMenu] = useState(false)
+  /** The scanner is open. */
+  const [scanning, setScanning] = useState(false)
+  /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
+  const [sendQuery, setSendQuery] = useState("")
   const screen = screenFor(state, signIn.busy)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
@@ -65,6 +70,7 @@ export function Root({ engine, testPasskey }: Props) {
     setPerson(undefined)
     setDetail(undefined)
     setMenu(false)
+    setScanning(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -88,6 +94,10 @@ export function Root({ engine, testPasskey }: Props) {
     setPerson(undefined)
     setShown(ROWS_PER_PAGE)
   }
+  const openSend = (query = "") => {
+    setSendQuery(query)
+    open("send")
+  }
   const openContacts = () => {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
@@ -95,7 +105,15 @@ export function Root({ engine, testPasskey }: Props) {
   /** Android's back closes the menu, then someone's page, then a page opened over Wallet. */
   const pushed = !!person || tab === "request" || tab === "send" || tab === "contacts"
   useEffect(() => {
-    if (screen.name !== "home" || signOut.leaving || !(menu || pushed) || paying || detail) return
+    if (
+      screen.name !== "home" ||
+      signOut.leaving ||
+      !(menu || pushed) ||
+      paying ||
+      detail ||
+      scanning
+    )
+      return
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
       if (menu) setMenu(false)
       else if (person) setPerson(undefined)
@@ -130,91 +148,112 @@ export function Root({ engine, testPasskey }: Props) {
           }
         : undefined
     return (
-      <Shell
-        engine={engine}
-        account={account}
-        tab={tab}
-        onTab={open}
-        onEnd={
-          tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
-        }
-        onOpen={setPerson}
-        onContacts={openContacts}
-        bare={tab !== "wallet" && tab !== "activity" && !person}
-        toEnd={!!person}
-        signingOut={!!signOut.leaving}
-        signOutFailure={signOut.failure}
-        onSignOut={() => void onSignOut()}
-        menu={menu}
-        onMenu={setMenu}
-        sheet={
-          paying ? (
-            <PaySheet
-              engine={engine}
-              to={paying.to}
-              account={state?.account ?? paying.account}
-              signedOut={!state?.account}
-              hidden={hidden}
-              onClose={closePay}
-            />
-          ) : (
-            opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
-          )
-        }
-      >
-        {(page, over) =>
-          over && person ? (
-            <ContactScreen
-              key={person.tag}
-              engine={engine}
-              account={account}
-              person={person}
-              onBack={() => setPerson(undefined)}
-              onRemoved={openContacts}
-              onSend={(tag) => pay({ kind: "tag", tag })}
-              onOpen={setDetail}
-            />
-          ) : (
-            <>
-              {page === "wallet" && (
-                <HomeScreen
-                  account={account}
-                  hidden={hidden}
-                  onHide={(hide) => void engine.request("savePrefs", { hideBalances: hide })}
-                  onReceive={() => open("request")}
-                  onSend={() => open("send")}
-                  onOpen={setDetail}
-                  onViewAll={() => open("activity")}
-                />
-              )}
-              {page === "activity" && (
-                <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
-              )}
-              {page === "send" && (
-                <SendScreen
-                  engine={engine}
-                  account={account}
-                  onBack={() => open("wallet")}
-                  onPaylink={() => pay({ kind: "link" })}
-                  onPick={(tag) => pay({ kind: "tag", tag })}
-                  onAll={openContacts}
-                />
-              )}
-              {page === "request" && (
-                <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
-              )}
-              {page === "contacts" && (
-                <ContactsScreen
-                  engine={engine}
-                  account={account}
-                  onBack={() => open(back)}
-                  onOpen={setPerson}
-                />
-              )}
-            </>
-          )
-        }
-      </Shell>
+      <>
+        <Shell
+          engine={engine}
+          account={account}
+          tab={tab}
+          onTab={open}
+          onEnd={
+            tab === "activity" && !person
+              ? () => setShown((rows) => rows + ROWS_PER_PAGE)
+              : undefined
+          }
+          onOpen={setPerson}
+          onContacts={openContacts}
+          onScan={() => setScanning(true)}
+          bare={tab !== "wallet" && tab !== "activity" && !person}
+          toEnd={!!person}
+          signingOut={!!signOut.leaving}
+          signOutFailure={signOut.failure}
+          onSignOut={() => void onSignOut()}
+          menu={menu}
+          onMenu={setMenu}
+          sheet={
+            paying ? (
+              <PaySheet
+                engine={engine}
+                to={paying.to}
+                account={state?.account ?? paying.account}
+                signedOut={!state?.account}
+                hidden={hidden}
+                onClose={closePay}
+              />
+            ) : (
+              opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+            )
+          }
+        >
+          {(page, over) =>
+            over && person ? (
+              <ContactScreen
+                key={person.tag}
+                engine={engine}
+                account={account}
+                person={person}
+                onBack={() => setPerson(undefined)}
+                onRemoved={openContacts}
+                onSend={(tag) => pay({ kind: "tag", tag })}
+                onOpen={setDetail}
+              />
+            ) : (
+              <>
+                {page === "wallet" && (
+                  <HomeScreen
+                    account={account}
+                    hidden={hidden}
+                    onHide={(hide) => void engine.request("savePrefs", { hideBalances: hide })}
+                    onReceive={() => open("request")}
+                    onSend={() => openSend()}
+                    onOpen={setDetail}
+                    onViewAll={() => open("activity")}
+                  />
+                )}
+                {page === "activity" && (
+                  <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
+                )}
+                {page === "send" && (
+                  <SendScreen
+                    engine={engine}
+                    account={account}
+                    onBack={() => open("wallet")}
+                    onPaylink={() => pay({ kind: "link" })}
+                    onPick={(tag) => pay({ kind: "tag", tag })}
+                    onAll={openContacts}
+                    initialQuery={sendQuery}
+                  />
+                )}
+                {page === "request" && (
+                  <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
+                )}
+                {page === "contacts" && (
+                  <ContactsScreen
+                    engine={engine}
+                    account={account}
+                    onBack={() => open(back)}
+                    onOpen={setPerson}
+                  />
+                )}
+              </>
+            )
+          }
+        </Shell>
+        {scanning && (
+          <ScanScreen
+            engine={engine}
+            contacts={account.contacts?.all ?? []}
+            onClose={() => setScanning(false)}
+            onSend={(tag) => {
+              setScanning(false)
+              openSend(tag)
+            }}
+            onContact={({ tag, address }) => {
+              setScanning(false)
+              setPerson({ tag, address })
+            }}
+          />
+        )}
+      </>
     )
   }
   if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />

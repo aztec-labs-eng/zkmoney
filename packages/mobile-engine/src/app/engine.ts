@@ -391,6 +391,8 @@ export function createEngine(deps: EngineDeps): Engine {
       bestEffortSync(() => deps.prefs.write(next), undefined)
       return null
     },
+    // A stand-in until the shared scan reader lands: the page reads no code yet (MOB-78).
+    readScan: async () => ({ kind: "error", reason: "unsupported" }),
   }
   return {
     state,

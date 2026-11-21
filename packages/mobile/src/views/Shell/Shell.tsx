@@ -53,6 +53,8 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Contacts. */
   onContacts(): void
+  /** Opens the scanner. */
+  onScan(): void
   signingOut: boolean
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
@@ -83,6 +85,7 @@ export function Shell({
   onTab,
   onOpen,
   onContacts,
+  onScan,
   signingOut,
   signOutFailure,
   onSignOut,
@@ -174,6 +177,16 @@ export function Shell({
             onOpen={onOpen}
             onAll={onContacts}
             onFocusChange={setSearching}
+          />
+          <RoundButton
+            big
+            icon="qr-code"
+            iconSize={size.menuIcon}
+            label={copy.scan}
+            onPress={() => {
+              Keyboard.dismiss()
+              onScan()
+            }}
           />
         </TopBar>
       )}
