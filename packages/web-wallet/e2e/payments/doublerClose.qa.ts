@@ -26,6 +26,37 @@ async function treasury(page: Page): Promise<number> {
   return dollars(await box.locator("dd").first().textContent())
 }
 
+async function rpc<T>(url: string, method: string, params: unknown[] = []): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  })
+  const body = (await res.json()) as { result: T; error?: { message: string } }
+  if (body.error) throw new Error(`${method}: ${body.error.message}`)
+  return body.result
+}
+
+/**
+ * The node's finalized tip follows anvil's `finalized` tag, 64 L1 blocks behind the head, so after a warp it stays on
+ * the far side of it. The PXE then sees logs older than MAX_TX_LIFETIME that are not finalized and refuses to sync.
+ * Mining past the tag lets finality catch up to every block before the warp, as it would on a chain where two days
+ * actually passed. The warp's own block is proven by the last L1 block, so finality stops one short of it.
+ */
+async function finalizeWarp(lastBlockBeforeWarp: number): Promise<void> {
+  await rpc("http://127.0.0.1:8545", "anvil_mine", ["0x46"])
+  type Tips = { finalized: { block: { number: number } } }
+  await expect
+    .poll(
+      async () => {
+        const tips = await rpc<Tips>(process.env.AZTEC_NODE_URL ?? "http://localhost:8080", "node_getChainTips")
+        return tips.finalized.block.number
+      },
+      { timeout: 120_000, intervals: [2_000] },
+    )
+    .toBeGreaterThanOrEqual(lastBlockBeforeWarp)
+}
+
 async function chainNow(): Promise<number> {
   const res = await fetch(process.env.AZTEC_NODE_URL ?? "http://localhost:8080", {
     method: "POST",
@@ -86,7 +117,15 @@ test("doubler: close an idle pot, then withdraw it", async ({ context, page }) =
   console.log(`[close-qa] lost flip settled: pot ${pot}, treasury ${before}`)
 
   // 48 hours on the chain's clock, which the button reads.
+  const lastBlockBeforeWarp = await rpc<number>(
+    process.env.AZTEC_NODE_URL ?? "http://localhost:8080",
+    "node_getBlockNumber",
+  )
   await warpChainBy(HOURS_48 + 120)
+  await finalizeWarp(lastBlockBeforeWarp)
+  // The wallet caps a tx's expiration at its own clock plus the tx lifetime, so the page's clock moves with the chain.
+  await page.clock.install({ time: (await chainNow()) * 1000 + 30_000 })
+  await page.reload()
   await expect(page.getByTestId("doubler-expire")).toBeVisible({ timeout: FLOW_TIMEOUT })
   await page.getByTestId("doubler-expire").click()
   // The pot joins the treasury, which seeds a fresh pot from it.
