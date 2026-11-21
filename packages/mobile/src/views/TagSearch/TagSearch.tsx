@@ -79,6 +79,7 @@ export function TagSearch({
   const lookup = useTagLookup(engine, contacts, query, ownTag)
 
   useEffect(() => onFocusChange?.(focused), [focused, onFocusChange])
+  useEffect(() => () => onFocusChange?.(false), [onFocusChange])
 
   const leave = () => {
     setQuery("")
