@@ -14,4 +14,13 @@ export const copy = {
   openContact: "Open @{tag}",
   share: "Share",
   copyPaylink: "Copy paylink",
+  /** While a paylink's take-back is proved and sent. */
+  working: {
+    stage: "Preparing transaction…",
+    hint: "Confirm with your passkey when asked.",
+    warn: [
+      "Keep the app open until it's sent.",
+      "Closing it stops the transaction. Your funds stay in the link.",
+    ],
+  },
 }
