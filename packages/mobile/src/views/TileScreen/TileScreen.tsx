@@ -275,7 +275,7 @@ function Words({ page, way, problem }: { page: TilePage; way: WayIn; problem?: s
   return (
     <View style={styles.lines}>
       {words.title && (
-        <Announced variant="heading" align="center">
+        <Announced variant="heading" align="center" style={styles.heading}>
           {words.title}
         </Announced>
       )}
@@ -313,7 +313,8 @@ const useStyles = themedStyles(({ color }) => ({
   },
   words: { gap: space[16], alignItems: "center", paddingHorizontal: space[8] },
   hero: { gap: space[12], alignItems: "center" },
-  lines: { gap: space[6], alignItems: "center" },
+  lines: { alignSelf: "stretch", gap: space[6], alignItems: "center" },
+  heading: { alignSelf: "stretch" },
   readable: { maxWidth: size.readable },
   actions: { gap: space[12] },
   links: {
