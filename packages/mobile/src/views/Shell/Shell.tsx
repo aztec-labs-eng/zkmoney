@@ -12,6 +12,8 @@ import {
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
+  Avatar,
+  BrandTile,
   layer,
   layout,
   MenuItem,
@@ -46,7 +48,11 @@ const TABS: readonly TabBarItem<BarTab>[] = [
 
 interface Props {
   engine: EngineClient
-  account: EngineAccount
+  /**
+   * Absent on the way in, while Wallet draws before the account opens: the menu's button shows the
+   * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
+   */
+  account?: EngineAccount
   tab: Tab
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
@@ -57,7 +63,7 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
-  /** The @tag the phone remembers, which the menu offers to forget. */
+  /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
   remembered?: string
   onForget(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
@@ -78,7 +84,10 @@ interface Props {
   toEnd?: boolean
 }
 
-/** The phone shell: the top bar, and the tab bar with the pages its tabs hold. */
+/**
+ * The phone shell: the top bar, and the tab bar with the pages its tabs hold. The menu's button is
+ * the account's avatar.
+ */
 export function Shell({
   engine,
   account,
@@ -116,6 +125,7 @@ export function Shell({
   }
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
+  const face = account ? account.tag : remembered
   const confirmSignOut = () => {
     if (asking.current) return
     asking.current = true
@@ -164,26 +174,37 @@ export function Shell({
       </TabBar>
       {!bare && (
         <TopBar scrolled={!!scrolled[open]}>
-          <RoundButton
-            big
-            tone="brand"
-            icon="person"
-            iconSize={size.menuIcon}
-            label={copy.openMenu}
-            onPress={openMenu}
-          />
+          {!account ? (
+            face ? (
+              <Avatar name={face} size={size.iconButton} />
+            ) : (
+              <BrandTile size={size.iconButton} />
+            )
+          ) : face ? (
+            <Avatar name={face} size={size.iconButton} label={copy.openMenu} onPress={openMenu} />
+          ) : (
+            <RoundButton
+              big
+              tone="brand"
+              icon="person"
+              iconSize={size.menuIcon}
+              label={copy.openMenu}
+              onPress={openMenu}
+            />
+          )}
           <TagSearch
             engine={engine}
-            contacts={account.contacts?.all ?? []}
-            ownTag={account.tag}
+            contacts={account?.contacts?.all ?? []}
+            ownTag={account?.tag}
             onOpen={onOpen}
             onAll={onContacts}
             onFocusChange={setSearching}
+            disabled={!account}
           />
         </TopBar>
       )}
       <Sheet.Presence>{sheet}</Sheet.Presence>
-      {menu && (
+      {menu && account && (
         <Menu
           signingOut={signingOut}
           failure={signOutFailure}

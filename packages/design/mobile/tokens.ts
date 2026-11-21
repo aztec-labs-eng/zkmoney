@@ -222,11 +222,19 @@ export const art = {
   chat: { width: 118, height: 121 },
 } as const
 
-/** A loading activity row's blocks, at the size of what they stand in for. */
+/** A loading row's or balance's blocks, at the size of what they stand in for. */
 export const skeleton = {
   title: { width: 130, height: 14 },
   time: { width: 90, height: 11 },
   amount: { width: 72, height: 14 },
+  /** Wallet's balance figure. */
+  balance: { width: 190, height: 44 },
+} as const
+
+/** How long a motion runs, in ms. */
+export const motion = {
+  /** A skeleton giving way to what it stood in for. */
+  crossFade: 300,
 } as const
 
 /** Sen, as four static instances of the web wallet's variable font. */
