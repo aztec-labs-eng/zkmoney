@@ -8,6 +8,7 @@ export {
 } from "./doublerClient.js"
 export {
   betMarkerNullifier,
+  betWithinTransferCap,
   decodeFlipResult,
   DRAND_EVMNET_GENESIS,
   flipHistory,

@@ -150,6 +150,20 @@ export function winnerPayout(game: Pick<DoublerGame, "pot" | "stake">, feeBps: b
 }
 
 /**
+ * Whether a bet of `pot` runs its course in transfers of at most `maxTransfer`, the most the token moves at once: the
+ * stake in, then a classic win's payout, or the doubled pot a "pot" game's holder withdraws. A transfer over it never
+ * goes through, so a win past it could never be paid and would hold the game on its flip for good.
+ */
+export function betWithinTransferCap(
+  pot: bigint,
+  config: Pick<DoublerConfig, "variant" | "feeBps">,
+  maxTransfer: bigint,
+): boolean {
+  const out = config.variant === "pot" ? pot * 2n : winnerPayout({ pot, stake: pot }, config.feeBps)
+  return pot <= maxTransfer && out <= maxTransfer
+}
+
+/**
  * The pot a settle leaves, as the game's `settle` computes it. In a pot game the stake joins the pot whoever wins. In a
  * classic game a loss does the same, and a win empties the pot: the treasury, with the cut added, seeds a new one when
  * it holds the seed.

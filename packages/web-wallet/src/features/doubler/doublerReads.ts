@@ -46,6 +46,8 @@ export interface DoublerSnapshot {
   pending: PendingFlip | undefined
   /** On a "pot" game: one of this account's bet addresses holds the pot. Always false for a visitor. */
   holding: boolean
+  /** The most the game's token moves in one transfer; undefined where it is not known. */
+  maxTransfer: bigint | undefined
 }
 
 /** A game this account opened, with the hash of the batch that opened it. */
@@ -268,13 +270,14 @@ export function sessionDoubler({
     snapshot: query<[fragment: string], DoublerSnapshot>("doublerGame", {
       load: async (fragment) => {
         const doubler = await client(fragment)
-        const [game, config, pending] = await Promise.all([
+        const [game, config, pending, maxTransfer] = await Promise.all([
           doubler.game(),
           doubler.config(),
           doubler.pending(),
+          doubler.maxTransfer(),
         ])
         const holding = config.variant === "pot" && signer !== null && (await doubler.holding())
-        return { game, config, pending, holding }
+        return { game, config, pending, holding, maxTransfer }
       },
       poll: DOUBLER_POLL_MS,
     }),

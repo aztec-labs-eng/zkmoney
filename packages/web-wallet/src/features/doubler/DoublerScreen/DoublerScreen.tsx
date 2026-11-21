@@ -1,7 +1,7 @@
 /** A doubler link's screen: the pot, the side sheet, the flip in the air, and how it landed. */
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
-import type { DoublerConfig, DoublerLink } from "@obsidion/sdk"
+import { betWithinTransferCap, type DoublerConfig, type DoublerLink } from "@obsidion/sdk"
 import { useNavigate } from "react-router-dom"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
@@ -132,6 +132,13 @@ export function DoublerScreen({
         withdrawError={s.withdrawError}
         onWithdraw={() => void flow.withdraw()}
         shareUrl={url}
+        overCap={
+          playPot !== undefined &&
+          snapshot.maxTransfer !== undefined &&
+          !betWithinTransferCap(playPot, config, snapshot.maxTransfer)
+            ? snapshot.maxTransfer
+            : undefined
+        }
         onShare={share}
         onPlay={() => (!account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot))}
         onShowFlip={flow.showFlip}

@@ -214,6 +214,8 @@ export type ErrorCode =
   | "doubler.notHolder"
   /** The game's opening batch has not landed: it is still on its way, or it failed. */
   | "doubler.notOpened"
+  /** A win on this pot would pay out more than the token moves in one transfer, so the wallet refuses the bet. */
+  | "doubler.overTransferCap"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

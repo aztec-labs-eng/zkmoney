@@ -188,6 +188,9 @@ export default {
   // Proposed copy, pending review.
   "doubler.notHolder": "Only whoever holds this pot can withdraw it.",
   // Proposed copy, pending review.
+  // Proposed copy, pending review.
+  "doubler.overTransferCap":
+    "This pot is too big to play: a win would pay out more than the token moves in one transfer, so it couldn't be paid.",
   "doubler.notOpened":
     "This game hasn't opened yet. Its opening transaction is still on its way or didn't go through. This page updates once it lands.",
   // Proposed copy for the two operation refusals, pending review.

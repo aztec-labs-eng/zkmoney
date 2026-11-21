@@ -236,6 +236,10 @@ const DOUBLER_MOCKS = {
   "history": { group: DOUBLER, about: "Six past flips under the pot, two of them yours" },
   "empty": { group: DOUBLER, about: "A win emptied the treasury: no pot is open" },
   "empty-admin": { group: DOUBLER, about: "Your game, its treasury empty: no pot is open" },
+  "over-cap": {
+    group: DOUBLER,
+    about: "A win would pay past the token's transfer limit: play is off",
+  },
   "doubler-won": { group: DOUBLER, about: "Doubler: play and win, then hold or withdraw the pot" },
   "doubler-lost": { group: DOUBLER, about: "Doubler: play and lose: the pot doubles" },
   "doubler-held": { group: DOUBLER, about: "Doubler: you hold the pot; the withdrawal lands" },

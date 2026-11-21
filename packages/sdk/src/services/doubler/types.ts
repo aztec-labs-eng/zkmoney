@@ -143,6 +143,8 @@ export interface DoublerClient {
   game(): Promise<DoublerGame>
   config(): Promise<DoublerConfig>
   pending(): Promise<PendingFlip | undefined>
+  /** The most the game's token moves in one transfer; undefined where the wallet has no immutables source. */
+  maxTransfer(): Promise<bigint | undefined>
   /**
    * Readies both sides of a bet on `expectedPot` (the pot the next `play` stakes), so `play` sends straight after
    * the passkey. Call it as soon as the pot is known; `play` prepares the side it needs when this has not run.

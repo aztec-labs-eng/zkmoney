@@ -79,6 +79,7 @@ import {
 import {
   assertTreasuryWithdrawal,
   betMarkerNullifier,
+  betWithinTransferCap,
   decodeConfig,
   decodeFlipResult,
   decodeGame,
@@ -446,6 +447,8 @@ export async function createDoublerClient(
     return configRead
   }
 
+  const maxTransfer = once(async () => TokenService.maxNoteAmountOf((await readConfig()).token))
+
   const tokenContract = (): Promise<Contract> => {
     tokenRead ??= readConfig().then(({ token }) => tokenAt(deps, token))
     tokenRead.catch(() => (tokenRead = undefined))
@@ -537,6 +540,10 @@ export async function createDoublerClient(
         "doubler.unsafeGame",
         `genesis ${config.drandGenesis}, settle delay ${config.settleDelay}`,
       )
+    }
+    const cap = await maxTransfer()
+    if (cap !== undefined && !betWithinTransferCap(pot, config, cap)) {
+      throw new WalletError("doubler.overTransferCap", `pot ${pot}, cap ${cap}`)
     }
     const flip = prior ? game.flips + 1n : game.flips
     // Started before the passkey prompt and awaited after it: on a prepared side it is already done.
@@ -942,6 +949,7 @@ export async function createDoublerClient(
   return {
     game: readGame,
     config: readConfig,
+    maxTransfer,
     pending,
     prepare,
     play,
