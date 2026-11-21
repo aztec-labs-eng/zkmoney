@@ -150,6 +150,8 @@ export const size = {
   paylinkQr: 160,
   /** A person's disc in a list row, and the spinner that holds its place. */
   avatar: 40,
+  /** The avatar in a compact identity chip, such as the remembered @tag under the launch tile. */
+  chipAvatar: 28,
   /** The disc leading an activity row, and the badge on its corner. */
   rowMark: 40,
   rowBadge: 22,

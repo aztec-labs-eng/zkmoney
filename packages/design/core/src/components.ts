@@ -28,6 +28,7 @@ export const components = {
   AuroraBackground: { web: "AuroraBackground" },
   Avatar: { web: "GradientInitialAvatar", native: "Avatar" },
   BrandLockup: { native: "BrandLockup" },
+  BrandTile: { native: "BrandTile", note: "the web wallet's BrandTile" },
   Button: { web: "PrimaryGradientButton", native: "Button" },
   Card: { web: "Card", native: "Card" },
   ChatBubble: { native: "ChatBubble", note: "the web wallet's ChatBubble" },

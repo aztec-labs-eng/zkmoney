@@ -3,7 +3,7 @@ import type {
   EngineAccount,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
@@ -11,8 +11,9 @@ import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
 import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
+import { signUpUrl } from "../../logic/signUp/signUp"
+import { earlyAsk, walletShows } from "../../logic/tilePage/tilePage"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
-import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
@@ -20,7 +21,7 @@ import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
-import { SignInScreen } from "../SignInScreen/SignInScreen"
+import { TileScreen } from "../TileScreen/TileScreen"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 
 interface Props {
@@ -51,9 +52,13 @@ export function Root({ engine, testPasskey }: Props) {
   const [detail, setDetail] = useState<ActivityItem>()
   /** The shell's menu is open. */
   const [menu, setMenu] = useState(false)
+  /** The account Wallet last showed, by address: it stays from its first balance on. */
+  const [walletFor, setWalletFor] = useState<string>()
   const screen = screenFor(state, signIn)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  const signedIn = screen.name === "home" ? screen.account : undefined
+  if (signedIn?.balance && walletFor !== signedIn.address) setWalletFor(signedIn.address)
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -61,7 +66,7 @@ export function Root({ engine, testPasskey }: Props) {
 
   /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
   const onSignIn = async (credentialId?: string) => {
-    if (!route) return
+    if (!route || signIn.busy) return
     setSignIn(asking(Date.now()))
     setTab("wallet")
     setPerson(undefined)
@@ -76,6 +81,16 @@ export function Root({ engine, testPasskey }: Props) {
     if (reply?.ok) setSignOut(SIGNED_IN)
     setSignIn(afterSignIn(reply))
   }
+
+  // A launch that remembers an account asks for its passkey while the wallet boots, once, as soon
+  // as the page's first state shows the build can ask on its network. A sign-out never asks again.
+  const launched = useRef(false)
+  useEffect(() => {
+    if (launched.current || !state) return
+    launched.current = true
+    const credentialId = earlyAsk(state, remembered, route?.kind)
+    if (credentialId) void onSignIn(credentialId)
+  })
 
   const onSignOut = async () => {
     setSignIn(IDLE)
@@ -107,14 +122,14 @@ export function Root({ engine, testPasskey }: Props) {
     return () => handler.remove()
   })
 
-  if (screen.name === "outdated") {
-    const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
-    return <BootScreen engine={engine} notHosted={protocols} />
-  }
-
-  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
-  // iOS ended.
-  const account = screen.name === "home" ? screen.account : paying?.account
+  // The tile holds a new account until its first balance is read. A sheet keeps the shell: a
+  // paylink's link is on the sheet alone, and must outlive a page that iOS ended.
+  const account =
+    screen.name === "outdated"
+      ? undefined
+      : signedIn && walletShows(signedIn, walletFor)
+        ? signedIn
+        : paying?.account
   if (account) {
     const pay = (to: PayTo) => setPaying({ to, account })
     // The sheet follows its item as the page updates it.
@@ -224,16 +239,21 @@ export function Root({ engine, testPasskey }: Props) {
       </Shell>
     )
   }
-  if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />
+  const problem =
+    screen.name === "outdated"
+      ? `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
+      : notHosted
   return (
-    <SignInScreen
+    <TileScreen
+      state={state}
+      signIn={signIn}
+      remembered={remembered}
       route={route?.kind}
-      busy={signIn.busy}
-      failure={signIn.failure}
+      problem={problem}
       dataStayed={signOut.dataStayed}
-      tag={remembered?.tag}
-      onSignIn={() => void onSignIn(remembered?.credentialId)}
-      onAnotherPasskey={() => void onSignIn()}
+      signUp={signUpUrl(engine.passkeyDomain)}
+      onSignIn={(credentialId) => void onSignIn(credentialId)}
+      onForget={() => engine.forgetRemembered()}
     />
   )
 }
