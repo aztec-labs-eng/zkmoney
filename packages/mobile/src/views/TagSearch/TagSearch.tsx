@@ -52,6 +52,7 @@ export function TagSearch({
   const asks = asksRegistry(contacts, query, ownTag)
 
   useEffect(() => onFocusChange?.(focused), [focused, onFocusChange])
+  useEffect(() => () => onFocusChange?.(false), [onFocusChange])
 
   useEffect(() => {
     if (!asks) return
