@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Animated, Easing, View } from "react-native"
+import { useReducedMotion } from "./motion"
 import { radius, size } from "./tokens"
 import { themedStyles } from "./theme"
 
@@ -8,7 +9,10 @@ export interface ProgressBarProps {
   value: number
   /** `action` while it runs as it should, `warn` for a wait that runs long, `bad` for one that failed. */
   tone?: "action" | "warn" | "bad"
-  /** The step it measures has no end in sight: a stripe keeps running along the rest of the track. */
+  /**
+   * The step it measures has no end in sight: a stripe keeps running along the rest of the track,
+   * unless the phone asks for less motion.
+   */
   indeterminate?: boolean
   /** What VoiceOver calls it, such as the step it measures. */
   label?: string
@@ -20,6 +24,8 @@ const STRIPE = 0.25
 /** A bar across its parent that fills as a wait goes on, or keeps a stripe running while it has no end in sight. */
 export function ProgressBar({ value, tone = "action", indeterminate, label }: ProgressBarProps) {
   const styles = useStyles()
+  const reduced = useReducedMotion()
+  const running = !!indeterminate && !reduced
   const done = Math.min(1, Math.max(0, value))
   const [width, setWidth] = useState(0)
   const fill = useRef(new Animated.Value(done)).current
@@ -33,7 +39,7 @@ export function ProgressBar({ value, tone = "action", indeterminate, label }: Pr
     }).start()
   }, [fill, done])
   useEffect(() => {
-    if (!indeterminate) return
+    if (!running) return
     run.setValue(0)
     const loop = Animated.loop(
       Animated.timing(run, {
@@ -45,7 +51,7 @@ export function ProgressBar({ value, tone = "action", indeterminate, label }: Pr
     )
     loop.start()
     return () => loop.stop()
-  }, [run, indeterminate])
+  }, [run, running])
   return (
     <View
       style={styles.track}
@@ -65,7 +71,7 @@ export function ProgressBar({ value, tone = "action", indeterminate, label }: Pr
           { width: fill.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }) },
         ]}
       />
-      {indeterminate && width > 0 && (
+      {running && width > 0 && (
         <Animated.View
           style={[
             styles.fill,

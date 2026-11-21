@@ -1,5 +1,14 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { Animated, BackHandler, Easing, StyleSheet, View } from "react-native"
+import {
+  AccessibilityInfo,
+  Animated,
+  BackHandler,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { copy } from "./Dialog.copy"
 import { useReducedMotion } from "./motion"
 import { RoundButton } from "./RoundButton"
@@ -25,12 +34,14 @@ export interface DialogProps {
 
 /**
  * A card centered over the dimmed screen, for an outcome the user must see before going on, as the
- * redesign's "We found your account". It scales in from 96% as it appears. Render it last in a
- * screen that fills the window, and keep it mounted while what it says changes.
+ * redesign's "We found your account". It scales in from 96% as it appears, VoiceOver reads out
+ * its title each time it changes, and it scrolls when it is taller than the safe area. Render it
+ * last in a screen that fills the window, and keep it mounted while what it says changes.
  */
 export function Dialog({ title, busy, aside, onClose, children }: DialogProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
+  const insets = useSafeAreaInsets()
   const shown = useRef(new Animated.Value(0)).current
   useEffect(() => {
     Animated.timing(shown, {
@@ -40,6 +51,9 @@ export function Dialog({ title, busy, aside, onClose, children }: DialogProps) {
       useNativeDriver: true,
     }).start()
   }, [shown])
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(title)
+  }, [title])
   useEffect(() => {
     if (!onClose) return
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -53,30 +67,36 @@ export function Dialog({ title, busy, aside, onClose, children }: DialogProps) {
     <Animated.View
       accessibilityViewIsModal
       onAccessibilityEscape={onClose}
-      style={[StyleSheet.absoluteFill, styles.scrim, { opacity: shown }]}
+      style={[
+        StyleSheet.absoluteFill,
+        styles.scrim,
+        { paddingVertical: Math.max(insets.top, insets.bottom) + space[16], opacity: shown },
+      ]}
     >
       <Animated.View style={[styles.card, { transform: [{ scale }] }]}>
-        <View style={styles.head}>
-          {busy && <GradientSpinner size={size.dialogSpinner} />}
-          <Text variant="page" accessibilityRole="header" style={styles.title}>
-            {title}
-          </Text>
-          {aside && (
-            <Text variant="caption" tone="secondary">
-              {aside}
+        <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.content}>
+          <View style={styles.head}>
+            {busy && <GradientSpinner size={size.dialogSpinner} />}
+            <Text variant="page" accessibilityRole="header" style={styles.title}>
+              {title}
             </Text>
-          )}
-          {onClose && (
-            <RoundButton
-              icon="close"
-              iconSize={18}
-              size={size.sheetButton}
-              label={copy.close}
-              onPress={onClose}
-            />
-          )}
-        </View>
-        {children}
+            {aside && (
+              <Text variant="caption" tone="secondary">
+                {aside}
+              </Text>
+            )}
+            {onClose && (
+              <RoundButton
+                icon="close"
+                iconSize={18}
+                size={size.sheetButton}
+                label={copy.close}
+                onPress={onClose}
+              />
+            )}
+          </View>
+          {children}
+        </ScrollView>
       </Animated.View>
     </Animated.View>
   )
@@ -89,12 +109,13 @@ const useStyles = themedStyles(({ color, shadow }) => ({
     backgroundColor: color.overlay,
   },
   card: {
-    gap: space[20],
-    padding: space[24],
+    maxHeight: "100%",
     borderRadius: radius[24],
     backgroundColor: color.sheet,
     boxShadow: shadow.float,
   },
+  scroll: { flexGrow: 0 },
+  content: { gap: space[20], padding: space[24] },
   head: { flexDirection: "row", alignItems: "center", gap: space[12] },
   title: { flex: 1 },
 }))

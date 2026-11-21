@@ -3,7 +3,7 @@ import type {
   EngineAccount,
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler, Linking } from "react-native"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import {
@@ -41,6 +41,10 @@ export function Root({ engine, testPasskey }: Props) {
   const [signIn, setSignIn] = useState(IDLE)
   /** The account whose passkey the last sign-in asked for, or none when it asked for any. */
   const [askedFor, setAskedFor] = useState<RememberedAccount>()
+  /** The page took up the running sign-in's passkey answer. */
+  const [answered, setAnswered] = useState(false)
+  /** A sign-in runs, as the tap reads it, so a second tap before the next render asks nothing. */
+  const running = useRef(false)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -65,10 +69,16 @@ export function Root({ engine, testPasskey }: Props) {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
 
+  useEffect(() => {
+    if (signIn.busy && state?.signIn) setAnswered(true)
+  }, [signIn.busy, state?.signIn])
+
   /** With `account`, the remembered account's passkey alone; without, any of the domain. */
   const onSignIn = async (account?: RememberedAccount) => {
-    if (!route || signIn.busy) return
+    if (!route || running.current) return
+    running.current = true
     setAskedFor(account)
+    setAnswered(false)
     setSignIn(asking(Date.now()))
     setTab("wallet")
     setPerson(undefined)
@@ -76,12 +86,16 @@ export function Root({ engine, testPasskey }: Props) {
     setMenu(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
-    const reply =
-      route.kind === "recorded"
-        ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey(account?.credentialId)
-    if (reply?.ok) setSignOut(SIGNED_IN)
-    setSignIn(afterSignIn(reply))
+    try {
+      const reply =
+        route.kind === "recorded"
+          ? await engine.request("signIn", route.answer)
+          : await engine.signInWithPasskey(account?.credentialId)
+      if (reply?.ok) setSignOut(SIGNED_IN)
+      setSignIn(afterSignIn(reply))
+    } finally {
+      running.current = false
+    }
   }
 
   const onSignOut = async () => {
@@ -123,6 +137,7 @@ export function Root({ engine, testPasskey }: Props) {
         signIn={signIn}
         remembered={remembered?.tag}
         askedFor={askedFor?.tag}
+        answered={answered}
         broken={broken}
         route={route?.kind}
         dataStayed={signOut.dataStayed}

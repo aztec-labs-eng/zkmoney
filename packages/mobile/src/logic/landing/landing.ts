@@ -13,7 +13,7 @@ export type LandingStatus =
   | { kind: "broken"; detail: string }
 
 /** Why a wait the dialog shows has stalled, if it has. */
-export type Stall = "slow" | "offline" | "retrying"
+type Stall = "slow" | "offline" | "retrying"
 
 /** The dialog over the landing: where a sign-in stands once the passkey answered, or why it ended. */
 export type LandingDialog =
@@ -46,7 +46,7 @@ export interface Landing {
 }
 
 /** Where each step of a sign-in stands on the dialog's bar: the design's guesses, not measures. */
-export const PROGRESS = {
+const PROGRESS = {
   waiting: 0.15,
   finding: 0.3,
   clearing: 0.4,
@@ -61,6 +61,11 @@ export interface LandingContext {
   found?: string
   /** Why the app can't run the wallet, when it can't. */
   broken?: string
+  /**
+   * The page took up the running sign-in's passkey answer. It clears its sign-in a moment before
+   * it replies, and the dialog holds through that moment instead of blinking out.
+   */
+  answered?: boolean
 }
 
 function statusOf(way: WayIn): LandingStatus | undefined {
@@ -123,15 +128,21 @@ function dialogOf(way: WayIn, found: string | undefined): LandingDialog | undefi
  * What the landing shows on the way in: the boot as a status line, the remembered account's welcome
  * card or a first run's buttons, and a dialog once the passkey answered or the sign-in failed.
  */
-export function landing(way: WayIn, { remembered, found, broken }: LandingContext = {}): Landing {
+export function landing(
+  way: WayIn,
+  { remembered, found, broken, answered }: LandingContext = {},
+): Landing {
   const tag = remembered ? { tag: remembered } : {}
   if (broken) return { ...tag, status: { kind: "broken", detail: broken }, asking: false }
+  const replying = !!answered && way.passkey === "asking"
   const status = statusOf(way)
-  const dialog = dialogOf(way, found)
+  const dialog: LandingDialog | undefined = replying
+    ? { kind: "checking", progress: PROGRESS.finding }
+    : dialogOf(way, found)
   return {
     ...tag,
     ...(status && { status }),
-    asking: way.passkey === "asking",
+    asking: way.passkey === "asking" && !replying,
     ...(dialog && { dialog }),
   }
 }

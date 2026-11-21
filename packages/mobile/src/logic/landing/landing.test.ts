@@ -94,6 +94,13 @@ const cases: [
     { tag: "maya", status: { kind: "closed" }, asking: false },
   ],
   [
+    "passkey sheet closed during the boot",
+    LOADING,
+    afterSignIn(undefined),
+    MAYA,
+    { tag: "maya", status: { kind: "closed" }, asking: false },
+  ],
+  [
     "a boot that cannot reach the network after the sheet closed",
     OFFLINE,
     afterSignIn(undefined),
@@ -174,6 +181,31 @@ const cases: [
       asking: false,
       dialog: { kind: "checking", progress: 0.3, stall: "slow", elapsedMs: 24_000 },
     },
+  ],
+  [
+    "finding the account, called slow from 0:15",
+    step(READY, "finding", 15_000),
+    ASKED,
+    MAYA,
+    {
+      tag: "maya",
+      asking: false,
+      dialog: { kind: "checking", progress: 0.3, stall: "slow", elapsedMs: 15_000 },
+    },
+  ],
+  [
+    "the moment between the page ending the sign-in and its reply",
+    READY,
+    ASKED,
+    { ...MAYA, answered: true },
+    { tag: "maya", asking: false, dialog: { kind: "checking", progress: 0.3 } },
+  ],
+  [
+    "a refusal once the page took up the passkey",
+    READY,
+    refused(NO_WALLET),
+    { ...MAYA, answered: true },
+    { tag: "maya", asking: false, dialog: { kind: "noWallet", failure: NO_WALLET } },
   ],
   [
     "clearing another account from this phone, with another passkey",

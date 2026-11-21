@@ -1,6 +1,6 @@
 import type { EngineFailure, EngineState } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Animated, Easing, Linking, ScrollView, View } from "react-native"
+import { AccessibilityInfo, Animated, Easing, Linking, ScrollView, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Announced,
@@ -45,9 +45,11 @@ interface Props {
   remembered?: string
   /** The @tag of the account the running sign-in asked for, when it asked for the remembered one. */
   askedFor?: string
+  /** The page took up the running sign-in's passkey answer. */
+  answered?: boolean
   /** Why the app can't run the wallet, when it can't. */
   broken?: string
-  /** Absent when this build cannot sign in. */
+  /** Absent when this build cannot sign in, or cannot tell yet. */
   route?: SignInRoute["kind"]
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
@@ -85,6 +87,7 @@ export function LandingScreen({
   signIn,
   remembered,
   askedFor,
+  answered,
   broken,
   route,
   dataStayed,
@@ -101,14 +104,17 @@ export function LandingScreen({
     remembered,
     found: state?.account?.tag ?? askedFor,
     broken,
+    answered,
   })
   const { tag, status, asking, dialog } = shown
   const off = !route || status?.kind === "broken"
-  const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
+  const unnamed = !state && !broken
+  const note =
+    route === "recorded" ? copy.testPasskey : route || unnamed ? undefined : copy.unavailable
   const logIn = (
     <Button
       title={asking ? copy.waitingPasskey : tag ? copy.logInAs(tag) : copy.logIn}
-      buttonStyle={asking || !tag ? "secondary" : "gradient"}
+      buttonStyle={asking || (!tag && onCreate) ? "secondary" : "gradient"}
       busy={asking}
       isDisabled={off}
       onPress={onSignIn}
@@ -209,9 +215,13 @@ export function LandingScreen({
   )
 }
 
-/** The status line, which pulses while the wallet boots. */
+/** The status line, which pulses while the wallet boots. VoiceOver reads out every other line. */
 function StatusLine({ status }: { status: LandingStatus }) {
   const styles = useStyles()
+  useEffect(() => {
+    if (status.kind !== "booting")
+      AccessibilityInfo.announceForAccessibility(copy.status[status.kind])
+  }, [status.kind])
   switch (status.kind) {
     case "booting":
       return (
@@ -262,7 +272,7 @@ function Pulsing({ children }: { children: ReactNode }) {
   return <Animated.View style={{ opacity: pulse }}>{children}</Animated.View>
 }
 
-interface DialogProps
+interface LandingDialogProps
   extends Pick<Props, "onSignIn" | "onAnotherPasskey" | "onRetry" | "onCreate" | "onDismiss"> {
   dialog: LandingDialog
   tag?: string
@@ -280,7 +290,7 @@ function LandingDialogView({
   onRetry,
   onCreate,
   onDismiss,
-}: DialogProps) {
+}: LandingDialogProps) {
   const styles = useStyles()
   switch (dialog.kind) {
     case "checking": {
@@ -298,11 +308,13 @@ function LandingDialogView({
           aside={dialog.elapsedMs === undefined ? undefined : elapsed(dialog.elapsedMs)}
         >
           {stalled && <Text tone="secondary">{stalled}</Text>}
-          <ProgressBar
-            value={dialog.progress}
-            tone={dialog.stall ? "warn" : "action"}
-            label={copy.checking.title}
-          />
+          <View style={styles.gap8}>
+            <ProgressBar
+              value={dialog.progress}
+              tone={dialog.stall ? "warn" : "action"}
+              label={copy.checking.title}
+            />
+          </View>
         </Dialog>
       )
     }
