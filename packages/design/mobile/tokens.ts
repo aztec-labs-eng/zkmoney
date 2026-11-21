@@ -67,6 +67,8 @@ function palette(theme: Theme) {
       qrDark: design["surface-qr"],
       /** A QR code's light modules, and glyphs and text on the action gradient, in both themes. */
       white: design["surface-white"],
+      /** The light a Shimmer sweeps across its blocks. */
+      shimmer: design["skeleton-light"],
     },
     gradient: {
       /** The main action and an option's mark. */
@@ -229,12 +231,23 @@ export const skeleton = {
   amount: { width: 72, height: 14 },
   /** Wallet's balance figure. */
   balance: { width: 190, height: 44 },
+  /** A Shimmer's light, as a share of the Shimmer's width. */
+  light: 0.5,
 } as const
 
 /** How long a motion runs, in ms. */
 export const motion = {
   /** A skeleton giving way to what it stood in for. */
   crossFade: 300,
+  /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
+  shimmerSweep: 1500,
+  shimmerRest: 500,
+} as const
+
+/** How a motion eases, as a cubic Bézier curve's control points. */
+export const easing = {
+  /** A Shimmer's light crossing: CSS's `ease-in-out`, as the web's crosses. */
+  shimmer: [0.42, 0, 0.58, 1],
 } as const
 
 /** Sen, as four static instances of the web wallet's variable font. */
