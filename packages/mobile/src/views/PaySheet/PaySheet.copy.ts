@@ -10,6 +10,8 @@ export const copy = {
     title: "Send a paylink",
     subtitle: "Anyone with the link can claim it, no address needed.",
     submit: "Create paylink",
+    /** Under the button. */
+    note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
   },
   amount: "Amount",
   /** Under the amount, `{amount}` in dollars. */
@@ -42,6 +44,8 @@ export const copy = {
     shareText: "I sent you {amount} on zk.money",
     copy: "Copy paylink",
     copied: "Copied!",
+    /** Under the buttons. */
+    note: "If it isn't claimed, cancel it from Activity to get your money back.",
     /** Asked before leaving a paylink that was never shared. */
     leave: {
       title: "Leave without sharing?",

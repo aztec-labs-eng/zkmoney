@@ -169,19 +169,26 @@ export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Pr
         autoCorrect
       />
       {failure && <FailureMessage failure={failure} />}
-      <Button
-        title={
-          !balance
-            ? copy.checking
-            : toTag
-            ? request
-              ? fill(copy.tag.submitAmount, { amount: figure })
-              : copy.tag.submit
-            : copy.link.submit
-        }
-        isDisabled={!request}
-        onPress={() => void onConfirm()}
-      />
+      <View style={styles.submit}>
+        <Button
+          title={
+            !balance
+              ? copy.checking
+              : toTag
+              ? request
+                ? fill(copy.tag.submitAmount, { amount: figure })
+                : copy.tag.submit
+              : copy.link.submit
+          }
+          isDisabled={!request}
+          onPress={() => void onConfirm()}
+        />
+        {!toTag && (
+          <Text variant="fine" tone="secondary" align="center">
+            {copy.link.note}
+          </Text>
+        )}
+      </View>
     </Sheet>
   )
 }
@@ -283,6 +290,9 @@ function Ready({
           />
         </View>
       </View>
+      <Text variant="fine" tone="secondary" align="center">
+        {copy.ready.note}
+      </Text>
     </>
   )
 }
@@ -290,6 +300,7 @@ function Ready({
 const useStyles = themedStyles(({ color }) => ({
   working: { alignItems: "center", gap: space[16], paddingBottom: space[8] },
   warn: { marginTop: space[40] },
+  submit: { gap: space[12] },
   result: { alignItems: "center", gap: space[8] },
   resultTitle: { marginTop: space[8] },
   qr: {
