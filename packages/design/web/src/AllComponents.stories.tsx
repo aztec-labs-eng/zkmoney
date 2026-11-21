@@ -522,7 +522,7 @@ export const AllComponents: Story = {
           </TitledGlassRowCard>
         </Specimen>
         <Specimen name="CopyableLinkRow" width={320}>
-          <CopyableLinkRow url="https://paylink.test.zk.money/request#abc123" onCopy={() => {}} />
+          <CopyableLinkRow url="https://wallet.staging.zk.money/request#abc123" onCopy={() => {}} />
         </Specimen>
       </Section>
 

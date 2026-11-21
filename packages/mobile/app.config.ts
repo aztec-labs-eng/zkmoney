@@ -44,10 +44,20 @@ const config: ExpoConfig = {
         },
       ],
     },
+    icon: {
+      light: "./assets/icon.png",
+      dark: "./assets/icon-dark.png",
+      tinted: "./assets/icon-tinted.png",
+    },
   },
   android: {
     package: bundleIdentifier,
     allowBackup: false,
+    adaptiveIcon: {
+      foregroundImage: "./assets/adaptive-icon-foreground.png",
+      backgroundImage: "./assets/adaptive-icon-background.png",
+      monochromeImage: "./assets/adaptive-icon-monochrome.png",
+    },
   },
   plugins: [
     [

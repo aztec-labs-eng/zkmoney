@@ -14,15 +14,17 @@ export function kvBackend(
   map: KvMap,
 ): DatabaseBackend {
   return {
+    // A read outside a transaction would run inside one in flight and see its uncommitted writes.
     get: (key) => store.transactionAsync(() => map.getAsync(key)),
     getMany: (keys) => store.transactionAsync(() => map.getManyAsync([...keys])),
     range: (prefix, opts) => store.transactionAsync(() => mapRange(map, prefix, opts)),
-    apply: (ops) =>
-      store.transactionAsync(async () => {
+    apply(ops) {
+      return store.transactionAsync(async () => {
         for (const [key, value] of ops) {
           if (value === null) await map.delete(key)
           else await map.set(key, value)
         }
-      }),
+      })
+    },
   }
 }

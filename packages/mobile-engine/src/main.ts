@@ -10,6 +10,7 @@ import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "./platform/h
 import { nativeCeremony } from "./platform/passkeyCeremony"
 import { nativeProve } from "./platform/nativeProver"
 import { removePageData } from "./platform/pageStores"
+import { pagePrefs } from "./platform/prefs"
 
 declare const __PAGE_BUILD__: string
 declare const __AZTEC_MAJOR__: string
@@ -51,6 +52,7 @@ function openPage() {
     ceremony: nativeCeremony(window),
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
+    prefs: pagePrefs(),
   })
   const view = document.getElementById("state")
   const post = nativeHost(window)
