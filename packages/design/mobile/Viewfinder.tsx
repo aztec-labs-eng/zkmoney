@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { StyleSheet, View } from "react-native"
+import { ScrollView, StyleSheet, View } from "react-native"
 import { radius, size, space } from "./tokens"
 import { themedStyles } from "./theme"
 
@@ -26,7 +26,17 @@ export function Viewfinder({ children, corners, cover }: ViewfinderProps) {
           <View style={[styles.corner, styles.bottomRight]} />
         </View>
       )}
-      {cover && <View style={styles.cover}>{cover}</View>}
+      {cover && (
+        <ScrollView
+          style={styles.cover}
+          contentContainerStyle={styles.coverContent}
+          alwaysBounceVertical={false}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+        >
+          {cover}
+        </ScrollView>
+      )}
     </View>
   )
 }
@@ -76,12 +86,12 @@ const useStyles = themedStyles(({ color }) => ({
     borderRightWidth: STROKE,
     borderBottomRightRadius: radius[12],
   },
-  cover: {
-    ...StyleSheet.absoluteFill,
+  cover: { ...StyleSheet.absoluteFill, backgroundColor: color.tile },
+  coverContent: {
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: space[16],
     padding: space[24],
-    backgroundColor: color.tile,
   },
 }))
