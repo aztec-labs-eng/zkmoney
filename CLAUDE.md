@@ -193,7 +193,7 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
-  front-core/        — Shared front-end library (published as @obsidion/front-core)
+  front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   mobile-prover/     — The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework and one Android library per ABI per Aztec major version (@obsidion/mobile-prover; docs/mobile/native-prover.md)
   design/            — The design packages, one folder each
@@ -220,7 +220,6 @@ packages/
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
   mobile-engine/     — The wallet page the mobile app hosts (@obsidion/mobile-engine): the PXE over sdk and front-core, built with Vite, with a typed bridge to the app and no UI
   mobile/            — Expo app for iOS: React Native screens over a hidden web view that runs mobile-engine's built page. NOT a pnpm workspace member — its own pnpm root and lockfile
-  paylink-web/       — Static paylink landing page (paylink.zk.money / paylink.test.zk.money); redirects paylinks to the web wallet
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
   marketing-web/     — The zk.money marketing site for the apex host; static HTML and CSS whose calls to action open the web wallet
@@ -267,7 +266,9 @@ earns you sdk. Depends on contracts (and therefore core).
 services (relayer, gateway), pure data transforms and domain services that don't call contracts.
 Depends on sdk for on-chain types and a few utility entry points; never originates a contract method
 call of its own. Its engine, the **Stores**, **Services**, **Queries**, **Tasks** and **Runtime**, follows
-the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine).
+the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). Its `./opfs` entry
+holds the browser-only code the browser fronts share, the openers of the PXE store and the wallet
+database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
 **5. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
 Its folders follow the guidelines' [App layout](./docs/conventions/wallet-architecture.md#app-layout).
@@ -322,6 +323,7 @@ new code touches .nr / Noir / contract codegen / artifact loader
 calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
   data without contract calls                               → front-core
+opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
 composes the wallet page the mobile app hosts               → mobile-engine
 React Native screens or native iOS code                     → mobile
@@ -368,6 +370,8 @@ never the reverse.
 - `selectFeed` — merges the transfer rows, own operations, links, requests, SIPA deposits, withdrawals, upgrades
   and Savings moves into one keyed list of typed items, every exclusion applied in one place. A
   pure selector over records, node-tested.
+- `createPxeStore` and `openWalletDatabase` — the OPFS-sqlite PXE store and wallet database, behind
+  `./opfs`. Browser-only by runtime, but every browser front opens them the same way.
 
 **Belongs in `sdk`:**
 
@@ -381,7 +385,6 @@ never the reverse.
 
 - `opfsBackend` — the `DatabaseBackend` over the rollup's OPFS wallet database. The `Database` and
   every store over it are in front-core; the browser backend isn't.
-- `createPxeStore` — the OPFS-sqlite PXE store. Browser-only by runtime.
 
 ### Common gotchas
 

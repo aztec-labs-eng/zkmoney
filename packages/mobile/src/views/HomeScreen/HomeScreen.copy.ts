@@ -6,6 +6,11 @@ export const copy = {
   currency: "USD",
   /** While the balance has not been read. */
   balanceLoading: "Loading",
+  /** The figure while the eye hides it, as the web wallet's, and what VoiceOver says for it. */
+  hidden: "$••••••",
+  hiddenSpoken: "Hidden",
+  hide: "Hide balance",
+  show: "Show balance",
   /** While a deposit the chain holds may be missing from the figure. */
   incomplete: "Checking for deposits…",
   receive: "Receive",

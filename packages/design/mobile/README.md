@@ -34,8 +34,8 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
   list does not name.
 - A color, gradient, shadow, spacing, radius, text style or glyph that the design lacks goes into
   design-core, not into `tokens.ts` as a value. A size or a layout value stays in `tokens.ts`.
-- Components hold no wallet logic and import no code from the app; BrandLockup, EmptyState and Qr
-  take their images from this folder's `assets/`. Their words come in as props, apart from a few
+- Components hold no wallet logic and import no code from the app; BrandLockup, EmptyState, Qr and
+  TabBar take their images from this folder's `assets/`. Their words come in as props, apart from a few
   labels such as Back and Close in their own `.copy.ts` files.
 
 ## Browse it
@@ -45,7 +45,8 @@ react-native-reanimated, react-native-gesture-handler and react-native-worklets,
 dependencies and linked into every build, though the wallet uses none of them. A development build
 from before they were added has no Reanimated, so rebuild it first
 (`pnpm exec expo prebuild --platform ios --clean`, then `pnpm ios`), and start Metro once with
-`--clear` so its cache drops the old packages.
+`--clear` so its cache drops the old packages. TabBar is react-native-screens' native tabs, so a
+build from before it has the same need.
 
 From `packages/mobile`, with a development build of the app installed:
 
@@ -59,9 +60,9 @@ Then open the app. While Metro runs this way the app shows Storybook in place of
 Storybook opens on Overview › All components. It shows every component under its name and its doc
 from `docs/`, each story drawn under its own name, and a row of buttons at the top that jumps to a
 group. The Overview folder also holds one overview per group. Stories that fill the screen, such as
-Sheet and TabBar, show in scaled-down phone frames. Tap a story's name to open it alone. The bar
-above a single story leads back to the overview at that component, and its arrows step through the
-stories in the navigator's order.
+TabBar, show in scaled-down phone frames. Sheet is the system's own sheet, so its stories open it
+from a button. Tap a story's name to open it alone. The bar above a single story leads back to the
+overview at that component, and its arrows step through the stories in the navigator's order.
 
 Metro writes `.rnstorybook/storybook.requires.ts` each time it starts this way. A new story file
 needs no other step: the overviews find it and its doc by themselves. A new group needs its name in

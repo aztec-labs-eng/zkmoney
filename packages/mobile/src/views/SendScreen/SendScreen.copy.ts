@@ -1,14 +1,21 @@
 export const copy = {
-  title: "Send",
-  paylink: "Send via paylink",
-  /** Without a voucher, then with one, as the web wallet's Send page words it. */
+  title: "Send to someone",
+  back: "Back",
+  notOn: "Not on zk.money?",
+  paylink: "Send a paylink",
+  /** Without a voucher, then with one: only a voucher lets someone with no account claim. */
   paylinkLine: [
-    "Pay anyone via paylink. They'll need a zk.money account to claim.",
-    "Pay anyone, no account needed. They claim to zk.money or any ETH address.",
+    "Anyone with the link and a zk.money account can claim it",
+    "Anyone with the link can claim it",
   ],
-  howto: "What is a paylink?",
-  open: "Open",
-  recent: "Recent",
-  empty: "No one yet. Search a @tag above, or use a paylink.",
-  viewAll: "View all contacts",
+  users: "zk.money users",
+  viewAll: "View all",
+  search: "Search for a @tag",
+  clear: "Clear",
+  empty: "No one yet. Search for a @tag, or send a paylink.",
+  /** `{tag}` is a tag without its @. */
+  handle: "@{tag}",
+  domain: "{tag}.zk.money",
+  private: "Private payment",
+  send: "Send",
 }
