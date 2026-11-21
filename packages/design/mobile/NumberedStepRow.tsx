@@ -1,5 +1,4 @@
 import { View } from "react-native"
-import { StableText, type Variants } from "./StableText"
 import { Text } from "./Text"
 import { radius, space, type } from "./tokens"
 import { themedStyles } from "./theme"
@@ -12,8 +11,7 @@ export function NumberedStepRow({
 }: {
   index: number
   title: string
-  /** Wordings that wait on a read keep the line's height until one shows. */
-  body: string | Variants
+  body: string
 }) {
   const styles = useStyles()
   return (
@@ -25,13 +23,9 @@ export function NumberedStepRow({
       </View>
       <View style={styles.text}>
         <Text variant="bodyBold">{title}</Text>
-        {typeof body === "string" ? (
-          <Text variant="caption" tone="secondary">
-            {body}
-          </Text>
-        ) : (
-          <StableText variant="caption" tone="secondary" {...body} />
-        )}
+        <Text variant="caption" tone="secondary">
+          {body}
+        </Text>
       </View>
     </View>
   )

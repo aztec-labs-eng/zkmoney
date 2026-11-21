@@ -17,7 +17,6 @@ import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
-import { useVoucherAvailable } from "../PaySheet/useVoucherAvailable"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
@@ -54,8 +53,6 @@ export function Root({ engine, testPasskey }: Props) {
   const screen = screenFor(state, signIn.busy)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
-  /** Read as Send opens, for its paylink line. */
-  const voucher = useVoucherAvailable(engine, screen.name === "home" && tab === "send" && !person)
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -199,7 +196,6 @@ export function Root({ engine, testPasskey }: Props) {
                 <SendScreen
                   engine={engine}
                   account={account}
-                  voucher={voucher}
                   onBack={() => open("wallet")}
                   onPaylink={() => pay({ kind: "link" })}
                   onPick={(tag) => pay({ kind: "tag", tag })}
