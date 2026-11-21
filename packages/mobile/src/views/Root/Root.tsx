@@ -48,6 +48,8 @@ export function Root({ engine, testPasskey }: Props) {
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
+  /** The shell's menu is open. */
+  const [menu, setMenu] = useState(false)
   const screen = screenFor(state, signIn.busy)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
@@ -62,6 +64,7 @@ export function Root({ engine, testPasskey }: Props) {
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
+    setMenu(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -89,12 +92,13 @@ export function Root({ engine, testPasskey }: Props) {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
-  /** Android's back closes someone's page, then a page opened over Wallet. */
+  /** Android's back closes the menu, then someone's page, then a page opened over Wallet. */
   const pushed = !!person || tab === "request" || tab === "send" || tab === "contacts"
   useEffect(() => {
-    if (screen.name !== "home" || signOut.leaving || !pushed || paying || detail) return
+    if (screen.name !== "home" || signOut.leaving || !(menu || pushed) || paying || detail) return
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (person) setPerson(undefined)
+      if (menu) setMenu(false)
+      else if (person) setPerson(undefined)
       else open(back)
       return true
     })
@@ -141,6 +145,8 @@ export function Root({ engine, testPasskey }: Props) {
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
+        menu={menu}
+        onMenu={setMenu}
         sheet={
           paying ? (
             <PaySheet

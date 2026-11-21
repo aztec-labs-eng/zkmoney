@@ -57,6 +57,9 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
+  /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
+  menu: boolean
+  onMenu(open: boolean): void
   /**
    * The page each tab holds: the open page in the tab that holds it, and each other tab's own page, which it keeps
    * from the first time it opens. The open tab's page gives way to someone's page while it is `over`.
@@ -83,6 +86,8 @@ export function Shell({
   signingOut,
   signOutFailure,
   onSignOut,
+  menu,
+  onMenu,
   children,
   sheet,
   onEnd,
@@ -92,18 +97,17 @@ export function Shell({
   const styles = useStyles()
   const open = holder(tab)
   const [searching, setSearching] = useState(false)
-  const [menu, setMenu] = useState(false)
   const [scrolled, setScrolled] = useState<Partial<Record<BarTab, boolean>>>({})
   // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
   const go = (next: Tab) => {
-    setMenu(false)
+    onMenu(false)
     onTab(next)
   }
   const openMenu = () => {
     Keyboard.dismiss()
-    setMenu(true)
+    onMenu(true)
   }
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
@@ -180,7 +184,7 @@ export function Shell({
           failure={signOutFailure}
           onSignOut={confirmSignOut}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
-          onClose={() => !signingOut && setMenu(false)}
+          onClose={() => !signingOut && onMenu(false)}
         />
       )}
     </View>
