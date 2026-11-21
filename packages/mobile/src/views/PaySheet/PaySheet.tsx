@@ -6,7 +6,6 @@ import {
   AmountField,
   Announced,
   Button,
-  DetailRows,
   Disc,
   Field,
   GradientSpinner,
@@ -16,6 +15,7 @@ import {
   SheetHead,
   size,
   space,
+  StableText,
   Text,
   themedStyles,
 } from "@obsidion/mobile-ds"
@@ -36,12 +36,10 @@ import {
 } from "../../logic/pay/pay"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
-import { useVoucherAvailable } from "./useVoucherAvailable"
+import { shownVariant, useVoucherAvailable } from "./useVoucherAvailable"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
 export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
-
-type Step = "amount" | "review" | "working"
 
 interface Props {
   engine: EngineClient
@@ -52,20 +50,22 @@ interface Props {
   signedOut: boolean
   /** Network fees are above what the ClaimFPC sponsors, so it would refuse the payment. */
   feesAboveCap: boolean
+  /** The balance shows as dots, as the wallet page's eye hides it. */
+  hidden: boolean
   onClose(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
 
-/** The web wallet's pay sheet: amount, review, the passkey, and what the payment made. */
-export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose }: Props) {
+/** The pay sheet: the amount, the passkey, and what the payment made. */
+export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden, onClose }: Props) {
   const styles = useStyles()
-  const [step, setStep] = useState<Step>("amount")
+  const [working, setWorking] = useState(false)
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
-  const working = step === "working"
+  const [kept, setKept] = useState(false)
 
   // A form has nothing to send from. An outcome stays: its link exists nowhere else.
   useEffect(() => {
@@ -74,7 +74,6 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
 
   const balance = spendable(account.balance)
   const toTag = to.kind === "tag"
-  const words = toTag ? copy.tag : copy.link
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
     "send",
@@ -84,12 +83,12 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
     feesAboveCap,
   )
   const figure = shownAmount(amount)
-  // Read on the review, so its row promises exactly what the create will do.
-  const voucher = useVoucherAvailable(engine, !toTag && step === "review")
+  // Read as the link sheet opens, so its line promises exactly what the create will do.
+  const voucher = useVoucherAvailable(engine, !toTag)
   const confirmed = confirmRequest(request, voucher)
 
   const onConfirm = async (request: NonNullable<typeof confirmed>) => {
-    setStep("working")
+    setWorking(true)
     setFailure(undefined)
     // Only a payment may ask the passkey, and only from this tap.
     const reply =
@@ -99,14 +98,24 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
     const next = afterPay(request, reply)
     setFailure(next.failure)
     setOutcome(next.outcome)
-    setStep("review")
+    setWorking(false)
   }
 
   if (outcome) {
     return outcome.kind === "sent" ? (
-      <Sent amount={figure} tag={outcome.tag} onClose={onClose} />
+      <Sheet onClose={onClose}>
+        <Sent amount={figure} tag={outcome.tag} onClose={onClose} />
+      </Sheet>
     ) : (
-      <Ready amount={figure} url={outcome.url} onClose={onClose} />
+      <Sheet onClose={kept ? onClose : undefined}>
+        <Ready
+          amount={figure}
+          url={outcome.url}
+          kept={kept}
+          onKept={() => setKept(true)}
+          onClose={onClose}
+        />
+      </Sheet>
     )
   }
 
@@ -136,60 +145,6 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
     )
   }
 
-  if (step === "review") {
-    const rows: [string, string][] = toTag
-      ? [
-          [copy.rows.type, copy.send],
-          [copy.rows.amount, figure],
-        ]
-      : [
-          [copy.rows.amount, figure],
-          [copy.rows.fee, copy.free],
-          [copy.rows.expiry, copy.expiry],
-        ]
-    if (note.trim()) rows.push([copy.rows.note, note.trim()])
-    if (!toTag && account.tag) rows.push([copy.rows.from, `@${account.tag}`])
-    if (!toTag) {
-      const { checking, anyone, account: needsAccount } = copy.recipient
-      rows.push([
-        copy.rows.recipient,
-        voucher === undefined ? checking : voucher ? anyone : needsAccount,
-      ])
-    }
-    // The balance can drop under the amount while the review is open.
-    const over = checkAmount(amount, balance) === "over"
-    return (
-      <Sheet onClose={onClose}>
-        <SheetHead
-          title={title}
-          subtitle={subtitle}
-          onBack={() => {
-            setFailure(undefined)
-            setStep("amount")
-          }}
-          onClose={onClose}
-        />
-        <DetailRows rows={rows} />
-        {over && (
-          <Announced variant="caption" tone="bad">
-            {copy.overspent}
-          </Announced>
-        )}
-        {feesAboveCap && (
-          <Announced variant="caption" tone="bad">
-            {copy.feesAboveCap}
-          </Announced>
-        )}
-        {failure && <FailureMessage failure={failure} />}
-        <Button
-          title={words.confirm}
-          isDisabled={!confirmed}
-          onPress={() => confirmed && void onConfirm(confirmed)}
-        />
-      </Sheet>
-    )
-  }
-
   const problem = amountProblem(amount)
   const error =
     checkAmount(amount, balance) === "over"
@@ -204,8 +159,9 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
         onChangeText={(text) => setAmount(amountText(text))}
         autoFocus
         note={fill(copy.balance, {
-          amount: balance ? dollars(balance.atomic, balance.decimals) : "…",
+          amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
+        noteLabel={hidden ? fill(copy.balance, { amount: copy.hiddenSpoken }) : undefined}
         action={
           balance && {
             label: copy.max,
@@ -222,17 +178,41 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, onClose
         onChangeText={setNote}
         autoCorrect
       />
-      {!toTag && <DetailRows rows={[[copy.rows.fee, copy.free]]} />}
       {feesAboveCap && (
         <Announced variant="caption" tone="bad">
           {copy.feesAboveCap}
         </Announced>
       )}
-      <Button
-        title={balance ? words.submit : copy.checking}
-        isDisabled={!request}
-        onPress={() => setStep("review")}
-      />
+      {failure && <FailureMessage failure={failure} />}
+      <View style={styles.submit}>
+        <Button
+          title={
+            !balance
+              ? copy.checking
+              : toTag
+              ? request
+                ? fill(copy.tag.submitAmount, { amount: figure })
+                : copy.tag.submit
+              : copy.link.submit
+          }
+          isDisabled={!confirmed}
+          onPress={() => confirmed && void onConfirm(confirmed)}
+        />
+        {!toTag && (
+          <>
+            <StableText
+              variant="fine"
+              tone="secondary"
+              align="center"
+              variants={copy.link.recipient}
+              shown={shownVariant(voucher)}
+            />
+            <Text variant="fine" tone="secondary" align="center">
+              {copy.link.note}
+            </Text>
+          </>
+        )}
+      </View>
     </Sheet>
   )
 }
@@ -246,7 +226,7 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
     AccessibilityInfo.announceForAccessibility(`${copy.sent.title}. ${amount}. ${lead}`)
   }, [amount, lead])
   return (
-    <Sheet onClose={onClose}>
+    <>
       <View style={styles.result}>
         <Disc icon="check" size={size.resultMark} />
         <Text variant="title" style={styles.resultTitle} accessibilityRole="header">
@@ -258,16 +238,28 @@ function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose()
         </Text>
       </View>
       <Button title={copy.done} onPress={onClose} />
-    </Sheet>
+    </>
   )
 }
 
 /** A paylink the node took, to share before leaving: the app shows it nowhere else. */
-function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(): void }) {
+function Ready({
+  amount,
+  url,
+  kept,
+  onKept,
+  onClose,
+}: {
+  amount: string
+  url: string
+  kept: boolean
+  onKept(): void
+  onClose(): void
+}) {
   const styles = useStyles()
-  const [kept, setKept] = useState(false)
   const [copied, setCopied] = useState(false)
   const lead = fill(copy.ready.lead, { amount })
+  const shown = url.replace(/^https?:\/\//, "")
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead}`)
   }, [lead])
@@ -277,14 +269,14 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
         message: fill(copy.ready.shareText, { amount }),
         url,
       })
-      if (action === Share.sharedAction) setKept(true)
+      if (action === Share.sharedAction) onKept()
     } catch {
       // The sheet could not open: Copy paylink still keeps it.
     }
   }
   const onCopy = async () => {
     await Clipboard.setStringAsync(url)
-    setKept(true)
+    onKept()
     setCopied(true)
   }
   const onLeave = () => {
@@ -296,7 +288,7 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
     ])
   }
   return (
-    <Sheet onClose={onLeave}>
+    <>
       <SheetHead title={copy.ready.title} subtitle={lead} onClose={onLeave} />
       <View style={styles.qr}>
         <Qr value={url} size={size.paylinkQr} label={copy.ready.code} />
@@ -308,16 +300,11 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
         ellipsizeMode="middle"
         style={styles.link}
       >
-        {url}
+        {shown}
       </Text>
       <View style={styles.buttons}>
         <View style={styles.half}>
-          <Button
-            buttonStyle="secondary"
-            icon="share-forward"
-            title={copy.ready.share}
-            onPress={() => void onShare()}
-          />
+          <Button buttonStyle="secondary" title={copy.ready.share} onPress={() => void onShare()} />
         </View>
         <View style={styles.half}>
           <Button
@@ -327,13 +314,17 @@ function Ready({ amount, url, onClose }: { amount: string; url: string; onClose(
           />
         </View>
       </View>
-    </Sheet>
+      <Text variant="fine" tone="secondary" align="center">
+        {copy.ready.note}
+      </Text>
+    </>
   )
 }
 
 const useStyles = themedStyles(({ color }) => ({
   working: { alignItems: "center", gap: space[16], paddingBottom: space[8] },
   warn: { marginTop: space[40] },
+  submit: { gap: space[12] },
   result: { alignItems: "center", gap: space[8] },
   resultTitle: { marginTop: space[8] },
   qr: {

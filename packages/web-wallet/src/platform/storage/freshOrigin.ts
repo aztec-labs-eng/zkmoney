@@ -1,6 +1,6 @@
 import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
-import { opfsAvailable } from "./createPxeStore"
+import { opfsAvailable } from "@obsidion/front-core/opfs"
 import { walletDatabasesExist } from "./walletStorage"
 
 /**
