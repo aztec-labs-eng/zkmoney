@@ -46,6 +46,8 @@ export const DEFAULT_CONTRACTS = {
   doublerBet: "doublerBet",
   // The no-fee doubler, where a winner holds the pot until they withdraw it. Never deployed, like the doubler.
   potDoubler: "potDoubler",
+  // The red envelope game. Never deployed: each link's envelope follows from its class and keys.
+  redEnvelope: "redEnvelope",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -62,6 +64,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.doubler,
   DEFAULT_CONTRACTS.doublerBet,
   DEFAULT_CONTRACTS.potDoubler,
+  DEFAULT_CONTRACTS.redEnvelope,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

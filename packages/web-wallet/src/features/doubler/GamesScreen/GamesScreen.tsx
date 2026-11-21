@@ -16,6 +16,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import sides from "../doubler.copy"
+import { EnvelopeGames } from "../../redEnvelope/EnvelopeGames/EnvelopeGames"
 import copy from "./GamesScreen.copy"
 import styles from "./GamesScreen.module.css"
 
@@ -91,6 +92,7 @@ export function GamesScreen() {
           <span className="ww-contacts__label">{copy.yours}</span>
           {yours}
         </section>
+        <EnvelopeGames />
       </div>
     </div>
   )

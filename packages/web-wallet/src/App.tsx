@@ -42,6 +42,7 @@ import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
 import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
+import { NewEnvelopeScreen } from "./features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -393,6 +394,16 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                         )}
                         {DevMock && (
                           <Route
+                            path="dev/mock/envelope/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="envelope" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
+                        {DevMock && (
+                          <Route
                             path="dev/mock/pay/:name?"
                             element={
                               <Suspense fallback={null}>
@@ -484,6 +495,25 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                           element={
                                             <Suspense fallback={null}>
                                               <DevMock area="game" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      <Route
+                                        path="envelope/new"
+                                        element={
+                                          <>
+                                            <GamesScreen />
+                                            <NewEnvelopeScreen />
+                                          </>
+                                        }
+                                      />
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/envelope-new/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="envelope-new" node={services.node} />
                                             </Suspense>
                                           }
                                         />

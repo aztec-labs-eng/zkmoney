@@ -1,0 +1,91 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-16);
+  background: color-mix(in srgb, #d92b35 10%, transparent);
+  border: 1px solid color-mix(in srgb, #d92b35 22%, transparent);
+}
+
+.place {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #d92b35, #a8121f);
+  color: #fff1c2;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.amount {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.mine {
+  border-color: #d92b35;
+}
+
+.best {
+  background: color-mix(in srgb, #f7c65a 16%, transparent);
+  border-color: color-mix(in srgb, #f7c65a 60%, transparent);
+}
+
+.best .amount {
+  color: #f7c65a;
+}
+
+.luck {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f7c65a, #d8962a);
+  color: #7d0a15;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}

@@ -221,5 +221,9 @@ export default migrated({
     "test/features/doubler/doubler.test.ts",
     "test/features/doubler/doublerFollow.test.ts",
     "test/features/doubler/newDoublerFlow.test.ts",
+    "test/features/redEnvelope/envelopeTransition.test.ts",
+    "test/features/redEnvelope/newEnvelopeFlow.test.ts",
+    "test/features/redEnvelope/redEnvelope.test.ts",
+    "test/features/redEnvelope/redEnvelopeFollow.test.ts",
   ],
 })

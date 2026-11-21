@@ -26,7 +26,9 @@ import {
   type PaymentRequest,
   type SipaDeposit,
   isDoublerTransaction,
+  isRedEnvelopeTransaction,
   type DoublerTransaction,
+  type RedEnvelopeTransaction,
   type TokenTransaction,
   type TransactionStatus,
   type UpgradeRun,
@@ -206,6 +208,13 @@ function doublerLabel(tx: DoublerTransaction): string {
   return fmt(label, { side })
 }
 
+/** A red envelope row's title: the envelope sent, a share received, or the rest returned. */
+const RED_ENVELOPE_LABEL: Record<RedEnvelopeTransaction["action"], string> = {
+  red_envelope_open: copy.counterparty.redEnvelopeOpen,
+  red_envelope_share: copy.counterparty.redEnvelopeShare,
+  red_envelope_refund: copy.counterparty.redEnvelopeRefund,
+}
+
 function sendLabel(tx: TokenTransaction, contact: ContactRow | undefined): string {
   if (contact) return contactDisplayName(contact)
   if (tx.toTag) return fmt(copy.counterparty.tag, { tag: tx.toTag })
@@ -261,10 +270,13 @@ export const rowView = (item: RowItem): ActivityRowView =>
 export function txRowView(item: TxItem): ActivityRowView {
   const { tx, link } = item
   const doubler = isDoublerTransaction(tx)
+  const envelope = isRedEnvelopeTransaction(tx)
   const counterparty = link
     ? link.title
     : doubler
     ? doublerLabel(tx)
+    : envelope
+    ? RED_ENVELOPE_LABEL[tx.action]
     : tx.action === "faucet"
     ? copy.counterparty.faucetDrip
     : tx.action === "send"
@@ -289,6 +301,8 @@ export function txRowView(item: TxItem): ActivityRowView {
       ? "clock-outline"
       : doubler
       ? "coins"
+      : envelope
+      ? "gift"
       : undefined,
     timestamp: rowTimestamp(tx.timestamp),
     timestampMs: tx.timestamp,

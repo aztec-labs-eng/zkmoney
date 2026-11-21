@@ -60,6 +60,20 @@ export interface DoublerPayload {
   memo?: undefined
 }
 
+/**
+ * What a red envelope operation's row shows: opening an envelope (its total), a share this account received, or the
+ * unclaimed rest sent back to its sender. The chain files no row for any of them.
+ */
+export interface RedEnvelopePayload {
+  networkId: string
+  token: TokenInTxService
+  /** Base units, as a decimal string. */
+  amountAtomic: string
+  /** The envelope's full link fragment: the row reopens it. */
+  envelope: string
+  memo?: undefined
+}
+
 /** An operation that is a transfer's only record carries what its row shows. */
 export type OperationKind =
   | { kind?: undefined; payload?: undefined }
@@ -72,6 +86,9 @@ export type OperationKind =
   | { kind: "doubler-claim"; payload: DoublerPayload }
   /** A "pot" game's pot, withdrawn by the player who holds it. */
   | { kind: "doubler-withdraw-pot"; payload: DoublerPayload }
+  | { kind: "red-envelope-open"; payload: RedEnvelopePayload }
+  | { kind: "red-envelope-share"; payload: RedEnvelopePayload }
+  | { kind: "red-envelope-refund"; payload: RedEnvelopePayload }
 
 /**
  * The fields only an operation holds. A domain record that names its operation by `operationId`
@@ -236,7 +253,10 @@ export function operationTransition(
         ? { ...r, payload: { ...r.payload, outcome: e.won ? "won" : "lost" } }
         : undefined
     case "noted":
-      return r.kind && !r.kind.startsWith("doubler-") && !r.payload.memo
+      return r.kind &&
+        !r.kind.startsWith("doubler-") &&
+        !r.kind.startsWith("red-envelope-") &&
+        !r.payload.memo
         ? ({ ...r, payload: { ...r.payload, memo: e.memo } } as OperationRecord)
         : undefined
     case "failed": {
