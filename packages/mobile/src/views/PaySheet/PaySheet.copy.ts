@@ -12,11 +12,6 @@ export const copy = {
     submit: "Create paylink",
     /** Under the button. */
     note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
-    /** Who can claim it, without a voucher then with one, as the web wallet's review says. */
-    recipient: [
-      "They'll need a zk.money account to claim it.",
-      "They won't need a zk.money account to claim it.",
-    ],
   },
   amount: "Amount",
   /** Under the amount, `{amount}` in dollars. */
