@@ -4,6 +4,7 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { BackHandler } from "react-native"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
@@ -15,7 +16,6 @@ import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
-import { PaylinkInfoSheet } from "../PaylinkInfoSheet/PaylinkInfoSheet"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { useVoucherAvailable } from "../PaySheet/useVoucherAvailable"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -36,21 +36,25 @@ export function Root({ engine, testPasskey }: Props) {
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
-  const [tab, setTab] = useState<Tab>("home")
+  const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
   const [person, setPerson] = useState<Person>()
   /** Where Contacts' back goes: the page it was opened from. */
   const [contactsFrom, setContactsFrom] = useState<Tab>("send")
+  /** Where a page that opens over Wallet goes back to: Wallet, or the page Contacts was opened from. */
+  const back = tab === "contacts" ? contactsFrom : "wallet"
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
   const [paying, setPaying] = useState<{ to: PayTo; account: EngineAccount }>()
-  const [explaining, setExplaining] = useState(false)
   /** The activity item whose detail is open. */
   const [detail, setDetail] = useState<ActivityItem>()
+  /** The shell's menu is open. */
+  const [menu, setMenu] = useState(false)
   const screen = screenFor(state, signIn.busy)
+  const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
-  /** Read as Send opens, for its paylink line and the sheet that explains paylinks. */
+  /** Read as Send opens, for its paylink line. */
   const voucher = useVoucherAvailable(engine, screen.name === "home" && tab === "send" && !person)
 
   useEffect(() => {
@@ -60,10 +64,10 @@ export function Root({ engine, testPasskey }: Props) {
   const onSignIn = async () => {
     if (!route) return
     setSignIn({ busy: true })
-    setTab("home")
+    setTab("wallet")
     setPerson(undefined)
-    setExplaining(false)
     setDetail(undefined)
+    setMenu(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
     const reply =
@@ -91,6 +95,18 @@ export function Root({ engine, testPasskey }: Props) {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
+  /** Android's back closes the menu, then someone's page, then a page opened over Wallet. */
+  const pushed = !!person || tab === "request" || tab === "send" || tab === "contacts"
+  useEffect(() => {
+    if (screen.name !== "home" || signOut.leaving || !(menu || pushed) || paying || detail) return
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (menu) setMenu(false)
+      else if (person) setPerson(undefined)
+      else open(back)
+      return true
+    })
+    return () => handler.remove()
+  })
 
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
@@ -127,11 +143,13 @@ export function Root({ engine, testPasskey }: Props) {
         }
         onOpen={setPerson}
         onContacts={openContacts}
-        bare={tab === "contacts" && !person}
+        bare={tab !== "wallet" && tab !== "activity" && !person}
         toEnd={!!person}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
         onSignOut={() => void onSignOut()}
+        menu={menu}
+        onMenu={setMenu}
         sheet={
           paying ? (
             <PaySheet
@@ -140,64 +158,68 @@ export function Root({ engine, testPasskey }: Props) {
               account={state?.account ?? paying.account}
               signedOut={!state?.account}
               feesAboveCap={state?.feesAboveCap === true}
+              hidden={hidden}
               onClose={closePay}
             />
-          ) : explaining ? (
-            <PaylinkInfoSheet voucher={voucher} onClose={() => setExplaining(false)} />
           ) : (
             opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
           )
         }
       >
-        {person ? (
-          <ContactScreen
-            key={person.tag}
-            engine={engine}
-            account={account}
-            person={person}
-            onBack={() => setPerson(undefined)}
-            onRemoved={openContacts}
-            onSend={(tag) => pay({ kind: "tag", tag })}
-            onOpen={setDetail}
-          />
-        ) : (
-          <>
-            {tab === "home" && (
-              <HomeScreen
-                account={account}
-                feesAboveCap={state?.feesAboveCap === true}
-                onReceive={() => open("request")}
-                onSend={() => open("send")}
-                onOpen={setDetail}
-                onViewAll={() => open("activity")}
-              />
-            )}
-            {tab === "activity" && (
-              <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
-            )}
-            {tab === "send" && (
-              <SendScreen
-                contacts={account.contacts}
-                voucher={voucher}
-                onPaylink={() => pay({ kind: "link" })}
-                onExplain={() => setExplaining(true)}
-                onPick={(tag) => pay({ kind: "tag", tag })}
-                onAll={openContacts}
-              />
-            )}
-            {tab === "request" && (
-              <RequestScreen engine={engine} account={account} onBack={() => open("home")} />
-            )}
-            {tab === "contacts" && (
-              <ContactsScreen
-                engine={engine}
-                account={account}
-                onBack={() => open(contactsFrom)}
-                onOpen={setPerson}
-              />
-            )}
-          </>
-        )}
+        {(page, over) =>
+          over && person ? (
+            <ContactScreen
+              key={person.tag}
+              engine={engine}
+              account={account}
+              person={person}
+              onBack={() => setPerson(undefined)}
+              onRemoved={openContacts}
+              onSend={(tag) => pay({ kind: "tag", tag })}
+              onOpen={setDetail}
+            />
+          ) : (
+            <>
+              {page === "wallet" && (
+                <HomeScreen
+                  account={account}
+                  feesAboveCap={state?.feesAboveCap === true}
+                  hidden={hidden}
+                  onHide={(hide) => void engine.request("savePrefs", { hideBalances: hide })}
+                  onReceive={() => open("request")}
+                  onSend={() => open("send")}
+                  onOpen={setDetail}
+                  onViewAll={() => open("activity")}
+                />
+              )}
+              {page === "activity" && (
+                <ActivityScreen activity={account.activity} limit={shown} onOpen={setDetail} />
+              )}
+              {page === "send" && (
+                <SendScreen
+                  engine={engine}
+                  account={account}
+                  voucher={voucher}
+                  onBack={() => open("wallet")}
+                  onPaylink={() => pay({ kind: "link" })}
+                  onPick={(tag) => pay({ kind: "tag", tag })}
+                  onAll={openContacts}
+                />
+              )}
+              {page === "request" && (
+                <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
+              )}
+              {page === "contacts" && (
+                <ContactsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open(back)}
+                  onOpen={setPerson}
+                />
+              )}
+            </>
+          )
+        }
       </Shell>
     )
   }

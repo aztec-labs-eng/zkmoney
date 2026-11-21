@@ -21,3 +21,8 @@ export function useVoucherAvailable(engine: EngineClient, asked: boolean): boole
   }, [engine, asked])
   return voucher
 }
+
+/** Which wording to show, without a voucher then with one: none while the page checks. */
+export function shownVariant(voucher: boolean | undefined): number | undefined {
+  return voucher === undefined ? undefined : Number(voucher)
+}

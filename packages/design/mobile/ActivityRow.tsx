@@ -14,8 +14,8 @@ export interface ActivityRowAction {
   icon?: IconName
 }
 
-/** Where a row's funds stand, which colors its disc: in, out, still on their way, or failed. */
-export type ActivityTone = keyof Palette["tone"]
+/** Where a row's funds stand: in, out, still on their way, or failed, which the last two badge. */
+export type ActivityTone = "credit" | "debit" | keyof Palette["tone"]
 
 export interface ActivityRowProps {
   /** Such as "@ada" or "Deposit". */
@@ -26,7 +26,7 @@ export interface ActivityRowProps {
   amount: string
   /** Its label leads the line under the name, before the time. */
   status?: { label: string; tone: BadgeTone }
-  /** The disc before the name: its glyph, and the tone that colors it and badges its corner. */
+  /** The disc before the name: its glyph, and the tone that badges its corner. */
   mark: { icon: IconName; tone: ActivityTone }
   /** Buttons under the row, such as Share and Copy. */
   actions?: readonly ActivityRowAction[]
@@ -35,9 +35,9 @@ export interface ActivityRowProps {
   accessibilityLabel?: string
 }
 
-const BADGE: Partial<Record<ActivityTone, IconName>> = { pending: "circle-notch", failed: "x-bold" }
+const BADGE: Record<keyof Palette["tone"], IconName> = { pending: "circle-notch", failed: "x-bold" }
 
-/** A transaction's tile in a feed: its disc, who it was with, when, and the amount. */
+/** A transaction's outlined tile in a feed: its disc, who it was with, when, and the amount. */
 export function ActivityRow({
   counterparty,
   timestamp,
@@ -50,15 +50,14 @@ export function ActivityRow({
 }: ActivityRowProps) {
   const styles = useStyles()
   const { color, tone: tones } = usePalette()
-  const look = tones[mark.tone]
-  const badge = BADGE[mark.tone]
+  const badged = mark.tone === "pending" || mark.tone === "failed" ? mark.tone : undefined
   const top = (
     <>
-      <View style={[styles.mark, { backgroundColor: look.fill }]}>
-        <Icon name={mark.icon} size={size.rowGlyph} color={look.glyph} />
-        {badge && "badge" in look && (
-          <View style={[styles.badge, { backgroundColor: look.badge }]}>
-            <Icon name={badge} size={size.badgeIcon} color={color.white} />
+      <View style={styles.mark}>
+        <Icon name={mark.icon} size={size.rowGlyph} color={color.textPrimary} />
+        {badged && (
+          <View style={[styles.badge, { backgroundColor: tones[badged].fill }]}>
+            <Icon name={BADGE[badged]} size={size.badgeIcon} color={tones[badged].glyph} />
           </View>
         )}
       </View>
@@ -121,15 +120,19 @@ export function ActivityRow({
 const useStyles = themedStyles(({ color, gradient }) => ({
   row: {
     gap: space[16],
-    padding: space[16],
+    paddingVertical: space[12],
+    paddingHorizontal: space[16],
     borderRadius: radius[16],
-    backgroundColor: color.tile,
+    borderWidth: 1,
+    borderColor: color.tile,
+    backgroundColor: color.canvas,
   },
   top: { flexDirection: "row", alignItems: "center", gap: space[16] },
   mark: {
     width: size.rowMark,
     height: size.rowMark,
     borderRadius: radius.full,
+    backgroundColor: color.tile,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -141,11 +144,11 @@ const useStyles = themedStyles(({ color, gradient }) => ({
     height: size.rowBadge,
     borderRadius: radius.full,
     borderWidth: 2,
-    borderColor: color.tile,
+    borderColor: color.canvas,
     alignItems: "center",
     justifyContent: "center",
   },
-  who: { flex: 1, gap: space[4] },
+  who: { flex: 1, gap: space[2] },
   credit: { color: color.good },
   struck: { color: color.textSecondary, textDecorationLine: "line-through" },
   actions: { flexDirection: "row", gap: space[12] },

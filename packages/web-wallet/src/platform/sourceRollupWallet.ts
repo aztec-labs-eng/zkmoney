@@ -4,7 +4,7 @@ import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./barretenberg"
 import { SessionChangedError } from "./auth/sessionErrors"
 import type { WebAlphaAuthService } from "./auth/WebAlphaAuthService"
-import { createPxeStore } from "./storage/createPxeStore"
+import { createPxeStore } from "@obsidion/front-core/opfs"
 
 export interface SourceRollupWallet {
   wallet: ObsidionWallet

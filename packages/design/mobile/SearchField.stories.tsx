@@ -13,7 +13,7 @@ function Search({
 }: {
   focused: boolean
   found: boolean
-  /** As Contacts shows it: no button beside it, and no suffix. */
+  /** As a page shows it: a capsule with no button beside it, which a Clear capsule empties. */
   alone?: boolean
 }) {
   const [query, setQuery] = useState(found ? "alice" : "")
@@ -26,8 +26,8 @@ function Search({
         focused={focused}
         onFocusChange={setFocused}
         label="Search"
-        placeholder={alone ? "Search @tag" : "tag"}
-        suffix={alone ? undefined : ".zk.money"}
+        placeholder={alone ? "Search for a @tag" : "Search"}
+        clear={alone ? { label: "Clear", onPress: () => setQuery("") } : undefined}
         alone={alone}
         results={
           found && (

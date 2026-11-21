@@ -1,5 +1,6 @@
 export default {
-  summary: "Upgrade",
+  /** An upgrade that moves only the account's record, after its verb ("Upgrading"). */
+  summary: "@{handle} to the new version",
   repoint: {
     label: "New version",
     title: "A new version of zk.money is live",

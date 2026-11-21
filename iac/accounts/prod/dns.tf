@@ -136,10 +136,6 @@ locals {
       ttl     = 60
       records = ["_59089ad4a6799b1aa24fccb80ea6b844.vhzmpjdqfx.acm-validations.aws."]
     }
-    # "test" is not a delegated subzone (only dev/staging are), so both paylink records are
-    # apex-zone CNAMEs. Targets are Vercel project-specific, not the generic cname.vercel-dns.com.
-    "paylink"      = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
-    "paylink.test" = { ttl = 300, records = ["6a3a40c68afb2c17.vercel-dns-016.com."] }
     # WebAuthn RP origin — serves the .well-known/webauthn related origins.
     "auth" = { ttl = 300, records = ["28cc64c9d0e55255.vercel-dns-016.com."] }
     # Product docs, served by the desktop-download-web Vercel project. The live download.zk.money
