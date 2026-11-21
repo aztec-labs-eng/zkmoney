@@ -197,6 +197,8 @@ export const size = {
   rowButton: 32,
   /** A page dot under the balance. */
   dot: 6,
+  /** The arms of the corners a scanned code lines up in. */
+  viewfinderCorner: 32,
 } as const
 
 /**

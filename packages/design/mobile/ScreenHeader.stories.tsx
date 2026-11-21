@@ -12,3 +12,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Request: Story = {}
+
+export const Closing: Story = {
+  args: { title: "Scan QR code", backLabel: "Close scanner", closes: true },
+}
