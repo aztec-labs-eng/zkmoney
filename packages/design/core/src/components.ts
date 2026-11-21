@@ -78,6 +78,7 @@ export const components = {
   NudgeCard: { web: "NudgeCard" },
   NumberedStepRow: { web: "NumberedStepRow", native: "NumberedStepRow" },
   OnchainPrivacyBanner: { web: "OnchainPrivacyBanner" },
+  PageStack: { native: "PageStack" },
   PaymentMethodGrid: { web: "PaymentMethodGrid" },
   Pill: { native: "Pill" },
   ProfileBackground: { web: "ProfileBackground" },
