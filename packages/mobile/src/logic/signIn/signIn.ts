@@ -22,6 +22,3 @@ export function afterSignIn(reply: EngineReply<"signIn"> | undefined): SignIn {
   if (!reply) return { busy: false, closed: true }
   return reply.ok ? IDLE : { busy: false, failure: reply.failure }
 }
-
-/** The app asked for a passkey since the last sign-out, so the sign-in page stays. */
-export const asked = ({ busy, closed, failure }: SignIn) => busy || !!closed || !!failure

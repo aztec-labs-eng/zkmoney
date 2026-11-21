@@ -177,6 +177,10 @@ export const size = {
   balanceEye: 16,
   /** The disc on the card of the person Send found. */
   foundAvatar: 48,
+  /** The remembered account's disc, which greets a returning launch. */
+  greetingAvatar: 48,
+  /** How far under the top a centered way-in page starts, clear of the brand lockup. */
+  wayInTop: 60,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -197,6 +201,12 @@ export const size = {
   rowButton: 32,
   /** A page dot under the balance. */
   dot: 6,
+  /** A checklist step's circle, and the spinner in its place while the step runs. */
+  stepMark: 22,
+  /** The tick in a done step's circle. */
+  stepCheck: 12,
+  /** The dot in a held-up step's circle. */
+  stepDot: 8,
 } as const
 
 /**

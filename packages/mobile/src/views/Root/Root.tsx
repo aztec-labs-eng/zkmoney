@@ -20,8 +20,8 @@ import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
-import { SignInScreen } from "../SignInScreen/SignInScreen"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
+import { WayInScreen } from "../WayInScreen/WayInScreen"
 
 interface Props {
   engine: EngineClient
@@ -35,6 +35,10 @@ export function Root({ engine, testPasskey }: Props) {
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** The @tag the running or last sign-in asked for: the remembered account's, none for any passkey. */
+  const [signingInAs, setSigningInAs] = useState<string>()
+  /** The launch asked for the remembered account's passkey without a tap. */
+  const [askedEarly, setAskedEarly] = useState(false)
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -51,7 +55,7 @@ export function Root({ engine, testPasskey }: Props) {
   const [detail, setDetail] = useState<ActivityItem>()
   /** The shell's menu is open. */
   const [menu, setMenu] = useState(false)
-  const screen = screenFor(state, signIn)
+  const screen = screenFor(state)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -63,6 +67,7 @@ export function Root({ engine, testPasskey }: Props) {
   const onSignIn = async (credentialId?: string) => {
     if (!route) return
     setSignIn(asking(Date.now()))
+    setSigningInAs(credentialId ? remembered?.tag : undefined)
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
@@ -82,6 +87,16 @@ export function Root({ engine, testPasskey }: Props) {
     setSignOut({ leaving: true })
     setSignOut(afterSignOut(await engine.request("signOut", null)))
   }
+
+  // A returning launch asks for the remembered account's passkey at once, while the wallet starts.
+  // It waits for the page's first state, which names the network: no build signs in on mainnet.
+  const early = !askedEarly && !!remembered && route?.kind === "prompt"
+  const askNow = early && !!state && !state.account
+  useEffect(() => {
+    if (!askNow || !remembered) return
+    setAskedEarly(true)
+    void onSignIn(remembered.credentialId)
+  }, [askNow])
 
   const closePay = useCallback(() => setPaying(undefined), [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
@@ -109,7 +124,7 @@ export function Root({ engine, testPasskey }: Props) {
 
   if (screen.name === "outdated") {
     const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
-    return <BootScreen engine={engine} notHosted={protocols} />
+    return <BootScreen notHosted={protocols} />
   }
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -224,16 +239,18 @@ export function Root({ engine, testPasskey }: Props) {
       </Shell>
     )
   }
-  if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />
+  if (notHosted) return <BootScreen notHosted={notHosted} />
   return (
-    <SignInScreen
-      route={route?.kind}
-      busy={signIn.busy}
-      failure={signIn.failure}
+    <WayInScreen
+      state={state}
+      signIn={signIn}
+      remembered={remembered?.tag}
+      early={early}
+      signingInAs={signingInAs}
       dataStayed={signOut.dataStayed}
-      tag={remembered?.tag}
+      route={route?.kind}
       onSignIn={() => void onSignIn(remembered?.credentialId)}
-      onAnotherPasskey={() => void onSignIn()}
+      onAnyPasskey={() => void onSignIn()}
     />
   )
 }
