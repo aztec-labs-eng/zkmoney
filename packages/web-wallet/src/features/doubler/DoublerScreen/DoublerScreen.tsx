@@ -151,7 +151,7 @@ export function DoublerScreen({
           config={config}
           maxTransfer={snapshot.maxTransfer}
           lostFlip={game.stake > 0n && revealed !== undefined && !revealed.playerWon}
-          now={now}
+          chainNow={snapshot.chainNow}
         />
       )}
       {s.sheet && s.offered !== undefined && (

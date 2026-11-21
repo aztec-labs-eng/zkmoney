@@ -85,10 +85,8 @@ test("doubler: close an idle pot, then withdraw it", async ({ context, page }) =
   const before = await treasury(page)
   console.log(`[close-qa] lost flip settled: pot ${pot}, treasury ${before}`)
 
-  // 48 hours on the chain, and on the page's clock, which decides when the button shows.
+  // 48 hours on the chain's clock, which the button reads.
   await warpChainBy(HOURS_48 + 120)
-  await page.clock.setFixedTime(new Date((await chainNow()) * 1000 + 60_000))
-  await page.reload()
   await expect(page.getByTestId("doubler-expire")).toBeVisible({ timeout: FLOW_TIMEOUT })
   await page.getByTestId("doubler-expire").click()
   // The pot joins the treasury, which seeds a fresh pot from it.

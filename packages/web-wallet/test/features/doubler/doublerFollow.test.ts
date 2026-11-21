@@ -203,6 +203,7 @@ describe("openDoublerFlow: withdrawing a pot game's pot", () => {
       game: async () => game,
       config: async () => config,
       maxTransfer: async () => undefined,
+      chainTime: async () => 0n,
       pending: async () =>
         over.pending
           ? { flip: 4n, stake: over.stake, heads: true, mine: true, betBlock: 1, targetRound: 1n }
@@ -296,6 +297,7 @@ describe("openDoublerFlow: a play while this account's claim runs", () => {
       game: async () => game,
       config: async () => config,
       maxTransfer: async () => undefined,
+      chainTime: async () => 0n,
       pending: async () => undefined,
       prepare: async () => undefined,
       sweep: async () => 0n,

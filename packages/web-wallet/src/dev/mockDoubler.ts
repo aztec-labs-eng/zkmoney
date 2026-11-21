@@ -281,6 +281,7 @@ function fakeDoubler(def: MockDef, wait: number) {
       await options?.onTxHash?.(txHash, { expiresAtMs: Date.now() + 60_000 })
       return txHash
     },
+    chainTime: async () => now(),
     async expire(options) {
       if (game.stake > 0n) throw new WalletError("doubler.flipPending")
       await sleep(PROVE_MS)

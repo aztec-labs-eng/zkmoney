@@ -38,7 +38,7 @@ export function TreasurySection({
   config,
   maxTransfer,
   lostFlip,
-  now,
+  chainNow,
 }: {
   /** The full link's fragment. */
   fragment: string
@@ -48,8 +48,8 @@ export function TreasurySection({
   maxTransfer: bigint | undefined
   /** The pending flip's round is out and it lost: only a settle, or the next bet, moves the game on. */
   lostFlip: boolean
-  /** The page's wall time, ms. */
-  now: number
+  /** The chain's clock at the last read, ms: the pot's time to live runs on it. */
+  chainNow: number
 }) {
   const session = useSession()
   const address = useStore(session.identity, (s) => s.value?.address)
@@ -89,7 +89,7 @@ export function TreasurySection({
         />
       </>
     )
-  else if (retireAt !== undefined && now >= retireAt)
+  else if (retireAt !== undefined && chainNow >= retireAt)
     closing = (
       <PrimaryGradientButton
         title={fmt(copy.expire, { pot: doublerAmount(game.pot) })}
@@ -102,7 +102,10 @@ export function TreasurySection({
   else if (retireAt !== undefined)
     closing = (
       <p className={styles.note} data-testid="doubler-expire-wait">
-        {fmt(copy.expireWait, { pot: doublerAmount(game.pot), time: countdown(retireAt - now) })}
+        {fmt(copy.expireWait, {
+          pot: doublerAmount(game.pot),
+          time: countdown(retireAt - chainNow),
+        })}
       </p>
     )
 
