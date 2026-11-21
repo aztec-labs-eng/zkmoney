@@ -144,7 +144,14 @@ export function DoublerScreen({
         onShowFlip={flow.showFlip}
       />
       <HistorySection fragment={fragment} flips={game.flips} variant={config.variant} />
-      {account && <TreasurySection fragment={fragment} game={game} config={config} />}
+      {account && (
+        <TreasurySection
+          fragment={fragment}
+          game={game}
+          config={config}
+          maxTransfer={snapshot.maxTransfer}
+        />
+      )}
       {s.sheet && s.offered !== undefined && (
         <SideSheet
           pot={s.offered}

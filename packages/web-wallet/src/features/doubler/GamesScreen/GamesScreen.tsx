@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { base64UrlToBytes, doublerLinkOfSeed, encodeDoublerInline } from "@obsidion/sdk"
-import { GradientText, Icon, RowChevron, SettingsRow, Spinner } from "@obsidion/web-ds"
+import { GradientText, RowChevron, SettingsRow, Spinner } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
@@ -87,23 +87,6 @@ export function GamesScreen() {
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
-        <button
-          type="button"
-          className="zkm-btn-reset ww-send-option"
-          onClick={() => navigate("/doubler/new")}
-          data-testid="games-start"
-        >
-          <span className={styles.optionBody}>
-            <span className="ww-send-option__icon">
-              <Icon name="coins" size={24} color="#fff" />
-            </span>
-            <span className="ww-send-option__text">
-              <span>{copy.start}</span>
-              <span>{copy.startLine}</span>
-            </span>
-          </span>
-          <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-        </button>
         <section className={styles.section} data-testid="games-yours">
           <span className="ww-contacts__label">{copy.yours}</span>
           {yours}

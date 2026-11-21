@@ -36,11 +36,14 @@ export function TreasurySection({
   fragment,
   game,
   config,
+  maxTransfer,
 }: {
   /** The full link's fragment. */
   fragment: string
   game: DoublerGame
   config: DoublerConfig
+  /** The most the token moves in one transfer: a bigger withdrawal is taken in parts. */
+  maxTransfer: bigint | undefined
 }) {
   const session = useSession()
   const address = useStore(session.identity, (s) => s.value?.address)
@@ -51,10 +54,13 @@ export function TreasurySection({
 
   const atomic = atomicOf(amount)
   const over = atomic > game.treasury
-  const canWithdraw = atomic > 0n && !over && !s.withdrawing
+  const overCap = maxTransfer !== undefined && atomic > maxTransfer
+  const canWithdraw = atomic > 0n && !over && !overCap && !s.withdrawing
   const withdraw = () => canWithdraw && void flow.withdraw(atomic)
   const open = () => {
-    setAmount(formatUnits(game.treasury, DEFAULT_DECIMALS))
+    const most =
+      maxTransfer !== undefined && maxTransfer < game.treasury ? maxTransfer : game.treasury
+    setAmount(formatUnits(most, DEFAULT_DECIMALS))
     flow.openSheet()
   }
   const close = s.withdrawing ? undefined : flow.closeSheet
@@ -96,7 +102,13 @@ export function TreasurySection({
               value={amount}
               onChange={(v) => setAmount(decimalInput(v))}
               onSubmit={withdraw}
-              error={over ? copy.overTreasury : undefined}
+              error={
+                over
+                  ? copy.overTreasury
+                  : overCap && maxTransfer !== undefined
+                  ? fmt(copy.overCap, { cap: doublerAmount(maxTransfer) })
+                  : undefined
+              }
             />
             <div>
               <ConfirmationSheetDetailRow

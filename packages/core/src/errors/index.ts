@@ -216,6 +216,8 @@ export type ErrorCode =
   | "doubler.notOpened"
   /** A win on this pot would pay out more than the token moves in one transfer, so the wallet refuses the bet. */
   | "doubler.overTransferCap"
+  /** A withdrawal of more than the token moves in one transfer: it is taken in parts. */
+  | "doubler.overWithdrawCap"
   | "timeout"
   | "aborted"
   /** A broken programmer assumption; `detail` names it. */

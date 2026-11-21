@@ -847,6 +847,10 @@ export async function createDoublerClient(
       throw new WalletError("doubler.notHolder", "a classic game pays its wins out")
     }
     if (game.stake !== 0n) throw new WalletError("doubler.flipPending", `flip ${game.flips}`)
+    const cap = await maxTransfer()
+    if (cap !== undefined && game.pot > cap) {
+      throw new WalletError("doubler.overWithdrawCap", `pot ${game.pot}, cap ${cap}`)
+    }
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
     const nonce = Fr.random()
@@ -920,6 +924,10 @@ export async function createDoublerClient(
       chainInfoFields(wallet),
     ])
     assertTreasuryWithdrawal(config, game, main, amount)
+    const cap = await maxTransfer()
+    if (cap !== undefined && amount > cap) {
+      throw new WalletError("doubler.overWithdrawCap", `${amount} over ${cap}`)
+    }
     // Sponsored calls run with the FPC as msg_sender, so the admin authorizes it through the batch's intents.
     const call = doubler.methods.withdraw_treasury!(main, main, amount, Fr.random())
     // The passkey prompt first: it has to land inside the click's user-activation window.

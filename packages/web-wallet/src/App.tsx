@@ -41,7 +41,6 @@ import { claimChosenName } from "./features/onboarding/oxideOnboarding"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
-import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
@@ -479,15 +478,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     </Route>
                                     <Route element={<ActionGate action="link" />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
-                                      <Route
-                                        path="doubler/new"
-                                        element={
-                                          <>
-                                            <GamesScreen />
-                                            <NewDoublerScreen />
-                                          </>
-                                        }
-                                      />
                                       {DevMock && (
                                         <Route
                                           path="dev/mock/game/:name?"
