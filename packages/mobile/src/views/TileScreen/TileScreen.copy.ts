@@ -56,7 +56,7 @@ export const copy = {
     "Your first sign-in on this phone reads your history from the network. This can take a few minutes. Keep zk.money open. It pauses when you switch apps.",
   /** The sheet for someone who isn't the remembered account. */
   notYouLine: "This phone remembers the last account that logged in.",
-  createLine: "Opens the web wallet, where you pick a @tag and save a passkey",
+  createLine: "Opens the web wallet to sign up",
   forget: (tag: string) => `Forget @${tag} on this phone`,
   forgetLine: "Log in with any passkey next time",
   terms: "TERMS AND CONDITIONS",
