@@ -19,7 +19,6 @@ import {
 import { filterContacts, recentOf, rowWords, typedTag } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { shownVariant } from "../PaySheet/useVoucherAvailable"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 import { copy } from "./SendScreen.copy"
 
@@ -33,7 +32,6 @@ const RECENT = 4
 export function SendScreen({
   engine,
   account,
-  voucher,
   onBack,
   onPaylink,
   onPick,
@@ -41,8 +39,6 @@ export function SendScreen({
 }: {
   engine: EngineClient
   account: EngineAccount
-  /** Whether a paylink made now can carry a voucher; undefined while the page checks. */
-  voucher?: boolean
   onBack(): void
   onPaylink(): void
   /** Pays someone by their tag. */
@@ -71,7 +67,6 @@ export function SendScreen({
     Keyboard.dismiss()
     onPick(tag)
   }
-  const shown = shownVariant(voucher)
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -83,9 +78,9 @@ export function SendScreen({
           <ListRow
             leading={<Disc icon="link" size={size.optionMark} shape="tile" />}
             title={copy.paylink}
-            subtitle={{ variants: copy.paylinkLine, shown }}
+            subtitle={copy.paylinkLine}
             accessibilityLabel={copy.paylink}
-            accessibilityHint={shown === undefined ? undefined : copy.paylinkLine[shown]}
+            accessibilityHint={copy.paylinkLine}
             onPress={onPaylink}
           />
         </View>
