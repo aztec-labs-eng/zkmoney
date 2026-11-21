@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EngineState } from "@obsidion/mobile-engine/protocol"
+import { afterSignIn, asking, IDLE, type SignIn } from "../signIn/signIn.ts"
 import { screenFor, type AppScreen } from "./screen.ts"
 
 const page = {
@@ -22,25 +23,28 @@ const ENGINE: AppScreen = { name: "engine" }
 const UNVERSIONED = { ...READY, account, protocol: undefined } as unknown as EngineState
 const NEWER = { ...READY, account, protocol: 2 } as unknown as EngineState
 
-const cases: [what: string, state: EngineState | undefined, signingIn: boolean, AppScreen][] = [
-  ["a page that has posted nothing", undefined, false, ENGINE],
-  ["a wallet that is starting", LOADING, false, ENGINE],
-  ["a wallet that failed to start", FAILED, false, ENGINE],
-  ["a ready wallet with no account", READY, false, SIGN_IN],
-  ["a signed-in account", { ...READY, account }, false, HOME],
-  ["a wallet that restarts during a sign-in", LOADING, true, SIGN_IN],
-  ["an account whose wallet is restarting", { ...LOADING, account }, false, HOME],
-  [
-    "a page with no protocol version",
-    UNVERSIONED,
-    false,
-    { name: "outdated", protocol: undefined },
-  ],
-  ["a page of a newer protocol", NEWER, true, { name: "outdated", protocol: 2 }],
+const RUNNING = asking(0)
+const CLOSED = afterSignIn(undefined)
+const REFUSED = afterSignIn({ ok: false, failure: { code: "passkey.none" } })
+
+const cases: [what: string, state: EngineState | undefined, signIn: SignIn, AppScreen][] = [
+  ["a page that has posted nothing", undefined, IDLE, ENGINE],
+  ["a wallet that is starting", LOADING, IDLE, ENGINE],
+  ["a wallet that failed to start", FAILED, IDLE, ENGINE],
+  ["a ready wallet with no account", READY, IDLE, SIGN_IN],
+  ["a signed-in account", { ...READY, account }, IDLE, HOME],
+  ["a wallet that restarts during a sign-in", LOADING, RUNNING, SIGN_IN],
+  ["an account whose wallet is restarting", { ...LOADING, account }, IDLE, HOME],
+  ["a sign-in asked before the page posts", undefined, RUNNING, SIGN_IN],
+  ["a passkey sheet closed while the wallet starts", LOADING, CLOSED, SIGN_IN],
+  ["a sign-in that failed while the wallet starts", FAILED, REFUSED, SIGN_IN],
+  ["an account that opened during a sign-in", { ...LOADING, account }, RUNNING, HOME],
+  ["a page with no protocol version", UNVERSIONED, IDLE, { name: "outdated", protocol: undefined }],
+  ["a page of a newer protocol", NEWER, RUNNING, { name: "outdated", protocol: 2 }],
 ]
 
-for (const [what, state, signingIn, screen] of cases) {
+for (const [what, state, signIn, screen] of cases) {
   test(`${what} shows the ${screen.name} screen`, () => {
-    assert.deepEqual(screenFor(state, signingIn), screen)
+    assert.deepEqual(screenFor(state, signIn), screen)
   })
 }
