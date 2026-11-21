@@ -171,7 +171,7 @@ export function LandingScreen({
               </View>
               {logIn}
               <View style={styles.links}>
-                <TextButton label={copy.anotherPasskey} onPress={onAnotherPasskey} />
+                {!off && <TextButton label={copy.anotherPasskey} onPress={onAnotherPasskey} />}
                 {onCreate && <TextButton label={copy.create} onPress={onCreate} />}
               </View>
             </View>

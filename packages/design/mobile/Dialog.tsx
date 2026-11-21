@@ -50,12 +50,12 @@ export function Dialog({ title, busy, aside, onClose, children }: DialogProps) {
   }, [onClose])
   const scale = reduced ? 1 : shown.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] })
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: shown }]}>
-      <Animated.View
-        accessibilityViewIsModal
-        onAccessibilityEscape={onClose}
-        style={[styles.card, { transform: [{ scale }] }]}
-      >
+    <Animated.View
+      accessibilityViewIsModal
+      onAccessibilityEscape={onClose}
+      style={[StyleSheet.absoluteFill, styles.scrim, { opacity: shown }]}
+    >
+      <Animated.View style={[styles.card, { transform: [{ scale }] }]}>
         <View style={styles.head}>
           {busy && <GradientSpinner size={size.dialogSpinner} />}
           <Text variant="page" accessibilityRole="header" style={styles.title}>
