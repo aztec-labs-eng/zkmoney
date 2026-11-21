@@ -17,7 +17,6 @@ import {
   isNativeEth,
   isZeroAddress,
   l2ExplorerTxEffectsBase,
-  memoryStore,
   normalizeTag,
   rebuildPaylinks,
   selectContactDirectory,
@@ -29,7 +28,8 @@ import {
   type Database,
   type FeedItem,
   type FeedSources,
-  type OperationRecord,
+  type Operations,
+  type Paylinks,
   type ReadonlyStore,
   type RecordSet,
   type RegistryTagResolution,
@@ -39,6 +39,7 @@ import {
   type TransferScanPass,
 } from "@obsidion/front-core/headless"
 import {
+  decodePaylinkInline,
   PaylinkService,
   type ContractService,
   type ObsidionAccount,
@@ -48,13 +49,19 @@ import {
 } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
+import { paylinkFragment } from "./payments"
 
 /** Link statuses turn on wall time, such as a claim window's end. */
 const CLOCK_MS = 60_000
 
-/** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
-const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
-  operations: { records: [], loaded: true, failed: false },
+/**
+ * The sources the page has none of: it keeps no requests, withdrawals or moves. Its one operation is
+ * a link's take-back.
+ */
+const none = (): Omit<
+  FeedSources,
+  "rows" | "links" | "deposits" | "catchingUp" | "now" | "operations"
+> => ({
   requests: [],
   requestsLoaded: true,
   withdrawals: { records: [], hydrated: true },
@@ -87,6 +94,11 @@ export interface ActivityDeps {
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contact book, which names a transfer's other side and files a new sender. */
   contacts: Contacts
+  /** The account's operations: a take-back's record is its refund's row. */
+  operations: Operations
+  /** The chain's seconds: a link offers no take-back until they are read. */
+  chainNow: ReadonlyStore<number | undefined>
+  /** The address a rebuilt link is stored at: the whole link, which its take-back decodes. */
   linkFor(params: RecoveredPaylinkParams): string
 }
 
@@ -98,6 +110,8 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** The account's transfers, newest first. */
   transactions: ReadonlyStore<RecordSet<Transaction>>
+  /** The links the account made, which a take-back reads and marks. */
+  paylinks: Paylinks
 }
 
 export function openActivity(deps: ActivityDeps): AccountActivity {
@@ -124,9 +138,6 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
   const empty = none()
-  const noOperations = {
-    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
-  }
 
   const transactions = transfers.where("time", { reverse: true })
   const sources = derived(
@@ -134,27 +145,30 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
       transactions,
       links.view,
       deps.deposits.view,
+      deps.operations.view,
       catchUp.status,
       createClock(CLOCK_MS, deps.now),
     ] as const,
-    (rows, links, deposits, catchingUp, now): FeedSources => ({
+    (rows, links, deposits, operations, catchingUp, now): FeedSources => ({
       ...empty,
       rows,
       links,
       deposits,
+      operations,
       catchingUp,
       now,
     }),
   )
   const list = derived(
-    [sources, deps.contacts.view] as const,
-    (sources, book): EngineActivity => {
+    [sources, deps.contacts.view, deps.chainNow] as const,
+    (sources, book, chainNowSec): EngineActivity => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
         registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
+        ...(chainNowSec !== undefined && { chainNowSec }),
       })
       return {
         items: activityItems(feed.items, (hash) => `${explorer}${hash}`),
@@ -194,7 +208,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         {
           checkSpent: checkSpentViaPaylinkService(paylinks),
           links,
-          operations: noOperations,
+          operations: deps.operations,
           transfers,
         },
         wallet.networkId,
@@ -204,10 +218,22 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     },
     list,
     transactions,
+    paylinks: links,
   }
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
+
+/** A stored link as it is shared: in its short form when its create announced one. */
+function shareUrl(stored: string): string | undefined {
+  const at = stored.indexOf("#")
+  try {
+    return `${stored.slice(0, at + 1)}${paylinkFragment(decodePaylinkInline(stored.slice(at + 1)))}`
+  } catch {
+    // A link stored before the page kept whole links is its short form already.
+    return stored
+  }
+}
 
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
@@ -261,6 +287,7 @@ export function activityItems(
       }
       case "link": {
         const { link, view } = item
+        const url = view.canShare && link.paylink ? shareUrl(link.paylink) : undefined
         return [
           {
             ...base,
@@ -272,8 +299,10 @@ export function activityItems(
             created: true,
             title: view.title,
             ...(view.statusLabel && { label: view.statusLabel }),
-            ...(view.canShare && link.paylink && { url: link.paylink }),
+            ...(url && { url }),
             ...(link.untilClaimable !== undefined && { claimableUntil: link.untilClaimable }),
+            ...(item.creatorAction && { recovery: item.creatorAction }),
+            ...(link.refundableUntil !== undefined && { refundableUntil: link.refundableUntil }),
           },
         ]
       }

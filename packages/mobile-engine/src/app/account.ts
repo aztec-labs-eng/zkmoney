@@ -3,14 +3,23 @@
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { loadOxideDeployment, type PinnedOxideDeployment } from "@obsidion/core/oxide"
+import {
+  loadOxideDeployment,
+  oxideManifestDeployments,
+  pinnedEntryPolicy,
+  type OxideDeployment,
+  type PinnedOxideDeployment,
+} from "@obsidion/core/oxide"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import {
+  chainClock,
   claimSipaDeposits,
   createContacts,
+  createOperations,
   createOxideL1Reader,
   createOxideTeeSignerSource,
   createSipaDeposits,
+  createSubscriptionChecks,
   deploymentScanRange,
   deploymentScans,
   deriveBootstrapKey,
@@ -19,17 +28,26 @@ import {
   memoryStore,
   openTeeSigner,
   portalTokenImmutables,
+  RAIL_REGISTERED,
+  registeredRailSponsor,
   resolveTagViaRegistry,
+  rollupScanFloor,
   scanSipaDeposits,
   setupSipaDiscovery,
   sipaRows,
+  subscriptionKey,
   within,
   type Database,
+  type OxideIdentityDeps,
+  type Prover,
   type QueryFactory,
+  type RegisteredRailDeps,
   type SipaRow,
 } from "@obsidion/front-core/headless"
 import {
+  claimSponsorRail,
   DEFAULT_CONTRACTS,
+  encodePaylinkInline,
   PaylinkService,
   TokenService,
   WebAuthnAlphaAuthProvider,
@@ -37,17 +55,19 @@ import {
   readClaimFpcIdentityCatalog,
   readDeploymentTable,
   sipaNullifierHidingKey,
+  type ClaimSponsorContext,
+  type ObsidionAccount,
   type ObsidionWallet,
   type OxideTokenImmutables,
 } from "@obsidion/sdk"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
-import { defineChain, erc20Abi, type Address, type PublicClient } from "viem"
+import { defineChain, erc20Abi, type Address, type Hex, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { PasskeyAssertion } from "../protocol"
 import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { openContacts } from "./contacts"
-import { openPayments, paylinkUrl } from "./payments"
+import { openPayments } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
 
@@ -75,6 +95,8 @@ export interface WalletContext {
 export interface PageDeps {
   query: QueryFactory
   now: () => number
+  /** The page's one prover: every send of the wallet takes its turn on it. */
+  prover: Prover
   sign?: NativeSign
 }
 
@@ -127,29 +149,99 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   })
   TokenService.setImmutablesSource((token) => tokenImmutables(token.toString()).read())
 
+  /** Every deployment the manifest lists, which bound the scans about the rollup. */
+  const manifestDeployments = page.query<[], OxideDeployment[]>("manifestDeployments", {
+    load: async () => {
+      const { manifestUrl } = ctx.oxide
+      const response = await fetch(manifestUrl)
+      if (!response.ok)
+        throw new WalletError("unknown", `oxide manifest HTTP ${response.status} (${manifestUrl})`)
+      return oxideManifestDeployments(await response.json(), pinnedEntryPolicy({ network }))
+    },
+  })
+  const subscriptions = createSubscriptionChecks(page.query)
+  /**
+   * The chain's seconds, read every few seconds while the page lists the account's activity: a
+   * link offers no take-back without them.
+   */
+  const chainNow = chainClock(page.query, { ready: async () => wallet })
+
   /** The profile's bridge, as the manifest loader completes it: mainnet's entry names no domain. */
   const pinnedTuple = async () => (await deployment().read()).pinned.tuple
 
-  /** What names an account on Ethereum, for this rollup alone. */
-  const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
+  /** What names an account on Ethereum, for this rollup alone: every ClaimFPC generation it publishes. */
+  const identity = async (tuple: OxideEnvTuple) => {
     const { rollupVersion } = ctx
     const bindings = await readClaimFpcIdentityCatalog(wallet, contracts)
     return {
-      deriveAddress: async (msk, passkeys) =>
-        (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
-      identity: {
-        reader: createOxideL1Reader(l1),
-        registry: required(tuple, "registry") as Address,
+      reader: createOxideL1Reader(l1),
+      registry: required(tuple, "registry") as Address,
+      rollupVersion,
+      catalog: bindings.map((binding) => ({
+        fpcAddress: binding.fpcAddress,
+        accountFactory: binding.accountFactory as Address,
+        namePortal: binding.namePortal as Address,
         rollupVersion,
-        catalog: bindings.map((binding) => ({
-          fpcAddress: binding.fpcAddress,
-          accountFactory: binding.accountFactory as Address,
-          namePortal: binding.namePortal as Address,
-          rollupVersion,
-        })),
+      })),
+    } satisfies OxideIdentityDeps
+  }
+
+  /** What names an account on Ethereum, for this rollup alone. */
+  const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => ({
+    deriveAddress: async (msk, passkeys) =>
+      (await wallet.deriveAccountAddress(msk, passkeys)).toString(),
+    identity: await identity(tuple),
+    ensDomain: required(tuple, "ensDomain"),
+  })
+
+  /**
+   * What the registered rail reads for `account`, which the sign-in's keys sign for: the chain, the
+   * name the account holds and the portal's message about it. The account pays its own batches.
+   */
+  const railDeps = (
+    tuple: OxideEnvTuple,
+    found: SignedIn,
+    account: ObsidionAccount,
+  ): RegisteredRailDeps => {
+    const owns = (other: ObsidionAccount) =>
+      same(other.getAddress().toString(), account.getAddress().toString())
+    return {
+      subscriptionChecks: subscriptions,
+      wallet,
+      contractService: contracts,
+      accounts: async () => ({ payer: account, acting: account }),
+      ownsAccount: async (other) => owns(other),
+      keys: async (other) => {
+        if (!owns(other))
+          throw new WalletError("invariant", "the signed-in keys sign for no other account")
+        return { secretKey: found.msk, pubkeyHex: `0x${found.pubkeyHex}` }
       },
-      ensDomain: required(tuple, "ensDomain"),
+      generations: () => identity(tuple),
+      token: async () => required(tuple, "l2Token"),
+      gateChain: () => ({
+        publicClient: l1Scans,
+        portal: ctx.oxide.portal as Hex,
+        l1ChainId,
+        scanFloor: (rollupVersion) =>
+          rollupScanFloor({ manifestDeployments: manifestDeployments() }, l1Scans, rollupVersion),
+      }),
     }
+  }
+
+  /** The ClaimFPC a batch of the account's rides on the registered rail, as the web wallet's does. */
+  const registeredSponsor = async (rail: RegisteredRailDeps) => {
+    const loaded = await claimSponsorRail(wallet, contracts, RAIL_REGISTERED)
+    if (loaded.rail.gate !== "registration") {
+      throw new WalletError(
+        "config.invalid",
+        `the ${RAIL_REGISTERED} rail gates on ${loaded.rail.gate}, which this page cannot satisfy`,
+      )
+    }
+    return registeredRailSponsor(rail, {
+      ...loaded,
+      railName: RAIL_REGISTERED,
+      accounts: await rail.accounts(loaded.sponsor),
+    })
   }
 
   /**
@@ -247,6 +339,32 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const resolveTag = (tag: string) => resolveTagViaRegistry(tag, { ...registry, tuple })
     const accountDb = ctx.saved.scoped(`activity/${recipient.toString()}/`)
     const book = createContacts({ db: accountDb, now: page.now })
+    const operations = createOperations({ db: accountDb, now: page.now })
+    const activity = openActivity({
+      db: accountDb,
+      now: page.now,
+      wallet,
+      account,
+      token: main,
+      info: { address: mainAddress, symbol, decimals },
+      contracts,
+      deposits: store,
+      masterSecret: found.msk,
+      ...(found.tag && { tag: found.tag }),
+      network,
+      nodeUrl: ctx.nodeUrl,
+      resolveTag,
+      contacts: book,
+      operations,
+      chainNow,
+      linkFor: (params) => `${ctx.linkOrigin}/link#${encodePaylinkInline(params)}`,
+    })
+    const rail = railDeps(tuple, found, account)
+    /** A subscribe the take-back carried landed, so the next batch rides without asking again. */
+    const subscribed = (paid: ClaimSponsorContext) => {
+      if (paid.subscribe)
+        subscriptions.landed(subscriptionKey(account, paid.fpcAddress, paid.railId))
+    }
     const payments = openPayments({
       node: wallet.node,
       account,
@@ -263,24 +381,28 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       now: page.now,
-    })
-
-    const activity = openActivity({
-      db: accountDb,
-      now: page.now,
-      wallet,
-      account,
-      token: main,
-      info: { address: mainAddress, symbol, decimals },
-      contracts,
-      deposits: store,
-      masterSecret: found.msk,
-      ...(found.tag && { tag: found.tag }),
-      network,
-      nodeUrl: ctx.nodeUrl,
-      resolveTag,
-      contacts: book,
-      linkFor: (params) => paylinkUrl(ctx.linkOrigin, params),
+      recovery: async () => ({
+        wallet,
+        account,
+        tokenService: main,
+        contractService: contracts,
+        teeSigner: await connected(),
+        links: { paylinks: activity.paylinks, operations, db: accountDb },
+        progress: page.prover.progress,
+        paylinks: (services) =>
+          new PaylinkService(
+            services.wallet,
+            services.account,
+            services.tokenService,
+            services.contractService,
+            undefined,
+            services.teeSigner,
+          ),
+        sponsor: () => registeredSponsor(rail),
+        landed: subscribed,
+        // The page lists no retired deployment, so a link on another token has none to refund on.
+        historic: async () => undefined,
+      }),
     })
     const contacts = openContacts({
       book,
@@ -293,6 +415,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       ...payments,
       activity,
       contacts,
+      operations,
       address: recipient.toString(),
       ...(found.tag && { tag: found.tag }),
       async replayDeposits(signal, reread) {

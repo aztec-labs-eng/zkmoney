@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryBackend, openDatabase, queries } from "@obsidion/front-core/headless"
+import { createProver, memoryBackend, openDatabase, queries } from "@obsidion/front-core/headless"
 import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
@@ -27,6 +27,8 @@ function openPage() {
   // In memory: the runtime's backoffs. What the web wallet keeps on disk opens with the PXE's data.
   const db = openDatabase(memoryBackend())
   const query = queries({ pace, visible, now })
+  // The page's one prover: each send of the wallet takes its turn on it, and reports its stages.
+  const prover = createProver({ now })
   const prove = nativeProve(window, __AZTEC_MAJOR__)
   const storeKey = nativeStoreKey(window)
   const engine = createEngine({
@@ -34,7 +36,9 @@ function openPage() {
     network: config.network,
     threads: globalThis.crossOriginIsolated === true,
     prover: prove ? "native" : "wasm",
-    boot: () => bootWallet(config, { query, now, sign: nativeSign(window) }, { prove, storeKey }),
+    boot: () =>
+      bootWallet(config, { query, now, prover, sign: nativeSign(window) }, { prove, storeKey }),
+    gate: prover,
     query,
     lifecycle,
     runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },

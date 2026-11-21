@@ -5,6 +5,14 @@ import {
   type SipaDeposit,
   type TokenTransaction,
 } from "@obsidion/front-core/headless"
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import {
+  DEFAULT_CONTRACTS,
+  decodeLinkFragment,
+  encodePaylinkInline,
+  LinkKind,
+  randomLinkKey,
+} from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { activityItems } from "../src/app/activity"
 
@@ -140,6 +148,44 @@ describe("activityItems", () => {
     })
     expect(claimed).not.toHaveProperty("url")
     expect(claimed).toMatchObject({ label: "Claimed" })
+  })
+
+  it("offers the take-back the feed reads for a link, with the end of its cancel window", () => {
+    const open = link(true)
+    if (open.kind !== "link") throw new Error("a link")
+    const [offered] = activityItems(
+      [
+        {
+          ...open,
+          creatorAction: "cancel",
+          link: { ...open.link, refundableUntil: 1_850_000_000 },
+        },
+      ],
+      url,
+    )
+    expect(offered).toMatchObject({ recovery: "cancel", refundableUntil: 1_850_000_000 })
+    expect(activityItems([link(true)], url)[0]).not.toHaveProperty("recovery")
+  })
+
+  it("shares a link stored whole in the short form its create announced", () => {
+    const { seed } = randomLinkKey()
+    const whole = encodePaylinkInline({
+      secret: new Fr(11n),
+      paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+      fallbackKeyHash: new Fr(12n),
+      classId: new Fr(13n),
+      chainId: 31_337,
+      rollupVersion: 7,
+      seed,
+    })
+    const open = link(true)
+    if (open.kind !== "link") throw new Error("a link")
+    const [shared] = activityItems(
+      [{ ...open, link: { ...open.link, paylink: `https://wallet.test/link#${whole}` } }],
+      url,
+    )
+    const fragment = (shared as { url: string }).url.slice("https://wallet.test/link#".length)
+    expect(decodeLinkFragment(fragment)).toEqual({ kind: LinkKind.Paylink, seed })
   })
 
   it("credits a deposit's net once its fee is known, and shows what never reaches the balance as gross", () => {
