@@ -158,7 +158,14 @@ export function Root({ engine, testPasskey }: Props) {
               onClose={closePay}
             />
           ) : (
-            opened && <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
+            opened && (
+              <TxDetailSheet
+                engine={engine}
+                item={opened}
+                onClose={closeDetail}
+                contact={theirPage}
+              />
+            )
           )
         }
       >
