@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import Svg, { Circle, G, Path, Rect, type CommonPathProps } from "react-native-svg"
-import { icons, redesignIcons, type IconGlyph, type IconShape } from "../core/src/icons"
+import { icons, phoneIcons, redesignIcons, type IconGlyph, type IconShape } from "../core/src/icons"
 
 /**
  * The glyphs the app draws, by the names its screens use: the redesign's, where its artboards draw one, then the web
@@ -24,6 +24,10 @@ const glyphs = {
   "copy": redesignIcons.copy,
   "link": redesignIcons.link,
   "history-clock": redesignIcons["clock-counter-clockwise"],
+  "wallet": redesignIcons.wallet,
+  "shield-check": redesignIcons["shield-check"],
+  "eye": phoneIcons.eye,
+  "eye-off": icons["eye-off"],
   "person": redesignIcons.user,
   "check": redesignIcons["check-bold"],
   "clock": icons.clock,
