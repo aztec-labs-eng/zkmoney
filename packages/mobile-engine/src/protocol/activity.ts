@@ -47,6 +47,13 @@ export type ActivityItem = {
       url?: string
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
+      /**
+       * What `recoverPaylink` does for a link this account made and nobody has claimed: a cancel
+       * inside its refund window, else a reclaim once it expires. Absent until chain time is read.
+       */
+      recovery?: "cancel" | "reclaim"
+      /** When its cancel window closes, in seconds since 1970. */
+      refundableUntil?: number
     }
   | {
       kind: "deposit"
@@ -62,4 +69,9 @@ export interface EngineActivity {
   items: ActivityItem[]
   /** False until the page has read what it stored, so an empty list may not be empty yet. */
   complete: boolean
+}
+
+export interface ActivityRequests {
+  /** Reads the account's links from the chain again now, such as when their screen opens. */
+  recheckLinks: { params: null; result: null }
 }
