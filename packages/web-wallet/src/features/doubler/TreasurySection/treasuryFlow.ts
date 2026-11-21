@@ -1,4 +1,7 @@
-/** The treasury section's commands: hold the withdraw sheet, and withdraw from the game's treasury. */
+/**
+ * The treasury section's commands: hold the withdraw sheet, withdraw from the game's treasury, and close an idle pot:
+ * settle the lost flip only the next bet would settle, then move the pot into the treasury once its time is up.
+ */
 import { memoryStore, type ErrorCode, type ReadonlyStore } from "@obsidion/front-core"
 import { fmt } from "../../../lib/fmt"
 import type { Session } from "../../../session/session"
@@ -11,6 +14,9 @@ export interface TreasuryState {
   sheet: boolean
   withdrawing: boolean
   error?: ErrorCode
+  /** A settle or a move of the pot into the treasury is running. */
+  closing?: boolean
+  closeError?: ErrorCode
 }
 
 export interface TreasuryFlow {
@@ -19,6 +25,8 @@ export interface TreasuryFlow {
   openSheet(): void
   closeSheet(): void
   withdraw(amount: bigint): Promise<void>
+  settle(): Promise<void>
+  expire(): Promise<void>
 }
 
 export function openTreasuryFlow(
@@ -27,6 +35,31 @@ export function openTreasuryFlow(
   fragment: string,
 ): TreasuryFlow {
   const state = memoryStore<TreasuryState>({ sheet: false, withdrawing: false })
+  const close = async (flow: "doubler-settle" | "doubler-expire", summary: string) => {
+    if (state.get().closing) return
+    state.set({ ...state.get(), closing: true, closeError: undefined })
+    try {
+      await runOperation(
+        session,
+        { operationId: crypto.randomUUID(), flow, summary },
+        async (op) => {
+          const client = await session.doubler.client(fragment)
+          if (flow === "doubler-expire") return client.expire(sendOptions(op))
+          await client.settle(sendOptions(op))
+          return undefined
+        },
+        (txHash) => txHash,
+      )
+      state.set({ ...state.get(), closing: false })
+    } catch (e) {
+      state.set({
+        ...state.get(),
+        closing: false,
+        closeError: isFlowCancelled(e) ? undefined : failureCodeOf(e),
+      })
+    }
+    session.doubler.snapshot(fragment).refresh()
+  }
   return {
     state: state.readonly,
     start() {},
@@ -34,6 +67,8 @@ export function openTreasuryFlow(
     closeSheet() {
       if (!state.get().withdrawing) state.set({ sheet: false, withdrawing: false })
     },
+    settle: () => close("doubler-settle", copy.settleSummary),
+    expire: () => close("doubler-expire", copy.expireSummary),
     async withdraw(amount) {
       if (state.get().withdrawing) return
       state.set({ sheet: true, withdrawing: true })

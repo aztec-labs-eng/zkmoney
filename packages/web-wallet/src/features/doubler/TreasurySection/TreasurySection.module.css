@@ -21,3 +21,9 @@
   font-size: 14px;
   text-align: center;
 }
+
+.close {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}

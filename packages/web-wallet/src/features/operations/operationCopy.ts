@@ -274,6 +274,26 @@ export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
     ...failures(false),
   },
   // Proposed copy, pending review.
+  "doubler-settle": {
+    live: "Settling the last flip",
+    settled: "Flip settled",
+    failed: "Couldn't settle the flip",
+    busy: "Waiting for the flip to settle",
+    icon: "arrow.up.right",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Proposed copy, pending review.
+  "doubler-expire": {
+    live: "Moving the pot into the treasury",
+    settled: "Pot moved into the treasury",
+    failed: "Couldn't move the pot",
+    busy: "Waiting for the pot to move",
+    icon: "arrow.down.left",
+    outcome: "operation",
+    ...failures(false),
+  },
+  // Proposed copy, pending review.
   "doubler-withdraw": {
     live: "Withdrawing treasury",
     settled: "Treasury withdrawn",
