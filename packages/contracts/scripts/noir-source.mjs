@@ -21,6 +21,11 @@ const SEARCH_ROOTS = [
   "packages/contracts/doubler/contracts/doubler_contract",
   "packages/contracts/doubler/contracts/pot_doubler",
   "packages/contracts/doubler/contracts/doubler_bet",
+  "packages/contracts/doubler/contracts/red_envelope",
+  "packages/contracts/doubler/contracts/flip_request",
+  "packages/contracts/doubler/contracts/hot_potato",
+  "packages/contracts/long_shot/contracts/long_shot_contract",
+  "packages/contracts/long_shot/contracts/long_shot_bet",
 ]
 // ...and the paths its find(1) prunes.
 const EXCLUDE_PARTS = ["/node_modules/", "/libs/", "/lib/", "/.git/"]

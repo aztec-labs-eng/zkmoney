@@ -1,7 +1,10 @@
 import {
   decodeDoublerInline,
+  decodeHotPotatoInline,
   decodeLinkFragment,
+  decodeLongShotInline,
   decodePaylinkInline,
+  decodeRedEnvelopeInline,
   LinkKind,
 } from "@obsidion/sdk"
 import { decodeRequestInline } from "@obsidion/front-core"
@@ -20,7 +23,7 @@ export function pastedLinkRoute(text: string): string | null {
   if (!fragment) return null
   const short = decodeLinkFragment(fragment)
   if (short) return short.kind === LinkKind.Request ? `/request#${fragment}` : `/link#${fragment}`
-  // A paste that is not a paylink or a doubler may be a request.
+  // A paste that is not a paylink or a game may be a request.
   const paylink = bestEffortSync(() => {
     decodePaylinkInline(fragment)
     return true
@@ -30,6 +33,21 @@ export function pastedLinkRoute(text: string): string | null {
     return true
   }, false)
   if (doubler) return `/link#${fragment}`
+  const envelope = bestEffortSync(() => {
+    decodeRedEnvelopeInline(fragment)
+    return true
+  }, false)
+  if (envelope) return `/link#${fragment}`
+  const hotPotato = bestEffortSync(() => {
+    decodeHotPotatoInline(fragment)
+    return true
+  }, false)
+  if (hotPotato) return `/link#${fragment}`
+  const longShot = bestEffortSync(() => {
+    decodeLongShotInline(fragment)
+    return true
+  }, false)
+  if (longShot) return `/link#${fragment}`
   if (paylink) return `/link#${fragment}`
   try {
     decodeRequestInline(fragment)

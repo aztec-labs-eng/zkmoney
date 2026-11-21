@@ -69,6 +69,7 @@ import {
   createTransferEventSource,
   createWalletSyncSource,
   encodePaylinkInline,
+  type ClaimSponsorContext,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -141,8 +142,13 @@ import { l2TokenService } from "../features/token/l2TokenService"
 import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { sessionDoubler } from "../features/doubler/doublerReads"
+import { sessionRedEnvelope } from "../features/redEnvelope/redEnvelopeReads"
+import { sessionFlipRequests } from "../features/flipRequest/flipRequestReads"
+import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
+import { sessionHotPotato } from "../features/doubler/hotPotato/hotPotatoReads"
+import { sessionLongShot } from "../features/longShot/longShotReads"
 import { WalletError } from "@obsidion/core/errors"
-import { claimSponsorContext } from "../features/registration/claimSponsorship"
+import { claimSponsorContext, noteSubscribed } from "../features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../features/registration/rails"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { loadDepositDisplayFacts, tokenMetadata } from "../features/sipa/loadDepositFacts"
@@ -852,6 +858,94 @@ export function sessionTasks(session: Core) {
     contractService,
   })
   stops.push(readKeysOnDone(keys, rotationView(session), session.identity))
+  /** What reading a game or a flip request takes; a visitor has it too. */
+  const gameReads = async () => ({
+    wallet: await wallet.ready(),
+    contractService: await contractService.ready(),
+  })
+  /** What a doubler or flip request send signs with; null for a visitor, who plays neither. */
+  const gameSigner =
+    account &&
+    (async () => {
+      const kit = await sponsorDeps({ ...session, sipaDiscovery })
+      const [sponsor, teeSigner, masterSecret] = await Promise.all([
+        claimSponsorContext(kit, RAIL_REGISTERED),
+        session.teeSigner.ready(),
+        deps.auth.getSecretKey(),
+      ])
+      if (!masterSecret) throw new WalletError("account.unlockWithPasskey")
+      return {
+        wallet: kit.wallet,
+        contractService: kit.contractService,
+        account: kit.account,
+        masterSecret,
+        sponsor,
+        teeSigner,
+        onSponsored: (used: ClaimSponsorContext) => {
+          if (used.subscribe) noteSubscribed(kit, used.fpcAddress, used.railId)
+          session.oweFpcRefuel({ address: used.fpcAddress, artifact: used.fpcArtifact })
+        },
+      }
+    })
+  /** The network and token an envelope's row files under; null without a token. */
+  const envelopeRowBase =
+    token &&
+    (page.loaders.redEnvelopeRowBase ??
+      (async () => {
+        const [w, info] = await Promise.all([
+          wallet.ready(),
+          token.ready().then((t) => t.fetchTokenInformation()),
+        ])
+        const asset = resolveAssetConstants(deps.page.config.network).DAI
+        return {
+          networkId: w.networkId.toLowerCase(),
+          token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+        }
+      }))
+  /** What the link games' operations run on, filing rows under the account's network and token. */
+  const gameOperator = token && {
+    operations: session.operations,
+    prover: page.prover,
+    rowBase:
+      page.loaders.doublerRowBase ??
+      (async () => {
+        const [w, info] = await Promise.all([
+          wallet.ready(),
+          token.ready().then((t) => t.fetchTokenInformation()),
+        ])
+        const asset = resolveAssetConstants(deps.page.config.network).DAI
+        return {
+          networkId: w.networkId.toLowerCase(),
+          token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+        }
+      }),
+  }
+  const doubler = sessionDoubler({
+    query: page.query,
+    read: gameReads,
+    signer: gameSigner,
+    games: session.doublerGames,
+    now: page.now,
+    seconds: page.seconds,
+    operator: token && {
+      operations: session.operations,
+      prover: page.prover,
+      rowBase:
+        page.loaders.doublerRowBase ??
+        (async () => {
+          const [w, info] = await Promise.all([
+            wallet.ready(),
+            token.ready().then((t) => t.fetchTokenInformation()),
+          ])
+          const asset = resolveAssetConstants(deps.page.config.network).DAI
+          return {
+            networkId: w.networkId.toLowerCase(),
+            token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
+          }
+        }),
+    },
+    fakes: page.loaders,
+  })
   return {
     tasks: [...tasks, ...writers],
     named: {
@@ -967,7 +1061,63 @@ export function sessionTasks(session: Core) {
       /** The sent links' rescan and claim sweep. */
       paylinkSweep: work?.paylinks ?? NO_SWEEP,
       /** Each doubler link's client and game, and opening new games; a visitor cannot play. */
-      doubler: sessionDoubler({
+      doubler,
+      /** Each flip request's flip, and opening requests for a flip; a visitor cannot flip. */
+      flipRequest: sessionFlipRequests({
+        query: page.query,
+        read: gameReads,
+        signer: gameSigner,
+        self: () => session.identity.get().value?.address,
+        operator: token && { operations: session.operations, prover: page.prover },
+        store:
+          signedIn && token && session.flipRequests
+            ? {
+                records: session.flipRequests,
+                requests: signedIn.requests,
+                mintBase:
+                  page.loaders.flipRequestMintBase ??
+                  (async () => {
+                    const identity = session.identity.get().value
+                    const networkId = page.networkId.get()
+                    if (!identity?.handle || !identity.address || !networkId)
+                      throw new WalletError(
+                        "wallet.notReady",
+                        "a flip request needs the account's tag",
+                      )
+                    const info = await (await token.ready()).fetchTokenInformation()
+                    return {
+                      requesterTag: identity.handle,
+                      requesterAddress: identity.address,
+                      tokenAddress: info.address,
+                      tokenDecimals: info.decimals,
+                      tokenSymbol: info.symbol,
+                      networkId,
+                      baseUrl: requestLinkOrigin(deps.page.config.network),
+                    }
+                  }),
+              }
+            : null,
+        reveal: doubler.reveal,
+        now: page.now,
+        seconds: page.seconds,
+        fakes: page.loaders,
+      }),
+      /** Each red envelope link's client and state, opening new envelopes, and following this account's claims. */
+      redEnvelope: sessionRedEnvelope({
+        query: page.query,
+        read: gameReads,
+        signer: gameSigner,
+        envelopes: session.redEnvelopes,
+        now: page.now,
+        seconds: page.seconds,
+        operator: envelopeRowBase && {
+          session: { operations: session.operations, page },
+          rowBase: envelopeRowBase,
+        },
+        fakes: page.loaders,
+      }),
+      /** Each hot potato link's client and state, and opening new games; a visitor watches and plays none. */
+      hotPotato: sessionHotPotato({
         query: page.query,
         read: async () => ({
           wallet: await wallet.ready(),
@@ -990,28 +1140,25 @@ export function sessionTasks(session: Core) {
               masterSecret,
               sponsor,
               teeSigner,
+              onSponsored: (used) => {
+                if (used.subscribe) noteSubscribed(kit, used.fpcAddress, used.railId)
+                session.oweFpcRefuel({ address: used.fpcAddress, artifact: used.fpcArtifact })
+              },
             }
           }),
-        games: session.doublerGames,
+        games: session.hotPotatoGames,
+        now: page.now,
+        fakes: page.loaders,
+      }),
+      /** Each Long shot link's client and game, and opening new games; a visitor cannot play. */
+      longShot: sessionLongShot({
+        query: page.query,
+        read: gameReads,
+        signer: gameSigner,
+        games: session.longShotGames,
         now: page.now,
         seconds: page.seconds,
-        operator: token && {
-          operations: session.operations,
-          prover: page.prover,
-          rowBase:
-            page.loaders.doublerRowBase ??
-            (async () => {
-              const [w, info] = await Promise.all([
-                wallet.ready(),
-                token.ready().then((t) => t.fetchTokenInformation()),
-              ])
-              const asset = resolveAssetConstants(deps.page.config.network).DAI
-              return {
-                networkId: w.networkId.toLowerCase(),
-                token: { ...info, logo: asset.logo, price: asset.price, amount: 0 },
-              }
-            }),
-        },
+        operator: gameOperator,
         fakes: page.loaders,
       }),
     },
@@ -1069,5 +1216,9 @@ declare module "../session/session" {
     sponsoredAllowance: Services["sponsoredAllowance"]
     paylinkSweep: Services["paylinkSweep"]
     doubler: Services["doubler"]
+    redEnvelope: Services["redEnvelope"]
+    flipRequest: Services["flipRequest"]
+    hotPotato: Services["hotPotato"]
+    longShot: Services["longShot"]
   }
 }

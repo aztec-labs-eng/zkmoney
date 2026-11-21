@@ -4,7 +4,9 @@ import { serviceStatus } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
   DEFAULT_CONTRACTS,
+  decodeHotPotatoInline,
   decodeLinkFragment,
+  decodeLongShotInline,
   encodePaylinkInline,
   getHardcodedArtifact,
   LINK_CLASS_REFUSAL,
@@ -26,6 +28,11 @@ import { withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 import { useShortLinkLookup } from "../shortLinks"
 import { chainOf, useSession } from "../../session/session"
+import {
+  HotPotatoLinkView,
+  ShortHotPotatoView,
+} from "../doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
+import { LongShotLinkView, ShortLongShotView } from "../longShot/LongShotLinkView/LongShotLinkView"
 
 /**
  * `/link#fragment` for a paylink (a game's link is `LinkRoute`'s). A short link's fragment is looked up on chain first and replaced by the full
@@ -35,7 +42,25 @@ export function LinkViewScreen() {
   const location = useLocation()
   const fragment = location.hash.replace(/^#/, "")
   const short = useMemo(() => decodeLinkFragment(fragment), [fragment])
+  const hotPotato = useMemo(() => {
+    try {
+      return decodeHotPotatoInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
+  const longShot = useMemo(() => {
+    try {
+      return decodeLongShotInline(fragment)
+    } catch {
+      return undefined
+    }
+  }, [fragment])
   if (short?.kind === LinkKind.Paylink) return <ShortLinkView seed={short.seed} />
+  if (short?.kind === LinkKind.HotPotato) return <ShortHotPotatoView seed={short.seed} />
+  if (short?.kind === LinkKind.LongShot) return <ShortLongShotView seed={short.seed} />
+  if (hotPotato) return <HotPotatoLinkView link={hotPotato} fragment={fragment} />
+  if (longShot) return <LongShotLinkView link={longShot} fragment={fragment} />
   return <FullLinkView fragment={fragment} />
 }
 

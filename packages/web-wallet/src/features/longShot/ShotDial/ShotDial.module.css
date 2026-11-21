@@ -1,0 +1,251 @@
+.dial {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 8px 28px rgba(0, 0, 0, 0.35));
+}
+
+.aura {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2;
+  transition: stroke 0.3s ease;
+}
+
+.tick {
+  stroke: color-mix(in srgb, var(--text-secondary) 28%, transparent);
+  stroke-width: 0.7;
+  stroke-linecap: round;
+}
+
+.tickMajor {
+  stroke: color-mix(in srgb, var(--text-secondary) 55%, transparent);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.track,
+.arc {
+  fill: none;
+  stroke-width: 7.5;
+}
+
+.track {
+  stroke: rgba(var(--ink-rgb), 0.14);
+}
+
+.wedge {
+  fill: color-mix(in srgb, var(--accent-green) 16%, transparent);
+  transition: fill 0.3s ease;
+}
+
+/* The winning share, clockwise from the top. A round cap keeps even a one-in-a-thousand arc visible. */
+.arc {
+  stroke: var(--accent-green);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50px 50px;
+  filter: drop-shadow(0 0 6px rgba(var(--accent-green-rgb), 0.7));
+}
+
+.hubBg {
+  fill: var(--surface-card);
+  stroke: var(--border-hairline);
+  stroke-width: 1;
+}
+
+.hubLabel {
+  fill: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  text-anchor: middle;
+}
+
+.hubSub {
+  fill: var(--accent-green);
+  font-family: var(--font-body);
+  font-size: 6.5px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.needle {
+  transform-origin: 50px 50px;
+  will-change: transform;
+}
+
+.pointer {
+  fill: var(--text-primary);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));
+}
+
+.tip {
+  fill: var(--text-primary);
+}
+
+.pivot {
+  fill: var(--text-primary);
+  stroke: var(--surface-dark);
+  stroke-width: 1.5;
+}
+
+.trail {
+  fill: none;
+  stroke: color-mix(in srgb, var(--purple-400) 65%, transparent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0;
+}
+
+/* Proving: subtle pulsing charge; keeps compositor load light during proof. */
+.resting .aura {
+  stroke: color-mix(in srgb, var(--purple-400) 50%, transparent);
+  animation: pulse 1.4s ease-in-out infinite alternate;
+}
+
+.resting .needle {
+  animation: pulse 1.4s ease-in-out infinite alternate;
+}
+
+/* In flight: brisk, smooth spin with subtle violet comet tail. */
+.spinning .aura {
+  stroke: color-mix(in srgb, var(--purple-400) 40%, transparent);
+}
+
+.spinning .trail {
+  opacity: 0.7;
+}
+
+.spinning .needle {
+  animation: spin 0.78s linear infinite;
+}
+
+/* Final 10 seconds: rapid tension spin with pulsing gold aura. */
+.tension .aura {
+  stroke: var(--accent-gold);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 8px rgba(var(--accent-gold-rgb), 0.75));
+  animation: pulse 0.45s ease-in-out infinite alternate;
+}
+
+.tension .trail {
+  opacity: 0.9;
+  stroke: color-mix(in srgb, var(--accent-gold) 85%, transparent);
+}
+
+.tension .tip {
+  fill: var(--accent-gold);
+}
+
+.tension .needle {
+  animation: spin 0.36s linear infinite;
+}
+
+/* Dramatic 5-turn roulette deceleration to the exact drand draw angle. */
+.landing .aura {
+  stroke: var(--accent-gold);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 10px rgba(var(--accent-gold-rgb), 0.8));
+}
+
+.landing .trail {
+  opacity: 0.55;
+  stroke: color-mix(in srgb, var(--accent-gold) 75%, transparent);
+  animation: fadeTrail 4.2s ease-out forwards;
+}
+
+.landing .needle {
+  animation: land 4.2s cubic-bezier(0.08, 0.85, 0.14, 1) forwards;
+}
+
+.landed .needle {
+  transform: rotate(var(--to));
+}
+
+/* Outcome polish when landed. */
+.won .aura {
+  stroke: var(--accent-green);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 12px rgba(var(--accent-green-rgb), 0.9));
+}
+
+.won .wedge {
+  fill: color-mix(in srgb, var(--accent-green) 32%, transparent);
+}
+
+.won .tip {
+  fill: var(--accent-green);
+  filter: drop-shadow(0 0 6px rgba(var(--accent-green-rgb), 1));
+}
+
+.lost .arc {
+  opacity: 0.32;
+  filter: none;
+}
+
+.lost .wedge {
+  fill: color-mix(in srgb, var(--accent-green) 6%, transparent);
+}
+
+.lost .aura {
+  stroke: color-mix(in srgb, var(--accent-pink) 45%, transparent);
+  stroke-width: 2;
+}
+
+.lost .pointer {
+  fill: var(--accent-pink);
+  filter: drop-shadow(0 0 5px rgba(var(--accent-pink-rgb), 0.6));
+}
+
+.lost .tip {
+  fill: var(--accent-pink);
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes land {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(calc(1800deg + var(--to)));
+  }
+}
+
+@keyframes fadeTrail {
+  0%,
+  55% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resting .aura,
+  .resting .needle,
+  .spinning .needle,
+  .tension .aura,
+  .tension .needle {
+    animation: none;
+  }
+
+  .landing .needle,
+  .landing .trail {
+    animation-duration: 1ms;
+  }
+}

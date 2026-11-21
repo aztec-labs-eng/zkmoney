@@ -41,6 +41,11 @@ export interface MintRequestLinkArgs {
   compact?: boolean
   /** A compact code's `sipaDeploymentTag` for `sipaAddress`. */
   sipaDeployment?: string
+  /**
+   * The FlipRequest class the requester opens for this request, so the payer may flip for twice the amount. Needs an
+   * amount and `requesterAddress`. Its row is unlisted: the request lives in Games.
+   */
+  flipClassId?: string
 }
 
 /** What a link carries so a payer can re-predict the SIPA that `origin` records. */
@@ -112,6 +117,7 @@ export function buildRequestShareUrl(
       ...(request.sipaAddress !== undefined && { sipaAddress: request.sipaAddress }),
       ...(request.sipaAddress !== undefined &&
         request.sipaPreimage !== undefined && { sipaPreimage: request.sipaPreimage }),
+      ...(request.flipClassId !== undefined && { flipClassId: request.flipClassId }),
     })
     return requestLinkUrl(baseUrl, requesterTag, fragment)
   } catch {
@@ -152,6 +158,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     sipaPreimage: args.sipaPreimage,
     compact: args.compact,
     sipaDeployment: args.sipaDeployment,
+    flipClassId: args.flipClassId,
   })
 
   const row: StoredRequest = {
@@ -174,6 +181,7 @@ export function mintRequestLink(args: MintRequestLinkArgs): MintedRequestLink {
     sipaAddress: args.sipaAddress,
     sipaPreimage: args.sipaPreimage,
     ...(args.compact && human === 0 ? { unlisted: true } : {}),
+    ...(args.flipClassId !== undefined && { flipClassId: args.flipClassId, unlisted: true }),
   }
 
   return {

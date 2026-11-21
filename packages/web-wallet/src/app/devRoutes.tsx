@@ -14,14 +14,36 @@ import { DepositScreen } from "../features/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../features/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../features/requests/RequestLandingScreen"
 import { claimChosenName } from "../features/onboarding/oxideOnboarding"
-import { decodeDoublerInline } from "@obsidion/sdk"
+import { decodeDoublerInline, decodeLongShotInline } from "@obsidion/sdk"
 import { DoublerLinkView } from "../features/doubler/DoublerLinkView/DoublerLinkView"
 import { NewDoublerScreen } from "../features/doubler/NewDoublerScreen/NewDoublerScreen"
-import { GamesScreen } from "../features/doubler/GamesScreen/GamesScreen"
+import { GamesTab } from "./GamesTab/GamesTab"
+import { decodeRedEnvelopeInline } from "@obsidion/sdk"
+import { EnvelopeLinkView } from "../features/redEnvelope/EnvelopeLinkView/EnvelopeLinkView"
+import { NewEnvelopeScreen } from "../features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
+import { FlipRequestScreen } from "../features/flipRequest/FlipRequestScreen/FlipRequestScreen"
+import { NewFlipRequestScreen } from "../features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
+import { decodeHotPotatoInline } from "@obsidion/sdk"
+import { HotPotatoLinkView } from "../features/doubler/hotPotato/HotPotatoLinkView/HotPotatoLinkView"
+import { NewHotPotatoScreen } from "../features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
+import { LongShotLinkView } from "../features/longShot/LongShotLinkView/LongShotLinkView"
+import { NewLongShotScreen } from "../features/longShot/NewLongShotScreen/NewLongShotScreen"
 import { GameLinkFrame } from "./LinkRoute/LinkRoute"
 import copy from "./devRoutes.copy"
 
-export type MockArea = "deposit" | "withdraw" | "pay" | "doubler" | "game"
+export type MockArea =
+  | "deposit"
+  | "withdraw"
+  | "pay"
+  | "doubler"
+  | "game"
+  | "envelope"
+  | "envelope-new"
+  | "flip-request"
+  | "potato"
+  | "potatoes"
+  | "long-shot"
+  | "long-shot-game"
 
 /** A mock's list entry, and the reportable error a failure mock raises as it opens. */
 interface MockListing {
@@ -257,18 +279,166 @@ const GAME_MOCKS = {
   empty: { group: DOUBLER, about: "No games yet" },
 } satisfies Record<string, MockListing>
 
+const ENVELOPE = "Red envelope"
+const ENVELOPE_SENDER = "Your envelope"
+
+const ENVELOPE_MOCKS = {
+  "closed": {
+    group: ENVELOPE,
+    about: "3 of 8 opened: Open claims a share (?wait=<s> sets its round's wait)",
+  },
+  "visitor": { group: ENVELOPE, about: "Nobody signed in: sign up to open a share" },
+  "opening": { group: ENVELOPE, about: "This wallet's claim waits for its drand round" },
+  "reveal": {
+    group: ENVELOPE,
+    about: "The claim's round is out: the settle reveals the luckiest share",
+  },
+  "best": { group: ENVELOPE, about: "This wallet's share is the best so far" },
+  "opened": { group: ENVELOPE, about: "This wallet's share, not the best" },
+  "too-late": { group: ENVELOPE, about: "Every share was taken before this wallet opened one" },
+  "came-late": { group: ENVELOPE, about: "This wallet's claim came after the last share" },
+  "expired": { group: ENVELOPE, about: "The deadline passed: anyone sends the rest back" },
+  "expired-waiting": {
+    group: ENVELOPE,
+    about: "The deadline passed: the rest goes back after the grace",
+  },
+  "refunded": { group: ENVELOPE, about: "The unclaimed rest went back to the sender" },
+  "group": { group: ENVELOPE, about: "All 8 shares opened, this wallet's fourth" },
+  "claim-failed": { group: ENVELOPE, about: "Open: the claim fails" },
+  "on-its-way": {
+    group: ENVELOPE,
+    about: "The envelope's open lands in 20s: it shows once it has",
+  },
+  "read-failed": { group: ENVELOPE, about: "Reading the envelope fails: Show details reports it" },
+  "sender": { group: ENVELOPE_SENDER, about: "Your envelope, 5 of 8 opened: its link to share" },
+  "sender-expired": { group: ENVELOPE_SENDER, about: "Your envelope closed: get the rest back" },
+} satisfies Record<string, MockListing>
+
+const ENVELOPE_NEW_MOCKS = {
+  new: {
+    group: ENVELOPE,
+    about: "Set up an envelope and fund it (?wait=<s> sets the open's wait)",
+  },
+  failed: { group: ENVELOPE, about: "Set up an envelope: the open fails" },
+  list: { group: ENVELOPE, about: "Your envelopes, one made with an older version" },
+  empty: { group: ENVELOPE, about: "No envelopes yet" },
+} satisfies Record<string, MockListing>
+
+const PAYER = "Paying someone's request"
+const REQUESTER = "Your request"
+const FLIP_GAMES = "Games page"
+
+const FLIP_REQUEST_MOCKS = {
+  "offer": { group: PAYER, about: "Pay $20 or flip for $40: a flip lands tails (?wait=<s>)" },
+  "offer-heads": { group: PAYER, about: "Pay or flip: a flip lands heads, you pay $40" },
+  "flip-failed": { group: PAYER, about: "The flip fails after the passkey: error on the sheet" },
+  "in-the-air": { group: PAYER, about: "Your flip in the air, lands tails" },
+  "settled-tails": { group: PAYER, about: "Your flip landed tails: you pay nothing" },
+  "settled-heads": { group: PAYER, about: "Your flip landed heads: you paid $40" },
+  "not-opted-in": { group: PAYER, about: "The requester never opened the flip: pay only" },
+  "watcher": { group: PAYER, about: "Someone else flipped: the coin lands heads" },
+  "opening": { group: REQUESTER, about: "Opening your request for a flip" },
+  "waiting": { group: REQUESTER, about: "Waiting for them to pay or flip: share the link" },
+  "their-flip": { group: REQUESTER, about: "They flipped: heads, you collect $40" },
+  "their-flip-tails": { group: REQUESTER, about: "They flipped: tails, nobody pays" },
+  "collected": { group: REQUESTER, about: "Their flip landed heads: you got $40" },
+  "nobody-paid": { group: REQUESTER, about: "Their flip landed tails: nobody pays" },
+  "new": { group: FLIP_GAMES, about: "Set up a flip request and open it" },
+  "new-failed": { group: FLIP_GAMES, about: "Set up a flip request: the open fails" },
+  "games": {
+    group: FLIP_GAMES,
+    about: "Your flip requests in each state, one of an older version",
+  },
+} satisfies Record<string, MockListing>
+
+const POTATO = "Hot potato"
+
+const POTATO_MOCKS = {
+  "cold": {
+    group: POTATO,
+    about: "A $10 pot nobody has grabbed: the clock waits for the first grab",
+  },
+  "cold-opener": { group: POTATO, about: "Your game, nobody has grabbed it: you can cancel" },
+  "ticking": {
+    group: POTATO,
+    about: "Someone holds it, 7:42 left: grab it (?wait=<s> sets the grab's wait)",
+  },
+  "mine": { group: POTATO, about: "You hold it, 4:10 left" },
+  "last-seconds": { group: POTATO, about: "Someone holds it, 41 s left: the warning shows" },
+  "landing": {
+    group: POTATO,
+    about: "A grab just landed: the clock restarts once its block is in",
+  },
+  "beaten": { group: POTATO, about: "Someone grabs first: the new price shows" },
+  "ran-out": { group: POTATO, about: "Time's up, someone else held it: settle" },
+  "ran-out-mine": {
+    group: POTATO,
+    about: "Time's up and you held it: settle, then the winnings move home",
+  },
+  "won": { group: POTATO, about: "Someone settled for you: move your winnings" },
+  "settled": { group: POTATO, about: "Game over, someone else won" },
+  "cancelled": { group: POTATO, about: "The opener cancelled before anyone grabbed" },
+} satisfies Record<string, MockListing>
+
+const POTATO_GAME_MOCKS = {
+  "new": {
+    group: POTATO,
+    about: "Set up a hot potato and open it (?wait=<s> sets the open's wait)",
+  },
+  "new-failed": { group: POTATO, about: "Set up a hot potato: the open fails" },
+  "games": { group: POTATO, about: "Your hot potatoes, one made with an older version" },
+} satisfies Record<string, MockListing>
+
+export type PotatoMockName = keyof typeof POTATO_MOCKS
+export type PotatoGameMockName = keyof typeof POTATO_GAME_MOCKS
+const LONG_SHOT = "Long shot"
+
+const LONG_SHOT_MOCKS = {
+  "pot": { group: LONG_SHOT, about: "A $10 pot, 47h left: pick odds from 2x to 1,001x" },
+  "won": { group: LONG_SHOT, about: "Play, spin, and win (?wait=<s> sets the shot's wait)" },
+  "lost": { group: LONG_SHOT, about: "Play, spin, and lose: the pot grows by the stake" },
+  "beaten": { group: LONG_SHOT, about: "Someone plays first: the same odds on the new pot" },
+  "pending-mine": { group: LONG_SHOT, about: "This wallet's 100x shot in the air" },
+  "pending-other": {
+    group: LONG_SHOT,
+    about: "Another player's shot: how it landed shows once its round is out",
+  },
+  "expired": { group: LONG_SHOT, about: "Nobody played for 48h" },
+  "too-small": { group: LONG_SHOT, about: "A $2 pot: 1,000x is out of reach until $9.99" },
+  "admin": { group: LONG_SHOT, about: "Your game: its treasury shows, and a withdrawal lands" },
+  "history": { group: LONG_SHOT, about: "Six past shots under the pot, two of them yours" },
+} satisfies Record<string, MockListing>
+
+const LONG_SHOT_GAME_MOCKS = {
+  open: { group: LONG_SHOT, about: "Set up a game and open it (?wait=<s> sets the open's wait)" },
+  failed: { group: LONG_SHOT, about: "Set up a game: the open fails" },
+  games: { group: LONG_SHOT, about: "Your games: Long shots beside a doubler" },
+} satisfies Record<string, MockListing>
+
 export type DepositMockName = keyof typeof DEPOSIT_MOCKS
 export type WithdrawMockName = keyof typeof WITHDRAW_MOCKS
 export type PayMockName = keyof typeof PAY_MOCKS
 export type DoublerMockName = keyof typeof DOUBLER_MOCKS
 export type GameMockName = keyof typeof GAME_MOCKS
+export type EnvelopeMockName = keyof typeof ENVELOPE_MOCKS
+export type EnvelopeNewMockName = keyof typeof ENVELOPE_NEW_MOCKS
+export type FlipRequestMockName = keyof typeof FLIP_REQUEST_MOCKS
+export type LongShotMockName = keyof typeof LONG_SHOT_MOCKS
+export type LongShotGameMockName = keyof typeof LONG_SHOT_GAME_MOCKS
 
 const LISTS: Record<MockArea, Record<string, MockListing>> = {
-  deposit: DEPOSIT_MOCKS,
-  withdraw: WITHDRAW_MOCKS,
-  pay: PAY_MOCKS,
-  doubler: DOUBLER_MOCKS,
-  game: GAME_MOCKS,
+  "deposit": DEPOSIT_MOCKS,
+  "withdraw": WITHDRAW_MOCKS,
+  "pay": PAY_MOCKS,
+  "doubler": DOUBLER_MOCKS,
+  "game": GAME_MOCKS,
+  "envelope": ENVELOPE_MOCKS,
+  "envelope-new": ENVELOPE_NEW_MOCKS,
+  "flip-request": FLIP_REQUEST_MOCKS,
+  "potato": POTATO_MOCKS,
+  "potatoes": POTATO_GAME_MOCKS,
+  "long-shot": LONG_SHOT_MOCKS,
+  "long-shot-game": LONG_SHOT_GAME_MOCKS,
 }
 
 /** The mock a dev URL opens; undefined for any other URL. */
@@ -276,7 +446,10 @@ export function devMockRoute(
   pathname: string,
   search: string,
 ): { area: MockArea; name: string; query: URLSearchParams } | undefined {
-  const match = /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game)\/([^/]+)\/?$/.exec(pathname)
+  const match =
+    /^\/dev\/mock\/(deposit|withdraw|pay|doubler|game|envelope|envelope-new|flip-request|potato|potatoes|long-shot|long-shot-game)\/([^/]+)\/?$/.exec(
+      pathname,
+    )
   if (!match) return undefined
   return { area: match[1] as MockArea, name: match[2]!, query: new URLSearchParams(search) }
 }
@@ -304,19 +477,74 @@ export function DevMock({
   if (area === "deposit")
     return <DepositScreen claimName={claimChosenName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
-  if (area === "game" && (name === "games" || name === "empty")) return <GamesScreen />
+  if (area === "game" && (name === "games" || name === "empty")) return <GamesTab />
   if (area === "game")
     return (
       <>
-        <GamesScreen />
+        <GamesTab />
         <NewDoublerScreen />
       </>
     )
+  if (area === "envelope-new" && (name === "list" || name === "empty")) return <GamesTab />
+  if (area === "envelope-new")
+    return (
+      <>
+        <GamesTab />
+        <NewEnvelopeScreen />
+      </>
+    )
+  if (area === "envelope" && screens.envelope)
+    return (
+      <GameLinkFrame>
+        <EnvelopeLinkView
+          link={decodeRedEnvelopeInline(screens.envelope)}
+          fragment={screens.envelope}
+          visitor={name === "visitor"}
+        />
+      </GameLinkFrame>
+    )
+  if (area === "flip-request" && name === "games") return <GamesTab />
+  if (area === "flip-request" && name.startsWith("new"))
+    return (
+      <>
+        <GamesTab />
+        <NewFlipRequestScreen />
+      </>
+    )
+  if (area === "flip-request" && screens.flipRequest)
+    return <FlipRequestScreen fragment={screens.flipRequest} />
   if (area === "doubler" && screens.doubler)
     return (
       <GameLinkFrame>
         <DoublerLinkView link={decodeDoublerInline(screens.doubler)} fragment={screens.doubler} />
       </GameLinkFrame>
+    )
+  if (area === "potatoes" && name === "games") return <GamesTab />
+  if (area === "potatoes")
+    return (
+      <>
+        <GamesTab />
+        <NewHotPotatoScreen />
+      </>
+    )
+  if (area === "potato" && screens.hotPotato)
+    return (
+      <HotPotatoLinkView
+        link={decodeHotPotatoInline(screens.hotPotato)}
+        fragment={screens.hotPotato}
+      />
+    )
+  if (area === "long-shot-game" && name === "games") return <GamesTab />
+  if (area === "long-shot-game")
+    return (
+      <>
+        <GamesTab />
+        <NewLongShotScreen />
+      </>
+    )
+  if (area === "long-shot" && screens.longShot)
+    return (
+      <LongShotLinkView link={decodeLongShotInline(screens.longShot)} fragment={screens.longShot} />
     )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }

@@ -107,7 +107,7 @@ find packages/contracts -name "codegenCache.json" -type f -delete
 # Define directories to skip codegen
 # link_locator, and the doubler and its bet account: only their artifacts are used; a typed wrapper would offer a
 # deploy nobody makes.
-SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "doubler/contracts/")
+SKIP_DIRS=("authenticators/interface" "contracts/link_locator" "doubler/contracts/" "long_shot/contracts/")
 
 # Function to check if CONTRACT_DIR is in SKIP_DIRS
 should_skip() {
@@ -189,11 +189,17 @@ SEARCH_ROOTS=()
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
 [[ -d "vendor/oxide/noir-projects/oxide_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/oxide_token_contract")
 [[ -d "vendor/oxide/noir-projects/broadcaster_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/broadcaster_contract")
-# The doubler game and its bet account only: their workspace also holds mock_oxide_token, a test stand-in that
-# ships nowhere.
+# The doubler game, its bet account and the red envelope only: their workspace also holds mock_oxide_token, a test
+# stand-in that ships nowhere.
 [[ -d "packages/contracts/doubler/contracts/doubler_contract" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_contract")
 [[ -d "packages/contracts/doubler/contracts/pot_doubler" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/pot_doubler")
 [[ -d "packages/contracts/doubler/contracts/doubler_bet" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/doubler_bet")
+[[ -d "packages/contracts/doubler/contracts/red_envelope" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/red_envelope")
+[[ -d "packages/contracts/doubler/contracts/flip_request" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/flip_request")
+[[ -d "packages/contracts/doubler/contracts/hot_potato" ]] && SEARCH_ROOTS+=("packages/contracts/doubler/contracts/hot_potato")
+# Long shot and its bet account, which reuse the doubler's drand verifier.
+[[ -d "packages/contracts/long_shot/contracts/long_shot_contract" ]] && SEARCH_ROOTS+=("packages/contracts/long_shot/contracts/long_shot_contract")
+[[ -d "packages/contracts/long_shot/contracts/long_shot_bet" ]] && SEARCH_ROOTS+=("packages/contracts/long_shot/contracts/long_shot_bet")
 
 # `aztec compile` arguments for a contract package.
 #

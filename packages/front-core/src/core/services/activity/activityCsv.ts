@@ -61,6 +61,12 @@ export type ActivityCsvType =
   | "Doubler bet"
   | "Doubler winnings"
   | "Doubler pot withdrawn"
+  | "Red envelope sent"
+  | "Red envelope share"
+  | "Red envelope returned"
+  | "Long shot game opened"
+  | "Long shot bet"
+  | "Long shot winnings"
 
 /** `name` is a zk.money name without its "@", an email, or the user's own label for an address. */
 interface Counterparty {
@@ -198,6 +204,32 @@ const TRANSACTION_ACTION: Record<Transaction["action"], TxRow | null> = {
   doubler_withdraw_pot: (tx, token) => ({
     ...txBase(tx),
     type: "Doubler pot withdrawn",
+    received: txMoney(tx, token),
+  }),
+  red_envelope_open: (tx, token) => ({
+    ...txBase(tx),
+    type: "Red envelope sent",
+    sent: txMoney(tx, token),
+  }),
+  red_envelope_share: (tx, token) => ({
+    ...txBase(tx),
+    type: "Red envelope share",
+    received: txMoney(tx, token),
+  }),
+  red_envelope_refund: (tx, token) => ({
+    ...txBase(tx),
+    type: "Red envelope returned",
+    received: txMoney(tx, token),
+  }),
+  longshot_open: (tx, token) => ({
+    ...txBase(tx),
+    type: "Long shot game opened",
+    sent: txMoney(tx, token),
+  }),
+  longshot_bet: (tx, token) => ({ ...txBase(tx), type: "Long shot bet", sent: txMoney(tx, token) }),
+  longshot_claim: (tx, token) => ({
+    ...txBase(tx),
+    type: "Long shot winnings",
     received: txMoney(tx, token),
   }),
   [PaylinkActionEnum.PAY]: (tx, token) => ({

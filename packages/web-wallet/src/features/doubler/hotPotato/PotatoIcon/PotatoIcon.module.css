@@ -1,0 +1,51 @@
+.potato {
+  flex: none;
+  filter: drop-shadow(0 6px 16px rgba(255, 120, 40, 0.25));
+}
+
+.none {
+}
+
+.warm {
+  animation: wobble 1.6s ease-in-out infinite;
+}
+
+.hot {
+  animation: shake 0.35s linear infinite;
+  filter: drop-shadow(0 0 22px rgba(255, 70, 30, 0.65));
+}
+
+@keyframes wobble {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes shake {
+  0% {
+    transform: translate(0, 0) rotate(-6deg);
+  }
+  25% {
+    transform: translate(-2px, 1px) rotate(5deg);
+  }
+  50% {
+    transform: translate(2px, -1px) rotate(-5deg);
+  }
+  75% {
+    transform: translate(-1px, -2px) rotate(6deg);
+  }
+  100% {
+    transform: translate(0, 0) rotate(-6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .warm,
+  .hot {
+    animation: none;
+  }
+}

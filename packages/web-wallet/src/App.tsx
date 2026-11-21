@@ -41,7 +41,12 @@ import { claimChosenName } from "./features/onboarding/oxideOnboarding"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
-import { GamesScreen } from "./features/doubler/GamesScreen/GamesScreen"
+import { GamesTab } from "./app/GamesTab/GamesTab"
+import { NewEnvelopeScreen } from "./features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
+import { NewFlipRequestScreen } from "./features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
+import { FlipRequestScreen } from "./features/flipRequest/FlipRequestScreen/FlipRequestScreen"
+import { NewHotPotatoScreen } from "./features/doubler/hotPotato/NewHotPotatoScreen/NewHotPotatoScreen"
+import { NewLongShotScreen } from "./features/longShot/NewLongShotScreen/NewLongShotScreen"
 import { ContactDetailScreen } from "./features/contacts/ContactDetailScreen/ContactDetailScreen"
 import { ContactPayScreen } from "./features/contacts/ContactPayScreen/ContactPayScreen"
 import { ConnectReceiveScreen } from "./features/contacts/ConnectReceiveScreen"
@@ -393,6 +398,36 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                         )}
                         {DevMock && (
                           <Route
+                            path="dev/mock/envelope/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="envelope" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
+                        {DevMock && (
+                          <Route
+                            path="dev/mock/potato/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="potato" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
+                        {DevMock && (
+                          <Route
+                            path="dev/mock/long-shot/:name?"
+                            element={
+                              <Suspense fallback={null}>
+                                <DevMock area="long-shot" node={services.node} />
+                              </Suspense>
+                            }
+                          />
+                        )}
+                        {DevMock && (
+                          <Route
                             path="dev/mock/pay/:name?"
                             element={
                               <Suspense fallback={null}>
@@ -443,7 +478,18 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<ClaimPendingGate />}>
                                       {/* A picker: each way out is gated on its own. */}
                                       <Route path="send" element={<SendScreen />} />
-                                      <Route path="games" element={<GamesScreen />} />
+                                      <Route path="games" element={<GamesTab />} />
+                                      <Route path="flip-request" element={<FlipRequestScreen />} />
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/flip-request/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="flip-request" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
                                       <Route path="contacts" element={<ContactsScreen />} />
                                       <Route element={<ActionGate action="requests" />}>
                                         <Route path={REQUESTS_PATH} element={<RequestsScreen />} />
@@ -478,12 +524,78 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     </Route>
                                     <Route element={<ActionGate action="link" />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
+                                      <Route
+                                        path="flip-request/new"
+                                        element={
+                                          <>
+                                            <GamesTab />
+                                            <NewFlipRequestScreen />
+                                          </>
+                                        }
+                                      />
+                                      <Route
+                                        path="hot-potato/new"
+                                        element={
+                                          <>
+                                            <GamesTab />
+                                            <NewHotPotatoScreen />
+                                          </>
+                                        }
+                                      />
                                       {DevMock && (
                                         <Route
                                           path="dev/mock/game/:name?"
                                           element={
                                             <Suspense fallback={null}>
                                               <DevMock area="game" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      <Route
+                                        path="envelope/new"
+                                        element={
+                                          <>
+                                            <GamesTab />
+                                            <NewEnvelopeScreen />
+                                          </>
+                                        }
+                                      />
+                                      <Route
+                                        path="long-shot/new"
+                                        element={
+                                          <>
+                                            <GamesTab />
+                                            <NewLongShotScreen />
+                                          </>
+                                        }
+                                      />
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/envelope-new/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="envelope-new" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/potatoes/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="potatoes" node={services.node} />
+                                            </Suspense>
+                                          }
+                                        />
+                                      )}
+                                      {DevMock && (
+                                        <Route
+                                          path="dev/mock/long-shot-game/:name?"
+                                          element={
+                                            <Suspense fallback={null}>
+                                              <DevMock area="long-shot-game" node={services.node} />
                                             </Suspense>
                                           }
                                         />

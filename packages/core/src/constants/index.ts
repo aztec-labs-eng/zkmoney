@@ -46,6 +46,17 @@ export const DEFAULT_CONTRACTS = {
   doublerBet: "doublerBet",
   // The no-fee doubler, where a winner holds the pot until they withdraw it. Never deployed, like the doubler.
   potDoubler: "potDoubler",
+  // The red envelope game. Never deployed: each link's envelope follows from its class and keys.
+  redEnvelope: "redEnvelope",
+  // Double or nothing on a payment request. Never deployed: each request's flip follows from its class, keys and terms.
+  flipRequest: "flipRequest",
+  // Hot potato: the last holder when the timer runs out takes the pot. Never deployed, like the doubler; its holders
+  // are doubler bet accounts.
+  hotPotato: "hotPotato",
+  // Long shot, the pick-your-odds pot game. Never deployed: each link's game follows from its class and keys.
+  longShot: "longShot",
+  // A Long shot bet's one-time account. Never deployed: its address follows from its class, keys and terms.
+  longShotBet: "longShotBet",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -62,6 +73,11 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.doubler,
   DEFAULT_CONTRACTS.doublerBet,
   DEFAULT_CONTRACTS.potDoubler,
+  DEFAULT_CONTRACTS.redEnvelope,
+  DEFAULT_CONTRACTS.flipRequest,
+  DEFAULT_CONTRACTS.hotPotato,
+  DEFAULT_CONTRACTS.longShot,
+  DEFAULT_CONTRACTS.longShotBet,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────

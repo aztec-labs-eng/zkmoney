@@ -212,6 +212,98 @@ export type ErrorCode =
   | "doubler.overTreasury"
   /** Only the pot's holder withdraws it: the player who won it, or the admin while the treasury holds it. */
   | "doubler.notHolder"
+  /** A red envelope link's fragment or locator payload does not decode. */
+  | "redEnvelope.invalidLink"
+  /** The envelope's open has not landed in the chain this wallet reads: it is still being sent, or it never landed. */
+  | "redEnvelope.notOpenYet"
+  /** A red envelope link made with a class this build does not know. */
+  | "redEnvelope.unknownClass"
+  /** A red envelope's total, shares, message or deadline that the contract would refuse. */
+  | "redEnvelope.invalidTerms"
+  /** The envelope's drand clock or settle delay is not the one this wallet trusts, so it refuses to claim. */
+  | "redEnvelope.unsafe"
+  /** The envelope's claim deadline has passed. */
+  | "redEnvelope.expired"
+  /** This account already claimed this envelope. */
+  | "redEnvelope.alreadyClaimed"
+  /** Every share of the envelope is taken. */
+  | "redEnvelope.empty"
+  /** No claim waits for a settle. */
+  | "redEnvelope.nothingPending"
+  /** A waiting claim's block is not on chain yet. */
+  | "redEnvelope.claimNotFound"
+  /** The drand round that splits the waiting claims is not published yet. */
+  | "redEnvelope.roundNotOut"
+  /** The rest goes back only after the deadline and its grace. */
+  | "redEnvelope.stillOpen"
+  /** Nothing is left to send back. */
+  | "redEnvelope.nothingLeft"
+  /** A request's flip terms do not decode, or name a class this build does not know. */
+  | "flipRequest.invalid"
+  /** The request has no flip: its requester never opted it in, or opted in to other terms. */
+  | "flipRequest.notOptedIn"
+  /** The request already flipped, so it takes no second flip and no payment. */
+  | "flipRequest.alreadyFlipped"
+  /** The flip's drand clock or settle delay is not the one this wallet trusts, so it refuses to escrow. */
+  | "flipRequest.unsafe"
+  | "flipRequest.noFlipPending"
+  /** The flip's block is not on chain yet. */
+  | "flipRequest.betNotFound"
+  /** The drand round that decides the flip is not published yet. */
+  | "flipRequest.roundNotOut"
+  /** A hot potato link that does not decode, or decodes as another kind of link. */
+  | "hotPotato.invalidLink"
+  /** A hot potato link to a contract class this wallet does not know, or a different rollup's. */
+  | "hotPotato.unknownClass"
+  /** Another grab landed first, so the potato costs more now. */
+  | "hotPotato.priceMoved"
+  /** The timer ran out: the game takes no more grabs, and its holder wins. */
+  | "hotPotato.timerRanOut"
+  /** The timer is still running, so nobody can settle yet. */
+  | "hotPotato.timerRunning"
+  /** The game was settled or cancelled. */
+  | "hotPotato.over"
+  /** Nobody has grabbed the potato, so there is nobody to pay. */
+  | "hotPotato.noHolder"
+  /** The last grab's block is not on chain yet. */
+  | "hotPotato.grabNotFound"
+  /** Only the account that opened the game can cancel it. */
+  | "hotPotato.notAdmin"
+  /** Someone grabbed the potato, so the game can no longer be cancelled. */
+  | "hotPotato.grabbed"
+  /** A new game's terms are outside what the contract takes. */
+  | "hotPotato.invalidTerms"
+  /** The account's balance is too low to cover the grab price or seed. */
+  | "hotPotato.balanceTooLow"
+  /** The account has no sponsored transactions left right now. */
+  | "hotPotato.allowanceExhausted"
+  /** Network fees exceed what the ClaimFPC sponsors at right now. */
+  | "hotPotato.feesTooHigh"
+  /** The ClaimFPC has too little fee juice to sponsor right now. */
+  | "hotPotato.sponsorshipPaused"
+  /** A Long shot link's fragment or locator payload does not decode. */
+  | "longShot.invalidLink"
+  /** A Long shot link made with a class this build does not know. */
+  | "longShot.unknownClass"
+  /** The game's drand clock or settle delay is not the one this wallet trusts, so it refuses to stake. */
+  | "longShot.unsafeGame"
+  /** The pot moved since the screen read it, so the odds it showed are gone. */
+  | "longShot.potMoved"
+  /** A stake below the game's minimum: a longer shot than the pot offers. */
+  | "longShot.stakeBelowMinimum"
+  /** A stake above the pot: a shorter shot than an even 2x. */
+  | "longShot.stakeAbovePot"
+  | "longShot.noBetPending"
+  /** The pending bet's block is not on chain yet. */
+  | "longShot.betNotFound"
+  /** The drand round that decides the bet is not published yet. */
+  | "longShot.roundNotOut"
+  /** Only the game's admin, the account that opened it, withdraws its treasury. */
+  | "longShot.notAdmin"
+  /** A treasury withdrawal of nothing, or of more than the treasury holds. */
+  | "longShot.overTreasury"
+  /** A new game's terms no pot could be played on: no minimum stake, a seed below it, or a treasury below the seed. */
+  | "longShot.invalidTerms"
   /** The game's opening batch has not landed: it is still on its way, or it failed. */
   | "doubler.notOpened"
   /** A win on this pot would pay out more than the token moves in one transfer, so the wallet refuses the bet. */

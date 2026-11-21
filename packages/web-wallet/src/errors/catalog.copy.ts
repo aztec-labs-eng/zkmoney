@@ -187,6 +187,61 @@ export default {
   "doubler.overTreasury": "Enter an amount up to the treasury.",
   // Proposed copy, pending review.
   "doubler.notHolder": "Only whoever holds this pot can withdraw it.",
+  // Proposed copy for the red envelope refusals, pending review.
+  "redEnvelope.invalidLink": "This red envelope link is broken. Ask the sender for it again.",
+  "redEnvelope.notOpenYet": "This envelope is still on its way. It shows here as soon as it lands.",
+  "redEnvelope.unknownClass": "This red envelope was made with another version of zk.money.",
+  "redEnvelope.invalidTerms": "Check the total, the shares and the message, then try again.",
+  "redEnvelope.unsafe":
+    "This envelope's timing isn't one the wallet trusts, so it won't open a share.",
+  "redEnvelope.expired": "This envelope has closed.",
+  "redEnvelope.alreadyClaimed": "You've already opened a share of this envelope.",
+  "redEnvelope.empty": "Every share of this envelope has been taken.",
+  "redEnvelope.nothingPending": "No share is waiting to open.",
+  "redEnvelope.claimNotFound": "Your share is still on its way. It opens shortly.",
+  "redEnvelope.roundNotOut": "Your share opens in a few seconds.",
+  "redEnvelope.stillOpen": "The rest goes back once the envelope has closed.",
+  "redEnvelope.nothingLeft": "Nothing is left in this envelope to send back.",
+  // Proposed copy for the flip request refusals, pending review.
+  "flipRequest.invalid": "This request's double-or-nothing terms can't be read.",
+  "flipRequest.notOptedIn": "This request didn't opt in to double or nothing.",
+  "flipRequest.alreadyFlipped": "This request was already settled by a flip.",
+  "flipRequest.unsafe":
+    "This flip doesn't use the coin zk.money trusts, so it can't be played here.",
+  "flipRequest.noFlipPending": "There is no flip waiting to settle on this request.",
+  "flipRequest.betNotFound": "The flip's transaction hasn't landed yet. Try again in a moment.",
+  "flipRequest.roundNotOut": "The coin hasn't landed yet. Try again in a few seconds.",
+  // Proposed copy for the hot potato refusals, pending review.
+  "hotPotato.invalidLink": "This hot potato link is broken.",
+  "hotPotato.unknownClass": "This hot potato was made with another version of zk.money.",
+  "hotPotato.priceMoved": "Someone grabbed it first, so it costs more now.",
+  "hotPotato.timerRanOut": "Too late: the timer ran out before your grab landed.",
+  "hotPotato.timerRunning":
+    "The timer hasn't run out on the chain yet. Try again in a few seconds.",
+  "hotPotato.over": "This game is over.",
+  "hotPotato.noHolder": "Nobody has grabbed it yet.",
+  "hotPotato.grabNotFound": "The last grab hasn't landed yet. Try again in a few seconds.",
+  "hotPotato.notAdmin": "Only the account that opened this game can cancel it.",
+  "hotPotato.grabbed": "Someone already grabbed it, so it can't be cancelled.",
+  "hotPotato.invalidTerms": "These terms aren't allowed.",
+  "hotPotato.balanceTooLow": "Your balance isn't enough for this grab.",
+  "hotPotato.allowanceExhausted":
+    "No sponsored transactions left right now. Settings > Sponsored transactions shows how the allowance renews.",
+  "hotPotato.feesTooHigh":
+    "Aztec network fees are too high for sponsored transactions right now. Try again shortly.",
+  "hotPotato.sponsorshipPaused": "Sponsored transactions are paused right now. Try again later.",
+  // Proposed copy for the Long shot refusals a screen shows, pending review.
+  "longShot.invalidLink":
+    "This game link is malformed or incomplete. Check the full link was copied.",
+  "longShot.unknownClass": "This game was made with another version of zk.money.",
+  "longShot.unsafeGame": "This game doesn't match its link, so it can't be played here.",
+  "longShot.stakeBelowMinimum": "This pot is too small for those odds. Pick shorter odds.",
+  "longShot.stakeAbovePot": "The stake can't be more than the pot. Pick longer odds.",
+  "longShot.roundNotOut": "The last shot hasn't landed yet. Try again in a few seconds.",
+  "longShot.notAdmin": "Only the account that opened this game can withdraw its treasury.",
+  "longShot.overTreasury": "Enter an amount up to the treasury.",
+  "longShot.invalidTerms":
+    "Check the terms: the smallest stake must be at most the pot, and the treasury must cover the pot.",
   // Proposed copy, pending review.
   // Proposed copy, pending review.
   "doubler.overTransferCap":
