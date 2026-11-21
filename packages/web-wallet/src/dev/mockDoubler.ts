@@ -55,6 +55,8 @@ interface MockDef {
   withdrawFails?: true
   /** A win emptied the treasury, so no pot reopened. */
   empty?: true
+  /** The token moves at most $60 at once, so a win on the $40 pot could not be paid. */
+  capped?: true
 }
 
 export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
@@ -75,6 +77,7 @@ export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
   "history": { wins: true, hoursLeft: 30, history: true },
   "empty": { wins: true, hoursLeft: 30, empty: true, history: true },
   "empty-admin": { wins: true, hoursLeft: 30, empty: true, admin: true },
+  "over-cap": { wins: true, hoursLeft: 30, capped: true },
 }
 
 /** What a mock win pays: the pot and its stake, less a 2.5% cut. */
@@ -212,6 +215,7 @@ function fakeDoubler(def: MockDef, wait: number) {
   const client: DoublerClient = {
     game: async () => game,
     config: async () => config,
+    maxTransfer: async () => (def.capped ? 60n * E : undefined),
     pending: async () => {
       if (!flip) return undefined
       const { wins: _wins, foundAt, ...pending } = flip

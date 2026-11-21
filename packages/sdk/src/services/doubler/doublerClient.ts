@@ -79,6 +79,7 @@ import {
 import {
   assertTreasuryWithdrawal,
   betMarkerNullifier,
+  betWithinTransferCap,
   decodeConfig,
   decodeFlipResult,
   decodeGame,
@@ -448,6 +449,8 @@ export async function createDoublerClient(
     return configRead
   }
 
+  const maxTransfer = once(async () => TokenService.maxNoteAmountOf((await readConfig()).token))
+
   const tokenContract = (): Promise<Contract> => {
     tokenRead ??= readConfig().then(({ token }) => tokenAt(deps, token))
     tokenRead.catch(() => (tokenRead = undefined))
@@ -539,6 +542,10 @@ export async function createDoublerClient(
         "doubler.unsafeGame",
         `genesis ${config.drandGenesis}, settle delay ${config.settleDelay}`,
       )
+    }
+    const cap = await maxTransfer()
+    if (cap !== undefined && !betWithinTransferCap(pot, config, cap)) {
+      throw new WalletError("doubler.overTransferCap", `pot ${pot}, cap ${cap}`)
     }
     const flip = prior ? game.flips + 1n : game.flips
     // Started before the passkey prompt and awaited after it: on a prepared side it is already done.
@@ -842,6 +849,10 @@ export async function createDoublerClient(
       throw new WalletError("doubler.notHolder", "a classic game pays its wins out")
     }
     if (game.stake !== 0n) throw new WalletError("doubler.flipPending", `flip ${game.flips}`)
+    const cap = await maxTransfer()
+    if (cap !== undefined && game.pot > cap) {
+      throw new WalletError("doubler.overWithdrawCap", `pot ${game.pot}, cap ${cap}`)
+    }
     const { contractService, account, sponsor } = signedDeps
     const main = account.getAddress()
     const nonce = Fr.random()
@@ -915,6 +926,10 @@ export async function createDoublerClient(
       chainInfoFields(wallet),
     ])
     assertTreasuryWithdrawal(config, game, main, amount)
+    const cap = await maxTransfer()
+    if (cap !== undefined && amount > cap) {
+      throw new WalletError("doubler.overWithdrawCap", `${amount} over ${cap}`)
+    }
     // Sponsored calls run with the FPC as msg_sender, so the admin authorizes it through the batch's intents.
     const call = doubler.methods.withdraw_treasury!(main, main, amount, Fr.random())
     // The passkey prompt first: it has to land inside the click's user-activation window.
@@ -944,6 +959,7 @@ export async function createDoublerClient(
   return {
     game: readGame,
     config: readConfig,
+    maxTransfer,
     pending,
     prepare,
     play,

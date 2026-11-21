@@ -34,6 +34,7 @@ export function PotView({
   withdrawn,
   withdrawError,
   shareUrl,
+  overCap,
   onPlay,
   onShowFlip,
   onShare,
@@ -56,6 +57,8 @@ export function PotView({
   withdrawError?: ErrorCode
   /** The game's link to pass on: its short link when there is one. */
   shareUrl: string
+  /** The token's transfer limit, when a win on this pot would pay past it: play is off. */
+  overCap?: bigint
   onPlay: () => void
   onShowFlip: () => void
   onShare: () => void
@@ -148,16 +151,23 @@ export function PotView({
       {withdrawError && (
         <div className={styles.error}>{errorMessage(new WalletError(withdrawError))}</div>
       )}
-      {(scene.kind === "open" || scene.kind === "pending") && hold?.by !== "you" && (
-        <PrimaryGradientButton
-          title={
-            playPot !== undefined ? fmt(copy.play, { amount: doublerAmount(playPot) }) : copy.busy
-          }
-          isDisabled={playPot === undefined}
-          onClick={onPlay}
-          testId="doubler-play"
-        />
+      {overCap !== undefined && (
+        <div className={styles.error} data-testid="doubler-over-cap">
+          {fmt(copy.overCap, { cap: doublerAmount(overCap) })}
+        </div>
       )}
+      {(scene.kind === "open" || scene.kind === "pending") &&
+        hold?.by !== "you" &&
+        overCap === undefined && (
+          <PrimaryGradientButton
+            title={
+              playPot !== undefined ? fmt(copy.play, { amount: doublerAmount(playPot) }) : copy.busy
+            }
+            isDisabled={playPot === undefined}
+            onClick={onPlay}
+            testId="doubler-play"
+          />
+        )}
       <div className={styles.share}>
         <CopyableLinkRow
           className={styles.link}

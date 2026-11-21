@@ -2,15 +2,6 @@
   gap: 24px;
 }
 
-.optionBody {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-
 .section {
   display: flex;
   flex-direction: column;
@@ -30,4 +21,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
+}
+
+.optionBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
 }

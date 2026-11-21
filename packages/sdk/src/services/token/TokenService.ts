@@ -110,6 +110,12 @@ export class TokenService extends ServiceContractBase {
     TokenService.immutablesSource = source
   }
 
+  /** The most `token` moves in one transfer, read from the immutables source; undefined while no source is set. */
+  public static async maxNoteAmountOf(token: AztecAddress): Promise<bigint | undefined> {
+    const source = TokenService.immutablesSource
+    return source ? BigInt((await source(token)).maxNoteAmount) : undefined
+  }
+
   private tokenInfo?: Token
   private bridgeContract?: OxideTokenContract
   private relayerUrl?: string

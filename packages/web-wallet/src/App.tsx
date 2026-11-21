@@ -41,7 +41,6 @@ import { claimChosenName } from "./features/onboarding/oxideOnboarding"
 import { ReceiveScreen } from "./features/receive/ReceiveScreen"
 import { ContactsScreen } from "./features/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./features/contacts/SendScreen/SendScreen"
-import { NewDoublerScreen } from "./features/doubler/NewDoublerScreen/NewDoublerScreen"
 import { GamesTab } from "./app/GamesTab/GamesTab"
 import { NewEnvelopeScreen } from "./features/redEnvelope/NewEnvelopeScreen/NewEnvelopeScreen"
 import { NewFlipRequestScreen } from "./features/flipRequest/NewFlipRequestScreen/NewFlipRequestScreen"
@@ -525,15 +524,6 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     </Route>
                                     <Route element={<ActionGate action="link" />}>
                                       <Route path="links/new" element={<NewLinkScreen />} />
-                                      <Route
-                                        path="doubler/new"
-                                        element={
-                                          <>
-                                            <GamesTab />
-                                            <NewDoublerScreen />
-                                          </>
-                                        }
-                                      />
                                       <Route
                                         path="flip-request/new"
                                         element={

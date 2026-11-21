@@ -23,4 +23,7 @@ export default {
   withdrawn: "{amount} is in your balance",
   // Proposed copy, pending review.
   share: "Share this game",
+  // Proposed copy, pending review.
+  overCap:
+    "Play is off: a win on this pot would pay out more than the {cap} the token moves in one transfer, so it couldn't be paid.",
 } as const

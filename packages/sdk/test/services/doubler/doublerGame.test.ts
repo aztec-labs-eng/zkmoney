@@ -14,6 +14,7 @@ import {
   roundPublishedAt,
   targetRound,
   winnerPayout,
+  betWithinTransferCap,
 } from "../../../src/services/doubler/doublerGame.js"
 import type { DoublerGame } from "../../../src/services/doubler/types.js"
 
@@ -270,6 +271,25 @@ describe("doubler flip history", () => {
     expect(flipHistory(states, POT)).toMatchObject([
       { flip: 0n, won: true, payout: 0n, potAfter: 20n },
     ])
+  })
+})
+
+describe("doubler transfer cap", () => {
+  // Mainnet's token moves at most 5166 at once; a 4096 pot at a 1% fee pays a winner 8151.04.
+  const CAP = 5_166n
+
+  it("refuses a classic bet whose win would pay past the cap, though its stake fits", () => {
+    expect(betWithinTransferCap(4_096n, { variant: "classic", feeBps: 100n }, CAP)).toBe(false)
+    expect(betWithinTransferCap(2_048n, { variant: "classic", feeBps: 100n }, CAP)).toBe(true)
+  })
+
+  it("refuses a pot bet that would leave a pot past the cap to withdraw", () => {
+    expect(betWithinTransferCap(2_583n, { variant: "pot", feeBps: 0n }, CAP)).toBe(true)
+    expect(betWithinTransferCap(2_584n, { variant: "pot", feeBps: 0n }, CAP)).toBe(false)
+  })
+
+  it("refuses a stake past the cap", () => {
+    expect(betWithinTransferCap(6_000n, { variant: "classic", feeBps: 10_000n }, CAP)).toBe(false)
   })
 })
 

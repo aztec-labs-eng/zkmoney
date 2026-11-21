@@ -178,23 +178,6 @@ export function GamesScreen({
           <button
             type="button"
             className="zkm-btn-reset ww-send-option"
-            onClick={() => navigate("/doubler/new")}
-            data-testid="games-start"
-          >
-            <span className={styles.optionBody}>
-              <span className="ww-send-option__icon">
-                <Icon name="coins" size={24} color="#fff" />
-              </span>
-              <span className="ww-send-option__text">
-                <span>{copy.start}</span>
-                <span>{copy.startLine}</span>
-              </span>
-            </span>
-            <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-          </button>
-          <button
-            type="button"
-            className="zkm-btn-reset ww-send-option"
             onClick={() => navigate("/long-shot/new")}
             data-testid="games-start-long-shot"
           >
