@@ -15,7 +15,6 @@ import {
   SheetHead,
   size,
   space,
-  StableText,
   Text,
   themedStyles,
 } from "@obsidion/mobile-ds"
@@ -36,7 +35,7 @@ import {
 } from "../../logic/pay/pay"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
-import { shownVariant, useVoucherAvailable } from "./useVoucherAvailable"
+import { useVoucherAvailable } from "./useVoucherAvailable"
 
 /** Where a payment goes: the account of a tag the search found, or a paylink. */
 export type PayTo = { kind: "tag"; tag: string } | { kind: "link" }
@@ -83,7 +82,7 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
     feesAboveCap,
   )
   const figure = shownAmount(amount)
-  // Read as the link sheet opens, so its line promises exactly what the create will do.
+  // Read as the link sheet opens: the create asks for a voucher only when the page offers one.
   const voucher = useVoucherAvailable(engine, !toTag)
   const confirmed = confirmRequest(request, voucher)
 
@@ -199,18 +198,9 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
           onPress={() => confirmed && void onConfirm(confirmed)}
         />
         {!toTag && (
-          <>
-            <StableText
-              variant="fine"
-              tone="secondary"
-              align="center"
-              variants={copy.link.recipient}
-              shown={shownVariant(voucher)}
-            />
-            <Text variant="fine" tone="secondary" align="center">
-              {copy.link.note}
-            </Text>
-          </>
+          <Text variant="fine" tone="secondary" align="center">
+            {copy.link.note}
+          </Text>
         )}
       </View>
     </Sheet>
