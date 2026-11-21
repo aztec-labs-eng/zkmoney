@@ -157,8 +157,12 @@ export const size = {
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
-  /** The spinner on the signing-in card. */
-  cardSpinner: 40,
+  /** The spinner before a dialog's title while what it says runs. */
+  dialogSpinner: 28,
+  /** A progress bar's track. */
+  progressBar: 6,
+  /** The remembered account's disc on the landing's welcome card. */
+  welcomeAvatar: 48,
   /** The icon in the menu button. */
   menuIcon: 24,
   /** The menu's width, under its button. */

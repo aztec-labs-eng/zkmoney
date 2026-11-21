@@ -4,23 +4,27 @@ import type {
   PasskeyAssertion,
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
-import { BackHandler } from "react-native"
+import { BackHandler, Linking } from "react-native"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
-import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
+import {
+  PROTOCOL,
+  type EngineClient,
+  type RememberedAccount,
+} from "../../logic/engineClient/engineClient"
+import { signUpUrl } from "../../logic/landing/landing"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
 import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
-import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { LandingScreen } from "../LandingScreen/LandingScreen"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
 import { Shell, type Tab } from "../Shell/Shell"
-import { SignInScreen } from "../SignInScreen/SignInScreen"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 
 interface Props {
@@ -35,6 +39,8 @@ export function Root({ engine, testPasskey }: Props) {
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
+  /** The account whose passkey the last sign-in asked for, or none when it asked for any. */
+  const [askedFor, setAskedFor] = useState<RememberedAccount>()
   const [signOut, setSignOut] = useState(SIGNED_IN)
   const [tab, setTab] = useState<Tab>("wallet")
   /** The contact page open over the tab, if any. */
@@ -51,7 +57,7 @@ export function Root({ engine, testPasskey }: Props) {
   const [detail, setDetail] = useState<ActivityItem>()
   /** The shell's menu is open. */
   const [menu, setMenu] = useState(false)
-  const screen = screenFor(state, signIn)
+  const screen = screenFor(state)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -59,9 +65,10 @@ export function Root({ engine, testPasskey }: Props) {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
 
-  /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
-  const onSignIn = async (credentialId?: string) => {
-    if (!route) return
+  /** With `account`, the remembered account's passkey alone; without, any of the domain. */
+  const onSignIn = async (account?: RememberedAccount) => {
+    if (!route || signIn.busy) return
+    setAskedFor(account)
     setSignIn(asking(Date.now()))
     setTab("wallet")
     setPerson(undefined)
@@ -72,7 +79,7 @@ export function Root({ engine, testPasskey }: Props) {
     const reply =
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey(credentialId)
+        : await engine.signInWithPasskey(account?.credentialId)
     if (reply?.ok) setSignOut(SIGNED_IN)
     setSignIn(afterSignIn(reply))
   }
@@ -107,9 +114,29 @@ export function Root({ engine, testPasskey }: Props) {
     return () => handler.remove()
   })
 
+  /** The landing, from the page's state, or saying the app can't run the wallet, and why. */
+  const landing = (broken?: string) => {
+    const create = signUpUrl(engine.passkeyDomain)
+    return (
+      <LandingScreen
+        state={broken ? undefined : state}
+        signIn={signIn}
+        remembered={remembered?.tag}
+        askedFor={askedFor?.tag}
+        broken={broken}
+        route={route?.kind}
+        dataStayed={signOut.dataStayed}
+        onSignIn={() => void onSignIn(remembered)}
+        onAnotherPasskey={() => void onSignIn()}
+        onRetry={() => void onSignIn(askedFor)}
+        onCreate={create ? () => void Linking.openURL(create) : undefined}
+        onDismiss={() => setSignIn(IDLE)}
+      />
+    )
+  }
+
   if (screen.name === "outdated") {
-    const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
-    return <BootScreen engine={engine} notHosted={protocols} />
+    return landing(`page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`)
   }
 
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -224,16 +251,5 @@ export function Root({ engine, testPasskey }: Props) {
       </Shell>
     )
   }
-  if (screen.name === "engine") return <BootScreen engine={engine} notHosted={notHosted} />
-  return (
-    <SignInScreen
-      route={route?.kind}
-      busy={signIn.busy}
-      failure={signIn.failure}
-      dataStayed={signOut.dataStayed}
-      tag={remembered?.tag}
-      onSignIn={() => void onSignIn(remembered?.credentialId)}
-      onAnotherPasskey={() => void onSignIn()}
-    />
-  )
+  return landing(notHosted)
 }
