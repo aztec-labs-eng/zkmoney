@@ -117,6 +117,13 @@ export function DoublerScreen({
     )
 
   const scene = doublerScene(snapshot, now)
+  // A win on this pot would pay past the token's transfer limit: play is off, and the limit says why.
+  const overCap =
+    playPot !== undefined &&
+    snapshot.maxTransfer !== undefined &&
+    !betWithinTransferCap(playPot, config, snapshot.maxTransfer)
+      ? snapshot.maxTransfer
+      : undefined
   return (
     <>
       <PotView
@@ -132,13 +139,7 @@ export function DoublerScreen({
         withdrawError={s.withdrawError}
         onWithdraw={() => void flow.withdraw()}
         shareUrl={url}
-        overCap={
-          playPot !== undefined &&
-          snapshot.maxTransfer !== undefined &&
-          !betWithinTransferCap(playPot, config, snapshot.maxTransfer)
-            ? snapshot.maxTransfer
-            : undefined
-        }
+        overCap={overCap}
         onShare={share}
         onPlay={() => (!account ? navigate("/") : playPot !== undefined && flow.openSheet(playPot))}
         onShowFlip={flow.showFlip}
@@ -151,6 +152,7 @@ export function DoublerScreen({
           config={config}
           maxTransfer={snapshot.maxTransfer}
           lostFlip={game.stake > 0n && revealed !== undefined && !revealed.playerWon}
+          playOff={overCap !== undefined}
           chainNow={snapshot.chainNow}
         />
       )}

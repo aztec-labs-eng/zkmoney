@@ -240,6 +240,10 @@ const DOUBLER_MOCKS = {
     group: DOUBLER,
     about: "A win would pay past the token's transfer limit: play is off",
   },
+  "over-cap-lost": {
+    group: DOUBLER,
+    about: "Play is off and the last flip lost: any signed-in visitor settles it",
+  },
   "doubler-won": { group: DOUBLER, about: "Doubler: play and win, then hold or withdraw the pot" },
   "doubler-lost": { group: DOUBLER, about: "Doubler: play and lose: the pot doubles" },
   "doubler-held": { group: DOUBLER, about: "Doubler: you hold the pot; the withdrawal lands" },

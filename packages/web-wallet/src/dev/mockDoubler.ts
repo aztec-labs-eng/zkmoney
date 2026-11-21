@@ -78,6 +78,7 @@ export const DOUBLER_MOCKS: Record<DoublerMockName, MockDef> = {
   "empty": { wins: true, hoursLeft: 30, empty: true, history: true },
   "empty-admin": { wins: true, hoursLeft: 30, empty: true, admin: true },
   "over-cap": { wins: true, hoursLeft: 30, capped: true },
+  "over-cap-lost": { wins: false, pending: "other", capped: true },
 }
 
 /** What a mock win pays: the pot and its stake, less a 2.5% cut. */

@@ -1,4 +1,7 @@
-/** A game this account opened: its treasury beside the live pot, withdrawing from it, and closing an idle pot. */
+/**
+ * A game this account opened: its treasury beside the live pot, withdrawing from it, and closing an idle pot. Any
+ * signed-in visitor may settle a lost flip on a pot nobody can play, as the game lets anyone settle.
+ */
 import { useState, type ReactNode } from "react"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
@@ -38,6 +41,7 @@ export function TreasurySection({
   config,
   maxTransfer,
   lostFlip,
+  playOff,
   chainNow,
 }: {
   /** The full link's fragment. */
@@ -48,6 +52,8 @@ export function TreasurySection({
   maxTransfer: bigint | undefined
   /** The pending flip's round is out and it lost: only a settle, or the next bet, moves the game on. */
   lostFlip: boolean
+  /** Nobody can play the pot, so no next bet will settle a lost flip. */
+  playOff: boolean
   /** The chain's clock at the last read, ms: the pot's time to live runs on it. */
   chainNow: number
 }) {
@@ -56,7 +62,9 @@ export function TreasurySection({
   const flow = useScreenFlow({}, () => openTreasuryFlow(session, fragment))
   const s = useStore(flow.state)
   const [amount, setAmount] = useState("")
-  if (!address || config.admin.toString().toLowerCase() !== address.toLowerCase()) return null
+  if (!address) return null
+  const admin = config.admin.toString().toLowerCase() === address.toLowerCase()
+  if (!admin && !(lostFlip && playOff)) return null
 
   const atomic = atomicOf(amount)
   const over = atomic > game.treasury
@@ -111,20 +119,24 @@ export function TreasurySection({
 
   return (
     <section className={styles.section} data-testid="doubler-treasury">
-      <span className={styles.title}>{copy.title}</span>
-      <FactBox
-        facts={[
-          { label: copy.treasury, value: doublerAmount(game.treasury) },
-          { label: copy.pot, value: doublerAmount(game.pot) },
-        ]}
-      />
-      <PrimaryGradientButton
-        title={copy.withdraw}
-        buttonStyle="secondary"
-        isDisabled={game.treasury === 0n}
-        onClick={open}
-        testId="doubler-withdraw"
-      />
+      {admin && (
+        <>
+          <span className={styles.title}>{copy.title}</span>
+          <FactBox
+            facts={[
+              { label: copy.treasury, value: doublerAmount(game.treasury) },
+              { label: copy.pot, value: doublerAmount(game.pot) },
+            ]}
+          />
+          <PrimaryGradientButton
+            title={copy.withdraw}
+            buttonStyle="secondary"
+            isDisabled={game.treasury === 0n}
+            onClick={open}
+            testId="doubler-withdraw"
+          />
+        </>
+      )}
       {closing && (
         <div className={styles.close} data-testid="doubler-close">
           <span className={styles.title}>{copy.close}</span>
