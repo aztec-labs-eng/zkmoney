@@ -83,8 +83,8 @@ export function ScanScreen({
     else if (next.kind === "missing") setShown(next)
     else setShown({ kind: "problem", message: copy.problem[next.problem] })
   }
-  const submit = () => {
-    if (text.trim()) void read(text)
+  const submit = (value: string) => {
+    if (value.trim()) void read(value)
   }
   const again = () => setShown({ kind: "scanning" })
 
@@ -180,14 +180,14 @@ export function ScanScreen({
               placeholder={copy.paste.placeholder}
               value={text}
               onChangeText={setText}
-              onSubmitEditing={submit}
+              onSubmitEditing={({ nativeEvent }) => submit(nativeEvent.text)}
               autoCapitalize="none"
             />
             <Button
               buttonStyle="secondary"
               title={copy.paste.submit}
               isDisabled={!text.trim() || shown.kind === "reading"}
-              onPress={submit}
+              onPress={() => submit(text)}
             />
           </View>
         </ScrollView>
