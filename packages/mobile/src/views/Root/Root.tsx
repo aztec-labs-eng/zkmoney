@@ -5,6 +5,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
+import type { Appearance } from "../../logic/appearance/appearance"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
@@ -30,6 +31,7 @@ import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
+import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
@@ -37,6 +39,10 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
+  /** The look Settings picked. */
+  appearance: Appearance
+  /** The app's version and build number, which Settings shows. */
+  app: { version: string; build: string }
   /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
   testPasskey?: PasskeyAssertion
 }
@@ -56,9 +62,10 @@ function useTick(on: boolean) {
  * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
  * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
  */
-export function Root({ engine, testPasskey }: Props) {
+export function Root({ engine, appearance, app, testPasskey }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
+  const look = useSyncExternalStore(appearance.subscribe, appearance.get)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
@@ -130,6 +137,7 @@ export function Root({ engine, testPasskey }: Props) {
     setSignOut(afterSignOut(await engine.request("signOut", null)))
   }
 
+  const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
   const closePay = useCallback(() => setPaying(undefined), [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
@@ -267,7 +275,7 @@ export function Root({ engine, testPasskey }: Props) {
                 <HomeScreen
                   account={account}
                   hidden={hidden}
-                  onHide={(hide) => void engine.request("savePrefs", { hideBalances: hide })}
+                  onHide={onHide}
                   notice={page.notice && <WayInNotice notice={page.notice} />}
                   receive={page.receive}
                   send={page.send}
@@ -293,6 +301,19 @@ export function Root({ engine, testPasskey }: Props) {
               )}
               {holds === "request" && account && (
                 <RequestScreen engine={engine} account={account} onBack={() => open("wallet")} />
+              )}
+              {holds === "settings" && account && (
+                <SettingsScreen
+                  tag={account.tag}
+                  look={look}
+                  onLook={appearance.set}
+                  hidden={hidden}
+                  onHide={onHide}
+                  network={state?.network}
+                  app={app}
+                  pageBuild={state?.build}
+                  onBack={() => open("wallet")}
+                />
               )}
               {holds === "contacts" && account && (
                 <ContactsScreen

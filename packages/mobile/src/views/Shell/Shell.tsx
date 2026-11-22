@@ -13,6 +13,7 @@ import {
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Avatar,
+  Backdrop,
   BrandTile,
   layer,
   layout,
@@ -35,8 +36,9 @@ import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { TagSearch } from "../TagSearch/TagSearch"
 import { copy } from "./Shell.copy"
 
-/** A page with its own head, as Receive, Send and Contacts have, so the top bar and the tab bar step aside. */
-const bare = (page: Page) => page === "request" || page === "send" || page === "contacts"
+/** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
+const bare = (page: Page) =>
+  page === "request" || page === "send" || page === "contacts" || page === "settings"
 
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
@@ -221,6 +223,7 @@ export function Shell({
       <Sheet.Presence>{sheet}</Sheet.Presence>
       {menu && account && (
         <Menu
+          onSettings={() => go("settings")}
           signingOut={signingOut}
           failure={signOutFailure}
           onSignOut={confirmSignOut}
@@ -260,6 +263,7 @@ function Page({
   const scroll = useRef<ScrollViewInstance>(null)
   return (
     <>
+      <Backdrop />
       <ScrollView
         ref={scroll}
         style={[styles.page, { marginBottom: keyboard }]}
@@ -327,8 +331,9 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: forget the remembered account, and log out. */
+/** The menu, dropped from its button: Settings, forget the remembered account, and log out. */
 function Menu({
+  onSettings,
   signingOut,
   failure,
   onSignOut,
@@ -336,6 +341,7 @@ function Menu({
   onForget,
   onClose,
 }: {
+  onSettings(): void
   signingOut: boolean
   failure?: EngineFailure
   onSignOut(): void
@@ -359,6 +365,12 @@ function Menu({
           { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
         ]}
       >
+        <MenuItem
+          icon="settings"
+          label={copy.settings}
+          disabled={signingOut}
+          onPress={onSettings}
+        />
         {remembered && (
           <MenuItem
             icon="user-unfollow"
