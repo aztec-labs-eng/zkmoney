@@ -28,11 +28,27 @@ interface Props {
   failure?: EngineFailure
   /** The last sign-out could not delete the account's data. */
   dataStayed?: EngineFailure
+  /** The @tag the phone remembers. */
+  tag?: string
+  /** Signs in the remembered account, or with any passkey when the phone remembers none. */
   onSignIn(): void
+  /** Signs in with any passkey, beside the remembered account's sign-in. */
+  onAnotherPasskey(): void
 }
 
-/** The landing, with its log in: signs in the account of a passkey. */
-export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Props) {
+/**
+ * The landing, with its log in: signs in the account of a passkey. A phone that remembers an
+ * account offers its sign-in, and another passkey's beside it.
+ */
+export function SignInScreen({
+  route,
+  busy,
+  failure,
+  dataStayed,
+  tag,
+  onSignIn,
+  onAnotherPasskey,
+}: Props) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
@@ -64,7 +80,19 @@ export function SignInScreen({ route, busy, failure, dataStayed, onSignIn }: Pro
           </Text>
         </View>
         <View style={styles.actions}>
-          <Button title={copy.logIn} isDisabled={!route} onPress={onSignIn} />
+          <Button
+            title={tag ? copy.logInAs(tag) : copy.logIn}
+            isDisabled={!route}
+            onPress={onSignIn}
+          />
+          {tag && (
+            <Button
+              buttonStyle="secondary"
+              title={copy.anotherPasskey}
+              isDisabled={!route}
+              onPress={onAnotherPasskey}
+            />
+          )}
           {failure ? (
             <FailureMessage failure={failure} style={styles.message} />
           ) : (
