@@ -212,6 +212,7 @@ export default migrated({
     "test/features/savings/savingsEstimate.test.ts",
     "test/features/backupPasskey/backupEntryGate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
+    "test/features/migration/upgradeState.test.ts",
     "test/features/backupPasskey/fundFitFlow.test.ts",
     "test/ui/moveSteps.test.tsx",
     "test/ui/screens/settingsLightMode.test.tsx",
