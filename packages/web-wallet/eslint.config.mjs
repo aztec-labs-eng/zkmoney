@@ -213,6 +213,8 @@ export default migrated({
     "test/features/backupPasskey/backupEntryGate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
     "test/features/migration/upgradeState.test.ts",
+    "test/features/migration/upgradeCheck.test.ts",
+    "test/features/migration/upgradeCheckTask.test.ts",
     "test/features/migration/upgrade/upgradeLock.test.ts",
     "test/features/migration/residualProbe.test.ts",
     "test/features/backupPasskey/fundFitFlow.test.ts",

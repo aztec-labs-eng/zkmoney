@@ -17,10 +17,7 @@ import {
   type Database,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
-import type {
-  MigrationDialogRequest,
-  UpgradeStatus,
-} from "../../src/features/migration/migrationDialog"
+import type { MigrationDialogRequest } from "../../src/features/migration/migrationDialog"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
@@ -205,7 +202,6 @@ export function testPage(
     screening: screenings(query, passThroughScreener),
     ensAddress: ensAddresses(query, () => page.chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    upgradeStatus: memoryStore<UpgradeStatus>({ state: "checking", registration: false }),
     migrationDialog: memoryStore<MigrationDialogRequest>({ count: 0 }),
     upgradeRunsRead: memoryStore<ReadonlySet<string>>(new Set()),
     backupReminder: pageBackupReminder(),

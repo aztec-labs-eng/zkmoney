@@ -136,3 +136,24 @@ it("waits while the balance store has not read its records, or failed to", async
     Object.defineProperty(session(), "balanceStore", { configurable: true, value: real })
   }
 })
+
+it.each([
+  ["waits on a check that fails", "unknown", true],
+  ["stops waiting on a check that reads nothing, the wallet locked", "account.locked", false],
+] as const)("%s", async (_, code, waits) => {
+  await setIdentity({ address: "0x456", claimedAt: 0 })
+  const { upgradeChecks } = session()
+  upgradeChecks.fail(upgradeChecks.begin(0, true, undefined)!, 0, { code }, false)
+  let shown!: ReturnType<typeof useOldVersionHoldings>
+  function Holdings() {
+    shown = useOldVersionHoldings()
+    return null
+  }
+  const root = createRoot(document.createElement("div"))
+  try {
+    await act(async () => root.render(<Holdings />))
+    expect(shown.pending).toBe(waits)
+  } finally {
+    act(() => root.unmount())
+  }
+})

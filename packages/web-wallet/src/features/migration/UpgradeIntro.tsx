@@ -1,8 +1,10 @@
+import { useStore } from "@obsidion/front-core/react"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import badge from "../../assets/migration/upgrade-badge.webp"
 import { useSession } from "../../session/session"
 import { openMigrationDialog, useUpgradeStatus } from "./migrationDialog"
 import { keepOpenCopy, upgradeBannerCopy } from "./upgradeCopy"
+import { useUpgradeLock } from "./upgradeLock"
 import { usePhoneLayout } from "../../ui/usePhoneLayout"
 import "./migration.css"
 
@@ -35,8 +37,13 @@ export function UpgradeKeepOpen() {
 
 /** Home's banner while the account has an upgrade to make, finish or follow; it opens the dialog. */
 export function UpgradeBanner() {
-  const dialog = useSession().page.migrationDialog
-  const copy = upgradeBannerCopy(useUpgradeStatus())
+  const session = useSession()
+  const status = useUpgradeStatus()
+  const address = useStore(session.identity, (s) => s.value?.address)
+  // A current account is not held, so only the sheet says its check failed.
+  const current = useUpgradeLock(address).state === "released"
+  const copy = status.state === "failed" && current ? null : upgradeBannerCopy(status)
+  const dialog = session.page.migrationDialog
   if (!copy) return null
   return (
     <button

@@ -10,8 +10,8 @@ import {
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { sessionTasks } from "../../src/app/sessionTasks"
-import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
 import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
+import { NO_RUN } from "../../src/features/migration/upgradeState"
 import { stashClaimLink } from "../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../src/features/paylink/linkIdentity"
 import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
@@ -99,8 +99,12 @@ describe("an account session's tasks", () => {
     [
       "the upgrade check ends",
       true,
-      async (own: Session) =>
-        setUpgradeStatus(own.page.upgradeStatus, { state: "none", registration: false }),
+      async (own: Session) => {
+        own.upgradeChecks.answer(own.upgradeChecks.begin(0, true, undefined)!, {
+          residuals: [],
+        } as never)
+        own.upgradeRun.set({ ...NO_RUN, recordChecked: true })
+      },
     ],
   ])("pass the ticket claim again once %s, ahead of its cadence", async (_, saved, change) => {
     const tab = new Map<string, string>()

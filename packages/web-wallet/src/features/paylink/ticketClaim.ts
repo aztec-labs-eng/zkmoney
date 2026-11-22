@@ -129,8 +129,10 @@ export type TicketClaimNeeds = {
 export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
   /** No upgrade or balance move holds a claim. */
-  open: async (own: Pick<Session, "page" | "backupRotations" | "upgradeLocks">, address: string) =>
-    (await claimVerdictNow(own, address)) === "open",
+  open: async (
+    own: Pick<Session, "page" | "backupRotations" | "upgradeLocks" | "upgradeStatus">,
+    address: string,
+  ) => (await claimVerdictNow(own, address)) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,
@@ -171,6 +173,7 @@ export function ticketClaim(
       claims: Claims
       backupRotations: BackupRotations | null
       upgradeLocks: Session["upgradeLocks"]
+      upgradeStatus: Session["upgradeStatus"]
     },
   io = TICKET_CLAIM_IO,
 ): Task {

@@ -77,6 +77,12 @@ import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKe
 import { webAccountRecordState } from "../features/migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "../features/migration/metadataRecord"
 import { residualProbes } from "../features/migration/residualProbe"
+import { upgradeChecking } from "../features/migration/upgradeCheck"
+import { checkUpgradeLock, releaseUpgradeLock } from "../features/migration/upgradeLock"
+import {
+  markOldHoldingsRead,
+  setOldVersionDestinations,
+} from "../features/migration/oldVersionBalance"
 import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { l1PublicClient } from "../config/oxideTuple"
@@ -352,6 +358,25 @@ export function sessionTasks(session: Core) {
       sessionLock: deps.sessionLock,
       account,
     })
+  const upgrade = upgradeChecking(
+    account && residualProbe
+      ? {
+          wallet,
+          account,
+          handle: derived([session.identity], (identity) => identity.value?.handle),
+          probe: residualProbe,
+          marks: {
+            destinations: (scan) =>
+              setOldVersionDestinations(page.config, scan.current.portal, scan.destinations),
+            holdingsRead: (address) => markOldHoldingsRead(page.config, address),
+          },
+          readLock: (address) => checkUpgradeLock(session, address),
+          releaseLock: (address) => releaseUpgradeLock(session, address),
+          now: page.now,
+        }
+      : undefined,
+  )
+  const upgradeStatus = upgrade.status
 
   /** The views' notification sources: undefined until the views open, a visitor's on first read. */
   const sources = liveStore<NotificationSources | undefined>(undefined, {
@@ -413,6 +438,7 @@ export function sessionTasks(session: Core) {
         signup: page.signup,
         registrationPayloads,
         holdBroadcast,
+        upgradeStatus,
       },
     )
     const scan = transferScan({
@@ -839,6 +865,7 @@ export function sessionTasks(session: Core) {
       activeSince: () => deps.page.activeSince.get(),
     }),
     ...(work?.tasks ?? []),
+    ...Object.values(upgrade.tasks ?? {}),
   ]
   const fasterOffer = fasterOffers(
     page.query,
@@ -869,6 +896,8 @@ export function sessionTasks(session: Core) {
       registrationIdentity: entering,
       registrationRefunds: refunds,
       settleMoves: work?.settle ?? null,
+      upgradeCheck: upgrade.tasks?.upgradeCheck ?? null,
+      upgradeLockRead: upgrade.tasks?.upgradeLockRead ?? null,
     },
     /** Called once the session's runtime runs these tasks. */
     started() {
@@ -884,7 +913,7 @@ export function sessionTasks(session: Core) {
           withdrawals.list.subscribe(wakeClaim),
           page.claims.state.subscribe(wakeClaim),
           session.registrations.view.subscribe(wakeClaim),
-          page.upgradeStatus.subscribe(wakeClaim),
+          upgradeStatus.subscribe(wakeClaim),
           session.upgradeLocks.view.subscribe(wakeClaim),
           page.upgradeRunsRead.subscribe(wakeClaim),
         )
@@ -923,6 +952,12 @@ export function sessionTasks(session: Core) {
       metadataRecordState,
       /** What the account still holds on retired deployments; null for a visitor. */
       residualProbe,
+      /** What the upgrade check read. */
+      upgradeChecks: upgrade.checks,
+      /** The run's facts, which the migration mount writes while the run stays in it (ZKM-1625). */
+      upgradeRun: upgrade.run,
+      /** Where the account's upgrade stands, from its check and its run. */
+      upgradeStatus,
       /** The account's SIPA keys; null for a visitor. */
       sipaKeys,
       /** The PXE's SIPA discovery setup, built once something asks for it. */
@@ -1010,6 +1045,9 @@ declare module "../session/session" {
     accountKeys: Services["accountKeys"]
     metadataRecordState: Services["metadataRecordState"]
     residualProbe: Services["residualProbe"]
+    upgradeChecks: Services["upgradeChecks"]
+    upgradeRun: Services["upgradeRun"]
+    upgradeStatus: Services["upgradeStatus"]
     sipaKeys: Services["sipaKeys"]
     sipaDiscovery: Services["sipaDiscovery"]
     sipaAddresses: Services["sipaAddresses"]

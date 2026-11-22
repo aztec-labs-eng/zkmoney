@@ -1,7 +1,7 @@
 /**
- * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
- * where the account's upgrade stands, which the mount derives and nothing persists. Both are
- * memory **Stores** on the **Page**.
+ * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, a
+ * memory **Store** on the **Page**, and where the account's upgrade stands, derived on the
+ * **Session**.
  */
 import type { MetadataMigrationPhase, Store } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -52,15 +52,4 @@ export function openMigrationDialog(
   dialog.set({ count: dialog.get().count + 1, reason })
 }
 
-export function setUpgradeStatus(status: Store<UpgradeStatus>, next: UpgradeStatus): void {
-  const now = status.get()
-  if (
-    now.state !== next.state ||
-    now.phase !== next.phase ||
-    now.registration !== next.registration
-  ) {
-    status.set(next)
-  }
-}
-
-export const useUpgradeStatus = (): UpgradeStatus => useStore(useSession().page.upgradeStatus)
+export const useUpgradeStatus = (): UpgradeStatus => useStore(useSession().upgradeStatus)

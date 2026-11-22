@@ -1,7 +1,14 @@
+import type { Failure } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
+import type { UpgradeCheckRecord } from "../../../src/features/migration/upgradeCheck"
 import {
+  NO_RUN,
+  readNothing,
+  sameMountFacts,
   selectUpgradeStatus,
+  upgradeFacts,
   type CheckFacts,
+  type MountFacts,
   type RunFacts,
 } from "../../../src/features/migration/upgradeState"
 
@@ -113,5 +120,57 @@ describe("selectUpgradeStatus", () => {
     expect(derive({ registration: { needed: true } }).status.registration).toBe(true)
     expect(derive({ railPending: true, registeredHere: false }).status.registration).toBe(true)
     expect(derive({ resuming: true, metadataFlow: false }).status.registration).toBe(false)
+  })
+})
+
+describe("upgradeFacts", () => {
+  const down: Failure = { code: "timeout" }
+  const locked: Failure = { code: "account.locked" }
+  const check = (
+    state: "checking" | "answered" | "failed",
+    failure = down,
+  ): UpgradeCheckRecord => ({
+    check:
+      state === "answered"
+        ? { run: 1, since: 0, handle: undefined, state, answer: { probeIncomplete: true } }
+        : { run: 1, since: 0, handle: undefined, state, failure },
+  })
+
+  it.each<[string, UpgradeCheckRecord, Partial<MountFacts>, Partial<CheckFacts & RunFacts>]>([
+    ["no run yet", {}, {}, { scanned: false, probed: false, checkFailed: false }],
+    ["an answer", check("answered"), {}, { scanned: true, probed: true, probeIncomplete: true }],
+    [
+      "a quiet failure, still checking",
+      check("checking"),
+      {},
+      { scanned: false, checkFailed: false },
+    ],
+    ["a failed check", check("failed"), {}, { scanned: false, checkFailed: true }],
+    ["a failed lock read", { ...check("answered"), lockFailure: down }, {}, { checkFailed: true }],
+    ["a failed run", check("answered"), { runFailed: true }, { checkFailed: true }],
+  ])("reads %s", (_, record, mount, facts) => {
+    expect(upgradeFacts(record, { ...NO_RUN, ...mount })).toMatchObject(facts)
+  })
+
+  it("reads nothing from a check the locked wallet failed, until a re-check reads", () => {
+    expect(readNothing(check("failed", locked))).toBe(true)
+    expect(readNothing(check("checking", locked))).toBe(true)
+    expect(readNothing(check("failed"))).toBe(false)
+    expect(readNothing(check("answered"))).toBe(false)
+  })
+
+  it.each<[string, Partial<MountFacts>, Partial<MountFacts>, boolean]>([
+    [
+      "equal entries in new arrays",
+      { movable: [true, undefined] },
+      { movable: [true, undefined] },
+      true,
+    ],
+    ["another entry", { movable: [true] }, { movable: [false] }, false],
+    ["another length", { movable: [true] }, { movable: [true, true] }, false],
+    ["another phase", { phase: "arriving" }, {}, false],
+    ["another flag", { runFailed: true }, {}, false],
+  ])("compares the run's facts: %s", (_, a, b, same) => {
+    expect(sameMountFacts({ ...NO_RUN, ...a }, { ...NO_RUN, ...b })).toBe(same)
   })
 })

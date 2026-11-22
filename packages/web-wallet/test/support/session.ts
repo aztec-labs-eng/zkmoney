@@ -42,6 +42,7 @@ export interface SessionValues {
   sponsoredAllowance?: unknown
   fasterOffer?: unknown
   backupAddRelease?: unknown
+  upgradeStatus?: unknown
   vaultSwapTargets?: unknown
   vaultSwapQuote?: unknown
 }
@@ -66,6 +67,7 @@ const PLAIN = new Set([
   "sponsoredAllowance",
   "fasterOffer",
   "backupAddRelease",
+  "upgradeStatus",
   "vaultSwapTargets",
   "vaultSwapQuote",
 ])

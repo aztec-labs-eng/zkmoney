@@ -45,6 +45,12 @@ const h = vi.hoisted(() => ({
   event: vi.fn(),
   /** A saved run's storage key by source portal; one key for every source when absent. */
   keyFor: undefined as undefined | ((portal: string) => string),
+  /** Fresh upgrade check stores for a test, its Tasks stopped. */
+  resetChecks: async () => {},
+  /** Starts the check's Tasks, once a test, as the session's runtime does. */
+  startChecks: async () => {},
+  /** Holds the check's first-balance milestone. */
+  balanceHeld: false,
 }))
 
 /** The session's identity, which `enter` sets. */
@@ -145,7 +151,6 @@ vi.mock("../../../src/session/session", async () => {
     operations,
     page: {
       prover: core.createProver({ now: () => Date.now() }),
-      upgradeStatus: core.memoryStore({ state: "checking", registration: false }),
       migrationDialog: core.memoryStore({ count: 0 }),
       upgradeRunsRead: core.memoryStore<ReadonlySet<string>>(new Set()),
       rollup: (
@@ -195,14 +200,71 @@ vi.mock("../../../src/session/session", async () => {
     },
   }
   const { residualProbes } = await import("../../../src/features/migration/residualProbe")
-  const probe = residualProbes(
-    core.queries({
-      pace: session.page.pace,
-      visible: core.memoryStore(true),
+  const probes = () =>
+    residualProbes(
+      core.queries({
+        pace: session.page.pace,
+        visible: core.memoryStore(true),
+        now: () => Date.now(),
+      }),
+      session as never,
+    )
+  let probe = probes()
+  // Imported once the session's module is in, as they import it.
+  let stop: (() => void) | undefined
+  let tasks: Record<string, import("@obsidion/front-core").Task> = {}
+  h.resetChecks = async () => {
+    stop?.()
+    stop = undefined
+    probe = probes()
+    const { upgradeChecking } = await import("../../../src/features/migration/upgradeCheck")
+    const locks = await import("../../../src/features/migration/upgradeLock")
+    const marks = await import("../../../src/features/migration/oldVersionBalance")
+    const own = session as unknown as import("../../../src/session/session").Session
+    const checking = upgradeChecking({
+      wallet: core.fixed("wallet", h.aztec.obsidionWallet as never),
+      account: core.fixed("account", h.account.obsidionAccount as never),
+      handle: core.derived([entered.store], (identity) => identity.value?.handle),
+      probe,
+      marks: {
+        // A fixture's scan may leave its destinations out.
+        destinations: (scan) =>
+          marks.setOldVersionDestinations(
+            h.config,
+            scan.current.portal,
+            scan.destinations ?? new Map(),
+          ),
+        holdingsRead: (address) => marks.markOldHoldingsRead(h.config, address),
+      },
+      readLock: (address) => locks.checkUpgradeLock(own, address),
+      releaseLock: (address) => locks.releaseUpgradeLock(own, address),
       now: () => Date.now(),
-    }),
-    session as never,
-  )
+    })
+    tasks = checking.tasks!
+    Object.assign(session, {
+      upgradeChecks: checking.checks,
+      upgradeRun: checking.run,
+      upgradeStatus: checking.status,
+      tasks: {},
+      wake: async () => {},
+    })
+  }
+  h.startChecks = async () => {
+    if (stop) return
+    const runtime = core.startRuntime(Object.values(tasks), {
+      db: core.openDatabase(core.memoryBackend()),
+      milestones: {
+        after: async () => !h.balanceHeld || new Promise<boolean>(() => {}),
+        reached: () => true,
+      },
+      visible: core.memoryStore(true).readonly,
+      pace: session.page.pace,
+      now: () => Date.now(),
+      sinceLoad: () => 0,
+    })
+    stop = runtime.stop
+    Object.assign(session, { tasks, wake: runtime.wake })
+  }
   return {
     openedSession: core.memoryStore({ operations }).readonly,
     useSession: () => session,
@@ -353,9 +415,9 @@ const { KeepOpenNotice } = await import(
 )
 const { markOldHoldingsRead, markUpgradeMovesFunds, oldVersionScope, useOldVersionHoldings } =
   await import("../../../src/features/migration/oldVersionBalance")
-const { loadRecords, selectEntry } = await import("@obsidion/front-core")
+const { loadRecords, selectEntry, WalletError } = await import("@obsidion/front-core")
 const { ManifestUnavailableError } = await import("../../../src/features/migration/freezeWatch")
-const { acquireUpgradeLock, upgradeLock } = await import(
+const { acquireUpgradeLock, markCreatedHere, upgradeLock } = await import(
   "../../../src/features/migration/upgradeLock"
 )
 const { resetApprovals } = await import("../../../src/features/migration/approvalGate")
@@ -382,7 +444,10 @@ let container: HTMLDivElement
 let root: Root
 let client: QueryClient
 
-beforeEach(() => {
+beforeEach(async () => {
+  h.account.obsidionAccount = ACCOUNT
+  h.balanceHeld = false
+  await h.resetChecks()
   enter(null)
   vi.useFakeTimers()
   vi.clearAllMocks()
@@ -393,9 +458,9 @@ beforeEach(() => {
   h.demo = false
   h.keyFor = undefined
   h.savings = { lines: [] }
-  h.account.obsidionAccount = ACCOUNT
   h.locks = createUpgradeLocks({ db: openDatabase(memoryBackend(new Map())) })
-  h.probe.mockResolvedValue(null)
+  // A probe that never answers until a test says what it reads.
+  h.probe.mockImplementation(() => new Promise(() => {}))
   h.recordState.mockResolvedValue("none")
   // 1 Choose shows once a session: these tests start from the offer.
   sessionStorage.setItem("zkm:upgrade-choose-shown", "1")
@@ -436,6 +501,7 @@ async function render({ request = true } = {}) {
         <Status />
       </QueryClientProvider>,
     )
+    await h.startChecks()
   })
   if (request) await act(async () => openMigrationDialog(dialogRequests))
 }
@@ -1526,8 +1592,10 @@ describe("MigrationDetectionMount — what is left on an old version", () => {
       residuals: [{ ...incomplete, frozen: true, incomplete: false, ...over }],
       pendingWithdrawals: 0,
     })
+  // A reload: a new session checks again.
   const remount = async () => {
     act(() => root.unmount())
+    await h.resetChecks()
     root = createRoot(container)
     await render()
   }
@@ -2407,6 +2475,7 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
           <History />
         </QueryClientProvider>,
       )
+      await h.startChecks()
     })
     const run = vi.fn()
     await act(async () => openMigrationDialog(dialogRequests, { action: "send", then: run }))
@@ -2460,53 +2529,51 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
   })
 
-  it("reads a failed boot check as failed, and trying again checks once more", async () => {
+  // A re-check drops the last answer: an unreadable manifest reads checking, any other error failed.
+  it.each([
+    [
+      "can't read the manifest",
+      new ManifestUnavailableError(new Error("fetch failed")),
+      "checking",
+    ],
+    ["fails", new Error("node unreachable"), "failed"],
+  ] as const)(
+    "reads a later probe that %s as %s, and offers again once it reads",
+    async (_, error, state) => {
+      const live: HistoricResidualSummary = {
+        ...incomplete,
+        tuple: { ...incomplete.tuple, portal: "0x" + "0c".repeat(20) } as never,
+        incomplete: false,
+        awaitingFreeze: true,
+        balance: 10n ** 18n,
+      }
+      probe(source, live)
+      await render({ request: false })
+      expect(upgradeStatus().state).toBe("offered")
+      h.probe.mockRejectedValueOnce(error)
+      await act(async () => freeze.onFrozen())
+      expect(upgradeStatus().state).toBe(state)
+      expect(!!runRow()).toBe(state === "failed")
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000)
+      })
+      expect(h.probe).toHaveBeenCalledTimes(3)
+      expect(upgradeStatus().state).toBe("offered")
+    },
+  )
+
+  it.each([
+    ["an account not current here", false],
+    ["a current account", true],
+  ])("puts a failed re-check on the bell only for %s", async (_, current) => {
+    if (current) await markCreatedHere(sessionOf(), "0xabc")
+    probe(source)
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("offered")
     h.probe.mockRejectedValueOnce(new Error("node unreachable"))
-    await render({ request: false })
+    await act(async () => void sessionOf().wake(sessionOf().tasks.upgradeCheck!))
     expect(upgradeStatus().state).toBe("failed")
-    expect(runRow()?.description).toBe("We couldn't check your old funds. Open it to try again.")
-    await act(async () => openMigrationDialog(dialogRequests))
-    expect(detectedModal()?.textContent).toContain("Couldn't check your old funds")
-    probe(source)
-    await act(async () => retryButton()!.click())
-    expect(h.probe).toHaveBeenCalledTimes(2)
-    expect(upgradeStatus().state).toBe("offered")
-    expect(runRow()).toBeNull()
-  })
-
-  it("shows no error when the manifest can't be read at boot, and checks again soon", async () => {
-    h.probe.mockRejectedValueOnce(new ManifestUnavailableError(new Error("fetch failed")))
-    await render({ request: false })
-    expect(upgradeStatus().state).toBe("checking")
-    expect(runRow()).toBeNull()
-    probe(source)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000)
-    })
-    expect(h.probe).toHaveBeenCalledTimes(2)
-    expect(upgradeStatus().state).toBe("offered")
-  })
-
-  it("keeps the last scan when a later probe can't read the manifest, and probes again soon", async () => {
-    const live: HistoricResidualSummary = {
-      ...incomplete,
-      tuple: { ...incomplete.tuple, portal: "0x" + "0c".repeat(20) } as never,
-      incomplete: false,
-      awaitingFreeze: true,
-      balance: 10n ** 18n,
-    }
-    probe(source, live)
-    await render({ request: false })
-    expect(upgradeStatus().state).toBe("offered")
-    h.probe.mockRejectedValueOnce(new ManifestUnavailableError(new Error("fetch failed")))
-    await act(async () => freeze.onFrozen())
-    expect(upgradeStatus().state).toBe("offered")
-    expect(runRow()).toBeNull()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000)
-    })
-    expect(h.probe).toHaveBeenCalledTimes(3)
-    expect(upgradeStatus().state).toBe("offered")
+    expect(!!runRow()).toBe(!current)
   })
 
   it("offers nothing until the saved runs are read", async () => {
@@ -2617,6 +2684,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
           <Waiting />
         </QueryClientProvider>,
       )
+      await h.startChecks()
     })
   }
 
@@ -2748,6 +2816,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
   it("never has Home wait in the demo, which has nothing to check", async () => {
     h.demo = true
     h.account.obsidionAccount = undefined
+    await h.resetChecks()
 
     await renderWithHome()
 
@@ -2772,6 +2841,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     /** Boots again with the probe still running. */
     async function reboot() {
       act(() => root.unmount())
+      await h.resetChecks()
       root = createRoot(container)
       let answer = (_: unknown) => {}
       h.probe.mockReturnValue(new Promise((resolve) => (answer = resolve)))
@@ -2918,16 +2988,40 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(card().textContent).toContain("$1.00")
     })
 
-    it("leaves Home up while a later check can't read the manifest", async () => {
-      withTokenService()
-      h.metadataSession.mockRejectedValue(new ManifestUnavailableError("down"))
-      h.probe.mockResolvedValue(found)
+    it.each([
+      [
+        "quote",
+        () => void h.metadataSession.mockRejectedValue(new ManifestUnavailableError("down")),
+        async () => {},
+      ],
+      [
+        "probe",
+        () => {
+          session()
+          quote.mockImplementation(() => new Promise(() => {}))
+        },
+        async () => {
+          expect(choose()).not.toBeNull()
+          h.probe.mockRejectedValueOnce(new ManifestUnavailableError("down"))
+          await act(async () => void sessionOf().wake(sessionOf().tasks.upgradeCheck!))
+        },
+      ],
+    ])(
+      "leaves Home up while a later check's %s can't read the manifest",
+      async (_, given, later) => {
+        withTokenService()
+        // The record chooses 1 Choose at boot.
+        h.recordState.mockResolvedValue("other")
+        h.probe.mockResolvedValue(found)
+        given()
 
-      await render({ request: false })
+        await render({ request: false })
+        await later()
 
-      expect(upgradeStatus().state).toBe("checking")
-      expect(choose()).toBeNull()
-    })
+        expect(upgradeStatus().state).toBe("checking")
+        expect(choose()).toBeNull()
+      },
+    )
   })
 })
 
@@ -3003,7 +3097,7 @@ describe("MigrationDetectionMount — residuals without the metadata flow", () =
       data: { items: [{ kind: "transit", count: 1 }] },
     })
     vi.clearAllMocks()
-    h.probe.mockResolvedValue(null)
+    h.probe.mockRejectedValue(new WalletError("account.locked", "probe skipped"))
     await render()
     expect(remove).not.toHaveBeenCalled()
     expect(dismiss).not.toHaveBeenCalled()
@@ -3033,6 +3127,7 @@ describe("MigrationDetectionMount — residuals without the metadata flow", () =
     const remount = async () => {
       vi.setSystemTime(Date.now() + 60_000)
       act(() => root.unmount())
+      await h.resetChecks()
       root = createRoot(container)
       await render()
     }
@@ -3062,7 +3157,10 @@ describe("MigrationDetectionMount — residuals without the metadata flow", () =
 })
 
 describe("MigrationDetectionMount — one L1 scan per mount", () => {
+  const empty = { current: incomplete.tuple, historic: [], residuals: [], pendingWithdrawals: 0 }
+
   it("does not rescan when the token service resolves after mount; it reconciles with the spent check", async () => {
+    h.probe.mockResolvedValue(empty)
     await render()
     expect(h.probe).toHaveBeenCalledTimes(1)
     expect(h.reconcile).toHaveBeenCalledTimes(2)
@@ -3079,7 +3177,7 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
     h.probe.mockImplementation(
       () =>
         new Promise((resolve) => {
-          finishScan = () => resolve(null)
+          finishScan = () => resolve(empty)
         }),
     )
     await render()
@@ -3093,6 +3191,57 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
     expect(h.probe).toHaveBeenCalledTimes(1)
     expect(h.reconcile).toHaveBeenCalledTimes(3)
     expect(h.reconcile.mock.calls[2]![2]).toBeTypeOf("function")
+  })
+
+  it("reconciles once per answer, and not when a re-check starts", async () => {
+    h.probe.mockResolvedValue(empty)
+    await render({ request: false })
+    expect(h.reconcile).toHaveBeenCalledTimes(2)
+    h.probe.mockImplementationOnce(() => new Promise(() => {}))
+    await act(async () => void sessionOf().wake(sessionOf().tasks.upgradeCheck!))
+    expect(h.probe).toHaveBeenCalledTimes(2)
+    expect(h.reconcile).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads a remount's scan from the check, loading no probe of its own", async () => {
+    h.probe.mockRejectedValueOnce(new Error("node unreachable"))
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("failed")
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render({ request: false })
+    expect(h.probe).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["before the first balance", () => void (h.balanceHeld = true), 0],
+    ["once the check answered", () => void h.probe.mockResolvedValue(empty), 1],
+  ])("tries a failed lock read again %s, and only it", async (_, given, probes) => {
+    const unfinished = vi
+      .spyOn(sessionOf().page.rollup.upgrades, "unfinished")
+      .mockRejectedValueOnce(new Error("disk"))
+    try {
+      given()
+      await render()
+      expect(upgradeStatus().state).toBe("failed")
+      expect(retryButton()!.disabled).toBe(false)
+      await act(async () => retryButton()!.click())
+      expect(sessionOf().upgradeChecks.view.get().lockFailure).toBeUndefined()
+      expect(h.probe).toHaveBeenCalledTimes(probes)
+    } finally {
+      unfinished.mockRestore()
+    }
+  })
+
+  it("writes the run's facts to the session only when a render changes them", async () => {
+    h.probe.mockResolvedValue(empty)
+    await render({ request: false })
+    const writes = vi.fn()
+    const off = sessionOf().upgradeRun.subscribe(writes)
+    await render({ request: false })
+    await act(async () => {})
+    off()
+    expect(writes).not.toHaveBeenCalled()
   })
 })
 
@@ -3267,26 +3416,12 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
   })
 
-  it("tries a release that failed to save again", async () => {
+  it("stays held while a probe reads nothing, as on a sign-out mid-check, which reads failed", async () => {
     await acquireUpgradeLock(sessionOf(), "0xabc", 7n)
-    withTokenService()
-    session()
-    nothingLeft()
-    vi.spyOn(h.locks, "apply").mockRejectedValueOnce(new Error("disk full"))
-    await render({ request: false })
-    expect(lock().state).toBe("held")
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(12_000)
-    })
-    expect(lock()).toEqual({ state: "released" })
-  })
-
-  it("stays held while a probe reads nothing, as on a sign-out mid-check", async () => {
-    await acquireUpgradeLock(sessionOf(), "0xabc", 7n)
+    h.probe.mockRejectedValue(new WalletError("account.locked", "probe skipped"))
     await render({ request: false })
 
-    expect(upgradeStatus().state).toBe("checking")
+    expect(upgradeStatus().state).toBe("failed")
     expect(lock()).toEqual({ state: "held", main: 7n })
   })
 

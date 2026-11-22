@@ -13,6 +13,7 @@ import { isDemoMode } from "../../dev/demoFlag"
 import { walletStorage } from "../../platform/storage/walletStorage"
 import { useSession } from "../../session/session"
 import { useUpgradeLock } from "./upgradeLock"
+import { readNothing } from "./upgradeState"
 
 const pin = (config: WebWalletConfig) => config.oxideProfile.portal.toLowerCase()
 const prefix = (config: WebWalletConfig) => `${pin(config)}/old/`
@@ -42,8 +43,6 @@ const readKey = (config: WebWalletConfig, account: string) =>
   `webwallet.oldHoldingsRead/${pin(config)}/${account.toLowerCase()}`
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const changes = memoryStore(0)
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const released = memoryStore(false)
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
 const savingsSources = memoryStore<ReadonlySet<string> | undefined>(undefined)
 const savingsSourcesKey = (config: WebWalletConfig) => `webwallet.oldSavingsSources/${pin(config)}`
@@ -95,11 +94,6 @@ export function markUpgradeMovesFunds(config: WebWalletConfig, account: string, 
   changes.set(changes.get() + 1)
 }
 
-/** Nothing can be read in this page, such as with the wallet locked: Home shows what it has. */
-export function releaseOldHoldingsWait(release: boolean): void {
-  released.set(release)
-}
-
 /**
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
  * read every old version yet. Home hides the total once the upgrade lock is taken, and shows it again
@@ -119,7 +113,8 @@ export function useOldVersionHoldings(): {
   const { config } = session.page
   const { records, loaded, failed } = useStore(session.balanceStore?.view ?? NO_BALANCES)
   const changed = useSyncExternalStore(changes.subscribe, changes.get)
-  const free = useSyncExternalStore(released.subscribe, released.get)
+  // The check read nothing, the wallet being locked: Home shows what it has.
+  const free = useStore(session.upgradeChecks.view, readNothing)
   const scanned = useSyncExternalStore(savingsSources.subscribe, savingsSources.get)
   const saved = walletStorage.getItem(savingsSourcesKey(config))
   const sources = useMemo(

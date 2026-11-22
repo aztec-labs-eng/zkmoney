@@ -1,18 +1,20 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
+import { memoryStore } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { closeSession, openedSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
+import { seedDeviceKeys } from "../../../support/page"
+import { setIdentity } from "../../../support/identity"
+import { markCreatedHere } from "../../../../src/features/migration/upgradeLock"
 import { UpgradeBanner } from "../../../../src/features/migration/UpgradeIntro"
-import {
-  setUpgradeStatus,
-  type UpgradeStatus,
-} from "../../../../src/features/migration/migrationDialog"
+import type { UpgradeStatus } from "../../../../src/features/migration/migrationDialog"
 import { finishingCopy, upgradePhaseLabel } from "../../../../src/features/migration/upgradeCopy"
 
 describe("Home's upgrade banner", () => {
-  beforeEach(() => void openTestSession())
+  const upgrade = memoryStore<UpgradeStatus>({ state: "checking", registration: false })
+  beforeEach(() => void openTestSession({ upgradeStatus: upgrade }))
   afterEach(closeSession)
 
   async function banner(status: UpgradeStatus) {
@@ -23,7 +25,7 @@ describe("Home's upgrade banner", () => {
     }
     const container = document.createElement("div")
     const root = createRoot(container)
-    await act(async () => setUpgradeStatus(openedSession.get()!.page.upgradeStatus, status))
+    await act(async () => upgrade.set(status))
     await act(async () =>
       root.render(
         <>
@@ -62,6 +64,18 @@ describe("Home's upgrade banner", () => {
     expect(failed.body).not.toBeNull()
     expect(failed.cta).toBeNull()
     expect(failed.opened).toBe(true)
+  })
+
+  it.each([
+    ["an account not current here", false],
+    ["a current account", true],
+  ])("says a check failed only to %s", async (_, current) => {
+    await seedDeviceKeys({ storageId: "acct" })
+    const own = openTestSession({ upgradeStatus: upgrade })
+    await setIdentity({ address: "0xabc", claimedAt: 0 })
+    if (current) await markCreatedHere(own, "0xabc")
+    const failed = await banner({ state: "failed", registration: false })
+    expect(failed.title === null).toBe(current)
   })
 
   it("hides while there is nothing to say", async () => {
