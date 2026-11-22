@@ -17,7 +17,7 @@ const defs = readFileSync(join(app, "assets/brand-tile.svg"), "utf8").match(/<de
 const TILE = 44
 /** The launch screens' tile, in points on iOS and dp on Android. */
 export const LAUNCH_TILE = 120
-/** The tile's fill, and the dark page behind the Play feature graphic: the launch screen's dark color. */
+/** The tile's fill, and the dark page behind the Play feature graphic. */
 const FILL = "#181818"
 const PAGE = "#070707"
 

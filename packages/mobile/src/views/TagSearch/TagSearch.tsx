@@ -33,6 +33,8 @@ interface Props {
   onFocusChange?(focused: boolean): void
   /** Contacts' own field: no button beside it. */
   alone?: boolean
+  /** The field takes no typing, while no account is open to search for. */
+  disabled?: boolean
 }
 
 /** Whoever the registry names for a typed tag the book lacks, asked once the user stops typing. */
@@ -73,6 +75,7 @@ export function TagSearch({
   onAll,
   onFocusChange,
   alone,
+  disabled,
 }: Props) {
   const [query, setQuery] = useState("")
   const [focused, setFocused] = useState(false)
@@ -101,6 +104,7 @@ export function TagSearch({
       label={copy.label}
       placeholder={alone ? copy.placeholderAlone : copy.placeholder}
       alone={alone}
+      disabled={disabled}
       results={
         shown && (
           <>

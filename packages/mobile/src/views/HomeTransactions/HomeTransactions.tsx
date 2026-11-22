@@ -1,10 +1,13 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
-import { ActivityRowSkeleton, MoreButton, space, Text } from "@obsidion/mobile-ds"
+import { ActivityRowSkeleton, CrossFade, MoreButton, space, Text } from "@obsidion/mobile-ds"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { copy } from "./HomeTransactions.copy"
 
-/** The wallet page's recent activity: its three newest rows under the section's title. */
+/**
+ * The wallet page's recent activity: its three newest rows under the section's title, which
+ * cross-fade in where the skeleton rows stood once the page lists them.
+ */
 export function HomeTransactions({
   activity,
   onOpen,
@@ -24,18 +27,25 @@ export function HomeTransactions({
         </Text>
         <MoreButton label={copy.viewAll} onPress={onViewAll} />
       </View>
-      <View style={styles.rows}>
-        {!activity?.complete && <ActivityRowSkeleton rows={3} />}
-        {activity?.complete &&
-          visible.map((item) => (
+      <CrossFade
+        ready={!!activity?.complete}
+        placeholder={
+          <View style={styles.rows}>
+            <ActivityRowSkeleton rows={3} />
+          </View>
+        }
+      >
+        <View style={styles.rows}>
+          {visible.map((item) => (
             <ActivityItemRow key={item.id} item={item} now={now} onOpen={onOpen} />
           ))}
-        {activity?.complete && visible.length === 0 && (
-          <Text tone="secondary" align="center" style={styles.empty}>
-            {copy.empty}
-          </Text>
-        )}
-      </View>
+          {visible.length === 0 && (
+            <Text tone="secondary" align="center" style={styles.empty}>
+              {copy.empty}
+            </Text>
+          )}
+        </View>
+      </CrossFade>
     </View>
   )
 }

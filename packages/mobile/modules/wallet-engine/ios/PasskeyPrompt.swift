@@ -21,9 +21,17 @@ final class PasskeyPrompt: NSObject, ASAuthorizationControllerDelegate,
   }
 
   /// A sign-in: the passkey's answer as the page's `PasskeyAssertion`, with the passkey's id, or
-  /// nil when the user dismissed the sheet.
-  func ask(_ request: PasskeyRequest) async throws -> (answer: String, credential: Data)? {
+  /// nil when the user dismissed the sheet. With `credential`, iOS offers that passkey alone;
+  /// without, every passkey of the domain, another device's included.
+  func ask(
+    _ request: PasskeyRequest, allowing credential: Data? = nil
+  ) async throws -> (answer: String, credential: Data)? {
     let assertion = Self.assertion(for: request, over: Self.challenge())
+    if let credential {
+      assertion.allowedCredentials = [
+        ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: credential)
+      ]
+    }
     assertion.prf = .inputValues(Self.salts(of: request))
     guard let passkey: Passkey = try await perform(assertion) else { return nil }
     return (try Self.json(passkey), passkey.credentialID)
@@ -225,5 +233,13 @@ extension Data {
       .replacingOccurrences(of: "+", with: "-")
       .replacingOccurrences(of: "/", with: "_")
       .replacingOccurrences(of: "=", with: "")
+  }
+
+  /// Nil when `base64url` is not base64url.
+  init?(base64url: String) {
+    var text = base64url.replacingOccurrences(of: "-", with: "+")
+      .replacingOccurrences(of: "_", with: "/")
+    text += String(repeating: "=", count: (4 - text.count % 4) % 4)
+    self.init(base64Encoded: text)
   }
 }
