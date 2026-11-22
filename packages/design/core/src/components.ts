@@ -129,6 +129,10 @@ export const components = {
   TransactionKindChip: { web: "TransactionKindChip" },
   TransferAmountCard: { web: "TransferAmountCard" },
   TwoPartyAmountCard: { web: "TwoPartyAmountCard" },
+  Viewfinder: {
+    native: "Viewfinder",
+    note: "the web wallet's .ww-scan__preview and .ww-scan__frame",
+  },
   ZkMoneyRoot: { web: "ZkMoneyRoot" },
 } as const satisfies Record<string, ComponentEntry>
 
