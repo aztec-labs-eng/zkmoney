@@ -86,7 +86,7 @@ function SettingsRow(row: SettingsRowProps) {
             onValueChange={row.onChange}
             trackColor={{ false: color.control, true: color.action }}
             ios_backgroundColor={color.control}
-            thumbColor={color.white}
+            thumbColor={row.on ? color.white : color.textLead}
           />
         </View>
       )
