@@ -8,7 +8,13 @@ import { themedStyles, usePalette } from "./theme"
 export interface FieldProps
   extends Pick<
     TextInputProps,
-    "value" | "onChangeText" | "onSubmitEditing" | "placeholder" | "keyboardType" | "autoFocus"
+    | "value"
+    | "onChangeText"
+    | "onSubmitEditing"
+    | "placeholder"
+    | "keyboardType"
+    | "autoFocus"
+    | "autoCapitalize"
   > {
   label: string
   /** Beside the label, at the other end: "Available: $12.00". */

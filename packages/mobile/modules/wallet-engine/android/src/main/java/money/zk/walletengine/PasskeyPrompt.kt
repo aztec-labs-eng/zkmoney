@@ -9,6 +9,7 @@ import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import java.security.SecureRandom
 import java.util.Base64
 import org.json.JSONArray
@@ -29,11 +30,21 @@ internal class PasskeyPrompt(private val activity: Activity) {
 
   /**
    * A sign-in: the passkey's answer as the page's `PasskeyAssertion`, with the passkey's id, or
-   * null when the user dismissed the sheet.
+   * null when the user dismissed the sheet. With `credential`, Android offers that passkey alone;
+   * without, every passkey of the domain, another device's included. Throws `WalletEngineNoPasskey`
+   * when Android has none to offer.
    */
-  suspend fun ask(request: PasskeyRequest): Pair<String, ByteArray>? {
+  suspend fun ask(request: PasskeyRequest, credential: ByteArray? = null): Pair<String, ByteArray>? {
     val options = options(request, challenge()).put("extensions", JSONObject().put("prf", prf(request)))
-    val passkey = perform(options) ?: return null
+    if (credential != null) {
+      val allowed = JSONObject().put("type", "public-key").put("id", encode(credential))
+      options.put("allowCredentials", JSONArray().put(allowed))
+    }
+    val passkey = try {
+      perform(options) ?: return null
+    } catch (_: NoCredentialException) {
+      throw EngineException("WalletEngineNoPasskey", "This phone has no passkey for zk.money to offer.")
+    }
     return json(passkey) to passkey.rawId
   }
 

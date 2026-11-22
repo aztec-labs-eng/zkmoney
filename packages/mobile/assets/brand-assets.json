@@ -1,7 +1,7 @@
 {
   "sources": {
     "assets/brand-tile.svg": "558df6e57c20ed6f0e8864a03a6bc89b5981aceb6203c2b41f3b03cb9fcbf5c1",
-    "scripts/brand-assets.mjs": "0f267f43d4f5809210de6cc7d6de7c6f98aebc31954f83dbdabe256930e5ef14"
+    "scripts/brand-assets.mjs": "e55e4b5c9d08d0db1dfa6c9db3f6eb644d93ad288c5cb8eb6605ec25989a4c92"
   },
   "rasters": {
     "assets/icon.png": "9a9a322dbcfb19ede6ac3264b2e01f82d36726afd27ef986d4a5ad8e0ba26b29",

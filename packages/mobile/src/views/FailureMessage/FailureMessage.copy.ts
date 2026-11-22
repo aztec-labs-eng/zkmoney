@@ -8,6 +8,7 @@ export const copy: FailureCopy = {
     "tx.failed": "The payment didn't go through.",
     "operation.running": "Another payment is on its way. Wait for it to finish.",
     "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
+    "passkey.none": "There's no zk.money passkey on this phone.",
     "contact.unregistered": "No account uses that @tag.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
     "sponsorship.paused": "Sponsored payments are paused. Nothing was sent. Try again later.",
@@ -21,5 +22,6 @@ export const copy: FailureCopy = {
       "Your account is still being set up on the network. Try again in a few minutes.",
     "account.outdated": "This account changed on another device. Sign out and sign in again.",
   },
+  unreachable: "zk.money can't reach the network. Check your connection and try again.",
   fallback: "Something went wrong.",
 }
