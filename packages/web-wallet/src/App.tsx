@@ -263,8 +263,9 @@ export function ActionGate({ action }: { action: WalletAction }) {
 
 /** Leaves an action's route for `to`, asking for the upgrade first. */
 function UpgradeFirst({ action, to }: { action: WalletAction; to: string }) {
+  const dialog = useSession().page.migrationDialog
   // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => openMigrationDialog({ action }), [action])
+  useEffect(() => openMigrationDialog(dialog, { action }), [dialog, action])
   return <Navigate to={to} replace />
 }
 

@@ -13,9 +13,7 @@ vi.mock("../../src/features/registration/sponsoredRailReadiness", () => ({
 }))
 
 const { actionVerdict, useActionGuard } = await import("../../src/features/actionGate")
-const { migrationDialogReason, setUpgradeStatus } = await import(
-  "../../src/features/migration/migrationDialog"
-)
+const { setUpgradeStatus } = await import("../../src/features/migration/migrationDialog")
 type State = Parameters<typeof actionVerdict>[1]
 type Action = Parameters<typeof actionVerdict>[0]
 
@@ -46,7 +44,8 @@ const ACTIONS: Action[] = [
 
 const { openTestSession } = await import("../support/session")
 const { defaultConfig } = await import("../support/page")
-const { closeSession } = await import("../../src/session/session")
+const { closeSession, openedSession } = await import("../../src/session/session")
+const own = () => openedSession.get()!
 beforeEach(async () => {
   openTestSession()
   await setIdentity({ address: "0xabc", handle: "taga" })
@@ -206,10 +205,10 @@ describe("starting an action from a press", () => {
   }
 
   it("holds it in the upgrade sheet while that is not known, ready to start it", () => {
-    setUpgradeStatus({ state: "checking", registration: false })
+    setUpgradeStatus(own().page.upgradeStatus, { state: "checking", registration: false })
     const run = press("savings")
     expect(run).not.toHaveBeenCalled()
-    const reason = migrationDialogReason() as { action: Action; then?: () => void }
+    const reason = own().page.migrationDialog.get().reason as { action: Action; then?: () => void }
     expect(reason.action).toBe("savings")
     reason.then!()
     expect(run).toHaveBeenCalledOnce()
@@ -217,19 +216,19 @@ describe("starting an action from a press", () => {
   })
 
   it("drops a held action once the screen that started it is gone", () => {
-    setUpgradeStatus({ state: "checking", registration: false })
+    setUpgradeStatus(own().page.upgradeStatus, { state: "checking", registration: false })
     const run = press("claim")
-    const reason = migrationDialogReason() as { action: Action; then?: () => void }
+    const reason = own().page.migrationDialog.get().reason as { action: Action; then?: () => void }
     run.leave()
     reason.then!()
     expect(run).not.toHaveBeenCalled()
   })
 
   it("still asks a navigation press to upgrade first once an upgrade is known", () => {
-    setUpgradeStatus({ state: "offered", registration: false })
+    setUpgradeStatus(own().page.upgradeStatus, { state: "offered", registration: false })
     const run = press("requests", { hold: false })
     expect(run).not.toHaveBeenCalled()
-    expect(migrationDialogReason()).toEqual({ action: "requests" })
+    expect(own().page.migrationDialog.get().reason).toEqual({ action: "requests" })
     run.leave()
   })
 })

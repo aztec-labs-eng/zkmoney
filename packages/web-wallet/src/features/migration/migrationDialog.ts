@@ -1,10 +1,11 @@
 /**
  * Reaches the migration dialog from outside `MigrationDetectionMount`: a request to open it, and
- * where the account's upgrade stands, which the mount derives and nothing persists.
+ * where the account's upgrade stands, which the mount derives and nothing persists. Both are
+ * memory **Stores** on the **Page**.
  */
-import { memoryStore } from "@obsidion/front-core"
-import { useSyncExternalStore } from "react"
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
+import type { MetadataMigrationPhase, Store } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import type { WalletAction } from "../actionGate"
 
 /**
@@ -31,36 +32,27 @@ export interface UpgradeStatus {
   registration: boolean
 }
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const requests = memoryStore(0)
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-let requestReason: MigrationDialogReason | undefined
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1625
-const status = memoryStore<UpgradeStatus>({ state: "checking", registration: false })
-
 /**
  * What asked for the dialog, when it should show that first: the residuals row lists what is left;
  * an action waits on the upgrade, and `then` starts it once the account turns out not to need one.
  */
 export type MigrationDialogReason = "residuals" | { action: WalletAction; then?: () => void }
 
+/** The latest request to open the dialog; `count` changes on each. */
+export interface MigrationDialogRequest {
+  count: number
+  reason?: MigrationDialogReason
+}
+
 /** Opens the dialog, even after the session's "Later". */
-export function openMigrationDialog(reason?: MigrationDialogReason): void {
-  requestReason = reason
-  requests.set(requests.get() + 1)
+export function openMigrationDialog(
+  dialog: Store<MigrationDialogRequest>,
+  reason?: MigrationDialogReason,
+): void {
+  dialog.set({ count: dialog.get().count + 1, reason })
 }
 
-/** The reason of the latest request. */
-export function migrationDialogReason(): MigrationDialogReason | undefined {
-  return requestReason
-}
-
-/** Changes on every open request. */
-export function useMigrationDialogRequest(): number {
-  return useSyncExternalStore(requests.subscribe, requests.get)
-}
-
-export function setUpgradeStatus(next: UpgradeStatus): void {
+export function setUpgradeStatus(status: Store<UpgradeStatus>, next: UpgradeStatus): void {
   const now = status.get()
   if (
     now.state !== next.state ||
@@ -71,9 +63,4 @@ export function setUpgradeStatus(next: UpgradeStatus): void {
   }
 }
 
-export const upgradeStatus = (): UpgradeStatus => status.get()
-export const upgradeStatusStore = status.readonly
-
-export function useUpgradeStatus(): UpgradeStatus {
-  return useSyncExternalStore(status.subscribe, status.get)
-}
+export const useUpgradeStatus = (): UpgradeStatus => useStore(useSession().page.upgradeStatus)

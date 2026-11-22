@@ -1,24 +1,29 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
-import { describe, expect, it } from "vitest"
+import { useStore } from "@obsidion/front-core/react"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { closeSession, openedSession } from "../../../../src/session/session"
+import { openTestSession } from "../../../support/session"
 import { UpgradeBanner } from "../../../../src/features/migration/UpgradeIntro"
 import {
   setUpgradeStatus,
-  useMigrationDialogRequest,
   type UpgradeStatus,
 } from "../../../../src/features/migration/migrationDialog"
 import { finishingCopy, upgradePhaseLabel } from "../../../../src/features/migration/upgradeCopy"
 
 describe("Home's upgrade banner", () => {
+  beforeEach(() => void openTestSession())
+  afterEach(closeSession)
+
   async function banner(status: UpgradeStatus) {
     let requests = 0
     function Requests() {
-      requests = useMigrationDialogRequest()
+      requests = useStore(openedSession.get()!.page.migrationDialog).count
       return null
     }
     const container = document.createElement("div")
     const root = createRoot(container)
-    await act(async () => setUpgradeStatus(status))
+    await act(async () => setUpgradeStatus(openedSession.get()!.page.upgradeStatus, status))
     await act(async () =>
       root.render(
         <>

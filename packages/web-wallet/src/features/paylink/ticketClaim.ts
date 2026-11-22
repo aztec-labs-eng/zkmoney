@@ -130,7 +130,12 @@ export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
   /** No upgrade or balance move holds a claim. */
   open: async (own: Pick<Session, "page" | "backupRotations">, address: string) =>
-    (await claimVerdictNow(own.page.config, address, own.backupRotations)) === "open",
+    (await claimVerdictNow(
+      own.page.config,
+      address,
+      own.backupRotations,
+      own.page.upgradeStatus.get().state,
+    )) === "open",
   claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
     CLAIM_IO.claim(
       own,

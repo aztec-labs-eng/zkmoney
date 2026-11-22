@@ -1,5 +1,7 @@
 /** Guards: no action starts while the upgrade runs or is not known, then it opens. */
+import { useStore } from "@obsidion/front-core/react"
 import { act } from "react"
+import type { UpgradeStatus } from "../../../../src/features/migration/migrationDialog"
 import { createRoot, type Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -17,16 +19,16 @@ vi.mock("../../../../src/features/contacts/SendScreen/SendScreen", () => ({
   SendScreen: () => <div>send list</div>,
 }))
 const { ActionGate, ContactRoute } = await import("../../../../src/App")
-const { migrationDialogReason, setUpgradeStatus, useMigrationDialogRequest } = await import(
-  "../../../../src/features/migration/migrationDialog"
-)
+const { setUpgradeStatus } = await import("../../../../src/features/migration/migrationDialog")
 const { checkUpgradeLock, markCreatedHere } = await import(
   "../../../../src/features/migration/upgradeLock"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
+const { activeNamespace, closeSession, openedSession, switchSession } = await import(
   "../../../../src/session/session"
 )
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
+const setStatus = (next: UpgradeStatus) =>
+  setUpgradeStatus(openedSession.get()!.page.upgradeStatus, next)
 const { openTestSession } = await import("../../../support/session")
 const { testPage, testCore, defaultConfig } = await import("../../../support/page")
 beforeEach(
@@ -51,7 +53,7 @@ describe("gates on the wallet's flows", () => {
     await setIdentity(null)
     useSponsoredRailPending.mockReset()
     useSponsoredRailPending.mockReturnValue(false)
-    setUpgradeStatus({ state: "none", registration: false })
+    setStatus({ state: "none", registration: false })
     host = document.createElement("div")
     document.body.appendChild(host)
     root = createRoot(host)
@@ -67,7 +69,7 @@ describe("gates on the wallet's flows", () => {
   describe("the upgrade", () => {
     let requests = 0
     function Requests() {
-      requests = useMigrationDialogRequest()
+      requests = useStore(openedSession.get()!.page.migrationDialog).count
       return null
     }
     const mountWithRequests = (
@@ -88,26 +90,26 @@ describe("gates on the wallet's flows", () => {
           </MemoryRouter>,
         )
       })
-    afterEach(() => act(() => setUpgradeStatus({ state: "none", registration: false })))
+    afterEach(() => act(() => setStatus({ state: "none", registration: false })))
 
     it.each([["send", "send"]] as const)(
       "leaves /%s for Home and asks to upgrade first, titled for the action",
       async (path, action) => {
         await setIdentity({ address: "0xabc", handle: "taga" })
-        setUpgradeStatus({ state: "offered", registration: false })
-        const before = requests
+        setStatus({ state: "offered", registration: false })
+        const before = openedSession.get()!.page.migrationDialog.get().count
         mountWithRequests(path, action)
         expect(host.textContent).toContain("home screen")
         expect(host.textContent).not.toContain(`${path} screen`)
         expect(requests).toBe(before + 1)
-        expect(migrationDialogReason()).toEqual({ action })
+        expect(openedSession.get()!.page.migrationDialog.get().reason).toEqual({ action })
       },
     )
 
     it("asks to upgrade ahead of the registration the upgrade sends", async () => {
       await setIdentity({ address: "0xabc", handle: "taga" })
       useSponsoredRailPending.mockReturnValue(true)
-      setUpgradeStatus({ state: "offered", registration: true })
+      setStatus({ state: "offered", registration: true })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("home screen")
       expect(host.textContent).not.toContain("Finishing your registration")
@@ -115,28 +117,28 @@ describe("gates on the wallet's flows", () => {
 
     it("holds the attempt while whether to upgrade is not known, then opens it", async () => {
       await setIdentity({ address: "0xabc", handle: "taga" })
-      setUpgradeStatus({ state: "checking", registration: false })
+      setStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("Loading zk.money")
       expect(host.textContent).not.toContain("send screen")
-      act(() => setUpgradeStatus({ state: "none", registration: false }))
+      act(() => setStatus({ state: "none", registration: false }))
       expect(host.textContent).toContain("send screen")
     })
 
     it("never holds an account current on this version", async () => {
       await setIdentity({ address: "0xdef", handle: "tagb" })
       markCreatedHere(defaultConfig, "0xdef")
-      setUpgradeStatus({ state: "checking", registration: false })
+      setStatus({ state: "checking", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("send screen")
     })
 
     it("opens the action once the upgrade is done", async () => {
       await setIdentity({ address: "0xabc", handle: "taga" })
-      setUpgradeStatus({ state: "running", phase: "arriving", registration: false })
+      setStatus({ state: "running", phase: "arriving", registration: false })
       mountWithRequests("send", "send")
       expect(host.textContent).toContain("home screen")
-      act(() => setUpgradeStatus({ state: "none", registration: false }))
+      act(() => setStatus({ state: "none", registration: false }))
       mountWithRequests("send", "send", 1)
       expect(host.textContent).toContain("send screen")
     })
@@ -145,8 +147,8 @@ describe("gates on the wallet's flows", () => {
       "leaves a contact's Send at %s for the contact's page, as a payment link opens it",
       async (path) => {
         await setIdentity({ address: "0xabc", handle: "taga" })
-        setUpgradeStatus({ state: "offered", registration: false })
-        const before = requests
+        setStatus({ state: "offered", registration: false })
+        const before = openedSession.get()!.page.migrationDialog.get().count
         act(() => {
           root.render(
             <MemoryRouter initialEntries={[path]}>
@@ -162,7 +164,7 @@ describe("gates on the wallet's flows", () => {
         expect(host.textContent).not.toContain("pay sheet")
         expect(host.textContent).toContain("contact page")
         expect(requests).toBe(before + 1)
-        expect(migrationDialogReason()).toEqual({ action: "send" })
+        expect(openedSession.get()!.page.migrationDialog.get().reason).toEqual({ action: "send" })
       },
     )
   })

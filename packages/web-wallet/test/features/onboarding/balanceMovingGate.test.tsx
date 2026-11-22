@@ -39,7 +39,7 @@ const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
 const { defaultConfig } = await import("../../support/page")
-const { closeSession } = await import("../../../src/session/session")
+const { closeSession, openedSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
@@ -53,7 +53,10 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     rotations = testRotations()
     openTestSession({ backupRotations: rotations })
     await setIdentity({ address: TWO_KEY, handle: "taga" })
-    setUpgradeStatus({ state: "none", registration: false })
+    setUpgradeStatus(openedSession.get()!.page.upgradeStatus, {
+      state: "none",
+      registration: false,
+    })
     showErrorModal.mockReset()
     host = document.createElement("div")
     document.body.appendChild(host)

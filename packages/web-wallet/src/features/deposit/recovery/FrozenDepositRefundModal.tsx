@@ -90,7 +90,7 @@ export function FrozenDepositRefundModal({
         <TextButton
           onClick={() => {
             onClose()
-            openMigrationDialog()
+            openMigrationDialog(session.page.migrationDialog)
           }}
         >
           {copy.moveInstead}

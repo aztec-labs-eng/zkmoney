@@ -9,7 +9,6 @@ import {
   registrationId,
 } from "@obsidion/front-core"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import type { WebWalletConfig } from "../../src/config/env"
 import { sessionTasks } from "../../src/app/sessionTasks"
 import { setUpgradeStatus } from "../../src/features/migration/migrationDialog"
 import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
@@ -17,7 +16,7 @@ import { stashClaimLink } from "../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../src/features/paylink/linkIdentity"
 import { TICKET_CLAIM_IO } from "../../src/features/paylink/ticketClaim"
 import { tabStash } from "../../src/platform/storage/tabStash"
-import { openSession, type SessionDeps } from "../../src/session/session"
+import { openSession, type Session, type SessionDeps } from "../../src/session/session"
 import { PAYLINK_FRAGMENT } from "../fixtures/scanPayloads"
 import { testPage } from "../support/page"
 import { pendingRecord } from "../support/registrationFixtures"
@@ -95,12 +94,13 @@ describe("an account session's tasks", () => {
     [
       "the account's upgrade lock is read",
       true,
-      (config: WebWalletConfig) => checkUpgradeLock(config, L2_ADDRESS),
+      (own: Session) => checkUpgradeLock(own.page.config, L2_ADDRESS),
     ],
     [
       "the upgrade check ends",
       true,
-      async () => setUpgradeStatus({ state: "none", registration: false }),
+      async (own: Session) =>
+        setUpgradeStatus(own.page.upgradeStatus, { state: "none", registration: false }),
     ],
   ])("pass the ticket claim again once %s, ahead of its cadence", async (_, saved, change) => {
     const tab = new Map<string, string>()
@@ -128,7 +128,6 @@ describe("an account session's tasks", () => {
       { teeSigner: fixed("teeSigner", {}) as never },
       { contractService: fixed("contractService", {}) as never },
     )
-    ends.push(() => setUpgradeStatus({ state: "checking", registration: false }))
     await Promise.all([session.registrations.ready, session.withdrawals.ready])
     const record = pendingRecord({
       l2Address: L2_ADDRESS,
@@ -147,7 +146,7 @@ describe("an account session's tasks", () => {
     if (saved) await save()
     await session.wake(tasks[0]!)
     const passes = chainSeconds.mock.calls.length
-    await (saved ? change(session.page.config) : save())
+    await (saved ? change(session) : save())
     await vi.waitFor(() => expect(chainSeconds.mock.calls.length).toBeGreaterThan(passes))
   })
 })

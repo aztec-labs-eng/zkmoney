@@ -366,7 +366,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
   const status = funds ? undefined : failed ? "Couldn't find your funds" : "Finding your funds…"
   const upgrade = () => {
     navigate("/")
-    openMigrationDialog()
+    openMigrationDialog(session.page.migrationDialog)
   }
   const destinationSheet = (
     <DestinationSheet

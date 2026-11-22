@@ -98,7 +98,6 @@ import { createSipaAddresses } from "../features/deposit/sipaAddresses"
 import { resolverDeployments, openSipaDiscovery, openSipaKeys } from "../features/deposit/sipaRail"
 import { sipaPipeline } from "../features/deposit/sipaTasks"
 import { historicImports } from "../features/migration/historicActivityImport"
-import { upgradeStatusStore } from "../features/migration/migrationDialog"
 import { upgradeLockReads } from "../features/migration/upgradeLock"
 import {
   bell,
@@ -876,7 +875,7 @@ export function sessionTasks(session: Core) {
           withdrawals.list.subscribe(wakeClaim),
           page.claims.state.subscribe(wakeClaim),
           session.registrations.view.subscribe(wakeClaim),
-          upgradeStatusStore.subscribe(wakeClaim),
+          page.upgradeStatus.subscribe(wakeClaim),
           ...upgradeLockReads.map((store) => store.subscribe(wakeClaim)),
         )
       }
