@@ -1,6 +1,7 @@
 export const copy = {
   nav: { wallet: "Wallet", activity: "Activity" },
   openMenu: "Open menu",
+  scan: "Scan QR code",
   closeMenu: "Close menu",
   logOut: "Log out",
   /** Stops greeting the remembered account at launch. */

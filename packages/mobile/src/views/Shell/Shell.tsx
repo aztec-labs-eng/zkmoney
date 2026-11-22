@@ -57,6 +57,8 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Contacts. */
   onContacts(): void
+  /** Opens the scanner. */
+  onScan(): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -95,6 +97,7 @@ export function Shell({
   onTab,
   onOpen,
   onContacts,
+  onScan,
   swipeBack,
   onSwipedBack,
   signingOut,
@@ -173,6 +176,17 @@ export function Shell({
         onAll={onContacts}
         onFocusChange={onSearching}
         disabled={!account}
+      />
+      <RoundButton
+        big
+        icon="qr-code"
+        iconSize={size.menuIcon}
+        label={copy.scan}
+        disabled={!account}
+        onPress={() => {
+          Keyboard.dismiss()
+          onScan()
+        }}
       />
     </TopBar>
   )

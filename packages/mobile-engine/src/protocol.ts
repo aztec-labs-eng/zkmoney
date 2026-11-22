@@ -17,6 +17,7 @@ import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
 
 export type * from "./protocol/account"
@@ -26,6 +27,7 @@ export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
+export type * from "./protocol/scan"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -91,7 +93,8 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     PasskeyCreationRequests,
-    PrefsRequests {}
+    PrefsRequests,
+    ScanRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
