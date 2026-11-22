@@ -39,8 +39,6 @@ export const copy = {
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
     slowWhy: "The first payment after you sign in takes the longest.",
-    /** A send's sheet closes once the passkey answers. */
-    finishes: "Once you confirm, it finishes on Wallet.",
   },
   ready: {
     title: "Paylink ready",

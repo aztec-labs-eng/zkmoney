@@ -171,7 +171,6 @@ export function PaySheet({
               ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
               : fill(copy.wait.creating, { amount: figure })
           }
-          finishesOnWallet={toTag}
           paused={paused}
         />
       </Sheet>
@@ -245,14 +244,12 @@ function Wait({
   beat,
   since,
   what,
-  finishesOnWallet,
   paused,
 }: {
   beat: PaymentRunningStep
   /** When the beat began. */
   since: number
   what: string
-  finishesOnWallet: boolean
   paused: boolean
 }) {
   const styles = useStyles()
@@ -307,7 +304,6 @@ function Wait({
           </View>
         )}
       </View>
-      {finishesOnWallet && <NoteLine icon="info" label={copy.wait.finishes} />}
       {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
     </View>
   )
