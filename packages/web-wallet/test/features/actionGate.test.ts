@@ -1,6 +1,6 @@
 import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
-import { beforeAll, describe, expect, it, vi, beforeEach, afterEach } from "vitest"
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { setIdentity } from "../support/identity"
 
 vi.mock("../../src/features/registration/openRegistration", async (importOriginal) => ({
@@ -43,7 +43,6 @@ const ACTIONS: Action[] = [
 ]
 
 const { openTestSession } = await import("../support/session")
-const { defaultConfig } = await import("../support/page")
 const { closeSession, openedSession } = await import("../../src/session/session")
 const own = () => openedSession.get()!
 beforeEach(async () => {
@@ -187,9 +186,9 @@ describe("whether an action may start", () => {
 
 describe("starting an action from a press", () => {
   // The wallet's mount reads the account's upgrade runs once a page; until then every press waits.
-  beforeAll(async () => {
+  beforeEach(async () => {
     const { checkUpgradeLock } = await import("../../src/features/migration/upgradeLock")
-    await checkUpgradeLock(defaultConfig, "0xabc")
+    await checkUpgradeLock(own(), "0xabc")
   })
   function press(action: Action, options?: { hold?: boolean }) {
     let guard!: ReturnType<typeof useActionGuard>

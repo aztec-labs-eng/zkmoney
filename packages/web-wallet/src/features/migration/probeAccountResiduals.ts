@@ -5,6 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -198,7 +199,7 @@ export async function probeAccountResiduals(
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
   // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
   const settled = listed.filter(
-    (tuple) => offRollup(tuple) && retiredSourceSettled(config, accountId, tuple.portal),
+    (tuple) => offRollup(tuple) && retiredSourceSettled(session, accountId, tuple.portal),
   )
   const reading = listed.filter((tuple) => !settled.includes(tuple))
   const readable = await Promise.all(reading.map((t) => isReadableSource(config, current, t)))
@@ -435,7 +436,10 @@ export async function probeAccountResiduals(
   for (const r of found) {
     if (!offRollup(r.tuple) || !r.frozen || r.incomplete) continue
     if (r.hasResiduals || r.unverifiedMoves) {
-      recordRetiredSourceRead(config, accountId, r.tuple.portal, { empty: false })
+      await bestEffort(
+        "unknown",
+        recordRetiredSourceRead(session, accountId, r.tuple.portal, { empty: false }),
+      )
       continue
     }
     void (passes.get(r.tuple.portal.toLowerCase()) ?? Promise.resolve(true))
@@ -443,10 +447,12 @@ export async function probeAccountResiduals(
         if (!done || !stillCommitted(session)) return
         // Read once the source's reads are done, so it is past every refund they saw.
         const tip = await publicClient.getBlock({ blockTag: "latest" })
-        recordRetiredSourceRead(config, accountId, r.tuple.portal, {
+        await recordRetiredSourceRead(session, accountId, r.tuple.portal, {
           empty: true,
           tip: { number: tip.number, hash: tip.hash },
-          priorFinal: await onFinalChain(retiredSourceCandidate(config, accountId, r.tuple.portal)),
+          priorFinal: await onFinalChain(
+            retiredSourceCandidate(session, accountId, r.tuple.portal),
+          ),
         })
       })
       .catch((error) => console.warn(`[migration] settling ${r.tuple.portal} failed:`, error))

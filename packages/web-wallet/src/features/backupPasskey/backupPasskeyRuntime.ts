@@ -1,6 +1,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { TxHash } from "@aztec-labs/stdlib/tx"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   backupLinks,
@@ -305,7 +306,7 @@ export function rerootDeps(input: {
       const identity = session.identity.get().value
       if (identity) await saveIdentity(session.page, { ...identity, address })
       // New on this version: nothing older to upgrade.
-      markCreatedHere(session.page.config, address)
+      await bestEffort("unknown", markCreatedHere(session, address))
     },
     switchAccount,
   }

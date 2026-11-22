@@ -94,7 +94,7 @@ describe("an account session's tasks", () => {
     [
       "the account's upgrade lock is read",
       true,
-      (own: Session) => checkUpgradeLock(own.page.config, L2_ADDRESS),
+      (own: Session) => checkUpgradeLock(own, L2_ADDRESS),
     ],
     [
       "the upgrade check ends",

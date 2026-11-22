@@ -45,6 +45,8 @@ export type ErrorCode =
   | "passkey.unasked"
   | "deposit.registrationMoved"
   | "migration.noResolverRegistry"
+  /** A run saved on this deployment has not reached `done`: the upgrade lock stays held. */
+  | "migration.upgradeUnfinished"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"

@@ -38,7 +38,6 @@ const record = (over: Partial<BackupRotationRecord>) => signedRecord(over)
 const moving = () => record({ phase: "rerooted", reroot: { switched: true } })
 
 const { openTestSession } = await import("../../support/session")
-const { defaultConfig } = await import("../../support/page")
 const { closeSession, openedSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
@@ -47,11 +46,11 @@ describe("sponsored spends during a backup passkey's balance move", () => {
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.
-    await checkUpgradeLock(defaultConfig, TWO_KEY)
-    await checkUpgradeLock(defaultConfig, ONE_KEY)
     localStorage.clear()
     rotations = testRotations()
-    openTestSession({ backupRotations: rotations })
+    const session = openTestSession({ backupRotations: rotations })
+    await checkUpgradeLock(session, TWO_KEY)
+    await checkUpgradeLock(session, ONE_KEY)
     await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus(openedSession.get()!.page.upgradeStatus, {
       state: "none",
