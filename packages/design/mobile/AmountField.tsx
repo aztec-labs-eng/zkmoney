@@ -49,7 +49,6 @@ export function AmountField({
           keyboardType="decimal-pad"
           autoFocus={autoFocus}
           autoCorrect={false}
-          returnKeyType="done"
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           placeholderTextColor={color.textSecondary}
