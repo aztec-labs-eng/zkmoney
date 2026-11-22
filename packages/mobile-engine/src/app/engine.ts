@@ -38,15 +38,18 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineRequests,
+  EngineSignIn,
   EngineState,
   PasskeyAssertion,
   ProtocolVersion,
+  SignInStep,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import { TakeBackRefusedError, type Paid, type Payments } from "./payments"
+import { unreachable } from "./reach"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -169,6 +172,7 @@ const failureOf = (e: unknown): EngineFailure => {
     ...toFailure(e),
     ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
     ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+    ...(unreachable(e) && { unreachable: true as const }),
   }
 }
 
@@ -185,6 +189,10 @@ export function createEngine(deps: EngineDeps): Engine {
     () => deps.boot(),
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  /** When the account in `opened` opened. */
+  const openedAt = memoryStore<number | undefined>(undefined)
+  /** The sign-in that runs, from its request until its account opens. */
+  const signingIn = memoryStore<EngineSignIn | undefined>(undefined)
   const prefs = memoryStore(deps.prefs.read())
   const account = service(
     "account",
@@ -261,24 +269,37 @@ export function createEngine(deps: EngineDeps): Engine {
   const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
-    [wallet, opened, balance(), replayed, activity, contacts, deps.lifecycle.busy, prefs],
-    (booted, held, read, complete, list, people, busy, set): EngineState => ({
+    [
+      wallet,
+      opened,
+      openedAt,
+      signingIn,
+      balance(),
+      replayed,
+      activity,
+      contacts,
+      deps.lifecycle.busy,
+      prefs,
+    ],
+    (booted, held, at, entering, read, complete, list, people, busy, set): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
       prover: deps.prover,
       wallet: serviceStatus(booted),
-      ...(booted.status === "failed" && { failure: toFailure(booted.error) }),
+      ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
       ...(booted.status === "ready" && {
         store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
+      ...(entering && { signIn: entering }),
       ...(held && {
         account: {
           address: held.address,
           ...(held.tag && { tag: held.tag }),
+          ...(at !== undefined && { openedAt: at }),
           ...(read.status === "ready" && {
             balance: {
               atomic: read.value.atomic.toString(),
@@ -356,9 +377,18 @@ export function createEngine(deps: EngineDeps): Engine {
     async signIn(assertion) {
       if (entered) throw new WalletError("invariant", "an account has signed in on this page")
       entered = true
+      /** The app draws each step, timed from when it began. */
+      const step = (next: SignInStep) => {
+        if (signingIn.get()?.step !== next) signingIn.set({ step: next, since: deps.runtime.now() })
+      }
       try {
-        let found = await (await wallet.ready()).find(assertion)
+        // The app may ask for the passkey while the wallet boots, and its answer waits here.
+        step(valueOf(wallet) ? "finding" : "waiting")
+        const booted = await wallet.ready()
+        step("finding")
+        let found = await booted.find(assertion)
         if (found.stale) {
+          step("clearing")
           try {
             await wipe()
           } finally {
@@ -369,12 +399,16 @@ export function createEngine(deps: EngineDeps): Engine {
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
+        step("opening")
         const held = await found.open()
+        openedAt.set(deps.runtime.now())
         opened.set(held)
         return { address: held.address, ...(held.tag && { tag: held.tag }) }
       } catch (e) {
         entered = false
         throw e
+      } finally {
+        signingIn.set(undefined)
       }
     },
     async signOut() {
@@ -426,6 +460,8 @@ export function createEngine(deps: EngineDeps): Engine {
       void runtime.wake(links)
       return null
     },
+    // A stand-in until the shared scan reader lands: the page reads no code yet (MOB-78).
+    readScan: async () => ({ kind: "error", reason: "unsupported" }),
   }
   return {
     state,
