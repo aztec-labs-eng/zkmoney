@@ -32,18 +32,12 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
+  UNREAD,
   WalletSyncCoordinator,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  PaylinkService,
-  TokenService,
-  type MigrationSourceQuote,
-  type ObsidionAccount,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
-import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { PaylinkService, type MigrationSourceQuote } from "@obsidion/sdk"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   ConfirmationSheetDetailRow,
@@ -71,7 +65,7 @@ import {
   type ResidualDestination,
 } from "../probeAccountResiduals"
 import type { ResidualScan } from "../residualProbe"
-import { FREEZE_POLL_MS, watchForFeature, watchForFreeze } from "../freezeWatch"
+import { watchForFeature, watchForFreeze } from "../freezeWatch"
 import { itemNote, lockedUntil, money } from "../residualNotes"
 import { useSession, type Session } from "../../../session/session"
 import {
@@ -122,8 +116,12 @@ import {
   createWebMetadataMigrationQuietly,
   webMetadataMigrationKey,
 } from "../createWebMetadataMigration"
+import { destinationTokenService } from "../oldVersionReads"
 import type { MigrationDialogReason } from "../migrationDialog"
 import {
+  checkFacts,
+  holdsFunds,
+  liveSource,
   NO_RUN,
   readNothing,
   sameMountFacts,
@@ -131,7 +129,6 @@ import {
   selectUpgradeCheck,
   selectUpgradeStatus,
   upgradeFacts,
-  type CheckFacts,
   type MountFacts,
 } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
@@ -140,15 +137,12 @@ import {
   useSponsoredRailReadFailed,
 } from "../../registration/sponsoredRailReadiness"
 import {
-  markOldHoldingsRead,
   markUpgradeMovesFunds,
-  oldHoldingsRead,
-  oldVersionScope,
   upgradeMovedFunds,
   useOldVersionHoldings,
 } from "../oldVersionBalance"
 import { acquireUpgradeLock, useUpgradeLock } from "../upgradeLock"
-import { savingsTotal, sharePriceAt } from "../../savings/savingsLine"
+import { savingsTotal } from "../../savings/savingsLine"
 import styles from "./MigrationDetectionMount.module.css"
 import copy from "./MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
@@ -197,8 +191,7 @@ export function MigrationDetectionMount() {
   const obsidionAccount = useResource(session.account)
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const tokenService = useResource(session.token)
-  const { auth, balances, balanceStore, sipaDeposits, registrations, device, namespace, identity } =
-    session
+  const { auth, balances, sipaDeposits, registrations, device, identity } = session
   const named = useStore(identity, (s) => !!s.value?.handle)
   // eslint-disable-next-line local/held-service -- ZKM-1625
   const contractService = useResource(session.contractService)
@@ -215,14 +208,10 @@ export function MigrationDetectionMount() {
   const [migrating, setMigrating] = useState(false)
   // A failed lock read is retried at once, even while the check runs.
   const refreshing = check?.state === "checking" && !record.lockFailure
-  // The answered run: a later run's quotes and registration check are its own.
-  const scanRevision = check?.state === "answered" ? check.run : 0
-  const scanned = check?.state === "answered"
+  const answer = check?.state === "answered" ? check.answer : undefined
+  const scanned = !!answer
   // A probe answered: a re-check keeps its scan on screen.
   const probed = !!scan
-  // A quote or the registration check could not read the manifest. It reads it again with nothing
-  // shown, so 1 Choose waits for the offer.
-  const [manifestUnread, setManifestUnread] = useState(false)
   // A follow, or the read of the saved runs, failed.
   const [runFailed, setRunFailed] = useState(false)
   // The dialog opens only on request; with nothing to move or register it lists what is left.
@@ -247,14 +236,6 @@ export function MigrationDetectionMount() {
   const ringShown = useRef(0)
   // No unfinished migration record was found for this account.
   const [recordChecked, setRecordChecked] = useState(false)
-  // What the registration check answered, for the inventory and session it was asked under, and the
-  // approvals the record update asks for once read.
-  const [registrationAnswer, setRegistrationAnswer] = useState<{
-    ask: object
-    needed?: boolean
-    failed?: boolean
-    approvals?: number
-  }>()
   const railPending = useSponsoredRailPending()
   const railReadFailed = useSponsoredRailReadFailed()
   // A failed readiness read is no answer: the account is neither finishing nor settled on it.
@@ -545,157 +526,10 @@ export function MigrationDetectionMount() {
 
   // A destination with a metadata registry settles every source through the record update.
   const metadataFlow = !!current?.accountMetadataRegistry
-  // Through the metadata flow a source moves what its batches afford, quoted from chain. A quote
-  // belongs to the scan it was taken for; a newer scan's sources are unquoted until it lands.
-  const [checked, setChecked] = useState<{
-    residuals: HistoricResidualSummary[]
-    quotes: ReadonlyMap<string, MigrationSourceQuote>
-    /** The sUSDS share price of each destination other than the pinned one, by portal. */
-    prices: ReadonlyMap<string, bigint>
-    failed: boolean
-  }>()
-  // The last scan left an old version's holdings unread.
-  const [holdingsUnread, setHoldingsUnread] = useState(false)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    // A running migration moves the funds it would quote; it quotes them again once it stops.
-    if (migrating) return
-    const funded = residuals.filter(holdsFunds)
-    if (
-      !scanned ||
-      !historic ||
-      !metadataFlow ||
-      !obsidionWallet ||
-      !obsidionAccount ||
-      !current ||
-      !tokenService ||
-      !contractService ||
-      !balanceStore
-    ) {
-      setChecked(undefined)
-      return
-    }
-    let cancelled = false
-    // A manifest that cannot be read holds the quote, which reads as still checking, until it can.
-    const reading = new AbortController()
-    void (async () => {
-      const next = new Map<string, MigrationSourceQuote>()
-      const prices = new Map<string, bigint>()
-      let failed = false
-      // A product destination holds sUSDS: its share price values its sources in dollars.
-      for (const r of funded) {
-        const destination = destinationOf(r.tuple)!
-        const portal = destination.portal.toLowerCase()
-        if (destination === current || prices.has(portal)) continue
-        try {
-          prices.set(portal, await sharePriceAt(session.page.chain, destination.portal))
-        } catch (error) {
-          failed = true
-          console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
-        }
-      }
-      let unread = false
-      const quoteOrder = [...historic].sort(
-        (a, b) =>
-          Number(destinationOf(b) === current) - Number(destinationOf(a) === current) ||
-          Number(b.portal === resumeSource?.portal) - Number(a.portal === resumeSource?.portal),
-      )
-      for (const [read, tuple] of quoteOrder.entries()) {
-        if (!cancelled) milestones.progress("oldVersions", read, quoteOrder.length)
-        const portal = tuple.portal.toLowerCase()
-        const r = residuals.find((x) => x.tuple.portal.toLowerCase() === portal)
-        const quoting = !!r && holdsFunds(r)
-        // A source waiting for its migration feature is not quoted until the feature appears.
-        if (r && (liveSource(r) || r.awaitingFeature)) continue
-        if (!quoting && !(r && holdsBalance(r))) {
-          // Only a complete scan says a source holds nothing.
-          if (r?.incomplete) {
-            unread = true
-            continue
-          }
-          await balanceStore
-            .write(
-              oldVersionScope(config, tuple.portal, obsidionAccount.getAddress().toString()),
-              tuple.l2Token,
-              0n,
-            )
-            .catch((error) => {
-              unread = true
-              console.warn("[migration] holdings write failed:", error)
-            })
-          continue
-        }
-        try {
-          const destination = destinationOf(tuple)!
-          const migration = await createWebMetadataMigrationQuietly(
-            {
-              wallet: obsidionWallet,
-              account: obsidionAccount,
-              deposits: sipaDeposits,
-              auth,
-              own: session,
-              handle: identity.get().value?.handle,
-              contractService,
-              toTokenService: await destinationTokenService(
-                obsidionWallet,
-                obsidionAccount,
-                destination,
-                current,
-                tokenService,
-              ),
-              historic: tuple,
-              current: destination,
-              // A frozen source moves only funds, through its destination's migration executor.
-              ...(r?.frozen ? { recoveryOnly: true } : {}),
-            },
-            reading.signal,
-            FREEZE_POLL_MS,
-            () => setManifestUnread(true),
-          )
-          if (!(await migration.holdings())) unread = true
-          if (quoting) next.set(portal, await migration.service.quote())
-          logStep(`quote ${tuple.portal}`)
-        } catch (error) {
-          unread = true
-          if (quoting) failed = true
-          console.warn(`[migration] old version read failed for ${tuple.portal}:`, error)
-        }
-      }
-      if (cancelled) return
-      setChecked({ residuals, quotes: next, prices, failed })
-      setHoldingsUnread(unread)
-      if (!unread) markOldHoldingsRead(config, obsidionAccount.getAddress().toString())
-    })()
-    return () => {
-      cancelled = true
-      reading.abort()
-    }
-  }, [
-    session,
-    config,
-    auth,
-    device,
-    namespace,
-    identity,
-    sipaDeposits,
-    residuals,
-    historic,
-    scanned,
-    destinationOf,
-    metadataFlow,
-    resumeSource,
-    migrating,
-    obsidionWallet,
-    obsidionAccount,
-    current,
-    tokenService,
-    contractService,
-    balanceStore,
-    milestones,
-  ])
-  const quoted = checked?.residuals === residuals ? checked : undefined
-  const quoteOf = (r: HistoricResidualSummary) =>
-    metadataFlow ? quoted?.quotes.get(r.tuple.portal.toLowerCase()) : undefined
+  // Through the metadata flow a source moves what its batches afford, as the check quoted it. A
+  // re-check's sources are unquoted until it answers.
+  const quoted = metadataFlow ? answer : undefined
+  const quoteOf = (r: HistoricResidualSummary) => quoted?.quotes.get(r.tuple.portal.toLowerCase())
   // A source's amount in DAI: an sUSDS source's at its destination's share price.
   const valueOf = (r: HistoricResidualSummary, amount: bigint) => {
     const destination = destinationOf(r.tuple)
@@ -704,15 +538,6 @@ export function MigrationDetectionMount() {
   }
   const followed = (r: HistoricResidualSummary) =>
     (following.get(r.tuple.portal.toLowerCase()) ?? 0) > 0
-  // Only a frozen source moves, through the metadata flow: the old portal is frozen before this
-  // version reaches users. Nothing moves a source awaiting its freeze.
-  const movableState = (r: HistoricResidualSummary) =>
-    !metadataFlow || r.awaitingFreeze || r.awaitingFeature
-      ? false
-      : holdsFunds(r) && r.frozen && !followed(r)
-      ? quoteOf(r) && quoteOf(r)!.movable > 0n
-      : false
-
   // The freeze turns a source awaiting it into a frozen one, which the next probe offers to move.
   const awaitingPortals = residuals
     .filter((r) => r.awaitingFreeze)
@@ -832,99 +657,21 @@ export function MigrationDetectionMount() {
     setResumeSource(null)
     setMetadataRecord(null)
   }, [migrating, resumeSource, featurePending])
-  // Every movable source is frozen and moves only funds, through its destination's migration
-  // executor. None updates the record: the registration run does.
-  const fundsOnly = residuals.filter((r) => movableState(r) === true)
-  const probeIncomplete = check?.state === "answered" && check.answer.probeIncomplete
-  // The registration check for this scan. Its answer does not depend on the quotes, so it runs
-  // alongside them; it counts only once they find nothing to move.
-  const registrationAsk = useMemo(
-    () =>
-      scanned &&
-      recordChecked &&
-      !probeIncomplete &&
-      !resumeSource &&
-      metadataFlow &&
-      obsidionWallet &&
-      obsidionAccount &&
-      current &&
-      tokenService &&
-      contractService
-        ? { obsidionWallet, obsidionAccount, current, tokenService, contractService, scanRevision }
-        : undefined,
-    [
-      scanned,
-      recordChecked,
-      probeIncomplete,
-      resumeSource,
-      scanRevision,
-      metadataFlow,
-      obsidionWallet,
-      obsidionAccount,
-      current,
-      tokenService,
-      contractService,
-    ],
-  )
   const checkMount = {
     metadataFlow,
     recordChecked,
-    movable: residuals.map(movableState),
-    quoteFailed: !!quoted?.failed,
+    followed: [...following].flatMap(([portal, n]) => (n > 0 ? [portal] : [])),
     resuming: !!resumeSource,
-    // Only this scan's own answer counts, so an earlier one never stands in.
-    registration: registrationAnswer?.ask === registrationAsk ? registrationAnswer : undefined,
     railPending,
     railUnread,
     named,
   }
-  const checkFacts: CheckFacts = { ...checkMount, scanned, probeIncomplete }
+  const facts = checkFacts(record, checkMount)
+  // Every movable source is frozen and moves only funds, through its destination's migration
+  // executor. None updates the record: the registration run does.
+  const fundsOnly = residuals.filter((_, i) => facts.movable[i] === true)
   const { checkingMovable, scanFailed, registrationNeeded, askRegisteredHere } =
-    selectUpgradeCheck(checkFacts)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1625
-  useEffect(() => {
-    if (!registrationAsk) return
-    const ask = registrationAsk
-    let cancelled = false
-    // A manifest that cannot be read holds the check, which reads as still checking, until it can.
-    const reading = new AbortController()
-    void (async () => {
-      const migration = await createWebMetadataMigrationQuietly(
-        {
-          wallet: ask.obsidionWallet,
-          account: ask.obsidionAccount,
-          deposits: sipaDeposits,
-          auth,
-          own: session,
-          handle: identity.get().value?.handle,
-          contractService: ask.contractService,
-          toTokenService: ask.tokenService,
-          historic: ask.current,
-          current: ask.current,
-        },
-        reading.signal,
-        FREEZE_POLL_MS,
-        () => setManifestUnread(true),
-      )
-      const needed = await migration.service.needsMigration()
-      logStep("registration answer")
-      if (!cancelled) setRegistrationAnswer({ ask, needed })
-      // Display only: a failed read leaves the sheet without its approvals and never fails the check.
-      if (needed)
-        void (async () => {
-          const approvals = await migration.service.consentApprovals()
-          if (!cancelled)
-            setRegistrationAnswer((now) => (now?.ask === ask ? { ...now, approvals } : now))
-        })().catch((error) => console.warn("[migration] approvals read failed:", error))
-    })().catch((error) => {
-      console.warn("[migration] registration check failed:", error)
-      if (!cancelled) setRegistrationAnswer({ ask, failed: true })
-    })
-    return () => {
-      cancelled = true
-      reading.abort()
-    }
-  }, [session, auth, device, namespace, balanceStore, registrationAsk, sipaDeposits, identity])
+    selectUpgradeCheck(facts)
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionAccount || !askRegisteredHere) return
@@ -940,11 +687,6 @@ export function MigrationDetectionMount() {
       cancelled = true
     }
   }, [obsidionAccount, askRegisteredHere, registrations])
-  // No check has read every old version yet, and the last one left one unread.
-  const holdingsMissing =
-    holdingsUnread &&
-    !!obsidionAccount &&
-    !oldHoldingsRead(config, obsidionAccount.getAddress().toString())
   const source =
     resumeSource ??
     (registrationNeeded ? current : registrationNeeded === false ? fundsOnly[0]?.tuple : undefined)
@@ -1018,13 +760,20 @@ export function MigrationDetectionMount() {
     sourceQuote && sourceQuote.fees !== undefined && sourceQuote.approvals !== undefined
       ? { fees: valueOf(executing!, sourceQuote.fees).toString(), approvals: sourceQuote.approvals }
       : undefined
+  // The record update's approvals, read for the sheet once the check finds the update needed.
+  const updateApprovals = useStore(
+    registrationNeeded && check && current && session.registrationApprovals
+      ? session.registrationApprovals(check.handle, current, check.run)
+      : UNREAD,
+    (s) => (s.status === "ready" ? s.value : undefined),
+  )
   // The registration run has no quote: it asks the record update's approval and moves nothing. A
   // resumed one shows what its start was quoted.
   const registrationApprovals = !registers
     ? 0
     : resumeSource && metadataRecord
     ? metadataRecord.summary?.approvals
-    : registrationAnswer?.approvals
+    : updateApprovals
   const queueQuotes = upgradeSources
     .slice(registers ? 1 : 0)
     .map((tuple) =>
@@ -1126,7 +875,6 @@ export function MigrationDetectionMount() {
     ...checkMount,
     registeredHere,
     runFailed,
-    holdingsMissing,
     runActive,
     sourceFollowed,
     followingRun: [...following.values()].some((n) => n > 0),
@@ -1213,10 +961,9 @@ export function MigrationDetectionMount() {
   const expected =
     !!chooseFirst &&
     state === "checking" &&
-    !manifestUnread &&
     !(check?.state === "checking" && check.failure) &&
     lock.state !== "held" &&
-    (!probed || (metadataFlow && residuals.some((r) => movableState(r) !== false)))
+    (!probed || (metadataFlow && facts.movable.some((m) => m !== false)))
   const repointAsked = repointed && !repointDismissed && !losesTransaction
   const onScreen = expected && !withdrawing && !repointAsked
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
@@ -1477,7 +1224,7 @@ export function MigrationDetectionMount() {
             setMetadataRecord(null)
           }
         } finally {
-          await recheck()
+          await session.upgradeChecks.moved(recheck)
         }
         return
       }
@@ -1579,11 +1326,10 @@ export function MigrationDetectionMount() {
         // The run is over: the dialog shows how it stopped while the scan after it runs.
         if (migrationRun.current === run) migrationRun.current = undefined
         setRunActive(false)
-        // The run moved funds the old quote counted.
-        setChecked(undefined)
         rescans.current++
         try {
-          await recheck()
+          // The run moved funds the old quote counted.
+          await session.upgradeChecks.moved(recheck)
         } finally {
           rescans.current--
         }
@@ -1603,10 +1349,7 @@ export function MigrationDetectionMount() {
     } finally {
       if (migrationRun.current === run) migrationRun.current = undefined
       // Unless a press during the scan after this run started another.
-      if (!migrationRun.current) {
-        setRunActive(false)
-        setChecked(undefined)
-      }
+      if (!migrationRun.current) setRunActive(false)
       if (!migrationRun.current && !rescans.current) setMigrating(false)
     }
   }
@@ -2074,24 +1817,6 @@ function unattended(record: MetadataMigrationRecord): boolean {
   )
 }
 
-const logStep = (step: string) =>
-  console.log(`[migration] ${step} at ${Math.round(performance.now())}ms`)
-
-/** A source still taking transactions. The metadata flow neither reads nor moves one without a run. */
-function liveSource(r: HistoricResidualSummary): boolean {
-  return !r.frozen && !r.incomplete
-}
-
-/** Funds a source's first batch could move: a balance, or a frozen source's unclaimed deposits. */
-function holdsFunds(r: HistoricResidualSummary): boolean {
-  return r.balance > 0n || (r.frozen && r.sweptDeposits > 0)
-}
-
-/** Funds Home counts on a source: what a batch could move, and deposits still waiting to. */
-function holdsBalance(r: HistoricResidualSummary): boolean {
-  return holdsFunds(r) || (r.frozen && r.waitingDeposits > 0)
-}
-
 /** A payment link's amount is its row's; one without a known amount leaves the total unknown. */
 function linkTotal(rows: HistoricResidualSummary["paylinkCandidates"]): bigint | undefined {
   if (rows.some((row) => !row.token || row.token.hasUnknownAmount)) return undefined
@@ -2226,16 +1951,4 @@ function itemLine(item: ResidualItem): string {
         ? fmt(itemCopy.lockedOne, { until: lockedUntil(item.until) })
         : fmt(itemCopy.lockedMany, { n: item.count, until: lockedUntil(item.until) })
   }
-}
-
-/** The destination's token service: the wallet's own for the pinned deployment. */
-async function destinationTokenService(
-  wallet: ObsidionWallet,
-  account: ObsidionAccount,
-  destination: OxideEnvTuple,
-  current: OxideEnvTuple,
-  tokenService: TokenService,
-): Promise<TokenService> {
-  if (destination === current) return tokenService
-  return TokenService.create(wallet, account, AztecAddress.fromStringUnsafe(destination.l2Token))
 }

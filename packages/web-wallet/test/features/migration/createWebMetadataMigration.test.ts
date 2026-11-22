@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(({ memoryStore, queries }) => ({ memoryStore, queries }))(
+  ...(({ balanceScope, memoryStore, queries }) => ({ balanceScope, memoryStore, queries }))(
     await importOriginal<typeof import("@obsidion/front-core")>(),
   ),
   createMetadataMigrationSession: h.session,
@@ -71,9 +71,6 @@ vi.mock("../../../src/features/migration/sourceFrozenEscrows", () => ({
 }))
 vi.mock("../../../src/features/migration/sourceSipaSources", () => ({
   sourceSweptDeposits: h.sweptDeposits,
-}))
-vi.mock("../../../src/features/migration/oldVersionBalance", () => ({
-  oldVersionScope: () => "old-scope",
 }))
 
 const { createWebMetadataMigration, createWebMetadataMigrationQuietly } = await import(
@@ -199,6 +196,27 @@ describe("createWebMetadataMigration — retired holdings", () => {
   beforeEach(() => {
     h.sourceChain.mockResolvedValue({ kind: "pxe", wallet: "w", account: "a" })
     h.historicTokenContext.mockResolvedValue({ tokenService: "ts", teeSigner: "tee" })
+  })
+
+  it("hands a holdings reader what a savings source holds, at its share price, in place of the store", async () => {
+    h.holdingPrice.mockResolvedValue({ sharePrice: 120n })
+    const holdings = vi.fn()
+    await createWebMetadataMigration({
+      wallet: {} as never,
+      account,
+      deposits: { get: async () => undefined },
+      auth: {} as never,
+      own,
+      handle: undefined,
+      contractService: {} as never,
+      toTokenService: {} as never,
+      historic,
+      current: { portal: "0xsavings" } as never,
+      holdings,
+    })
+    await h.session.mock.calls[0]![0].holdings(10n, 9n)
+    expect(holdings).toHaveBeenCalledWith({ amount: 10n, anchor: 9n, sharePrice: 120n })
+    expect(h.writeBalance).not.toHaveBeenCalled()
   })
 
   it("keeps the pinned deployment's holdings in DAI units", async () => {

@@ -31,7 +31,7 @@ import { stillCommitted } from "../../session/stillCommitted"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
 /** Whose link rows a source's are read from. */
-type LinkOwner = Pick<
+export type LinkOwner = Pick<
   Session,
   "device" | "namespace" | "page" | "transfers" | "paylinks" | "operations"
 >

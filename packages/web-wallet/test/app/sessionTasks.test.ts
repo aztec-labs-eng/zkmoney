@@ -11,6 +11,7 @@ import {
 import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { sessionTasks } from "../../src/app/sessionTasks"
 import { checkUpgradeLock } from "../../src/features/migration/upgradeLock"
+import { NOTHING_READ } from "../../src/features/migration/upgradeCheck"
 import { NO_RUN } from "../../src/features/migration/upgradeState"
 import { stashClaimLink } from "../../src/features/paylink/claimStash"
 import { linkIdentity } from "../../src/features/paylink/linkIdentity"
@@ -100,9 +101,11 @@ describe("an account session's tasks", () => {
       "the upgrade check ends",
       true,
       async (own: Session) => {
-        own.upgradeChecks.answer(own.upgradeChecks.begin(0, true, undefined)!, {
-          residuals: [],
-        } as never)
+        own.upgradeChecks.answer(
+          own.upgradeChecks.begin(0, true, undefined)!,
+          { residuals: [] } as never,
+          NOTHING_READ,
+        )
         own.upgradeRun.set({ ...NO_RUN, recordChecked: true })
       },
     ],

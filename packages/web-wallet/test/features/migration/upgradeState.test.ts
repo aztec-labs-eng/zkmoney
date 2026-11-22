@@ -1,13 +1,22 @@
 import type { Failure } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
-import type { UpgradeCheckRecord } from "../../../src/features/migration/upgradeCheck"
+import type { MigrationSourceQuote } from "@obsidion/sdk"
+import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
+import type { ResidualScan } from "../../../src/features/migration/residualProbe"
 import {
+  NOTHING_READ,
+  type CheckReads,
+  type UpgradeCheckRecord,
+} from "../../../src/features/migration/upgradeCheck"
+import {
+  checkFacts,
   NO_RUN,
   readNothing,
   sameMountFacts,
   selectUpgradeStatus,
   upgradeFacts,
   type CheckFacts,
+  type CheckMount,
   type MountFacts,
   type RunFacts,
 } from "../../../src/features/migration/upgradeState"
@@ -123,6 +132,75 @@ describe("selectUpgradeStatus", () => {
   })
 })
 
+describe("checkFacts", () => {
+  const portal = "0x" + "0a".repeat(20)
+  const frozen = {
+    tuple: { portal },
+    balance: 5n,
+    frozen: true,
+    sweptDeposits: 0,
+    awaitingFreeze: false,
+    awaitingFeature: false,
+  } as unknown as HistoricResidualSummary
+  const quoted = (movable: bigint) =>
+    new Map([[portal, { movable, stranded: 0n, waiting: 0n } as MigrationSourceQuote]])
+  const record = (
+    read: Partial<CheckReads> = {},
+    residual = frozen,
+    state: "answered" | "checking" = "answered",
+  ): UpgradeCheckRecord => ({
+    scan: { residuals: [residual] } as unknown as ResidualScan,
+    check:
+      state === "answered"
+        ? {
+            run: 1,
+            since: 0,
+            handle: undefined,
+            state,
+            answer: { ...NOTHING_READ, probeIncomplete: false, ...read },
+          }
+        : { run: 1, since: 0, handle: undefined, state },
+  })
+
+  it.each<[string, UpgradeCheckRecord, Partial<CheckMount>, Partial<CheckFacts>]>([
+    ["a source with funds a run moves", record({ quotes: quoted(5n) }), {}, { movable: [true] }],
+    ["a source no batch affords", record({ quotes: quoted(0n) }), {}, { movable: [false] }],
+    ["a source the check could not quote", record(), {}, { movable: [undefined] }],
+    [
+      "a source a run already moves",
+      record({ quotes: quoted(5n) }),
+      { followed: [portal] },
+      { movable: [false] },
+    ],
+    [
+      "off the metadata flow",
+      record({ quotes: quoted(5n) }),
+      { metadataFlow: false },
+      { movable: [false] },
+    ],
+    [
+      "a source awaiting its freeze",
+      record({ quotes: quoted(5n) }, { ...frozen, awaitingFreeze: true }),
+      {},
+      { movable: [false] },
+    ],
+    [
+      "the check's failed reads",
+      record({ quoteFailed: true, registration: { failed: true } }),
+      {},
+      { quoteFailed: true, registration: { failed: true } },
+    ],
+    [
+      "a re-check, its last scan unquoted",
+      record({ quotes: quoted(5n) }, frozen, "checking"),
+      {},
+      { scanned: false, movable: [undefined] },
+    ],
+  ])("reads %s", (_, checked, mount, facts) => {
+    expect(checkFacts(checked, { ...NO_RUN, metadataFlow: true, ...mount })).toMatchObject(facts)
+  })
+})
+
 describe("upgradeFacts", () => {
   const down: Failure = { code: "timeout" }
   const locked: Failure = { code: "account.locked" }
@@ -132,7 +210,13 @@ describe("upgradeFacts", () => {
   ): UpgradeCheckRecord => ({
     check:
       state === "answered"
-        ? { run: 1, since: 0, handle: undefined, state, answer: { probeIncomplete: true } }
+        ? {
+            run: 1,
+            since: 0,
+            handle: undefined,
+            state,
+            answer: { ...NOTHING_READ, probeIncomplete: true },
+          }
         : { run: 1, since: 0, handle: undefined, state, failure },
   })
 
@@ -147,6 +231,20 @@ describe("upgradeFacts", () => {
     ],
     ["a failed check", check("failed"), {}, { scanned: false, checkFailed: true }],
     ["a failed lock read", { ...check("answered"), lockFailure: down }, {}, { checkFailed: true }],
+    [
+      "an old version's holdings left unread",
+      {
+        check: {
+          run: 1,
+          since: 0,
+          handle: undefined,
+          state: "answered",
+          answer: { ...NOTHING_READ, probeIncomplete: false, holdingsMissing: true },
+        },
+      },
+      {},
+      { holdingsMissing: true },
+    ],
     ["a failed run", check("answered"), { runFailed: true }, { checkFailed: true }],
   ])("reads %s", (_, record, mount, facts) => {
     expect(upgradeFacts(record, { ...NO_RUN, ...mount })).toMatchObject(facts)
@@ -162,12 +260,12 @@ describe("upgradeFacts", () => {
   it.each<[string, Partial<MountFacts>, Partial<MountFacts>, boolean]>([
     [
       "equal entries in new arrays",
-      { movable: [true, undefined] },
-      { movable: [true, undefined] },
+      { followed: ["0x1", "0x2"] },
+      { followed: ["0x1", "0x2"] },
       true,
     ],
-    ["another entry", { movable: [true] }, { movable: [false] }, false],
-    ["another length", { movable: [true] }, { movable: [true, true] }, false],
+    ["another entry", { followed: ["0x1"] }, { followed: ["0x2"] }, false],
+    ["another length", { followed: ["0x1"] }, { followed: ["0x1", "0x2"] }, false],
     ["another phase", { phase: "arriving" }, {}, false],
     ["another flag", { runFailed: true }, {}, false],
   ])("compares the run's facts: %s", (_, a, b, same) => {

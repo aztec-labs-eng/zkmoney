@@ -5,8 +5,16 @@
  * the profile pins, so a repoint never mixes another deployment's old versions in.
  */
 import { useMemo, useSyncExternalStore } from "react"
-import { balanceScope, memoryStore, type BalanceEntry, type RecordSet } from "@obsidion/front-core"
+import {
+  balanceScope,
+  memoryStore,
+  savingsValue,
+  type BalanceEntry,
+  type BalanceStore,
+  type RecordSet,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
 // eslint-disable-next-line no-restricted-imports -- ZKM-1625
@@ -21,6 +29,29 @@ const prefix = (config: WebWalletConfig) => `${pin(config)}/old/`
 /** Where the retired deployment `source` keeps what it holds for `account`. */
 export const oldVersionScope = (config: WebWalletConfig, source: string, account: string) =>
   balanceScope(`${prefix(config)}${source.toLowerCase()}`, account.toLowerCase())
+
+/** What an old version holds: a product destination's sUSDS, valued at `sharePrice`. */
+export interface OldHoldings {
+  amount: bigint
+  /** The L1 block its read began at, so no older read lands last. */
+  anchor?: number
+  sharePrice?: bigint
+}
+
+/** Records, in DAI, what the old version `source` holds for `account`. */
+export const writeOldHoldings = (
+  config: WebWalletConfig,
+  balances: Pick<BalanceStore, "write">,
+  source: Pick<OxideEnvTuple, "portal" | "l2Token">,
+  account: string,
+  { amount, anchor, sharePrice }: OldHoldings,
+) =>
+  balances.write(
+    oldVersionScope(config, source.portal, account),
+    source.l2Token,
+    sharePrice === undefined ? amount : savingsValue(amount, sharePrice),
+    anchor,
+  )
 
 /** What `records` hold on old versions for `account`. */
 export function oldVersionRecords(
