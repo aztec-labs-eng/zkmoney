@@ -6,19 +6,21 @@ import type {
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
-import { fill } from "../fill/fill.ts"
 import { shownAmount } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { copy } from "./payment.copy.ts"
 
-/** How long Wallet says a send went before the notice shrinks to why Send is off. */
+/** How long Wallet says a send went before the notice goes. */
 export const SENT_NOTE_MS = 4_000
 
 /** How long Preparing runs before its sheet says so. */
 export const SLOW_PREPARING_MS = 20_000
 
+/** A pay sheet's beat: the payment's step, or `landing` while the page holds it for the last one. */
+export type SheetBeat = PaymentRunningStep | "landing"
+
 /** How long a slow Preparing has run, `0:23`, from `since` to `now`; nothing while it is not slow. */
-export function slowFor(beat: PaymentRunningStep, since: number, now: number): string | undefined {
+export function slowFor(beat: SheetBeat, since: number, now: number): string | undefined {
   return beat === "preparing" && now - since >= SLOW_PREPARING_MS ? elapsed(now - since) : undefined
 }
 
@@ -29,11 +31,11 @@ export function paymentFigure(amount: string): string {
 }
 
 /**
- * The payment the person confirmed at `tappedAt`: one whose step began since. Any payment before it
- * had ended, since the app confirms none while one runs.
+ * The payment the sheet asked the page for at `askedAt`: one whose step began since. Any payment
+ * before it had ended, since the sheet asks for none while one runs.
  */
-export const paymentSince = (payment: EnginePayment | undefined, tappedAt: number) =>
-  payment && payment.since >= tappedAt ? payment : undefined
+export const paymentSince = (payment: EnginePayment | undefined, askedAt: number) =>
+  payment && payment.since >= askedAt ? payment : undefined
 
 /** The step a payment stands at, or the one it failed in. */
 const reached = (payment: EnginePayment) =>
@@ -51,23 +53,31 @@ export function onWallet(payment: EnginePayment): boolean {
 
 /**
  * The page takes no payment until the last one's transaction is in a block, the node dropped it,
- * or the page gave up waiting, so Send stays off until then.
+ * or the page gave up waiting.
  */
-export const holdsSend = (payment: EnginePayment | undefined) =>
+export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "settled" && payment.step !== "failed"
 
-const waitsFor = (payment: EnginePayment | undefined, named: string, link: string) => {
-  if (!holdsSend(payment)) return undefined
-  return payment?.tag ? fill(named, { tag: `@${payment.tag}` }) : link
+/**
+ * A payment the person confirmed, which `send` asks the page for once: when the last payment has
+ * ended, and the app is in front, where the passkey can ask. Once cancelled, it never sends.
+ */
+export function queuePayment(send: () => void) {
+  let waiting = true
+  return {
+    /** Where the last payment stands, and whether the app is in front. */
+    hear(last: EnginePayment | undefined, inFront: boolean) {
+      if (!waiting || !inFront || holdsNext(last)) return
+      waiting = false
+      send()
+    },
+    cancel() {
+      waiting = false
+    },
+  }
 }
 
-/** Why Wallet's Send is off while the page holds the next payment, or nothing while it is on. */
-export const sendWaitsFor = (payment: EnginePayment | undefined) =>
-  waitsFor(payment, copy.waiting, copy.waitingLink)
-
-/** Why a pay sheet's button is off while the page holds the next payment, as either sheet says it. */
-export const payWaitsFor = (payment: EnginePayment | undefined) =>
-  waitsFor(payment, copy.payWaiting, copy.payWaitingLink)
+export type QueuedPayment = ReturnType<typeof queuePayment>
 
 /**
  * The beat a payment's sheet shows while it waits: the step the payment stands at, or failed in,
@@ -99,9 +109,7 @@ export type PaymentNotice = PaymentAbout &
   (| { kind: "running"; beat: "proving" | "sending"; paused: boolean }
     /** The node has the send, for a few seconds after. */
     | { kind: "sent" }
-    /** The node has it, and Send waits for its block. */
-    | { kind: "waiting" }
-    /** The page stopped waiting for a block that never came, so Send is open again. */
+    /** The page stopped waiting for a block that never came. */
     | { kind: "unconfirmed" }
     /** It failed once Wallet carried it. Its funds stayed where they were. */
     | { kind: "failed" }
@@ -109,7 +117,7 @@ export type PaymentNotice = PaymentAbout &
 
 /**
  * Wallet's notice on the payment it carries, at `now`, or none: none before the payment reaches
- * Wallet, and none once it is in a block. `paused` is the page's word that the phone ended the app's
+ * Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
  * background time while the payment ran.
  */
 export function paymentNotice(
@@ -125,11 +133,10 @@ export function paymentNotice(
     case "sending":
       return { ...about, kind: "running", beat: payment.step, paused }
     case "sent":
-      // A paylink's sheet said it was ready, so Wallet only says why Send is off.
-      return {
-        ...about,
-        kind: payment.kind === "send" && now - payment.since < SENT_NOTE_MS ? "sent" : "waiting",
-      }
+      // A paylink's sheet said it was ready.
+      return payment.kind === "send" && now - payment.since < SENT_NOTE_MS
+        ? { ...about, kind: "sent" }
+        : undefined
     case "settled":
       return payment.inBlock || listed(payment, activity)
         ? undefined

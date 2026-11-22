@@ -1,11 +1,7 @@
-import type {
-  EngineAccount,
-  EngineFailure,
-  PaymentRunningStep,
-} from "@obsidion/mobile-engine/protocol"
+import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
-import { AccessibilityInfo, Alert, Share, View } from "react-native"
+import { AccessibilityInfo, Alert, AppState, Share, View } from "react-native"
 import {
   AmountField,
   Button,
@@ -16,6 +12,7 @@ import {
   NoteLine,
   Qr,
   radius,
+  RoundButton,
   Sheet,
   SheetHead,
   size,
@@ -35,14 +32,17 @@ import {
   payRequest,
   shownAmount,
   type PayOutcome,
+  type PayRequest,
   type TagCheck,
 } from "../../logic/pay/pay"
 import {
   onWallet,
   paymentSince,
-  payWaitsFor,
+  queuePayment,
   sheetBeat,
   slowFor,
+  type QueuedPayment,
+  type SheetBeat,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -73,8 +73,9 @@ interface Props {
 const IDLE: TagCheck = { status: "idle" }
 
 /**
- * The pay sheet: the amount, then the wait until the passkey answers, after which a send finishes
- * on Wallet. A paylink's sheet waits until the node has it, and shows the link.
+ * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
+ * until the passkey answers, after which Wallet carries a send. A paylink's sheet waits until the
+ * node has it, and shows the link.
  */
 export function PaySheet({
   engine,
@@ -87,21 +88,32 @@ export function PaySheet({
   onWallet: toWallet,
 }: Props) {
   const styles = useStyles()
-  /** When the person confirmed, while the page pays. */
-  const [tappedAt, setTappedAt] = useState<number>()
-  const working = tappedAt !== undefined
+  /** When the person confirmed, while the page holds the payment until the last one lands. */
+  const [waitingSince, setWaitingSince] = useState<number>()
+  const queue = useRef<QueuedPayment>(undefined)
+  /** When the sheet asked the page for the payment, while the page pays. */
+  const [askedAt, setAskedAt] = useState<number>()
+  const working = askedAt !== undefined
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   const [kept, setKept] = useState(false)
-  // A send's reply can come after the sheet closed, which is no time to set its state.
+  // A send's reply can come after the sheet closed, which is no time to set its state. A payment
+  // still waiting for the last one never goes.
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      queue.current?.cancel()
     }
+  }, [])
+  // The passkey asks only while the app is in front.
+  const [inFront, setInFront] = useState(AppState.currentState === "active")
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (next) => setInFront(next === "active"))
+    return () => listener.remove()
   }, [])
 
   // A form has nothing to send from. An outcome stays: its link exists nowhere else.
@@ -119,28 +131,41 @@ export function PaySheet({
     balance,
   )
   const figure = shownAmount(amount)
-  const waitsFor = payWaitsFor(account.payment)
-  const ours = tappedAt === undefined ? undefined : paymentSince(account.payment, tappedAt)
+  const ours = askedAt === undefined ? undefined : paymentSince(account.payment, askedAt)
   const carried = toTag && !!ours && onWallet(ours)
   useEffect(() => {
     if (carried) toWallet()
   }, [carried, toWallet])
 
-  const onConfirm = async () => {
-    if (!request) return
-    setTappedAt(Date.now())
-    setFailure(undefined)
-    // Only a payment may ask the passkey, and only from this tap.
+  const send = async (confirmed: PayRequest) => {
+    setWaitingSince(undefined)
+    setAskedAt(Date.now())
+    // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
-      request.method === "createRequestLink"
-        ? await engine.request(request.method, request.params)
-        : await engine.requestSigned(request.method, request.params)
+      confirmed.method === "createRequestLink"
+        ? await engine.request(confirmed.method, confirmed.params)
+        : await engine.requestSigned(confirmed.method, confirmed.params)
     if (!mounted.current) return
-    const next = afterPay(request, reply)
+    const next = afterPay(confirmed, reply)
     if (next.outcome?.kind === "sent") return toWallet()
     setFailure(next.failure)
     setOutcome(next.outcome)
-    setTappedAt(undefined)
+    setAskedAt(undefined)
+  }
+  // The page takes no payment until the last one has landed, so the sheet asks for this one then.
+  const onConfirm = () => {
+    if (!request) return
+    setFailure(undefined)
+    setWaitingSince(Date.now())
+    queue.current = queuePayment(() => void send(request))
+    queue.current.hear(account.payment, inFront)
+  }
+  useEffect(() => {
+    queue.current?.hear(account.payment, inFront)
+  }, [account.payment, inFront])
+  const cancel = () => {
+    queue.current?.cancel()
+    onClose()
   }
 
   if (outcome?.kind === "link") {
@@ -160,19 +185,20 @@ export function PaySheet({
   const title = toTag ? fill(copy.tag.title, { tag: to.tag }) : copy.link.title
   const subtitle = toTag ? fill(copy.tag.subtitle, { tag: to.tag }) : copy.link.subtitle
 
-  if (tappedAt !== undefined) {
+  const what = toTag
+    ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
+    : fill(copy.wait.creating, { amount: figure })
+  if (waitingSince !== undefined) {
+    return (
+      <Sheet onClose={cancel}>
+        <Wait beat="landing" since={waitingSince} what={what} paused={paused} onClose={cancel} />
+      </Sheet>
+    )
+  }
+  if (askedAt !== undefined) {
     return (
       <Sheet>
-        <Wait
-          beat={sheetBeat(ours)}
-          since={ours?.since ?? tappedAt}
-          what={
-            toTag
-              ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
-              : fill(copy.wait.creating, { amount: figure })
-          }
-          paused={paused}
-        />
+        <Wait beat={sheetBeat(ours)} since={ours?.since ?? askedAt} what={what} paused={paused} />
       </Sheet>
     )
   }
@@ -211,7 +237,6 @@ export function PaySheet({
         autoCorrect
       />
       {failure && <FailureMessage failure={failure} />}
-      {waitsFor && <NoteLine icon="clock-outline" label={waitsFor} />}
       <View style={styles.submit}>
         <Button
           title={
@@ -223,8 +248,8 @@ export function PaySheet({
                 : copy.tag.submit
               : copy.link.submit
           }
-          isDisabled={!request || !!waitsFor}
-          onPress={() => void onConfirm()}
+          isDisabled={!request}
+          onPress={onConfirm}
         />
         {!toTag && (
           <Text variant="fine" tone="secondary" align="center">
@@ -237,20 +262,23 @@ export function PaySheet({
 }
 
 /**
- * The wait from the tap: the beat, and whom the payment pays. A send's sheet holds Preparing and the
- * passkey; a paylink's every beat until the node has it.
+ * The wait from the tap: the beat, and whom the payment pays. Either sheet first waits for the last
+ * payment to land when it has not, and closes only then. Then a send's sheet holds Preparing and the
+ * passkey, and a paylink's every beat until the node has it.
  */
 function Wait({
   beat,
   since,
   what,
   paused,
+  onClose,
 }: {
-  beat: PaymentRunningStep
+  beat: SheetBeat
   /** When the beat began. */
   since: number
   what: string
   paused: boolean
+  onClose?(): void
 }) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -262,12 +290,24 @@ function Wait({
     return () => clearInterval(timer)
   }, [beat])
   const slow = slowFor(beat, since, now)
-  // VoiceOver's focus was on the sheet's button, which is gone: it hears when the passkey asks.
+  // VoiceOver's focus was on the sheet's button, which is gone: it hears when the sheet waits for
+  // the last payment, and when the passkey asks.
   useEffect(() => {
-    if (beat === "passkey") AccessibilityInfo.announceForAccessibility(title)
+    if (beat === "landing" || beat === "passkey") AccessibilityInfo.announceForAccessibility(title)
   }, [beat, title])
   return (
     <View style={styles.wait}>
+      {onClose && (
+        <View style={styles.close}>
+          <RoundButton
+            icon="close"
+            iconSize={18}
+            size={size.sheetButton}
+            label={copy.wait.close}
+            onPress={onClose}
+          />
+        </View>
+      )}
       <View
         style={styles.beat}
         accessible
@@ -390,6 +430,7 @@ function Ready({
 
 const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
+  close: { alignItems: "flex-end" },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },

@@ -29,6 +29,8 @@ export const copy = {
   /** From the tap until a send's passkey answers, or until the node has a paylink. */
   wait: {
     beat: {
+      /** While the page holds the payment until the last one is in a block. */
+      landing: "Waiting for your last payment to land…",
       preparing: "Preparing transaction…",
       passkey: "Confirm with your passkey",
       proving: "Proving privately…",
@@ -39,6 +41,8 @@ export const copy = {
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
     slowWhy: "The first payment after you sign in takes the longest.",
+    /** What VoiceOver calls the button that closes the sheet while it waits for the last payment. */
+    close: "Close",
   },
   ready: {
     title: "Paylink ready",

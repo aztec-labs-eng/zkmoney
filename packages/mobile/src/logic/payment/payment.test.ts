@@ -5,20 +5,18 @@ import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
 import { copy } from "./payment.copy.ts"
 import {
-  holdsSend,
+  holdsNext,
   onWallet,
   paymentFigure,
   paymentNotice,
   paymentRow,
   paymentSince,
-  payWaitsFor,
+  queuePayment,
   SENT_NOTE_MS,
-  sendWaitsFor,
   sheetBeat,
   SLOW_PREPARING_MS,
   slowFor,
 } from "./payment.ts"
-import { fill } from "../fill/fill.ts"
 
 const NOW = 1_800_000_000_000
 const HASH = "0x0e"
@@ -51,7 +49,7 @@ test("a payment's figure is its decimal text in dollars and cents", () => {
   assert.equal(paymentFigure("1234.5"), "$1234.50")
 })
 
-test("the sheet follows only a payment that began after the tap", () => {
+test("the sheet follows only a payment that began after it asked for one", () => {
   assert.equal(paymentSince(MINED, NOW), undefined)
   assert.equal(paymentSince(undefined, NOW), undefined)
   const ours = at("passkey", { since: NOW + 5 })
@@ -81,28 +79,62 @@ test("Wallet carries a send once the passkey answered, and a paylink once the no
     assert.equal(onWallet(payment), carried, `${payment.kind} ${payment.step}`)
 })
 
-test("Send stays off until the page takes the next payment", () => {
-  assert.equal(holdsSend(undefined), false)
+test("the page holds the next payment until the last one has landed", () => {
+  assert.equal(holdsNext(undefined), false)
   for (const step of ["preparing", "passkey", "proving", "sending"] as const)
-    assert.equal(holdsSend(at(step)), true, step)
-  assert.equal(holdsSend(SENT), true)
-  assert.equal(holdsSend(MINED), false)
+    assert.equal(holdsNext(at(step)), true, step)
+  assert.equal(holdsNext(SENT), true)
+  assert.equal(holdsNext(MINED), false)
   // The page gave up on the block, and takes a payment again.
-  assert.equal(holdsSend(GAVE_UP), false)
-  assert.equal(holdsSend(failed("sent")), false)
+  assert.equal(holdsNext(GAVE_UP), false)
+  assert.equal(holdsNext(failed("sent")), false)
 })
 
-test("the reason Send is off names the payment it waits for", () => {
-  assert.equal(sendWaitsFor(SENT), fill(copy.waiting, { tag: "@leo" }))
-  assert.equal(sendWaitsFor(at("sent", { txHash: HASH }, LINK)), copy.waitingLink)
-  assert.equal(sendWaitsFor(MINED), undefined)
-  assert.equal(sendWaitsFor(undefined), undefined)
+/** A payment the person confirmed, and how many times the sheet asked the page for it. */
+const confirmed = () => {
+  let asked = 0
+  return { queue: queuePayment(() => asked++), asked: () => asked }
+}
+
+test("a payment confirmed while the last one runs waits until it lands, then goes once", () => {
+  for (const landed of [MINED, GAVE_UP]) {
+    const { queue, asked } = confirmed()
+    queue.hear(at("proving"), true)
+    queue.hear(SENT, true)
+    assert.equal(asked(), 0)
+    queue.hear(landed, true)
+    // The state comes again, and the app leaves and returns, with no second request.
+    queue.hear(landed, true)
+    queue.hear(landed, false)
+    queue.hear(landed, true)
+    assert.equal(asked(), 1, `inBlock ${String(landed.step === "settled" && landed.inBlock)}`)
+  }
 })
 
-test("a pay sheet's reason names the payment it waits for, and no button the sheet lacks", () => {
-  assert.equal(payWaitsFor(SENT), fill(copy.payWaiting, { tag: "@leo" }))
-  assert.equal(payWaitsFor(at("sent", { txHash: HASH }, LINK)), copy.payWaitingLink)
-  assert.equal(payWaitsFor(GAVE_UP), undefined)
+test("a payment confirmed after the last one failed, or with none, goes at once", () => {
+  for (const last of [failed("sent"), failed("proving"), undefined]) {
+    const { queue, asked } = confirmed()
+    queue.hear(last, true)
+    assert.equal(asked(), 1, last?.step ?? "none")
+  }
+})
+
+test("a payment whose last one landed while the app was away goes once it is back in front", () => {
+  const { queue, asked } = confirmed()
+  queue.hear(SENT, true)
+  queue.hear(SENT, false)
+  queue.hear(MINED, false)
+  assert.equal(asked(), 0)
+  queue.hear(MINED, true)
+  assert.equal(asked(), 1)
+})
+
+test("a payment whose sheet closed while it waited never goes", () => {
+  const { queue, asked } = confirmed()
+  queue.hear(SENT, true)
+  queue.cancel()
+  queue.hear(MINED, true)
+  assert.equal(asked(), 0)
 })
 
 test("the sheet's beat is the payment's step, and stays on Sending once the node has it", () => {
@@ -146,13 +178,13 @@ test("Wallet's notice names the beat while the page proves and sends", () => {
   assert.equal(paymentNotice(large, NOTHING, false, NOW)?.amount, "$1,234.50")
 })
 
-test("Wallet's notice says the send went for a few seconds, then why Send is off", () => {
+test("Wallet's notice says the send went for a few seconds, then goes until the block", () => {
   const sent = at("sent", { txHash: HASH, since: NOW })
   assert.equal(paymentNotice(sent, NOTHING, false, NOW + SENT_NOTE_MS - 1)?.kind, "sent")
-  assert.equal(paymentNotice(sent, NOTHING, false, NOW + SENT_NOTE_MS)?.kind, "waiting")
+  assert.equal(paymentNotice(sent, NOTHING, false, NOW + SENT_NOTE_MS), undefined)
   // A paylink's sheet said it was ready.
   const link = at("sent", { txHash: HASH, since: NOW }, LINK)
-  assert.deepEqual(paymentNotice(link, NOTHING, false, NOW), { kind: "waiting", amount: "$25.00" })
+  assert.equal(paymentNotice(link, NOTHING, false, NOW), undefined)
 })
 
 test("Wallet's notice goes once the payment is in a block, and stays when the page gave up", () => {

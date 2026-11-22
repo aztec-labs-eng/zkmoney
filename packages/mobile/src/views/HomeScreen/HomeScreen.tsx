@@ -28,7 +28,7 @@ interface Props {
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
-  /** Send waits for the balance, and for the last payment's block. */
+  /** Send waits for the balance. */
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
   payment?: PaymentRow

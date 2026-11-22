@@ -5,7 +5,6 @@ import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   paymentNotice,
-  sendWaitsFor,
   SENT_NOTE_MS,
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
@@ -25,12 +24,12 @@ interface Props {
 
 /**
  * Wallet's notice on the payment it carries once the pay sheet closed: the beat while the page
- * proves and sends, a few seconds of "Sent", then why Send is off until the payment is in a block.
+ * proves and sends, and a few seconds of "Sent" once the node has it.
  */
 export function PaymentNotice({ payment, activity, paused, onRetry }: Props) {
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
   const notice = paymentNotice(payment, activity, paused, now)
-  const words = notice && wordsOf(notice, sendWaitsFor(payment))
+  const words = notice && wordsOf(notice)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
     words && (notice.kind === "sent" || notice.kind === "failed")
@@ -57,13 +56,12 @@ export function PaymentNotice({ payment, activity, paused, onRetry }: Props) {
           />
         </Notice>
       )
-    case "waiting":
     case "unconfirmed":
       return <NoteLine icon="clock-outline" label={words.title} />
   }
 }
 
-function wordsOf(notice: Said, waitsFor = ""): { title: string; body?: string } {
+function wordsOf(notice: Said): { title: string; body?: string } {
   const values = { amount: notice.amount, tag: `@${notice.tag ?? ""}` }
   const link = notice.tag === undefined
   switch (notice.kind) {
@@ -76,8 +74,6 @@ function wordsOf(notice: Said, waitsFor = ""): { title: string; body?: string } 
       }
     case "sent":
       return { title: fill(copy.sent, values), body: copy.sentBody }
-    case "waiting":
-      return { title: waitsFor }
     case "unconfirmed":
       return { title: link ? copy.unconfirmedLink : fill(copy.unconfirmed, values) }
     case "failed":
