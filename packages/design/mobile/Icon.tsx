@@ -42,6 +42,12 @@ const glyphs = {
   "trash": icons.trash,
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],
+  "alert": icons["alert-triangle"],
+  "info": icons["info-circle"],
+  "key": icons.key,
+  "fingerprint": icons.fingerprint,
+  "hourglass": icons.hourglass,
+  "scan": icons.scan,
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

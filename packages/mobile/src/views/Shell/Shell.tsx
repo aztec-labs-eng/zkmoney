@@ -12,6 +12,8 @@ import {
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
+  Avatar,
+  BrandTile,
   layer,
   layout,
   MenuItem,
@@ -43,7 +45,11 @@ const TABS: readonly TabBarItem<BarTab>[] = [
 
 interface Props {
   engine: EngineClient
-  account: EngineAccount
+  /**
+   * Absent on the way in, while Wallet draws before the account opens: the menu's button shows the
+   * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
+   */
+  account?: EngineAccount
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
@@ -59,6 +65,9 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
+  /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
+  remembered?: string
+  onForget(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
   menu: boolean
   onMenu(open: boolean): void
@@ -75,7 +84,10 @@ interface Props {
   toEnd?: boolean
 }
 
-/** The phone shell: the top bar, and the tab bar with the pages its tabs hold. */
+/**
+ * The phone shell: the top bar, and the tab bar with the pages its tabs hold. The menu's button is
+ * the account's avatar.
+ */
 export function Shell({
   engine,
   account,
@@ -88,6 +100,8 @@ export function Shell({
   signingOut,
   signOutFailure,
   onSignOut,
+  remembered,
+  onForget,
   menu,
   onMenu,
   children,
@@ -111,6 +125,7 @@ export function Shell({
   }
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
+  const face = account ? account.tag : remembered
   const confirmSignOut = () => {
     if (asking.current) return
     asking.current = true
@@ -131,21 +146,33 @@ export function Shell({
   }
   const topBar = (scrolled: boolean, onSearching: (searching: boolean) => void) => (
     <TopBar scrolled={scrolled}>
-      <RoundButton
-        big
-        tone="brand"
-        icon="person"
-        iconSize={size.menuIcon}
-        label={copy.openMenu}
-        onPress={openMenu}
-      />
+      {!account ? (
+        face ? (
+          <Avatar name={face} size={size.iconButton} />
+        ) : (
+          <BrandTile size={size.iconButton} />
+        )
+      ) : face ? (
+        <Avatar name={face} size={size.iconButton} label={copy.openMenu} onPress={openMenu} />
+      ) : (
+        <RoundButton
+          big
+          tone="brand"
+          icon="person"
+          iconSize={size.menuIcon}
+          label={copy.openMenu}
+          onPress={openMenu}
+        />
+      )}
       <TagSearch
+        key={account?.tag}
         engine={engine}
-        contacts={account.contacts?.all ?? []}
-        ownTag={account.tag}
+        contacts={account?.contacts?.all ?? []}
+        ownTag={account?.tag}
         onOpen={onOpen}
         onAll={onContacts}
         onFocusChange={onSearching}
+        disabled={!account}
       />
     </TopBar>
   )
@@ -178,11 +205,13 @@ export function Shell({
         }
       </TabBar>
       <Sheet.Presence>{sheet}</Sheet.Presence>
-      {menu && (
+      {menu && account && (
         <Menu
           signingOut={signingOut}
           failure={signOutFailure}
           onSignOut={confirmSignOut}
+          remembered={remembered}
+          onForget={onForget}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
           onClose={() => !signingOut && onMenu(false)}
         />
@@ -284,16 +313,20 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: log out. */
+/** The menu, dropped from its button: forget the remembered account, and log out. */
 function Menu({
   signingOut,
   failure,
   onSignOut,
+  remembered,
+  onForget,
   onClose,
 }: {
   signingOut: boolean
   failure?: EngineFailure
   onSignOut(): void
+  remembered?: string
+  onForget(): void
   onClose(): void
 }) {
   const styles = useStyles()
@@ -312,6 +345,14 @@ function Menu({
           { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
         ]}
       >
+        {remembered && (
+          <MenuItem
+            icon="user-unfollow"
+            label={copy.forget(remembered)}
+            disabled={signingOut}
+            onPress={onForget}
+          />
+        )}
         <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
         {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
       </View>

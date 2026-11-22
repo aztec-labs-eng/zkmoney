@@ -26,6 +26,19 @@ export interface EngineBalance {
   complete: boolean
 }
 
+/**
+ * Where a sign-in the page has taken stands: `waiting` for the wallet to boot, `finding` the
+ * account on L1, `clearing` another account's data from the PXE, then `opening` the account in it.
+ */
+export type SignInStep = "waiting" | "finding" | "clearing" | "opening"
+
+/** The sign-in the page runs, from the passkey's answer until the account opens or it fails. */
+export interface EngineSignIn {
+  step: SignInStep
+  /** When the step began, in ms since the epoch, by the phone's clock. */
+  since: number
+}
+
 /** The account a sign-in opened. */
 export interface SignedInAccount {
   address: string

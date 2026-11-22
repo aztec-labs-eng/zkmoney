@@ -37,7 +37,7 @@ const RECORDED: SignInRoute = { kind: "recorded", answer: ANSWER }
 const routes: [
   what: string,
   domain: string | undefined,
-  network: string,
+  network: string | undefined,
   recorded: boolean,
   route: SignInRoute | undefined,
 ][] = [
@@ -55,6 +55,13 @@ const routes: [
   ["a recorded answer never opens mainnet", "localhost", "mainnet", true, undefined],
   ["nor on a mainnet page that names no domain", undefined, "mainnet", true, undefined],
   ["with neither, the build cannot sign in", "localhost", "sandbox", false, undefined],
+  [
+    "nothing signs in before the page names its network",
+    "staging.zk.money",
+    undefined,
+    true,
+    undefined,
+  ],
 ]
 
 for (const [what, domain, network, recorded, route] of routes) {
