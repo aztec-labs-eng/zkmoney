@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar"
-import { SafeAreaProvider } from "react-native-safe-area-context"
+import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import WalletEngine from "./modules/wallet-engine"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
@@ -16,7 +16,7 @@ if (recorded && !testPasskey) console.warn("EXPO_PUBLIC_TEST_PASSKEY is not a pa
 
 function App() {
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <Root engine={engine} testPasskey={testPasskey} />
       <StatusBar style="auto" />
     </SafeAreaProvider>
