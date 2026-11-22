@@ -76,10 +76,11 @@ export function Root({ engine, testPasskey }: Props) {
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
   useTick(!!state?.signIn || (!!state?.account && !state.account.balance))
-  // No build signs in on mainnet, so the ask waits for the page's first state to name its network.
+  // No build signs in on mainnet, so the ask, and any sheet that offers a sign-in, waits for the
+  // page's first state to name its network.
   const askingSoon =
     mayAskEarly && !!remembered && !state?.account && (!state || route?.kind === "prompt")
-  const page = walletFirst(wayIn(state, signIn, Date.now()), remembered?.tag, askingSoon)
+  const page = walletFirst(wayIn(state, signIn, Date.now()), remembered?.tag, askingSoon || !state)
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))

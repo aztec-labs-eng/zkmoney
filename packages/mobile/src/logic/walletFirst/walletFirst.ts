@@ -44,9 +44,10 @@ export interface WalletFirst {
 
 /**
  * Wallet on the way in, from where the way in stands and the @tag the phone remembers. While
- * `askingSoon`, the app is about to ask the remembered account's passkey by itself, so no sheet
- * offers it. The app's sheet shows only once the way in waits on the person: before anyone asked,
- * after the passkey sheet closed, and after a sign-in failed.
+ * `askingSoon`, the app is about to ask the remembered account's passkey by itself, or waits for
+ * the page to name its network, so no sheet offers a sign-in. The app's sheet shows only once the
+ * way in waits on the person: before anyone asked, after the passkey sheet closed, and after a
+ * sign-in failed.
  */
 export function walletFirst(way: WayIn, remembered: string | undefined, askingSoon: boolean): WalletFirst {
   const page = {

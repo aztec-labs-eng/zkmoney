@@ -193,6 +193,7 @@ export function Shell({
             />
           )}
           <TagSearch
+            key={account?.tag}
             engine={engine}
             contacts={account?.contacts?.all ?? []}
             ownTag={account?.tag}
