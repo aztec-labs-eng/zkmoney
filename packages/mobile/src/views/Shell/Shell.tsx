@@ -59,6 +59,9 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
+  /** The @tag the phone remembers, which the menu offers to forget. */
+  remembered?: string
+  onForget(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
   menu: boolean
   onMenu(open: boolean): void
@@ -89,6 +92,8 @@ export function Shell({
   signingOut,
   signOutFailure,
   onSignOut,
+  remembered,
+  onForget,
   menu,
   onMenu,
   children,
@@ -196,6 +201,8 @@ export function Shell({
           signingOut={signingOut}
           failure={signOutFailure}
           onSignOut={confirmSignOut}
+          remembered={remembered}
+          onForget={onForget}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
           onClose={() => !signingOut && onMenu(false)}
         />
@@ -281,16 +288,20 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: log out. */
+/** The menu, dropped from its button: forget the remembered account, and log out. */
 function Menu({
   signingOut,
   failure,
   onSignOut,
+  remembered,
+  onForget,
   onClose,
 }: {
   signingOut: boolean
   failure?: EngineFailure
   onSignOut(): void
+  remembered?: string
+  onForget(): void
   onClose(): void
 }) {
   const styles = useStyles()
@@ -309,6 +320,14 @@ function Menu({
           { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
         ]}
       >
+        {remembered && (
+          <MenuItem
+            icon="user-unfollow"
+            label={copy.forget(remembered)}
+            disabled={signingOut}
+            onPress={onForget}
+          />
+        )}
         <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
         {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
       </View>

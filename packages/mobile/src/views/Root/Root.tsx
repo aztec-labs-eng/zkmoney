@@ -9,7 +9,7 @@ import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
-import { afterSignIn, IDLE } from "../../logic/signIn/signIn"
+import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
 import { BootScreen } from "../BootScreen/BootScreen"
@@ -33,6 +33,7 @@ interface Props {
 /** Starts the wallet page and shows the screen its state calls for. */
 export function Root({ engine, testPasskey }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   const [notHosted, setNotHosted] = useState<string>()
   const [signIn, setSignIn] = useState(IDLE)
   const [signOut, setSignOut] = useState(SIGNED_IN)
@@ -55,7 +56,7 @@ export function Root({ engine, testPasskey }: Props) {
   const [scanning, setScanning] = useState(false)
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
   const [sendQuery, setSendQuery] = useState("")
-  const screen = screenFor(state, signIn.busy)
+  const screen = screenFor(state, signIn)
   const hidden = !!state?.prefs?.hideBalances
   const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
 
@@ -63,9 +64,10 @@ export function Root({ engine, testPasskey }: Props) {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
   }, [engine])
 
-  const onSignIn = async () => {
+  /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
+  const onSignIn = async (credentialId?: string) => {
     if (!route) return
-    setSignIn({ busy: true })
+    setSignIn(asking(Date.now()))
     setTab("wallet")
     setPerson(undefined)
     setDetail(undefined)
@@ -76,7 +78,7 @@ export function Root({ engine, testPasskey }: Props) {
     const reply =
       route.kind === "recorded"
         ? await engine.request("signIn", route.answer)
-        : await engine.signInWithPasskey()
+        : await engine.signInWithPasskey(credentialId)
     if (reply?.ok) setSignOut(SIGNED_IN)
     setSignIn(afterSignIn(reply))
   }
@@ -167,6 +169,11 @@ export function Root({ engine, testPasskey }: Props) {
           signingOut={!!signOut.leaving}
           signOutFailure={signOut.failure}
           onSignOut={() => void onSignOut()}
+          remembered={remembered?.tag}
+          onForget={() => {
+            engine.forgetRemembered()
+            setMenu(false)
+          }}
           menu={menu}
           onMenu={setMenu}
           sheet={
@@ -263,7 +270,9 @@ export function Root({ engine, testPasskey }: Props) {
       busy={signIn.busy}
       failure={signIn.failure}
       dataStayed={signOut.dataStayed}
-      onSignIn={() => void onSignIn()}
+      tag={remembered?.tag}
+      onSignIn={() => void onSignIn(remembered?.credentialId)}
+      onAnotherPasskey={() => void onSignIn()}
     />
   )
 }

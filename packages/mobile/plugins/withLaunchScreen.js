@@ -1,4 +1,4 @@
-const { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs")
+const { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync } = require("node:fs")
 const { join } = require("node:path")
 const {
   AndroidConfig,
@@ -6,7 +6,9 @@ const {
   withAndroidColorsNight,
   withAndroidStyles,
   withDangerousMod,
+  withMainActivity,
 } = require("expo/config-plugins")
+const { holdLaunchScreen, launchTheme } = require("./launchScreen")
 
 /** The launch screen's page color in one appearance, from iOS's LaunchBackground.colorset. */
 function background(projectRoot, dark) {
@@ -31,8 +33,8 @@ const withIosLaunchScreen = (config) =>
   ])
 
 /**
- * Android: the brand tile on the page color while the app starts. From Android 12 the system draws
- * it through the splash screen attributes; before, the window background draws the same.
+ * Android: the brand tile on the page color while the app starts, through Android 12's splash screen,
+ * which AndroidX draws the same before Android 12. The activity keeps it until the app's first frame.
  */
 const withAndroidLaunchScreen = (config) => {
   config = withAndroidColors(config, (config) => {
@@ -50,20 +52,11 @@ const withAndroidLaunchScreen = (config) => {
     return config
   })
   config = withAndroidStyles(config, (config) => {
-    const parent = { name: "Theme.App.SplashScreen", parent: "AppTheme" }
-    for (const [name, value, targetApi] of [
-      ["android:windowBackground", "@drawable/launch_screen"],
-      ["android:windowSplashScreenBackground", "@color/splashscreen_background", "31"],
-      ["android:windowSplashScreenAnimatedIcon", "@drawable/splashscreen_logo", "31"],
-    ]) {
-      config.modResults = AndroidConfig.Styles.assignStylesValue(config.modResults, {
-        add: true,
-        parent,
-        name,
-        value,
-        targetApi,
-      })
-    }
+    config.modResults = launchTheme(config.modResults)
+    return config
+  })
+  config = withMainActivity(config, (config) => {
+    config.modResults.contents = holdLaunchScreen(config.modResults.contents)
     return config
   })
   return withDangerousMod(config, [
@@ -77,15 +70,6 @@ const withAndroidLaunchScreen = (config) => {
       copyFileSync(
         join(config.modRequest.projectRoot, "assets/splash-icon.png"),
         join(res, "drawable-xxxhdpi/splashscreen_logo.png"),
-      )
-      writeFileSync(
-        join(res, "drawable/launch_screen.xml"),
-        '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n' +
-          '  <item android:drawable="@color/splashscreen_background"/>\n' +
-          '  <item>\n' +
-          '    <bitmap android:gravity="center" android:src="@drawable/splashscreen_logo"/>\n' +
-          "  </item>\n" +
-          "</layer-list>\n",
       )
       return config
     },

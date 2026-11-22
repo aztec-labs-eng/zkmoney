@@ -2,6 +2,10 @@ export const copy = {
   title: "Money that moves privately",
   lead: "Pay, get paid and save onchain. Your balance and transactions are private by default.",
   logIn: "Log in",
+  /** The remembered account's sign-in. */
+  logInAs: (tag: string) => `Log in as @${tag}`,
+  /** Beside the remembered account's: any passkey, on this phone or another device. */
+  anotherPasskey: "Use another passkey",
   terms: "TERMS AND CONDITIONS",
   privacy: "PRIVACY POLICY",
   signingIn: "Signing in…",
