@@ -551,6 +551,16 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       },
     )
 
+    it("logs a failed empty-read mark under its code", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      h.probe.mockResolvedValue([empty])
+      h.getItem.mockResolvedValue("{}")
+      h.recordRead.mockRejectedValueOnce(new Error("write failed"))
+      await probeAccountResiduals(session, wallet, account, undefined)
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("[unknown]", expect.any(Error)))
+      warn.mockRestore()
+    })
+
     it("takes the tip that closes the read after the source's pass, not before its reads", async () => {
       const order: string[] = []
       h.probe.mockResolvedValue([empty])

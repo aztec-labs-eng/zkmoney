@@ -68,10 +68,10 @@ import { saveSetting } from "../../../platform/storage/deviceKeys"
 import type { HistoricResidualSummary } from "../historicResiduals"
 import {
   migrationFeatureListed,
-  probeAccountResiduals,
   reconcilePendingPaylinks,
   type ResidualDestination,
 } from "../probeAccountResiduals"
+import type { ResidualScan } from "../residualProbe"
 import {
   FREEZE_POLL_MS,
   ManifestUnavailableError,
@@ -392,19 +392,17 @@ export function MigrationDetectionMount() {
    */
   const refresh = useCallback(
     async ({ ifIdle = false }: { ifIdle?: boolean } = {}): Promise<void> => {
-      if (!obsidionWallet || !obsidionAccount) return
+      const { residualProbe } = session
+      if (!obsidionWallet || !obsidionAccount || !residualProbe) return
       if (ifIdle && probing.current > 0) return
       const scan = ++scans.current
       probing.current++
       setRefreshing(true)
-      let found: Awaited<ReturnType<typeof probeAccountResiduals>>
+      let found: ResidualScan
       try {
-        found = await probeAccountResiduals(
-          session,
-          obsidionWallet,
-          obsidionAccount,
-          identity.get().value?.handle,
-        )
+        const probe = residualProbe(identity.get().value?.handle)
+        probe.refresh()
+        found = await probe.read()
       } catch (error) {
         console.warn("[migration] re-probe failed:", error)
         if (error instanceof ManifestUnavailableError && scan === scans.current) {
@@ -440,7 +438,8 @@ export function MigrationDetectionMount() {
 
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
-    if (!obsidionWallet || !obsidionAccount) return
+    const { residualProbe } = session
+    if (!obsidionWallet || !obsidionAccount || !residualProbe) return
     let cancelled = false
     let retry: ReturnType<typeof setTimeout> | undefined
     // A retry's probe holds every Try again, as a re-probe does.
@@ -448,12 +447,9 @@ export function MigrationDetectionMount() {
     void (async () => {
       if (!(await milestones.after(PROBE_AFTER)) || cancelled) return
       logStep("probe start")
-      const found = await probeAccountResiduals(
-        session,
-        obsidionWallet,
-        obsidionAccount,
-        identity.get().value?.handle,
-      )
+      const probe = residualProbe(identity.get().value?.handle)
+      probe.refresh()
+      const found = await probe.read()
       logStep("probe answer")
       if (cancelled) return
       setScanRevision((n) => n + 1)

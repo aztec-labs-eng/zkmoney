@@ -214,6 +214,7 @@ export default migrated({
     "test/features/migration/upgrade/upgradePricing.test.ts",
     "test/features/migration/upgradeState.test.ts",
     "test/features/migration/upgrade/upgradeLock.test.ts",
+    "test/features/migration/residualProbe.test.ts",
     "test/features/backupPasskey/fundFitFlow.test.ts",
     "test/ui/moveSteps.test.tsx",
     "test/ui/screens/settingsLightMode.test.tsx",

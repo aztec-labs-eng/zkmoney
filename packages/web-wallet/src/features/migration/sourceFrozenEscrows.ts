@@ -30,6 +30,12 @@ import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { isHistoricPaylinkRow } from "./historicResiduals"
 
+/** Whose link rows a source's are read from. */
+type LinkOwner = Pick<
+  Session,
+  "device" | "namespace" | "page" | "transfers" | "paylinks" | "operations"
+>
+
 /** The escrows of the source's links, registered in the source chain's wallet. */
 export async function sourceFrozenEscrows(o: {
   chain: { wallet: ObsidionWallet; account: ObsidionAccount }
@@ -66,7 +72,7 @@ export async function markRefundedSourceLinks(o: {
   session: SourceGenerationSession
   tuple: OxideEnvTuple
   current: OxideEnvTuple
-  own: Session
+  own: LinkOwner & Pick<Session, "sessionLock">
 }): Promise<void> {
   const refunded = await o.session.refundedLinks({
     tuple: o.tuple,
@@ -93,7 +99,7 @@ export async function sourceLinkRows(o: {
   tuple: OxideEnvTuple
   /** The current deployment, whose creation dates a legacy row with no token address. */
   current: OxideEnvTuple
-  own: Session
+  own: LinkOwner
   /** The rows to pick from; by default every database's. */
   rows?: () => Promise<Transaction[]>
 }): Promise<Transaction[]> {
@@ -124,7 +130,7 @@ export async function sourceLinkRows(o: {
  * This account's rows here and in every other rollup's database. A database that can't be read
  * fails the read, so a hint is never silently missing.
  */
-async function browserRows(session: Session): Promise<Transaction[]> {
+async function browserRows(session: LinkOwner): Promise<Transaction[]> {
   const others = await webStorage.readOtherDatabases(storedTransfers)
   const own = await linkedActivity(session.transfers, session.paylinks, session.operations)
   return [...own, ...(others.flat() as Transaction[])]
