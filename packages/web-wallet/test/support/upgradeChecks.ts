@@ -106,7 +106,7 @@ export function boot(
   over: {
     session?: Session
     read?: (account: string) => Promise<void>
-    release?: (account: string) => Promise<void>
+    release?: UpgradeReads["releaseLock"]
     /** Each old version's read; by default one that never answers. */
     quote?: (ask: OldVersionAsk) => Promise<OldVersionRead>
     /** The registration check; by default the record needs no update. */

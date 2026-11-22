@@ -765,8 +765,8 @@ What the code still holds that the design above does not. A change that resolves
 | `walletStorage` full load for the rollup migration: the synchronous in-memory copy of the wallet database, read through `getItem` and `keys` by the rollup migration, the demo seed and auth's cross-rollup reads. The copy leaves out the persistent stores' `acct/` keys, but the load reads them before it drops them. | ZKM-1625: the load goes with the last rollup-migration reader. |
 | Old-version withdrawal bell entries keep their start time after they settle; the record stores no settle time. | Converting old-version withdrawals to a persistent store with a settle time. |
 | Four suites mock `session/session`: the migration suites `createWebMetadataMigrationSession`, `migrationDetectionMount`, `migrationScanBudget` and `sourceFrozenEscrows` | The generations slice: converting them to the real `openSession`. |
-| Balances written outside the sync coordinator: `MigrationDetectionMount.tsx` and `createWebMetadataMigration.ts` record old-version holdings through the session's balance store | The generations slice. |
-| `MigrationDetectionMount`, 2.4k lines | The generations slice: detection derived from records (§4.2). |
+| Balances written outside the sync coordinator: the upgrade check task (`upgradeCheck.ts`) and `createWebMetadataMigration.ts` record old-version holdings through the session's balance store | The generations slice. |
+| `MigrationDetectionMount`, 1.9k lines | The generations slice: detection derived from records (§4.2). |
 | A React component reports a milestone: `MigrationDetectionMount` marks `oldVersionsRead` | The generations slice (ZKM-1625), when it becomes a task. |
 | No handling for an L1 sweep reorg after its SIPA deposit is claimed | ZKM-1680. |
 | A deposit already stored but still `pendingClaim` counts twice until the next claim run, and a PXE store lost under a surviving wallet DB leaves the balance under-counted | ZKM-1684: an oxide `stored_deposits` token utility. |

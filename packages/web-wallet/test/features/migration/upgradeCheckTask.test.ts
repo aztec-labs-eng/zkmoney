@@ -31,7 +31,8 @@ import {
   upgradeLock,
   upgradeLockNow,
 } from "../../../src/features/migration/upgradeLock"
-import { NO_RUN, readNothing } from "../../../src/features/migration/upgradeState"
+import { NO_RUN, readNothing, type MountFacts } from "../../../src/features/migration/upgradeState"
+import { webStorage } from "../../../src/platform/storage/WebStorageAdapter"
 import { closeSession, namespaceOf, type Session } from "../../../src/session/session"
 import { openTestSession, sessionPage } from "../../support/session"
 import {
@@ -621,6 +622,206 @@ describe("the upgrade lock", () => {
     run.set(SETTLED)
     await flush()
     expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+  })
+})
+
+describe("an orphaned upgrade lock", () => {
+  const LEFT = old("03").tuple.portal
+  const LISTED = old("04")
+  const pinned = (own: Session) => own.page.config.oxideProfile.portal.toLowerCase()
+  /** A run an older build left unfinished on this deployment, for `source`. */
+  async function leave(own: Session, source: string) {
+    const run = `metadata-migration/${pinned(own)}/${source}/${ACCOUNT}`
+    await webStorage.setItem("metadata-migration/runs", JSON.stringify([run]))
+    await webStorage.setItem(run, JSON.stringify({ phase: "arriving" }))
+    return run
+  }
+  /** The check's Tasks over `own`, the probe answering `load` only once `answer` is called. */
+  function bootHeld(own: Session, load: () => Promise<ResidualScan>) {
+    let answer!: () => void
+    const read = new Promise<void>((resolve) => (answer = resolve))
+    return { ...boot(() => read.then(load), { session: own }), answer }
+  }
+  /** A run left on `LEFT`, and a first boot that released the lock over it. */
+  async function setAside(own: Session) {
+    await leave(own, LEFT)
+    const { answer } = bootHeld(own, async () => scan())
+    await flush()
+    answer()
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    stopChecks()
+  }
+
+  it("releases once a complete check no longer lists the run's source, opening Deposit and leaving the run's record", async () => {
+    const own = openTestSession()
+    const run = await leave(own, LEFT)
+    let answer!: (found: ResidualScan) => void
+    const { status, verdict } = boot(() => new Promise((resolve) => (answer = resolve)), {
+      session: own,
+    })
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+    expect(verdict()).toBe("upgrade")
+
+    answer(scan())
+    await flush()
+    expect(status.get().state).toBe("none")
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    expect(verdict()).toBeUndefined()
+    expect(JSON.parse((await webStorage.getItem(run))!)).toEqual({ phase: "arriving" })
+  })
+
+  it.each<
+    [
+      string,
+      (pinned: string) => string,
+      (pinned: string) => Promise<ResidualScan>,
+      MountFacts,
+      string,
+    ]
+  >([
+    [
+      "a run whose source the check lists",
+      () => LISTED.tuple.portal,
+      async () => ({ ...scan(), historic: [LISTED.tuple] }),
+      SETTLED,
+      "none",
+    ],
+    [
+      "a run whose source awaits its freeze",
+      () => old("05").tuple.portal,
+      async () => ({
+        ...scan(),
+        residuals: [
+          old("05", { frozen: false, awaitingFreeze: true, balance: 10n, hasResiduals: true }),
+        ],
+      }),
+      SETTLED,
+      "none",
+    ],
+    [
+      "this version's own run",
+      (portal) => portal,
+      async (portal) => ({ ...scan(), current: { ...scan().current, portal } }),
+      SETTLED,
+      "none",
+    ],
+    [
+      "an incomplete scan",
+      () => LEFT,
+      async () => ({
+        ...scan(),
+        historic: [LISTED.tuple],
+        residuals: [old("04", { incomplete: true })],
+      }),
+      SETTLED,
+      "failed",
+    ],
+    [
+      "a failed check",
+      () => LEFT,
+      () => Promise.reject(new WalletError("unknown", "node down")),
+      SETTLED,
+      "failed",
+    ],
+    ["a live run", () => LEFT, async () => scan(), { ...SETTLED, runActive: true }, "running"],
+    [
+      "a followed run",
+      () => LEFT,
+      async () => scan(),
+      { ...SETTLED, followingRun: true, followed: [LEFT] },
+      "running",
+    ],
+  ])("keeps the lock for %s", async (_, source, load, facts, state) => {
+    const own = openTestSession()
+    await leave(own, source(pinned(own)))
+    const { answer, run, status } = bootHeld(own, () => load(pinned(own)))
+    run.set(facts)
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+
+    answer()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(status.get().state).toBe(state)
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+  })
+
+  it("writes nothing from a release that outlives its bound", async () => {
+    const own = openTestSession()
+    await leave(own, LEFT)
+    const { upgrades } = own.page.rollup
+    const read = upgrades.unfinished.bind(upgrades)
+    let late!: () => void
+    const held = new Promise<void>((resolve) => (late = resolve))
+    let answer!: (found: ResidualScan) => void
+    const { run, status } = boot(() => new Promise((resolve) => (answer = resolve)), {
+      session: own,
+      release: (address, listed, signal) => {
+        vi.spyOn(upgrades, "unfinished").mockImplementationOnce(async (...args) => {
+          const found = await read(...args)
+          await held
+          return found
+        })
+        return releaseUpgradeLock(own, address, listed, signal)
+      },
+    })
+    await flush()
+    answer(scan())
+    await vi.advanceTimersByTimeAsync(LOCK_READ_MS)
+    // The user's own run starts once the release's bound has passed.
+    run.set({ ...SETTLED, runActive: true })
+    late()
+    await flush()
+    expect(status.get().state).toBe("running")
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+  })
+
+  it("writes nothing from a release whose run ended while its write waited", async () => {
+    const own = openTestSession()
+    await leave(own, LEFT)
+    let answer!: (found: ResidualScan) => void
+    const { run, status } = boot(() => new Promise((resolve) => (answer = resolve)), {
+      session: own,
+    })
+    await flush()
+    let free!: () => void
+    const busy = own.db.write(() => new Promise<void>((resolve) => (free = resolve)))
+    answer(scan())
+    await flush()
+    // The status leaves none while the release waits for the writer.
+    run.set({ ...SETTLED, runActive: true })
+    free()
+    await busy
+    await flush()
+    expect(status.get().state).toBe("running")
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
+  })
+
+  it("takes no lock on a reload after the release, so Deposit opens before the check answers", async () => {
+    const own = openTestSession()
+    await setAside(own)
+
+    const { verdict } = bootHeld(own, async () => scan())
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    expect(verdict(true)).toBeUndefined()
+  })
+
+  it("takes the lock again once a check lists the set-aside run's source again, and keeps it", async () => {
+    const own = openTestSession()
+    await setAside(own)
+
+    const { answer, status } = bootHeld(own, async () => ({
+      ...scan(),
+      historic: [old("03").tuple],
+    }))
+    await flush()
+    expect(upgradeLock(own, ACCOUNT).state).toBe("released")
+    answer()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(status.get().state).toBe("none")
+    expect(upgradeLock(own, ACCOUNT).state).toBe("held")
   })
 })
 

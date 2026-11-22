@@ -26,16 +26,18 @@ const batch = (patch: Partial<MigrationFundingBatch> = {}): MigrationFundingBatc
 })
 
 describe("upgrade activity", () => {
-  it("finds a run of the account's on a deployment that has not reached done", async () => {
+  it("finds the source of each run of the account's on a deployment that has not reached done", async () => {
     const s = storage()
     const activity = UpgradeActivity.get(s)
     await activity.addRun(RUN)
+    await activity.addRun("metadata-migration/0xnew/0xNEW/0xACCOUNT")
     s.items.set(RUN, JSON.stringify({ phase: "arriving" }))
-    expect(await activity.unfinished("0xNEW", "0xACCOUNT")).toBe(true)
-    expect(await activity.unfinished("0xold", "0xaccount")).toBe(false)
-    expect(await activity.unfinished("0xnew", "0xother")).toBe(false)
+    s.items.set("metadata-migration/0xnew/0xNEW/0xACCOUNT", JSON.stringify({ phase: "recovering" }))
+    expect(await activity.unfinished("0xNEW", "0xACCOUNT")).toEqual(["0xold", "0xnew"])
+    expect(await activity.unfinished("0xold", "0xaccount")).toEqual([])
+    expect(await activity.unfinished("0xnew", "0xother")).toEqual([])
     s.items.set(RUN, JSON.stringify({ phase: "done" }))
-    expect(await activity.unfinished("0xnew", "0xaccount")).toBe(false)
+    expect(await activity.unfinished("0xnew", "0xaccount")).toEqual(["0xnew"])
   })
 
   it("lists each batch of a run by its state", async () => {

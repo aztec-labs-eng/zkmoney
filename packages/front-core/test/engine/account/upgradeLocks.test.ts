@@ -19,6 +19,7 @@ const A = "0xacct"
 const tip = { number: 7n, hash: "0xtip" }
 const held: UpgradeLockRecord = { account: A, held: { portal: P, main: 5n } }
 const current: UpgradeLockRecord = { account: A, current: P }
+const aside: UpgradeLockRecord = { ...current, setAside: { portal: P, sources: [S] } }
 const read = (priorFinal = false) => ({ empty: true as const, tip, priorFinal })
 
 describe("upgradeLockTransition", () => {
@@ -40,26 +41,86 @@ describe("upgradeLockTransition", () => {
       [
         "releases a held lock",
         held,
-        { type: "release", portal: P, unfinished: false },
+        { type: "release", portal: P, unfinished: [] },
         { account: A, current: P },
       ],
       [
         "releases a pending account",
         undefined,
-        { type: "release", portal: P, unfinished: false },
+        { type: "release", portal: P, unfinished: [] },
         { account: A, current: P },
       ],
       [
         "leaves a released account",
         current,
-        { type: "release", portal: P, unfinished: false },
+        { type: "release", portal: P, unfinished: [] },
         undefined,
       ],
       [
-        "keeps a lock held while a run is unfinished",
+        "keeps a lock held while a run is unfinished, with no complete check",
         held,
-        { type: "release", portal: P, unfinished: true },
+        { type: "release", portal: P, unfinished: [S] },
         undefined,
+      ],
+      [
+        "keeps a lock held while a run whose source the check lists is unfinished",
+        held,
+        { type: "release", portal: P, unfinished: [OLD, S], listed: [S] },
+        undefined,
+      ],
+      [
+        "releases a lock held only for runs whose source the check no longer lists, setting them aside",
+        held,
+        { type: "release", portal: P, unfinished: [S], listed: [OLD] },
+        aside,
+      ],
+      [
+        "drops the runs set aside on a release with nothing unfinished",
+        { ...aside, held: { portal: P } },
+        { type: "release", portal: P, unfinished: [] },
+        current,
+      ],
+      [
+        "takes the lock with no figure for an unfinished run",
+        undefined,
+        { type: "runsRead", portal: P, unfinished: [S] },
+        { account: A, held: { portal: P } },
+      ],
+      [
+        "takes nothing with no unfinished run",
+        undefined,
+        { type: "runsRead", portal: P, unfinished: [] },
+        undefined,
+      ],
+      [
+        "keeps a held lock's figure",
+        held,
+        { type: "runsRead", portal: P, unfinished: [S] },
+        undefined,
+      ],
+      [
+        "takes nothing for a run the last release set aside",
+        aside,
+        { type: "runsRead", portal: P, unfinished: [S], listed: [OLD] },
+        undefined,
+      ],
+      [
+        "takes the lock for a set-aside run whose source a check lists again",
+        aside,
+        { type: "runsRead", portal: P, unfinished: [S], listed: [S] },
+        { ...aside, held: { portal: P } },
+      ],
+      [
+        "takes the lock for an unfinished run the release did not set aside",
+        aside,
+        { type: "runsRead", portal: P, unfinished: [S, OLD] },
+        { ...aside, held: { portal: P } },
+      ],
+      [
+        "reads another deployment's set-aside runs as none",
+        { ...current, setAside: { portal: OLD, sources: [S] } },
+        { type: "runsRead", portal: P, unfinished: [S] },
+        { ...current, setAside: { portal: OLD, sources: [S] }, held: { portal: P } },
       ],
       ["marks a pending account made here", undefined, { type: "createdHere", portal: P }, current],
       ["never marks over a held lock", held, { type: "createdHere", portal: P }, undefined],
@@ -185,11 +246,29 @@ describe("createUpgradeLocks", () => {
     const apply = backend.apply.bind(backend)
     const full = new Error("disk full")
     backend.apply = () => Promise.reject(full)
-    await expect(locks.apply(A, { type: "release", portal: P, unfinished: false })).rejects.toBe(
-      full,
-    )
+    await expect(locks.apply(A, { type: "release", portal: P, unfinished: [] })).rejects.toBe(full)
     backend.apply = apply
     expect(selectUpgradeLock(await record(locks), P).state).toBe("held")
     expect(selectUpgradeLock(await record(open(entries)), P).state).toBe("held")
+  })
+
+  it("writes nothing for an event whose signal ended while it waited for the writer", async () => {
+    const db = openDatabase(memoryBackend(new Map()))
+    const locks = createUpgradeLocks({ db })
+    await locks.apply(A, { type: "take", portal: P, main: 5n })
+    let free!: () => void
+    const writing = new Promise<void>((started) => {
+      void db.write(() => {
+        started()
+        return new Promise<void>((resolve) => (free = resolve))
+      })
+    })
+    await writing
+    const ended = new AbortController()
+    const release = locks.apply(A, { type: "release", portal: P, unfinished: [] }, ended.signal)
+    ended.abort()
+    free()
+    expect(await release).toBeUndefined()
+    expect(selectUpgradeLock(await record(locks), P).state).toBe("held")
   })
 })
