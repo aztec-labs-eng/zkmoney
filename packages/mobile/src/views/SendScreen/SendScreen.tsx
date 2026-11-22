@@ -36,6 +36,7 @@ export function SendScreen({
   onPaylink,
   onPick,
   onAll,
+  initialQuery = "",
 }: {
   engine: EngineClient
   account: EngineAccount
@@ -44,8 +45,10 @@ export function SendScreen({
   /** Pays someone by their tag. */
   onPick(tag: string): void
   onAll(): void
+  /** What the search holds as the page opens, such as a tag the scanner read. */
+  initialQuery?: string
 }) {
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(initialQuery)
   const [focused, setFocused] = useState(false)
   const { contacts } = account
   const all = contacts?.all ?? []
