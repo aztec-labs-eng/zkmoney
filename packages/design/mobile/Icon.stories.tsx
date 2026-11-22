@@ -29,6 +29,13 @@ const NAMES: IconName[] = [
   "clock-outline",
   "arrow-down-circle",
   "share-box",
+  "user-unfollow",
+  "alert",
+  "info",
+  "key",
+  "fingerprint",
+  "hourglass",
+  "scan",
 ]
 
 /** An icon in the text color of the phone's appearance. */
