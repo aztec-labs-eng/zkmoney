@@ -11,6 +11,14 @@ import { signInRoute } from "../../logic/passkey/passkey"
 import { screenFor } from "../../logic/screen/screen"
 import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
+import {
+  back,
+  backAction,
+  stackOf,
+  type Opener,
+  type Tab,
+  type Where,
+} from "../../logic/stack/stack"
 import { walletFirst } from "../../logic/walletFirst/walletFirst"
 import { wayIn } from "../../logic/wayIn/wayIn"
 import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
@@ -22,7 +30,7 @@ import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
-import { Shell, type Tab } from "../Shell/Shell"
+import { Shell } from "../Shell/Shell"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
@@ -61,9 +69,7 @@ export function Root({ engine, testPasskey }: Props) {
   /** The contact page open over the tab, if any. */
   const [person, setPerson] = useState<Person>()
   /** Where Contacts' back goes: the page it was opened from. */
-  const [contactsFrom, setContactsFrom] = useState<Tab>("send")
-  /** Where a page that opens over Wallet goes back to: Wallet, or the page Contacts was opened from. */
-  const back = tab === "contacts" ? contactsFrom : "wallet"
+  const [contactsFrom, setContactsFrom] = useState<Opener>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
   /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
@@ -139,22 +145,23 @@ export function Root({ engine, testPasskey }: Props) {
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
-  /** Android's back closes the menu, then someone's page, then a page opened over Wallet. */
-  const pushed = !!person || tab === "request" || tab === "send" || tab === "contacts"
+  const where: Where = { tab, contactsFrom, person: !!person }
+  /** Leaves the open page for the one under it. */
+  const goBack = (to: Where) => (to.tab === tab ? setPerson(undefined) : open(to.tab))
+  /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
+  const action =
+    screen.name === "home"
+      ? backAction(where, {
+          menu,
+          sheet: !!(paying || detail || scanning),
+          signingOut: !!signOut.leaving,
+        })
+      : undefined
   useEffect(() => {
-    if (
-      screen.name !== "home" ||
-      signOut.leaving ||
-      !(menu || pushed) ||
-      paying ||
-      detail ||
-      scanning
-    )
-      return
+    if (!action) return
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (menu) setMenu(false)
-      else if (person) setPerson(undefined)
-      else open(back)
+      if (action.kind === "menu") setMenu(false)
+      else goBack(action.to)
       return true
     })
     return () => handler.remove()
@@ -213,7 +220,7 @@ export function Root({ engine, testPasskey }: Props) {
       <Shell
         engine={engine}
         account={account}
-        tab={tab}
+        pages={stackOf(account ? where : { ...where, person: false })}
         onTab={open}
         onEnd={
           tab === "activity" && !person ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
@@ -221,7 +228,11 @@ export function Root({ engine, testPasskey }: Props) {
         onOpen={setPerson}
         onContacts={openContacts}
         onScan={() => setScanning(true)}
-        bare={tab !== "wallet" && tab !== "activity" && !person}
+        swipeBack={action?.kind === "page"}
+        onSwipedBack={() => {
+          const to = back(where)
+          if (to) goBack(to)
+        }}
         toEnd={!!person}
         signingOut={!!signOut.leaving}
         signOutFailure={signOut.failure}
@@ -235,18 +246,21 @@ export function Root({ engine, testPasskey }: Props) {
         onMenu={setMenu}
         sheet={sheet}
       >
-        {(holds, over) =>
-          over && person && account ? (
-            <ContactScreen
-              key={person.tag}
-              engine={engine}
-              account={account}
-              person={person}
-              onBack={() => setPerson(undefined)}
-              onRemoved={openContacts}
-              onSend={(tag) => pay({ kind: "tag", tag })}
-              onOpen={setDetail}
-            />
+        {(holds) =>
+          holds === "person" ? (
+            person &&
+            account && (
+              <ContactScreen
+                key={person.tag}
+                engine={engine}
+                account={account}
+                person={person}
+                onBack={() => setPerson(undefined)}
+                onRemoved={openContacts}
+                onSend={(tag) => pay({ kind: "tag", tag })}
+                onOpen={setDetail}
+              />
+            )
           ) : (
             <>
               {holds === "wallet" && (
@@ -284,7 +298,7 @@ export function Root({ engine, testPasskey }: Props) {
                 <ContactsScreen
                   engine={engine}
                   account={account}
-                  onBack={() => open(back)}
+                  onBack={() => open(contactsFrom)}
                   onOpen={setPerson}
                 />
               )}
