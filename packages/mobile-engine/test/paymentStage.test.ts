@@ -1,0 +1,139 @@
+// The payment's one Transition: each boundary moves it only from its own step.
+import { describe, expect, it } from "vitest"
+import { createPaymentStage, paymentTransition, type PaymentEvent } from "../src/app/paymentStage"
+import type { EnginePayment } from "../src/protocol"
+
+const AT = 1_800_000_000_000
+const HASH = "0x01"
+const SEND = { kind: "send", amount: "25", tag: "leo" } as const
+const at = (step: EnginePayment["step"], more = {}) =>
+  ({ ...SEND, step, since: AT - 1, ...more } as EnginePayment)
+
+describe("payment transition", () => {
+  it.each([
+    {
+      from: undefined,
+      event: { kind: "begin", work: "send", amount: "25", tag: "leo" },
+      to: "preparing",
+    },
+    {
+      from: at("settled", { txHash: HASH, inBlock: true }),
+      event: { kind: "begin", work: "send", amount: "25", tag: "leo" },
+      to: "preparing",
+    },
+    { from: at("preparing"), event: { kind: "asked" }, to: "passkey" },
+    { from: at("passkey"), event: { kind: "signed" }, to: "proving" },
+    { from: at("proving"), event: { kind: "proved" }, to: "sending" },
+    { from: at("proving"), event: { kind: "sent", txHash: HASH }, to: "sent" },
+    { from: at("sending"), event: { kind: "sent", txHash: HASH }, to: "sent" },
+  ] as { from?: EnginePayment; event: PaymentEvent; to: string }[])(
+    "moves $from.step to $to on $event.kind",
+    ({ from, event, to }) => {
+      expect(paymentTransition(from, event, AT)).toMatchObject({ ...SEND, step: to, since: AT })
+    },
+  )
+
+  it.each([
+    { name: "a proof made for no payment", from: undefined, event: { kind: "proved" } },
+    { name: "a proof before the passkey answered", from: at("passkey"), event: { kind: "proved" } },
+    { name: "a second signature", from: at("proving"), event: { kind: "signed" } },
+    {
+      name: "a payment while one proves",
+      from: at("proving"),
+      event: { kind: "begin", work: "send", amount: "9" },
+    },
+    {
+      name: "a payment while one waits for its block",
+      from: at("sent", { txHash: HASH }),
+      event: { kind: "begin", work: "send", amount: "9" },
+    },
+    {
+      name: "another transaction's block",
+      from: at("sent", { txHash: HASH }),
+      event: { kind: "included", txHash: "0x02", inclusion: "mined" },
+    },
+    {
+      name: "a block before the node took it",
+      from: at("sending"),
+      event: { kind: "included", txHash: HASH, inclusion: "mined" },
+    },
+    {
+      name: "a failure once the node has it",
+      from: at("sent", { txHash: HASH }),
+      event: { kind: "failed", failure: { code: "tx.failed" } },
+    },
+    {
+      name: "a closed sheet once the node has it",
+      from: at("sent", { txHash: HASH }),
+      event: { kind: "aborted", failure: { code: "aborted" } },
+    },
+    {
+      name: "a block heard twice",
+      from: at("settled", { txHash: HASH, inBlock: true }),
+      event: { kind: "included", txHash: HASH, inclusion: "dropped" },
+    },
+  ] as { name: string; from?: EnginePayment; event: PaymentEvent }[])(
+    "ignores $name",
+    ({ from, event }) => {
+      expect(paymentTransition(from, event, AT)).toBe(from)
+    },
+  )
+
+  it("keeps the step a failure came in, and drops the step's own fields", () => {
+    expect(
+      paymentTransition(
+        at("passkey"),
+        { kind: "failed", failure: { code: "passkey.unasked" } },
+        AT,
+      ),
+    ).toEqual({
+      ...SEND,
+      step: "failed",
+      since: AT,
+      during: "passkey",
+      failure: { code: "passkey.unasked" },
+    })
+  })
+
+  it.each(["preparing", "passkey"] as const)(
+    "leaves no payment when the sheet closes during %s",
+    (step) => {
+      const closed = { kind: "aborted", failure: { code: "aborted" } } as const
+      expect(paymentTransition(at(step), closed, AT)).toBeUndefined()
+    },
+  )
+
+  it.each(["proving", "sending"] as const)(
+    "fails a payment whose further signature is refused during %s",
+    (step) => {
+      const closed = { kind: "aborted", failure: { code: "aborted" } } as const
+      expect(paymentTransition(at(step), closed, AT)).toEqual({
+        ...SEND,
+        step: "failed",
+        since: AT,
+        during: step,
+        failure: { code: "aborted" },
+      })
+    },
+  )
+})
+
+describe("payment stage", () => {
+  it("times each step by the page's clock, and keeps the payment an ignored event finds", () => {
+    let now = AT
+    const stage = createPaymentStage(() => now)
+    stage.hear({ kind: "begin", work: "createPaylink", amount: "3" })
+    const begun = stage.payment.get()
+    expect(begun).toEqual({ kind: "createPaylink", amount: "3", step: "preparing", since: AT })
+    now += 5
+    stage.hear({ kind: "proved" })
+    expect(stage.payment.get()).toBe(begun)
+    stage.hear({ kind: "asked" })
+    expect(stage.payment.get()).toEqual({
+      kind: "createPaylink",
+      amount: "3",
+      step: "passkey",
+      since: AT + 5,
+    })
+  })
+})

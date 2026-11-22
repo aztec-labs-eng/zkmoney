@@ -31,6 +31,7 @@ import {
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import type { FoundTag, Payment, Sent, TagQuery } from "../protocol"
+import type { Inclusion } from "./paymentStage"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
@@ -71,9 +72,9 @@ export interface PaymentsDeps {
 
 /**
  * What the node took. `included` settles once its transaction is in a block, the node has
- * dropped it, or the wait gave up. It never rejects.
+ * dropped it, or the wait gave up, and says which. It never rejects.
  */
-export type Paid<T> = T & { included: Promise<void> }
+export type Paid<T> = T & { included: Promise<Inclusion> }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
@@ -92,15 +93,16 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
 
-  const included = async (txHash: string) => {
+  const included = async (txHash: string): Promise<Inclusion> => {
     const hash = TxHash.fromString(txHash)
     const started = deps.now()
     while (deps.now() - started < INCLUDED_WAIT_MS) {
       const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
-      if (receipt?.isMined()) return
-      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return
+      if (receipt?.isMined()) return "mined"
+      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return "dropped"
       await deps.pace.wait(INCLUDED_POLL_MS)
     }
+    return "unknown"
   }
 
   /** The SponsorFPC pays for any account, but mainnet's holds no funds to pay with. */

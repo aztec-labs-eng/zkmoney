@@ -242,17 +242,26 @@ describe("sending to a name", () => {
   })
 
   it.each([
-    { name: "is in a block", states: ["pending", "pending", "mined"], waited: 4_000 },
+    {
+      name: "is in a block",
+      states: ["pending", "pending", "mined"],
+      waited: 4_000,
+      ends: "mined",
+    },
     // A node can call a transaction dropped in the moment after it took it.
-    { name: "stays dropped", states: ["dropped"], waited: 12_000 },
-    { name: "has sat in the pool for five minutes", states: ["pending"], waited: 300_000 },
-  ] as { name: string; states: Receipt[]; waited: number }[])(
-    "holds the next payment until its transaction $name",
-    async ({ states, waited }) => {
+    { name: "stays dropped", states: ["dropped"], waited: 12_000, ends: "dropped" },
+    {
+      name: "has sat in the pool for five minutes",
+      states: ["pending"],
+      waited: 300_000,
+      ends: "unknown",
+    },
+  ] as { name: string; states: Receipt[]; waited: number; ends: string }[])(
+    "holds the next payment until its transaction $name, and says so",
+    async ({ states, waited, ends }) => {
       const page = payments({ receipts: () => (states.length > 1 ? states.shift()! : states[0]!) })
-      await (
-        await page.made.send({ amount: "5", tag: "bob" })
-      ).included
+      const ended = await (await page.made.send({ amount: "5", tag: "bob" })).included
+      expect(ended).toBe(ends)
       expect(page.waited()).toBe(waited)
     },
   )
