@@ -20,6 +20,8 @@ export interface SearchFieldProps {
   results?: ReactNode
   /** A page's own field, a capsule, rather than the top bar's: its panel spans the field alone. */
   alone?: boolean
+  /** It takes no typing, as while the account it would search for has not opened. */
+  disabled?: boolean
 }
 
 /** The search: the top bar's tile, or a page's capsule, with what it found in a panel under it. */
@@ -33,6 +35,7 @@ export function SearchField({
   clear,
   results,
   alone,
+  disabled,
 }: SearchFieldProps) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -53,6 +56,8 @@ export function SearchField({
         onFocus={() => onFocusChange(true)}
         onBlur={() => onFocusChange(false)}
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
+        editable={!disabled}
         placeholder={placeholder}
         placeholderTextColor={color.textSecondary}
         maxFontSizeMultiplier={1.3}

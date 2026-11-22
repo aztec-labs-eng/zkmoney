@@ -8,7 +8,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const ios = join(dirname(fileURLToPath(import.meta.url)), "../modules/wallet-engine/ios")
-const sources = ["SignatureWindow.swift"]
+const sources = ["LaunchHold.swift", "RememberedAccount.swift", "SignatureWindow.swift"]
 
 const has = (command) => spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0
 const swift = has("swift")

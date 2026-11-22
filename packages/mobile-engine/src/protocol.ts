@@ -5,7 +5,12 @@
  * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
  * `protocol/signing.ts`, a literal the build also writes for the app's native module.
  */
-import type { AccountRequests, EngineBalance, SignedInAccount } from "./protocol/account"
+import type {
+  AccountRequests,
+  EngineBalance,
+  EngineSignIn,
+  SignedInAccount,
+} from "./protocol/account"
 import type { EngineActions } from "./protocol/actions"
 import type { EngineActivity } from "./protocol/activity"
 import type { ContactRequests, EngineContacts } from "./protocol/contacts"
@@ -13,6 +18,7 @@ import type { EngineBusy } from "./protocol/lifecycle"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ScanRequests } from "./protocol/scan"
 import type { signedRequests } from "./protocol/signing"
 
 export type * from "./protocol/account"
@@ -23,6 +29,7 @@ export type * from "./protocol/lifecycle"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
+export type * from "./protocol/scan"
 
 /**
  * The bridge's version. The page posts it in every state and the app refuses a page that speaks
@@ -38,9 +45,13 @@ export interface EngineFailure {
   refusal?: { name: string; message: string }
   /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
   passkeyWritten?: true
+  /** A request to the network got no answer: the phone is offline, or the network too slow. */
+  unreachable?: true
 }
 
 export interface EngineAccount extends SignedInAccount {
+  /** When the account opened, in ms since the epoch, by the phone's clock. */
+  openedAt?: number
   /** Absent until a figure may show: the first read, or the one an earlier launch stored. */
   balance?: EngineBalance
   /** Absent until the page lists it. */
@@ -70,6 +81,8 @@ export interface EngineState {
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */
   identity?: "l1" | "node"
+  /** The sign-in that runs, until its account opens. */
+  signIn?: EngineSignIn
   /** The signed-in account, which the page holds in memory alone. */
   account?: EngineAccount
   /** Absent while nothing runs that iOS would pause with the app. */
@@ -84,7 +97,8 @@ export interface EngineRequests
     PaymentRequests,
     ContactRequests,
     PasskeyCreationRequests,
-    PrefsRequests {}
+    PrefsRequests,
+    ScanRequests {}
 
 export type EngineMethod = keyof EngineRequests
 
