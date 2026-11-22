@@ -369,6 +369,12 @@ export const tokenGroups = [
         note: "a secondary button, a chip, an initial's disc, a sheet's rim and a rule",
         platforms: ["native"],
       },
+      "skeleton-light": {
+        value: "rgba(255, 255, 255, 0.1)",
+        light: "rgba(255, 255, 255, 0.8)",
+        note: "the light a loading block's shimmer sweeps across it; the web's cards-modals.css draws it as a literal",
+        platforms: ["native"],
+      },
       "text-strong": {
         value: "#fdfdfd",
         light: "#1d1e21",

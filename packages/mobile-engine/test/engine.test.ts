@@ -9,8 +9,14 @@ import {
 } from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { DepositPass, Engine, FoundAccount, OpenedAccount } from "../src/app/engine"
-import type { ActivityItem, EngineActivity } from "../src/protocol"
+import type {
+  BootedWallet,
+  DepositPass,
+  Engine,
+  FoundAccount,
+  OpenedAccount,
+} from "../src/app/engine"
+import type { ActivityItem, EngineActivity, EngineState } from "../src/protocol"
 import {
   account,
   activity,
@@ -86,6 +92,24 @@ describe("engine state", () => {
     expect(page.states.at(-1)?.feesAboveCap).toBe(true)
   })
 
+  it("says when a failed boot could not reach the network", async () => {
+    vi.useFakeTimers()
+    const offline = new TypeError("Load failed")
+    const boots = [
+      () => Promise.reject(offline),
+      () => Promise.reject(new WalletError("config.invalid")),
+    ]
+    const page = (open = running(() => boots.shift()!()))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)?.failure).toEqual({
+      code: "unknown",
+      detail: offline.message,
+      unreachable: true,
+    })
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(page.states.at(-1)?.failure).toEqual({ code: "config.invalid" })
+  })
+
   it("tells the app the phone's settings, and keeps those the app changes", async () => {
     const page = (open = running(() => Promise.resolve(booted()), undefined, undefined, {
       hideBalances: true,
@@ -142,6 +166,7 @@ describe("engine account", () => {
     expect(page.states.at(-1)?.account).toEqual({
       address: ADDRESS,
       tag: "ada",
+      openedAt: Date.now(),
       balance: { ...DAI, ...SETTLED, complete: false },
       activity: NOTHING_YET,
       contacts: NOBODY,
@@ -269,6 +294,73 @@ describe("engine account", () => {
       expect(new Set(complete())).toEqual(new Set(["100"]))
     },
   )
+
+  /** Each step a sign-in posted, once per step. */
+  const stepsOf = (states: EngineState[]) =>
+    states
+      .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
+      .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("posts where a sign-in asked during the boot stands, until its account opens", async () => {
+    vi.useFakeTimers()
+    let boot!: (wallet: BootedWallet) => void
+    let opens!: (held: OpenedAccount) => void
+    const page = (open = running(() => new Promise((resolve) => (boot = resolve))))
+    const reply = page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)).toMatchObject({
+      wallet: "loading",
+      signIn: { step: "waiting", since: Date.now() },
+    })
+    await vi.advanceTimersByTimeAsync(5_000)
+    const finding = Date.now()
+    boot(
+      booted({
+        find: () =>
+          Promise.resolve({
+            stale: false,
+            open: () => new Promise((resolve) => (opens = resolve)),
+          }),
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.states.at(-1)).toMatchObject({ signIn: { step: "opening", since: finding } })
+    await vi.advanceTimersByTimeAsync(3_000)
+    opens(account({ tag: "ada" }))
+    expect(await reply).toEqual({ ok: true, value: { address: ADDRESS, tag: "ada" } })
+    expect(stepsOf(page.states)).toEqual(["waiting", "finding", "opening"])
+    expect(page.states.at(-1)).not.toHaveProperty("signIn")
+    expect(page.states.at(-1)?.account).toMatchObject({ tag: "ada", openedAt: finding + 3_000 })
+  })
+
+  it("posts the clearing of another account's data, and no step once a sign-in fails", async () => {
+    const page = (open = running(staleThenFresh()))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual(fresh)
+    expect(stepsOf(page.states)).toEqual(["finding", "clearing", "opening"])
+    page.stop()
+    page.engine.close()
+
+    const refused = (open = running(() =>
+      Promise.resolve(booted({ find: () => Promise.reject(new NoWalletForPasskeyError()) })),
+    ))
+    await refused.settled()
+    expect(await refused.request("signIn", SIGN_IN)).toMatchObject({ ok: false })
+    expect(stepsOf(refused.states)).toEqual(["finding"])
+    expect(refused.states.at(-1)).not.toHaveProperty("signIn")
+  })
+
+  it("says when a sign-in could not reach the network", async () => {
+    const timedOut = new WalletError("timeout", "getNodeInfo timed out after 30000ms")
+    const page = (open = running(() =>
+      Promise.resolve(booted({ find: () => Promise.reject(timedOut) })),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toEqual({
+      ok: false,
+      failure: { code: "timeout", detail: expect.any(String), unreachable: true },
+    })
+  })
 
   it("lets a refused sign-in try again, and opens one account for the page's life", async () => {
     const answers = [
