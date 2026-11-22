@@ -1,15 +1,32 @@
-import { Text, View } from "react-native"
+import { Pressable, Text, View } from "react-native"
+import { pressable } from "./pressable"
 import { font, radius, size } from "./tokens"
 import { themedStyles } from "./theme"
 
-/** A person's initial on a disc. */
-export function Avatar({ name, size: diameter = size.avatar }: { name: string; size?: number }) {
+/** A person's initial on a disc. With `onPress`, a button that `label` names, as the menu's is. */
+export function Avatar({
+  name,
+  size: diameter = size.avatar,
+  label,
+  onPress,
+}: {
+  name: string
+  size?: number
+  label?: string
+  onPress?(): void
+}) {
   const styles = useStyles()
   const initial = (name.trim().replace(/^@/, "")[0] ?? "?").toUpperCase()
-  return (
-    <View style={[styles.disc, { width: diameter, height: diameter }]}>
+  const disc = (pressed: boolean) => (
+    <View style={[styles.disc, { width: diameter, height: diameter }, pressed && pressable.pressed]}>
       <Text style={[styles.initial, { fontSize: diameter * 0.375 }]}>{initial}</Text>
     </View>
+  )
+  if (!onPress) return disc(false)
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label ?? name} onPress={onPress}>
+      {({ pressed }) => disc(pressed)}
+    </Pressable>
   )
 }
 
