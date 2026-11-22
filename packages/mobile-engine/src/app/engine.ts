@@ -45,9 +45,11 @@ import type {
   EngineMethod,
   EnginePrefs,
   EngineRequests,
+  EngineSignIn,
   EngineState,
   PasskeyAssertion,
   ProtocolVersion,
+  SignInStep,
 } from "../protocol"
 import { accountActions } from "./actions"
 import type { AccountActivity } from "./activity"
@@ -55,6 +57,7 @@ import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
 import type { Paid, Payments } from "./payments"
+import { unreachable } from "./reach"
 
 /** How a pass over an account's deposits ended. */
 export type DepositPass =
@@ -180,6 +183,7 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
   ...(passkeyWritten(e) && { passkeyWritten: true as const }),
+  ...(unreachable(e) && { unreachable: true as const }),
 })
 
 // A scan pass republishes an equal figure, which the app need not hear again.
@@ -209,6 +213,10 @@ export function createEngine(deps: EngineDeps): Engine {
     () => deps.boot(),
   )
   const opened = memoryStore<OpenedAccount | undefined>(undefined)
+  /** When the account in `opened` opened. */
+  const openedAt = memoryStore<number | undefined>(undefined)
+  /** The sign-in that runs, from its request until its account opens. */
+  const signingIn = memoryStore<EngineSignIn | undefined>(undefined)
   const prefs = memoryStore(deps.prefs.read())
   const account = service(
     "account",
@@ -307,6 +315,8 @@ export function createEngine(deps: EngineDeps): Engine {
     [
       wallet,
       opened,
+      openedAt,
+      signingIn,
       figure,
       replayed,
       storedAt,
@@ -316,23 +326,38 @@ export function createEngine(deps: EngineDeps): Engine {
       deps.lifecycle.busy,
       prefs,
     ],
-    (booted, held, view, stored, depositAt, list, people, verdicts, busy, set): EngineState => ({
+    (
+      booted,
+      held,
+      at,
+      entering,
+      view,
+      stored,
+      depositAt,
+      list,
+      people,
+      verdicts,
+      busy,
+      set,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
       threads: deps.threads,
       prover: deps.prover,
       wallet: serviceStatus(booted),
-      ...(booted.status === "failed" && { failure: toFailure(booted.error) }),
+      ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
       ...(booted.status === "ready" && {
         store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
+      ...(entering && { signIn: entering }),
       ...(held && {
         account: {
           address: held.address,
           ...(held.tag && { tag: held.tag }),
+          ...(at !== undefined && { openedAt: at }),
           // A figure read before the last deposit was stored may lack it.
           ...(view &&
             balanceOf(held.balance, view, stored && (depositAt ?? 0) <= (view.readAt ?? 0))),
@@ -414,9 +439,18 @@ export function createEngine(deps: EngineDeps): Engine {
     async signIn(assertion) {
       if (entered) throw new WalletError("invariant", "an account has signed in on this page")
       entered = true
+      /** The app draws each step, timed from when it began. */
+      const step = (next: SignInStep) => {
+        if (signingIn.get()?.step !== next) signingIn.set({ step: next, since: deps.runtime.now() })
+      }
       try {
-        let found = await (await wallet.ready()).find(assertion)
+        // The app may ask for the passkey while the wallet boots, and its answer waits here.
+        step(valueOf(wallet) ? "finding" : "waiting")
+        const booted = await wallet.ready()
+        step("finding")
+        let found = await booted.find(assertion)
         if (found.stale) {
+          step("clearing")
           try {
             await wipe()
           } finally {
@@ -427,6 +461,7 @@ export function createEngine(deps: EngineDeps): Engine {
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
+        step("opening")
         const held = await found.open()
         if (closed) {
           held.milestones.stop()
@@ -435,6 +470,7 @@ export function createEngine(deps: EngineDeps): Engine {
         // No Savings moves to replay and no old versions to read: the boot sync waits on neither.
         held.milestones.mark("movesReplayed")
         held.milestones.mark("oldVersionsRead")
+        openedAt.set(deps.runtime.now())
         opened.set(held)
         runtime = startRuntime(
           [deposits, held.activity.scan.task, links.task, settle, sweep, marks, held.refuels],
@@ -447,6 +483,8 @@ export function createEngine(deps: EngineDeps): Engine {
       } catch (e) {
         entered = false
         throw e
+      } finally {
+        signingIn.set(undefined)
       }
     },
     async signOut() {
@@ -484,6 +522,8 @@ export function createEngine(deps: EngineDeps): Engine {
       bestEffortSync(() => deps.prefs.write(next), undefined)
       return null
     },
+    // A stand-in until the shared scan reader lands: the page reads no code yet (MOB-78).
+    readScan: async () => ({ kind: "error", reason: "unsupported" }),
   }
   return {
     state,

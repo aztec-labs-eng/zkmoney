@@ -1,34 +1,59 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
+import type { ReactNode } from "react"
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native"
-import { Button, Icon, opacity, size, space, Text, type, usePalette } from "@obsidion/mobile-ds"
+import {
+  BalanceSkeleton,
+  Button,
+  CrossFade,
+  Icon,
+  opacity,
+  size,
+  space,
+  Text,
+  type,
+  usePalette,
+} from "@obsidion/mobile-ds"
 import { splitCents } from "../../logic/amount/amount"
 import { heroBalance } from "../../logic/balance/balance"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 
 interface Props {
-  account: EngineAccount
+  /** Absent on the way in: the page draws from a launch's first frame, before the account opens. */
+  account?: EngineAccount
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
+  /** What the way in says, under Receive and Send. */
+  notice?: ReactNode
+  /** Receive opens once the account does. */
+  receive: boolean
+  /** Send waits for the balance. */
+  send: boolean
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
   onViewAll(): void
 }
 
-/** The wallet page: the balance, Receive and Send, and the newest activity. */
+/**
+ * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ */
 export function HomeScreen({
   account,
   hidden,
   onHide,
+  notice,
+  receive,
+  send,
   onReceive,
   onSend,
   onOpen,
   onViewAll,
 }: Props) {
   const { color } = usePalette()
-  const { figure, incomplete } = heroBalance(account.balance)
+  const { figure, incomplete } = heroBalance(account?.balance)
   const parts = figure && splitCents(figure)
   return (
     <>
@@ -52,7 +77,7 @@ export function HomeScreen({
             />
           </Pressable>
         </View>
-        {/* One height for the spinner and the figure, so the page keeps it when the figure arrives. */}
+        {/* One height for the skeleton and the figure, so the page keeps it when the figure arrives. */}
         <View
           style={styles.figureBox}
           accessible
@@ -69,15 +94,17 @@ export function HomeScreen({
             <Text variant="heroFit" numberOfLines={1}>
               {copy.hidden}
             </Text>
-          ) : parts ? (
-            <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
-              {parts.whole}
-              <Text variant="cents" tone="secondary">
-                {parts.cents}
-              </Text>
-            </Text>
           ) : (
-            <ActivityIndicator color={color.textPrimary} />
+            <CrossFade ready={!!parts} placeholder={<BalanceSkeleton />}>
+              {parts && (
+                <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
+                  {parts.whole}
+                  <Text variant="cents" tone="secondary">
+                    {parts.cents}
+                  </Text>
+                </Text>
+              )}
+            </CrossFade>
           )}
         </View>
         {incomplete && (
@@ -91,18 +118,25 @@ export function HomeScreen({
       </View>
       <View style={styles.actions}>
         <View style={styles.action}>
-          <Button icon="arrow-down-left-bold" title={copy.receive} onPress={onReceive} />
+          <Button
+            icon="arrow-down-left-bold"
+            title={copy.receive}
+            isDisabled={!receive}
+            onPress={onReceive}
+          />
         </View>
         <View style={styles.action}>
           <Button
             buttonStyle="secondary"
             icon="arrow-up-right-bold"
             title={copy.send}
+            isDisabled={!send}
             onPress={onSend}
           />
         </View>
       </View>
-      <HomeTransactions activity={account.activity} onOpen={onOpen} onViewAll={onViewAll} />
+      {notice}
+      <HomeTransactions activity={account?.activity} onOpen={onOpen} onViewAll={onViewAll} />
     </>
   )
 }

@@ -19,3 +19,7 @@ export const Done: Story = { args: { icon: "check", size: size.resultMark } }
 export const SearchMark: Story = {
   args: { icon: "user-follow", tone: "control", size: size.avatar },
 }
+
+export const Warn: Story = { args: { icon: "alert", tone: "warn", size: size.rowMark } }
+
+export const Bad: Story = { args: { icon: "alert", tone: "bad", size: size.rowMark } }

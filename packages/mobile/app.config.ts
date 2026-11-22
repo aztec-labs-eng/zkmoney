@@ -75,6 +75,15 @@ const config: ExpoConfig = {
         ],
       },
     ],
+    [
+      "expo-camera",
+      {
+        cameraPermission:
+          "zk.money uses the camera to scan QR codes, such as a pay code. It doesn't keep any picture.",
+        microphonePermission: false,
+        recordAudioAndroid: false,
+      },
+    ],
     "./plugins/withLaunchScreen",
   ],
 }
