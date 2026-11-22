@@ -16,6 +16,7 @@ import {
   sheetBeat,
   SLOW_PREPARING_MS,
   slowFor,
+  spendable,
 } from "./payment.ts"
 
 const NOW = 1_800_000_000_000
@@ -88,6 +89,16 @@ test("the page holds the next payment until the last one has landed", () => {
   // The page gave up on the block, and takes a payment again.
   assert.equal(holdsNext(GAVE_UP), false)
   assert.equal(holdsNext(failed("sent")), false)
+})
+
+test("a pay sheet spends the balance less the payment the page still holds", () => {
+  const balance = { atomic: "100000000", decimals: 6 }
+  for (const last of [at("proving"), SENT])
+    assert.equal(spendable(balance, last)?.atomic, "75000000")
+  for (const last of [MINED, GAVE_UP, failed("sent"), undefined])
+    assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
+  assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
+  assert.equal(spendable(undefined, SENT), undefined)
 })
 
 /** A payment the person confirmed, and how many times the sheet asked the page for it. */

@@ -41,6 +41,7 @@ import {
   queuePayment,
   sheetBeat,
   slowFor,
+  spendable,
   type QueuedPayment,
   type SheetBeat,
 } from "../../logic/payment/payment"
@@ -121,7 +122,8 @@ export function PaySheet({
     if (signedOut && !outcome && !working) onClose()
   }, [signedOut, outcome, working, onClose])
 
-  const { balance } = account
+  // A payment confirmed now goes after the last one, out of what that one leaves.
+  const balance = spendable(account.balance, account.payment)
   const toTag = to.kind === "tag"
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
@@ -191,7 +193,7 @@ export function PaySheet({
   if (waitingSince !== undefined) {
     return (
       <Sheet onClose={cancel}>
-        <Wait beat="landing" since={waitingSince} what={what} paused={paused} onClose={cancel} />
+        <Wait beat="landing" since={waitingSince} what={what} paused={false} onClose={cancel} />
       </Sheet>
     )
   }

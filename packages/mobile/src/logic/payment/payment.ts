@@ -6,7 +6,7 @@ import type {
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
-import { shownAmount } from "../pay/pay.ts"
+import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { copy } from "./payment.copy.ts"
 
@@ -57,6 +57,23 @@ export function onWallet(payment: EnginePayment): boolean {
  */
 export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "settled" && payment.step !== "failed"
+
+/**
+ * What the account can still pay: its balance, less the last payment while the page holds the next
+ * one, since the balance moves only once that payment is in a block.
+ */
+export function spendable(
+  balance: Balance | undefined,
+  last: EnginePayment | undefined,
+): Balance | undefined {
+  if (!balance || !last || !holdsNext(last)) return balance
+  const [whole = "0", fraction = ""] = last.amount.split(".")
+  const paid = BigInt(
+    `${whole}${fraction.padEnd(balance.decimals, "0").slice(0, balance.decimals)}`,
+  )
+  const left = BigInt(balance.atomic) - paid
+  return { ...balance, atomic: String(left > 0n ? left : 0n) }
+}
 
 /**
  * A payment the person confirmed, which `send` asks the page for once: when the last payment has
