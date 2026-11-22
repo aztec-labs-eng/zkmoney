@@ -13,7 +13,9 @@ const engine = createEngineClient(WalletEngine)
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
+// Storybook keeps the flat page that its story backgrounds are drawn for.
 const appearance = createAppearance(WalletEngine, ({ theme, background }) => {
+  if (process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === "true") return
   Appearance.setColorScheme(theme === "system" ? "auto" : theme)
   setBackground(background)
 })
