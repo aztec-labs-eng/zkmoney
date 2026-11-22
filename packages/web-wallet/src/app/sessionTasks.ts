@@ -366,8 +366,9 @@ export function sessionTasks(session: Core) {
       { ...session, namespace, device: deps.device, account, token },
       createWebMetadataMigration,
     )
+  const rail = account && sponsoredRail({ wallet, account, contractService }, session)
   const upgrade = upgradeChecking(
-    account && residualProbe && oldVersions && balanceStore
+    account && residualProbe && oldVersions && balanceStore && rail && metadataRecordState
       ? upgradeReads(session, balanceStore, {
           wallet,
           account,
@@ -375,6 +376,8 @@ export function sessionTasks(session: Core) {
           probe: residualProbe,
           quote: oldVersions.quote,
           registration: oldVersions.registration,
+          rail,
+          record: metadataRecordState,
         })
       : undefined,
   )
@@ -711,9 +714,7 @@ export function sessionTasks(session: Core) {
       }),
     )
   }
-  const railPending: RailQuery = account
-    ? sponsoredRail({ wallet, account, contractService }, session)
-    : UNREAD_RAIL
+  const railPending: RailQuery = rail || UNREAD_RAIL
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({

@@ -1,4 +1,5 @@
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
+import type { MetadataMigrationPhase, QueryState } from "@obsidion/front-core"
+import type { RegistrationPending } from "../registration/registrationRail"
 import type { HistoricResidualSummary } from "./historicResiduals"
 import type { UpgradeStatus } from "./migrationDialog"
 import type { UpgradeCheckRecord } from "./upgradeCheck"
@@ -21,11 +22,7 @@ export interface CheckFacts {
   /** A saved run waits to go on. */
   resuming: boolean
   /** This scan's registration check, once it answers. */
-  registration?: { needed?: boolean; failed?: boolean }
-  /** The sponsored rail still holds the account's registration; undefined until read. */
-  railPending: boolean | undefined
-  railUnread: boolean
-  named: boolean
+  registration?: { needed?: boolean; failed?: boolean; finishing?: boolean }
 }
 
 export interface UpgradeCheck {
@@ -36,16 +33,14 @@ export interface UpgradeCheck {
   /** Undefined until this scan's registration check answers. */
   registrationNeeded: boolean | undefined
   registrationFailed: boolean
-  /** A named account that would otherwise read as finishing needs this browser's records. */
-  askRegisteredHere: boolean
+  /** A named account the sponsored rail still holds, which this browser did not register. */
+  finishing: boolean
 }
 
 /** What the run and the rest of the boot know. */
 export interface RunFacts {
   /** The boot probe answered. */
   probed: boolean
-  /** This browser holds the account's registration; undefined until read. */
-  registeredHere: boolean | undefined
   checkFailed: boolean
   holdingsMissing: boolean
   runActive: boolean
@@ -71,8 +66,7 @@ export function selectUpgradeCheck(f: CheckFacts): UpgradeCheck {
     nothingToMove,
     registrationNeeded,
     registrationFailed: asked && !!f.registration?.failed,
-    askRegisteredHere:
-      asked && registrationNeeded === false && f.railPending === true && !f.railUnread && f.named,
+    finishing: asked && !!f.registration?.finishing,
   }
 }
 
@@ -93,15 +87,8 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     !f.runActive && !f.sourceFollowed && f.resuming && f.phase && !SENT.has(f.phase)
       ? f.phase
       : undefined
-  const finishing = c.askRegisteredHere && f.registeredHere === false
   // A probe that read nothing (a sign-out mid-check) settles nothing.
-  const settled =
-    f.probed &&
-    c.nothingToMove &&
-    (!f.metadataFlow ||
-      (c.registrationNeeded === false &&
-        !f.railUnread &&
-        (!c.askRegisteredHere || f.registeredHere === true)))
+  const settled = f.probed && c.nothingToMove && (!f.metadataFlow || c.registrationNeeded === false)
   const state = f.runActive
     ? "running"
     : // A run that waits for the user shows over another source's followed run.
@@ -117,7 +104,7 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     ? "offered"
     : c.scanFailed
     ? "failed"
-    : finishing
+    : c.finishing
     ? "finishing"
     : settled
     ? "none"
@@ -139,7 +126,7 @@ export function selectUpgradeStatus(f: CheckFacts & RunFacts): {
     status: {
       state,
       phase,
-      registration: f.metadataFlow && (offered || finishing),
+      registration: f.metadataFlow && (offered || c.finishing),
     },
   }
 }
@@ -165,10 +152,6 @@ export const NO_RUN: MountFacts = {
   recordChecked: false,
   followed: [],
   resuming: false,
-  railPending: undefined,
-  railUnread: true,
-  named: false,
-  registeredHere: undefined,
   runActive: false,
   sourceFollowed: false,
   followingRun: false,
@@ -227,12 +210,17 @@ export function checkFacts(
 export function upgradeFacts(
   record: UpgradeCheckRecord,
   { runFailed, followed, ...mount }: MountFacts,
+  /** `railCarries`, read live: a saved `finishing` ends with no check again. */
+  carried = false,
 ): CheckFacts & RunFacts {
   const { check, lockFailure } = record
   const answer = check?.state === "answered" ? check.answer : undefined
+  const facts = checkFacts(record, { ...mount, followed })
+  const { registration } = facts
   return {
     ...mount,
-    ...checkFacts(record, { ...mount, followed }),
+    ...facts,
+    registration: carried && registration?.finishing ? { needed: false } : registration,
     probed: !!answer,
     holdingsMissing: !!answer?.holdingsMissing,
     checkFailed: runFailed || check?.state === "failed" || !!lockFailure,
@@ -240,6 +228,10 @@ export function upgradeFacts(
 }
 
 /** The check read nothing, the wallet locked; a re-check keeps that until it reads. */
+/** The sponsored rail carries the account: a registration finishing elsewhere has landed. */
+export const railCarries = (s: QueryState<RegistrationPending | false>): boolean =>
+  s.status === "ready" && s.value === false
+
 export const readNothing = ({ check }: UpgradeCheckRecord): boolean =>
   check?.state !== "answered" && check?.failure?.code === "account.locked"
 

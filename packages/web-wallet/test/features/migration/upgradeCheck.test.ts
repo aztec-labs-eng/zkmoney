@@ -51,6 +51,7 @@ const scanned = (n: number, found = partial): UpgradeCheckEvent => ({
   run: n,
   scan: found,
 })
+const choose = (choose: boolean): UpgradeCheckEvent => ({ type: "choose", choose })
 const fail = (n: number, failure: Failure, quiet = false, at = 50): UpgradeCheckEvent => ({
   type: "fail",
   run: n,
@@ -143,6 +144,15 @@ describe("upgradeCheckTransition", () => {
       { ...answered(1), lockFailure: down },
     ],
     ["12: the lock reads", { ...answered(1), lockFailure: down }, { type: "lock" }, answered(1)],
+    ["13: boot chooses", checking(1), choose(true), { ...checking(1), choice: true }],
+    ["14: the first choice stands", { ...checking(1), choice: true }, choose(true), undefined],
+    [
+      "15: 1 Choose leaves the screen",
+      { ...checking(1), choice: true },
+      choose(false),
+      { ...checking(1), choice: false },
+    ],
+    ["16: it never comes back", { ...checking(1), choice: false }, choose(true), undefined],
   ])("%s", (_, before, event, after) => {
     expect(upgradeCheckTransition(before, event)).toEqual(after)
   })

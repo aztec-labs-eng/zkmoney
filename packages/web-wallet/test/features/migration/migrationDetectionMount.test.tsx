@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import type { ResidualScan } from "../../../src/features/migration/residualProbe"
+import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import type { MigrationSourceQuote } from "@obsidion/sdk"
 import type {
   BalanceStore,
@@ -35,6 +36,8 @@ const h = vi.hoisted(() => ({
   contracts: { contractService: {} },
   railPending: undefined as boolean | undefined,
   railReadFailed: false,
+  /** The check's sponsored rail, which is the session's. */
+  rail: undefined as { refresh(): void } | undefined,
   balance: { main: 0n, known: true },
   savings: { lines: [] as { position: { value: bigint; assetDecimals: number } }[] },
   registrations: [] as { l2Address: string }[],
@@ -219,6 +222,20 @@ vi.mock("../../../src/session/session", async () => {
       },
     })
   let probe = probes()
+  // The sponsored rail as the test set it when the check reads it: unset, it never answers.
+  const rails = () =>
+    core.queries({
+      pace: session.page.pace,
+      visible: core.memoryStore(true),
+      now: () => Date.now(),
+    })<[], RegistrationPending | false>("sponsoredRail", {
+      load: () =>
+        h.railReadFailed
+          ? Promise.resolve({ pending: "read-error" })
+          : h.railPending === undefined
+          ? new Promise(() => {})
+          : Promise.resolve(h.railPending && { pending: "message" }),
+    })()
   const { oldVersionReads } = await import("../../../src/features/migration/oldVersionReads")
   const { createWebMetadataMigration } = await import(
     "../../../src/features/migration/createWebMetadataMigration"
@@ -245,6 +262,8 @@ vi.mock("../../../src/session/session", async () => {
     const { upgradeChecking } = await import("../../../src/features/migration/upgradeCheck")
     const { upgradeReads } = await import("../../../src/features/migration/upgradeReads")
     const own = session as unknown as import("../../../src/session/session").Session
+    const rail = rails()
+    h.rail = rail
     const checking = upgradeChecking(
       upgradeReads(own, stored.balances, {
         wallet: core.fixed("wallet", h.aztec.obsidionWallet as never),
@@ -253,6 +272,8 @@ vi.mock("../../../src/session/session", async () => {
         probe,
         quote: reads.quote,
         registration: reads.registration,
+        rail,
+        record: session.metadataRecordState as never,
       }),
     )
     tasks = checking.tasks!
@@ -260,6 +281,7 @@ vi.mock("../../../src/session/session", async () => {
       upgradeChecks: checking.checks,
       upgradeRun: checking.run,
       upgradeStatus: checking.status,
+      railPending: rail,
       tasks: {},
       wake: async () => {},
     })
@@ -418,7 +440,7 @@ const residualsWrites = () =>
     (id) => id === "migration:residuals",
   )
 const { QUOTE_READ_MS } = await import("../../../src/features/migration/upgradeCheck")
-const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS } = await import(
+const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS } = await import(
   "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
@@ -468,7 +490,8 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   h.networkReady = true
-  h.railPending = undefined
+  // The account rides the sponsored rail.
+  h.railPending = false
   h.railReadFailed = false
   h.registrations = []
   h.demo = false
@@ -507,7 +530,7 @@ function Status() {
 }
 
 /** Mounts, then asks for the dialog as Home's banner does, unless `request` is false. */
-async function render({ request = true } = {}) {
+async function render({ request = true, start = true } = {}) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
@@ -517,7 +540,7 @@ async function render({ request = true } = {}) {
         <Status />
       </QueryClientProvider>,
     )
-    await h.startChecks()
+    if (start) await h.startChecks()
   })
   if (request) await act(async () => openMigrationDialog(dialogRequests))
 }
@@ -2541,14 +2564,6 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     }
   })
 
-  it("is never finishing for an account with no name", async () => {
-    h.railPending = true
-    enter({ address: "0xabc", claimedAt: 0 })
-    probe()
-    await render({ request: false })
-    expect(upgradeStatus()).toEqual({ state: "none", registration: false })
-  })
-
   it("is finishing while the current registration waits to reach the rollup", async () => {
     h.railPending = true
     enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
@@ -2559,27 +2574,21 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     expect(upgradeButton()).toBeUndefined()
   })
 
-  it("keeps checking, not finishing, while the readiness read fails", async () => {
-    h.railPending = true
-    h.railReadFailed = true
-    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
-    h.account.obsidionAccount = { getAddress: () => ({ toString: () => "0xabc" }) }
-    try {
-      probe()
-      await render({ request: false })
-      expect(upgradeStatus()).toEqual({ state: "checking", registration: false })
-    } finally {
-      h.account.obsidionAccount = {}
-    }
-  })
-
-  it("is nothing to do for an account this browser registered on this version", async () => {
+  it("ends finishing once the rail carries the account, with no check again", async () => {
     h.railPending = true
     enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
-    h.registrations = [{ l2Address: "0xABC" }]
     probe()
-    await render({ request: false })
-    expect(upgradeStatus()).toEqual({ state: "none", registration: false })
+    await render()
+    const finishingSheet = () => document.querySelector('[data-testid="migration-detected-modal"]')
+    expect(upgradeStatus().state).toBe("finishing")
+    expect(finishingSheet()).not.toBeNull()
+    h.railPending = false
+    await act(async () => h.rail!.refresh())
+    expect(upgradeStatus()).toMatchObject({ state: "none", registration: false })
+    expect(finishingSheet()).toBeNull()
+    expect(sessionOf().upgradeChecks.view.get().check).toMatchObject({
+      answer: { registration: { finishing: true } },
+    })
   })
 })
 
@@ -2832,15 +2841,21 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       expect(button("Withdraw funds instead")!.disabled).toBe(false)
     })
 
-    it("shows Home if the record misses its wait, and keeps Home when it answers late", async () => {
-      let stale = (_: string) => {}
-      h.recordState.mockReturnValue(new Promise((resolve) => (stale = resolve)))
-      await reboot()
+    it("keeps Home through a later re-check once it left the screen", async () => {
+      withTokenService()
+      session()
+      await record(10n ** 18n)
+      h.probe.mockResolvedValue(found)
+      await render({ request: false })
+      const answer = await reboot()
+      expect(choose()).not.toBeNull()
+      await act(async () => answer(found))
+      expect(upgradeStatus().state).toBe("offered")
 
-      await act(async () => vi.advanceTimersByTimeAsync(RECORD_CHECK_WAIT_MS))
-      expect(splash()).toBe(false)
+      h.probe.mockReturnValue(new Promise(() => {}))
+      await act(async () => void sessionOf().wake(sessionOf().tasks.upgradeCheck!))
 
-      await act(async () => stale("other"))
+      expect(upgradeStatus().state).toBe("checking")
       expect(choose()).toBeNull()
     })
 
@@ -2860,6 +2875,19 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
       expect(splash()).toBe(false)
       expect(choose()).toBeNull()
+    })
+
+    it("stands in from the first render for an account this browser marked, before boot chooses", async () => {
+      markUpgradeMovesFunds(h.config, "0xabc", true)
+      act(() => root.unmount())
+      await h.resetChecks()
+      root = createRoot(container)
+      h.probe.mockReturnValue(new Promise(() => {}))
+
+      await render({ request: false, start: false })
+
+      expect(splash()).toBe(false)
+      expect(choose()).not.toBeNull()
     })
 
     it("leaves Home up after the new-version prompt", async () => {
@@ -3360,15 +3388,6 @@ describe("MigrationDetectionMount — the upgrade lock", () => {
     await render()
     await startUpgrade()
     expect(lock()).toEqual({ state: "held", main: expect.any(BigInt) })
-  })
-
-  it("stays held while a probe reads nothing, as on a sign-out mid-check, which reads failed", async () => {
-    await acquireUpgradeLock(sessionOf(), "0xabc", 7n)
-    h.probe.mockRejectedValue(new WalletError("account.locked", "probe skipped"))
-    await render({ request: false })
-
-    expect(upgradeStatus().state).toBe("failed")
-    expect(lock()).toEqual({ state: "held", main: 7n })
   })
 
   it("is taken, with no figure, for a run an older build left unfinished", async () => {

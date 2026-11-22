@@ -1,32 +1,18 @@
 // @vitest-environment node
 // The upgrade check's Tasks over a session's real stores, the probe's load faked at the remote.
-import { createPace } from "@obsidion/core/cadence"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import {
-  createBalanceStore,
-  fixed,
-  memoryBackend,
-  memoryStore,
-  openDatabase,
-  readyOf,
-  startRuntime,
-  WalletError,
-  type Service,
-  type ServiceState,
-} from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/front-core"
+import type { AccountRecordState } from "@obsidion/sdk"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { claimVerdictNow, upgradeVerdict } from "../../../src/features/actionGate"
+import { claimVerdictNow } from "../../../src/features/actionGate"
 import { ManifestUnavailableError } from "../../../src/features/migration/freezeWatch"
 import type { HistoricResidualSummary } from "../../../src/features/migration/historicResiduals"
 import {
   markOldHoldingsRead,
+  markUpgradeMovesFunds,
   oldHoldingsRead,
   oldVersionScope,
-  setOldVersionDestinations,
-  writeOldHoldings,
 } from "../../../src/features/migration/oldVersionBalance"
-import type { OldVersionAsk, OldVersionRead } from "../../../src/features/migration/oldVersionReads"
+import type { OldVersionRead } from "../../../src/features/migration/oldVersionReads"
 import type { ResidualScan } from "../../../src/features/migration/residualProbe"
 import {
   CHECK_RUN_MS,
@@ -34,9 +20,8 @@ import {
   NOTHING_READ,
   PROBE_READ_MS,
   QUOTE_READ_MS,
+  RECORD_CHECK_WAIT_MS,
   REGISTRATION_READ_MS,
-  upgradeChecking,
-  type UpgradeReads,
 } from "../../../src/features/migration/upgradeCheck"
 import {
   acquireUpgradeLock,
@@ -49,194 +34,29 @@ import {
 import { NO_RUN, readNothing } from "../../../src/features/migration/upgradeState"
 import { closeSession, namespaceOf, type Session } from "../../../src/session/session"
 import { openTestSession, sessionPage } from "../../support/session"
+import {
+  ACCOUNT,
+  boot,
+  FLOW,
+  flush,
+  hung,
+  never,
+  old,
+  onFlow,
+  OTHER,
+  quoted,
+  scan,
+  SETTLED,
+  stopChecks,
+  toggled,
+} from "../../support/upgradeChecks"
 
-const ACCOUNT = "0xabc"
-const OTHER = "0xdef"
-const current = { portal: "0x" + "aa".repeat(20) } as OxideEnvTuple
-const scan = (probeIncomplete = false) =>
-  ({
-    current,
-    historic: [],
-    residuals: probeIncomplete ? [{ incomplete: true }] : [],
-    destinations: new Map(),
-    pendingWithdrawals: 0,
-    chainTimeUnknown: false,
-  } as unknown as ResidualScan)
-const never = () => new Promise<ResidualScan>(() => {})
-/** The mount's facts once it read the saved runs and found nothing of its own. */
-const SETTLED = { ...NO_RUN, recordChecked: true }
-/** The same, on the metadata flow. */
-const FLOW = { ...SETTLED, metadataFlow: true }
-const flowCurrent = { ...current, accountMetadataRegistry: "0x" + "56".repeat(20) }
-/** A frozen old version holding `balance`. */
-const old = (byte: string, over: Partial<HistoricResidualSummary> = {}) =>
-  ({
-    tuple: { portal: "0x" + byte.repeat(20), l2Token: "0x" + byte.repeat(32) },
-    balance: 10n,
-    frozen: true,
-    incomplete: false,
-    sweptDeposits: 0,
-    waitingDeposits: 0,
-    awaitingFreeze: false,
-    awaitingFeature: false,
-    ...over,
-  } as unknown as HistoricResidualSummary)
-/** A scan on the metadata flow. */
-const onFlow = (residuals: HistoricResidualSummary[], destinations = new Map()) =>
-  ({
-    current: flowCurrent,
-    historic: residuals.map((r) => r.tuple),
-    residuals,
-    destinations,
-    pendingWithdrawals: 0,
-    chainTimeUnknown: false,
-  } as unknown as ResidualScan)
-/** An old version's read: it holds `movable`, all of which a run moves. */
-const quoted = (movable: bigint): OldVersionRead => ({
-  held: { amount: movable, anchor: 1 },
-  unread: false,
-  quote: { movable, stranded: 0n, waiting: 0n },
-  quoteFailed: false,
-})
-const hung = <T>() => new Promise<T>(() => {})
-/** An account Service that goes down and comes back with the same account. */
-function toggled() {
-  const value = { getAddress: () => ({ toString: () => ACCOUNT }) } as unknown as ObsidionAccount
-  const state = memoryStore<ServiceState<ObsidionAccount>>({ status: "ready", value })
-  const service: Service<ObsidionAccount> = {
-    ...state.readonly,
-    name: "account",
-    ready: (signal) => readyOf(state.readonly, "account", signal),
-    retry() {},
-    close() {},
-  }
-  return {
-    service,
-    down: () => state.set({ status: "pending" }),
-    up: () => state.set({ status: "ready", value }),
-  }
-}
-
-const stops: (() => void)[] = []
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => {
-  for (const stop of stops.splice(0)) stop()
+  stopChecks()
   closeSession()
   vi.useRealTimers()
 })
-const flush = () => vi.advanceTimersByTimeAsync(0)
-
-/** The check's stores and Tasks on a runtime over `session`'s stores; `load` answers each probe. */
-function boot(
-  load: (signal: AbortSignal) => Promise<ResidualScan>,
-  over: {
-    session?: Session
-    read?: (account: string) => Promise<void>
-    release?: (account: string) => Promise<void>
-    /** Each old version's read; by default one that never answers. */
-    quote?: (ask: OldVersionAsk) => Promise<OldVersionRead>
-    /** The registration check; by default the record needs no update. */
-    registration?: () => Promise<boolean>
-    sharePrice?: () => Promise<bigint>
-    account?: Service<ObsidionAccount>
-    writeHoldings?: UpgradeReads["writeHoldings"]
-  } = {},
-) {
-  const session = over.session ?? openTestSession()
-  const { config } = session.page
-  const handle = memoryStore<string | undefined>("taga")
-  const signals: AbortSignal[] = []
-  const quotes: OldVersionAsk[] = []
-  const registrations: AbortSignal[] = []
-  const progress: number[] = []
-  const marked: ResidualScan[] = []
-  const balances = createBalanceStore({ db: openDatabase(memoryBackend()), now: () => Date.now() })
-  const { checks, run, status, tasks } = upgradeChecking({
-    wallet: fixed("wallet", {} as ObsidionWallet),
-    account:
-      over.account ??
-      fixed("account", {
-        getAddress: () => ({ toString: () => ACCOUNT }),
-      } as unknown as ObsidionAccount),
-    handle,
-    probe: session.page.query<[string | undefined], ResidualScan>("residualProbe", {
-      load: (_handle, signal) => {
-        signals.push(signal)
-        return load(signal)
-      },
-    }),
-    quote: session.page.query<[OldVersionAsk], OldVersionRead>("oldVersionQuote", {
-      load: (ask) => {
-        quotes.push(ask)
-        return (over.quote ?? hung)(ask)
-      },
-    }),
-    registration: session.page.query<[string | undefined, OxideEnvTuple], boolean>(
-      "registrationNeeded",
-      {
-        load: (_handle, _current, signal) => {
-          registrations.push(signal)
-          return (over.registration ?? (async () => false))()
-        },
-      },
-    ),
-    sharePrice: over.sharePrice ?? (async () => 12n * 10n ** 17n),
-    writeHoldings:
-      over.writeHoldings ??
-      ((source, address, held) => writeOldHoldings(config, balances, source, address, held)),
-    progress: (done) => void progress.push(done),
-    marks: {
-      destinations: (s) => {
-        marked.push(s)
-        setOldVersionDestinations(config, s.current.portal, s.destinations)
-      },
-      holdingsRead: (address) => markOldHoldingsRead(config, address),
-      holdingsKnown: (address) => oldHoldingsRead(config, address),
-    },
-    readLock: over.read ?? ((address) => checkUpgradeLock(session, address)),
-    releaseLock: over.release ?? ((address) => releaseUpgradeLock(session, address)),
-    now: () => Date.now(),
-  })
-  run.set(SETTLED)
-  const runtime = startRuntime(Object.values(tasks!), {
-    db: openDatabase(memoryBackend()),
-    milestones: { after: async () => true, reached: () => true },
-    visible: memoryStore(true).readonly,
-    pace: createPace(),
-    now: () => Date.now(),
-    sinceLoad: () => 0,
-  })
-  stops.push(runtime.stop)
-  /** Whether an action waits for the upgrade: an account not current here unless `current`. */
-  const verdict = (current = false) => {
-    const lock = upgradeLockNow(session, ACCOUNT)
-    return upgradeVerdict({
-      upgrade: status.get().state,
-      current,
-      locked: lock.state === "held",
-      lockChecked: lock.checked,
-    })
-  }
-  /** What the balance store holds, by scope. */
-  const held = () => Object.fromEntries(balances.view.get().records.map((r) => [r.scope, r.atomic]))
-  return {
-    session,
-    checks,
-    run,
-    status,
-    handle,
-    runtime,
-    signals,
-    quotes,
-    registrations,
-    progress,
-    marked,
-    held,
-    verdict,
-    wake: () => runtime.wake(tasks!.upgradeCheck),
-    check: () => checks.view.get().check,
-  }
-}
 
 describe("the upgrade check", () => {
   it("answers with nothing to move, and Home stops waiting off the metadata flow (case 1)", async () => {
@@ -696,6 +516,64 @@ describe("the old versions' reads", () => {
     run.set(FLOW)
     expect(status.get()).toMatchObject({ state: "offered", registration: true })
     expect(registrations).toHaveLength(1)
+  })
+})
+
+describe("boot's choice", () => {
+  const choice = (b: ReturnType<typeof boot>) => b.checks.view.get().choice
+
+  it.each<[string, boolean, () => Promise<AccountRecordState>]>([
+    ["names another account", true, async () => "other"],
+    ["names this one", false, async () => "current"],
+    ["names none", false, async () => "none"],
+    ["can't be read", false, async () => Promise.reject(new WalletError("unknown", "unreachable"))],
+  ])("reads a record that %s as 1 Choose: %s", async (_, chosen, record) => {
+    const booted = boot(never, { record })
+    await flush()
+    expect(choice(booted)).toBe(chosen)
+  })
+
+  it("chooses Home once the record misses its bound, keeping Home when it answers late", async () => {
+    let answer!: (state: AccountRecordState) => void
+    const booted = boot(never, { record: () => new Promise((resolve) => (answer = resolve)) })
+    await vi.advanceTimersByTimeAsync(RECORD_CHECK_WAIT_MS - 1)
+    expect(choice(booted)).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(choice(booted)).toBe(false)
+    answer("other")
+    await flush()
+    expect(choice(booted)).toBe(false)
+  })
+
+  it("logs a record read that fails under its code, choosing Home", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const booted = boot(never, {
+      record: async () => {
+        throw new Error("read failed")
+      },
+    })
+    await flush()
+    expect(choice(booted)).toBe(false)
+    expect(warn).toHaveBeenCalledWith("[unknown]", expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it("writes no choice for a read the account's leaving ends", async () => {
+    const account = toggled()
+    const booted = boot(never, { account: account.service, record: hung })
+    await flush()
+    account.down()
+    await vi.advanceTimersByTimeAsync(RECORD_CHECK_WAIT_MS)
+    expect(choice(booted)).toBeUndefined()
+  })
+
+  it("chooses from this browser's last answer, reading no record", async () => {
+    const session = openTestSession()
+    markUpgradeMovesFunds(session.page.config, ACCOUNT, true)
+    const booted = boot(never, { session, record: async () => "none" })
+    await flush()
+    expect(choice(booted)).toBe(true)
+    expect(booted.records).toHaveLength(0)
   })
 })
 
