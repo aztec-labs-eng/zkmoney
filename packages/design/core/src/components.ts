@@ -27,6 +27,7 @@ export const components = {
   ArcSpinner: { web: "ArcSpinner" },
   AuroraBackground: { web: "AuroraBackground" },
   Avatar: { web: "GradientInitialAvatar", native: "Avatar" },
+  Backdrop: { native: "Backdrop", note: "the grain of the app's Film and Fine backgrounds" },
   BalanceSkeleton: { native: "BalanceSkeleton" },
   BrandLockup: { native: "BrandLockup" },
   BrandTile: { native: "BrandTile" },
@@ -100,6 +101,10 @@ export const components = {
   ScreenNavBar: { web: "ScreenNavBar" },
   SearchField: { native: "SearchField" },
   SearchResultRow: { web: "SearchResultRow" },
+  SettingsGroup: {
+    native: "SettingsGroup",
+    note: "the web wallet's settings sections, each of web-ds SettingsRow rows",
+  },
   SettingsRow: { web: "SettingsRow" },
   Sheet: { native: "Sheet", note: "the web wallet's Modal" },
   SheetCard: { web: "SheetCard" },

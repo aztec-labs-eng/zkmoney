@@ -7,6 +7,7 @@ import {
   type TextStyle,
   type TextStyleName,
   type Theme,
+  type TokenName,
 } from "../core/src/tokens"
 
 /**
@@ -18,35 +19,60 @@ import {
 /** The dark theme's values. Spacing, radii, fonts and type are the same in both themes. */
 const dark = themeValues("dark")
 
-/** The colors, gradients, tones, badges, stops and shadows of one theme. */
-function palette(theme: Theme) {
+/**
+ * The page's background, as the app's Settings pick it: the redesign's flat page, or Film's or Fine's
+ * grain over it. Each has its own page, tile and control colors.
+ */
+export const backgrounds = ["flat", "film", "fine"] as const
+export type Background = (typeof backgrounds)[number]
+
+/** The page, tile and control colors under `background`: the redesign's own on the flat page. */
+function surfaces(design: Readonly<Record<TokenName, string>>, background: Background) {
+  if (background === "flat") {
+    return {
+      page: design["surface-page"],
+      tile: design["surface-tile"],
+      control: design["surface-control"],
+    }
+  }
+  return {
+    page: design[`surface-page-${background}`],
+    tile: design[`surface-tile-${background}`],
+    control: design[`surface-control-${background}`],
+  }
+}
+
+/** The colors, gradients, tones, badges, stops and shadows of one theme, under one background. */
+function palette(theme: Theme, background: Background) {
   const design = themeValues(theme)
+  const { page, tile, control } = surfaces(design, background)
   return {
     color: {
-      canvas: design["surface-page"],
-      /** A sheet's fill. */
-      sheet: design["surface-page"],
+      /** The page's color: under Film or Fine, its grain's average, which `Backdrop` draws over. */
+      canvas: page,
+      /** A sheet's fill: flat, at the page's color. */
+      sheet: page,
       /** A sheet's rim along its top. */
-      sheetRim: design["surface-control"],
+      sheetRim: control,
       /** The menu's fill, and its rim. */
-      menu: design["surface-tile"],
-      menuRim: design["surface-control"],
+      menu: tile,
+      menuRim: control,
       /** A card's, a row's, a field's and a round button's fill, and the tab bar's on Android and iOS 18. */
-      tile: design["surface-tile"],
+      tile,
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
-      control: design["surface-control"],
+      control,
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
       action: design["border-active"],
       /** A small label capsule's fill, such as the currency beside an amount. */
-      chip: design["surface-control"],
+      chip: control,
       /** The dashed rim of a hint row. */
       hintRim: design["border-hint"],
-      divider: design["surface-control"],
+      divider: control,
       overlay: design["surface-scrim"],
-      /** The top bar's fill once a page scrolls under it. */
-      topBarFill: design["surface-page"],
+      /** The top bar's fill once a page scrolls under it, which the page's grain, if any, covers. */
+      topBarFill: page,
       /** The tile behind the brand lockup's art, dark in both themes as the light artboards draw it. */
       brandTile: dark["surface-canvas"],
       /** The text on the brand tile, light in both themes. */
@@ -94,13 +120,19 @@ function palette(theme: Theme) {
 
 export type Palette = ReturnType<typeof palette>
 
+const inTheme = (theme: Theme): Readonly<Record<Background, Palette>> => ({
+  flat: palette(theme, "flat"),
+  film: palette(theme, "film"),
+  fine: palette(theme, "fine"),
+})
+
 /**
- * Each theme's palette. A component takes the one the phone's appearance picks, through
+ * Each theme's palette under each background. A component takes the one on screen, through
  * `usePalette` or `themedStyles`.
  */
-export const palettes: Readonly<Record<Theme, Palette>> = {
-  dark: palette("dark"),
-  light: palette("light"),
+export const palettes: Readonly<Record<Theme, Readonly<Record<Background, Palette>>>> = {
+  dark: inTheme("dark"),
+  light: inTheme("light"),
 }
 
 export const space = {
@@ -183,6 +215,8 @@ export const size = {
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
   sheetAvatar: 52,
+  /** The account's avatar at the head of Settings. */
+  profileAvatar: 64,
   /** The plain icon in the avatar's place on a detail sheet, such as a deposit's. */
   sheetGlyph: 28,
   /** A chat's avatars, beside a bubble and in its head. */
