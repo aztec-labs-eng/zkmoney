@@ -26,15 +26,22 @@ export const copy = {
   notePlaceholder: "Add a message (optional)",
   overspent: "Balance not enough",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  working: {
-    stage: "Preparing transaction…",
-    hint: "Confirm with your passkey when asked.",
-    warn: [
-      "Keep the app open until it's sent.",
-      "Closing it stops the transaction. Your funds stay where they are.",
-    ],
+  /** From the tap until a send's passkey answers, or until the node has a paylink. */
+  wait: {
+    beat: {
+      preparing: "Preparing transaction…",
+      passkey: "Confirm with your passkey",
+      proving: "Proving privately…",
+      sending: "Sending to the network…",
+    },
+    creating: "Creating a {amount} paylink",
+    /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
+    slow: "Taking longer than usual · {time}",
+    slowSpoken: "Taking longer than usual, {time}",
+    slowWhy: "The first payment after you sign in takes the longest.",
+    /** A send's sheet closes once the passkey answers. */
+    finishes: "Once you confirm, it finishes on Wallet.",
   },
-  sent: { title: "On its way", lead: "To {tag}" },
   ready: {
     title: "Paylink ready",
     lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",
@@ -54,5 +61,4 @@ export const copy = {
       leave: "Leave",
     },
   },
-  done: "Done",
 }

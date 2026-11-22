@@ -1,6 +1,10 @@
-import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineAccount,
+  EngineFailure,
+  PaymentRunningStep,
+} from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AccessibilityInfo, Alert, Share, View } from "react-native"
 import {
   AmountField,
@@ -8,6 +12,8 @@ import {
   Disc,
   Field,
   GradientSpinner,
+  Icon,
+  NoteLine,
   Qr,
   radius,
   Sheet,
@@ -16,10 +22,11 @@ import {
   space,
   Text,
   themedStyles,
+  usePalette,
 } from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { fill } from "../../logic/fill/fill"
+import { fill, sentences } from "../../logic/fill/fill"
 import {
   afterPay,
   amountProblem,
@@ -30,6 +37,14 @@ import {
   type PayOutcome,
   type TagCheck,
 } from "../../logic/pay/pay"
+import {
+  onWallet,
+  paymentSince,
+  payWaitsFor,
+  sheetBeat,
+  slowFor,
+} from "../../logic/payment/payment"
+import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
 
@@ -45,20 +60,49 @@ interface Props {
   signedOut: boolean
   /** The balance shows as dots, as the wallet page's eye hides it. */
   hidden: boolean
+  /** The phone ended the app's background time while the payment ran. */
+  paused: boolean
   onClose(): void
+  /**
+   * Wallet carries a send from the passkey's answer on, so the sheet closes. Its request goes on
+   * without the sheet.
+   */
+  onWallet(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
 
-/** The pay sheet: the amount, the passkey, and what the payment made. */
-export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Props) {
+/**
+ * The pay sheet: the amount, then the wait until the passkey answers, after which a send finishes
+ * on Wallet. A paylink's sheet waits until the node has it, and shows the link.
+ */
+export function PaySheet({
+  engine,
+  to,
+  account,
+  signedOut,
+  hidden,
+  paused,
+  onClose,
+  onWallet: toWallet,
+}: Props) {
   const styles = useStyles()
-  const [working, setWorking] = useState(false)
+  /** When the person confirmed, while the page pays. */
+  const [tappedAt, setTappedAt] = useState<number>()
+  const working = tappedAt !== undefined
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   const [kept, setKept] = useState(false)
+  // A send's reply can come after the sheet closed, which is no time to set its state.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   // A form has nothing to send from. An outcome stays: its link exists nowhere else.
   useEffect(() => {
@@ -75,28 +119,32 @@ export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Pr
     balance,
   )
   const figure = shownAmount(amount)
+  const waitsFor = payWaitsFor(account.payment)
+  const ours = tappedAt === undefined ? undefined : paymentSince(account.payment, tappedAt)
+  const carried = toTag && !!ours && onWallet(ours)
+  useEffect(() => {
+    if (carried) toWallet()
+  }, [carried, toWallet])
 
   const onConfirm = async () => {
     if (!request) return
-    setWorking(true)
+    setTappedAt(Date.now())
     setFailure(undefined)
     // Only a payment may ask the passkey, and only from this tap.
     const reply =
       request.method === "createRequestLink"
         ? await engine.request(request.method, request.params)
         : await engine.requestSigned(request.method, request.params)
+    if (!mounted.current) return
     const next = afterPay(request, reply)
+    if (next.outcome?.kind === "sent") return toWallet()
     setFailure(next.failure)
     setOutcome(next.outcome)
-    setWorking(false)
+    setTappedAt(undefined)
   }
 
-  if (outcome) {
-    return outcome.kind === "sent" ? (
-      <Sheet onClose={onClose}>
-        <Sent amount={figure} tag={outcome.tag} onClose={onClose} />
-      </Sheet>
-    ) : (
+  if (outcome?.kind === "link") {
+    return (
       <Sheet onClose={kept ? onClose : undefined}>
         <Ready
           amount={figure}
@@ -112,25 +160,20 @@ export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Pr
   const title = toTag ? fill(copy.tag.title, { tag: to.tag }) : copy.link.title
   const subtitle = toTag ? fill(copy.tag.subtitle, { tag: to.tag }) : copy.link.subtitle
 
-  if (working) {
+  if (tappedAt !== undefined) {
     return (
       <Sheet>
-        <View
-          style={styles.working}
-          accessible
-          accessibilityLabel={[copy.working.stage, copy.working.hint, ...copy.working.warn].join(
-            " ",
-          )}
-        >
-          <GradientSpinner />
-          <Text>{copy.working.stage}</Text>
-          <Text variant="caption" tone="secondary" align="center">
-            {copy.working.hint}
-          </Text>
-          <Text variant="fine" tone="warn" align="center" style={styles.warn}>
-            {copy.working.warn.join("\n")}
-          </Text>
-        </View>
+        <Wait
+          beat={sheetBeat(ours)}
+          since={ours?.since ?? tappedAt}
+          what={
+            toTag
+              ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
+              : fill(copy.wait.creating, { amount: figure })
+          }
+          finishesOnWallet={toTag}
+          paused={paused}
+        />
       </Sheet>
     )
   }
@@ -169,6 +212,7 @@ export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Pr
         autoCorrect
       />
       {failure && <FailureMessage failure={failure} />}
+      {waitsFor && <NoteLine icon="clock-outline" label={waitsFor} />}
       <View style={styles.submit}>
         <Button
           title={
@@ -180,7 +224,7 @@ export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Pr
                 : copy.tag.submit
               : copy.link.submit
           }
-          isDisabled={!request}
+          isDisabled={!request || !!waitsFor}
           onPress={() => void onConfirm()}
         />
         {!toTag && (
@@ -193,28 +237,79 @@ export function PaySheet({ engine, to, account, signedOut, hidden, onClose }: Pr
   )
 }
 
-/** A send the node took. */
-function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose(): void }) {
+/**
+ * The wait from the tap: the beat, and whom the payment pays. A send's sheet holds Preparing and the
+ * passkey; a paylink's every beat until the node has it.
+ */
+function Wait({
+  beat,
+  since,
+  what,
+  finishesOnWallet,
+  paused,
+}: {
+  beat: PaymentRunningStep
+  /** When the beat began. */
+  since: number
+  what: string
+  finishesOnWallet: boolean
+  paused: boolean
+}) {
   const styles = useStyles()
-  const lead = fill(copy.sent.lead, { tag: `@${tag}` })
-  // VoiceOver's focus was on the sheet's button, which is gone.
+  const { color } = usePalette()
+  const title = copy.wait.beat[beat]
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${copy.sent.title}. ${amount}. ${lead}`)
-  }, [amount, lead])
+    if (beat !== "preparing") return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [beat])
+  const slow = slowFor(beat, since, now)
+  // VoiceOver's focus was on the sheet's button, which is gone: it hears when the passkey asks.
+  useEffect(() => {
+    if (beat === "passkey") AccessibilityInfo.announceForAccessibility(title)
+  }, [beat, title])
   return (
-    <>
-      <View style={styles.result}>
-        <Disc icon="check" size={size.resultMark} />
-        <Text variant="title" style={styles.resultTitle} accessibilityRole="header">
-          {copy.sent.title}
+    <View style={styles.wait}>
+      <View
+        style={styles.beat}
+        accessible
+        accessibilityLabel={sentences(
+          title,
+          what,
+          slow && fill(copy.wait.slowSpoken, { time: slow }),
+          slow && copy.wait.slowWhy,
+        )}
+        accessibilityState={{ busy: true }}
+      >
+        {beat === "passkey" ? (
+          <Disc icon="key" size={size.waitMark} />
+        ) : (
+          <GradientSpinner size={size.waitMark} />
+        )}
+        <Text variant="heading" align="center">
+          {title}
         </Text>
-        <Text variant="amount">{amount}</Text>
-        <Text tone="secondary" align="center">
-          {lead}
+        <Text variant="caption" tone="secondary" align="center">
+          {what}
         </Text>
+        {slow && (
+          <View style={styles.slow}>
+            <View style={styles.slowHead}>
+              <Icon name="hourglass" size={size.noteIcon} color={color.textSecondary} />
+              <Text variant="captionMed" tone="secondary">
+                {fill(copy.wait.slow, { time: slow })}
+              </Text>
+            </View>
+            <Text variant="caption" tone="secondary" align="center">
+              {copy.wait.slowWhy}
+            </Text>
+          </View>
+        )}
       </View>
-      <Button title={copy.done} onPress={onClose} />
-    </>
+      {finishesOnWallet && <NoteLine icon="info" label={copy.wait.finishes} />}
+      {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
+    </View>
   )
 }
 
@@ -298,11 +393,11 @@ function Ready({
 }
 
 const useStyles = themedStyles(({ color }) => ({
-  working: { alignItems: "center", gap: space[16], paddingBottom: space[8] },
-  warn: { marginTop: space[40] },
+  wait: { gap: space[24], paddingBottom: space[8] },
+  beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
+  slow: { alignItems: "center", gap: space[2] },
+  slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
-  result: { alignItems: "center", gap: space[8] },
-  resultTitle: { marginTop: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],

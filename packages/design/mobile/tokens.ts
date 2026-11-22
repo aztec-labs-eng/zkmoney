@@ -191,6 +191,14 @@ export const size = {
   optionMark: 40,
   /** The check on a finished payment's sheet. */
   resultMark: 64,
+  /** The spinner, or the passkey's disc, on a payment's sheet while it waits. */
+  waitMark: 44,
+  /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
+  noticeMark: 32,
+  /** The light along a running notice's foot. */
+  noticeSweep: 3,
+  /** The icon leading a note line. */
+  noteIcon: 16,
   /** The spinner on the signing-in card. */
   cardSpinner: 40,
   /** The icon in the menu button. */
@@ -278,6 +286,8 @@ export const motion = {
   /** A Shimmer's light crossing it, and then resting off its far side before it crosses again. */
   shimmerSweep: 1500,
   shimmerRest: 500,
+  /** A running notice's light crossing its foot. */
+  noticeSweep: 1600,
 } as const
 
 /** How a motion eases, as a cubic Bézier curve's control points. */
