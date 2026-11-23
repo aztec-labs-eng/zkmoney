@@ -88,6 +88,8 @@ import {
   fasterOffers,
   type FasterOffer,
   loadFasterWithdrawal,
+  rotationView,
+  savedRotations,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -110,11 +112,9 @@ import {
   metadataRecordStates,
   oldVersionsByRecord,
 } from "@obsidion/wallet-features/engine/migration/metadataRecord"
-import { savedRotations } from "../features/backupPasskey/backupRotations"
 import { getPreviousAccountWatcher } from "../features/backupPasskey/previousAccountWatcher"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { rotationView } from "../features/backupPasskey/backupRotations"
 import { signInDeps } from "../features/identity/signInDeps"
 import {
   oweRegistrationBroadcast,

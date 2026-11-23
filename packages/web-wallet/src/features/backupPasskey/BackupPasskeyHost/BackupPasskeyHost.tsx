@@ -13,6 +13,7 @@ import {
   UNREAD,
   type BackupRotationRecord,
   type QueryState,
+  type BackupRotationState,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
@@ -49,7 +50,7 @@ import {
   buildBackupFlowDeps,
   type BackupFlowDeps,
 } from "../backupPasskeyRuntime"
-import { useBackupRotation, type BackupRotationState } from "../backupRotations"
+import { useBackupRotation } from "../backupRotations"
 import { openFundFitFlow, type FundFit } from "../fundFitFlow"
 import { useFasterWithdrawal } from "../../withdraw/useFasterWithdrawal"
 import {

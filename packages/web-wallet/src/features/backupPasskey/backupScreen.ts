@@ -30,6 +30,7 @@ import {
   type RotationDrive,
   fasterIsWorthIt,
   type FasterWithdrawal,
+  type BackupRotationState,
 } from "@obsidion/front-core"
 import {
   providerNameFor,
@@ -53,7 +54,6 @@ import {
   type OpenEntryBlock,
 } from "./backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
-import type { BackupRotationState } from "./backupRotations"
 import type { FundFit } from "./fundFitFlow"
 
 /** A passkey on the account, as the key list read it. */

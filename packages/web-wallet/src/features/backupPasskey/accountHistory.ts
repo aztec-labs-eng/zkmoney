@@ -1,5 +1,4 @@
-import { isDust, type BackupRotationRecord } from "@obsidion/front-core"
-import type { SavedRotations } from "./backupRotations"
+import { isDust, type BackupRotationRecord, type SavedRotations } from "@obsidion/front-core"
 import type {
   MoveForecast,
   MoveRun,

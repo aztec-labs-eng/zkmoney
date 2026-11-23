@@ -32,6 +32,7 @@ import {
   unlockedSessionKeys,
   getOxideToken,
   withdrawalExecutorFee,
+  accountRotations,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -110,7 +111,6 @@ import {
   republishRotationAddress,
   seedRotationDeposit,
 } from "./rotationPublish"
-import { accountRotations } from "./backupRotations"
 import { activeNamespace, signedInAccount } from "../../session/session"
 import { linkFragmentOf } from "../../ui/screens/activityView"
 

@@ -1,6 +1,5 @@
-import { fixed, memoryStore, type Balances, type Session } from "@obsidion/front-core"
+import { fixed, memoryStore, rotationView, type Balances, type Session } from "@obsidion/front-core"
 import { accountKeys, readKeysOnDone } from "../../src/features/backupPasskey/accountKeys"
-import { rotationView } from "../../src/features/backupPasskey/backupRotations"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { pageSessionDeps, type Page } from "../../src/app/sessionDeps"
 import { testCore, testPage } from "./page"
