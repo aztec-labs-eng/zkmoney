@@ -147,7 +147,7 @@ import {
   type WithdrawStage,
 } from "../withdraw/withdrawGateway"
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
-import type { CreateStage, LinkFlavor, PaymentLink } from "./types"
+import type { CreateStage, LinkFlavor, PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { sponsorshipErrorCopy } from "../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,

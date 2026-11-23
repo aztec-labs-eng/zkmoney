@@ -2,7 +2,7 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 import { openTestSession } from "../../../support/session"

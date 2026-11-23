@@ -22,7 +22,7 @@ import { createClaims } from "../../../../src/features/paylink/claims"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import {
   claimLinkId,
   claimRefused,
@@ -31,7 +31,7 @@ import {
   ticketClaimGate,
   ticketClaimView,
 } from "../../../../src/features/paylink/ticketClaim"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { TimeoutError } from "@obsidion/front-core"
 import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"

@@ -7,7 +7,7 @@ import copy from "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen
 import { missDiagnosisCard } from "../../../src/features/onboarding/EnterAppScreen/signInSettle"
 import { BY_TAG_FAILURE_CODES } from "../../../src/features/onboarding/findPasskeyByTag"
 import { saveTicketSignupAccount } from "../../../src/features/paylink/ticketSignupAccount"
-import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"

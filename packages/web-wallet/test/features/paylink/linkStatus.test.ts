@@ -10,7 +10,7 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   }),
 }))
 // Fake fragments never decode; the cache only needs a stable name for one.
-vi.mock("../../../src/features/paylink/linkIdentity", () => ({
+vi.mock("@obsidion/wallet-features/engine/paylink/linkIdentity", () => ({
   linkIdentity: (fragment: string) => `id:${fragment}`,
 }))
 

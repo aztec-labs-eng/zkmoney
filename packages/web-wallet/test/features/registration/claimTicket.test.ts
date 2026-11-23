@@ -10,7 +10,7 @@ import {
 } from "../../../src/features/onboarding/oxideOnboarding"
 import { stashClaimLink } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../src/features/paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import {
   ticketSignupContinuation,
   ticketSignupRegistration,

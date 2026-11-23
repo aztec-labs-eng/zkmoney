@@ -48,7 +48,7 @@ import {
 import { resolveSignInTag } from "../../contacts/registryResolution"
 import { peekClaimStash } from "../../paylink/claimStash"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { linkIdentity } from "../../paylink/linkIdentity"
+import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
 import { isTicketSignupCreating, loadTicketSignupAttempt } from "../../paylink/ticketSignupAccount"
 import { probeNameAvailability } from "../../registration/nameAvailability"
 import { loadedRegistrations } from "../../registration/webRegistration"

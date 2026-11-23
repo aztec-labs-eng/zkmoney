@@ -10,7 +10,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { previewConnect } from "../contacts/connectReceive"
-import { pastedLinkRoute } from "../paylink/pastedLink"
+import { pastedLinkRoute } from "@obsidion/wallet-features/engine/paylink/pastedLink"
 
 export type ScanDestination = { to: string; state?: { searchTag: string } }
 export type ScanResult =

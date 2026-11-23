@@ -37,7 +37,7 @@ import {
 } from "../ticketContinuation"
 import { claimLinkId, claimRefused } from "../ticketClaim"
 import { useLinkVoucher, usePaylinkDeps } from "../usePaylinkDeps"
-import copy from "./ClaimLinkSheet.copy"
+import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 import { DETECT_BUDGET_MS, openClaimFlow, reviewQuote, type ClaimInputs } from "./claimFlow"
 
 /**
