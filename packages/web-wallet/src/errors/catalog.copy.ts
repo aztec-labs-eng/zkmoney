@@ -187,8 +187,8 @@ export default {
   "operation.sent": "This transaction was already sent.",
   // Proposed copy for the three private-relay failures, pending review.
   "ohttp.relayUnreachable":
-    "The private relay can't be reached. Check your connection and try again.",
-  "ohttp.rejected": "The private relay refused the request. Reload the page and try again.",
+    "The request didn't get through the private relay. Try again in a moment.",
+  "ohttp.rejected": "The private relay refused the request.",
   "ohttp.invalidResponse": "The private relay sent an answer the wallet can't read. Try again.",
   "unknown": "Something went wrong. Try again.",
 } as const satisfies Partial<Record<ErrorCode, string>>
