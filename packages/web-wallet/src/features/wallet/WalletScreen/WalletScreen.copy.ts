@@ -5,13 +5,6 @@ export default {
   caption: "Available to spend",
   syncing: "Syncing deposits",
   syncingProgress: "Syncing deposits - {percent}%",
-  actions: {
-    deposit: "Deposit",
-    request: "Request",
-    send: "Send",
-    move: "Move",
-    withdraw: "Withdraw",
-  },
   transactions: "Transactions",
   viewAll: "View all",
   noTransactions: "No transactions yet",
@@ -24,14 +17,5 @@ export default {
   paylinks: {
     title: "Paylinks",
     body: "Funds you sent by link, not claimed yet.",
-  },
-  invite: {
-    title: "Invite friends",
-    body: "Share your link so they can join zk.money.",
-    copy: "Copy invite link",
-    copied: "Invite link copied",
-    // Proposed copy, pending review.
-    copyLink: "Copy link",
-    share: "Share",
   },
 } as const
