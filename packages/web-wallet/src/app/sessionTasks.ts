@@ -68,7 +68,6 @@ import {
   PaylinkService,
   createTransferEventSource,
   encodePaylinkInline,
-  type FpcRefuelTarget,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -96,7 +95,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { fpcRefuels } from "../features/fees/fpcRefuel"
+import { feeWork } from "../features/fees/fpcRefuel"
 import { movedAccountCatchUp } from "./movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
@@ -325,8 +324,7 @@ export function sessionFront(
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore, page } = core
-  /** The FPCs this session's sponsored flows owe a refuel check, by address. */
-  const owedRefuels = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
+  const fees = feeWork(page)
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,
@@ -334,10 +332,7 @@ export function sessionFront(
     device: page.device,
     sessionLock: page.sessionLock,
     subscriptionChecks: createSubscriptionChecks(page.query),
-    /** Owes the FPC that sponsored a flow a refuel check; the refuel task runs it. */
-    oweFpcRefuel(fpc: FpcRefuelTarget) {
-      owedRefuels.set(new Map(owedRefuels.get()).set(fpc.address.toString(), fpc))
-    },
+    oweFpcRefuel: fees.oweFpcRefuel,
   }
   const stops: Array<() => void> = []
   const registrationPayloads: RegistrationPayloads = new Map()
@@ -614,11 +609,6 @@ export function sessionFront(
     )
   const deployments = resolverDeployments(page.query, deps.page)
   const wakeBroadcasts = () => void wake(broadcasts.task)
-  const refuels = fpcRefuels({
-    owed: owedRefuels,
-    refuel: page.fpcRefuel,
-    prover: page.prover,
-  })
   const pipeline =
     work && account && token && sipaKeys
       ? sipaPipeline({
@@ -782,7 +772,7 @@ export function sessionFront(
     bridgeIns.rebuild,
     // They need the page's wallet: demo mode has none, so they never run.
     broadcasts.task,
-    refuels,
+    fees.refuels,
     detection,
     entering,
     refunds,

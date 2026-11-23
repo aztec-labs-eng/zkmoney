@@ -6,7 +6,6 @@ import { Network } from "@obsidion/core/constants"
 import { fixed, memoryStore, queries } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { highFees } from "../../../src/features/fees/highFees"
-import type { WebWalletConfig } from "../../../src/config/env"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -19,7 +18,7 @@ describe("highFees", () => {
     } as unknown as ObsidionWallet
     const fees = highFees(
       queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() }),
-      { network: Network.SANDBOX } as WebWalletConfig,
+      { network: Network.SANDBOX, publicClient: () => ({ getGasPrice: async () => 0n }) },
       fixed("wallet", wallet),
     )
     const cap = fees.aboveCap

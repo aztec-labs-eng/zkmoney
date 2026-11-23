@@ -48,7 +48,12 @@ async function refuels(failing = new Set<string>()) {
       if (failing.delete(address)) throw new Error("rpc down")
     },
   }
-  const task = fpcRefuels({ owed, refuel: fixed("fpcRefuel", refuel), prover })
+  const task = fpcRefuels({
+    owed,
+    refuel: fixed("fpcRefuel", refuel),
+    prover,
+    now: () => Date.now(),
+  })
   const started = startRuntime([task], {
     db: openDatabase(memoryBackend()),
     milestones: { after: async () => true, reached: () => false },
