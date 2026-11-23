@@ -10,10 +10,8 @@ import type { ExecutionPayload } from "@aztec-labs/stdlib/tx"
 import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
 import { encodeL1OperationCalldata } from "@oxide/oxide-lib/l1_operation_calldata.js"
 import type { Address } from "viem"
-import {
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
-} from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import type { buildClaimSubscribePayload } from "../../feePaymentMethod/claimFpc/claimSponsoredCall.js"
+import { buildClaimPayload } from "../../feePaymentMethod/claimFpc/claimPayload.js"
 import { claimFpcSponsoredFee } from "../../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
 import type { PreparedRecordUpdate } from "./metadataMigration.js"
 import type { SipaOperationBroadcaster } from "../sipa/sipaIntents.js"
@@ -138,10 +136,10 @@ export async function prepareMigrationBootstrap(
     ...(await broadcastL1Operation(args.broadcaster, recordUpdate.operation).request()).calls,
   ]
   const tier = encodeL1OperationCalldata(recordUpdate.operation.calldata)
-  const payload =
-    args.sponsorship.kind === "bootstrap"
-      ? await buildClaimSubscribePayload({ ...fpc, innerCalls, gate: args.sponsorship.gate })
-      : await buildClaimSponsorPayload({ ...fpc, innerCalls })
+  const payload = await buildClaimPayload(
+    { ...fpc, innerCalls },
+    args.sponsorship.kind === "bootstrap" ? args.sponsorship.gate : undefined,
+  )
   return {
     payload,
     innerCalls,

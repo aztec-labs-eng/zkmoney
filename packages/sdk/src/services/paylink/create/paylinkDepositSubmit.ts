@@ -18,7 +18,7 @@ import {
 } from "../../tee/teeOperation.js"
 import { resolveFeePaymentMethod } from "../../helpers/feeResolution.js"
 import type { DepositSpendMetadataResolver, SpendMetadataResolver } from "../../../oxide/index.js"
-import { buildOperationCall as paylinkOuterCallBuilder } from "../claim/paylinkClaimSubmit.js"
+import { buildOuterCall } from "../../tee/outerCall.js"
 
 /**
  * Ingredients returned by {@link prepareDepositSubmit}. The caller —
@@ -122,7 +122,7 @@ export async function prepareDepositSubmit(args: {
           additionalScopes: [paylinkInstance.address],
         },
       ],
-      buildOperationCall: paylinkOuterCallBuilder,
+      buildOperationCall: buildOuterCall,
       teeUnsignedInteractions: args.teeUnsignedInteractions,
       resolveSpendMetadata,
       resolveDepositSpendMetadata: options?.resolveDepositSpendMetadata,

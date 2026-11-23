@@ -41,10 +41,23 @@ export interface PayoutPayload {
   memo?: string
 }
 
+/** What a pot's payment to this account shows, when this account sent it: a run or a refund. */
+export interface PotPayoutPayload {
+  networkId: string
+  token: TokenInTxService
+  /** Base units, as a decimal string. */
+  amountAtomic: string
+  /** The pot's address. */
+  from: string
+  /** The pot's name. */
+  memo: string
+}
+
 /** An operation that is a transfer's only record carries what its row shows. */
 export type OperationKind =
   | { kind?: undefined; payload?: undefined }
   | { kind: "send"; payload: SendPayload }
+  | { kind: "pot-payout"; payload: PotPayoutPayload }
   | { kind: "paylink-claim"; payload: PayoutPayload }
   /** A refund's row is the link's: the feed shows its state on the link. */
   | { kind: "paylink-refund"; payload: PayoutPayload }

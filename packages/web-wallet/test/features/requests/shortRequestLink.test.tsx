@@ -14,7 +14,7 @@ const account = { getAddress: () => "0xuser" }
 
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  buildClaimSponsorPayload: async () => ({}),
+  buildClaimPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   shortLinksEnabled: async () => h.enabled,
   linkAnnounceInteraction: async (

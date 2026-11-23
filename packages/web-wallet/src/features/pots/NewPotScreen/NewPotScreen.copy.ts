@@ -1,0 +1,23 @@
+// Proposed copy, pending review.
+export default {
+  title: "New pot",
+  back: "Back",
+  name: "What it's for",
+  namePlaceholder: "Ski trip",
+  nameLong: "Use a shorter name",
+  members: "People in the pot, you included",
+  approvals: "Approvals to pay from it",
+  ofMembers: "{n} of {members}",
+  minimum: "Least each person puts in",
+  amount: "You put in",
+  available: "Available: {amount}",
+  ends: "Refunds everyone on",
+  belowMinimum: "Put in at least the minimum",
+  overCap: "More than one member can put in",
+  overBalance: "More than your balance",
+  pastDate: "Pick a day after today",
+  invalid: "Enter an amount",
+  rule: "Any of you can propose a payment from the pot. It is paid once {threshold} of {members} approve it. On {date} the pot ends and everyone gets their part of what is left.",
+  create: "Create pot",
+  creating: "Creating the pot…",
+} as const

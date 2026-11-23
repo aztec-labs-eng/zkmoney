@@ -1,0 +1,14 @@
+.proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+.proposal:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+.action {
+  height: 44px;
+}

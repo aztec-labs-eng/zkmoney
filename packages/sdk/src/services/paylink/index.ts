@@ -19,7 +19,6 @@ export {
   LINK_CLASS_REFUSAL,
 } from "./link/paylinkInlineCodec.js"
 export { resolveShortPaylink } from "./link/shortPaylink.js"
-export { buildOperationCall } from "./claim/paylinkClaimSubmit.js"
 export { paylinkL1Caller } from "./claim/paylinkL1Claim.js"
 export type { PaylinkL1Payout, PaylinkL1Proof } from "./claim/paylinkL1Claim.js"
 export {

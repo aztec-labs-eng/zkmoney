@@ -1,0 +1,47 @@
+// A 3-of-5 pot holds only Alice and Bob.
+use crate::utils::{
+    approve, cast_invites, close_down, deploy_pot, execute, join, link, MIN, no_invites, open,
+    pot_config, POT_SECRET, PotSetup, propose, refund, shares, vendor_bill, wallet, World, world,
+};
+
+unconstrained fn under_filled() -> (World, PotSetup) {
+    let mut w = world();
+    let invites = cast_invites(w);
+    let config = pot_config(w, 3, 5);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
+    open(w, setup, MIN);
+    join(w, setup, w.bob, MIN);
+    (w, setup)
+}
+
+#[test]
+unconstrained fn newcomer_approval_completes_the_run() {
+    let (w, setup) = under_filled();
+    let pot = setup.address;
+    let p = vendor_bill(w);
+    propose(w, pot, w.alice, p);
+    approve(w, pot, w.bob, p);
+    join(w, setup, w.carol, MIN);
+    approve(w, pot, w.carol, p);
+    execute(w, pot, w.carol, p, [w.alice, w.bob, w.carol]);
+    assert_eq(wallet(w, w.vendor), 30);
+}
+
+#[test]
+unconstrained fn lone_creator_gets_buy_in_back_at_expiry() {
+    let mut w = world();
+    let mut invites = no_invites();
+    invites[0] = link(w.alice);
+    invites[1] = link(w.bob);
+    let config = pot_config(w, 2, 2);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
+    let pot = setup.address;
+    open(w, setup, MIN);
+
+    w.env.mine_block_at(setup.config.expires_at);
+    close_down(w, pot);
+    refund(w, pot, w.alice);
+    assert_eq(wallet(w, w.alice), 100);
+    assert_eq(shares(w, pot, w.alice), 0);
+    assert_eq(wallet(w, pot), 0);
+}

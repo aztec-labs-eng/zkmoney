@@ -86,7 +86,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   assertSubsidySweepsSipa,
   buildSipaSweepBroadcasts,
-  buildClaimSponsorPayload: async () => ({}),
+  buildClaimPayload: async () => ({}),
   claimFpcSponsoredFee: () => ({}),
   encodeRegistrationProofs: () => "0x",
   BroadcasterContract: { at: () => ({}) },

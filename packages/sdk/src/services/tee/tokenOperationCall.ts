@@ -8,8 +8,8 @@ import type { Operation } from "../../oxide/index.js"
 
 /**
  * Per-operation call builder for the oxide-token contract. Passed (after binding `tokenContract`)
- * as the `buildOperationCall` closure to `buildTeeOperation` for token-only batches. Paylink
- * batches inject their own builder via `paylinkOuterCallBuilder`.
+ * as the `buildOperationCall` closure to `buildTeeOperation` for token-only batches. A batch of
+ * `outerCall` operations uses `buildOuterCall`.
  *
  * Each argument list is positional and hardcoded here; `packages/sdk/test/tokenOperationCall.test.ts`
  * holds it to the artifact's parameter list. An omitted transfer `meta` is zero-filled to the length the
@@ -42,8 +42,6 @@ export function buildTokenOperationCall(
         op.authwitNonce ?? 0,
       ).with({ capsules })
     case "outerCall":
-      throw new Error(
-        "buildTokenOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
-      )
+      throw new Error("buildTokenOperationCall: an outerCall operation takes buildOuterCall")
   }
 }

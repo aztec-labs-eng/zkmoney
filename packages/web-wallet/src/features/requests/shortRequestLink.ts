@@ -12,8 +12,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import {
   base64UrlToBytes,
-  buildClaimSponsorPayload,
-  buildClaimSubscribePayload,
+  buildClaimPayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
   findLinkPayloads,
@@ -74,9 +73,7 @@ export async function announceCode(
   const innerCalls = (await announce.request()).calls
   // The locator matches the rail's `ByAny` entry: no class witness.
   const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
-  const payload = subscribe
-    ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
-    : await buildClaimSponsorPayload(common)
+  const payload = await buildClaimPayload(common, subscribe?.gate)
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
     // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.

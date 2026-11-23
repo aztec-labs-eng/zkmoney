@@ -22,6 +22,7 @@ import {
   type OperationEvent,
   type OperationRecord,
   type PayoutPayload,
+  type PotPayoutPayload,
   type SendPayload,
 } from "../../../src/engine/operations/operationTransition"
 import { encodeRecord, loadRecords } from "../../../src/engine/store/persistentStore"
@@ -46,6 +47,14 @@ const claim: PayoutPayload = {
   amountAtomic: "5000000",
   flavor: "direct",
   linkId: "link-1",
+}
+
+const potPayout: PotPayoutPayload = {
+  networkId: "net",
+  token: { ...token, amount: 3 },
+  amountAtomic: "3000000",
+  from: "0xpot",
+  memo: "Ski trip",
 }
 
 const op = (patch: Partial<OperationRecord> = {}): OperationRecord =>
@@ -248,6 +257,7 @@ describe("the operations store: transfers", () => {
         cause: "interrupted",
       } as Partial<OperationRecord>),
       op({ operationId: "r", kind: "paylink-refund", payload: claim } as Partial<OperationRecord>),
+      op({ operationId: "p", kind: "pot-payout", payload: potPayout } as Partial<OperationRecord>),
       op({ operationId: "plain", state: "settled" }),
     ]
     const rows = operationRows({ records, loaded: true, failed: false }).records
@@ -255,7 +265,13 @@ describe("the operations store: transfers", () => {
       ["0xab", "send", "pending"],
       ["c", PaylinkActionEnum.CLAIM, "failed"],
       ["r", PaylinkActionEnum.CLAIM_BACK, "pending"],
+      ["p", "receive", "pending"],
     ])
+    expect(rows[3]).toMatchObject({
+      from: potPayout.from,
+      memo: potPayout.memo,
+      amountAtomic: 3_000_000n,
+    })
     expect(rows[1].failure).toEqual({ code: "tx.interrupted" })
     expect(rows[0]).toMatchObject({ to: "0xbob", toTag: "bob", amountAtomic: 2_000_000n })
     const index = operationIndex(records)

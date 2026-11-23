@@ -1,0 +1,82 @@
+use crate::utils::{
+    approve, close_down, deploy_pot, execute, expire, invite_claimed, join, link, MIN, new_member,
+    no_invites, open, open_with, pay, pot_config, POT_SECRET, propose, refund, wallet, World, world,
+};
+use aztec::protocol::address::AztecAddress;
+use pot_lib::{config::compute_link_invitee, MAX_MEMBERS, proposal::Proposal};
+
+#[test]
+unconstrained fn full_pot_opens() {
+    let mut w = world();
+    let mut invites = no_invites();
+    for i in 0..MAX_MEMBERS {
+        invites[i] = compute_link_invitee(0x1000 + i as Field);
+    }
+    let config = pot_config(w, 2, MAX_MEMBERS as u8);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
+    open_with(w, setup, config, invites);
+    for i in 0..MAX_MEMBERS {
+        assert(!invite_claimed(w, setup.address, invites[i]));
+    }
+}
+
+/// Alice and seven more members, each in with 20.
+unconstrained fn full_pot(threshold: u8) -> (World, AztecAddress, [AztecAddress; MAX_MEMBERS]) {
+    let mut w = world();
+    let mut members = [AztecAddress::zero(); MAX_MEMBERS];
+    members[0] = w.alice;
+    members[1] = w.bob;
+    members[2] = w.carol;
+    members[3] = w.dave;
+    members[4] = w.frank;
+    members[5] = w.eve;
+    for i in 6..MAX_MEMBERS {
+        members[i] = new_member(&mut w);
+    }
+    let mut invites = no_invites();
+    for i in 0..MAX_MEMBERS {
+        invites[i] = link(members[i]);
+    }
+    let config = pot_config(w, threshold, MAX_MEMBERS as u8);
+    let setup = deploy_pot(&mut w, POT_SECRET, config, invites);
+    open(w, setup, MIN);
+    for i in 1..MAX_MEMBERS {
+        join(w, setup, members[i], MIN);
+    }
+    (w, setup.address, members)
+}
+
+// 147 over 160 shares: 18.375 each. Each refund rounds down and 3 stay in the pot.
+#[test]
+unconstrained fn full_pot_refunds_every_member() {
+    let (w, pot, members) = full_pot(2);
+    let p = pay(w, w.vendor, 13);
+    propose(w, pot, w.alice, p);
+    approve(w, pot, w.bob, p);
+    execute(w, pot, w.bob, p, [w.alice, w.bob]);
+
+    expire(w, pot);
+    close_down(w, pot);
+    for i in 0..MAX_MEMBERS {
+        refund(w, pot, members[i]);
+        assert_eq(wallet(w, members[i]), 98);
+    }
+    assert_eq(wallet(w, pot), 3);
+}
+
+unconstrained fn approved_by_everyone() -> (World, AztecAddress, [AztecAddress; MAX_MEMBERS], Proposal) {
+    let (w, pot, members) = full_pot(MAX_MEMBERS as u8);
+    let p = pay(w, w.vendor, 1);
+    propose(w, pot, w.alice, p);
+    for i in 1..MAX_MEMBERS {
+        approve(w, pot, members[i], p);
+    }
+    (w, pot, members, p)
+}
+
+#[test]
+unconstrained fn eight_approvals_run() {
+    let (w, pot, members, p) = approved_by_everyone();
+    execute(w, pot, w.eve, p, members);
+    assert_eq(wallet(w, w.vendor), 1);
+}

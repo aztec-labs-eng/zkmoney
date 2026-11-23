@@ -6,42 +6,18 @@ import type {
 import type { TxReceipt } from "@aztec-labs/aztec.js/tx"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import type { Capsule } from "@aztec-labs/stdlib/tx"
 
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import type { MethodOptions } from "../../ServiceBase.js"
 import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../../tee/teeOperation.js"
-import type { Operation } from "../../../oxide/index.js"
-import type { PlainWithdrawalContext, WithdrawOperation } from "../../../oxide/withdrawal/plainWithdrawal.js"
+import { buildOuterCall } from "../../tee/outerCall.js"
+import type {
+  PlainWithdrawalContext,
+  WithdrawOperation,
+} from "../../../oxide/withdrawal/plainWithdrawal.js"
 import type { ClaimSubmitContext } from "../types.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 import { resolveFeePaymentMethod } from "../../helpers/feeResolution.js"
-
-/**
- * Closure that wires an `outerCall` operation to the underlying interaction
- * with the seed / strict-mode / signature capsules supplied by
- * `buildTeeOperation`. Exported so paylink deposit (`prepareDepositSubmit`)
- * reuses the same shape — both deposit and claim/refund now dispatch through
- * `sendAndWait` (paylink-create joined as of the 2026-06-03 send unification).
- *
- * The helper throws on any non-outerCall kind: the paylink flow uses
- * `outerCall` exclusively, and a token-side `transfer` / `withdraw` should
- * never land here.
- */
-export function buildOperationCall(
-  op: Operation,
-  capsules: Capsule[],
-): ContractFunctionInteraction {
-  if (op.kind !== "outerCall") {
-    throw new Error(
-      `[paylinkClaimSubmit.buildOperationCall] Unexpected operation kind "${op.kind}"; this builder only handles outerCall.`,
-    )
-  }
-  return op.interaction.with({
-    capsules,
-    authWitnesses: op.authwits ?? [],
-  })
-}
 
 /**
  * Ingredients returned by {@link preparePaylinkClaimSubmit}. The caller —
@@ -162,7 +138,7 @@ export async function preparePaylinkClaimSubmit(args: {
             withdrawals: args.withdrawal ? [args.withdrawal.declared] : undefined,
           },
         ],
-        buildOperationCall,
+        buildOperationCall: buildOuterCall,
         resolveSpendMetadata,
       },
     )

@@ -154,6 +154,9 @@ export function operationRow(op: TransferOperation): Transaction {
     const { to, toTag, requestId } = op.payload
     return { ...base, action: TokenActionEnum.SEND, to, toTag, requestId } as Transaction
   }
+  if (op.kind === "pot-payout") {
+    return { ...base, action: TokenActionEnum.RECEIVE, from: op.payload.from } as Transaction
+  }
   const action = PAYOUT[op.kind]
   const { flavor } = op.payload
   return { ...base, action, emailPaymentAction: action, kind: op.kind, flavor } as Transaction

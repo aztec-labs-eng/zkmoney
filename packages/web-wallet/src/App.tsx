@@ -35,6 +35,11 @@ import { NewLinkScreen } from "./features/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./features/requests/RequestLandingScreen"
 import { NonContactRequestsScreen } from "./features/requests/NonContactRequestsScreen"
 import { RequestsScreen } from "./features/requests/RequestsScreen/RequestsScreen"
+import { PotsScreen } from "./features/pots/PotsScreen/PotsScreen"
+import { RouletteScreen } from "./features/requests/roulette/RouletteScreen/RouletteScreen"
+import { NewPotScreen } from "./features/pots/NewPotScreen/NewPotScreen"
+import { PotScreen } from "./features/pots/PotScreen/PotScreen"
+import { JoinPotScreen } from "./features/pots/JoinPotScreen/JoinPotScreen"
 import { NON_CONTACT_REQUESTS_PATH, REQUESTS_PATH } from "./features/requests/nonContactView"
 import { DepositScreen } from "./features/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "./features/onboarding/oxideOnboarding"
@@ -441,6 +446,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         />
                                       </Route>
                                       <Route path="connect" element={<ConnectReceiveScreen />} />
+                                      <Route path="pots" element={<PotsScreen />} />
+                                      <Route
+                                        path="roulette"
+                                        element={<RouletteScreen node={services.node} />}
+                                      />
+                                      <Route path="pots/new" element={<NewPotScreen />} />
+                                      <Route path="pots/join" element={<JoinPotScreen />} />
+                                      <Route path="pots/:address" element={<PotScreen />} />
                                       <Route path="contacts/:idOrTag" element={<ContactRoute />}>
                                         <Route
                                           path="send"

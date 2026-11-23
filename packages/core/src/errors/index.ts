@@ -38,6 +38,8 @@ export type ErrorCode =
   | "contact.duplicate"
   | "contact.nameTaken"
   | "request.undelivered"
+  /** Another account joined with the pot invite this link carries. */
+  | "pot.inviteTaken"
   | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
@@ -142,6 +144,8 @@ export type ErrorCode =
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
+  /** A pot invite link's fragment does not read. */
+  | "pot.linkInvalid"
   | "backupPasskey.changeMismatch"
   | "config.invalid"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */

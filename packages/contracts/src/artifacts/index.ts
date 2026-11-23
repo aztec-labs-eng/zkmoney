@@ -8,5 +8,7 @@ export * from "./ClaimFPC.js"
 export * from "./OxideToken.js"
 export * from "./PaylinkDirect.js"
 export * from "./PaylinkEmail.js"
+// Class-only: its event types have generic names (`Joined`, `Executed`, `Refunded`).
+export { PotContract } from "./Pot.js"
 export * from "./PasswordFPC.js"
 export * from "./Broadcaster.js"

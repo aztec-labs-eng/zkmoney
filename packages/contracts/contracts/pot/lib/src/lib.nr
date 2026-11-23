@@ -1,0 +1,17 @@
+//! The pot's pure rules: what a well-formed config and proposal are, how many approvals run one,
+//! and what a member's shares refund. The contract applies them; `@obsidion/core` and the sdk
+//! mirror the separators, hashes and refund, pinned by the vectors in the tests.
+
+pub mod approvals;
+pub mod config;
+pub mod notes;
+pub mod proposal;
+pub mod shares;
+
+/// One member per invite, capped so the pot's `count_shares` takes them all in one call and one
+/// `InvitesNote` holds every invite: a note packs at most 8 fields.
+pub global MAX_MEMBERS: u32 = 8;
+
+/// "POTL", "POTP". `@obsidion/core/constants` pins the same values.
+pub global DOM_SEP__POT_LINK: u32 = 0x504f544c;
+pub global DOM_SEP__POT_PROPOSAL: u32 = 0x504f5450;

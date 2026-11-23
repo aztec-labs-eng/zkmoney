@@ -15,6 +15,7 @@
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
+    "test:pot": "scripts/test-pot.sh",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit -p tsconfig.scripts.json",
     "recompile:paylinks": "tsx scripts/recompile-paylinks.ts",

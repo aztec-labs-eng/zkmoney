@@ -40,6 +40,8 @@ export const DEFAULT_CONTRACTS = {
   passwordFPC: "passwordFPC",
   // Short links' announcements. Never deployed: its address follows from its class.
   linkLocator: "linkLocator",
+  // A group escrow. Never deployed: each pot's address follows from its class and secret.
+  pot: "pot",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -53,6 +55,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
+  DEFAULT_CONTRACTS.pot,
 ] as const
 
 // ── Fee payment ──────────────────────────────────────────────────────
@@ -403,7 +406,7 @@ export const PAYLINK_MIN_CLAIM_WINDOW_SECONDS = SECONDS_IN_A_DAY
 export const TRANSFER_META_LEN = 7
 
 /**
- * Longest claimable tag. Load-bearing in two places that must agree: front-core's `validateTag`
+ * Longest claimable tag. Load-bearing in two places that must agree: front-core's `normalizeTag`
  * decides whether a tag can be claimed at all, and the sdk's `Transfer.meta` encoder sizes the tag
  * lane and the memo budget around it. If they ever drifted apart, a legitimately claimed tag would
  * be silently dropped from the wire.
@@ -412,6 +415,14 @@ export const TRANSFER_META_LEN = 7
  * tag fits in one Field.
  */
 export const MAX_TAG_LENGTH = 31
+
+/**
+ * A tag as a transfer's meta and a pot's `join` carry it: lowercase ASCII letters, digits, `_` and
+ * `-`, at most `MAX_TAG_LENGTH`. Claiming a tag is stricter (front-core's `normalizeTag`).
+ */
+export function isWireTag(tag: string): boolean {
+  return tag.length <= MAX_TAG_LENGTH && /^[a-z0-9_-]+$/.test(tag)
+}
 
 /** The all-zero `meta` argument. A fresh array per call, since the ABI encoder takes a mutable one. */
 export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META_LEN).fill(0)
@@ -534,6 +545,13 @@ export const L1_SWEEP_RECHECK_DEPTH = 32
 
 /** "GOLD": separator for the golden ticket nullifier, so it never matches a note's own nullifier. */
 export const DOM_SEP__GOLDEN_TICKET = 0x474f4c44
+
+/**
+ * The pot's hashes: "POTL" a link invite's invitee, "POTP" a proposal. `pot/lib` in
+ * `@obsidion/contracts` uses the same values.
+ */
+export const DOM_SEP__POT_LINK = 0x504f544c
+export const DOM_SEP__POT_PROPOSAL = 0x504f5450
 
 /**
  * Dust a golden-ticket SIPA burn keeps above the signed floor, the relayer tip and the prover tip.

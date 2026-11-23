@@ -114,6 +114,7 @@ export default migrated({
     "e2e/preflight/page-state.spec.ts",
     "e2e/support/pageState.ts",
     "e2e/support/test.ts",
+    "test/features/pots/*.test.ts",
     "e2e/support/worldRoute.ts",
     "test/errors/shareErrorReport.test.ts",
     "test/app/sessionDeps.test.ts",

@@ -1,0 +1,72 @@
+.reel {
+  position: relative;
+  width: 100%;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+.reelStrip {
+  display: flex;
+  flex-direction: column;
+}
+.reelItem {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+.spinning {
+  animation: spin 3.2s cubic-bezier(0.12, 0.8, 0.2, 1) forwards;
+}
+@keyframes spin {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--reel-stop));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinning {
+    animation-duration: 1ms;
+  }
+}
+.result {
+  font-size: 24px;
+  font-weight: 700;
+  animation: pop 0.4s ease-out;
+}
+@keyframes pop {
+  from {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.loser {
+  color: var(--accent-pink);
+}
+.digest {
+  font-size: 11px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+.offer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

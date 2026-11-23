@@ -61,6 +61,8 @@ import { fmt } from "../../lib/fmt"
 import copy from "./RequestLandingScreen.copy"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { useOpened } from "../../ui/useScreenFlow"
+import { roulettePlayers } from "./roulette/roulette"
+import { RouletteOffer } from "./roulette/RouletteOffer"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
@@ -170,7 +172,10 @@ function ShortRequestLanding({ seed, node }: { seed: Uint8Array; node: AztecNode
     [node, contracts, contractService, seed],
   )
   useShortLinkLookup(resolve, (fragment) =>
-    navigate(`${location.pathname}#${fragment}`, { replace: true, state: location.state }),
+    navigate(`${location.pathname}${location.search}#${fragment}`, {
+      replace: true,
+      state: location.state,
+    }),
   )
   return <BootSplash />
 }
@@ -196,6 +201,9 @@ function FullRequestLanding({
     session.page.config.rpId,
   )
   const standing = !fragment && pathTag !== undefined
+  const players = roulettePlayers(location.search)
+  const navigate = useNavigate()
+  const [share, setShare] = useState(false)
   const read = useMemo(() => {
     // The link is untrusted input and its tag derives the payee's deposit address, which a
     // different case resolves differently. Fold it once here so every consumer agrees; a tag
@@ -232,6 +240,20 @@ function FullRequestLanding({
   }
   // The payee sees their own page as payers do, with a way to share it.
   const own = !!identity?.handle && normalizeTag(identity.handle) === packet.requesterTag
+  if (players && !standing && !start && !forceExternal && !share && packet.amountAtomic > 0n) {
+    const table = `/roulette${location.search}#${fragment}`
+    return (
+      <RouletteOffer
+        packet={packet}
+        players={players}
+        summary={<PaySummary packet={packet} />}
+        onShare={() => setShare(true)}
+        onPlay={() =>
+          hasIdentity ? navigate(table) : navigate("/enter", { state: { next: table } })
+        }
+      />
+    )
+  }
   return hasIdentity && !forceExternal && !own && !start ? (
     <SignedInRequest
       packet={packet}

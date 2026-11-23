@@ -24,7 +24,7 @@ import {
   padIntentHashes,
 } from "../../src/feePaymentMethod/index.js"
 import { buildSponsoredTeeOperation } from "../../src/services/tee/sponsoredTeeOperation.js"
-import { buildOperationCall } from "../../src/services/paylink/claim/paylinkClaimSubmit.js"
+import { buildOuterCall } from "../../src/services/tee/outerCall.js"
 import {
   derivePaylinkKeys,
   registerPaylinkContractWithKeys,
@@ -181,7 +181,7 @@ describe("ClaimFPC one-tx first send (subscribe + TEE op folded)", () => {
               additionalScopes: [instance.address],
             },
           ],
-          buildOperationCall,
+          buildOperationCall: buildOuterCall,
           resolveSpendMetadata: userSpendResolver,
           resolveDepositSpendMetadata: await user.makeDepositSpendMetadataResolver(),
           operationClassWitnesses: [paylinkWitness],

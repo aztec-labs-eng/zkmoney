@@ -86,6 +86,7 @@ const NAV_MAIN: NavItem[] = [
   { label: copy.nav.send, icon: "send", path: "/send" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
   { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
+  { label: copy.nav.pots, icon: "person", path: "/pots" },
   { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
 ]
 const NAV_PHONE: NavItem[] = [
@@ -95,16 +96,17 @@ const NAV_PHONE: NavItem[] = [
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
   { label: copy.nav.send, icon: "send", path: "/send" },
   { label: copy.nav.withdraw, icon: "tray-withdraw", path: "/withdraw" },
+  { label: copy.nav.pots, icon: "person", path: "/pots" },
   { label: copy.nav.activity, icon: "history-clock", path: "/activity" },
 ]
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
 const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/pots",
 ).map(({ label, icon, path }) => ({ name: path, label, icon }))
-/** Savings shows only once its deployment is known. */
-const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
+/** Savings shows only once its deployment is known, Pots only where the profile pins its class. */
+const navItems = (items: NavItem[], savings: boolean, pots: boolean) =>
+  items.filter((item) => (item.path !== "/savings" || savings) && (item.path !== "/pots" || pots))
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
@@ -171,6 +173,7 @@ export function SidebarLayout({
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || isDemoMode()
   const savings = useSavingsAvailable()
+  const pots = !!session.page.config.potClassId
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&
@@ -420,7 +423,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
+        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings, pots).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>

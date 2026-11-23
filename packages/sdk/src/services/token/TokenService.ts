@@ -44,6 +44,7 @@ import {
 } from "@oxide/oxide-client/token_registration.js"
 import type { OxideTokenImmutables } from "@oxide/oxide-lib/token_immutables.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
+import { sentReceipt } from "../helpers/sentReceipt.js"
 import type { OxideTokenImmutablesSource } from "../../oxide/token/tokenRegistration.js"
 
 /** What fixes a sponsored exit's intent: who burns, how much, and where the withdrawal goes. */
@@ -896,15 +897,12 @@ export class TokenService extends ServiceContractBase {
       confirmGate: options?.confirmGate,
       onTxHash: options?.onTxHash,
     })
-    const receipt = (
-      sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
-    ).receipt
-    const txHash = receipt?.txHash?.toString()
-    if (!txHash) throw new Error("sponsored transfer returned no tx hash")
+    const receipt = sentReceipt(sent, "sponsored transfer")
+    const txHash = receipt.txHash.toString()
 
     return {
       txHash,
-      blockNumber: Number(receipt?.blockNumber ?? NaN),
+      blockNumber: Number(receipt.blockNumber ?? NaN),
       amount: rawAmount,
       humanReadableAmount,
       recipient: recipient.toString(),
@@ -1014,15 +1012,12 @@ export class TokenService extends ServiceContractBase {
       kind: "withdraw",
       onTxHash: options?.onTxHash,
     })
-    const receipt = (
-      sent as { receipt?: { txHash?: { toString(): string }; blockNumber?: number } }
-    ).receipt
-    const txHash = receipt?.txHash?.toString()
-    if (!txHash) throw new Error("sponsored exit returned no tx hash")
+    const receipt = sentReceipt(sent, "sponsored exit")
+    const txHash = receipt.txHash.toString()
 
     return {
       txHash,
-      blockNumber: Number(receipt?.blockNumber ?? NaN),
+      blockNumber: Number(receipt.blockNumber ?? NaN),
       amount: rawAmount,
       humanReadableAmount,
       l1Recipient: l1Recipient.toString(),
