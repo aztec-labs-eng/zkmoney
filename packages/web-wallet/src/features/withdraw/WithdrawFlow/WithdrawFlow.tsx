@@ -74,7 +74,8 @@ import { bridgeAsk, GAS_CHIPS, selectWithdrawQuote, withdrawAsks } from "../with
 import type { WithdrawContext, WithdrawStep } from "../withdrawQuoteView"
 import { bridgeOutDecimals } from "../bridgeOutQuote"
 import type { BridgeOutChain } from "../bridgeOutQuote"
-import { useAddressFacts, verdictFromFacts } from "../addressFacts"
+import { verdictFromFacts } from "../addressFacts"
+import { useAddressFacts } from "../useAddressFacts"
 import {
   ETHERFI_CONTACT_NAME,
   ETHERFI_RECEIVE_ASSETS,
@@ -97,7 +98,7 @@ import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../spe
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
 import { ratePrivacy } from "../useWalletPrivacy"
-import { etaLabel } from "../WithdrawalSpeedPicker"
+import { etaLabel } from "../withdrawalSpeed"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"

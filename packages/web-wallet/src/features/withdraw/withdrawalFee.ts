@@ -1,13 +1,19 @@
-import { UNREAD } from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
+import { requireTupleField, type QueryEntry } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { assertExecutorServesPortal, type WithdrawalExecutor } from "@obsidion/sdk"
+import {
+  assertExecutorServesPortal,
+  type WithdrawalExecutor,
+  type WithdrawalExecutorKind,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
-import { requireTupleField } from "../../config/oxideTuple"
-import type { PageChain } from "../../session/pageChain"
-import { useSession } from "../../session/session"
 
-type ExecutorReads = Pick<PageChain, "withdrawalExecutorAt">
+/** The page's read of the withdrawal executor at an address. */
+export interface ExecutorReads {
+  withdrawalExecutorAt(
+    address: Address,
+    kind?: WithdrawalExecutorKind,
+  ): QueryEntry<WithdrawalExecutor>
+}
 
 /**
  * Which of a deployment's executors a burn pays: the stablecoin withdrawal executor for a burn to its recipient, the
@@ -46,15 +52,8 @@ export async function withdrawalExecutorFee(
 }
 
 /** The fee of the active deployment's stablecoin withdrawal executor, which a burn to its recipient pays. */
-export async function activeWithdrawalFee(
-  reads: Pick<PageChain, "activeWithdrawalExecutor">,
-): Promise<bigint> {
+export async function activeWithdrawalFee(reads: {
+  activeWithdrawalExecutor: QueryEntry<WithdrawalExecutor>
+}): Promise<bigint> {
   return (await reads.activeWithdrawalExecutor.read()).fee
-}
-
-/** {@link activeWithdrawalFee} for a render; undefined until it lands, or while `enabled` is false. */
-export function useActiveWithdrawalFee(enabled = true): bigint | undefined {
-  const { chain } = useSession().page
-  const state = useStore(enabled ? chain.activeWithdrawalExecutor : UNREAD)
-  return state.status === "ready" ? state.value.fee : undefined
 }

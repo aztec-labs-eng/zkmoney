@@ -20,7 +20,7 @@ import { fmt } from "../../lib/fmt"
 import chainsCopy from "../../ui/chains.copy"
 import copy from "./waitingNote.copy"
 import { unswappableCopy } from "./unswappableCopy"
-import { etaLabel } from "./WithdrawalSpeedPicker"
+import { etaLabel } from "./withdrawalSpeed"
 import { withdrawalFailureText } from "./withdrawalFailure"
 
 const PROVING =

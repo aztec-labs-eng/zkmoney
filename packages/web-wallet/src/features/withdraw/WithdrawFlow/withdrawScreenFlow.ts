@@ -52,7 +52,7 @@ import {
   type WithdrawQuotes,
   type WithdrawStep,
 } from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "../withdrawalSpeed"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { connectedRecipient } from "./walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"

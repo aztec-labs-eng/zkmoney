@@ -24,7 +24,7 @@ import {
 } from "./bridgeOutQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
 import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "./useFasterWithdrawal"
-import type { WithdrawalSpeed } from "./WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "./withdrawalSpeed"
 import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import type { WithdrawalQuoteState } from "./withdrawQuote"
 import type { LimitProblem } from "@obsidion/wallet-features/limits/publicLimitWords"

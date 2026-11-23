@@ -2,7 +2,7 @@
 import type { Address } from "viem"
 import type { ReadonlyStore } from "@obsidion/front-core"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
-import type { WithdrawalSpeed } from "../WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "../withdrawalSpeed"
 import type { WithdrawStage } from "../withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import type { WithdrawStep } from "../withdrawQuoteView"

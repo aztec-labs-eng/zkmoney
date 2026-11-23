@@ -79,10 +79,7 @@ import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScre
 import { BackupStandIn } from "../../../src/features/backupPasskey/BackupPasskeyPanel"
 import type { BackupActions } from "../../../src/features/backupPasskey/backupScreen"
 import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/features/withdraw/speedChoice"
-import {
-  etaLabel,
-  type WithdrawalSpeed,
-} from "../../../src/features/withdraw/WithdrawalSpeedPicker"
+import { etaLabel, type WithdrawalSpeed } from "../../../src/features/withdraw/withdrawalSpeed"
 import speedCopy from "../../../src/features/withdraw/WithdrawalSpeedPicker.copy"
 import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
 import { fmt } from "../../../src/lib/fmt"

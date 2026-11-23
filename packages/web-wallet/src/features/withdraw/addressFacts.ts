@@ -3,24 +3,15 @@
  * rating both derive from it.
  */
 import type { Address } from "viem"
-import { useMemo } from "react"
-import {
-  derived,
-  memoryStore,
-  type QueryState,
-  type ReadonlyStore,
-  type RecordSet,
-} from "@obsidion/front-core"
-import { useLookup, useStore } from "@obsidion/front-core/react"
 import type {
   BridgeInRecord,
   Contact,
   L1AddressActivity,
   Loaded,
+  RecordSet,
   SipaDeposit,
   WithdrawalRecord,
 } from "@obsidion/front-core"
-import { useSession } from "../../session/session"
 
 /** Each chain fact is undefined when its read did not answer. */
 export interface AddressFacts {
@@ -36,14 +27,6 @@ export interface AddressFacts {
   /** Every local read answered. */
   localRead: boolean
 }
-
-export type AddressFactsRead =
-  | { kind: "idle" }
-  | { kind: "checking" }
-  | { kind: "timeout" }
-  | { kind: "read"; facts: AddressFacts }
-
-const DEBOUNCE_MS = 300
 
 /** A tombstoned contact is revived by activity newer than its removal. */
 const isLiveL1Contact = (contact: Contact): boolean => {
@@ -97,16 +80,6 @@ export const sameFunders = (a: DepositFunders, b: DepositFunders): boolean =>
   a.read === b.read &&
   a.addresses.length === b.addresses.length &&
   a.addresses.every((address, i) => address === b.addresses[i])
-
-/** Who funded the session's deposits, from its deposits and bridge-ins. */
-export function useDepositFunders(): DepositFunders {
-  const { sipaDeposits, bridgeIns } = useSession()
-  const funders = useMemo(
-    () => derived([sipaDeposits.view, bridgeIns.list], selectDepositFunders),
-    [sipaDeposits, bridgeIns],
-  )
-  return useStore(funders, (value) => value, sameFunders)
-}
 
 /** What this wallet already did with the address; the deposit link outranks a prior withdrawal. */
 export function localVerdict(
@@ -167,53 +140,4 @@ export function verdictFromFacts(facts: AddressFacts): FreshAddressVerdict {
     facts.balance !== undefined &&
     facts.localRead
   return answered ? "fresh" : "unknown"
-}
-
-const NO_CONTACTS: ReadonlyStore<RecordSet<Contact>> = memoryStore({
-  records: [],
-  loaded: true,
-  failed: false,
-}).readonly
-const NO_NAME: ReadonlyStore<QueryState<string | null>> = memoryStore<QueryState<string | null>>({
-  status: "pending",
-  refreshing: false,
-}).readonly
-
-/**
- * The facts for the address passed: `idle` while there is none, `checking` through the debounce
- * and the reads, and `timeout` once `waitMs` passes without an answer, until a late one lands.
- * `retry` reads again.
- */
-export function useAddressFacts(
-  address: Address | null,
-  waitMs: number,
-): AddressFactsRead & { retry(): void } {
-  const session = useSession()
-  const { page } = session
-  const lookup = useLookup(address ?? undefined, page.l1AddressActivity, {
-    delayMs: DEBOUNCE_MS,
-    lateMs: waitMs,
-  })
-  const name = useStore(address ? page.chain.ensName(address) : NO_NAME)
-  const withdrawals = useStore(session.withdrawals.list)
-  const contacts = useStore(session.contacts?.view ?? NO_CONTACTS)
-  const funders = useDepositFunders()
-  const { retry } = lookup
-  if (lookup.status === "idle" || !address) return { kind: "idle", retry }
-  const named = name.status !== "pending"
-  if (lookup.status === "answered" && named) {
-    const facts = addressFacts(
-      address,
-      lookup.value,
-      name.status === "ready" ? name.value : undefined,
-      { records: withdrawals.records, read: withdrawals.hydrated },
-      { records: contacts.records, read: contacts.loaded && !contacts.failed },
-      funders,
-    )
-    return { kind: "read", facts, retry }
-  }
-  if (lookup.status === "failed" || (lookup.status === "waiting" && lookup.late)) {
-    return { kind: "timeout", retry }
-  }
-  return { kind: "checking", retry }
 }

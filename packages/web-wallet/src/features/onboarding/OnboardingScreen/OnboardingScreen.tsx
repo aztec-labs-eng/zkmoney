@@ -40,7 +40,7 @@ import {
 } from "../../paylink/ticketContinuation"
 import type { PaylinkKit } from "../../paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
+import { useActiveWithdrawalFee } from "../../withdraw/useActiveWithdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"

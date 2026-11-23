@@ -9,11 +9,8 @@ import {
   type FasterWithdrawal,
   type WithdrawalEta,
 } from "./useFasterWithdrawal"
-import {
-  WithdrawalSpeedChecking,
-  WithdrawalSpeedPicker,
-  type WithdrawalSpeed,
-} from "./WithdrawalSpeedPicker"
+import { WithdrawalSpeedChecking, WithdrawalSpeedPicker } from "./WithdrawalSpeedPicker"
+import type { WithdrawalSpeed } from "./withdrawalSpeed"
 import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
