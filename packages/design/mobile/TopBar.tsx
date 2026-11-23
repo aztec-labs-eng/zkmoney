@@ -1,12 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import { Animated, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { Backdrop } from "./Backdrop"
 import { layer, layout, size, space } from "./tokens"
 import { themedStyles } from "./theme"
 
 /**
  * The phone shell's top bar, floating over the page: the menu's button and the search. It fills in
- * once the page scrolls under it.
+ * once the page scrolls under it, with the page's color and grain.
  */
 export function TopBar({ scrolled, children }: { scrolled: boolean; children: ReactNode }) {
   const styles = useStyles()
@@ -25,7 +26,9 @@ export function TopBar({ scrolled, children }: { scrolled: boolean; children: Re
       <Animated.View
         pointerEvents="none"
         style={[styles.fill, { height: top + size.iconButton + space[16], opacity: fill }]}
-      />
+      >
+        <Backdrop />
+      </Animated.View>
       <View style={[styles.bar, { paddingTop: top }]}>{children}</View>
     </>
   )
@@ -38,6 +41,7 @@ const useStyles = themedStyles(({ color }) => ({
     left: 0,
     right: 0,
     zIndex: layer.topBar,
+    overflow: "hidden",
     backgroundColor: color.topBarFill,
   },
   bar: {

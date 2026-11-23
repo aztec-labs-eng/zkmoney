@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react"
 import {
   StyleSheet,
   useColorScheme,
@@ -5,29 +6,59 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native"
-import type { Theme } from "../core/src/tokens"
-import { palettes, type Palette } from "./tokens"
+import { themes, type Theme } from "../core/src/tokens"
+import { backgrounds, palettes, type Background, type Palette } from "./tokens"
 
-/** The theme the phone's appearance picks: light when it is set to light, dark otherwise. */
-function useTheme(): Theme {
+/**
+ * The theme on screen: light when the app shows light, dark otherwise. The app follows the phone's
+ * appearance unless its Settings force one, which it does through React Native's `Appearance`.
+ */
+export function useTheme(): Theme {
   return useColorScheme() === "light" ? "light" : "dark"
 }
 
-/** The palette of the theme the phone's appearance picks. */
+let background: Background = "flat"
+const listeners = new Set<() => void>()
+
+/**
+ * Sets the page's background for every component, as the app's Settings pick it. The app sets it
+ * before its first frame; until then, components draw the flat page.
+ */
+export function setBackground(next: Background) {
+  if (next === background) return
+  background = next
+  for (const listener of listeners) listener()
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+/** The page's background on screen. */
+export function useBackground(): Background {
+  return useSyncExternalStore(subscribe, () => background)
+}
+
+/** The palette of the theme and background on screen. */
 export function usePalette(): Palette {
-  return palettes[useTheme()]
+  return palettes[useTheme()][useBackground()]
 }
 
 /**
- * A hook that gives a component its styles in the theme the phone's appearance picks. `build`
- * runs once for each theme, when the module loads.
+ * A hook that gives a component its styles in the theme and background on screen. `build` runs once
+ * for each theme and background, when the module loads.
  */
 export function themedStyles<T extends Record<string, ViewStyle | TextStyle | ImageStyle>>(
   build: (palette: Palette) => T,
 ) {
-  const sheets: Readonly<Record<Theme, T>> = {
-    dark: StyleSheet.create(build(palettes.dark)),
-    light: StyleSheet.create(build(palettes.light)),
-  }
-  return (): T => sheets[useTheme()]
+  const sheets = Object.fromEntries(
+    themes.map((theme) => [
+      theme,
+      Object.fromEntries(
+        backgrounds.map((under) => [under, StyleSheet.create(build(palettes[theme][under]))]),
+      ),
+    ]),
+  ) as Readonly<Record<Theme, Readonly<Record<Background, T>>>>
+  return (): T => sheets[useTheme()][useBackground()]
 }
