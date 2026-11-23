@@ -9,7 +9,11 @@ import type {
   ContractServiceOptions,
   IContractServiceStorage,
   Network,
+  ObsidionAccount,
 } from "@obsidion/sdk"
+import type { Chain, Hex, WalletClient } from "viem"
+import type { AccountRecord } from "../account/account"
+import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
   contractServiceFactory,
   manifestGate,
@@ -23,7 +27,7 @@ import { createClock } from "../store/clock"
 import { openDatabase, type Database, type DatabaseBackend, type Write } from "../store/database"
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
-import type { Namespace } from "../session/session"
+import type { Namespace, Session } from "../session/session"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
@@ -68,13 +72,46 @@ export interface SessionHolder {
   clearSessionEverywhere(rollupVersion: string): Promise<void>
   /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
   stageSignedOutKeys(w: Write, keepPointers: boolean): void
+  /** The session over `account` that a sign-in hands off to: the page makes it current. */
+  handOff(session: Session, account: ObsidionAccount): Session
+  /** The committed account's record, read from the session that serves it. */
+  signedInAccount(session: Session): AccountRecord
+  /** Whether `session` still serves the account the device committed. */
+  stillCommitted(session: Session): boolean
+  /** Whether the device committed an account this page does not serve. */
+  servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
+  /** Saves the committed account's identity; it stops once `stillOwns` says the page moved on. */
+  saveIdentity(
+    page: Session["page"],
+    identity: WalletIdentity,
+    stillOwns?: () => boolean,
+  ): Promise<void>
+  /**
+   * The identity a signed-in device holds: null when no passkey on it opened a wallet under
+   * `rpId`, undefined while the identity loads or after it failed.
+   */
+  enteredIdentity(
+    identity: IdentityView,
+    passkeyMap: string | null,
+    rpId: string,
+  ): WalletIdentity | null | undefined
+  /** Reloads the page when another tab switched the device to an account other than `l2Address`. */
+  reloadIfSessionSwitched(session: Session, l2Address: string): boolean
 }
 
 /** Where the front goes when the wallet leaves the page. */
 export interface Navigation {
   /** Leaves for sign-in with a full reload. */
   leavePage(): Promise<void>
+  /** Leaves for `path` with a full reload. */
+  leaveTo(path: string): Promise<void>
 }
+
+/**
+ * Moves between the front's screens, which a screen hands the flow it runs: `replace` swaps the
+ * current entry, and `state` rides with the move.
+ */
+export type Navigate = (to: string, options?: { replace?: boolean; state?: unknown }) => void
 
 /** This tab's stash, which outlives its reload; it throws where the tab has no storage. */
 export interface TabStash {
@@ -91,12 +128,125 @@ export interface PlatformErrors {
   sessionChanged(): Error
   /** The asserted passkey derives a different account than the one the claim was started with. */
   passkeyMismatch(): Error
+  /** Shows a failure the user can report; `context` names the step, as in "registration:fund". */
+  report(
+    error: unknown,
+    context: string,
+    options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
+  ): void
+  /** Shows a known failure in the front's own words, with nothing to report. */
+  notice(notice: { title: string; message: string }): void
+  /** The words a failure shows, with the front's fallback for one it has no words for. */
+  message(error: unknown): string
+  /** A `WalletError`'s words, its data filled in; undefined for any other error. */
+  words(error: unknown): string | undefined
 }
+
+/** An analytics event's properties: flat values only. */
+export type TelemetryProps = Record<string, string | number | boolean | undefined>
 
 /** What the front reports of the wallet's work. */
 export interface PlatformTelemetry {
   /** Hears a key's commit: a backup passkey's sign-in reports that it succeeded. */
   keyCommitted(key: { credentialId: string; pubkey: string }): void
+  /** Sends a product event. */
+  event(name: string, props?: TelemetryProps): void
+  /** Sends a signup funnel event, with the visit's landing attribution where the front adds it. */
+  onboardingEvent(name: string, props?: TelemetryProps): void
+  /** Reports the first page a visitor with no account sees in a tab, once per tab. */
+  landing(page: string): void
+  /** The analytics code a failure reports under. */
+  failureCode(error: unknown): string
+  /** True the first time this tab asks for `name`, and false after. */
+  firstInTab(name: string): boolean
+  /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
+  lapTimer(): () => number
+}
+
+/** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
+export type RememberedAccount = {
+  credentialId: string
+  /** Raw 64-byte `x‖y` as lowercase hex without `0x`, the candidate form a pinned sign-in takes. */
+  pubkeyHex: string
+  l2Address: string
+  usertag: string
+  /** The row's passkey opens the wallet through its envelope, so the screen can label it. */
+  backup: boolean
+}
+
+/**
+ * A key of a wallet's set, with the device's record that opens the wallet with it, when it holds
+ * one, as a sign-in names the key. `K` is the front's record of a key.
+ */
+export type WalletKey<K = unknown> = { pubkeyHex: string; record?: K }
+
+/**
+ * The front's map of the passkeys this device opened wallets with, read from the device's stored
+ * `map`. `K` names the front's own record of a key, which the engine passes through.
+ */
+export interface IdentityMap<K = unknown> {
+  /** The accounts the sign-in screen offers under `rpId`. */
+  candidates(map: string | null, rpId: string): RememberedAccount[]
+  /** The same rows from the device's other rollups, roots only. */
+  retiredCandidates(rpId: string): Promise<RememberedAccount[]>
+  /** The tag the device's record for `credentialId` names under `rpId`. */
+  usertagFor(map: string | null, rpId: string, credentialId: string): string | undefined
+  /** The keys of the set `credentialId`'s record names, in its order, when it opens a wallet. */
+  walletKeysFor(map: string | null, rpId: string, credentialId: string): WalletKey<K>[] | undefined
+  /** The authenticator the device recorded for the passkey holding `pubkeyHex`. */
+  authenticatorFor(
+    map: string | null,
+    pubkeyHex: string,
+  ): { prfAaguid?: string; usedAt?: number } | undefined
+  /** Whether any passkey on the device opened a wallet under `rpId`. */
+  hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
+}
+
+/**
+ * What a record-anchored mismatch means for the UI. `wrong-key` is a certain wrong key on this
+ * computer — a `this-device` answer whose bound slot was evaluated and still did not derive the
+ * recorded address; `not-reproduced` is the weaker "this attempt didn't open it", the copy a re-run
+ * or another device may still fix.
+ */
+export type MismatchVerdict = "wrong-key" | "not-reproduced"
+
+/** Which device answered and its class, kept beside a recovery result the plain result drops. */
+export type Observation = {
+  credentialId: string
+  attachment?: "platform" | "cross-platform"
+  /** The provider this device's record names for the credential, when it holds one. */
+  recordAaguid?: string
+}
+
+/** What the front's auth service puts on the errors a sign-in ends in. */
+export interface AuthErrors {
+  /** A stored-address mismatch's verdict. */
+  mismatchVerdict(error: unknown): MismatchVerdict | undefined
+  /** The observation a recovery's error carries. */
+  observed(error: unknown): Observation | undefined
+  /** The hinted key is not one the assertion's signature recovers to. */
+  isHintedKeyMismatch(error: unknown): boolean
+}
+
+/** A signing client over the front's connected L1 wallet, on the chain a call asked for. */
+export interface L1Clients {
+  walletClient: WalletClient
+  account: Hex
+  chain: Chain
+}
+
+/** The front's connected L1 wallet, and how the failures of its calls read. */
+export interface PlatformL1Wallet {
+  /** A signing client on `chainId`, sending from `from` or the wallet's account. */
+  clients(chainId: number, from?: Hex): Promise<L1Clients>
+  /** The wallet disconnected during the call. */
+  isDisconnect(error: unknown): boolean
+  /** The user refused the call in the wallet. */
+  isRejection(error: unknown): boolean
+  /** The wallet is on another chain than the call asked for. */
+  isWrongNetwork(error: unknown): boolean
+  /** The front refused the call while its wallet prompt was already open. */
+  isPromptOpen(error: unknown): boolean
 }
 
 /** The origins a shared link opens on. */
@@ -130,6 +280,9 @@ export interface WalletPlatform {
   errors: PlatformErrors
   telemetry: PlatformTelemetry
   links: LinkOrigins
+  identityMap: IdentityMap
+  authErrors: AuthErrors
+  l1Wallet: PlatformL1Wallet
 }
 
 /** The resolved config the page's engine reads. */

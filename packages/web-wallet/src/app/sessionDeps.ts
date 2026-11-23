@@ -73,7 +73,7 @@ import {
   type PageSessionDeps,
   type PageSessions,
 } from "../session/session"
-import { browserHost } from "./browserHost"
+import { browserHost, browserL1Wallet } from "./browserHost"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -219,7 +219,11 @@ export function openPage(
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
   } = {},
 ): Page {
-  const platform = browserPlatform(config.network, pace, browserHost())
+  const wagmi = wagmiConfig(config)
+  const platform = browserPlatform(config.network, pace, {
+    ...browserHost(),
+    l1Wallet: browserL1Wallet(wagmi),
+  })
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
@@ -240,7 +244,6 @@ export function openPage(
     oxideClient: () => valueOf(contractService)?.getOxideClient(),
   })
   const { wallet } = engine
-  const wagmi = wagmiConfig(config)
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
   const noirWasm = pageNoirWasm()
