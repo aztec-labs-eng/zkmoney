@@ -18,8 +18,8 @@ import errorWords from "../../errors/catalog.copy"
 /** Where a record's terms change. */
 type TermsWriter = Pick<RegistrationStore, "apply">
 
+export { askedTotal } from "./askRules"
 export {
-  askedTotal,
   floorExceedsAsk,
   quotedRegistrationKind,
   registrationKind,
@@ -35,6 +35,7 @@ export {
   type RegistrationOffer,
   type RegistrationQuote,
 } from "./registrationAsk"
+import { askRules } from "./askRules"
 import {
   registrationOffer,
   reportShortAsk,
@@ -70,7 +71,7 @@ export function claimTerms(
 export function receivedClaimTerms(claim: Pick<NameClaimResponse, "hold" | "terms">) {
   const terms = claimTerms(claim)
   const signed = signedSchedule(terms)
-  if (signed) reportShortAsk(signed)
+  if (signed) reportShortAsk(askRules, signed)
   return terms
 }
 

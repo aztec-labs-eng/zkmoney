@@ -14,7 +14,7 @@ import {
   registrationTagConfirmed,
   type RegistrationReads,
 } from "./openRegistration"
-import { hasCustody } from "./webRegistration"
+import { hasCustody } from "./admission"
 
 /** Claims `tag` over `replaced`, at a new address. */
 export type ClaimOver = (

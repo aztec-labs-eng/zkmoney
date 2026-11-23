@@ -127,10 +127,14 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
-  sponsoredRail,
 } from "../features/registration/registrationTasks"
-import type { RailQuery } from "../features/registration/sponsoredRailReadiness"
-import { buildWebDetectionDeps } from "../features/registration/webRegistration"
+import { healRegistrationDeposits } from "../features/registration/registrationDepositSeed"
+import {
+  registrationCandidates,
+  seedRegistrationCandidates,
+} from "../features/registration/registrationRederive"
+import { sponsoredRail, type RailQuery } from "../features/registration/sponsoredRailReadiness"
+import { buildWebDetectionDeps, runDetectionTick } from "../features/registration/webRegistration"
 import { movesPorts, shareRescanTokens } from "../features/savings/movesSession"
 import { NO_SAVINGS, savingsLine } from "../features/savings/savingsLine"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
@@ -503,20 +507,23 @@ export function sessionFront(
       ),
       paylinks.task,
       claim,
-      movedAccountCatchUp({
-        session: {
-          ...session,
-          auth: page.auth,
-          device: page.device,
-          database: deps.database,
-          sessionLock: page.sessionLock,
-          namespace,
-          page,
+      movedAccountCatchUp(
+        {
+          session: {
+            ...session,
+            auth: page.auth,
+            device: page.device,
+            database: deps.database,
+            sessionLock: page.sessionLock,
+            namespace,
+            page,
+          },
+          wallet,
+          account,
+          contractService,
         },
-        wallet,
-        account,
-        contractService,
-      }),
+        page.registrationDeps.catchUp,
+      ),
       ...(metadataRecordState
         ? [oldVersionsByRecord({ account, record: metadataRecordState, milestones })]
         : []),
@@ -679,12 +686,15 @@ export function sessionFront(
   const registrationReads = keyedService("registrationReads", { retry: "manual" }, () =>
     buildWebDetectionDeps(session.page.config, registrationBroadcasts),
   )
+  const engine = page.registrationDeps
   const detection = registrationDetection(
+    engine,
     session.registrations,
     registrationReads,
     session.page.now,
+    runDetectionTick,
   )
-  const entering = registrationIdentity({
+  const entering = registrationIdentity(engine, {
     registrations: session.registrations,
     sipaDeposits,
     identity: session.identity,
@@ -695,7 +705,7 @@ export function sessionFront(
     save: (identity) => saveIdentity(deps.page, identity),
   })
   const recovery = registrationRecovery(registrationBroadcasts)
-  const refunds = registrationRefunds({ ...registrationBroadcasts, recovery })
+  const refunds = registrationRefunds(engine, { ...registrationBroadcasts, recovery })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
@@ -711,7 +721,7 @@ export function sessionFront(
     await session.registrations.confirmTag(record.sipaAddress)
     wakeBroadcasts()
   }
-  const entry = registrationEntry({
+  const entry = registrationEntry(engine, {
     ...pricing,
     registrations: session.registrations,
     sipaDeposits,
@@ -777,8 +787,10 @@ export function sessionFront(
     entry,
     ...(account
       ? [
-          registrationRederive({ wallet }, registrationBroadcasts),
-          registrationHeal({ wallet }, registrationBroadcasts),
+          registrationRederive(engine, { wallet }, registrationBroadcasts, (...args) =>
+            registrationCandidates(...args).then((c) => seedRegistrationCandidates(c)),
+          ),
+          registrationHeal(engine, { wallet }, registrationBroadcasts, healRegistrationDeposits),
         ]
       : []),
     ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),

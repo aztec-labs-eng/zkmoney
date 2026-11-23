@@ -17,11 +17,9 @@ import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import { getContractAddress, type Address } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { flush, later, sessions, table } from "../../../front-core/test/engine/taskTable"
-import {
-  catchUpMovedAccount,
-  movedAccountCatchUp,
-  type CatchUpDeps,
-} from "../../src/app/movedAccountCatchUp"
+import { catchUpMovedAccount, movedAccountCatchUp } from "../../src/app/movedAccountCatchUp"
+import { pageRegistrationDeps } from "../../src/app/registrationDeps"
+import type { RegistrationDeps } from "../../src/features/registration/registrationTasks"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
@@ -96,7 +94,8 @@ const generations = (): OxideIdentityDeps => ({
   ],
 })
 
-const deps: CatchUpDeps = {
+const deps: RegistrationDeps["catchUp"] = {
+  ...pageRegistrationDeps().catchUp,
   sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
   generations: h.generations,
   readAuthKeys: (_page, account) => h.authKeys(account),

@@ -21,6 +21,7 @@ import {
   type PrimedReads,
 } from "@obsidion/front-core"
 import { browserHost } from "../../src/app/browserHost"
+import { pageRegistrationDeps } from "../../src/app/registrationDeps"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
@@ -199,6 +200,7 @@ export function testPage(
       startedAt: performance.timeOrigin,
       theme,
     })),
+    registrationDeps: lazy(pageRegistrationDeps),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

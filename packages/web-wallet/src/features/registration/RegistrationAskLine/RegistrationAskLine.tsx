@@ -11,6 +11,7 @@ import {
   termsUnpriced,
   useRegistrationTerms,
 } from "../registrationTerms"
+import { askRules } from "../askRules"
 import { useRegistrationPricing } from "../registrationPricing"
 import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
@@ -56,8 +57,8 @@ export function useRegistrationAsk(): RegistrationAsk | null {
     unsignedFallback ? chainAmounts ?? undefined : undefined,
     record.fee !== undefined ? BigInt(record.fee) : undefined,
   )
-  const kind = quotedRegistrationKind(feeWaived, schedule)
-  const quote = kind && registrationQuote(schedule, kind)
+  const kind = quotedRegistrationKind(askRules, feeWaived, schedule)
+  const quote = kind && registrationQuote(askRules, schedule, kind)
   const total = quote?.total
   const floor = quote?.floor
   const seen = watch.balance > recorded ? watch.balance : recorded

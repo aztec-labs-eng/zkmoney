@@ -6,9 +6,22 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import type { QueryState, ReadonlyStore } from "@obsidion/front-core"
+import {
+  bestEffort,
+  within,
+  type QueryEntry,
+  type QueryState,
+  type ReadonlyStore,
+  type Service,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { claimSponsorContext } from "./claimSponsorship"
+import {
+  waitForRegistrationMessage,
+  type ContractService,
+  type ObsidionAccount,
+  type ObsidionWallet,
+} from "@obsidion/sdk"
+import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
 import { RAIL_REGISTERED } from "./rails"
 import { useSession } from "../../session/session"
@@ -57,4 +70,48 @@ export function useSponsoredRailReadFailed(): boolean {
     const waiting = railPendingOf(s)
     return !!waiting && waiting.pending === "read-error"
   })
+}
+
+const RAIL_RECHECK_MS = 12_000
+
+/**
+ * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
+ * subscribe to it. Asked again while pending and subscribed, so a held screen opens on its own; a
+ * message the rollup has yet to import is waited on through the node, then asked again.
+ */
+export function sponsoredRail(
+  needs: {
+    wallet: Service<ObsidionWallet>
+    account: Service<ObsidionAccount>
+    contractService: Service<ContractService>
+  },
+  session: ClaimSponsorDeps["session"],
+  rail = { read: sponsoredRailPending, imported: waitForRegistrationMessage },
+): QueryEntry<RegistrationPending | false> {
+  return session.page.query<[], RegistrationPending | false>("sponsoredRail", {
+    async load(signal) {
+      const [wallet, account, contractService] = await Promise.all([
+        needs.wallet.ready(signal),
+        needs.account.ready(signal),
+        needs.contractService.ready(signal),
+      ])
+      const read = () =>
+        within(rail.read({ session, wallet, account, contractService }), "sponsoredRail", {
+          signal,
+        })
+      const waiting = await read()
+      if (!waiting || waiting.pending !== "import") return waiting
+      const timeoutSeconds = RAIL_RECHECK_MS / 1000
+      const imported = rail.imported(
+        wallet.node,
+        waiting.messageHash,
+        { timeoutSeconds },
+        wallet.pace,
+      )
+      await bestEffort("timeout", within(imported, "registration message", { signal }))
+      return read()
+    },
+    poll: RAIL_RECHECK_MS,
+    final: (waiting) => waiting === false,
+  })()
 }

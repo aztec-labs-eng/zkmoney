@@ -12,9 +12,19 @@
  * A leaf: no React, no viem, no sdk, so the quote rules are reachable from anywhere that prices a
  * registration without dragging a wallet runtime in behind them.
  */
-import { REGISTRATION_ASK_DEPOSIT_TOTAL, registrationFloor } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationKind, RegistrationSchedule } from "@obsidion/core/types"
+
+/**
+ * What the quote rules read of their front: what its build asks each kind to deposit, the setting
+ * that overrides that ask, and core's `registrationFloor`, which Hermes cannot load.
+ */
+export interface AskRules {
+  /** What a registration of `kind` is asked to deposit here, in base units. */
+  askedTotal(kind: RegistrationKind): bigint
+  /** Where `kind`'s ask is set, named in the report a short ask raises. */
+  askOverrideName(kind: RegistrationKind): string
+  registrationFloor(schedule: RegistrationSchedule): bigint
+}
 
 /** The shape both a fresh NameClaim and the stored terms share: the signed schedule, or nothing. */
 type ClaimTerms = { fee?: string; minDeposit?: string } | null | undefined
@@ -67,54 +77,6 @@ export function signedWithoutSchedule(
   return signedSchedule(terms) === undefined
 }
 
-function bigintEnv(raw: string | undefined, fallback: bigint): bigint {
-  if (!raw) return fallback
-  try {
-    return BigInt(raw)
-  } catch {
-    return fallback
-  }
-}
-
-/** A kind no branch here prices. Unreachable while every switch below stays exhaustive. */
-function unpricedKind(kind: never): never {
-  throw new WalletError("invariant", `no registration ask is defined for kind ${String(kind)}`)
-}
-
-/** Name of the env var that overrides one kind's asked total, for the misconfiguration report. */
-function askOverrideName(kind: RegistrationKind): string {
-  switch (kind) {
-    case "earned_tag":
-      return "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL"
-    case "standard":
-      return "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL"
-    default:
-      return unpricedKind(kind)
-  }
-}
-
-// Read as literals: Vite substitutes `import.meta.env.X` at build time, and a computed key is not
-// substituted at all.
-function askOverride(kind: RegistrationKind): string | undefined {
-  switch (kind) {
-    case "earned_tag":
-      return import.meta.env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL
-    case "standard":
-      return import.meta.env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL
-    default:
-      return unpricedKind(kind)
-  }
-}
-
-/**
- * What a registration of `kind` is asked to deposit here, in base units:
- * `VITE_REGISTRATION_ASK_DEPOSIT_TOTAL` / `VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL` else the
- * core constant. A build-time figure, so every prompt has it before any read lands.
- */
-export function askedTotal(kind: RegistrationKind): bigint {
-  return bigintEnv(askOverride(kind), REGISTRATION_ASK_DEPOSIT_TOTAL[kind])
-}
-
 /**
  * The one place the earned schedule's two other names become the kind: `reduced` on the claim
  * server's wire terms, `feeWaived` on the stored record.
@@ -127,8 +89,12 @@ export function registrationKind(earned: boolean | undefined): RegistrationKind 
  * A signed schedule whose floor outgrew what its kind is asked to deposit. Nothing here can quote
  * it: the prompt would name a figure the registry refuses.
  */
-export function floorExceedsAsk(schedule: RegistrationSchedule, kind: RegistrationKind): boolean {
-  return registrationFloor(schedule) > askedTotal(kind)
+export function floorExceedsAsk(
+  rules: AskRules,
+  schedule: RegistrationSchedule,
+  kind: RegistrationKind,
+): boolean {
+  return rules.registrationFloor(schedule) > rules.askedTotal(kind)
 }
 
 /**
@@ -137,12 +103,13 @@ export function floorExceedsAsk(schedule: RegistrationSchedule, kind: Registrati
  * would refuse the earned one. With no schedule at all the hint stands, since the ask needs none.
  */
 export function quotedRegistrationKind(
+  rules: AskRules,
   feeWaived: boolean | undefined,
   schedule: RegistrationSchedule | undefined,
 ): RegistrationKind {
   if (feeWaived !== true) return "standard"
   if (schedule === undefined) return "earned_tag"
-  return floorExceedsAsk(schedule, "earned_tag") ? "standard" : "earned_tag"
+  return floorExceedsAsk(rules, schedule, "earned_tag") ? "standard" : "earned_tag"
 }
 
 /** The figures a registration prompt needs, priced apart. */
@@ -159,13 +126,13 @@ export interface RegistrationQuote {
  * A schedule whose floor outgrew the standard ask is misconfigured; each one read or signed says
  * so. An earned ask under the floor is quoted on the standard schedule instead.
  */
-export function reportShortAsk(schedule: RegistrationSchedule): void {
-  const floor = registrationFloor(schedule)
-  const total = askedTotal("standard")
+export function reportShortAsk(rules: AskRules, schedule: RegistrationSchedule): void {
+  const floor = rules.registrationFloor(schedule)
+  const total = rules.askedTotal("standard")
   if (floor > total)
     console.error(
       `the standard registration deposit this build asks for (${total}) does not cover this ` +
-        `deployment's floor (${floor}); raise ${askOverrideName("standard")}`,
+        `deployment's floor (${floor}); raise ${rules.askOverrideName("standard")}`,
     )
 }
 
@@ -178,12 +145,13 @@ export function reportShortAsk(schedule: RegistrationSchedule): void {
  * reports; this quotes the floor rather than a figure the registry refuses.
  */
 export function registrationQuote(
+  rules: AskRules,
   schedule: RegistrationSchedule | undefined,
   kind: RegistrationKind = "standard",
 ): RegistrationQuote {
-  const total = askedTotal(kind)
+  const total = rules.askedTotal(kind)
   if (schedule === undefined) return { total }
-  const floor = registrationFloor(schedule)
+  const floor = rules.registrationFloor(schedule)
   if (floor > total) return { total: floor, fee: schedule.fee, floor }
   return { total, fee: schedule.fee, floor }
 }
