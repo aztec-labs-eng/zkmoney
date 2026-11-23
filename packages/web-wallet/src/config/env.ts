@@ -30,6 +30,7 @@ import {
   tryNormalizeEndpoint,
   type EndpointKind,
   type EndpointOverrides,
+  type RelayedKind,
 } from "./endpointOverrides"
 import { getDesktopL1Bridge } from "../platform/desktopBridge"
 import {
@@ -769,7 +770,7 @@ export function ohttpFetchOf(config: WebWalletConfig): typeof fetch | undefined 
 /** The OHTTP fetch for an endpoint the build or profile chose. A URL the user set goes direct. */
 export function endpointFetch(
   config: WebWalletConfig,
-  kind: EndpointKind,
+  kind: RelayedKind,
 ): typeof fetch | undefined {
   const fetchImpl = ohttpFetchOf(config)
   return fetchImpl && config.endpoints[kind].isDefault ? fetchImpl : undefined

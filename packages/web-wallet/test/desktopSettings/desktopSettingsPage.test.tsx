@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { DesktopSettingsState } from "../../src/desktopSettings/state"
+import { setBakedOhttpPin } from "../fixtures/bakedConfigProfile"
 
 vi.hoisted(() => {
   process.env.TZ = "America/Los_Angeles"
@@ -32,6 +33,7 @@ vi.mock("@obsidion/web-ds", () => ({
 }))
 
 const { DesktopSettingsScreen } = await import("../../src/desktopSettings/DesktopSettingsScreen")
+const { RELAYED_KINDS } = await import("../../src/config/endpointOverrides")
 
 const RECORD = "webwallet.endpoints"
 const SHAPED = "https://cdn.example/profiles/v5/current.json"
@@ -106,6 +108,7 @@ beforeEach(() => {
   )
 })
 afterEach(async () => {
+  setBakedOhttpPin(undefined)
   await act(async () => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
@@ -161,4 +164,16 @@ describe("saving", () => {
     await act(async () => answer())
     expect(leave()).toBe(false)
   })
+})
+
+it.each([
+  ["a build that pins a relay", {}, [...RELAYED_KINDS]],
+  ["a build that pins none", undefined, []],
+])("on %s, the relayed fields say a custom address goes direct", async (_, pin, kinds) => {
+  setBakedOhttpPin(pin)
+  await mount()
+  const noted = [...container.querySelectorAll("[data-testid^='endpoints-direct-']")].map((el) =>
+    el.getAttribute("data-testid")!.replace("endpoints-direct-", ""),
+  )
+  expect(noted).toEqual(kinds)
 })

@@ -143,7 +143,9 @@ degrade in these ways:
   relaunch stays pending and the page tells the user to restart the app; quitting still works. The
   pipe makes Chrome report `navigator.webdriver` as true to every page of the wallet's profile.
   `npm run test:chrome` runs the relaunch against this machine's Chrome and checks that a value
-  stored just before it survives; run it on each platform before a release.
+  stored just before it survives. It then checks that a page the launcher serves can POST
+  `message/ohttp-req` to a relay that answers CORS with `*`: the page posts to the OHTTP relay
+  itself, and the launcher forwards nothing. Run it on each platform before a release.
 - **Config profile — fetched every launch, with the build's own copy as the fallback.** The wallet
   resolves its contract addresses from the config profile named by the baked
   `VITE_CONFIG_PROFILE_URL` on every launch. The bundle also carries the document as it was served

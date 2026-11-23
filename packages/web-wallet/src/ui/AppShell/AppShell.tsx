@@ -52,8 +52,8 @@ import { activePath } from "./activePath"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
- * `notice` is a persistent strip every route shares (inside the design-system root, so it is
- * styled like the rest of the wallet).
+ * `notice` holds the persistent strips every route shares (inside the design-system root, so they
+ * are styled like the rest of the wallet).
  */
 export function AppShell({ notice }: { notice?: ReactNode }) {
   // Every route reads the session, which boot opens before the first render.

@@ -10,6 +10,9 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils"
 import { deviceStorage } from "../platform/storage/rollupStorage"
 
 export type EndpointKind = "node" | "sourceNode" | "l1Rpc" | "enclave"
+/** The kinds a pinned build sends through the private relay while their URL is the default. */
+export const RELAYED_KINDS = ["node", "l1Rpc"] as const satisfies readonly EndpointKind[]
+export type RelayedKind = (typeof RELAYED_KINDS)[number]
 /** A key is only ever stored and read beside the node URL it was saved with. */
 export type EndpointOverrides = Partial<Record<EndpointKind, string>> & { nodeApiKey?: string }
 /** What the editor submits; an empty or absent value means no override. */

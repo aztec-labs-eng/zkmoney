@@ -54,7 +54,7 @@ import { useStartAssets, useSession } from "./session/session"
 import { BackupRotationMount } from "./features/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/AppShell/AppShell"
-import { BakedProfileNotice, CustomProfileNotice } from "./ui/ConfigNotice"
+import { ConfigNotices } from "./ui/ConfigNotice"
 import { BootErrorScreen } from "./ui/BootErrorScreen"
 import { PreBootRouterBridge, type PreBoot } from "./session/preBoot"
 import {
@@ -341,19 +341,14 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                         element={
                           <AppShell
                             notice={
-                              boot.bootedFromBakedProfile && boot.bakedProfile ? (
-                                <BakedProfileNotice
-                                  publishedAt={boot.bakedProfile.publishedAt}
-                                  forced={boot.bakedProfile.forced}
-                                  expired={boot.bakedProfile.expired}
-                                  settingsPath={getDesktopSettingsPath() ?? undefined}
-                                />
-                              ) : boot.customProfileUrl ? (
-                                <CustomProfileNotice
-                                  url={boot.customProfileUrl}
-                                  settingsPath={getDesktopSettingsPath() ?? undefined}
-                                />
-                              ) : undefined
+                              <ConfigNotices
+                                bakedProfile={
+                                  boot.bootedFromBakedProfile ? boot.bakedProfile : undefined
+                                }
+                                customProfileUrl={boot.customProfileUrl}
+                                relayDegraded={page.config.ohttp?.degraded === true}
+                                settingsPath={getDesktopSettingsPath() ?? undefined}
+                              />
                             }
                           />
                         }

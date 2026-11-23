@@ -12,9 +12,11 @@ import {
   storableOverride,
   tryNormalizeEndpoint,
   writeEndpointOverrides,
+  RELAYED_KINDS,
   type EndpointKind,
   type EndpointOverrides,
 } from "../config/endpointOverrides"
+import relayCopy from "./relay.copy"
 
 type Field = {
   kind: EndpointKind
@@ -24,10 +26,21 @@ type Field = {
   /** Shown when the host does not know the default's address. */
   placeholder: string
   hints: string[]
+  /** In place of `hints` when a custom address would leave the private relay. */
+  directHints?: string[]
 }
 
 const BUILT_IN = "Leave blank to use the address built into the app"
 const CONFIGURED = "Leave blank to use the address in zk.money's configuration"
+
+const NODE_ROLE =
+  "How the wallet reads the Aztec Network and sends transactions. Any node serving the same network works."
+const NODE_OPERATOR =
+  "The node's operator sees your IP address and can tell which transactions your wallet sends and receives, but not what is in them."
+const NODE_SWITCH =
+  "Switching starts a fresh sync of your history for this node. Your history on the default node is kept."
+const RPC_ROLE =
+  "How the wallet reads Ethereum. Any provider's endpoint works, including one you pay for."
 
 /** The node comes first, with its key; the old network's node follows it. */
 const FIELDS: Field[] = [
@@ -36,11 +49,8 @@ const FIELDS: Field[] = [
     label: "Aztec node URL",
     short: "node",
     placeholder: BUILT_IN,
-    hints: [
-      "How the wallet reads the Aztec Network and sends transactions. Any node serving the same network works.",
-      "The node's operator sees your IP address and can tell which transactions your wallet sends and receives, but not what is in them.",
-      "Switching starts a fresh sync of your history for this node. Your history on the default node is kept.",
-    ],
+    hints: [NODE_ROLE, NODE_OPERATOR, NODE_SWITCH],
+    directHints: [NODE_ROLE, relayCopy.directNode, NODE_SWITCH],
   },
   {
     kind: "sourceNode",
@@ -57,9 +67,8 @@ const FIELDS: Field[] = [
     label: "Ethereum RPC URL",
     short: "RPC",
     placeholder: BUILT_IN,
-    hints: [
-      "How the wallet reads Ethereum. Any provider's endpoint works, including one you pay for.",
-    ],
+    hints: [RPC_ROLE],
+    directHints: [RPC_ROLE, relayCopy.direct],
   },
   {
     kind: "enclave",
@@ -192,18 +201,23 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
   return { values, apiKey, keyWithheld, baseline, errors, keyError, valid, dirty, edit, commit }
 }
 
+const RELAYED: ReadonlySet<EndpointKind> = new Set(RELAYED_KINDS)
+
 /**
  * The fields. `defaults` holds the host of each default the wallet dials, for its placeholder; a
- * kind it lacks shows the fixed text instead.
+ * kind it lacks shows the fixed text instead. `relayed` marks a build whose defaults go through
+ * the private relay.
  */
 export function EndpointFields({
   editor,
   defaults = {},
   disabled = false,
+  relayed = false,
 }: {
   editor: EndpointEditor
   defaults?: Partial<Record<EndpointKind, string>>
   disabled?: boolean
+  relayed?: boolean
 }) {
   const { values, apiKey, keyWithheld, baseline, errors, keyError, edit } = editor
   return (
@@ -212,6 +226,7 @@ export function EndpointFields({
         const id = `endpoint-${field.kind}`
         const error = errors[field.kind]
         const host = defaults[field.kind]
+        const hints = (relayed && RELAYED.has(field.kind) && field.directHints) || field.hints
         return (
           <Fragment key={field.kind}>
             <div className="ww-endpoints__field">
@@ -251,8 +266,14 @@ export function EndpointFields({
                   {error}
                 </p>
               )}
-              {field.hints.map((hint) => (
-                <p key={hint} className="ww-endpoints__note">
+              {hints.map((hint) => (
+                <p
+                  key={hint}
+                  className="ww-endpoints__note"
+                  data-testid={
+                    field.hints.includes(hint) ? undefined : `endpoints-direct-${field.kind}`
+                  }
+                >
                   <Icon name="info-circle" size={14} color="var(--text-secondary)" />
                   <span>{hint}</span>
                 </p>
