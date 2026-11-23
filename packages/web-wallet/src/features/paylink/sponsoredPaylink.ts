@@ -105,7 +105,7 @@ import {
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {

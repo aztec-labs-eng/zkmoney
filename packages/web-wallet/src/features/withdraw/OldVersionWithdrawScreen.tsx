@@ -34,7 +34,7 @@ import {
 } from "../migration/oldVersionWithdraw"
 import { openMigrationDialog } from "../migration/migrationDialog"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   frozenExitSummary,
   runFrozenExit,

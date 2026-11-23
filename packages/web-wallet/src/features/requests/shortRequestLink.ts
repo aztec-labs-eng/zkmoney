@@ -29,7 +29,7 @@ import {
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   claimSponsorContext,
   noteSubscribed,

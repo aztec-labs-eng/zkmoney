@@ -73,7 +73,7 @@ import { generationFactories, loadOxideGenerations } from "../registration/oxide
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {
   creatorLinkFor,
   linkRefundable,

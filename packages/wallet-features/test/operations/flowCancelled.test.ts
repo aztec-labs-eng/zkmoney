@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import { flowCancelled } from "../../../src/features/operations/flowCancelled"
+import { flowCancelled } from "../../src/operations/flowCancelled"
 
 const closedPrompt = Object.assign(new Error("The prompt was closed"), { name: "NotAllowedError" })
 

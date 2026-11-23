@@ -17,7 +17,7 @@ async function page() {
   await resetModulesAsActiveTab()
   const { trackSubmission } = await import("@obsidion/front-core")
   const { runOperation } = await import("@obsidion/wallet-features/operations/operations")
-  const { flowCancelled } = await import("../../../src/features/operations/flowCancelled")
+  const { flowCancelled } = await import("@obsidion/wallet-features/operations/flowCancelled")
   const { LeaveGuardMount } = await import("../../../src/features/operations/LeaveGuardMount")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const session = (await import("../../support/operations")).testSession()

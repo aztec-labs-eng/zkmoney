@@ -1,5 +1,5 @@
-import type { PasskeyPolicy } from "@obsidion/front-core"
-import type { FlowCancelled } from "@obsidion/wallet-features/operations/operations"
+import type { PasskeyPolicy } from "@obsidion/front-core/headless"
+import type { FlowCancelled } from "./operations"
 
 /**
  * Whether the user stopped a flow before anything was sent: a passkey prompt the front says was

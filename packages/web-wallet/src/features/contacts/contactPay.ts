@@ -21,7 +21,7 @@ import {
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { accountContacts } from "../../session/contacts"
 import {
   getXmtpSender,

@@ -19,7 +19,7 @@ import {
   type OperationHandle,
   type OperationInput,
 } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"

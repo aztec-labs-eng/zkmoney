@@ -17,7 +17,7 @@ import {
 import type { CommitSecretInput } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 
 const deviceDb = testPage().database
 

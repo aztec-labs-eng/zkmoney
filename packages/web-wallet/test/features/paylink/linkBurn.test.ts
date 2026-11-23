@@ -10,7 +10,7 @@ import { loadRecords } from "@obsidion/front-core"
 import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import { flowCancelled } from "../../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { testCore, testPage } from "../../support/page"
 
