@@ -2,14 +2,19 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
+import { createPace } from "@obsidion/core/cadence"
 import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   createContacts,
+  createSubscriptionChecks,
   decodeRequestInline,
   memoryBackend,
+  memoryStore,
   openDatabase,
+  queries,
   RegistrationPendingError,
+  subscriptionKey,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
 import {
@@ -19,10 +24,13 @@ import {
   LinkKind,
   randomLinkKey,
   type ClaimSponsorContext,
+  type FpcRefuelTarget,
+  type ObsidionAccount,
   type PaylinkParams,
 } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import { sponsorMined } from "../src/app/sponsorMined"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
@@ -394,6 +402,80 @@ describe("sending to a name", () => {
       expect(page.waited()).toBe(600_000)
     },
   )
+
+  describe("a batch the send's own wait gave up on", () => {
+    /** A send whose wait gave up with no word, so `included` reads `unknown`. */
+    const givenUp = async (page: ReturnType<typeof payments>) => {
+      const sent = await page.made.send({ amount: "5", tag: "bob" })
+      page.batch.fail(new Error("Timeout awaiting isMined"))
+      expect(await sent.included).toBe("unknown")
+    }
+
+    it("is noted once the watch finds it mined: its subscribe lands and its FPC owes a refuel check", async () => {
+      const subscriptions = createSubscriptionChecks(
+        queries({ pace: createPace(), visible: memoryStore(true), now: Date.now }),
+      )
+      const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
+      const account = { getAddress: () => SENDER } as unknown as ObsidionAccount
+      const mined = sponsorMined({ subscriptions, account, owed })
+      let notes = 0
+      let state: Receipt = "pending"
+      const page = payments({
+        receipts: () => state,
+        sponsor: () => Promise.resolve(rail(true)),
+        sponsorMined: (sponsor) => {
+          notes++
+          mined(sponsor)
+        },
+      })
+      await givenUp(page)
+      expect(notes).toBe(0)
+      state = "mined"
+      expect(await page.made.watch(SENT)).toBe("mined")
+      expect(notes).toBe(1)
+      expect([...owed.get().keys()]).toEqual([FPC.toString()])
+      // The next batch rides the subscribe that landed, without asking the chain for its note.
+      let asked = false
+      await subscriptions
+        .held({
+          toString: () => subscriptionKey(account, FPC, 1),
+          read: () => ((asked = true), Promise.resolve(false)),
+        })
+        .read()
+      expect(asked).toBe(false)
+    })
+
+    it.each(["dropped", "reverted"] as const)(
+      "is never noted when the watch finds it %s",
+      async (ending) => {
+        let state: Receipt = "pending"
+        const page = payments({ receipts: () => state, sponsor: () => Promise.resolve(rail(true)) })
+        await givenUp(page)
+        state = ending
+        expect(await page.made.watch(SENT)).toBe(ending)
+        expect(page.noted).toEqual([])
+      },
+    )
+
+    it("is noted only once, though the watch finds it mined twice", async () => {
+      let state: Receipt = "pending"
+      const page = payments({ receipts: () => state })
+      await givenUp(page)
+      state = "mined"
+      expect(await page.made.watch(SENT)).toBe("mined")
+      expect(await page.made.watch(SENT)).toBe("mined")
+      expect(page.noted).toHaveLength(1)
+    })
+  })
+
+  it("notes a send mined at once only once, though the watch reads its hash again", async () => {
+    const page = payments({ receipts: () => "mined" })
+    const sent = await page.made.send({ amount: "5", tag: "bob" })
+    page.batch.land()
+    expect(await sent.included).toBe("mined")
+    expect(await page.made.watch(SENT)).toBe("mined")
+    expect(page.noted).toHaveLength(1)
+  })
 })
 
 describe("a paylink", () => {
