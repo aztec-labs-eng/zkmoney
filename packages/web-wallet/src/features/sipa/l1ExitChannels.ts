@@ -4,7 +4,16 @@
  * the launcher hands the prepared transaction to a helper page in the user's default browser and
  * the funds go to an address the user types (any EOA can submit — only `target` is paid).
  */
-import type { Address, Hex, PublicClient, TransactionReceipt } from "viem"
+import {
+  HttpRequestError,
+  RpcError,
+  RpcRequestError,
+  TimeoutError,
+  type Address,
+  type Hex,
+  type PublicClient,
+  type TransactionReceipt,
+} from "viem"
 import type { Config } from "wagmi"
 import type { Pace } from "@obsidion/core/cadence"
 import { WalletError, walletErrorIn } from "@obsidion/core/errors"
@@ -21,8 +30,25 @@ export const L1_RECEIPT_POLL_MS = 4_000
 const L1_RECEIPT_TIMEOUT_MS = 180_000
 
 /**
- * A sent transaction's receipt. viem ends its wait on any failed read but "not found", so a relay
- * or gateway that was down or busy is waited through, within the one timeout.
+ * What viem's transport retries (`shouldRetry` in viem's `utils/buildRequest.ts`, not exported),
+ * less 403 and 413, which a later read would get again. -1 is viem's code for a batch answered
+ * with one error object, such as a node's rate limit.
+ */
+const RETRIED_STATUSES: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504])
+const RETRIED_CODES: ReadonlySet<number> = new Set([-1, 429, -32005, -32007, -32603])
+
+/** A failed read that a later one may get past. */
+function transient(e: unknown): boolean {
+  const walletError = walletErrorIn(e)
+  if (walletError) return walletError.code === "ohttp.relayUnreachable"
+  if (e instanceof TimeoutError) return true
+  if (e instanceof HttpRequestError) return !e.status || RETRIED_STATUSES.has(e.status)
+  return (e instanceof RpcError || e instanceof RpcRequestError) && RETRIED_CODES.has(e.code)
+}
+
+/**
+ * A sent transaction's receipt. viem ends its wait on any failed read but "not found", so a
+ * transient one is waited through, within the one timeout.
  */
 export async function waitForL1Receipt(
   client: Pick<PublicClient, "waitForTransactionReceipt">,
@@ -35,7 +61,7 @@ export async function waitForL1Receipt(
     try {
       return await client.waitForTransactionReceipt({ hash, pollingInterval, timeout })
     } catch (e) {
-      if (walletErrorIn(e)?.code !== "ohttp.relayUnreachable") throw e
+      if (!transient(e)) throw e
       await new Promise((resolve) => setTimeout(resolve, pollingInterval))
       timeout = deadline - Date.now()
       if (timeout <= 0) throw e
