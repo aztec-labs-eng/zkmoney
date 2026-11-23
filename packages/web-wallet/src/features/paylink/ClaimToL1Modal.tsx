@@ -42,9 +42,9 @@ import {
   type WithdrawalQuoteState,
 } from "../withdraw/withdrawQuote"
 import { paylinkTuple } from "./paylinkSource"
-import { claimWindowRevertCopy } from "./claimWindow"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import { closedLinkMessage } from "./claimWindow"
+import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import { emailL1Caller, obtainEmailL1Proof, type EmailClaimStage } from "./emailClaim"
 import { useCurrentOperation, useUserFlowActive } from "../operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"

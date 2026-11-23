@@ -11,7 +11,7 @@ import {
 import { describe, expect, it } from "vitest"
 import { sponsorshipErrorCopy } from "../../src/features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
-import { claimWindowRevertCopy } from "../../src/features/paylink/claimWindow"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
 import { notificationText } from "../../src/ui/notificationText"

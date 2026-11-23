@@ -30,7 +30,7 @@ import {
   operationText,
   type FailureWords,
 } from "@obsidion/wallet-features/operations/operationEntries"
-import { claimWindowRevertCopy } from "../features/paylink/claimWindow"
+import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { withdrawalSent } from "../features/withdraw/oldVersionWithdrawals"
 import { fmt } from "../lib/fmt"
 import { fixedCents, shortL1Addr, tokenFigure, usdAtomicFloor } from "./format"
