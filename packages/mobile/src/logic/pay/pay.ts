@@ -21,7 +21,7 @@ export interface PayForm {
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
 
-type Balance = Pick<EngineBalance, "atomic" | "decimals">
+export type Balance = Pick<EngineBalance, "atomic" | "decimals">
 
 /** A decimal number: a phone's decimal pad types a comma in some regions. */
 const AMOUNT = /^(\d+)(?:[.,](\d*))?$/
@@ -55,7 +55,7 @@ export type AmountCheck = "blank" | "invalid" | "over" | "ok"
  * The figure a payment may spend from: none while it is an earlier launch's, which can be days old,
  * as the web wallet's pay form waits for a read this session.
  */
-export const spendable = (balance?: EngineBalance): Balance | undefined =>
+export const readThisLaunch = (balance?: EngineBalance): Balance | undefined =>
   balance?.updating ? undefined : balance
 
 /** How a typed amount reads. Only a payment out of `balance` can be over it. */

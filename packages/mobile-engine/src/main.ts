@@ -4,6 +4,7 @@ import { bootWallet } from "./app/boot"
 import { readEngineConfig } from "./app/config"
 import { createEngine } from "./app/engine"
 import { createLifecycle } from "./app/lifecycle"
+import { createPaymentStage } from "./app/paymentStage"
 import { createPasskey } from "./app/passkeyCreation"
 import { serve } from "./app/serve"
 import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "./platform/host"
@@ -30,7 +31,9 @@ function openPage() {
   const query = queries({ pace, visible, now })
   // The wallet's sends take their turns on it, and each payment runs as its user flow.
   const prover = createProver({ now })
-  const prove = nativeProve(window, __AZTEC_MAJOR__)
+  // The account's signer and the app's prover each end one of a payment's steps.
+  const payment = createPaymentStage(now)
+  const prove = nativeProve(window, __AZTEC_MAJOR__, () => payment.hear({ kind: "proved" }))
   const storeKey = nativeStoreKey(window)
   const engine = createEngine({
     build: __PAGE_BUILD__,
@@ -40,7 +43,7 @@ function openPage() {
     boot: () =>
       bootWallet(
         config,
-        { query, now, visible, sinceLoad, prover, sign: nativeSign(window) },
+        { query, now, visible, sinceLoad, prover, sign: nativeSign(window), payment },
         { prove, storeKey },
       ),
     gate: prover,
@@ -53,6 +56,7 @@ function openPage() {
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: __PASSKEY_RP_ID__, name, userAgent: navigator.userAgent }),
     prefs: pagePrefs(),
+    payment,
   })
   const view = document.getElementById("state")
   const post = nativeHost(window)
