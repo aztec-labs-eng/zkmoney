@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import {
   ENCAPSULATED_RESPONSE_OVERHEAD,
   REFUSAL_FIELD,
+  decodeResponse,
   encapsulateRequest,
   encodeRequest,
 } from "@obsidion/ohttp"
@@ -162,6 +163,35 @@ describe("refusals", () => {
     expect(sent.response?.status).toBe(status)
     expect(sent.response?.headers).toEqual([REFUSED])
     expect(upstream.seen).toHaveLength(0)
+  })
+
+  it.each([
+    [256, 200, 1],
+    [257, 400, 0],
+  ])("answers a request of %i headers with %i", async (count, status, calls) => {
+    const upstream = await startUpstream((_req, res) => res.end("{}"))
+    const gateway = await startGateway([target("node", upstream.origin)])
+    // Encoded by hand: the encoder refuses a section the decoder would.
+    const part = (s: string) => [s.length, ...new TextEncoder().encode(s)]
+    const fields = Array.from({ length: count }, () => [1, 0x78, 0]).flat()
+    const bhttp = Uint8Array.from([
+      0,
+      ...part("POST"),
+      ...part("https"),
+      ...part("node.example"),
+      ...part("/"),
+      0x40 | (fields.length >> 8),
+      fields.length & 0xff,
+      ...fields,
+      0,
+      0,
+    ])
+    const sealed = await encapsulateRequest((await keyList(gateway))[0]!, bhttp)
+    const sent = await post(gateway, sealed.encapsulated, "/gateway", async (bytes) =>
+      decodeResponse(await sealed.openResponse(bytes)),
+    )
+    expect(sent.response?.status).toBe(status)
+    expect(upstream.seen).toHaveLength(calls)
   })
 
   it.each([
