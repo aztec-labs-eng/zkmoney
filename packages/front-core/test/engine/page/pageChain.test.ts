@@ -2,13 +2,14 @@
 /**
  * Selecting the signup's resolver operator scans the deployment's whole operator log history, so
  * `oxideEnv` reuses one selection for a few minutes: the tag step starts it and the claim after
- * the passkey finds it. A failed scan is never kept.
+ * the passkey finds it. A failed scan is never kept. On every network the env names the profile's
+ * ClaimFPC as the name message's recipient, which each derived deposit address commits to.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Address, PublicClient } from "viem"
-import { foundry } from "viem/chains"
+import type { Address, Chain, Hex, PublicClient } from "viem"
+import { foundry, mainnet, sepolia } from "viem/chains"
 import { createPace } from "@obsidion/core/cadence"
-import { Network } from "@obsidion/core/constants"
+import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   memoryBackend,
@@ -115,5 +116,77 @@ describe("oxideEnv's resolver operator", () => {
       env: { resolverOperator: OPERATOR },
     })
     expect(getBlockNumber).toHaveBeenCalledTimes(2)
+  })
+})
+
+/** Each network's profile as a front's config carries it: its L1 chain and its ClaimFPC. */
+const PROFILES: Record<Network, { l1Chain: Chain; l1ChainId: number; claimFpcAddress: Hex }> = {
+  [Network.SANDBOX]: {
+    l1Chain: foundry,
+    l1ChainId: 31337,
+    claimFpcAddress: `0x${"5a".repeat(32)}`,
+  },
+  [Network.TESTNET]: {
+    l1Chain: sepolia,
+    l1ChainId: 11155111,
+    claimFpcAddress: `0x${"7e".repeat(32)}`,
+  },
+  [Network.MAINNET]: { l1Chain: mainnet, l1ChainId: 1, claimFpcAddress: `0x${"3a".repeat(32)}` },
+}
+
+const profileConfig = (network: Network, claimFpcAddress?: string): PageChainConfig => ({
+  network,
+  oxideProfile: { manifestUrl: "https://oxide.example/manifest.json", portal: "0xabc" },
+  nodeUrl: "http://node.test",
+  l1ChainId: l1ChainIdForNetwork(network),
+  l1Chain: PROFILES[network].l1Chain,
+  l1RpcUrl: "http://l1.test",
+  claimFpcAddress,
+})
+
+/** A fresh page's oxide env over `config`, the pinned tuple and the registry's L1. */
+const oxideEnvOver = (config: PageChainConfig) =>
+  openPageChain(
+    config,
+    {
+      query: queries({
+        pace: createPace(),
+        visible: memoryStore(true).readonly,
+        now: () => Date.now(),
+      }),
+      database: openDatabase(memoryBackend()),
+      client: () => client,
+    },
+    undefined,
+    { tuple: TUPLE },
+  ).oxideEnv
+
+describe.each(Object.values(Network))("the oxide env on %s", (network) => {
+  beforeEach(() => {
+    getBlockNumber.mockReset().mockResolvedValue(1_000n)
+  })
+
+  it("names the profile's ClaimFPC as the name message's recipient", async () => {
+    const { claimFpcAddress, l1ChainId } = PROFILES[network]
+
+    const read = await oxideEnvOver(profileConfig(network, claimFpcAddress)).read()
+
+    expect(read.env).toEqual({
+      registry: "0x0000000000000000000000000000000000000001",
+      factory: "0x0000000000000000000000000000000000000002",
+      entryPoint: undefined,
+      ensDomain: "zk.money",
+      resolverOperator: OPERATOR,
+      rollupVersion: 3n,
+      l1ChainId,
+      feeToken: "0x0000000000000000000000000000000000000004",
+      namePortalRecipient: claimFpcAddress,
+    })
+    expect(read.publicClient).toBe(client)
+    expect(read.resolver.owner).toBe(OPERATOR)
+  })
+
+  it("refuses a profile that carries no ClaimFPC", async () => {
+    await expect(oxideEnvOver(profileConfig(network)).read()).rejects.toThrow()
   })
 })
