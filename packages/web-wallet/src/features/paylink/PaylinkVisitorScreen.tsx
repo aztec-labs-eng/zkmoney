@@ -39,7 +39,10 @@ import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
-import { linkBaseUnits, ticketThresholdLabel } from "./ticketThreshold"
+import {
+  linkBaseUnits,
+  ticketThresholdLabel,
+} from "@obsidion/wallet-features/paylink/ticketThresholdUnits"
 import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { fmt } from "../../lib/fmt"
