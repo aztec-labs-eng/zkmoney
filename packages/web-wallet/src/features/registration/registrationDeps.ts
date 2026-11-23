@@ -118,6 +118,7 @@ export async function registrationAddressDeps(
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
       networkId,
+      now: () => Date.now(),
     }),
   }
 }
@@ -188,6 +189,7 @@ export async function buildRetrySignDeps(
       feeToken: env.feeToken,
       l1ChainId: env.l1ChainId,
       networkId,
+      now: () => Date.now(),
     }),
     seededSipaSalt: seededRegistrationSalt(deposits),
   }

@@ -187,7 +187,10 @@ export function claimActiveTab(page: Page): void {
 export function ActiveTabGate({ boot }: { boot: PageBoot }) {
   // Retain an inbound name grant and take the bearer token out of the URL, even in a tab that
   // waits on the other-tab screen.
-  useState(() => boot.page.signup.stashInbound())
+  useState(() => {
+    const bare = boot.page.signup.stashInbound(new URL(window.location.href))
+    if (bare) window.history.replaceState(window.history.state, "", bare)
+  })
   return isDemoMode() ? <DemoWallet boot={boot} /> : <ActiveTabWallet boot={boot} />
 }
 

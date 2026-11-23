@@ -34,7 +34,7 @@ export const seededRegistrationSalt =
 /** Seed claim inputs or backfill a missing fee without replacing an existing deposit's progress. */
 export function makeRegistrationDepositSeeder(
   deposits: Pick<SipaDeposits, "apply">,
-  env: { feeToken: string; l1ChainId: number; networkId: string },
+  env: { feeToken: string; l1ChainId: number; networkId: string; now: () => number },
 ): (seed: RegistrationSipaSeed) => Promise<void> {
   return async (seed) => {
     await deposits.apply(seed.sipaAddress, {
@@ -52,7 +52,7 @@ export function makeRegistrationDepositSeeder(
         networkId: env.networkId,
         amount: "0",
         tokenSymbol: WALLET_TOKEN_SYMBOL,
-        startTime: Date.now(),
+        startTime: env.now(),
         tokenAddress: env.feeToken as Address,
         intent: "registration",
       },
@@ -86,7 +86,7 @@ function fundsBearing(record: PendingRegistrationRecord): boolean {
  */
 export async function healRegistrationDeposits(
   own: RegistrationSeedStores,
-  page: PageFacts,
+  page: PageFacts & { now: () => number },
   networkId: string,
 ): Promise<number> {
   const identity = own.identity.get().value
@@ -117,6 +117,7 @@ export async function healRegistrationDeposits(
     feeToken: env.feeToken,
     l1ChainId: env.l1ChainId,
     networkId,
+    now: page.now,
   })
   let seeded = 0
   for (const record of candidates) {

@@ -126,6 +126,7 @@ export function claimHarness(session: Session, tag = "demo") {
         feeToken: TOKEN,
         l1ChainId: ENV.l1ChainId,
         networkId: "0xnet",
+        now: () => Date.now(),
       }),
       r1Key: { qx: HASH, qy: HASH },
       credentialId: "Y3JlZC1pZC0wMDE",

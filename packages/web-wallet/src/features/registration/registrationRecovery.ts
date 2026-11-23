@@ -17,7 +17,9 @@ import { healRegistrationDeposits, type RegistrationSeedStores } from "./registr
 
 export function registrationRecovery(
   own: RegistrationSeedStores &
-    Pick<RegistrationRecoveryDeps, "registrations" | "sipaDeposits"> & { page: PageFacts },
+    Pick<RegistrationRecoveryDeps, "registrations" | "sipaDeposits"> & {
+      page: PageFacts & { now: () => number }
+    },
 ): RegistrationRecovery {
   const { config } = own.page
   return createRegistrationRecovery({

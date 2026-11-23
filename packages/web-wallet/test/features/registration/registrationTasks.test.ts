@@ -289,7 +289,7 @@ describe("registrationRederive", () => {
       account: true,
       now: () => Date.now(),
     })
-    const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet" }
+    const ENV = { feeToken: "0xf0", l1ChainId: 1, networkId: "0xnet", now: () => Date.now() }
     // A tracked address keeps its progress.
     const tracked = DERIVED["5:"]
     await makeRegistrationDepositSeeder(

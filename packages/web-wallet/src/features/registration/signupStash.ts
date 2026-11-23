@@ -93,16 +93,19 @@ export function createSignupStash(stash: TabStash) {
   }
   return {
     state: state.readonly,
-    /** Retains an inbound grant for its claim route and takes the bearer token out of the URL. */
-    stashInbound(): void {
-      const url = new URL(window.location.href)
-      if (!url.searchParams.has("grant")) return
+    /**
+     * Retains an inbound grant for its claim route. Returns `url` without the bearer token when it
+     * carried one, for the front to put in place of the page's.
+     */
+    stashInbound(url: URL): URL | undefined {
+      if (!url.searchParams.has("grant")) return undefined
       const token = url.searchParams.get("grant") || undefined
       const handle = claimRouteHandle(url.pathname)
       if (token && handle) setGrant({ token, handle })
       else if (!token) setGrant(undefined)
-      url.searchParams.delete("grant")
-      window.history.replaceState(window.history.state, "", url)
+      const bare = new URL(url)
+      bare.searchParams.delete("grant")
+      return bare
     },
     /** The grant behind a tag the claim server drew; the claim spends it like a link's. */
     stashDrawnGrant: (handle: string, token: string) => setGrant({ token, handle }),
