@@ -34,9 +34,7 @@ const held = vi.hoisted(() => vi.fn(async (): Promise<bigint> => 0n))
 const fireEvent = vi.hoisted(() => vi.fn())
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
   fireEvent,
@@ -92,7 +90,7 @@ let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(async () => {
   // An account's session: a visitor's files no registration.
   await writeDeviceKeys(deviceDb, { storageId: "a1" })
-  const session = openTestSession({
+  const session = openTestSession({ capacity: capacityFake,
     wallet: aztec.obsidionWallet,
     contractService: {},
     account: { getAddress: () => "0xaztec" },

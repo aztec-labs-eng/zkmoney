@@ -8,6 +8,8 @@ import {
   type PortalCapacityStore,
   type ReadonlyStore,
   type DepositTokenOption,
+  saveSendingWallet,
+  type SavedWallets,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
 import { amountBucket, failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
@@ -26,7 +28,6 @@ import {
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
 import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { saveSendingWallet, type SavedWallets } from "../sendingWallet"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "../l1DepositTokenBalance"
 import type { SentDeposit } from "./DepositFromWalletModal"
 import {

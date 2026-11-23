@@ -14,13 +14,14 @@ import {
   type PortalCapacityStore,
   type QueryEntry,
   type ReadonlyStore,
+  saveSendingWallet,
+  type SavedWallets,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../../errors/errorModal"
 import { isWalletRejection, type L1Wallet } from "../../../session/l1Wallet"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { bridgeCharged, isUnreachable } from "../bridgeChains"
 import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
-import { saveSendingWallet, type SavedWallets } from "../sendingWallet"
 import {
   bridgeInTransition,
   bridgeQuoteKey,

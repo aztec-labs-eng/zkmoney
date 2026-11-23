@@ -16,9 +16,7 @@ const showReportableError = vi.hoisted(() => vi.fn())
 
 // Plenty of shared capacity, read from a fake bucket instead of the network.
 const capacity = vi.hoisted(() => ({ availableAtomic: 40_000n * 10n ** 18n }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 const gateway = {
   depositAddress: vi.fn(async () => ({ address: "0xp001ed", name: "alice.oxide.eth" })),
 }
@@ -52,7 +50,7 @@ const { openTestSession } = await import("../../support/session")
 const { fakeL1Wallet, withL1Wallet } = await import("../../support/fakeL1Wallet")
 let wallet: ReturnType<typeof fakeL1Wallet>
 beforeEach(() => {
-  const session = openTestSession({ wallet: {}, contractService: {}, sipaAddresses: gateway })
+  const session = openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway })
   wallet = fakeL1Wallet()
   withL1Wallet(session, wallet.wallet)
   return session.registrations.ready

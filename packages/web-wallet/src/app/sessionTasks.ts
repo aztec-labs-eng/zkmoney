@@ -73,6 +73,7 @@ import {
   healRegistrationDeposits,
   loadDepositDisplayFacts,
   tokenMetadata,
+  refundedMoves,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -158,7 +159,6 @@ import { upgradePricing } from "../features/migration/upgradeRunAccount"
 import { readSponsoredAllowance, sponsorDeps } from "../features/allowance/readAllowance"
 import { readAllowanceUsage } from "../features/allowance/readAllowanceUsage"
 import { settleOldVersionWithdrawal } from "../features/withdraw/oldVersionWithdrawals"
-import { refundedMoves } from "../features/deposit/recovery/refundedMoves"
 import {
   rescanWithdrawals,
   withdrawalRescan,

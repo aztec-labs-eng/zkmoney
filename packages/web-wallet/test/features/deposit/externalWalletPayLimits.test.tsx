@@ -23,9 +23,7 @@ const capacity = vi.hoisted(() => ({
   rowTokens: [] as (string | undefined)[],
   mainnet: false,
 }))
-vi.mock("../../../src/features/deposit/capacityStore", async () =>
-  (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity),
-)
+const capacityFake = (await import("../../support/fakeCapacity")).fakeCapacityStore(capacity)
 vi.mock("../../../src/features/token/useTxAmountCap", () => ({
   useTxAmountCap: () => 5166n * 10n ** 18n,
   useRowTxAmountCap: () => 5166n * 10n ** 18n,
@@ -81,17 +79,16 @@ vi.mock("../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletM
 const { ExternalWalletPayModal } = await import(
   "../../../src/features/requests/ExternalWalletPayModal"
 )
-const { depositCapacityStore } = await import("../../../src/features/deposit/capacityStore")
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { closeSession, openedSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ primed: { tuple: { token: L1_TOKEN } as never } }))
+beforeEach(() => void openTestSession({ capacity: capacityFake, primed: { tuple: { token: L1_TOKEN } as never } }))
 afterEach(closeSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */
 const reread = async () => {
   await act(async () => {
-    await depositCapacityStore({} as never, FAKE_ACTIVE_KEY).retry()
+    await capacityFake.store(FAKE_ACTIVE_KEY).retry()
   })
   for (let i = 0; i < 3; i++) await act(async () => {})
 }

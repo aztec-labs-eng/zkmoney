@@ -80,10 +80,7 @@ const admitted = (ask: Ask, route: "ethereum" | "bridge") =>
 
 let epoch = 0
 const bucket = (available: bigint) =>
-  fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).depositCapacityStore(
-    undefined,
-    FAKE_ACTIVE_KEY,
-  )
+  fakeCapacityStore({ availableAtomic: available, epoch: ++epoch }).store(FAKE_ACTIVE_KEY)
 
 /** The Ethereum send over the real transfer, its chain and wallet faked. */
 async function sendFromEthereum(ask: Ask) {

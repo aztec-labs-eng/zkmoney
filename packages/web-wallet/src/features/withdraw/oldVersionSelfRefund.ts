@@ -13,8 +13,8 @@ import type {
   OldVersionWithdrawal,
   L1ExitChannel,
   L1ExitStage,
+  RefundedMoves,
 } from "@obsidion/front-core"
-import type { RefundedMoves } from "../deposit/recovery/refundedMoves"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"

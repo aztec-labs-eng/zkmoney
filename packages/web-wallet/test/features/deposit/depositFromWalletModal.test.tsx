@@ -27,6 +27,7 @@ import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import amountCopy from "../../../src/ui/flow/AmountStep/AmountStep.copy"
 import flowCopy from "../../../src/ui/flow/flow.copy"
 import { LIMIT, LIMIT_USD, typed } from "../../support/publicLimit"
+import type { CapacityFake } from "../../support/fakeCapacity"
 import { testQuery } from "../../support/query"
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa" as Hex
@@ -84,17 +85,13 @@ const capacity = vi.hoisted(() => ({
   store: undefined as unknown,
   rowTokens: [] as (string | undefined)[],
 }))
-vi.mock("../../../src/features/deposit/capacityStore", () => ({
-  activeCapacityKey: async (_page: unknown, rowToken?: string) => {
+const capacityFake: CapacityFake = {
+  activeKey: async (rowToken) => {
     capacity.rowTokens.push(rowToken)
-    return {
-      chainId: 11155111,
-      portal: "0x1111111111111111111111111111111111111111",
-      token: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
-    }
+    return KEY
   },
-  depositCapacityStore: () => capacity.store,
-}))
+  store: () => capacity.store as PortalCapacityStore,
+}
 const snapshot = (): PortalCapacitySnapshot => ({
   ...KEY,
   decimals: 18,
@@ -129,7 +126,7 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 // Not sandbox: the balance ceiling only applies where nothing is minted on the way.
 const config = await (await import("../../support/seedBootConfig")).testnetConfig()
-beforeEach(() => void openTestSession({ config, fundDeposit: deposit }))
+beforeEach(() => void openTestSession({ config, fundDeposit: deposit, capacity: capacityFake }))
 afterEach(closeSession)
 
 const l1 = {

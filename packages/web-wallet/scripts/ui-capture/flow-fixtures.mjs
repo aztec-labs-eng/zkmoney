@@ -15,8 +15,6 @@ export function flowFixturePlugin(walletDir) {
     ["features/broadcasts/slotExecutor.ts", "slot-executor.ts"],
     ["session/useL1Wallet.ts", "l1-wallet.ts"],
     ["features/deposit/l1DepositTokenBalance.ts", "deposit-balance.ts"],
-    ["features/deposit/capacityStore.ts", "capacity.ts"],
-    ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
     ["features/allowance/readAllowance.ts", "allowance.ts"],
     ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
     ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
@@ -47,6 +45,13 @@ export function flowFixturePlugin(walletDir) {
     "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
     "ui/PasskeysModal.tsx",
   ].map((file) => path.join(walletDir, "src", file)))
+  // The screens and the page read capacity stores and keys through the capacity fixture.
+  const capacityReaders = new Set([
+    "app/pageChain.ts",
+    "features/deposit/targetCapacity.ts",
+    "features/deposit/useFundingCapacity.ts",
+    "features/limits/useAboutLimitsCapacity.ts",
+  ].map((file) => path.join(walletDir, "src", file)))
   const rotationReaders = new Set([
     "ui/PasskeysModal.tsx",
     "features/backupPasskey/useBackupNudge.ts",
@@ -71,6 +76,13 @@ export function flowFixturePlugin(walletDir) {
       // The session prices a move through the savings fixture.
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/app/sessionTasks.ts")) {
         return path.join(fixtures, "savings-quotes.ts")
+      }
+      if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
+        return path.join(fixtures, "capacity.ts")
+      }
+      // The page reads pending deposits' processing through the processing fixture.
+      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/app/sessionDeps.ts")) {
+        return path.join(fixtures, "deposit-processing.ts")
       }
       // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
       if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {

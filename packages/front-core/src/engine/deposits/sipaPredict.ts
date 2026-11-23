@@ -1,6 +1,6 @@
 import { decodeAbiParameters, type Address, type PublicClient } from "viem"
 import { predictLegacySIPA, predictSIPA } from "@obsidion/sdk"
-import type { EncodedSipaDeploy, SipaRecoverCandidate } from "@obsidion/front-core"
+import type { EncodedSipaDeploy, SipaRecoverCandidate } from "../../oxide/sipaRecovery"
 
 /** The address `candidate` deploys to, read from its own factory. */
 export async function predictSipaCandidate(

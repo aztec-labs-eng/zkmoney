@@ -38,12 +38,12 @@ import {
   type Service,
   readSipaDeployed,
   getSipaSweepRoutes,
+  predictSipaCandidate,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
-import { predictSipaCandidate } from "../deposit/sipaPredict"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
 import type { SipaDiscovery, SipaKeys } from "../deposit/sipaRail"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
