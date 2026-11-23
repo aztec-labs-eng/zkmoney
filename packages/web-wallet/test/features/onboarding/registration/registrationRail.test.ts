@@ -27,7 +27,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => L1_CLIENT,
   rollupScanFloor: async () => 7_000n,
 }))
 const { createOxideL1Reader, predictAccountAddress, readNameOf } = vi.hoisted(() => ({
@@ -100,6 +99,7 @@ const witnessDeps = (identity: unknown, tuple: { namePortal: string } = CURRENT_
     wallet,
     page: {
       config: { network: "sandbox", l1ChainId: L1_CHAIN_ID, oxideProfile: { portal: PORTAL } },
+      chain: { l1Client: () => L1_CLIENT },
     },
     identity,
     generation: { fpcAddress: FPC.toString(), namePortal: tuple.namePortal },

@@ -4,11 +4,11 @@ import {
   AccountServiceError,
   composeWireNameHash,
   deriveBootstrapKey,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
-import type { OnboardingKeys } from "../../session/account"
 import { provePastUser } from "./pastUserProver"
 
 export class PastUserAlreadyUsedError extends Error {}

@@ -9,6 +9,7 @@ import {
   memoryStore,
   startRuntime,
   type BackupRotationRecord,
+  type OnboardingKeys,
   type OxideIdentityDeps,
   type RecordSet,
   type Session,
@@ -29,7 +30,6 @@ import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import { rotationView, savedRotations } from "../../src/features/backupPasskey/backupRotations"
 import { signInDeps } from "../../src/features/identity/signInDeps"
 import { generationAddresses } from "../../src/features/registration/generationAddresses"
-import type { OnboardingKeys } from "../../src/session/account"
 import { signedInAccount } from "../../src/session/session"
 import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"

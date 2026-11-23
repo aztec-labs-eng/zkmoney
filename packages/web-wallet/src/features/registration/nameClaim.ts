@@ -14,10 +14,10 @@ import {
   type PendingRegistrationRecord,
   type RegistrationStore,
   type SignupStash,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import type { OnboardingKeys } from "../../session/account"
 import type { PageFacts } from "../../session/pageChain"
 import { accountServiceFor } from "./registrationDeps"
 import { rememberReissuedClaim } from "./registrationTerms"

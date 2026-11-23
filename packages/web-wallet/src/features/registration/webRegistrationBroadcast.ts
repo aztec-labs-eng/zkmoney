@@ -36,17 +36,16 @@ import {
 } from "@obsidion/sdk"
 import {
   composeWireNameHash,
+  requireTupleField,
   type RegistrationBroadcaster,
   type RegistrationBroadcastPayload,
   readSipaDeployed,
   getSipaSweepRoutes,
+  type RegistrationPageChain,
 } from "@obsidion/front-core"
 
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { RAIL_REGISTRATION_BROADCAST } from "./rails"
-import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import type { WebWalletConfig } from "../../config/env"
-import type { PageChain } from "../../session/pageChain"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 
@@ -54,7 +53,6 @@ export interface WebRegistrationBroadcasterDeps {
   wallet: ObsidionWallet
   account: ObsidionAccount
   contractService: ContractService
-  config: WebWalletConfig
   /** The bare tag being registered — names the cached NameClaim so the subscribe leg resolves it. */
   handle: string
   /** The session whose NameClaims cache the fresh claim. */
@@ -99,7 +97,7 @@ export async function cacheFreshClaim(
  * but only once the wallet is open). A PXE that already holds it is not asked again.
  */
 export async function registeredBroadcaster(
-  chain: PageChain,
+  chain: Pick<RegistrationPageChain, "broadcasterArtifact">,
   wallet: ObsidionWallet,
   tuple: OxideEnvTuple,
 ): Promise<BroadcasterContract> {
@@ -127,10 +125,11 @@ export async function registrationBroadcastCalls(
   deps: Omit<WebRegistrationBroadcasterDeps, "account" | "handle">,
   payload: RegistrationBroadcastPayload,
 ): Promise<ContractFunctionInteraction[]> {
-  const { wallet, contractService, config } = deps
+  const { wallet, contractService } = deps
+  const { config, chain } = deps.session.page
   // A registration settles on the fee token's row, so it sweeps through that bridge.
-  const tuple = await deps.session.page.chain.feeTokenBridgeTuple.read()
-  const l1 = l1PublicClient(config)
+  const tuple = await chain.feeTokenBridgeTuple.read()
+  const l1 = chain.l1Client()
   const routes = getSipaSweepRoutes(
     deps.session.page,
     tuple,
@@ -152,7 +151,7 @@ export async function registrationBroadcastCalls(
       }
       return deployed
     }),
-    registeredBroadcaster(deps.session.page.chain, wallet, tuple),
+    registeredBroadcaster(chain, wallet, tuple),
     getWebOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
   ])

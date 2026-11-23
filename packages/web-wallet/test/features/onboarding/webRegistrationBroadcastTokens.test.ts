@@ -98,10 +98,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   composeWireNameHash: () => `0x${"aa".repeat(32)}`,
 }))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => ({}),
-}))
 vi.mock("../../../src/config/classArtifacts", () => ({
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
@@ -142,7 +138,13 @@ const tuples = { oxideTuple: async () => TUPLE, feeTokenBridgeTuple: async () =>
 const session = (config: object) =>
   ({
     nameClaims: { put: async () => {} },
-    page: { config, chain: fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }) },
+    page: {
+      config,
+      chain: {
+        ...fakeReads({ sipaDeploymentTable, broadcasterArtifact, ...tuples }),
+        l1Client: () => ({}),
+      },
+    },
   } as never)
 
 function broadcaster(network: Network) {
@@ -155,7 +157,6 @@ function broadcaster(network: Network) {
     } as never,
     account: { getAddress: () => AztecAddress.fromStringUnsafe(`0x${"07".repeat(32)}`) } as never,
     contractService: {} as never,
-    config: config as never,
     handle: "alice",
     session: session(config),
   })

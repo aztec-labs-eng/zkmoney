@@ -24,15 +24,15 @@ import {
   seededRegistrationSalt,
   readRegistrationSchedule,
   resolveBeneficiary,
+  type OnboardingKeys,
+  requireTupleField,
+  type RegistrationConfig,
+  type RegistrationPage,
 } from "@obsidion/front-core"
 import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
-import type { WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
-import type { OnboardingKeys } from "../../session/account"
 
 function bigintTo32(value: bigint): Uint8Array {
   return toBytes(toHex(value, { size: 32 }))
@@ -56,7 +56,7 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 }
 
 export function accountServiceFor(
-  config: WebWalletConfig,
+  config: Pick<RegistrationConfig, "accountServiceUrl" | "accountServiceTestMode">,
   keys: Pick<OnboardingKeys, "secretKey">,
   grantToken?: string,
 ): AccountServiceClient {
@@ -92,7 +92,7 @@ export async function registrationAddressDeps(
   handle: string,
   secretKey: Fr,
   l2Address: Hex,
-  page: PageFacts,
+  page: Pick<RegistrationPage, "config" | "chain">,
   networkId: string,
   deposits: Pick<SipaDeposits, "apply">,
   l1Client?: PublicClient,
@@ -129,7 +129,7 @@ export async function registrationAddressDeps(
 export async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
-  page: PageFacts,
+  page: Pick<RegistrationPage, "config" | "chain">,
   networkId: string,
   own: {
     registrations: RegistrationStore
@@ -169,7 +169,7 @@ export async function registrationSessionDeps(
 export async function buildRetrySignDeps(
   grantToken: string | undefined,
   keys: OnboardingKeys,
-  page: PageFacts,
+  page: Pick<RegistrationPage, "config" | "chain">,
   networkId: string,
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
@@ -225,7 +225,7 @@ export async function buildClaimSubscribeWitness(
   handle: string,
   keys: Pick<OnboardingKeys, "account" | "secretKey">,
   claim: Pick<NameClaimResponse, "signature" | "nonce" | "deadline">,
-  { chain }: PageFacts,
+  { chain }: Pick<RegistrationPage, "chain">,
   nameHash?: Hex,
 ): Promise<NameClaimWitness> {
   const tuple = await chain.oxideTuple.read()

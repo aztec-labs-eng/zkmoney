@@ -3,11 +3,15 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { fetchSipaEvents, type ObsidionWallet } from "@obsidion/sdk"
 import { WalletError } from "@obsidion/core/errors"
-import type { PendingRegistrationRecord, SipaDeposits, Session } from "@obsidion/front-core"
+import type {
+  PendingRegistrationRecord,
+  SipaDeposits,
+  Session,
+  OnboardingKeys,
+} from "@obsidion/front-core"
 
 import type { PageFacts } from "../../session/pageChain"
 import { requireTupleField } from "../../config/oxideTuple"
-import type { OnboardingKeys } from "../../session/account"
 
 /** The unlocked session's keys without a ceremony; undefined while locked. */
 export async function unlockedSessionKeys(

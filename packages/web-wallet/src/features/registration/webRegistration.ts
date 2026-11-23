@@ -19,7 +19,6 @@ import {
   registrationUiState,
   resumeOxideRegistration,
   stageIdentity,
-  type NameClaimRecord,
   type OxideResume,
   type OxideResumeDeps,
   type PendingRegistrationRecord,
@@ -33,7 +32,8 @@ import {
   type SignupStash,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { OxideSipaIntent, readNameClaimLog } from "@obsidion/sdk"
+import { OxideSipaIntent } from "@obsidion/sdk"
+import { cacheNameClaimFromLog, type ConfirmedClaimSubject } from "./nameClaimLog"
 import { signedSchedule } from "./registrationTerms"
 import { hasCustody } from "@obsidion/wallet-features/registration/admission"
 import type { Address, Hex, PublicClient } from "viem"
@@ -257,41 +257,8 @@ function applyConfirmedSideEffects(
   )
 }
 
-/** The subject of a cache write: which account to read the log from, and who to file it under. */
-export interface ConfirmedClaimSubject {
-  account: string
-  tag: string
-  l2Address: string
-}
-
 function warnCacheFailure(err: unknown): void {
   console.warn("[webRegistration] NameClaim cache write failed:", err)
-}
-
-/**
- * Cache the `NameClaimed` entry the Registry actually holds, keyed by L2 account, and return the
- * record (null when the Registry logged nothing for the account). Never the domain signer's
- * response: a reissued signature carries a different nonce/deadline than the one on chain, and
- * the cache's whole contract is that every entry is the on-chain artifact.
- */
-export async function cacheNameClaimFromLog(
-  nameClaims: NameClaimCache,
-  publicClient: PublicClient,
-  registry: Address,
-  subject: ConfirmedClaimSubject,
-): Promise<NameClaimRecord | null> {
-  const log = await readNameClaimLog(publicClient, registry, subject.account as Address)
-  if (!log) return null
-  const record: NameClaimRecord = {
-    address: subject.l2Address,
-    handle: subject.tag,
-    nameHash: log.nameHash,
-    signature: log.signature,
-    nonce: log.nonce,
-    deadline: log.deadline,
-  }
-  await nameClaims.put(record)
-  return record
 }
 
 /**

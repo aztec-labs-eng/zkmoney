@@ -16,10 +16,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: h.createOxideL1Reader,
 }))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => L1_CLIENT,
-}))
 
 import {
   OxideIdentityUnavailableError,
@@ -52,7 +48,12 @@ const wallet = (rollupVersion: number) => ({
   getNodeIdentity: async () => ({ l1ChainId: 11155111, rollupVersion }),
 })
 
-const page = { chain: fakeReads({ oxideTuple: () => TUPLE, retiredRollupSources: h.retired }) }
+const page = {
+  chain: {
+    ...fakeReads({ oxideTuple: () => TUPLE, retiredRollupSources: h.retired }),
+    l1Client: () => L1_CLIENT,
+  },
+}
 const RETIRED_TUPLE = {
   rollupVersion: "6",
   accountFactory: "0x9999999999999999999999999999999999999999",

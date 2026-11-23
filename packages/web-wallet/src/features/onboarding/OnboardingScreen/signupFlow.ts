@@ -22,6 +22,7 @@ import {
   feeField,
   loadRegistrationTerms,
   type ChosenTag,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
@@ -50,12 +51,7 @@ import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { firstInTab } from "../../../lib/trafficSource"
 import { statusForAttempt } from "../../../platform/auth/passkeyAttemptScope"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
-import {
-  collectOnboardingKeys,
-  enteredIdentity,
-  saveIdentity,
-  type OnboardingKeys,
-} from "../../../session/account"
+import { collectOnboardingKeys, enteredIdentity, saveIdentity } from "../../../session/account"
 import { handOffAccount, signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import {

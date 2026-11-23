@@ -19,6 +19,7 @@ const platform = (overrides: Partial<WalletPlatform> = {}): WalletPlatform => ({
   session: {} as never,
   navigation: {} as never,
   storage: {} as never,
+  generations: {} as never,
   errors: {} as never,
   telemetry: {} as never,
   identityMap: {} as never,

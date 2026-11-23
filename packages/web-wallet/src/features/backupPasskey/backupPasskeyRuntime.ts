@@ -25,6 +25,7 @@ import {
   type SignInput,
   type Session,
   tokenMetadata,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -69,7 +70,7 @@ import {
   EmptyDepositError,
 } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
-import { saveIdentity, type OnboardingKeys } from "../../session/account"
+import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
