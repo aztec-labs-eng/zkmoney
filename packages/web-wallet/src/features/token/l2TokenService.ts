@@ -1,11 +1,10 @@
-import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
-import type { Session } from "@obsidion/front-core"
+import type { TokenServices } from "./tokenServices"
 
 /** The service of one L2 token for one account, shared by every reader. */
 export function l2TokenService(
-  { tokenServices }: Pick<Session["page"], "tokenServices">,
-  account: ObsidionAccount,
+  { tokenServices }: { tokenServices: TokenServices },
+  account: Parameters<TokenServices>[0],
   l2Token: string,
-): Promise<TokenService> {
+) {
   return tokenServices(account, l2Token).ready()
 }
