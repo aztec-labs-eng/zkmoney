@@ -1,4 +1,4 @@
-import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core/headless"
 import copy from "./withdrawalFailure.copy"
 
 /** What a failed withdrawal says about its failure; a code without words of its own reads failed. */

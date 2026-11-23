@@ -6,7 +6,14 @@ import type { Address } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import { stablecoinSwapsOffered } from "@obsidion/sdk"
-import { ACROSS_INPUT_DECIMALS, NO_SERVICE, UNREAD, serviceStatus } from "@obsidion/front-core"
+import {
+  ACROSS_INPUT_DECIMALS,
+  NO_SERVICE,
+  UNREAD,
+  serviceStatus,
+  isEtherfiCash,
+  type EtherfiAddressVerdict,
+} from "@obsidion/front-core"
 import { useEnsAddress, useLookup, useStore } from "@obsidion/front-core/react"
 import {
   Card,
@@ -74,7 +81,7 @@ import { bridgeAsk, GAS_CHIPS, selectWithdrawQuote, withdrawAsks } from "../with
 import type { WithdrawContext, WithdrawStep } from "../withdrawQuoteView"
 import { bridgeOutDecimals } from "../bridgeOutQuote"
 import type { BridgeOutChain } from "../bridgeOutQuote"
-import { verdictFromFacts } from "../addressFacts"
+import { verdictFromFacts } from "@obsidion/wallet-features/withdraw/addressFacts"
 import { useAddressFacts } from "../useAddressFacts"
 import {
   ETHERFI_CONTACT_NAME,
@@ -83,39 +90,44 @@ import {
   ETHERFI_SHARE_ADDRESS_URL,
   useSavedEtherfiAddress,
 } from "../etherfi"
-import etherfiCopy from "../etherfi.copy"
-import { isEtherfiCash } from "../etherfiCheck"
+import etherfiCopy from "@obsidion/wallet-features/withdraw/etherfi.copy"
 import { useEtherfiAddressVerdict } from "../useEtherfiAddressVerdict"
-import type { EtherfiAddressVerdict } from "../etherfiCheck"
 import {
   networkHasSwapStack,
   useFreshAddressAvailable,
   useSwapEscrowAvailable,
 } from "../freshAddressAvailability"
 import { PrivacyRingIcon } from "../PrivacyBadge/PrivacyBadge"
-import privacyCopy from "../PrivacyBadge/PrivacyBadge.copy"
-import type { PrivacyRing } from "../privacyRing"
+import privacyCopy from "@obsidion/wallet-features/withdraw/PrivacyBadge/PrivacyBadge.copy"
+import type { PrivacyRing } from "@obsidion/wallet-features/withdraw/privacyRing"
 import { FASTER_BLOCKED_COPY, type SpeedChoice, type SpeedOutcome } from "../speedChoice"
 import { useFasterWithdrawal } from "../useFasterWithdrawal"
 import { useWithdrawals } from "../useWithdrawals"
 import { ratePrivacy } from "../useWalletPrivacy"
-import { etaLabel } from "../withdrawalSpeed"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { isEtherfiContact, useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import type { WithdrawFlowEntry } from "../../../session/routeStates"
 import { FEE_UNAVAILABLE_COPY, useSwapSimulation } from "../withdrawQuote"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { mainTransferAsset, receiveAssetIcon } from "../withdrawAssetIcons/withdrawAssetIcons"
-import { WITHDRAWAL_RECEIVE_ASSETS } from "../withdrawAssets"
+import {
+  WITHDRAWAL_RECEIVE_ASSETS,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { useOxideTuple } from "../useOxideTuple"
-import type { WithdrawalReceiveAsset } from "../withdrawAssets"
 import { breakdown, FeeInfoButton } from "../../../ui/FeeBreakdown/FeeBreakdown"
 import type { FeeRow } from "../../../ui/FeeBreakdown/FeeBreakdown"
-import { addressName, asksName, connectedRecipient, walletPillName } from "./walletRecipient"
+import {
+  addressName,
+  asksName,
+  connectedRecipient,
+  walletPillName,
+} from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
 import { openWithdrawFlow, withdrawFlowDeps, withdrawInitial } from "./withdrawScreenFlow"
 import type { WithdrawInputs } from "./withdrawScreenFlow"
 import { RecipientCoinBalance } from "../RecipientCoinBalance/RecipientCoinBalance"
 import { SpeedCards } from "./SpeedCards/SpeedCards"
-import copy from "./WithdrawFlow.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawFlow/WithdrawFlow.copy"
 import brandCopy from "../../../ui/brand/brand.copy"
 import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"

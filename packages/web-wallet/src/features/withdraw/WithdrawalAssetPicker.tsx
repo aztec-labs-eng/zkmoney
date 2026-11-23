@@ -7,10 +7,10 @@ import {
   withdrawalReceiveAsset,
   withdrawalReceiveAssets,
   type WithdrawalReceiveAssetOption,
-} from "./withdrawAssets"
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
-import copy from "./WithdrawalAssetPicker.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalAssetPicker.copy"
 
 const PICKER_NAMES: Partial<Record<WithdrawalReceiveAsset, string>> = copy.pickerNames
 

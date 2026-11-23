@@ -9,13 +9,13 @@ import {
   type BackupFundingRow,
   type BackupRotationRecord,
   type ResumeAnswer,
+  type FasterWithdrawal,
 } from "@obsidion/front-core"
 import { providerNameFor, type BackupAddOptions, type UserAgentInfo } from "@obsidion/passkey-web"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { BackupStep } from "../../../src/features/backupPasskey/backupFailure"
 import type { EntryFacts } from "../../../src/features/backupPasskey/backupPasskeyFacts"
-import type { FasterWithdrawal } from "../../../src/features/withdraw/fasterWithdrawal"
 import {
   pendingRecord,
   promptsLine,

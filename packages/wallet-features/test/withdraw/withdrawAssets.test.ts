@@ -4,7 +4,7 @@
  * no counterfactual escrow to burn to. Both gates fail closed rather than offer a route that would strand the DAI.
  */
 import { describe, expect, it } from "vitest"
-import { withdrawalReceiveAssets } from "../../../src/features/withdraw/withdrawAssets"
+import { withdrawalReceiveAssets } from "../../src/withdraw/withdrawAssets"
 
 const ids = (tuple: Parameters<typeof withdrawalReceiveAssets>[0]) =>
   withdrawalReceiveAssets(tuple).map((option) => option.id)

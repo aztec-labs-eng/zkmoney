@@ -12,6 +12,8 @@ import {
   WalletError,
   type BridgeOutProvider,
   type QueryFactory,
+  SWAP_QUOTE_REFRESH_MS,
+  withdrawalExecutor,
 } from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
@@ -27,8 +29,6 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { acrossBridge } from "../../session/walletChains"
 import type { PageFacts } from "../../session/pageChain"
 import { fillReader } from "@obsidion/wallet-features/engine/deposit/bridgeChains"
-import { SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
-import { withdrawalExecutor } from "./withdrawalFee"
 
 type BridgeConfig = Pick<WebWalletConfig, "features">
 

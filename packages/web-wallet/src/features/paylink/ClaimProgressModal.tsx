@@ -13,7 +13,7 @@ import { shortAddr, tokenAmount, usdFigure, shortL1Addr } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { DepositStatusValue } from "../../ui/screens/DepositStatusValue"
 import { withdrawalStatus } from "../../ui/screens/WithdrawalDetailModal"
-import { withdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import { withdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 
 const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = {

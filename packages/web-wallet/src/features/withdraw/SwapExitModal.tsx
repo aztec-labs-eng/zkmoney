@@ -21,6 +21,7 @@ import {
   waitingSince,
   withdrawalOutput,
   type L1ExitStage,
+  withdrawKind,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -36,7 +37,6 @@ import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../../ui/format"
 import { Modal } from "../../ui/Modal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links, whenLabel } from "../../ui/detailRows"
 import { useCopy } from "../../ui/hooks"
@@ -55,7 +55,10 @@ import {
   type MoveSendWatch,
 } from "./swapRecovery"
 import type { SwapExitReason } from "@obsidion/front-core"
-import { escrowHeldSymbol, unswappableCopy } from "./unswappableCopy"
+import {
+  escrowHeldSymbol,
+  unswappableCopy,
+} from "@obsidion/wallet-features/withdraw/unswappableCopy"
 import { fmt } from "../../lib/fmt"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 

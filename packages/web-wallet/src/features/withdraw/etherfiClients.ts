@@ -4,7 +4,7 @@ import { mainnet, optimism } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import type { EtherfiCheckDeps, EtherfiReader } from "./etherfiCheck"
+import type { EtherfiCheckDeps, EtherfiReader } from "@obsidion/front-core"
 
 /** Open RPCs that serve browsers from any origin, for builds that name none of their own. */
 export const PUBLIC_MAINNET_RPC_URL = "https://ethereum-rpc.publicnode.com"

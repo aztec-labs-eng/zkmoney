@@ -7,10 +7,10 @@ import {
   type WithdrawFunnel,
   type WithdrawalRecord,
   type Withdrawals,
+  withdrawTransitions,
 } from "@obsidion/front-core"
 import { fireEvent } from "../lib/analytics"
 import { reportPaylinkClaims } from "../features/paylink/paylinkClaimReport"
-import { withdrawTransitions } from "../features/withdraw/withdrawFunnel"
 
 /**
  * Reports both each time the withdrawals change, once they are read: before that, an expired claim

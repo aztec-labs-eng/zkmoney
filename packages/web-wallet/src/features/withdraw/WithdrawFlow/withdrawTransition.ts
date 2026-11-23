@@ -1,8 +1,8 @@
 import type { ErrorCode } from "@obsidion/core/errors"
 import type { BridgeOutAnswer } from "../bridgeOutQuote"
-import type { WithdrawalSpeed } from "../withdrawalSpeed"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { WithdrawStage } from "../withdrawGateway"
-import type { WithdrawalReceiveAsset } from "../withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import type {
   Chosen,
   WithdrawPlan,

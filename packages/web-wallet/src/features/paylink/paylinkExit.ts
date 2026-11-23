@@ -35,8 +35,8 @@ import {
   type ChainSession,
   type Session,
   RAIL_VOUCHER,
+  withdrawalExecutorFee,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
@@ -45,7 +45,7 @@ import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelle
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
 import { historicTeeSigner } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,

@@ -9,6 +9,10 @@ import {
   exceedsBalance,
   withdrawalMaxNet,
   type BalanceView,
+  fasterIsWorthIt,
+  type FasterWithdrawal,
+  type WithdrawalEta,
+  type WithdrawalQuoteState,
 } from "@obsidion/front-core"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { parseUnits } from "viem"
@@ -23,10 +27,11 @@ import {
   type BridgeOutPriced,
 } from "./bridgeOutQuote"
 import { freshDaiForGas, type FreshQuote } from "./freshAddressGateway"
-import { fasterIsWorthIt, type FasterWithdrawal, type WithdrawalEta } from "./fasterWithdrawal"
-import type { WithdrawalSpeed } from "./withdrawalSpeed"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
-import type { WithdrawalQuoteState } from "./routeQuote"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import type { LimitProblem } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** How the burn leaves: straight to the recipient, through a swap escrow, or across a bridge. */

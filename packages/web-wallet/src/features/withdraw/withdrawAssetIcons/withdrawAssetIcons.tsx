@@ -5,7 +5,10 @@ import ethIcon from "../../../assets/deposit/ethereum.webp"
 import brandCopy from "../../../ui/brand/brand.copy"
 import { CoinIcon } from "../../../ui/CoinIcon/CoinIcon"
 import type { TransferAsset } from "../../../ui/TransferWidget/TransferWidget"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "../withdrawAssets"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
 
 const RECEIVE_ASSET_ICONS: Readonly<Record<WithdrawalReceiveAsset, string>> = {
   DAI: daiIcon,

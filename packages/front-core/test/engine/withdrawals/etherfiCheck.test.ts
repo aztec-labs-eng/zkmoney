@@ -1,7 +1,7 @@
 /** The ether.fi verdict: the factory's top-up registry on Ethereum mainnet and its safe registry on Optimism. */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress } from "viem"
-import { checkEtherfiAddress, ETHERFI_FACTORY } from "../../../src/features/withdraw/etherfiCheck"
+import { checkEtherfiAddress, ETHERFI_FACTORY } from "../../../src/engine/withdrawals/etherfiCheck"
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const FACTORY = ETHERFI_FACTORY

@@ -1,8 +1,8 @@
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { DEMO_WITHDRAWAL_FEE, DEMO_WITHDRAWAL_FEE_BENEFICIARY } from "../../../src/dev/fakeL1Rpc"
-import * as actual from "../../../src/features/withdraw/routeQuote"
+import * as actual from "@obsidion/front-core"
 import { fixtureState, pause } from "./control"
-export * from "../../../src/features/withdraw/routeQuote"
+export * from "./capacity"
 const RELAYER_TIP = 3n * 10n ** 18n
 const simulate = async ({
   output,

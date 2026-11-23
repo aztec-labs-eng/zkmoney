@@ -15,7 +15,7 @@ import {
   loadArrivalGrid,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { etaLabel } from "../withdraw/withdrawalSpeed"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import { useSession } from "../../session/session"
 
 /** A burn that has landed: its release is estimated from where it sits in its epoch. */

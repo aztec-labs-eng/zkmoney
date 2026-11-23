@@ -4,10 +4,10 @@ import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import { tokenAmount } from "../../ui/format"
-import type { FasterWithdrawal } from "./fasterWithdrawal"
+import type { FasterWithdrawal } from "@obsidion/front-core"
 import { usePickerDismiss } from "../../ui/usePickerDismiss"
-import copy from "./WithdrawalSpeedPicker.copy"
-import { etaLabel, type WithdrawalSpeed } from "./withdrawalSpeed"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
+import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 
 /** The Speed row while the first Faster quote is worked out. */
 export function WithdrawalSpeedChecking() {

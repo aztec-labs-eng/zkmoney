@@ -4,21 +4,26 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import { getAddress, type Address } from "viem"
+import { createPace } from "@obsidion/core/cadence"
 import {
   l1AddressActivities,
+  memoryStore,
+  queries,
   type BridgeInRecord,
   type Contact,
   type SipaDeposit,
   type WithdrawalRecord,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   addressFacts,
   selectDepositFunders,
   verdictFromFacts,
   type AddressFacts,
   type FreshAddressVerdict,
-} from "../../../src/features/withdraw/addressFacts"
-import { testQuery } from "../../support/query"
+} from "../../src/withdraw/addressFacts"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
 const LOWER = TARGET.toLowerCase() as Address

@@ -10,6 +10,10 @@ import {
   type ReadonlyStore,
   type WithdrawalRecord,
   type Session,
+  recordBurnDuration,
+  type SwapQuote,
+  ACTIVE_SOURCE,
+  type SwapKey,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import type { BridgeOutToken } from "@obsidion/sdk"
@@ -28,7 +32,6 @@ import {
   type BridgeOutAnswer,
   type BridgeOutAsk,
 } from "../bridgeOutQuote"
-import { recordBurnDuration } from "../burnTiming"
 import { ETHERFI_CONTACT_NAME, saveEtherfiAddress } from "../etherfi"
 import { submitFreshAddressWithdrawal } from "../freshAddressGateway"
 import {
@@ -36,8 +39,6 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "../withdrawGateway"
-import type { SwapQuote } from "../routeQuote"
-import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
 import {
   CENT,
   bridgeFee,
@@ -52,9 +53,9 @@ import {
   type WithdrawQuotes,
   type WithdrawStep,
 } from "../withdrawQuoteView"
-import type { WithdrawalSpeed } from "../withdrawalSpeed"
-import type { WithdrawalReceiveAsset } from "../withdrawAssets"
-import { connectedRecipient } from "./walletRecipient"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { connectedRecipient } from "@obsidion/wallet-features/engine/withdraw/walletRecipient"
 import type { WithdrawStart } from "./withdrawStart"
 import { withdrawTransition, type WithdrawEvent, type WithdrawState } from "./withdrawTransition"
 import type { SavedL1Wallet } from "@obsidion/front-core"

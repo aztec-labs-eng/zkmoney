@@ -1,5 +1,5 @@
 /** The faster option a prover tip buys, and how a view shows its last quote. */
-import type { QueryState } from "@obsidion/front-core"
+import type { QueryState } from "../runtime/query"
 import type { FasterWithdrawalQuote } from "./fasterWithdrawalQuote"
 import { SWAP_QUOTE_MAX_AGE_MS } from "./swapQuotes"
 

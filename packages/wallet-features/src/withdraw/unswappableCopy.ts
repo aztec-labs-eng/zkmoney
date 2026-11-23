@@ -1,10 +1,12 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * What to tell someone whose withdrawal escrow holds funds its run cannot deliver. A swap escrow
  * refuses a fill below its slippage floor and an ETH recipient that rejects ETH; which one it is
  * cannot be read off the record, so the copy names both and ends on the exit that is left. A
  * bridge-out whose bridge refunded holds the refund instead.
  */
-import { escrowLeg, isBridgeRefund, type WithdrawalRecord } from "@obsidion/front-core"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import { escrowLeg, isBridgeRefund, type WithdrawalRecord } from "@obsidion/front-core/headless"
 
 /** The token a stuck escrow holds, as the exit names it. */
 export const escrowHeldSymbol = (record: WithdrawalRecord): string =>

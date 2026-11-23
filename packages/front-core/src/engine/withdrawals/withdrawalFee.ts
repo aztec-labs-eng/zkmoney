@@ -1,4 +1,5 @@
-import { requireTupleField, type QueryEntry } from "@obsidion/front-core"
+import { requireTupleField } from "../registration/registrationFacts"
+import type { QueryEntry } from "../runtime/query"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   assertExecutorServesPortal,

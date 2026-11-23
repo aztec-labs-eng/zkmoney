@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import type { ReportedPhases, WithdrawalRecord } from "@obsidion/front-core"
-import { withdrawTransitions } from "../../../src/features/withdraw/withdrawFunnel"
+import type { ReportedPhases } from "../../../src/engine/withdrawals/withdrawFunnel"
+import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
+import { withdrawTransitions } from "../../../src/engine/withdrawals/withdrawFunnelEvents"
 
 function record(over: Partial<WithdrawalRecord>): WithdrawalRecord {
   return {

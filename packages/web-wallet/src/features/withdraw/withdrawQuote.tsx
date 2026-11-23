@@ -1,19 +1,12 @@
 import { useMemo } from "react"
-import { UNREAD, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
-import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
-import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
-import { formatUnits, type Address } from "viem"
-import { Warning } from "../../ui/Warning"
-import { useSession } from "../../session/session"
-import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
-import { withdrawalReceiveAsset, type WithdrawalReceiveAsset } from "./withdrawAssets"
 import {
+  UNREAD,
+  type QueryState,
+  type ReadonlyStore,
   directQuote,
   type ExecutorTerms,
   type SwapQuote,
   type WithdrawalQuoteState,
-} from "./routeQuote"
-import {
   ACTIVE_SOURCE,
   feeOf,
   priced,
@@ -24,7 +17,17 @@ import {
   swapTipIsHigh,
   type RouteKey,
   type SwapKey,
-} from "./swapQuotes"
+} from "@obsidion/front-core"
+import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
+import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
+import { formatUnits, type Address } from "viem"
+import { Warning } from "../../ui/Warning"
+import { useSession } from "../../session/session"
+import { shortL1Addr, tokenAmount, usdFigure } from "../../ui/format"
+import {
+  withdrawalReceiveAsset,
+  type WithdrawalReceiveAsset,
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
 
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The

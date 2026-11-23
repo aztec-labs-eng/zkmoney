@@ -31,6 +31,7 @@ import {
   withTimeout,
   unlockedSessionKeys,
   getOxideToken,
+  withdrawalExecutorFee,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -90,7 +91,6 @@ import {
   runBurn,
   withdrawalOptions,
 } from "../withdraw/withdrawGateway"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import { readBackupAddTakesMs } from "./backupAddTime"
 import {
   backupMoveTokens,

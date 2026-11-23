@@ -1,7 +1,7 @@
 import type { Address } from "viem"
 import { useLookup } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import type { EtherfiAddressVerdict } from "./etherfiCheck"
+import type { EtherfiAddressVerdict } from "@obsidion/front-core"
 
 const DEBOUNCE_MS = 300
 

@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { passThroughScreener, type BalanceView } from "@obsidion/front-core"
+import {
+  passThroughScreener,
+  type BalanceView,
+  type SwapQuote,
+  type WithdrawalQuoteState,
+  type SwapKey,
+} from "@obsidion/front-core"
 import {
   openWithdrawFlow,
   withdrawInitial,
@@ -19,8 +25,6 @@ import {
   type BridgeOutChain,
 } from "../../../src/features/withdraw/bridgeOutQuote"
 import type { WithdrawStage } from "../../../src/features/withdraw/withdrawGateway"
-import type { SwapQuote, WithdrawalQuoteState } from "../../../src/features/withdraw/routeQuote"
-import type { SwapKey } from "../../../src/features/withdraw/swapQuotes"
 import {
   selectWithdrawQuote,
   type WithdrawPlan,

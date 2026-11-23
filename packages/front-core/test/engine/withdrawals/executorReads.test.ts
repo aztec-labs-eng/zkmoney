@@ -2,8 +2,13 @@
 /** The page's executor reads: immutables, read once per address. */
 import { describe, expect, it, vi } from "vitest"
 import type { Address, PublicClient } from "viem"
-import { withdrawalReads } from "../../../src/features/withdraw/executorReads"
-import { testQuery } from "../../support/query"
+import { withdrawalReads } from "../../../src/engine/withdrawals/executorReads"
+import { createPace } from "@obsidion/core/cadence"
+import { queries } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const readsOver = (readContract: ReturnType<typeof vi.fn>) =>
   withdrawalReads(() => ({ readContract } as unknown as PublicClient), testQuery())

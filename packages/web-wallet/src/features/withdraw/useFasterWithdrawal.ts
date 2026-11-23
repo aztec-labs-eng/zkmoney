@@ -1,8 +1,7 @@
 import { useState } from "react"
-import { serviceStatus, UNREAD } from "@obsidion/front-core"
+import { serviceStatus, UNREAD, shownOffer, type FasterWithdrawalState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { shownOffer, type FasterWithdrawalState } from "./fasterWithdrawal"
 
 /**
  * The faster option while `active` and the wallet's node is up; none while loading or at a zero tip.

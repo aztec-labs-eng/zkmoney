@@ -9,7 +9,7 @@ import {
   asksName,
   connectedRecipient,
   walletPillName,
-} from "../../../src/features/withdraw/WithdrawFlow/walletRecipient"
+} from "../../../src/engine/withdraw/walletRecipient"
 
 const [A, TYPED] = ["11", "33"].map((byte) => getAddress(`0x${byte.repeat(20)}`))
 

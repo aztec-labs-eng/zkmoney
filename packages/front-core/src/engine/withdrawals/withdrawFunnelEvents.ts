@@ -1,4 +1,5 @@
-import type { ReportedPhases, WithdrawalRecord } from "@obsidion/front-core"
+import type { ReportedPhases } from "./withdrawFunnel"
+import type { WithdrawalRecord } from "../../core/services/bridge/types"
 
 /**
  * L1-leg funnel reporting for withdrawals. The tracker's phases and timestamps live in the

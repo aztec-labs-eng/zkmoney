@@ -8,6 +8,7 @@ import {
   type WithdrawalRecord,
   accountKitOf,
   type Chain,
+  withdrawalExecutor,
 } from "@obsidion/front-core"
 import {
   acrossBridgeRoute,
@@ -34,7 +35,6 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "./withdrawGateway"
-import { withdrawalExecutor } from "./withdrawalFee"
 import { readAcrossExit, requireAcrossEscrowFactory, type BridgeOutPriced } from "./bridgeOutQuote"
 
 /** What a bridge-out pays and lands, chosen and priced before the burn. */

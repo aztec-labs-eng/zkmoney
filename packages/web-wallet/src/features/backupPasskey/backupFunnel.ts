@@ -20,7 +20,7 @@ import {
 import type { BackupAddChoice } from "@obsidion/passkey-web"
 import { fireEvent, type AnalyticsEvent, type AnalyticsProps } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
-import type { WithdrawalSpeed } from "../withdraw/withdrawalSpeed"
+import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "./backupPasskeyEntry"

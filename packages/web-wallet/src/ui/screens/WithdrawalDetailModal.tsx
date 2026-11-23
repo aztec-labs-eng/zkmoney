@@ -37,7 +37,7 @@ import { waitingNote } from "../../features/withdraw/waitingNote"
 import {
   WITHDRAWAL_RECEIVE_ASSETS,
   withdrawalReceiveAsset,
-} from "../../features/withdraw/withdrawAssets"
+} from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../../features/withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../activity/ActivityRow.copy"

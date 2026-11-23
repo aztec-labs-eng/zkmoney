@@ -17,13 +17,13 @@ import {
   type WithdrawalRecord,
   type WithdrawalSpeedupEstimator,
   type Session,
+  burnLanding,
+  SWAP_QUOTE_REFRESH_MS,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { withTimeout } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { burnLanding } from "../withdraw/burnTiming"
-import { SWAP_QUOTE_REFRESH_MS } from "../withdraw/swapQuotes"
 
 /** A cold proof calibration scans L1 logs; past this the bound takes the usual proof time. */
 const CALIBRATE_WITHIN_MS = 10_000

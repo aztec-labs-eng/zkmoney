@@ -17,7 +17,7 @@ import {
   selectDepositFunders,
   type AddressFacts,
   type DepositFunders,
-} from "./addressFacts"
+} from "@obsidion/wallet-features/withdraw/addressFacts"
 
 export type AddressFactsRead =
   | { kind: "idle" }

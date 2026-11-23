@@ -92,10 +92,12 @@ vi.mock("../../../../src/lib/analytics", () => ({
   paylinkPh: async () => "ph",
   paylinkAmountBucket: (amount: bigint | undefined) => (amount === undefined ? "unknown" : "<500"),
 }))
+const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   upsertSavedL1WalletContact: vi.fn(),
   readPaylinkNote: async () => ({ amount: escrowAmount }),
+  recordBurnDuration,
 }))
 
 // The burn is the sdk's; here it only reports a mined tx. planSwapOnWithdraw stays real.
@@ -119,12 +121,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
   }),
-}))
-
-const recordBurnDuration = vi.hoisted(() => vi.fn(async (_durations: unknown, _ms: number) => {}))
-vi.mock("../../../../src/features/withdraw/burnTiming", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../src/features/withdraw/burnTiming")>()),
-  recordBurnDuration,
 }))
 
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =

@@ -7,12 +7,12 @@ import {
   directQuote,
   simulateSwapForTuple,
   type WithdrawalQuoteState,
-} from "../../../src/features/withdraw/routeQuote"
+} from "../../../src/engine/withdrawals/routeQuote"
 import {
   settledFloor,
   swapTipIsHigh,
   withdrawalFeeDisplay,
-} from "../../../src/features/withdraw/swapQuotes"
+} from "../../../src/engine/withdrawals/swapQuotes"
 
 const TIP = 3n * 10n ** 18n
 /** The source executor's withdrawal fee. */

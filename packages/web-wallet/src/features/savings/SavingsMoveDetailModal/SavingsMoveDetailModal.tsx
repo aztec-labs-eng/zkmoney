@@ -32,7 +32,7 @@ import {
 } from "@obsidion/front-core"
 import { savingsEtaCopy } from "../savingsMoveTiming"
 import { useSession } from "../../../session/session"
-import { withdrawalFailureText } from "../../withdraw/withdrawalFailure"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 import copy from "@obsidion/wallet-features/savings/SavingsMoveDetailModal/SavingsMoveDetailModal.copy"
 import styles from "./SavingsMoveDetailModal.module.css"
 

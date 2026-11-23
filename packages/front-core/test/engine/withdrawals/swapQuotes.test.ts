@@ -8,7 +8,8 @@ import { createPace } from "@obsidion/core/cadence"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { memoryStore, queries, type QueryState } from "@obsidion/front-core"
+import { memoryStore } from "../../../src/engine/store/store"
+import { queries, type QueryState } from "../../../src/engine/runtime/query"
 import {
   shownQuote,
   SWAP_QUOTE_MAX_AGE_MS,
@@ -16,8 +17,8 @@ import {
   swapQuotes,
   type SwapKey,
   type SwapQuoteDeps,
-} from "../../../src/features/withdraw/swapQuotes"
-import type { SwapQuote } from "../../../src/features/withdraw/routeQuote"
+} from "../../../src/engine/withdrawals/swapQuotes"
+import type { SwapQuote } from "../../../src/engine/withdrawals/routeQuote"
 
 const fee = (swapRelayerTip: bigint) => ({
   withdrawalFee: 1n,

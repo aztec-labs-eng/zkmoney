@@ -19,7 +19,6 @@ export function flowFixturePlugin(walletDir) {
       ["app/depositProcessing.ts", "deposit-processing.ts"],
       ["features/allowance/readAllowance.ts", "allowance.ts"],
       ["features/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
-      ["features/withdraw/routeQuote.ts", "withdraw-quote.ts"],
       ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
       ["features/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
       ["features/requests/accountlessRequest.ts", "request-landing.ts"],
@@ -98,6 +97,14 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "src/app/sessionTasks.ts")
       ) {
         return path.join(fixtures, "savings-quotes.ts")
+      }
+      // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
+      // capacity fixture's reads too.
+      if (
+        source === "@obsidion/front-core" &&
+        owner === path.join(walletDir, "src/app/pageChain.ts")
+      ) {
+        return path.join(fixtures, "withdraw-quote.ts")
       }
       if (source === "@obsidion/front-core" && capacityReaders.has(owner)) {
         return path.join(fixtures, "capacity.ts")

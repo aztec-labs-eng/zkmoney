@@ -3,8 +3,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { encodeAbiParameters, getAddress, toFunctionSelector, type Address, type Hex } from "viem"
-import { withdrawalExecutor } from "../../../src/features/withdraw/withdrawalFee"
-import { testPage } from "../../support/page"
+import { mainnet } from "viem/chains"
+import { createPace } from "@obsidion/core/cadence"
+import { withdrawalExecutor } from "../../../src/engine/withdrawals/withdrawalFee"
+import { withdrawalReads } from "../../../src/engine/withdrawals/executorReads"
+import { l1PublicClient } from "../../../src/engine/page/pageChain"
+import { queries } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const OTHER_PORTAL = getAddress(`0x${"0c".repeat(20)}`)
@@ -47,11 +52,17 @@ const tuple = (executor: Address, portal = PORTAL, stablecoin = executorAddress(
     stablecoinWithdrawalExecutor: stablecoin,
     portal,
   } as unknown as OxideEnvTuple)
+/** The page's executor reads, over an L1 client that reaches the stubbed node. */
+const pageReads = () =>
+  withdrawalReads(
+    () => l1PublicClient({ l1Chain: mainnet, l1RpcUrl: "http://l1.test" }),
+    queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
+  )
 afterEach(() => vi.unstubAllGlobals())
 
 describe("withdrawalExecutor", () => {
   it("reads the executor's portal, fee and beneficiary once for the session", async () => {
-    const reads = testPage().chain
+    const reads = pageReads()
     const { calls } = node(PORTAL)
     const address = executorAddress()
     const executor = await withdrawalExecutor(reads, tuple(address), "plain")
@@ -67,7 +78,7 @@ describe("withdrawalExecutor", () => {
   })
 
   it("reads the executor the payout pays: the stablecoin one for a burn to its recipient", async () => {
-    const reads = testPage().chain
+    const reads = pageReads()
     node(PORTAL)
     const plain = executorAddress()
     const stablecoin = executorAddress()
@@ -81,7 +92,7 @@ describe("withdrawalExecutor", () => {
   })
 
   it("refuses an executor that serves another portal", async () => {
-    const reads = testPage().chain
+    const reads = pageReads()
     node(OTHER_PORTAL)
     await expect(withdrawalExecutor(reads, tuple(executorAddress()), "stablecoin")).rejects.toThrow(
       OTHER_PORTAL,
@@ -91,7 +102,7 @@ describe("withdrawalExecutor", () => {
 
 describe("withdrawalExecutorAt", () => {
   it("reads each kind under its own key, whatever the address's case", async () => {
-    const reads = testPage().chain
+    const reads = pageReads()
     const { calls } = node(PORTAL)
     const address = executorAddress()
     const plain = await reads.withdrawalExecutorAt(address).read()
@@ -104,7 +115,7 @@ describe("withdrawalExecutorAt", () => {
   })
 
   it("drops a failed read, so the next call reads again", async () => {
-    const reads = testPage().chain
+    const reads = pageReads()
     const address = executorAddress()
     node(PORTAL, Infinity)
     await expect(reads.withdrawalExecutorAt(address, "sky").read()).rejects.toThrow()

@@ -52,8 +52,8 @@ import {
   generationFactories,
   type Page,
   type WalletPlatform,
+  activeWithdrawalFee,
 } from "@obsidion/front-core"
-import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { receivedClaimTerms } from "@obsidion/wallet-features/engine/registration/receivedClaims"

@@ -1,11 +1,8 @@
 /** A withdrawal route's fee and estimate: read off its executor, or simulated for a swap. */
-import {
-  l1PublicClient,
-  requireTupleField,
-  type PageChainConfig,
-  type QueryState,
-  type Service,
-} from "@obsidion/front-core"
+import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
+import { requireTupleField } from "../registration/registrationFacts"
+import type { QueryState } from "../runtime/query"
+import type { Service } from "../runtime/service"
 import { DEFAULT_DECIMALS, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {

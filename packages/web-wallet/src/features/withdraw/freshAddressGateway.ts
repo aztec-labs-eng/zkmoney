@@ -16,7 +16,7 @@ import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/wi
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { usdBalance } from "../../ui/format"
-import type { WithdrawalReceiveAsset } from "./withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnContext,
   sessionSwapRecoverer,

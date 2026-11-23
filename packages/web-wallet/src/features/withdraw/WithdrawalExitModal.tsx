@@ -13,13 +13,13 @@ import {
   type WithdrawalRecord,
   NO_SERVICE,
   serviceStatus,
+  withdrawKind,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "../../config/env"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent } from "../../lib/analytics"
-import { withdrawKind } from "./withdrawFunnel"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
 import { finalizeWalletFor, selfFinalize } from "./selfFinalize"

@@ -44,6 +44,8 @@ import {
   createRegistrationBroadcaster,
   registrationBroadcastCalls,
   noteSubscribed,
+  withdrawalExecutorFee,
+  recordBurnDuration,
   trackSubmission,
   trackWithdrawalSubmission,
   type BurnTx,
@@ -74,7 +76,6 @@ import {
   linkMadeBy,
   loadedRegistrations,
 } from "@obsidion/front-core"
-import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
   PaylinkService,
   type ContractService,
@@ -111,7 +112,6 @@ import {
   registrationOffer,
   signedSchedule,
 } from "@obsidion/wallet-features/registration/registrationAsk"
-import { recordBurnDuration } from "../withdraw/burnTiming"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
@@ -132,7 +132,7 @@ import { latestChainSeconds } from "./chainTime"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
+import type { WithdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import {
   burnPayout,
   currentDeployment,

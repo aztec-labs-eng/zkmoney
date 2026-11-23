@@ -84,6 +84,9 @@ import {
   seedRegistrationCandidates,
   chainFunding,
   broadcastState,
+  fasterOffers,
+  type FasterOffer,
+  loadFasterWithdrawal,
 } from "@obsidion/front-core"
 import {
   PaylinkService,
@@ -143,8 +146,6 @@ import {
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { admissionRules, askRules } from "../features/registration/askRules"
-import { fasterOffers, type FasterOffer } from "../features/withdraw/fasterOffers"
-import { loadFasterWithdrawal } from "../features/withdraw/fasterWithdrawalQuote"
 import { registrationPricing } from "@obsidion/wallet-features/engine/registration/registrationPricing"
 import { registrationRecovery } from "@obsidion/wallet-features/engine/registration/registrationRecovery"
 import {

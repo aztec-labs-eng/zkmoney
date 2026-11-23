@@ -18,10 +18,10 @@ import {
 } from "@obsidion/front-core"
 import { fmt } from "../../lib/fmt"
 import chainsCopy from "../../ui/chains.copy"
-import copy from "./waitingNote.copy"
-import { unswappableCopy } from "./unswappableCopy"
-import { etaLabel } from "./withdrawalSpeed"
-import { withdrawalFailureText } from "./withdrawalFailure"
+import copy from "@obsidion/wallet-features/withdraw/waitingNote.copy"
+import { unswappableCopy } from "@obsidion/wallet-features/withdraw/unswappableCopy"
+import { etaLabel } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
+import { withdrawalFailureText } from "@obsidion/wallet-features/withdraw/withdrawalFailure"
 
 const PROVING =
   "Your device is proving this withdrawal privately. The amount is still in your balance."

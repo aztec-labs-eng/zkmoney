@@ -7,21 +7,26 @@
  * ends.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { WithdrawalSpeedupEstimate } from "@obsidion/front-core"
+import type { WithdrawalSpeedupEstimate } from "../../../src/core/services/bridge/withdrawalSpeedup"
 import type { ProverTipQuote } from "@obsidion/sdk"
-import { createClock, type QueryState } from "@obsidion/front-core"
-import { fasterOffers } from "../../../src/features/withdraw/fasterOffers"
+import { createClock } from "../../../src/engine/store/clock"
+import { fasterOffers } from "../../../src/engine/withdrawals/fasterOffers"
 import {
   shownOffer,
   type FasterWithdrawal,
   type QuotedOffer,
-} from "../../../src/features/withdraw/fasterWithdrawal"
-import type { FasterWithdrawalQuote } from "../../../src/features/withdraw/fasterWithdrawalQuote"
+} from "../../../src/engine/withdrawals/fasterWithdrawal"
+import type { FasterWithdrawalQuote } from "../../../src/engine/withdrawals/fasterWithdrawalQuote"
 import {
   SWAP_QUOTE_MAX_AGE_MS,
   SWAP_QUOTE_REFRESH_MS,
-} from "../../../src/features/withdraw/swapQuotes"
-import { testQuery } from "../../support/query"
+} from "../../../src/engine/withdrawals/swapQuotes"
+import { createPace } from "@obsidion/core/cadence"
+import { queries, type QueryState } from "../../../src/engine/runtime/query"
+import { memoryStore } from "../../../src/engine/store/store"
+
+const testQuery = () =>
+  queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() })
 
 const TIP = 42n * 10n ** 16n
 const speedup = (seconds: number, pastTipCutoff = false): WithdrawalSpeedupEstimate => ({

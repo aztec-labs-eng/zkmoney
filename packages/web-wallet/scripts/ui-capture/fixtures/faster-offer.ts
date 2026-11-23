@@ -1,4 +1,4 @@
-import type { FasterWithdrawal } from "../../../src/features/withdraw/fasterWithdrawal"
+import type { FasterWithdrawal } from "@obsidion/front-core"
 
 /** The faster option every capture offers: a 0.42 DAI tip that saves half an hour. */
 export const CAPTURE_OFFER: FasterWithdrawal = {

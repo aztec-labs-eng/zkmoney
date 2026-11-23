@@ -1,5 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
-import { within, type QueryFactory } from "@obsidion/front-core"
+import { within } from "../runtime/runtime"
+import type { QueryFactory } from "../runtime/query"
 import { fasterWithdrawalOffer, type QuotedOffer } from "./fasterWithdrawal"
 import type { FasterWithdrawalQuote } from "./fasterWithdrawalQuote"
 import { SWAP_QUOTE_MAX_AGE_MS, SWAP_QUOTE_REFRESH_MS } from "./swapQuotes"
