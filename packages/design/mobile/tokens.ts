@@ -159,7 +159,13 @@ export const radius = {
   full: px(dark["radius-full"]),
 } as const
 
-export const opacity = { pressed: 0.7, off: 0.4, idle: 0.8 } as const
+export const opacity = {
+  pressed: 0.7,
+  off: 0.4,
+  idle: 0.8,
+  /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
+  shimmerBase: 0.55,
+} as const
 
 export const size = {
   /** A button's height. */
@@ -277,6 +283,8 @@ export const skeleton = {
   balance: { width: 190, height: 44 },
   /** A Shimmer's light, as a share of the Shimmer's width. */
   light: 0.5,
+  /** A GlyphShimmer's light, as a share of the figure's width. */
+  glyphLight: 0.55,
 } as const
 
 /** How long a motion runs, in ms. */
@@ -288,6 +296,8 @@ export const motion = {
   shimmerRest: 500,
   /** A running notice's light crossing its foot. */
   noticeSweep: 1600,
+  /** A GlyphShimmer's light crossing a figure, at an even pace and with no rest, as the web's. */
+  glyphShimmer: 1400,
 } as const
 
 /** How a motion eases, as a cubic Bézier curve's control points. */

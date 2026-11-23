@@ -11,8 +11,6 @@ export const copy = {
   hiddenSpoken: "Hidden",
   hide: "Hide balance",
   show: "Show balance",
-  /** While a deposit the chain holds may be missing from the figure. */
-  incomplete: "Checking for deposits…",
   receive: "Receive",
   send: "Send",
 }

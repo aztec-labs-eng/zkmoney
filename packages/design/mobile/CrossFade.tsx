@@ -13,6 +13,7 @@ export interface CrossFadeProps {
 /**
  * Shows `placeholder` until `ready`, then fades it out over the content as the content fades in where
  * it stood. Content ready on the first frame shows at once, so a page opened again does not fade.
+ * The content keeps its place once the fade ends, so what runs inside it, such as a light, goes on.
  */
 export function CrossFade({ ready, placeholder, children }: CrossFadeProps) {
   const shown = useRef(new Animated.Value(ready ? 1 : 0)).current
@@ -41,18 +42,19 @@ export function CrossFade({ ready, placeholder, children }: CrossFadeProps) {
     }
   }, [fading, shown])
   if (!ready) return <>{placeholder}</>
-  if (!fading) return <>{children}</>
   return (
     <View>
       <Animated.View style={{ opacity: shown }}>{children}</Animated.View>
-      <Animated.View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={[styles.over, { opacity: shown.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
-      >
-        {placeholder}
-      </Animated.View>
+      {fading && (
+        <Animated.View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.over, { opacity: shown.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
+        >
+          {placeholder}
+        </Animated.View>
+      )}
     </View>
   )
 }

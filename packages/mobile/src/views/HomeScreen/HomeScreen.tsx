@@ -1,10 +1,11 @@
 import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native"
+import { Pressable, StyleSheet, View } from "react-native"
 import {
   BalanceSkeleton,
   Button,
   CrossFade,
+  GlyphShimmer,
   Icon,
   opacity,
   size,
@@ -41,6 +42,8 @@ interface Props {
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
  * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
+ * wallet's does, hidden or not.
  */
 export function HomeScreen({
   account,
@@ -59,7 +62,7 @@ export function HomeScreen({
   const balance = account?.balance
   const figure = balance && dollars(balance.atomic, balance.decimals)
   const parts = figure && splitCents(figure)
-  const incomplete = balance && !balance.complete
+  const incomplete = !!balance && !balance.complete
   return (
     <>
       <View style={styles.balance}>
@@ -86,40 +89,32 @@ export function HomeScreen({
         <View
           style={styles.figureBox}
           accessible
-          accessibilityLabel={[
-            copy.balance,
-            hidden ? copy.hiddenSpoken : figure ?? copy.balanceLoading,
-            incomplete && copy.incomplete,
-          ]
-            .filter(Boolean)
-            .join(", ")}
+          accessibilityLabel={`${copy.balance}, ${
+            hidden ? copy.hiddenSpoken : figure ?? copy.balanceLoading
+          }`}
           accessibilityState={{ busy: !balance?.complete }}
         >
           {hidden ? (
-            <Text variant="heroFit" numberOfLines={1}>
-              {copy.hidden}
-            </Text>
+            <GlyphShimmer active={incomplete}>
+              <Text variant="heroFit" numberOfLines={1}>
+                {copy.hidden}
+              </Text>
+            </GlyphShimmer>
           ) : (
             <CrossFade ready={!!parts} placeholder={<BalanceSkeleton />}>
               {parts && (
-                <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
-                  {parts.whole}
-                  <Text variant="cents" tone="secondary">
-                    {parts.cents}
+                <GlyphShimmer active={incomplete}>
+                  <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
+                    {parts.whole}
+                    <Text variant="cents" tone="secondary">
+                      {parts.cents}
+                    </Text>
                   </Text>
-                </Text>
+                </GlyphShimmer>
               )}
             </CrossFade>
           )}
         </View>
-        {incomplete && (
-          <View style={styles.incomplete}>
-            <ActivityIndicator size="small" color={color.textSecondary} />
-            <Text variant="caption" tone="secondary" style={styles.incompleteLabel}>
-              {copy.incomplete}
-            </Text>
-          </View>
-        )}
       </View>
       <View style={styles.actions}>
         <View style={styles.action}>
@@ -160,8 +155,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  incomplete: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  incompleteLabel: { flexShrink: 1 },
   actions: { flexDirection: "row", gap: space[16] },
   action: { flex: 1 },
 })
