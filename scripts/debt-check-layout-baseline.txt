@@ -428,8 +428,8 @@ rank features/contacts/ContactsScreen/ContactsScreen.tsx -> features/requests/no
 rank features/deposit/DepositAddressSheet/DepositAddressSheet.tsx -> features/broadcasts/BroadcastStatusRow/BroadcastStatusRow.tsx  # ZKM-1881
 rank features/deposit/DepositScreen/DepositScreen.tsx -> features/requests/eip681.ts  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationDialog.ts  # ZKM-1881
-rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/migration/migrationErrors.ts  # ZKM-1881
 rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> features/withdraw/ManualExitSheet.tsx  # ZKM-1881
+rank features/deposit/recovery/FrozenDepositRefundModal.tsx -> packages/wallet-features/src/migration/migrationErrors.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/createWebMetadataMigration.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/oldVersionWithdraw.ts  # ZKM-1881
 rank features/deposit/recovery/frozenDepositRefund.ts -> features/migration/sourceSipaSources.ts  # ZKM-1881
