@@ -15,6 +15,8 @@ export interface SessionValues {
   config?: WebWalletConfig
   /** What the page's reads start from in place of the manifest. */
   primed?: PrimedReads
+  /** The page's sponsor reads given here; the page's own otherwise. */
+  sponsors?: Partial<Page["sponsors"]>
   wallet?: unknown
   contractService?: unknown
   account?: unknown
@@ -101,7 +103,13 @@ export function openTestSession(values: SessionValues = {}): Session {
   if (values.capacity) fakeCapacityOn(page, values.capacity)
   const session = page.switchTo(activeNamespace(testCore().device))
   for (const [name, value] of Object.entries(values)) {
-    if (value === undefined || name === "config" || name === "primed" || name === "capacity")
+    if (
+      value === undefined ||
+      name === "config" ||
+      name === "primed" ||
+      name === "capacity" ||
+      name === "sponsors"
+    )
       continue
     Object.defineProperty(session, name, {
       configurable: true,
@@ -119,6 +127,11 @@ export function openTestSession(values: SessionValues = {}): Session {
     Object.defineProperty(session, "page", {
       configurable: true,
       value: { ...session.page, networkId: memoryStore(networkId).readonly },
+    })
+  if (values.sponsors)
+    Object.defineProperty(session, "page", {
+      configurable: true,
+      value: { ...session.page, sponsors: { ...session.page.sponsors, ...values.sponsors } },
     })
   // The session's own read sees its own services, not the values given here.
   const keys = accountKeys(session.page.query, session)

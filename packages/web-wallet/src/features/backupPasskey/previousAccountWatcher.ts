@@ -24,6 +24,7 @@ import {
   type Session,
   type TxOutcome,
   RAIL_REGISTERED,
+  type SponsorParts,
 } from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
@@ -36,7 +37,6 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { usdAtomicFloor } from "../../ui/format"
-import { claimSponsorContext, type SponsorParts } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
@@ -755,7 +755,10 @@ async function moveDeps(
     send: async (amount, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(session.page, account, token.l2Token),
-        claimSponsorContext({ session, wallet, account, contractService }, RAIL_REGISTERED),
+        session.page.sponsors.context(
+          { session, wallet, account, contractService },
+          RAIL_REGISTERED,
+        ),
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
       watch.sending()

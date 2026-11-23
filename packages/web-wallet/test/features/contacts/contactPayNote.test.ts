@@ -65,10 +65,6 @@ vi.mock("../../../src/platform/xmtp/xmtpLifecycle", () => ({
   getXmtpUiState: () => ({}),
   xmtpUnavailableCode: () => "messaging.starting",
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: async () => ({ subscribe: false, fpcAddress: "0xfpc" }),
-  noteSubscribed: () => {},
-}))
 vi.mock("../../../src/features/contacts/registryResolution", () => ({
   resolveTagForCommit: async (_page: unknown, tag: string) =>
     tag === "stale"
@@ -90,6 +86,7 @@ beforeEach(() => {
     wallet: { networkId: "0xnet" },
     contractService: {},
     contacts,
+    sponsors: { context: async () => ({ subscribe: false, fpcAddress: "0xfpc" } as never) },
   })
   h.requestAdd = vi.spyOn(session.requests, "add")
 })

@@ -44,10 +44,10 @@ import {
   buildClaimSubscribeWitness,
   deriveBootstrapKey,
   registrationKeyProof,
+  claimSponsorContext,
 } from "@obsidion/front-core"
 import { railByName } from "@obsidion/sdk"
 import { errorMessage } from "../../../src/errors/catalog"
-import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"

@@ -18,15 +18,16 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   hasClaimFpcSubscription,
 }))
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { buildClaimSubscribeWitness, type SponsorAccounts } from "@obsidion/front-core"
 import {
+  buildClaimSubscribeWitness,
+  type SponsorAccounts,
   claimSponsorContext,
   noteSubscribed,
-} from "../../../src/features/registration/claimSponsorship"
+  RAIL_REGISTERED,
+} from "@obsidion/front-core"
 import { closeSession } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys } from "../../support/page"
-import { RAIL_REGISTERED } from "@obsidion/front-core"
 import { answered } from "../../support/query"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }

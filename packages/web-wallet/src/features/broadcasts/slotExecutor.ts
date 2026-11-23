@@ -43,13 +43,13 @@ import {
   type SipaKeys,
   RegistrationPendingError,
   RAIL_REGISTERED,
+  noteSubscribed,
 } from "@obsidion/front-core"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
 import { deriveSipa, sipaPoolDeployment } from "../deposit/sipaAddresses"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 
 /** What a broadcast publishes for one address. */
 export interface SipaPublishInputs {
@@ -307,7 +307,7 @@ export function slotExecutor(
       const contractService = await session.contractService.ready()
       let sponsor: ClaimSponsorContext
       try {
-        sponsor = await claimSponsorContext(
+        sponsor = await session.page.sponsors.context(
           { session, wallet, account: keys.value.account, contractService },
           RAIL_REGISTERED,
         )

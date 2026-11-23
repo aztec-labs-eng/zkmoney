@@ -8,15 +8,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
 const REGISTERED = { fpcAddress: {}, fpcArtifact: {}, railId: 1 }
-const { claimSponsorRail, claimSponsorContext } = vi.hoisted(() => ({
-  claimSponsorRail: vi.fn(),
-  claimSponsorContext: vi.fn(),
-}))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorRail,
-  claimSponsorContext,
-  noteSubscribed: vi.fn(),
-}))
 const { paylinkVoucherUses } = vi.hoisted(() => ({ paylinkVoucherUses: vi.fn() }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -27,7 +18,14 @@ const { claimRail, VoucherReadError } = await import(
   "../../../../src/features/paylink/sponsoredPaylink"
 )
 
-const deps = { wallet: {}, account: { getAddress: () => ({}) }, contractService: {} } as never
+const claimSponsorRail = vi.fn()
+const claimSponsorContext = vi.fn()
+const deps = {
+  wallet: {},
+  account: { getAddress: () => ({}) },
+  contractService: {},
+  session: { page: { sponsors: { rail: claimSponsorRail, context: claimSponsorContext } } },
+} as never
 const params = {} as never
 const noRegisteredRail = new Error("not subscribed on the registered rail")
 const unreadable = new Error("PXE is busy")
