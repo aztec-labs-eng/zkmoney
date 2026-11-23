@@ -9,17 +9,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fixed } from "@obsidion/front-core"
 
-const { claimSponsorRail } = vi.hoisted(() => ({
-  claimSponsorRail: vi.fn(async (_deps: unknown, rail: string) => ({
-    sponsor: { fpcAddress: {}, fpcArtifact: {}, railId: rail === "voucher" ? 2 : 1 },
-    rail: {},
-  })),
-}))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorRail,
-  claimSponsorContext: vi.fn(),
-  noteSubscribed: vi.fn(),
-}))
 const { readClaimFpcAllowance } = vi.hoisted(() => ({
   readClaimFpcAllowance: vi.fn(),
 }))
@@ -30,9 +19,15 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { voucherAvailable } = await import("../../../../src/features/paylink/sponsoredPaylink")
 
-/** The session's services, each ready. */
+const claimSponsorRail = async (_deps: unknown, rail: string) => ({
+  sponsor: { fpcAddress: {}, fpcArtifact: {}, railId: rail === "voucher" ? 2 : 1 },
+  rail: {},
+})
+
+/** The session's services, each ready, and its page's sponsor reads. */
 const deps = {
   session: {
+    page: { sponsors: { rail: claimSponsorRail } },
     wallet: fixed("wallet", {}),
     account: fixed("account", { getAddress: () => ({}) }),
     contractService: fixed("contractService", {}),

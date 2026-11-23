@@ -43,6 +43,7 @@ import {
   cacheFreshClaim,
   createRegistrationBroadcaster,
   registrationBroadcastCalls,
+  noteSubscribed,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -126,11 +127,6 @@ import {
   historicTokenContext,
 } from "@obsidion/wallet-features/engine/migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
-import {
-  claimSponsorContext,
-  claimSponsorRail,
-  noteSubscribed,
-} from "../registration/claimSponsorship"
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
@@ -645,7 +641,7 @@ export class VoucherReadError extends WalletError {
 /** The voucher rail's sponsor context, or undefined where this deployment declares no such rail. */
 async function voucherSponsor(deps: ReadyPaylinkDeps): Promise<ClaimSponsorContext | undefined> {
   try {
-    return (await claimSponsorRail(deps, RAIL_VOUCHER)).sponsor
+    return (await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)).sponsor
   } catch (err) {
     if (err instanceof UnknownRailError) return undefined
     throw new VoucherReadError(err)
@@ -690,8 +686,8 @@ export async function voucherAvailable(input: SponsoredPaylinkDeps): Promise<boo
       (async () => {
         const deps = await readyPaylinkDeps(input)
         // The deployment has to offer the rail at all — an older one has no voucher slot.
-        await claimSponsorRail(deps, RAIL_VOUCHER)
-        const { sponsor } = await claimSponsorRail(deps, RAIL_REGISTERED)
+        await deps.session.page.sponsors.rail(deps, RAIL_VOUCHER)
+        const { sponsor } = await deps.session.page.sponsors.rail(deps, RAIL_REGISTERED)
         const allowance = await readClaimFpcAllowance(
           deps.wallet,
           sponsor.fpcAddress,
@@ -753,7 +749,7 @@ async function createSponsoredLinkFlow(
   const { email, expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
   // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
   // eslint-disable-next-line local/no-swallow -- ZKM-1671
@@ -1143,7 +1139,10 @@ export async function claimRail(
     return { sponsor: voucherRail, voucherRail }
   }
   try {
-    return { sponsor: await claimSponsorContext(deps, RAIL_REGISTERED), voucherRail: undefined }
+    return {
+      sponsor: await deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
+      voucherRail: undefined,
+    }
   } catch (err) {
     const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS)
     if (!voucherRail) throw err
@@ -1578,7 +1577,7 @@ async function claimLinkToL1Flow(
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
   }
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   // The escrow is sized off the note; the burn refuses to sign if the note holds anything else.
   const bridgeLeg =
     bridge &&
@@ -1796,7 +1795,7 @@ async function recoverSponsoredLinkFlow(
   }
   const { deps, tuple } = await refundDepsForRow(liveDeps, row)
   const svc = service(deps)
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED, { tuple })
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED, { tuple })
   const expired = row?.untilClaimable != null && now > row.untilClaimable
   const refundKind: PaylinkRecovery = expired ? "reclaim" : "cancel"
   if (!expired && row?.refundableUntil != null && !canCancelAt(row.refundableUntil, now)) {

@@ -119,10 +119,6 @@ vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
 }))
-vi.mock("../../../src/features/registration/claimSponsorship", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/claimSponsorship")>()),
-  claimSponsorContext: async () => fakes.sponsor,
-}))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
   linkRefundable: fakes.linkRefundable,
@@ -186,6 +182,9 @@ const READS = fakeReads({
   },
 })
 
+/** The page's sponsor context: the suite's sponsor for every account. */
+const sponsors = { context: async () => fakes.sponsor as never }
+
 /** A test session whose page serves every token through the suite's fake token service. */
 const openSession: typeof openTestSession = (values) => {
   const session = openTestSession(values)
@@ -195,7 +194,7 @@ const openSession: typeof openTestSession = (values) => {
 
 /** Opens the suite's session over the chain reads, with an estimator that has seen no proofs. */
 const openReading = () => {
-  const { page } = openSession({ auth: fakeAuth() })
+  const { page } = openSession({ auth: fakeAuth(), sponsors })
   Object.assign(page.chain, READS)
   Object.assign(page, {
     speedupEstimator: fixed("speedupEstimator", { calibrate: async () => undefined }),
@@ -672,7 +671,7 @@ describe("the funding", () => {
   beforeEach(() => {
     // The suite's session outlives each test; the burn's operation needs one whose stores load.
     closeSession()
-    Object.assign(openSession({ auth: fakeAuth() }).page.chain, READS)
+    Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     fakes.tokenService.exitToL1PrivateSponsored.mockClear()
   })
 
@@ -1037,7 +1036,7 @@ describe("the re-root", () => {
   it("points the identity at the two-key account, keeping its tag", async () => {
     const source = storedRotation().builtOver.l2Address
     await seedDeviceKeys({ storageId: "rotating", credentialId: "root-credential" })
-    Object.assign(openSession({ auth: fakeAuth() }).page.chain, READS)
+    Object.assign(openSession({ auth: fakeAuth(), sponsors }).page.chain, READS)
     await setIdentity({ handle: "taga", address: source })
     const root = storedRotation().expectedKeys[0]!.key
     fakes.keys = {

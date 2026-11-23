@@ -11,6 +11,8 @@ import {
   signerKitOf,
   type Session,
   RAIL_REGISTERED,
+  noteSubscribed,
+  type ClaimSponsorDeps,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -31,11 +33,6 @@ import {
 import { requestAmountLabel } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import {
-  claimSponsorContext,
-  noteSubscribed,
-  type ClaimSponsorDeps,
-} from "../registration/claimSponsorship"
 import { shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
@@ -63,10 +60,8 @@ export async function announceCode(
   const { operationId } = op
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = await claimSponsorContext(
-    deps,
-    RAIL_REGISTERED,
-  )
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
+    await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const announce = await linkAnnounceInteraction(
     wallet,
     contractService,

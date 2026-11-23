@@ -18,6 +18,7 @@ import {
   type AccountKit,
   type Session,
   RAIL_REGISTERED,
+  noteSubscribed,
 } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { parseUnits } from "viem"
@@ -29,7 +30,6 @@ import {
   getXmtpUiState,
   xmtpUnavailableCode,
 } from "../../platform/xmtp/xmtpLifecycle"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { recipientNotUpgradedCopy } from "../migration/upgradeCopy"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
 
@@ -158,7 +158,7 @@ async function sendResolved(
 ): Promise<{ txHash: string }> {
   const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
-    claimSponsorContext(deps, RAIL_REGISTERED),
+    deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
     deps.tokenService.fetchTokenInformation(),
     deps.account.makeSpendMetadataResolver(),
   ])

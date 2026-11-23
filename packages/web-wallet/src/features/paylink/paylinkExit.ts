@@ -38,7 +38,6 @@ import {
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { claimSponsorRail } from "../registration/claimSponsorship"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
@@ -75,7 +74,7 @@ export interface PaylinkExitDeps {
 async function voucherDeps(session: PaylinkExitDeps["session"], fragment: string) {
   const chain = await chainOf(session)
   const source = await readPaylinkSource(chain, fragment, session.page)
-  const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple: source.tuple })
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple: source.tuple })
   return { ...chain, sponsor, ...source }
 }
 
@@ -96,7 +95,7 @@ export async function linkVoucherUses(
   const tuple = tokenAddress
     ? await paylinkTuple(session.page, tokenAddress)
     : (await readPaylinkSource(chain, fragment, session.page)).tuple
-  const { sponsor } = await claimSponsorRail(chain, RAIL_VOUCHER, { tuple })
+  const { sponsor } = await session.page.sponsors.rail(chain, RAIL_VOUCHER, { tuple })
   return paylinkVoucherUses({ ...chain, sponsor }, params)
 }
 

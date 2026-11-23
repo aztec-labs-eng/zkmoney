@@ -16,6 +16,7 @@ import {
   RegistrationPendingError,
   type RegistrationPending,
   RAIL_REGISTERED,
+  type ClaimSponsorDeps,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -24,7 +25,6 @@ import {
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
 import { useSession } from "../../session/session"
 
 /**
@@ -33,10 +33,10 @@ import { useSession } from "../../session/session"
  * blocks the route and is re-asked on the same timer, so an outage never reads as ready.
  */
 export async function sponsoredRailPending(
-  deps: Parameters<typeof claimSponsorContext>[0],
+  deps: ClaimSponsorDeps,
 ): Promise<RegistrationPending | false> {
   try {
-    await claimSponsorContext(deps, RAIL_REGISTERED)
+    await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
     return false
   } catch (error) {
     if (error instanceof RegistrationPendingError) return error.state

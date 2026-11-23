@@ -3,9 +3,14 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { createPace } from "@obsidion/core/cadence"
-import { fixed, memoryStore, queries, type RegistrationPending } from "@obsidion/front-core"
+import {
+  fixed,
+  memoryStore,
+  queries,
+  type RegistrationPending,
+  type ClaimSponsorDeps,
+} from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
-import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import {
   sponsoredRail,
   sponsoredRailPending,

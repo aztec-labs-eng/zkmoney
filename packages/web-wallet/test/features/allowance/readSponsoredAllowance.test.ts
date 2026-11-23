@@ -6,19 +6,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { RegistrationPendingError } from "@obsidion/front-core"
 
-const { claimSponsorContext, claimSponsorRail, readClaimFpcAllowance } = vi.hoisted(() => ({
-  claimSponsorContext: vi.fn(),
-  claimSponsorRail: vi.fn(),
+const { readClaimFpcAllowance } = vi.hoisted(() => ({
   readClaimFpcAllowance: vi.fn(async () => ({
     subscribed: false,
     uses: 0,
     maxTx: 100,
     refillPeriod: 86_400,
   })),
-}))
-vi.mock("../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext,
-  claimSponsorRail,
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
@@ -28,7 +22,14 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { readSponsoredAllowance } = await import("../../../src/features/allowance/readAllowance")
 
 const user = { toString: () => "0xuser" }
-const deps = { wallet: {}, account: { getAddress: () => user }, contractService: {} } as never
+const claimSponsorContext = vi.fn()
+const claimSponsorRail = vi.fn()
+const deps = {
+  wallet: {},
+  account: { getAddress: () => user },
+  contractService: {},
+  session: { page: { sponsors: { context: claimSponsorContext, rail: claimSponsorRail } } },
+} as never
 const sponsor = (address: string, railId: number) => ({
   fpcAddress: { toString: () => address },
   fpcArtifact: { name: address },

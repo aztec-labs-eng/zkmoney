@@ -28,6 +28,7 @@ import {
   type SwapOnWithdrawPlan,
   type SwapSimulation,
   type SwappedStablecoinPayout,
+  type ClaimSponsorContext,
   type TokenService,
   type WithdrawalExecutor,
   type WithdrawalOptions,
@@ -55,6 +56,7 @@ import {
   type Session,
   tokenMetadata,
   RAIL_REGISTERED,
+  noteSubscribed,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -72,7 +74,6 @@ import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
-import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee, type WithdrawalPayout } from "./withdrawalFee"
@@ -704,7 +705,7 @@ export async function burnContext(deps: WithdrawKit, recipient: Address, chainId
   }
 
   const token = await deps.tokenService.fetchTokenInformation()
-  const sponsor = await claimSponsorContext(deps, RAIL_REGISTERED)
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
 
   const { chain } = deps.session.page
   const tuple = await chain.oxideTuple.read()
@@ -816,7 +817,7 @@ export async function runSponsoredBurn(
 export function noteSponsoredMine(
   deps: Parameters<typeof noteSubscribed>[0] &
     Pick<AccountKit, "wallet" | "contractService"> & { session: Pick<Session, "oweFpcRefuel"> },
-  sponsor: Awaited<ReturnType<typeof claimSponsorContext>>,
+  sponsor: ClaimSponsorContext,
   what: string,
 ): void {
   try {

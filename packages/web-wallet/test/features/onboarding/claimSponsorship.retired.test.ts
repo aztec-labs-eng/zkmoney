@@ -27,11 +27,10 @@ vi.mock("@obsidion/sdk", sdkMock) // debt-check-ignore: claimSponsorship takes n
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { KIND_BY_ANY } from "@obsidion/sdk"
-import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
+import { claimSponsorContext, RAIL_REGISTERED } from "@obsidion/front-core"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { fakeReads } from "../../support/fakeReads"
 import { selfPayingSession } from "../../support/sponsors"
-import { RAIL_REGISTERED } from "@obsidion/front-core"
 
 const TUPLE = { version: "v7", l2Token: `0x${"01".repeat(32)}` } as unknown as OxideEnvTuple
 const CURRENT = `0x${"00".repeat(31)}a1`

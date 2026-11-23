@@ -6,7 +6,12 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import { TxInFlightError, type Session, RAIL_REGISTERED } from "@obsidion/front-core"
+import {
+  TxInFlightError,
+  type Session,
+  RAIL_REGISTERED,
+  type ClaimSponsorDeps,
+} from "@obsidion/front-core"
 import {
   bundledLinkLocator,
   bytesToBase64Url,
@@ -19,7 +24,6 @@ import {
   randomLinkKey,
 } from "@obsidion/sdk"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import {
   announceCode,
   codePayload,

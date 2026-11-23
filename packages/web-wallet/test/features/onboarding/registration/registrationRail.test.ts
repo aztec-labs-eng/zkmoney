@@ -34,8 +34,8 @@ import {
   deriveBootstrapScalar,
   registrationGateWitness,
   RAIL_REGISTERED,
+  claimSponsorContext,
 } from "@obsidion/front-core"
-import { claimSponsorContext } from "../../../../src/features/registration/claimSponsorship"
 import { selfPayingSession } from "../../../support/sponsors"
 import { answered } from "../../../support/query"
 

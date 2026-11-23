@@ -73,7 +73,6 @@ import {
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
@@ -733,7 +732,7 @@ export async function buildBackupFlowDeps(input: {
       const [token, unit, sponsor, deployment, withdrawalFee] = await Promise.all([
         tokenService.fetchTokenInformation(),
         tokenMetadata({ chain }, bridgeUnderlying(envTuple) as Address),
-        claimSponsorContext(sponsorDeps, RAIL_REGISTERED),
+        sponsorDeps.session.page.sponsors.context(sponsorDeps, RAIL_REGISTERED),
         currentDeployment(envTuple, "plain"),
         withdrawalExecutorFee(chain, envTuple, "plain"),
       ])
@@ -821,7 +820,10 @@ export async function buildBackupFlowDeps(input: {
           const acting = await oneKeyAccount(source)
           const [tokenService, sponsor] = await Promise.all([
             sponsoredTokenService(session.page, acting, token),
-            claimSponsorContext({ ...sponsorDeps, account: acting }, RAIL_REGISTERED),
+            sponsorDeps.session.page.sponsors.context(
+              { ...sponsorDeps, account: acting },
+              RAIL_REGISTERED,
+            ),
           ])
           await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
             userAccount: acting,
