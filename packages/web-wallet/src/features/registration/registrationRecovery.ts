@@ -7,12 +7,14 @@ import {
   type RegistrationRecoveryDeps,
   healRegistrationDeposits,
   type RegistrationSeedStores,
+  loadDepositTokens,
+  sipaFundingTokens,
+  tokenMetadata,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { l1PublicClient } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { useSession } from "../../session/session"
-import { loadDepositTokens, sipaFundingTokens, tokenMetadata } from "../sipa/loadDepositFacts"
 import { admissionFloor, refundedEntry } from "@obsidion/wallet-features/registration/admission"
 import { askRules } from "./askRules"
 

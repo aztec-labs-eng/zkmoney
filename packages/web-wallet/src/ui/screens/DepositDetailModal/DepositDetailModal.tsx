@@ -12,15 +12,13 @@ import {
   type SIPADepositPhase,
   type BridgeInRecord,
   type SipaDeposit,
+  settlementDecimals,
+  settlementSymbol as settledSymbol,
+  settlementToken,
 } from "@obsidion/front-core"
 import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
-import {
-  settlementDecimals,
-  settlementSymbol as settledSymbol,
-  settlementToken,
-} from "../../../features/sipa/loadDepositFacts"
 import { addDollars, bridgeFeeUsd } from "../../../features/deposit/bridgeChains"
 import { OriginTokenIcon } from "../../CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../CoinIcon/coinIcons"

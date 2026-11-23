@@ -6,6 +6,7 @@ import {
   depositTokenValuation,
   type BridgeInQuote,
   type BridgeInQuoteRequest,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import type { AcrossBridge } from "@obsidion/config-client"
@@ -41,7 +42,6 @@ import {
   tokenAddress,
 } from "../bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import type { CarriedAmount } from "../DepositScreen/depositScreenTransition"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import { fmt } from "../../../lib/fmt"

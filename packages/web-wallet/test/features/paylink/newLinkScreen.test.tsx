@@ -81,7 +81,8 @@ describe("NewLinkScreen", () => {
     voucherAvailable.mockResolvedValue(true)
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     openTestSession({
-      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 }).readonly,
+      mainToken: memoryStore({ address: "0xd4", name: "DAI", symbol: "DAI", decimals: 18 })
+        .readonly,
       balances: balancesOf({ main: 100n * 10n ** 18n, readThisSession: true, known: true }),
     })
     container = document.createElement("div")

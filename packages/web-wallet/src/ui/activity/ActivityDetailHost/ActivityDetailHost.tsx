@@ -49,6 +49,7 @@ import {
   type Transaction,
   WalletError,
   serviceStatus,
+  settlementDecimals,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
@@ -61,7 +62,6 @@ import { declineRequestById } from "../../../features/contacts/requestActions"
 import { useRemind, type RemindState } from "../../../features/contacts/useRemind"
 import { BridgeInDetailModal } from "../../../features/deposit/BridgeInDetailModal/BridgeInDetailModal"
 import { DepositExitModal } from "../../../features/deposit/DepositExitModal/DepositExitModal"
-import { settlementDecimals } from "../../../features/sipa/loadDepositFacts"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 // eslint-disable-next-line local/ui-session -- ZKM-1668

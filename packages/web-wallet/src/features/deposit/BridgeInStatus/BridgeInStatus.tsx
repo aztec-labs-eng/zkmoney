@@ -4,6 +4,7 @@ import {
   sipaSweepsReceived,
   type BridgeInRecord,
   bridgeInReturned,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { tokenFigure } from "../../../ui/format"
@@ -15,7 +16,6 @@ import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
-import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { bridgeCredit } from "../bridgeChains"
 import { bridgeInPhase } from "../bridgeInView"
 import sendCopy from "../sendFromWallet.copy"

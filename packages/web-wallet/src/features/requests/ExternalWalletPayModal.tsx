@@ -22,6 +22,8 @@ import {
   type RequestInlinePacket,
   type RequiredCredit,
   valueOf,
+  settlementToken,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -44,7 +46,6 @@ import {
   type DepositFlowSheet,
   type DepositOrigin,
 } from "../deposit/DepositFlow/DepositFlow"
-import { settlementToken, type DepositTokenOption } from "../sipa/loadDepositFacts"
 import {
   OneTimeAddressPoints,
   oneTimeAddressPoints,

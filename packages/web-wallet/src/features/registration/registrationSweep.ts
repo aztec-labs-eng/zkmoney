@@ -45,19 +45,17 @@ import {
   seededRegistrationSalt,
   type L1ExitChannel,
   type L1ExitStage,
-} from "@obsidion/front-core"
-import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import {
+  sipaFundingTokens,
   assertSweepCapacity,
   readSipaDeployed,
   revertedSweepError,
   submitSweep,
   sweepManifestFrom,
-} from "../sipa/sipaSweep"
-import { sipaFundingTokens } from "../sipa/loadDepositFacts"
+} from "@obsidion/front-core"
+import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { l1Transport, type WebWalletConfig } from "../../config/env"
+import { requireTupleField } from "../../config/oxideTuple"
 import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { requireNameClaim } from "./nameClaim"

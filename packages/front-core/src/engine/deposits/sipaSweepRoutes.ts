@@ -2,12 +2,10 @@ import type { Address } from "viem"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaSweepRoute } from "@obsidion/sdk"
-import {
-  requireTupleField,
-  sipaSweepRoutes,
-  type ChainFacts,
-  type PageChainConfig,
-} from "@obsidion/front-core"
+import type { ChainFacts } from "../../oxide/chainFacts"
+import { sipaSweepRoutes } from "../../oxide/sipaSweepRoutes"
+import type { PageChainConfig } from "../page/pageChain"
+import { requireTupleField } from "../registration/registrationFacts"
 
 /**
  * The sweeps a SIPA needs for `intent`: every token the table it commits to accepts, each through its settling row's

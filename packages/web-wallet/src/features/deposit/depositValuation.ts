@@ -1,5 +1,9 @@
-import { depositTokenValuation, type UsdValuation } from "@obsidion/front-core"
-import type { DepositTokenOption, DepositTokens } from "../sipa/loadDepositFacts"
+import {
+  depositTokenValuation,
+  type UsdValuation,
+  type DepositTokenOption,
+  type DepositTokens,
+} from "@obsidion/front-core"
 
 /** The picked token's USD valuation for the published limit: nominal for every token Main offers. */
 export function depositValuation(

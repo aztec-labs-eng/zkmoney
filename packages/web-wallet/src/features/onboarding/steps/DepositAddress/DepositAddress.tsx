@@ -11,6 +11,7 @@ import {
   unresolvedSendState,
   type DepositAdmission,
   type PortalCapacityStore,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -28,7 +29,6 @@ import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
 import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
-import type { DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import {
   capacityHold,

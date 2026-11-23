@@ -10,15 +10,11 @@ import {
   type OxideTableRow,
   type SipaIntentName,
 } from "@obsidion/core/oxide"
-import {
-  depositRows,
-  depositTokenRoutes,
-  l1PublicClient,
-  type ChainFacts,
-  type PageChainConfig,
-  type SipaFundingToken,
-} from "@obsidion/front-core"
 import { readSipaPortalTerms, sipaIntentOf } from "@obsidion/sdk"
+import type { ChainFacts } from "../../oxide/chainFacts"
+import { depositRows, depositTokenRoutes } from "../../oxide/depositTokenRoutes"
+import type { SipaFundingToken } from "../../oxide/sipaFunding"
+import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 
 /** What the deposit-token reads take of the resolved config. */
 export interface DepositTokensConfig
@@ -129,19 +125,6 @@ export async function loadDepositTokens(
   const settlement =
     options.find((t) => !t.swapped && settles && sameAddress(t.address, settles)) ?? options[0]!
   return { options, offered, settlement }
-}
-
-/**
- * What a deposit of `token` credits. A row's own token credits its L2 asset one to one, less the row fee; a token the
- * SIPA swaps credits `settlement`, its row's token, at the market rate.
- */
-export function depositCreditNote(
-  token: DepositTokenOption,
-  settlement: DepositTokenOption,
-): string {
-  return token.swapped
-    ? `${token.symbol} is swapped to ${settlement.symbol} at the market rate, so the ${settlement.symbol} credited can differ.`
-    : `Each ${token.symbol} you send is credited as 1 ${token.symbol}, less the fee.`
 }
 
 /** The tokens of `tokens`, `head` first. */

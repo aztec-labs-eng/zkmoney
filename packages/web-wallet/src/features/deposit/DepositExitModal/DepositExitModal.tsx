@@ -18,6 +18,9 @@ import {
   type SipaDeposit,
   type SipaFundingToken,
   type L1ExitStage,
+  settlementDecimals,
+  settlementSymbol,
+  settlementToken,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -47,7 +50,6 @@ import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProce
 import { useSipaProcessing } from "../sipaProcessing"
 import { heldDepositLine } from "../processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import { settlementDecimals, settlementSymbol, settlementToken } from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
