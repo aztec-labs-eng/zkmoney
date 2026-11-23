@@ -46,6 +46,8 @@ import {
   type RegistrationStore,
   type RegistrationTerms,
   type Session,
+  type OnboardingKeys,
+  type RegistrationPage,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -92,7 +94,6 @@ import {
 } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../identity/passkeyMismatch"
 import type { WebSignIn } from "../identity/signInDeps"
-import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
   type AccountPasskeys,
@@ -792,7 +793,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
  */
 export async function enterWithPasskey(
   wallet: ObsidionWallet,
-  page: PageFacts,
+  page: PageFacts & Pick<RegistrationPage, "platform">,
   handle: string | undefined,
   options: {
     signIn: WebSignIn
@@ -833,7 +834,7 @@ export async function enterWithPasskey(
 
 async function enterOnce(
   wallet: ObsidionWallet,
-  page: PageFacts,
+  page: PageFacts & Pick<RegistrationPage, "platform">,
   handle: string | undefined,
   options: Parameters<typeof enterWithPasskey>[3],
   backup: { facts?: BackupSignInFacts },

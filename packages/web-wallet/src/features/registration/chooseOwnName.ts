@@ -3,12 +3,13 @@ import {
   type PendingRegistrationRecord,
   type RegistrationRoute,
   type Session,
+  type OnboardingKeys,
 } from "@obsidion/front-core"
 import { base64UrlToBytes, renamePasskey } from "@obsidion/passkey-web"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberUsertag, userHandleFor } from "../../platform/auth/WebPasskeyIdentityMap"
-import { collectOnboardingKeys, saveIdentity, type OnboardingKeys } from "../../session/account"
+import { collectOnboardingKeys, saveIdentity } from "../../session/account"
 import {
   openRegistration,
   registrationTagConfirmed,

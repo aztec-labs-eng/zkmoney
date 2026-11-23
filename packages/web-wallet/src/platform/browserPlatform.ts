@@ -8,6 +8,7 @@ import type {
   IdentityMap,
   PasskeyPolicy,
   ReadonlyStore,
+  SourceGenerations,
   WalletPlatform,
 } from "@obsidion/front-core"
 import type {
@@ -38,6 +39,11 @@ export const documentVisible: ReadonlyStore<boolean> = {
     document.addEventListener("visibilitychange", listener)
     return () => document.removeEventListener("visibilitychange", listener)
   },
+}
+
+/** The generation bundles this build serves, each loaded on its first read. */
+export const sourceGenerations: SourceGenerations = {
+  load: async (major) => (await import("./sourceGeneration")).loadSourceGeneration(major),
 }
 
 /** The browser passkey policy's own terms, which the wallet's flows hand back to its screens. */
@@ -92,6 +98,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     ...host,
     identityMap: browserIdentityMap,
     authErrors: browserAuthErrors,
+    generations: sourceGenerations,
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible: documentVisible,

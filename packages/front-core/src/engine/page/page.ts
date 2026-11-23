@@ -3,7 +3,7 @@
  * session it opens shares it. It reaches the host only through `WalletPlatform`.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
+import type { PasskeyTypes, SignInRoute, SourceGenerationModule } from "@obsidion/core/types"
 import type {
   ContractService,
   ContractServiceOptions,
@@ -102,6 +102,12 @@ export interface SessionHolder {
   ): WalletIdentity | null | undefined
   /** Reloads the page when another tab switched the device to an account other than `l2Address`. */
   reloadIfSessionSwitched(session: Session, l2Address: string): boolean
+}
+
+/** The Aztec generations this build reads beside its own, each from its own bundle. */
+export interface SourceGenerations {
+  /** The bundle built for Aztec `major`, loaded once. */
+  load(major: string): Promise<SourceGenerationModule>
 }
 
 /** Where the front goes when the wallet leaves the page. */
@@ -346,6 +352,7 @@ export interface WalletPlatform {
   session: SessionHolder
   navigation: Navigation
   storage: { tabStash: TabStash; wallet: WalletKeyValue; account: AccountStorage }
+  generations: SourceGenerations
   errors: PlatformErrors
   telemetry: PlatformTelemetry
   links: LinkOrigins

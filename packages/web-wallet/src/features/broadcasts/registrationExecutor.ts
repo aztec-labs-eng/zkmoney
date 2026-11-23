@@ -168,7 +168,6 @@ export function registrationExecutor(
         account,
 
         contractService: await contractService.ready(),
-        config,
         handle: record.tag,
         session,
       })

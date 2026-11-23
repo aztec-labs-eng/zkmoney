@@ -25,16 +25,16 @@ import {
 import {
   deriveBootstrapKey,
   registrationKeyProof,
+  type OnboardingKeys,
+  type RegistrationPage,
   type VerifiedOxideIdentity,
 } from "@obsidion/front-core"
 import type { Hex } from "viem"
-import type { PageFacts } from "../../session/pageChain"
-import { l1PublicClient, rollupScanFloor } from "../../config/oxideTuple"
-import type { OnboardingKeys } from "../../session/account"
+import { rollupScanFloor } from "../../config/oxideTuple"
 
 export interface RegistrationRailDeps {
   wallet: ObsidionWallet
-  page: PageFacts
+  page: Pick<RegistrationPage, "config" | "chain">
   /**
    * The L1 account the portal attested about and the name it holds, or undefined when no published
    * generation holds a name for this wallet's key.
@@ -76,7 +76,7 @@ export async function registrationGateWitness(
 ): Promise<RegistrationGate> {
   if (!deps.identity) return { pending: "message" }
   const { nameHash } = deps.identity
-  const publicClient = l1PublicClient(deps.page.config)
+  const publicClient = deps.page.chain.l1Client()
   // The message binds chain id and rollup version: the wallet's pinned identity. The Inbox to scan
   // is the portal's word on L1, not the node's.
   const [{ l1ChainId, rollupVersion }, { inboxAddress }] = await Promise.all([
