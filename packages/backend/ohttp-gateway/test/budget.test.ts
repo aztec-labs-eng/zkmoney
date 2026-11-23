@@ -1,12 +1,13 @@
-import { request as httpRequest } from "node:http"
+import { type ClientRequest, request as httpRequest } from "node:http"
 import { setTimeout as sleep } from "node:timers/promises"
 import { MEDIA_TYPE_REQUEST, encapsulateRequest, encodeRequest } from "@obsidion/ohttp"
 import { describe, expect, it } from "vitest"
 import {
   REQUEST_COPIES,
+  SMALL_REQUEST,
+  largeRequestBudget,
   maxEncapsulatedRequest,
   parseLimits,
-  requestBudget,
   responseCost,
 } from "../src/budget.js"
 import { parseTargets } from "../src/config.js"
@@ -43,6 +44,21 @@ function rawPost(
   })
 }
 
+/**
+ * Starts a POST that declares `length` bytes and never sends them. Resolves once the gateway has
+ * taken or refused it: Node answers `Expect: 100-continue` just before it runs the handler.
+ */
+function stalledUpload(gateway: Gateway, length: number): Promise<ClientRequest> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(`${gateway.url}/gateway`, {
+      method: "POST",
+      headers: { ...HEADERS, "content-length": String(length), "expect": "100-continue" },
+    })
+    req.on("continue", () => resolve(req))
+    req.on("error", reject)
+  })
+}
+
 function heldUpstream() {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
@@ -57,15 +73,20 @@ function heldUpstream() {
 }
 
 describe("memory budget", () => {
-  it("refuses at boot a TARGETS whose responses alone could exceed the budget", () => {
+  it.each([
+    ["its largest request", {}],
+    ["a small request per slot, when no request is larger", { maxRequestBytes: 1024 }],
+  ])("refuses at boot a TARGETS that leaves no room for %s", (_name, extra) => {
     const targets = parseTargets(
-      JSON.stringify([target("node", "http://127.0.0.1:1", { concurrency: 64 })]),
+      JSON.stringify([target("node", "http://127.0.0.1:1", { concurrency: 64, ...extra })]),
       {},
     )
-    const reserved = 64 * responseCost(targets[0]!)
-    const enough = reserved + REQUEST_COPIES * maxEncapsulatedRequest(targets)
-    expect(requestBudget(targets, { ...LIMITS, memoryBudgetBytes: enough })).toBe(enough - reserved)
-    expect(() => requestBudget(targets, { ...LIMITS, memoryBudgetBytes: enough - 1 })).toThrow(
+    const largest = maxEncapsulatedRequest(targets)
+    const large = largest > SMALL_REQUEST ? REQUEST_COPIES * largest : 0
+    const enough =
+      64 * responseCost(targets[0]!) + LIMITS.maxInFlight * REQUEST_COPIES * SMALL_REQUEST + large
+    expect(largeRequestBudget(targets, { ...LIMITS, memoryBudgetBytes: enough })).toBe(large)
+    expect(() => largeRequestBudget(targets, { ...LIMITS, memoryBudgetBytes: enough - 1 })).toThrow(
       /MEMORY_BUDGET_BYTES/,
     )
   })
@@ -93,23 +114,28 @@ describe("memory budget", () => {
     expect((await send(gateway, request(NODE))).response?.status).toBe(200)
   })
 
-  it("answers 503 unread while in-flight request bytes fill the budget", async () => {
-    const { release, upstream } = heldUpstream()
-    const up = await upstream
+  it("serves a small request to either target while stalled large ones hold all they may", async () => {
+    const up = await startUpstream((_req, res) => res.end("{}"))
     const node = target("node", up.origin, { maxRequestBytes: 245_760 })
-    const targets = parseTargets(JSON.stringify([node]), {})
+    const account = target("account", up.origin)
+    const targets = parseTargets(JSON.stringify([node, account]), {})
+    const largest = maxEncapsulatedRequest(targets)
+    // Room for five of the largest requests, less the small ones' reserve.
     const memoryBudgetBytes =
-      node.concurrency * responseCost(targets[0]!) +
-      REQUEST_COPIES * (maxEncapsulatedRequest(targets) + 2048)
-    const gateway = await startGateway([node], { limits: { memoryBudgetBytes } })
-    const big = request(NODE, { content: new Uint8Array(200_000) })
-    const first = send(gateway, big)
-    while (up.seen.length === 0) await sleep(5)
-    const largest = String(maxEncapsulatedRequest(targets))
-    expect(await rawPost(gateway, { ...HEADERS, "content-length": largest })).toBe(503)
-    expect((await send(gateway, request(NODE))).response?.status).toBe(200)
-    release()
-    expect((await first).response?.status).toBe(200)
+      targets.reduce((sum, t) => sum + t.concurrency * responseCost(t), 0) +
+      5 * REQUEST_COPIES * largest
+    const gateway = await startGateway([node, account], {
+      limits: { memoryBudgetBytes, maxInFlight: 8 },
+    })
+    const stalled: ClientRequest[] = []
+    for (let i = 0; i < 5; i++) stalled.push(await stalledUpload(gateway, largest))
+
+    expect(await rawPost(gateway, { ...HEADERS, "content-length": String(largest) })).toBe(503)
+    expect(statusOf(await send(gateway, request("https://account.example")))).toBe(200)
+    expect(statusOf(await send(gateway, request(NODE)))).toBe(200)
+    for (const upload of stalled) upload.destroy()
+    const large = request(NODE, { content: new Uint8Array(200_000) })
+    expect(await eventually(async () => statusOf(await send(gateway, large)), 200)).toBe(200)
   })
 })
 

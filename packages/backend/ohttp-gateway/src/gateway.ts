@@ -12,7 +12,7 @@ import {
   type BhttpRequest,
   type GatewayRequest,
 } from "@obsidion/ohttp"
-import { InFlight, type Limits, maxEncapsulatedRequest, requestBudget } from "./budget.js"
+import { InFlight, type Limits, largeRequestBudget, maxEncapsulatedRequest } from "./budget.js"
 import type { Target } from "./config.js"
 import {
   Admission,
@@ -97,7 +97,7 @@ export function createGateway({
   now = Date.now,
 }: GatewayOptions): Express {
   const admission = new Admission(now)
-  const inFlight = new InFlight(limits.maxInFlight, requestBudget(targets, limits))
+  const inFlight = new InFlight(limits.maxInFlight, largeRequestBudget(targets, limits))
   const maxBody = maxEncapsulatedRequest(targets)
   const app = express()
   app.disable("x-powered-by")

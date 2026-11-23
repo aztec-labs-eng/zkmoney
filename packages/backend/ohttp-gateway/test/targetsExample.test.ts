@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { requestBudget } from "../src/budget.js"
+import { largeRequestBudget, parseLimits } from "../src/budget.js"
 import { parseTargets } from "../src/config.js"
 import { checkContent, matchTarget } from "../src/forward.js"
-import { LIMITS, request } from "./support.js"
+import { request } from "./support.js"
 
 const json = readFileSync(new URL("../targets.example.json", import.meta.url), "utf-8")
 const env = {
@@ -49,7 +49,7 @@ describe("targets.example.json", () => {
       "optimism",
     ])
     expect(() =>
-      requestBudget(targets, { ...LIMITS, memoryBudgetBytes: 1024 * 1024 * 1024 }),
+      largeRequestBudget(targets, parseLimits({ MEMORY_BUDGET_BYTES: String(1024 * 1024 * 1024) })),
     ).not.toThrow()
   })
 

@@ -12,6 +12,12 @@ export const REQUEST_COPIES = 4
 /** Copies of a response's bytes held at once, at the peak of sealing. */
 export const RESPONSE_COPIES = 4
 
+/**
+ * A `message/ohttp-req` body up to this size, the 64 KiB padding bucket, is small: every in-flight
+ * slot has room for one. Larger ones share what is left.
+ */
+export const SMALL_REQUEST = 64 * 1024 + ENCAPSULATED_REQUEST_OVERHEAD
+
 /** The largest `message/ohttp-req` body any target could need; a larger one is refused unread. */
 export function maxEncapsulatedRequest(targets: readonly Target[]): number {
   const content = Math.max(...targets.map((t) => t.maxRequestBytes))
@@ -48,40 +54,44 @@ export function parseLimits(env: NodeJS.ProcessEnv): Limits {
 }
 
 /**
- * The bytes left for request bodies once every target's full concurrency of responses is
- * reserved. Refuses a `TARGETS` that leaves no room for one request.
+ * The bytes large requests share: what is left once every target's full concurrency of responses
+ * and a small request per in-flight slot are reserved. Refuses a `TARGETS` that leaves no room for
+ * its largest request.
  */
-export function requestBudget(targets: readonly Target[], limits: Limits): number {
-  const reserved = targets.reduce((sum, t) => sum + t.concurrency * responseCost(t), 0)
-  const left = limits.memoryBudgetBytes - reserved
-  if (left < REQUEST_COPIES * maxEncapsulatedRequest(targets)) {
+export function largeRequestBudget(targets: readonly Target[], limits: Limits): number {
+  const responses = targets.reduce((sum, t) => sum + t.concurrency * responseCost(t), 0)
+  const small = limits.maxInFlight * REQUEST_COPIES * SMALL_REQUEST
+  const left = limits.memoryBudgetBytes - responses - small
+  const largest = maxEncapsulatedRequest(targets)
+  if (left < (largest > SMALL_REQUEST ? REQUEST_COPIES * largest : 0)) {
     throw new Error(
-      `TARGETS reserves ${reserved} bytes for responses (concurrency × padded maxResponseBytes × ` +
-        `${RESPONSE_COPIES}), leaving too little of MEMORY_BUDGET_BYTES for requests`,
+      `TARGETS reserves ${responses} bytes for responses (concurrency × padded maxResponseBytes × ` +
+        `${RESPONSE_COPIES}) and MAX_IN_FLIGHT ${small} bytes for small requests, leaving too ` +
+        `little of MEMORY_BUDGET_BYTES for the largest request`,
     )
   }
   return left
 }
 
-/** The process-wide budget of requests and request bytes in flight. */
+/** The process-wide budget of requests in flight, and of the bytes of the large ones. */
 export class InFlight {
   private count = 0
-  private bytes = 0
+  private largeBytes = 0
 
-  constructor(private readonly maxCount: number, private readonly maxBytes: number) {}
+  constructor(private readonly maxCount: number, private readonly maxLargeBytes: number) {}
 
   /** A release function, or undefined when the request does not fit now. */
   take(encapsulatedBytes: number): (() => void) | undefined {
-    const cost = REQUEST_COPIES * encapsulatedBytes
-    if (this.count >= this.maxCount || this.bytes + cost > this.maxBytes) return undefined
+    const cost = encapsulatedBytes > SMALL_REQUEST ? REQUEST_COPIES * encapsulatedBytes : 0
+    if (this.count >= this.maxCount || this.largeBytes + cost > this.maxLargeBytes) return undefined
     this.count++
-    this.bytes += cost
+    this.largeBytes += cost
     let released = false
     return () => {
       if (released) return
       released = true
       this.count--
-      this.bytes -= cost
+      this.largeBytes -= cost
     }
   }
 }

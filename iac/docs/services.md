@@ -241,7 +241,7 @@ The wallet's Oblivious HTTP gateway (RFC 9458). A relay posts each sealed reques
 
 The comments on `targetSchema` in [`src/config.ts`](../../packages/backend/ohttp-gateway/src/config.ts) say what each `TARGETS` field means. Keep the account-service POSTs `"enabled": false`: they are not idempotent and the gateway keeps no replay cache, so a relay could replay a claim.
 
-The gateway refuses to boot unless every target's `concurrency` × padded `maxResponseBytes` × 4 fits in `MEMORY_BUDGET_BYTES`. Raising a cap or a concurrency may need more `ohttp_gateway_memory`.
+The gateway refuses to boot unless `MEMORY_BUDGET_BYTES` holds four copies of every target's `concurrency` × padded `maxResponseBytes`, of 64 KiB per `MAX_IN_FLIGHT`, and of the largest padded request. Raising a cap, a concurrency or `MAX_IN_FLIGHT` may need more `ohttp_gateway_memory`.
 
 Every request comes from a relay, so the WAF limits all callers together, not per IP. Keep its rate rules in count mode (`ohttp_gateway_waf_count_mode`) until `ohttp_gateway_relay_egress_cidrs` holds the relay's egress ranges: in block mode, one direct caller could use up the shared limit.
 
