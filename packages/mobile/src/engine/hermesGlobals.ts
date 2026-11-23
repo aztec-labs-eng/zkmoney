@@ -19,3 +19,20 @@ if (!crypto.subtle) {
   }
   Object.assign(crypto, { subtle: { digest } })
 }
+// React Native's AbortSignal has neither static, which the engine's fetches use for their deadlines.
+AbortSignal.timeout ??= (ms: number) => {
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(Object.assign(new Error("signal timed out"), { name: "TimeoutError" })), ms)
+  return controller.signal
+}
+AbortSignal.any ??= (signals: AbortSignal[]) => {
+  const controller = new AbortController()
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason)
+      break
+    }
+    signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true })
+  }
+  return controller.signal
+}
