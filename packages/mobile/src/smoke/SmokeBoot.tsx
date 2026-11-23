@@ -8,6 +8,14 @@ const STEPS: [string, () => unknown][] = [
   ["smoke screen and @aztec-labs stack", () => require("./TokenSmoke").default],
 ]
 
+// A fatal JS error shows on screen instead of aborting the app.
+let report: (line: string) => void = () => {}
+const describe = (e: unknown) => (e instanceof Error ? (e.stack ?? e.message) : String(e))
+type ErrorUtils = { setGlobalHandler(handler: (e: unknown, fatal?: boolean) => void): void }
+;(globalThis as { ErrorUtils?: ErrorUtils }).ErrorUtils?.setGlobalHandler((e, fatal) =>
+  report(`${fatal ? "FATAL" : "ERROR"} ${describe(e)}`),
+)
+
 export default function SmokeBoot() {
   const [lines, setLines] = useState<string[]>([])
   const [Screen, setScreen] = useState<ComponentType>()
@@ -16,6 +24,10 @@ export default function SmokeBoot() {
     const say = (line: string) => {
       console.log(`[smoke] ${line}`)
       setLines((all) => [...all, line])
+    }
+    report = (line) => {
+      say(line)
+      setScreen(undefined)
     }
     // Each step after a frame, so the line before it shows even if the step hangs.
     const run = (i: number, last: unknown) => {
@@ -29,7 +41,7 @@ export default function SmokeBoot() {
           say(`loaded ${name} in ${((Date.now() - start) / 1000).toFixed(1)}s`)
           run(i + 1, loaded)
         } catch (e) {
-          say(`FAIL ${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
+          say(`FAIL ${name}: ${describe(e)}`)
         }
       }, 300)
     }
