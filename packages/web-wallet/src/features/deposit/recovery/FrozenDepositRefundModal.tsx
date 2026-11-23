@@ -12,7 +12,7 @@ import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "../../migration/migrationDialog"
 import { SourceBusyError } from "../../migration/migrationErrors"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../operations/flowCancelled"
+import { flowCancelled } from "../../operations/flowCancelled"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -100,7 +100,7 @@ export function FrozenDepositRefundModal({
       run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
           session,
-          isFlowCancelled,
+          flowCancelled(session.page.platform),
           {
             operationId: crypto.randomUUID(),
             flow: "withdraw",
@@ -129,7 +129,7 @@ export function FrozenDepositRefundModal({
       }
       refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
       onError={(e) => {
-        if (isFlowCancelled(e)) return
+        if (flowCancelled(session.page.platform)(e)) return
         fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
         showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
       }}

@@ -105,7 +105,7 @@ import {
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "../operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
@@ -733,7 +733,7 @@ export function createSponsoredLink(
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
     deps.session,
-    isFlowCancelled,
+    flowCancelled(deps.session.page.platform),
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -910,7 +910,7 @@ export async function claimSponsoredLink(
   try {
     return await runOperation(
       deps.session,
-      isFlowCancelled,
+      flowCancelled(deps.session.page.platform),
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -1408,7 +1408,7 @@ async function seedRegistrationBurn(
         const message =
           sponsorshipErrorCopy(err, "registration:burn")?.message ??
           (err instanceof Error ? err.message : "Withdrawal failed")
-        if (isFlowCancelled(err)) {
+        if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
           const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
@@ -1478,22 +1478,27 @@ export function claimLinkToL1(
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   const summary = `Paylink to ${recipientAlias?.trim() || "Ethereum"}`
-  return runLinkBurn(deps.session, isFlowCancelled, fragment, summary, (op) =>
-    claimLinkToL1Flow(
-      op,
-      deps,
-      fragment,
-      recipient,
-      screener,
-      onStage,
-      recipientAlias,
-      receiveAsset,
-      quote,
-      zkProof,
-      swap,
-      proverTip,
-      bridge,
-    ),
+  return runLinkBurn(
+    deps.session,
+    flowCancelled(deps.session.page.platform),
+    fragment,
+    summary,
+    (op) =>
+      claimLinkToL1Flow(
+        op,
+        deps,
+        fragment,
+        recipient,
+        screener,
+        onStage,
+        recipientAlias,
+        receiveAsset,
+        quote,
+        zkProof,
+        swap,
+        proverTip,
+        bridge,
+      ),
   )
 }
 
@@ -1709,7 +1714,7 @@ export async function recoverSponsoredLink(
   const deps = await readyPaylinkDeps(input)
   return runOperation(
     deps.session,
-    isFlowCancelled,
+    flowCancelled(deps.session.page.platform),
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",
