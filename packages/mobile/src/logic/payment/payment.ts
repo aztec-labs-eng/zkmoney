@@ -98,10 +98,12 @@ export type QueuedPayment = ReturnType<typeof queuePayment>
 
 /**
  * The beat a payment's sheet shows while it waits: the step the payment stands at, or failed in,
- * which stays on Sending once the node has it, until the sheet shows what came of it.
+ * which stays on Sending once the node has it, until the sheet shows what came of it. While the
+ * sdk holds the payment for the last one's block, the sheet waits for the last payment.
  */
-export function sheetBeat(payment: EnginePayment | undefined): PaymentRunningStep {
+export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   if (!payment) return "preparing"
+  if (payment.step === "preparing" && payment.waitsForLast) return "landing"
   const step = reached(payment)
   return step === "sent" || step === "settled" ? "sending" : step
 }

@@ -148,6 +148,14 @@ test("a payment whose sheet closed while it waited never goes", () => {
   assert.equal(asked(), 0)
 })
 
+test("the sheet waits for the last payment while the sdk holds this one for its block", () => {
+  const held = at("preparing", { waitsForLast: true })
+  assert.equal(sheetBeat(held), "landing")
+  // So it never says the first payment after sign-in is slow.
+  assert.equal(slowFor(sheetBeat(held), NOW - 60_000, NOW), undefined)
+  assert.equal(sheetBeat(at("preparing")), "preparing")
+})
+
 test("the sheet's beat is the payment's step, and stays on Sending once the node has it", () => {
   assert.equal(sheetBeat(undefined), "preparing")
   assert.equal(sheetBeat(at("passkey")), "passkey")

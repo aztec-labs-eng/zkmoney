@@ -95,6 +95,21 @@ describe("payment transition", () => {
     })
   })
 
+  it("keeps Preparing while the sdk holds it for the last send's block, and times it again after", () => {
+    const held = paymentTransition(at("preparing"), { kind: "lastSend", waiting: true }, AT)
+    expect(held).toEqual({ ...SEND, step: "preparing", since: AT, waitsForLast: true })
+    const released = paymentTransition(held, { kind: "lastSend", waiting: false }, AT + 9)
+    expect(released).toEqual({ ...SEND, step: "preparing", since: AT + 9 })
+    // The passkey's step clears it too, and a wait heard outside Preparing changes nothing.
+    expect(paymentTransition(held, { kind: "asked" }, AT + 9)).toEqual({
+      ...SEND,
+      step: "passkey",
+      since: AT + 9,
+    })
+    const proving = at("proving")
+    expect(paymentTransition(proving, { kind: "lastSend", waiting: true }, AT)).toBe(proving)
+  })
+
   it("fails a payment whose transaction reverted in its block, as a dropped one", () => {
     const reverted = { kind: "included", txHash: HASH, inclusion: "reverted" } as const
     expect(paymentTransition(at("sent", { txHash: HASH }), reverted, AT)).toEqual({

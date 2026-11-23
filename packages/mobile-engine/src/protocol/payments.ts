@@ -64,7 +64,14 @@ export type EnginePayment = {
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
 } & (
-  | { step: PaymentRunningStep }
+  | {
+      step: PaymentRunningStep
+      /**
+       * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a
+       * block, for up to five minutes, as it does after the page gave up waiting for that block.
+       */
+      waitsForLast?: true
+    }
   /** The node has the transaction. It is not in a block yet. */
   | { step: "sent"; txHash: string }
   /**

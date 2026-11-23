@@ -20,6 +20,8 @@ export type PaymentEvent =
   | { kind: "proved" }
   /** The node has the transaction. */
   | { kind: "sent"; txHash: string }
+  /** The sdk holds the payment for the last send's block, or stops holding it. */
+  | { kind: "lastSend"; waiting: boolean }
   /** The page stopped waiting for `txHash`'s block. */
   | { kind: "included"; txHash: string; inclusion: Inclusion }
   | { kind: "failed"; failure: EngineFailure }
@@ -68,6 +70,15 @@ export function paymentTransition(
     case "proved": {
       const [from, to] = BOUNDARY[event.kind]
       return current?.step === from ? { ...about(current), step: to, since: at } : current
+    }
+    case "lastSend": {
+      if (current?.step !== "preparing" || !!current.waitsForLast === event.waiting) return current
+      return {
+        ...about(current),
+        step: "preparing",
+        since: at,
+        ...(event.waiting && { waitsForLast: true as const }),
+      }
     }
     case "sent":
       return running
