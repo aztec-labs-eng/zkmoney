@@ -1,10 +1,7 @@
-import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   ActivityFeedSkeleton,
-  BalanceHeroCard,
   CountBadge,
-  InviteCard,
   LiquidGlassPill,
   MenuList,
   MenuListRow,
@@ -13,17 +10,14 @@ import {
   ProgressSpinner,
   SectionHeader,
   Spinner,
-  type HomeQuickAction,
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useActionGuard } from "../../actionGate"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
-import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
-import { useInvite } from "../../invite/useInvite"
+import { InviteRow } from "../../invite/InviteRow/InviteRow"
 import { useOldVersionHoldings } from "../../migration/useOldVersionHoldings"
 import { OldVersionLeftoversNotice } from "../../migration/OldVersionLeftoversNotice"
 import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
@@ -37,8 +31,6 @@ import { useNameClaimPending } from "../../registration/openRegistration"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactRequests } from "../../requests/useNonContactRequests"
 import { REQUESTS_PATH } from "../../requests/nonContactView"
-import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "../../savings/useSavings"
 import { savePrefs } from "../../../platform/storage/deviceKeys"
 import { useSession } from "../../../session/session"
 import {
@@ -48,25 +40,18 @@ import {
 import { DepositArt } from "../../../ui/DepositArt"
 import { customEndpointsLabel } from "../../../ui/EndpointsModal"
 import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../ui/format"
-import { useLinkSharing } from "../../../ui/hooks"
 import { ACTIVITY_PATH } from "../../../ui/navPaths"
-import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces } from "../../savings/vaultFaces"
 import { isUnclaimedLink } from "../../paylink/unclaimedLink"
 import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { fmt } from "../../../lib/fmt"
+import { WalletHero } from "../WalletHero/WalletHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
 
 /** Rows each section shows before its "View all". */
 const PREVIEW_ROWS = 3
-
-/** A dollar figure split at its cents, as the hero sets them. */
-const splitCents = (text: string) => {
-  const dot = text.lastIndexOf(".")
-  return dot < 0 ? { amount: text } : { amount: text.slice(0, dot), fraction: text.slice(dot) }
-}
 
 /** The spending account: its balance and actions, the invite link, recent transactions, then the ways into Requests and Paylinks. */
 export function WalletScreen() {
@@ -87,23 +72,13 @@ function Wallet() {
   const networkId = useStore(page.networkId)
   const lock = useUpgradeLock(useStore(identity, (s) => s.value?.address))
   const oldHoldings = useOldVersionHoldings()
-  const savings = useSavings()
   const claimPending = useNameClaimPending()
-  const [moving, setMoving] = useState(false)
-  const { code: inviteCode } = useInvite()
-  const inviteUrl = inviteCode && `https://${inviteLink(inviteCode, location.hostname)}`
-  const {
-    copied: inviteCopied,
-    copy: copyInvite,
-    share: shareInvite,
-  } = useLinkSharing(inviteUrl, copy.invite.title)
   const { feed, movePrice } = useActivityHost()
   const { hydrated, requestsUnavailable } = feed
   const totals = useAccountTotals(feed)
   const others = useNonContactRequests().requests.length
   const { receivedCount } = selectRequests(feed, others)
   const unclaimedLinks = feed.items.filter(isUnclaimedLink).length
-  const phone = usePhoneLayout()
   const transactions = selectHome(feed).feed
   const vaultNames = useVaultFaces()
   const oldVersionLeft = oldVersionLeftovers({
@@ -125,38 +100,6 @@ function Wallet() {
     !oldHoldings.pending &&
     oldHoldings.total === 0n
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
-
-  const actions: HomeQuickAction[] = [
-    { title: copy.actions.deposit, icon: "arrow-down-line", onClick: openDeposit },
-    ...(phone
-      ? []
-      : [
-          {
-            title: copy.actions.request,
-            icon: "arrow-left-down-line",
-            onClick: () => guard("receive", () => navigate("/receive")),
-          },
-        ]),
-    {
-      title: copy.actions.send,
-      icon: "arrow-right-up-line",
-      onClick: () => guard("send", () => navigate("/send")),
-    },
-    ...(savings.available
-      ? [
-          {
-            title: copy.actions.move,
-            icon: "arrow-left-right-fill",
-            onClick: () => guard("savings", () => setMoving(true)),
-          },
-        ]
-      : []),
-    {
-      title: copy.actions.withdraw,
-      icon: "expand-right-line",
-      onClick: () => guard("withdraw", () => navigate("/withdraw")),
-    },
-  ]
 
   if (claimPending)
     return (
@@ -224,33 +167,18 @@ function Wallet() {
             )
           }
         />
-        <BalanceHeroCard
-          {...splitCents(figure)}
+        <WalletHero
+          figure={figure}
           loading={!hidden && !known}
           busy={syncing || updating}
           amountTestId="wallet-balance"
           caption={copy.caption}
-          actions={actions}
         >
           <UpgradeBanner />
-          <BackupNudge />
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
-        </BalanceHeroCard>
-        {inviteCode && (
-          <InviteCard
-            layout="row"
-            title={copy.invite.title}
-            body={copy.invite.body}
-            link={phone ? undefined : inviteLink(inviteCode, location.hostname)}
-            copyLabel={
-              inviteCopied ? copy.invite.copied : phone ? copy.invite.copyLink : copy.invite.copy
-            }
-            onCopy={() => void copyInvite()}
-            shareLabel={copy.invite.share}
-            onShare={() => void shareInvite()}
-          />
-        )}
+        </WalletHero>
+        <InviteRow />
         {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {/* Until the account is upgraded, the upgrade still moves these funds. */}
         {hydrated && lock.state === "released" && (
@@ -311,7 +239,6 @@ function Wallet() {
         </div>
       </div>
       <ClaimLinkPrompt />
-      {moving && <MoveFundsSheet direction="in" onClose={() => setMoving(false)} />}
     </>
   )
 }
