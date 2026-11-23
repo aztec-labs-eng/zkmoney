@@ -115,7 +115,7 @@ import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSign
 import { enterTiers } from "./recoveryProbes"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 
-import { attributeInboundInvite } from "../invite/inboundInvite"
+import { attributeInboundInvite } from "@obsidion/wallet-features/engine/invite/inboundInvite"
 import type { TicketDevice } from "../paylink/ticketSignupAccount"
 
 export type ClaimStatus = "reserved" | "claimed"
