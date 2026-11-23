@@ -110,3 +110,10 @@ export function goldenTicketQuote(
     returned: sipaTarget - schedule.fee,
   }
 }
+
+/**
+ * A figure in base units: a non-negative integer string, as the claim server sends a golden
+ * ticket's threshold and a note's amount is kept.
+ */
+export const isBaseUnits = (value: string | undefined): value is string =>
+  value !== undefined && /^\d+$/.test(value)

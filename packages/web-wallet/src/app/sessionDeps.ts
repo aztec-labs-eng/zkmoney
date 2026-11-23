@@ -58,7 +58,7 @@ import { landingRate, type LandingRate } from "../features/savings/landingRate"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
-import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
+import { pageTicketOffer, type PageTicketOffer } from "@obsidion/front-core"
 import {
   rollupMigrationStores,
   type RollupMigrationStores,
@@ -265,7 +265,7 @@ export function openPage(
     preBoot: createPreBoot(),
     noirWasm,
     preparedTicket: createPreparedTicket(noirWasm),
-    ticketOffer: pageTicketOffer(query, config),
+    ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
     theme: platform.theme,
     platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
