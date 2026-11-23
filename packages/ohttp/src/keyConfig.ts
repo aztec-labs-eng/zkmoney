@@ -114,6 +114,7 @@ export function serializeKeyConfigs(configs: readonly KeyConfig[]): Uint8Array {
   return concat(
     ...configs.map((c) => {
       const bytes = serializeKeyConfig(c)
+      if (bytes.length > 0xffff) throw new OhttpError("keyConfig.malformed", "config length")
       return concat(u16(bytes.length), bytes)
     }),
   )

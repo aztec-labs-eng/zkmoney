@@ -99,4 +99,14 @@ describe("application/ohttp-keys", () => {
     )
     expect(serializeKeyConfigs([p256, { ...p256, keyId: 10 }]).length).toBeGreaterThan(0)
   })
+
+  it("serializes a config only while its length fits the list's u16 prefix", () => {
+    // A P-256 config is 70 + 4n bytes: 65534 at n = 16366, 65538 at n = 16367.
+    const withAlgorithms = (n: number) => ({
+      ...p256,
+      algorithms: Array.from({ length: n }, () => ({ kdfId: 1, aeadId: 1 })),
+    })
+    expect(parseKeyConfigs(serializeKeyConfigs([withAlgorithms(16366)]))).toHaveLength(1)
+    expect(() => serializeKeyConfigs([withAlgorithms(16367)])).toThrow(code("keyConfig.malformed"))
+  })
 })
