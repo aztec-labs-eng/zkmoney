@@ -27,6 +27,9 @@ import {
   tokenMetadata,
   type OnboardingKeys,
   RAIL_REGISTERED,
+  generationFactories,
+  withTimeout,
+  unlockedSessionKeys,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -64,7 +67,6 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { errorMessage } from "../../errors/catalog"
 import { trackBackupPasskeyAdd } from "../../lib/backupPasskeyTelemetry"
-import { generationFactories, withTimeout } from "@obsidion/front-core"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import {
   DepositReadError,
@@ -73,7 +75,6 @@ import {
 import { readStrandedToken, type StrandedToken } from "../deposit/recovery/sipaRecovery"
 import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
-import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {

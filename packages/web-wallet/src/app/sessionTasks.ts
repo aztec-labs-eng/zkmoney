@@ -133,7 +133,6 @@ import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding } from "../features/registration/registrationFunding"
 import { admissionRules } from "../features/registration/askRules"
-import { unlockedSessionKeys } from "../features/registration/registrationResume"
 import { fasterOffers } from "../features/withdraw/fasterOffers"
 import { loadFasterWithdrawal } from "../features/withdraw/useFasterWithdrawal"
 import { registrationPricing } from "../features/registration/registrationPricing"
@@ -536,7 +535,6 @@ export function sessionFront(
           contractService,
         },
         {
-          sessionKeys: unlockedSessionKeys,
           readAuthKeys: (page, account) =>
             createOxideL1Reader(l1PublicClient(page.config)).readAuthKeysCounted(
               account,

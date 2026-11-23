@@ -22,6 +22,7 @@ import {
   type WithdrawalRecord,
   serviceStatus,
   type Session,
+  unlockedSessionKeys,
 } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import {
@@ -36,7 +37,6 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
 import { useUpgradeLock } from "../migration/useUpgradeLock"
-import { unlockedSessionKeys } from "../registration/registrationResume"
 import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"

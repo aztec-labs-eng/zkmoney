@@ -32,6 +32,7 @@ import {
   registeredBroadcaster,
   noteSubscribed,
   type SponsorParts,
+  unlockedSessionKeys,
 } from "@obsidion/front-core"
 import {
   buildClaimSponsorPayload,
@@ -46,7 +47,6 @@ import { encodeAddPasskeyIntentData, encodeAddPasskeyProofs } from "@oxide/l1-co
 import type { Address, Hex } from "viem"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
-import { unlockedSessionKeys } from "../registration/registrationResume"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "tasks" | "wake">

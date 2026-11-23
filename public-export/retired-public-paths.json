@@ -394,6 +394,7 @@
   "packages/web-wallet/src/features/registration/registrationAsk.ts",
   "packages/web-wallet/src/features/registration/registrationDepositSeed.ts",
   "packages/web-wallet/src/features/registration/registrationRail.ts",
+  "packages/web-wallet/src/features/registration/registrationResume.ts",
   "packages/web-wallet/src/features/registration/registrationTasks.ts",
   "packages/web-wallet/src/features/registration/signupStash.ts",
   "packages/web-wallet/src/features/registration/sponsorAccounts.ts",
