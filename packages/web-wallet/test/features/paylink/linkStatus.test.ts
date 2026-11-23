@@ -1,4 +1,13 @@
+// @vitest-environment node
+// The link codec's byte checks need one realm, which jsdom splits.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const tab = new Map<string, string>()
+vi.stubGlobal("sessionStorage", {
+  getItem: (key: string) => tab.get(key) ?? null,
+  setItem: (key: string, value: string) => void tab.set(key, value),
+  removeItem: (key: string) => void tab.delete(key),
+})
 
 const viewLink = vi.fn()
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
@@ -9,12 +18,8 @@ vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
     flavor: "direct",
   }),
 }))
-// Fake fragments never decode; the cache only needs a stable name for one.
-vi.mock("@obsidion/wallet-features/engine/paylink/linkIdentity", () => ({
-  linkIdentity: (fragment: string) => `id:${fragment}`,
-}))
-
 import { seededLink, watchLink } from "../../../src/features/paylink/linkStatus"
+import { PAYLINK_FRAGMENT } from "../../fixtures/scanPayloads"
 
 const page = { config: {} } as never
 const deps = { session: { page } } as never
@@ -24,7 +29,7 @@ const known = { status: "unclaimed" as const, claimableFrom: 1_800_000_100 }
 describe("watchLink", () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    sessionStorage.clear()
+    tab.clear()
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -36,7 +41,7 @@ describe("watchLink", () => {
     viewLink.mockRejectedValueOnce(error)
     const onError = vi.fn()
     const settled = vi.fn()
-    watchLink(deps, "frag", vi.fn(), onError, settled)
+    watchLink(deps, PAYLINK_FRAGMENT, vi.fn(), onError, settled)
     await vi.advanceTimersByTimeAsync(0)
     expect(onError).toHaveBeenCalledWith(error)
     expect(settled.mock.calls).toEqual([[false]])
@@ -48,7 +53,7 @@ describe("watchLink", () => {
       }),
     )
     const onLink = vi.fn()
-    const stop = watchLink(deps, "frag", onLink, onError, settled)
+    const stop = watchLink(deps, PAYLINK_FRAGMENT, onLink, onError, settled)
     stop()
     resolve(known)
     await vi.advanceTimersByTimeAsync(60_000)
@@ -71,7 +76,7 @@ describe("the tab's read of a link", () => {
   }
   beforeEach(() => {
     vi.useFakeTimers()
-    sessionStorage.clear()
+    tab.clear()
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -79,14 +84,14 @@ describe("the tab's read of a link", () => {
   })
 
   it("shows a reload what the last read found, and keeps reading past a miss for the rest of the note", async () => {
-    expect(seededLink(page, "frag").amount).toBeUndefined()
+    expect(seededLink(page, PAYLINK_FRAGMENT).amount).toBeUndefined()
     viewLink.mockResolvedValueOnce(read)
-    watchLink(deps, "frag", vi.fn(), vi.fn())
+    watchLink(deps, PAYLINK_FRAGMENT, vi.fn(), vi.fn())
     await vi.advanceTimersByTimeAsync(0)
 
     // A reload: the link opens with the amount, window, memo, sender and funding tx, and nothing else.
-    expect(seededLink(page, "frag")).toEqual({
-      fragment: "frag",
+    expect(seededLink(page, PAYLINK_FRAGMENT)).toEqual({
+      fragment: PAYLINK_FRAGMENT,
       status: "unclaimed",
       flavor: "direct",
       amount: "25",
@@ -96,14 +101,14 @@ describe("the tab's read of a link", () => {
       senderTag: "river",
       txHash: "0xfund",
     })
-    expect(JSON.stringify(sessionStorage)).not.toContain("never@cached.example")
+    expect(JSON.stringify([...tab])).not.toContain("never@cached.example")
 
     // Its read misses the note: the window stands, and the link is read again for what was not
     // kept (the token, the email and its commitment).
     viewLink.mockResolvedValueOnce(unknownTiming).mockResolvedValueOnce(read)
     const onLink = vi.fn()
     const settled = vi.fn()
-    watchLink(deps, "frag", onLink, vi.fn(), settled)
+    watchLink(deps, PAYLINK_FRAGMENT, onLink, vi.fn(), settled)
     await vi.advanceTimersByTimeAsync(0)
     expect(onLink).toHaveBeenLastCalledWith(
       expect.objectContaining({ amount: "25", claimableFrom: 1_800_000_100 }),
