@@ -75,6 +75,7 @@ export async function removePageData(storeKey?: StoreKey): Promise<void> {
 async function deleteData(): Promise<void> {
   if (!(await opfsAvailable())) return
   for (const name of await listStores()) await deleteStore(name)
+  if ("__aztecReactNative" in globalThis) return
   const root = await navigator.storage.getDirectory()
   // The page's OPFS holds nothing but the PXE's data and the wallet's.
   for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })

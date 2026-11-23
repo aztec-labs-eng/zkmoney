@@ -13,7 +13,7 @@ export interface EngineConfig {
   linkOrigin?: string
 }
 
-type Env = Partial<
+export type Env = Partial<
   Record<
     | "VITE_NETWORK"
     | "VITE_CONFIG_PROFILE_URL"

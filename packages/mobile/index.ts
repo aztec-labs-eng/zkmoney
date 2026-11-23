@@ -4,5 +4,8 @@ import { registerRootComponent } from "expo"
 if (process.env.EXPO_PUBLIC_RN_SMOKE === "true") {
   registerRootComponent(require("./src/smoke/SmokeBoot").default)
 } else {
+  require("./src/engine/hermesEngine")
+    .startHermesEngine()
+    .catch((e: unknown) => console.error("[engine] did not start", e))
   registerRootComponent(require("./App").default)
 }

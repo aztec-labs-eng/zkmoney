@@ -9,15 +9,30 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState")
+    Events("onState", "onEngineRequest", "onEngineLifecycle")
 
-    /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
+    /// Resolves with the engine's last state, as JSON, or nil before its first.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
-      let window = Self.keyWindow()
-      let host = try Self.host ?? Self.makeHost(in: window)
-      if let window { host.attach(to: window) }
+      let host = Self.host(self)
       host.onState = { [weak self] json in self?.sendEvent("onState", ["state": json]) }
       return host.state
+    }
+
+    /// The engine's passkey request and signing policy, which it gives when it starts.
+    Function("configure") { (passkey: String, signing: String) throws in
+      PasskeyRequest.bundled = try JSONDecoder().decode(PasskeyRequest.self, from: Data(passkey.utf8))
+      SigningPolicy.bundled = try JSONDecoder().decode(SigningPolicy.self, from: Data(signing.utf8))
+    }
+
+    AsyncFunction("engineMessage") {
+      @MainActor [weak self] (message: [String: Any]) async throws -> String? in
+      try await Self.host(self).message(
+        kind: message["kind"] as? String, body: message["body"] as? String)
+    }
+
+    AsyncFunction("engineReply") {
+      @MainActor (id: String, answer: String?, error: String?) async -> Void in
+      Self.host?.reply(id: id, reply: answer, error: error)
     }
 
     AsyncFunction("request") {
@@ -172,25 +187,16 @@ public final class WalletEngineModule: Module {
   private static func started() throws -> EngineHost {
     guard let host else {
       throw Exception(
-        name: "WalletEngineNotStarted", description: "The wallet page has not started.")
+        name: "WalletEngineNotStarted", description: "The wallet engine has not started.")
     }
     return host
   }
 
+  /// Made by the engine's first message or the app's `start`, whichever comes first.
   @MainActor
-  private static func makeHost(in window: UIWindow?) throws -> EngineHost {
-    guard let page = EnginePageScheme.bundled else {
-      throw Exception(
-        name: "WalletEnginePageMissing",
-        description:
-          "The app was built without the wallet page. Run `pnpm engine:sync`, then build it again.")
-    }
-    guard let window else {
-      throw Exception(
-        name: "WalletEngineNoWindow",
-        description: "The app has no window to hold the wallet page yet.")
-    }
-    let host = EngineHost(window: window, page: page)
+  private static func host(_ module: WalletEngineModule?) -> EngineHost {
+    if let host { return host }
+    let host = EngineHost(send: { [weak module] name, body in module?.sendEvent(name, body) })
     Self.host = host
     return host
   }

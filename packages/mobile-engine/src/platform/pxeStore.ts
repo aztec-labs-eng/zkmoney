@@ -7,6 +7,8 @@ export interface PxeStore {
 }
 
 export async function opfsAvailable(): Promise<boolean> {
+  // In the app's own JavaScript the store is kv-sqlite, through @aztec-foundation/react-native.
+  if ("__aztecReactNative" in globalThis) return true
   if (typeof navigator.storage?.getDirectory !== "function") return false
   if (typeof navigator.locks?.request !== "function") return false
   try {
