@@ -193,7 +193,7 @@ describe("refusals", () => {
       '[{"method":"eth_call"},{"method":"eth_chainId"}]',
       200,
     ],
-  ])("answers %s on a JSON-RPC target with %i", async (_name, body, status) => {
+  ])("answers %s on a JSON-RPC target with $2", async (_name, body, status) => {
     const upstream = await startUpstream((_req, res) => res.end("{}"))
     const gateway = await startGateway([
       target("l1", upstream.origin, { jsonRpc: { maxBatch: 2, methods: "eth_[A-Za-z0-9]+" } }),

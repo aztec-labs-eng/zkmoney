@@ -120,12 +120,14 @@ describe("memory budget", () => {
     const account = target("account", up.origin)
     const targets = parseTargets(JSON.stringify([node, account]), {})
     const largest = maxEncapsulatedRequest(targets)
-    // Room for five of the largest requests, less the small ones' reserve.
+    const maxInFlight = 8
+    // Two of the largest requests fill the large ones' share exactly.
     const memoryBudgetBytes =
       targets.reduce((sum, t) => sum + t.concurrency * responseCost(t), 0) +
-      5 * REQUEST_COPIES * largest
+      maxInFlight * REQUEST_COPIES * SMALL_REQUEST +
+      2 * REQUEST_COPIES * largest
     const gateway = await startGateway([node, account], {
-      limits: { memoryBudgetBytes, maxInFlight: 8 },
+      limits: { memoryBudgetBytes, maxInFlight },
     })
     const stalled: ClientRequest[] = []
     for (let i = 0; i < 5; i++) stalled.push(await stalledUpload(gateway, largest))
