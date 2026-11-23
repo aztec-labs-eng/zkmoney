@@ -1,8 +1,9 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   liveStore,
   memoryStore,
+  normalizeTag,
   operationsSettle,
   paylinkSweep,
   provingMarks,
@@ -55,6 +56,7 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
+import type { Inclusion, PaymentStage } from "./paymentStage"
 import type { Paid, Payments } from "./payments"
 import { unreachable } from "./reach"
 
@@ -139,6 +141,8 @@ export interface EngineDeps {
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
   /** The phone's settings, kept apart from the data a sign-out deletes. */
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
+  /** Where the account's payment stands. The account's signer and the app's prover move it too. */
+  payment: PaymentStage
 }
 
 /** The page's wallet, as the app sees it. */
@@ -154,7 +158,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 1
+const PROTOCOL: ProtocolVersion = 2
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -163,6 +167,8 @@ const DEPOSITS_MS = 60_000
 /** While a swept deposit is on its way to L2, which takes a few blocks. */
 const SETTLING_MS = 15_000
 const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
+/** How long a payment's ending waits for the balance read after its block. */
+const BALANCE_MS = 15_000
 
 type Handlers = {
   [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
@@ -322,6 +328,7 @@ export function createEngine(deps: EngineDeps): Engine {
       actions,
       deps.lifecycle.busy,
       prefs,
+      deps.payment.payment,
     ],
     (
       booted,
@@ -336,6 +343,7 @@ export function createEngine(deps: EngineDeps): Engine {
       verdicts,
       busy,
       set,
+      paid,
     ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
@@ -361,6 +369,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
           ...(verdicts && { actions: verdicts }),
+          ...(paid && { payment: paid }),
         },
       }),
       ...(busy && { busy }),
@@ -391,45 +400,73 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * A payment is an operation of the account's, from its request until the chain settles it. The
-   * reply comes once the node has the transaction, and the next payment is refused until then: the
-   * sdk holds a send until the one before it is in a block, and the app allows a signature for two
-   * minutes from the tap (docs/mobile/README.md, "Signing a payment"), so a payment that waited
-   * would outlast it. The app holds background time while the payment proves and the node takes
-   * it: once the node has it, the chain needs nothing more of the page.
+   * A payment is an operation of the account's, from its request until the chain settles it, and
+   * the page refuses the next payment until its transaction is in a block, reverted in one or
+   * dropped, also past the five minutes after which the page tells the app no block has it yet.
+   * The sdk holds a send until the one before it is in a block, and the app allows a signature for
+   * two minutes from its request (docs/mobile/README.md, "Signing a payment"), so a payment that
+   * waited would outlast it.
+   */
+  let paying = false
+  /**
+   * The app holds background time while the payment proves and the node takes it: once the node
+   * has it, the chain needs nothing more of the page. The payment's stage follows it to its block.
    */
   const pay = async <T extends { txHash: string }>(
     reason: BusyWork,
     flow: "send" | "paylink-create",
     summary: string,
+    { amount, tag }: { amount: string; tag?: string },
     run: (held: OpenedAccount, operationId: string) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
     const { operations } = held
     await operations.ready
     // No await from this check to the gate's count, which `runOperation` raises at once.
-    if (userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
+    if (paying || userFlowActive(deps.gate.state.get()) || operations.running.get().length > 0)
       throw new WalletError("operation.running")
-    let included = Promise.resolve()
-    const made = await runOperation(
-      { operations, page: { prover: deps.gate, now: deps.runtime.now } },
-      { operationId: nextOperationId(flow), flow, summary },
-      async (op) => {
-        const { included: inBlock, ...paid } = await deps.lifecycle.backgroundWork(reason, () =>
-          run(held, op.operationId),
+    const payee = typeof tag === "string" ? normalizeTag(tag) : null
+    paying = true
+    deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
+    try {
+      let included!: Promise<Inclusion>
+      const made = await runOperation(
+        { operations, page: { prover: deps.gate, now: deps.runtime.now } },
+        { operationId: nextOperationId(flow), flow, summary },
+        async (op) => {
+          const { included: inBlock, ...paid } = await deps.lifecycle.backgroundWork(reason, () =>
+            run(held, op.operationId),
+          )
+          included = inBlock
+          op.leaveToChain(paid.txHash)
+          return paid
+        },
+      )
+      deps.payment.hear({ kind: "sent", txHash: made.txHash })
+      void included.then(async (first) => {
+        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
+        if (first === "unknown")
+          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
+        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
+        // The operation, the figure and the activity move only now. The app hears the block with
+        // the figure after it, or without it once that read fails or runs past a poll.
+        void runtime?.wake(settle)
+        void runtime?.wake(held.activity.scan.task)
+        void runtime?.wake(links.task)
+        await bestEffort(
+          "balance.unread",
+          within(held.activity.scan.refreshBalance(), "balance", { ms: BALANCE_MS }),
         )
-        included = inBlock
-        op.leaveToChain(paid.txHash)
-        return paid
-      },
-    )
-    void included.finally(() => {
-      // The operation, the figure and the activity move only now.
-      void runtime?.wake(settle)
-      void runtime?.wake(held.activity.scan.task)
-      void runtime?.wake(links.task)
-    })
-    return made as unknown as T
+        paying = false
+        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
+      })
+      return made as unknown as T
+    } catch (e) {
+      paying = false
+      const failure = failureOf(e)
+      deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
+      throw e
+    }
   }
   const handlers: Handlers = {
     blockNumber: async () => (await wallet.ready()).blockNumber(),
@@ -505,12 +542,16 @@ export function createEngine(deps: EngineDeps): Engine {
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
     send: (payment) =>
-      pay("send", "send", `$${payment.amount} to @${payment.tag}`, (held, operationId) =>
+      pay("send", "send", `$${payment.amount} to @${payment.tag}`, payment, (held, operationId) =>
         held.send(payment, operationId),
       ),
     createPaylink: (payment) =>
-      pay("createPaylink", "paylink-create", `$${payment.amount} paylink`, (held, operationId) =>
-        held.createPaylink(payment, operationId),
+      pay(
+        "createPaylink",
+        "paylink-create",
+        `$${payment.amount} paylink`,
+        payment,
+        (held, operationId) => held.createPaylink(payment, operationId),
       ),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async savePrefs(changes) {

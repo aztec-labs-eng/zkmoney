@@ -13,10 +13,12 @@ import {
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Avatar,
+  Backdrop,
   BrandTile,
   layer,
   layout,
   MenuItem,
+  PageStack,
   radius,
   RoundButton,
   Sheet,
@@ -29,17 +31,14 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { TagSearch } from "../TagSearch/TagSearch"
 import { copy } from "./Shell.copy"
 
-/** The pages the app shows: each tab's own, and Receive, Send and Contacts, which open over Wallet. */
-export type Tab = "wallet" | "activity" | "request" | "send" | "contacts"
-
-type BarTab = "wallet" | "activity"
-
-/** The tab that holds a page: Wallet holds the pages it opens. */
-const holder = (tab: Tab): BarTab => (tab === "activity" ? "activity" : "wallet")
+/** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
+const bare = (page: Page) =>
+  page === "request" || page === "send" || page === "contacts" || page === "settings"
 
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
@@ -53,7 +52,8 @@ interface Props {
    * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
   account?: EngineAccount
-  tab: Tab
+  /** The open tab's pages, its own page first and the open page last. */
+  pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
   onOpen(person: Person): void
@@ -61,6 +61,10 @@ interface Props {
   onContacts(): void
   /** Opens the scanner. */
   onScan(): void
+  /** A swipe from the left edge can take the open page back, on iOS. */
+  swipeBack: boolean
+  /** iOS took the open page away at the end of a swipe. */
+  onSwipedBack(): void
   signingOut: boolean
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
@@ -72,17 +76,15 @@ interface Props {
   menu: boolean
   onMenu(open: boolean): void
   /**
-   * The page each tab holds: the open page in the tab that holds it, and each other tab's own page, which it keeps
-   * from the first time it opens. The open tab's page gives way to someone's page while it is `over`.
+   * A page: the open tab's pages, and each other tab's own page, which it keeps from the first time it opens. A page
+   * stays while the pages opened over it are open.
    */
-  children(page: Tab, over: boolean): ReactNode
+  children(page: Page): ReactNode
   /** A sheet over the page. */
   sheet?: ReactNode
-  /** Called once per page length as the page nears its end, so a long list can show more. */
+  /** Called once per page length as the open page nears its end, so a long list can show more. */
   onEnd?(): void
-  /** The page has its own head, as Receive, Send and Contacts do, so the top bar and the tab bar step aside. */
-  bare?: boolean
-  /** The page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
+  /** The open page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
   toEnd?: boolean
 }
 
@@ -93,11 +95,13 @@ interface Props {
 export function Shell({
   engine,
   account,
-  tab,
+  pages,
   onTab,
   onOpen,
   onContacts,
   onScan,
+  swipeBack,
+  onSwipedBack,
   signingOut,
   signOutFailure,
   onSignOut,
@@ -108,13 +112,11 @@ export function Shell({
   children,
   sheet,
   onEnd,
-  bare,
   toEnd,
 }: Props) {
   const styles = useStyles()
-  const open = holder(tab)
-  const [searching, setSearching] = useState(false)
-  const [scrolled, setScrolled] = useState<Partial<Record<BarTab, boolean>>>({})
+  const open = pages[0]
+  const top = pages[pages.length - 1]!
   // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
@@ -147,80 +149,81 @@ export function Shell({
       },
     ])
   }
+  const topBar = (scrolled: boolean, onSearching: (searching: boolean) => void) => (
+    <TopBar scrolled={scrolled}>
+      {!account ? (
+        face ? (
+          <Avatar name={face} size={size.iconButton} />
+        ) : (
+          <BrandTile size={size.iconButton} />
+        )
+      ) : face ? (
+        <Avatar name={face} size={size.iconButton} label={copy.openMenu} onPress={openMenu} />
+      ) : (
+        <RoundButton
+          big
+          tone="brand"
+          icon="person"
+          iconSize={size.menuIcon}
+          label={copy.openMenu}
+          onPress={openMenu}
+        />
+      )}
+      <TagSearch
+        key={account?.tag}
+        engine={engine}
+        contacts={account?.contacts?.all ?? []}
+        ownTag={account?.tag}
+        onOpen={onOpen}
+        onAll={onContacts}
+        onFocusChange={onSearching}
+        disabled={!account}
+      />
+      <RoundButton
+        big
+        icon="qr-code"
+        iconSize={size.menuIcon}
+        label={copy.scan}
+        disabled={!account}
+        onPress={() => {
+          Keyboard.dismiss()
+          onScan()
+        }}
+      />
+    </TopBar>
+  )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={go} hidden={bare}>
+      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={go} hidden={bare(top)}>
         {(holds) =>
           opened.has(holds) && (
-            <>
-              <Page
-                bare={holds === open && !!bare}
-                onEnd={holds === open ? onEnd : undefined}
-                toEnd={holds === open && !!toEnd}
-                onScrolled={(on) =>
-                  setScrolled((all) => (all[holds] === on ? all : { ...all, [holds]: on }))
+            <PageStack
+              swipeBack={holds === open && swipeBack}
+              onSwipedBack={onSwipedBack}
+              pages={(holds === open ? pages : [holds]).map((page) => {
+                const on = holds === open && page === top
+                return {
+                  key: page,
+                  page: (
+                    <Page
+                      bare={bare(page)}
+                      onEnd={on ? onEnd : undefined}
+                      toEnd={on && !!toEnd}
+                      topBar={bare(page) ? undefined : topBar}
+                    >
+                      {children(page)}
+                    </Page>
+                  ),
                 }
-              >
-                {children(holds === open ? tab : holds, holds === open)}
-              </Page>
-              {holds === open && searching && (
-                <Pressable
-                  style={StyleSheet.absoluteFill}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no"
-                  onPress={() => Keyboard.dismiss()}
-                />
-              )}
-            </>
+              })}
+            />
           )
         }
       </TabBar>
-      {!bare && (
-        <TopBar scrolled={!!scrolled[open]}>
-          {!account ? (
-            face ? (
-              <Avatar name={face} size={size.iconButton} />
-            ) : (
-              <BrandTile size={size.iconButton} />
-            )
-          ) : face ? (
-            <Avatar name={face} size={size.iconButton} label={copy.openMenu} onPress={openMenu} />
-          ) : (
-            <RoundButton
-              big
-              tone="brand"
-              icon="person"
-              iconSize={size.menuIcon}
-              label={copy.openMenu}
-              onPress={openMenu}
-            />
-          )}
-          <TagSearch
-            key={account?.tag}
-            engine={engine}
-            contacts={account?.contacts?.all ?? []}
-            ownTag={account?.tag}
-            onOpen={onOpen}
-            onAll={onContacts}
-            onFocusChange={setSearching}
-            disabled={!account}
-          />
-          <RoundButton
-            big
-            icon="qr-code"
-            iconSize={size.menuIcon}
-            label={copy.scan}
-            disabled={!account}
-            onPress={() => {
-              Keyboard.dismiss()
-              onScan()
-            }}
-          />
-        </TopBar>
-      )}
       <Sheet.Presence>{sheet}</Sheet.Presence>
       {menu && account && (
         <Menu
+          onSettings={() => go("settings")}
           signingOut={signingOut}
           failure={signOutFailure}
           onSignOut={confirmSignOut}
@@ -234,60 +237,77 @@ export function Shell({
   )
 }
 
-/** A tab's page, scrolling under the top bar and the tab bar, whose safe area counts the tab bar. */
+/**
+ * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar. The top
+ * bar is the page's own, so it leaves with the page.
+ */
 function Page({
   bare,
   onEnd,
   toEnd,
-  onScrolled,
+  topBar,
   children,
 }: {
   bare: boolean
   onEnd?(): void
   toEnd: boolean
-  onScrolled(scrolled: boolean): void
+  topBar?(scrolled: boolean, onSearching: (searching: boolean) => void): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const keyboard = useAndroidKeyboardOverlap()
+  const [scrolled, setScrolled] = useState(false)
+  const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
   const scroll = useRef<ScrollViewInstance>(null)
   return (
-    <ScrollView
-      ref={scroll}
-      style={[styles.page, { marginBottom: keyboard }]}
-      automaticallyAdjustKeyboardInsets
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      scrollEventThrottle={16}
-      onLayout={() => {
-        if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-      }}
-      onContentSizeChange={(_, height) => {
-        // A shorter page, such as another page or filter, starts the paging over.
-        if (height < endedAt.current) endedAt.current = 0
-        if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-      }}
-      onScroll={(e) => {
-        const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-        onScrolled(contentOffset.y > 8)
-        // Within a screen of the end, once per length: the rows it adds move the end away.
-        const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-        if (!onEnd || !near || endedAt.current === contentSize.height) return
-        endedAt.current = contentSize.height
-        onEnd()
-      }}
-      contentContainerStyle={[
-        styles.pageBody,
-        {
-          paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
-          paddingBottom: insets.bottom + space[24],
-        },
-      ]}
-    >
-      {children}
-    </ScrollView>
+    <>
+      <Backdrop />
+      <ScrollView
+        ref={scroll}
+        style={[styles.page, { marginBottom: keyboard }]}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        scrollEventThrottle={16}
+        onLayout={() => {
+          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
+        }}
+        onContentSizeChange={(_, height) => {
+          // A shorter page, such as another page or filter, starts the paging over.
+          if (height < endedAt.current) endedAt.current = 0
+          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
+        }}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+          setScrolled(contentOffset.y > 8)
+          // Within a screen of the end, once per length: the rows it adds move the end away.
+          const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+          if (!onEnd || !near || endedAt.current === contentSize.height) return
+          endedAt.current = contentSize.height
+          onEnd()
+        }}
+        contentContainerStyle={[
+          styles.pageBody,
+          {
+            paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
+            paddingBottom: insets.bottom + space[24],
+          },
+        ]}
+      >
+        {children}
+      </ScrollView>
+      {searching && (
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+          onPress={() => Keyboard.dismiss()}
+        />
+      )}
+      {topBar?.(scrolled, setSearching)}
+    </>
   )
 }
 
@@ -311,8 +331,9 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: forget the remembered account, and log out. */
+/** The menu, dropped from its button: Settings, forget the remembered account, and log out. */
 function Menu({
+  onSettings,
   signingOut,
   failure,
   onSignOut,
@@ -320,6 +341,7 @@ function Menu({
   onForget,
   onClose,
 }: {
+  onSettings(): void
   signingOut: boolean
   failure?: EngineFailure
   onSignOut(): void
@@ -343,6 +365,12 @@ function Menu({
           { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
         ]}
       >
+        <MenuItem
+          icon="settings"
+          label={copy.settings}
+          disabled={signingOut}
+          onPress={onSettings}
+        />
         {remembered && (
           <MenuItem
             icon="user-unfollow"

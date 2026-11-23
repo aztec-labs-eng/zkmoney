@@ -8,7 +8,7 @@ import { walletFirst, type WalletFirst } from "./walletFirst.ts"
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 1,
+  protocol: 2,
   build: "b",
   network: "staging",
   threads: true,

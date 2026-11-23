@@ -51,6 +51,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
+import type { PaymentStage } from "./paymentStage"
 import { openPayments, paylinkUrl } from "./payments"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
 import { passkeySigner } from "./signer"
@@ -86,6 +87,8 @@ export interface PageDeps {
   /** The page's one prover: every send of the wallet takes its turn on it. */
   prover: Prover
   sign?: NativeSign
+  /** Hears the account's signer, which moves the payment's stage. */
+  payment: Pick<PaymentStage, "hear">
 }
 
 type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
@@ -171,7 +174,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const provider = new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      passkeySigner(page.sign, key),
+      passkeySigner(page.sign, key, page.payment.hear),
       found.passkeys,
     )
     const account = await wallet.createObsidionAccount(found.msk, provider)
