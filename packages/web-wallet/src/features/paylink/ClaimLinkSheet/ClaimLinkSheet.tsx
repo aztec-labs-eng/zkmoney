@@ -17,14 +17,9 @@ import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
-import {
-  claimWaitSeconds,
-  closedLinkMessage,
-  LINK_STATUS_LABEL,
-  PAYLINK_NOT_CLAIMABLE_YET_MESSAGE,
-  useClaimCountdown,
-  withExpiry,
-} from "../claimWindow"
+import { closedLinkMessage, useClaimCountdown } from "../claimWindow"
+import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "../paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
 import { planLinkClaimSwap } from "../sponsoredPaylink"
@@ -237,7 +232,7 @@ export function ClaimLinkSheet({
     offeredWait === undefined
       ? copy.windowChecking
       : offeredWait
-      ? PAYLINK_NOT_CLAIMABLE_YET_MESSAGE
+      ? claimWindowCopy.notClaimableYet
       : undefined
   // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
@@ -315,8 +310,8 @@ export function ClaimLinkSheet({
             : submitted
             ? fmt(copy.registering, { tag: continuation.record.tag })
             : link.status !== "unclaimed" || offerRetry
-            ? LINK_STATUS_LABEL[link.status]
-            : windowStatus ?? LINK_STATUS_LABEL[link.status]
+            ? claimWindowCopy.status[link.status]
+            : windowStatus ?? claimWindowCopy.status[link.status]
         }
         statusDetail={submitted && !running ? copy.sweeping : undefined}
         amount={paylinkAmount}
@@ -375,7 +370,7 @@ export function ClaimLinkSheet({
         senderTag={link.senderTag}
         busy={s.claiming}
         onHandOff={flow.handOff}
-        status={windowStatus ?? LINK_STATUS_LABEL[link.status]}
+        status={windowStatus ?? claimWindowCopy.status[link.status]}
         error={failure}
         claimable={fundQuote?.covers === true && offeredWait === 0 && !running}
         onClaim={fundAndClaim}
