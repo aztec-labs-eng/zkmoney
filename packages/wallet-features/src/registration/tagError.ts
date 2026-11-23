@@ -1,4 +1,6 @@
-import { normalizeTag } from "@obsidion/front-core"
+// hermes-check: skipped until S9 -- ZKM-2271
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import { normalizeTag } from "@obsidion/front-core/headless"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
 
 /**

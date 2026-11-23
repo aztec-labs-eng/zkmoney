@@ -49,7 +49,7 @@ import {
   RegistrationAskLine,
   useRegistrationAsk,
 } from "../../registration/RegistrationAskLine/RegistrationAskLine"
-import { formatDepositDue } from "../../registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { ChooseNameSheet } from "../ChooseNameSheet/ChooseNameSheet"
 import {
   registrationOwed,

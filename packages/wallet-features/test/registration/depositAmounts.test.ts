@@ -1,10 +1,7 @@
 // @vitest-environment node
 /** A deposit's due and seen figures round to the cent in the direction that never short-asks. */
 import { describe, expect, it } from "vitest"
-import {
-  formatDepositDue,
-  formatDepositSeen,
-} from "../../../src/features/registration/depositAmounts"
+import { formatDepositDue, formatDepositSeen } from "../../src/registration/depositAmounts"
 
 const dai = (v: string) => BigInt(v.replace(".", "").padEnd(v.indexOf(".") + 18, "0"))
 

@@ -50,7 +50,7 @@ import {
   formatDepositAmount,
   type DepositTerms,
 } from "../../../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue } from "../../../registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import connectIcon from "../../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../../assets/deposit/ethereum.webp"
 import { fmt } from "../../../../lib/fmt"
