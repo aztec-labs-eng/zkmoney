@@ -1,7 +1,10 @@
-import type { BackupRotationRecord, RerootCheckpoints } from "@obsidion/front-core"
+import type {
+  BackupRotationRecord,
+  RerootCheckpoints,
+  StoredRecoveryMetadata,
+} from "@obsidion/front-core"
 import { RootPasskeyRequiredError, WalletError } from "@obsidion/front-core"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
-import type { StoredRecoveryMetadata } from "../../platform/auth/WebPasskeyIdentityMap"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
 export const sessionChanged = () => new WalletError("aborted", "the session changed")

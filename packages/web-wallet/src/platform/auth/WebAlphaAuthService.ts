@@ -19,6 +19,7 @@ import {
   type Write,
   WalletError,
   type SigningReport,
+  type StoredRecoveryMetadata,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -98,12 +99,7 @@ import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
 import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
-import {
-  type PasskeyAnswer,
-  type StoredRecoveryMetadata,
-  WebPasskeyIdentityMap,
-  opensWallet,
-} from "./WebPasskeyIdentityMap"
+import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
 
 /** The package's PRF candidates as the field elements the wallet's anchors compare. */
 const toFrCandidates = (prf: PrfCandidates): RecoverPasskeyResult["candidates"] => ({

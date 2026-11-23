@@ -17,6 +17,7 @@ import type {
   Network,
   ObsidionAccount,
   ObsidionWallet,
+  RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
@@ -347,6 +348,19 @@ export type RememberedAccount = {
  * one, as a sign-in names the key. `K` is the front's record of a key.
  */
 export type WalletKey<K = unknown> = { pubkeyHex: string; record?: K }
+
+/**
+ * A passkey's record in the front's identity map, as a reader sees it. `userHandle` is the
+ * passkey's `user.id`, base64url, from its creation. `securityKey` is the creation driver's
+ * verdict, kept apart from `authenticatorType`, which every sign-up record writes as platform.
+ * `backupEligible` is the authenticator's flag, from creation or, for a passkey this device did not
+ * create, its first prompt here; false means the passkey lives on one device.
+ */
+export type StoredRecoveryMetadata = RecoveryMetadata & {
+  userHandle?: string
+  securityKey?: true
+  backupEligible?: boolean
+}
 
 /**
  * The front's map of the passkeys this device opened wallets with, read from the device's stored
