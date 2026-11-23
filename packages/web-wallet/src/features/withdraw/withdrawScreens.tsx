@@ -11,7 +11,7 @@ import {
   withdrawChoiceCopy as choiceCopy,
   withdrawDoneCopy as doneCopy,
   withdrawingCopy as copy,
-} from "../cutover/cutoverCopy"
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { SLOW_AFTER_MS, useElapsed } from "../cutover/elapsed"
 import { ProgressScreen } from "../cutover/ProgressScreen"
 import {

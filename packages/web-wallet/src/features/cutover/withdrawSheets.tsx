@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { isAddress } from "viem"
 import { Icon, PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { ScreeningNotice, type useScreenedAddress } from "../../ui/screening"
-import { destinationCopy, reviewCopy } from "./cutoverCopy"
+import { destinationCopy, reviewCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import {
   Badge,
   Banner,

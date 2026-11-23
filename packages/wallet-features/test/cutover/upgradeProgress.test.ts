@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { MetadataMigrationPhase } from "@obsidion/front-core"
-import { queueProgress, upgradeSteps } from "../../../src/features/cutover/upgradeProgress"
+import type { MetadataMigrationPhase } from "@obsidion/front-core/headless"
+import { queueProgress, upgradeSteps } from "../../src/cutover/upgradeProgress"
 
 const run = (phase: MetadataMigrationPhase) => ({ phase })
 
