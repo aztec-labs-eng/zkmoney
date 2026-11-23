@@ -1,6 +1,6 @@
 import { Icon } from "@obsidion/web-ds"
 import { reloadPage } from "../../../platform/storage/walletStorage"
-import copy from "./RequestsUnavailableNotice.copy"
+import copy from "@obsidion/wallet-features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy"
 
 /**
  * Requests sent to the user are hidden because the contacts could not be read. Nothing reads them
