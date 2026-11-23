@@ -27,7 +27,7 @@ import {
   BackupNudgeBadge,
   SettingsBackupNudge,
 } from "../../features/backupPasskey/BackupNudge/BackupNudge"
-import { allowanceRowValue } from "../../features/allowance/allowanceView"
+import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "../../features/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../../features/limits/AboutLimitsSheet"
 import { EndpointsModal, customEndpointsLabel } from "../EndpointsModal"
