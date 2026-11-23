@@ -6,7 +6,8 @@ import type { SipaCapacityKey } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
 import { sourceFromSipaKey } from "./capacitySources"
-import { useAboutLimitsCapacity, type CapacitySource } from "./useAboutLimitsCapacity"
+import type { CapacitySource } from "./capacitySources"
+import { useAboutLimitsCapacity } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
 import type {
   AboutLimitsFacts,
