@@ -1,6 +1,6 @@
 export default {
+  title: "Total value",
   // Proposed copy, pending review.
-  title: "Accounts",
   currency: "USD",
   toggleBalance: "Toggle balance visibility",
   totalCaption: "Across all accounts",
