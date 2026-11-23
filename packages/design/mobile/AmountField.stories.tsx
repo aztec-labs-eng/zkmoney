@@ -24,4 +24,4 @@ export const Empty: Story = {}
 
 export const Typed: Story = { args: { initial: "25.00" } }
 
-export const Error: Story = { args: { initial: "9000", error: "Balance not enough" } }
+export const Error: Story = { args: { initial: "9000", error: "Not enough available" } }

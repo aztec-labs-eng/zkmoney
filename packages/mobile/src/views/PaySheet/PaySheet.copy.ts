@@ -27,7 +27,7 @@ export const copy = {
   max: "Max",
   note: "Message",
   notePlaceholder: "Add a message (optional)",
-  overspent: "Balance not enough",
+  overspent: "Not enough available",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
   /** From the tap until a send's passkey answers, or until the node has a paylink. */
   wait: {
