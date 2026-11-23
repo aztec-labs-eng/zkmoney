@@ -19,13 +19,6 @@
   flex-direction: column;
   gap: var(--space-6);
 }
-.cta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-16);
-  padding: var(--space-16) 0;
-}
 
 /* The calculator entry's line stays whole on a phone, as the frame draws it. */
 .calculator :global(.zkm-menu-row__subtitle) {
