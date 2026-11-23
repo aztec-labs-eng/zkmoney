@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type DevicePosture } from "@obsidion/passkey-web"
 import { useSession } from "../../session/session"
-import { openCeremonyGate, type CeremonyGate, type GateState } from "./ceremonyGate"
+import {
+  openCeremonyGate,
+  type CeremonyGate,
+  type GateState,
+} from "@obsidion/wallet-features/identity/ceremonyGate"
 
 /**
  * The ceremony gate of the screen that calls it, from its mount to its unmount, over the open

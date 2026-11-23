@@ -67,8 +67,16 @@ import {
   type PasskeyRequestScope,
   currentDevicePosture,
 } from "@obsidion/passkey-web"
-import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
-import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
+import {
+  GateCancelledError,
+  type CeremonyGate,
+  isGateCancelled,
+} from "@obsidion/wallet-features/identity/ceremonyGate"
+import {
+  markMovedAccount,
+  movedAccount,
+  type MovedAccount,
+} from "@obsidion/wallet-features/identity/movedAccount"
 import {
   adoptRecoveredAccount,
   attemptFrom,
@@ -79,7 +87,7 @@ import {
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
-} from "../identity/passkeyAccount"
+} from "@obsidion/wallet-features/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../identity/passkeyMismatch"
 import type { WebSignIn } from "../identity/signInDeps"
 import type { OnboardingKeys } from "../../session/account"

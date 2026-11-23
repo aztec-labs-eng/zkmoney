@@ -101,11 +101,11 @@ vi.mock("@obsidion/front-core", async (importOriginal) => {
 })
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { reusePasskeyAccount } = await import("../../../src/features/identity/passkeyAccount")
+const { reusePasskeyAccount } = await import("@obsidion/wallet-features/identity/passkeyAccount")
 const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { commitSecret, handOffAccount } = await import("../../../src/session/session")
 const { GateCancelledError, isGateCancelled } = await import(
-  "../../../src/features/identity/ceremonyGate"
+  "@obsidion/wallet-features/identity/ceremonyGate"
 )
 const { deriveBootstrapKey } = await import("@obsidion/front-core")
 

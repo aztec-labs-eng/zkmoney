@@ -11,7 +11,7 @@ import {
   openSignupFlow,
   type SignupInputs,
 } from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
-import type { GateResult } from "../../../src/features/identity/ceremonyGate"
+import type { GateResult } from "@obsidion/wallet-features/identity/ceremonyGate"
 import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession } from "../../../src/session/session"

@@ -20,9 +20,9 @@ import {
 import { normalizePubkeyHex } from "@obsidion/sdk"
 import { showReportableError } from "../errors/errorModal"
 import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/backupSignIn"
-import type { IdentityDeps } from "../features/identity/identityDeps"
-import logoutCopy from "../features/identity/logout.copy"
-import type { AdoptedKey } from "../features/identity/passkeyAccount"
+import type { IdentityDeps } from "@obsidion/wallet-features/identity/identityDeps"
+import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import type { AdoptedKey } from "@obsidion/wallet-features/identity/passkeyAccount"
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
@@ -77,7 +77,7 @@ export function pageIdentityDeps(): IdentityDeps {
   }
 }
 
-declare module "../features/identity/ceremonyGate" {
+declare module "@obsidion/wallet-features/identity/ceremonyGate" {
   interface PasskeyTerms {
     reach: PhoneReach
     creation: LaptopCreation

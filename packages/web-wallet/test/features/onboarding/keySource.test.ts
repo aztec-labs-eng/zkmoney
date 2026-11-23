@@ -13,7 +13,7 @@ const fakeAuth = () => ({
   recoverFromCache: h.recoverFromCache,
 })
 
-const { resolveKeySource } = await import("../../../src/features/identity/passkeyAccount")
+const { resolveKeySource } = await import("@obsidion/wallet-features/identity/passkeyAccount")
 
 const held = { credentialId: "cred-held" }
 

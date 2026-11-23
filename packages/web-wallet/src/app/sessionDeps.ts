@@ -50,7 +50,7 @@ import { createSignupStash, type SignupStash } from "../features/registration/si
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
-import type { IdentityDeps } from "../features/identity/identityDeps"
+import type { IdentityDeps } from "@obsidion/wallet-features/identity/identityDeps"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"

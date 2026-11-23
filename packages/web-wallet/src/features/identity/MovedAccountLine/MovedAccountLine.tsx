@@ -1,8 +1,11 @@
 import { useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
-import { clearMovedAccountMark, movedAccountMark } from "../movedAccount"
-import copy from "./MovedAccountLine.copy"
+import {
+  clearMovedAccountMark,
+  movedAccountMark,
+} from "@obsidion/wallet-features/identity/movedAccount"
+import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 
 /**
  * Home's one-time line after the page reloaded into the account a backup add on another device

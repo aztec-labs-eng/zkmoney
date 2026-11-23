@@ -158,7 +158,7 @@ describe("the wallet's own errors", () => {
     const { NoPasskeySessionError, SessionChangedError } = await import(
       "../../src/platform/auth/sessionErrors"
     )
-    const { GateCancelledError } = await import("../../src/features/identity/ceremonyGate")
+    const { GateCancelledError } = await import("@obsidion/wallet-features/identity/ceremonyGate")
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
       [new HintedKeyMismatchError(), "refused", "passkey_mismatch"],

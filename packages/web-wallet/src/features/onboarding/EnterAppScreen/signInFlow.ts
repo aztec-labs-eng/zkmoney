@@ -33,7 +33,7 @@ import { leavePage } from "../../../platform/storage/walletStorage"
 import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
 import { handOffAccount, servesAnotherAccount } from "../../../session/session"
 import { stillCommitted } from "../../../session/stillCommitted"
-import { type CeremonyGate, isGateCancelled } from "../../identity/ceremonyGate"
+import { type CeremonyGate, isGateCancelled } from "@obsidion/wallet-features/identity/ceremonyGate"
 import { signInDeps } from "../../identity/signInDeps"
 import {
   DIFFERENT_PASSKEY,

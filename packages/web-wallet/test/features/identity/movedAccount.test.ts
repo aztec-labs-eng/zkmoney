@@ -11,7 +11,7 @@ import {
   movedAccount,
   movedAccountMark,
   type MovedAccountCheck,
-} from "../../../src/features/identity/movedAccount"
+} from "@obsidion/wallet-features/identity/movedAccount"
 
 const identityDeps = pageIdentityDeps()
 

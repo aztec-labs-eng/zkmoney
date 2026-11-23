@@ -22,7 +22,7 @@ import {
 } from "@obsidion/front-core"
 import { pageIdentityDeps } from "../../src/app/identityDeps"
 import type { Page } from "../../src/app/sessionDeps"
-import type { IdentityDeps } from "../../src/features/identity/identityDeps"
+import type { IdentityDeps } from "@obsidion/wallet-features/identity/identityDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"

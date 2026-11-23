@@ -22,7 +22,7 @@ import {
   rememberUsertag,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
-import { isGateCancelled } from "../../../src/features/identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
@@ -97,7 +97,7 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
 const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
-const { isCommittedFailure } = await import("../../../src/features/identity/passkeyAccount")
+const { isCommittedFailure } = await import("@obsidion/wallet-features/identity/passkeyAccount")
 const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("../../../src/features/onboarding/findPasskeyByTag")

@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { pageIdentityDeps } from "../../../src/app/identityDeps"
-import { signOut } from "../../../src/features/identity/signOut"
+import { signOut } from "@obsidion/wallet-features/identity/signOut"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {

@@ -27,14 +27,18 @@ import type {
 import type { Address } from "viem"
 import { l1PublicClient } from "../config/oxideTuple"
 import { rotationView, savedRotations } from "../features/backupPasskey/backupRotations"
-import { markMovedAccount, movedAccount, sameAddress } from "../features/identity/movedAccount"
+import {
+  markMovedAccount,
+  movedAccount,
+  sameAddress,
+} from "@obsidion/wallet-features/identity/movedAccount"
 import {
   accountSaved,
   adoptRecoveredAccount,
   deriveAddressWith,
   markCommitted,
   recoveryRecord,
-} from "../features/identity/passkeyAccount"
+} from "@obsidion/wallet-features/identity/passkeyAccount"
 import { signInDeps } from "../features/identity/signInDeps"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
