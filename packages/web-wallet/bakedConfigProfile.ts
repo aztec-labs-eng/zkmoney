@@ -1,18 +1,24 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { createRequire } from "node:module"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { Plugin } from "vite"
+import { parseKeyConfigs, selectKeyConfig } from "@obsidion/ohttp"
 import {
   ConfigProfileError,
   fetchConfigProfile,
+  isConfigProfileId,
+  ohttpKeyConfigBytes,
+  parseOhttpPin,
   parseServedFeatures,
   parseServedProfile,
   resolveWalletProfileDocument,
   type ConfigProfile,
+  type OhttpPin,
 } from "@obsidion/config-client"
 import { WalletError } from "@obsidion/core/errors"
-import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js"
+import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/config/profilePolicy.js"
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
@@ -22,6 +28,9 @@ import { assertProfilePolicy, parseNetwork } from "./src/config/profilePolicy.js
  * serves the result as `virtual:baked-config-profile`; the build fails if any of that fails. No
  * source, a profile id the store does not hold yet, or `vite dev`, bakes nothing.
  * `dist/build-target.json` records what was baked.
+ *
+ * It also bakes the profile's committed OHTTP pin, never a gateway's live keys: the pin keeps every
+ * user of a build on the same key config.
  */
 
 export const BAKED_PROFILE_MODULE_ID = "virtual:baked-config-profile"
@@ -42,6 +51,17 @@ export interface BakedProfileStamp {
   sha256: string
 }
 
+export const OHTTP_PIN_DIR = join(
+  dirname(createRequire(import.meta.url).resolve("@obsidion/config-client/package.json")),
+  "ohttp",
+)
+
+export interface BakedOhttpPin {
+  /** The committed file's exact contents. */
+  payload: string
+  pin: OhttpPin
+}
+
 export interface BakedProfile {
   /** The JSON the virtual module embeds. */
   payload: string
@@ -57,6 +77,7 @@ type Env = Record<string, string | undefined>
 export async function bakeConfigProfile(
   env: Env,
   fetchImpl?: typeof fetch,
+  ohttpPin?: OhttpPin,
 ): Promise<BakedProfile | undefined> {
   const file = env.VITE_BAKED_CONFIG_PROFILE_FILE
   const source = file || env.VITE_CONFIG_PROFILE_URL
@@ -91,6 +112,9 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
+  resolveOhttpRoute(ohttpPin, profile.ohttp, (why) => {
+    throw new WalletError("config.invalid", `profile "${profile.profileId}" ${why}`)
+  })
   return {
     payload,
     stamp: {
@@ -102,6 +126,28 @@ export async function bakeConfigProfile(
       currentVersionGitSha: resolved.version.gitSha ?? null,
       sha256: createHash("sha256").update(payload).digest("hex"),
     },
+  }
+}
+
+/** The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build. */
+export function bakeOhttpPin(env: Env, dir = OHTTP_PIN_DIR): BakedOhttpPin | undefined {
+  const profileId = env.VITE_CONFIG_EXPECTED_PROFILE_ID
+  if (!profileId) return undefined
+  if (!isConfigProfileId(profileId)) {
+    throw new WalletError(
+      "config.invalid",
+      `VITE_CONFIG_EXPECTED_PROFILE_ID "${profileId}" is not a profile id`,
+    )
+  }
+  const file = join(dir, `${profileId}.json`)
+  if (!existsSync(file)) return undefined
+  const payload = readFileSync(file, "utf8")
+  try {
+    const pin = parseOhttpPin(JSON.parse(payload))
+    selectKeyConfig(parseKeyConfigs(ohttpKeyConfigBytes(pin)))
+    return { payload, pin }
+  } catch (e) {
+    throw new WalletError("config.invalid", `${file}: ${(e as Error).message}`, { cause: e })
   }
 }
 
@@ -170,13 +216,15 @@ export function bakeFeatures(env: Env, dir = COMMITTED_FEATURES_DIR): BakedFeatu
  * The virtual module's source. `JSON.parse` of a string literal, never an object literal: `meta`
  * accepts arbitrary keys, and an own `__proto__` key in a literal would become the prototype.
  */
-export function renderBakedProfileModule(payload: string | undefined): string {
-  if (payload === undefined) return "export default undefined\n"
-  return `export default JSON.parse(${JSON.stringify(payload)})\n`
+export function renderBakedProfileModule(payload: string | undefined, ohttpPin?: string): string {
+  const json = (value: string | undefined) =>
+    value === undefined ? "undefined" : `JSON.parse(${JSON.stringify(value)})`
+  return `export default ${json(payload)}\nexport const bakedOhttpPin = ${json(ohttpPin)}\n`
 }
 
 export interface BakedConfigProfileOptions {
   fetchImpl?: typeof fetch
+  ohttpPinDir?: string
 }
 
 export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plugin {
@@ -184,6 +232,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
   let command: "build" | "serve" = "serve"
   let baked: BakedProfile | undefined
   let bakedFeatures: BakedFeatures | undefined
+  let ohttpPin: BakedOhttpPin | undefined
 
   return {
     name: "obsidion-baked-config-profile",
@@ -194,7 +243,8 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
     async buildStart() {
       if (command !== "build") return
       try {
-        baked = await bakeConfigProfile(env, options.fetchImpl)
+        ohttpPin = bakeOhttpPin(env, options.ohttpPinDir)
+        baked = await bakeConfigProfile(env, options.fetchImpl, ohttpPin?.pin)
       } catch (e) {
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }
@@ -213,7 +263,7 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
       if (id === BAKED_FEATURES_MODULE_ID) return RESOLVED_FEATURES_ID
     },
     load(id) {
-      if (id === RESOLVED_ID) return renderBakedProfileModule(baked?.payload)
+      if (id === RESOLVED_ID) return renderBakedProfileModule(baked?.payload, ohttpPin?.payload)
       if (id === RESOLVED_FEATURES_ID) return renderBakedProfileModule(bakedFeatures?.payload)
     },
     // What this build baked, so a deploy or an operator can see what a bundle carries.
@@ -229,6 +279,9 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
             VITE_DESKTOP_BUILD: env.VITE_DESKTOP_BUILD ?? "",
             bakedProfile: baked?.stamp ?? null,
             bakedFeatures: bakedFeatures?.stamp ?? null,
+            ohttpPinSha256: ohttpPin
+              ? createHash("sha256").update(ohttpPin.payload).digest("hex")
+              : null,
           },
           null,
           2,

@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest"
 import { executePublish, planPublish } from "../src/publish.ts"
 import { parseConfigProfile } from "@obsidion/config-client"
 import {
+  PIN,
   STAGING_PROFILE_ID,
   STAGING_PROFILE_PATH,
+  ohttpDirs,
   stagingDoc,
   writeProfilesDir,
 } from "./helpers.ts"
@@ -268,5 +270,18 @@ describe("executePublish", () => {
 
     const missing = { send: async () => Promise.reject(new Error("NotFound")) }
     await expect(executePublish(p, { s3: missing })).rejects.toThrow("NotFound")
+  })
+})
+
+describe("the OHTTP block", () => {
+  it("is the committed pin and pick on every object, never the document's", () => {
+    const doc = { ...stagingDoc(), ohttp: { ...PIN, gatewayOrigin: "https://old.example" } }
+    const p = plan({
+      profilePath: join(writeProfilesDir([doc]), `${STAGING_PROFILE_ID}.json`),
+      ohttpDirs: ohttpDirs(PIN, "standin"),
+    })
+
+    const blocks = p.objects.map((o) => parseConfigProfile(JSON.parse(o.body)).ohttp)
+    expect(blocks).toEqual(p.objects.map(() => ({ ...PIN, relay: "standin" })))
   })
 })

@@ -1,4 +1,5 @@
 import { selectWebPasskeyRpId } from "@obsidion/passkey-web"
+import { bakedOhttpPin } from "virtual:baked-config-profile"
 import {
   Network,
   ccipReadOver,
@@ -7,6 +8,7 @@ import {
 } from "@obsidion/sdk"
 import {
   createArtifactCatalog,
+  parseOhttpPin,
   retiredRollupNodes,
   resolveWalletProfile,
   type ConfigProfileErrorCode,
@@ -15,6 +17,7 @@ import {
   type Features,
   type ConfigVersion,
   type HoldingWords,
+  type OhttpPin,
   type WalletProfileBoot,
 } from "@obsidion/config-client"
 import { DEMO_ROLLUP } from "../platform/storage/rollupStorage"
@@ -35,7 +38,13 @@ import {
 } from "@obsidion/core/constants"
 import type { SavingsPortal } from "@obsidion/core/oxide"
 import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/types"
-import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
+import {
+  assertHostProfileUrl,
+  assertProfilePolicy,
+  parseNetwork,
+  resolveOhttpRoute,
+  type OhttpRoute,
+} from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
 import {
   PredicateScreeningService,
@@ -64,7 +73,7 @@ export interface EndpointProvenance {
 }
 
 /** Where the wallet's OHTTP relay and gateway are, and the gateway's keys. */
-export type OhttpConfig = Omit<OhttpFetchOptions, "fetchImpl">
+export type OhttpConfig = Omit<OhttpFetchOptions, "fetchImpl"> & OhttpRoute
 
 export type WebWalletConfig = {
   network: Network
@@ -169,7 +178,10 @@ export type WebWalletConfig = {
   portals: { main: readonly string[]; savings: readonly SavingsPortal[] } | undefined
   /** Empty where the profile carries none. */
   holdingCopy: HoldingCopy
-  /** The build's OHTTP relay and gateway. Absent, every request goes direct. */
+  /**
+   * The build's OHTTP relay and gateway. Absent, every request goes direct. `degraded` marks the
+   * stand-in relay the profile can pick.
+   */
   ohttp?: OhttpConfig
   /** The page's one OHTTP fetch, which boot builds from `ohttp`. Read it through `ohttpFetchOf`. */
   ohttpFetch?: typeof fetch
@@ -393,8 +405,6 @@ export interface ResolveBootConfigInput {
   bakedFeatures?: unknown
   /** Demo mode: its own partition and an in-memory wallet database; nothing persistent is touched. */
   demoStorage?: boolean
-  /** The build's OHTTP relay and gateway; absent, every request goes direct. */
-  ohttp?: OhttpConfig
 }
 
 export interface WebBootConfig {
@@ -645,6 +655,13 @@ export async function resolveBootConfig(
   for (const { id, reason } of features.rejected)
     console.warn(`[bootConfig] feature "${id}" is off: ${reason}`)
 
+  const ohttp = resolveOhttpRoute(readOhttpPin(bakedOhttpPin), boot.profile.ohttp, (why) =>
+    console.warn(`[bootConfig] profile "${boot.profile.profileId}" ${why}; ignored`),
+  )
+  if (!ohttp && boot.profile.ohttp) {
+    console.warn("[bootConfig] the profile names an OHTTP gateway this build does not pin; direct")
+  }
+
   const base = loadConfig(env)
   const merged = mergeProfileConfig(
     env,
@@ -662,9 +679,7 @@ export async function resolveBootConfig(
   })
   const resolveClassArtifact = createClassArtifactResolver(artifacts.resolvePin, input.fetchImpl)
   return {
-    config: input.ohttp
-      ? { ...merged, ohttp: input.ohttp, ohttpFetch: createOhttpFetch(input.ohttp) }
-      : merged,
+    config: ohttp ? { ...merged, ohttp, ohttpFetch: createOhttpFetch(ohttp) } : merged,
     contractServiceOptions: {
       source: "profile",
       config: boot.snapshot,
@@ -682,6 +697,15 @@ export async function resolveBootConfig(
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
     ...(customProfileUrl ? { customProfileUrl } : {}),
+  }
+}
+
+function readOhttpPin(pin: unknown): OhttpPin | undefined {
+  if (pin === undefined) return undefined
+  try {
+    return parseOhttpPin(pin)
+  } catch (cause) {
+    throw new WalletError("config.invalid", "the build's OHTTP pin is invalid", { cause })
   }
 }
 

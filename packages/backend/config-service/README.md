@@ -24,6 +24,7 @@ See `schema.ts` in `@obsidion/config-client` — it is the single normative defi
 - **`meta` is the one non-strict object.** Per-contract config with no other home; its shape belongs to whoever consumes it. Consumers validate their own payload fail-closed — `parseClaimFpcPolicyManifest` in `@obsidion/sdk` is the pattern, recomputing the policy root and rejecting any entry that does not reproduce it.
 - **https is keyed on `network`, not on a self-declared tier.** Every network but `sandbox` serves real users over the public internet, so every endpoint must be https; a document cannot opt itself out. `expiresAt` is optional, and a client hard-fails an expired document.
 - **`vkeys` carries hashes, never full verifying keys.** The circuit is compiled into each app, so served bytes could only match-or-fail against the bundled copy; a hash gives the same cross-app skew detection at a fraction of the size. Both apps check their bundled vkey against it at boot.
+- **`ohttp` comes from committed files, not from the document.** `pnpm embed:ohttp <file>` and `publish:profile` replace the block with the profile's pin and its relay pick, and drop it when the profile has no pin ([runbook](../../../iac/docs/services.md#ohttp-gateway-keys)).
 
 The committed documents omit `publishedAt` freshness and the top-level (document) `gitSha`; the publish CLI stamps both at upload time. Each version carries its own `gitSha` for the deployment it describes — a different field at a different level.
 

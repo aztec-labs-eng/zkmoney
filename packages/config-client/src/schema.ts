@@ -40,6 +40,10 @@ const versionId = z
   .string()
   .regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "version id: x.y.z (no leading zeros)")
 
+export function isConfigProfileId(value: unknown): value is string {
+  return profileId.safeParse(value).success
+}
+
 export function isConfigVersionId(value: unknown): value is string {
   return versionId.safeParse(value).success
 }
@@ -263,6 +267,78 @@ const versionEntrySchema = z
   // Sound: supported entries validated against versionSchema; unknown ones are the loose envelope.
   .transform((entry) => entry as ConfigVersionEntry)
 
+const httpsUrl = z.url({ protocol: /^https$/ })
+const base64 = z
+  .string()
+  .min(4)
+  .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, "expected base64")
+const relayName = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "relay name: lowercase alphanumeric + dashes, max 32 chars")
+
+const ohttpFields = {
+  gatewayOrigin: httpsUrl.refine(
+    (value) => originOf(value) === value,
+    "gatewayOrigin: an origin, with no path or trailing slash",
+  ),
+  /** The gateway's `application/ohttp-keys` list. Only its base64 is checked here. */
+  keyConfigs: base64,
+  /** `independent` is false for a stand-in, a relay we run. */
+  relays: z
+    .array(z.strictObject({ name: relayName, url: httpsUrl, independent: z.boolean() }))
+    .min(1),
+}
+
+/** Checks run past a failed field, so an invalid URL must not throw here. */
+function originOf(url: string): string | undefined {
+  return URL.canParse(url) ? new URL(url).origin : undefined
+}
+
+type OhttpFields = z.infer<z.ZodObject<typeof ohttpFields>>
+
+function checkOhttpPin(ctx: z.core.ParsePayload<OhttpFields>) {
+  const { gatewayOrigin, relays } = ctx.value
+  const names = new Set<string>()
+  const origins = new Set<string | undefined>([gatewayOrigin])
+  relays.forEach(({ name, url }, index) => {
+    const issue = (message: string, field: string) =>
+      ctx.issues.push({ code: "custom", message, input: name, path: ["relays", index, field] })
+    if (names.has(name)) issue(`relay "${name}" is listed twice`, "name")
+    names.add(name)
+    const origin = originOf(url)
+    if (origin === gatewayOrigin) issue(`relay "${name}" is the gateway`, "url")
+    else if (origins.has(origin)) issue(`relay "${name}" shares its origin with another`, "url")
+    origins.add(origin)
+  })
+  // Two independent relays would let a live pick split users between them unseen.
+  if (relays.filter((r) => r.independent).length !== 1) {
+    ctx.issues.push({
+      code: "custom",
+      message: "exactly one relay must be independent of us",
+      input: relays,
+      path: ["relays"],
+    })
+  }
+}
+
+/** The OHTTP gateway and relays a build pins. One relay is independent; the rest are stand-ins. */
+export const ohttpPinSchema = z.strictObject(ohttpFields).check(checkOhttpPin)
+
+export type OhttpPin = z.infer<typeof ohttpPinSchema>
+
+export function parseOhttpPin(data: unknown): OhttpPin {
+  return ohttpPinSchema.parse(data)
+}
+
+/** A document's pin plus `relay`, the live pick of a stand-in. A wallet reads only `relay`. */
+const ohttpBlockSchema = z.strictObject({ ...ohttpFields, relay: relayName.optional() })
+
+export type ConfigOhttpBlock = z.infer<typeof ohttpBlockSchema>
+
+export function ohttpKeyConfigBytes(pin: Pick<OhttpPin, "keyConfigs">): Uint8Array {
+  return Uint8Array.from(atob(pin.keyConfigs), (c) => c.charCodeAt(0))
+}
+
 const baseSchema = z.strictObject({
   profileId,
   network: z.enum(PROFILE_NETWORKS),
@@ -278,6 +354,7 @@ const baseSchema = z.strictObject({
    */
   current: versionId,
   versions: z.record(versionId, versionEntrySchema),
+  ohttp: ohttpBlockSchema.optional(),
 })
 
 export const configProfileSchema = baseSchema.check((ctx) => {

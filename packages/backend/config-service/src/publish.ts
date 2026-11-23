@@ -6,6 +6,7 @@ import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from 
 import { CloudFrontClient, CreateInvalidationCommand } from "@aws-sdk/client-cloudfront"
 import { readFileSync } from "fs"
 import { assertProfileL1RpcSimulates } from "./checkL1Rpc.ts"
+import { type OhttpDirs, embedOhttpPin } from "./ohttpPin.ts"
 import { loadProfileFile } from "./profiles.ts"
 import {
   type ArtifactManifest,
@@ -39,6 +40,8 @@ export interface PublishOptions {
   now?: () => Date
   artifactManifestPaths?: string[]
   artifactBlobPaths?: string[]
+  /** Where the committed OHTTP pins and picks are. */
+  ohttpDirs?: OhttpDirs
 }
 
 export interface PublishObject {
@@ -123,7 +126,7 @@ export function planPublish(options: PublishOptions): PublishPlan {
       `generation "${options.generation}" must be lowercase alphanumeric + dashes (e.g. v5)`,
     )
   }
-  const { profile } = loadProfileFile(options.profilePath)
+  const profile = embedOhttpPin(loadProfileFile(options.profilePath).profile, options.ohttpDirs)
   const stamp = options.stamp ?? true
   const stamped: ConfigProfile = stamp
     ? parseConfigProfile({

@@ -220,6 +220,20 @@ The scheduled backend is retired: it has no image recipe, ECS task, hourly sched
 
 Apply the prod account root's Sentinel subscription removal before applying the app tier removal, so the subscription no longer refers to the cron log group. The app apply updates `backend/services` in SSM to exclude the cron; backend CI reads that fact. Apply this infrastructure change before running backend-only deployments from this source against an existing tier. Cron-scoped SSM secret copies and the old fingerprint state are not Terraform-owned and may be removed separately after retirement; the deploy gate no longer requires those mirrors.
 
+## OHTTP gateway keys
+
+A wallet build pins its OHTTP gateway, keys and relays: `vite build` bakes `packages/config-client/ohttp/<profileId>.json`, which holds the gateway origin, its `application/ohttp-keys` list (base64) and the relays. One relay is the primary, run by a third party. Any others are stand-ins we run, marked `independent: false`. A profile with no pin file sends every request direct. No profile has one yet.
+
+The live profile can only pick one of the build's stand-ins by name. To pick one, commit its name to `packages/backend/config-service/ohttp/<profileId>.relay` and deploy. Delete the file and deploy to return to the primary. The wallet shows privacy as degraded on a stand-in, because we see client IP addresses there.
+
+A build uses the first usable key in its pin and never refetches keys. A gateway without that key answers 4xx, which the wallet shows as `ohttp.rejected` until the user updates. To rotate:
+
+1. Give the gateway the next key beside the current one, and check that `GET /ohttp-keys` serves both.
+2. Put the new key first in the pin and release.
+3. Remove the old key from the gateway once the oldest supported Desktop build that pins it is retired.
+
+A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired.
+
 ## Add a backend service
 
 A new container service touches the package, the image recipe, Terraform, secrets and possibly the database. Use account-service and zkmoney-api as templates.

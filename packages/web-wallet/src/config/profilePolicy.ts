@@ -4,7 +4,13 @@
  * wallet would refuse at boot cannot be baked. Nothing here may import browser or sdk code.
  */
 
-import { assertProfileUrlShape, type ResolvedWalletProfile } from "@obsidion/config-client"
+import {
+  assertProfileUrlShape,
+  ohttpKeyConfigBytes,
+  type ConfigOhttpBlock,
+  type OhttpPin,
+  type ResolvedWalletProfile,
+} from "@obsidion/config-client"
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvProfile } from "@obsidion/core/types"
@@ -78,4 +84,51 @@ export function assertProfilePolicy(boot: PolicyInput, network: Network): OxideE
     )
   }
   return { ...oxide }
+}
+
+/** The relay and gateway the page's OHTTP fetch uses. */
+export interface OhttpRoute {
+  relayUrl: string
+  gatewayOrigin: string
+  keyConfigs: Uint8Array
+  relayName: string
+  /** The relay is one we run, so we can see the client's IP. */
+  degraded: boolean
+}
+
+/**
+ * The build's pin on its independent relay, or on the stand-in the live document picks by name,
+ * which is `degraded`. Only the pick is read from the live document. Without a pin the page goes
+ * direct.
+ */
+export function resolveOhttpRoute(
+  pin: OhttpPin | undefined,
+  live: ConfigOhttpBlock | undefined,
+  conflict: (why: string) => void,
+): OhttpRoute | undefined {
+  if (!pin) return undefined
+  const primary = pin.relays.find((r) => r.independent)
+  if (!primary) throw new WalletError("invariant", "the OHTTP pin has no independent relay")
+  if (live && live.gatewayOrigin !== pin.gatewayOrigin) {
+    conflict(`names the OHTTP gateway ${live.gatewayOrigin}; this build pins ${pin.gatewayOrigin}`)
+  }
+  for (const relay of live?.relays ?? []) {
+    const pinned = pin.relays.find((r) => r.name === relay.name)
+    if (pinned && (pinned.url !== relay.url || pinned.independent !== relay.independent)) {
+      conflict(`defines the OHTTP relay "${relay.name}" otherwise than this build's pin`)
+    }
+  }
+  let relay = primary
+  if (live?.relay && live.relay !== primary.name) {
+    const standIn = pin.relays.find((r) => r.name === live.relay && !r.independent)
+    if (standIn) relay = standIn
+    else conflict(`picks the OHTTP relay "${live.relay}", which is not a stand-in of this build`)
+  }
+  return {
+    relayUrl: relay.url,
+    gatewayOrigin: pin.gatewayOrigin,
+    keyConfigs: ohttpKeyConfigBytes(pin),
+    relayName: relay.name,
+    degraded: !relay.independent,
+  }
 }

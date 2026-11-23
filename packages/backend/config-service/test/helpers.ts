@@ -22,6 +22,27 @@ export function writeProfilesDir(docs: any[], names?: string[]): string {
   return dir
 }
 
+/** An OHTTP pin in shape; its key list is not a usable one. */
+export const PIN = {
+  gatewayOrigin: "https://gateway.example",
+  keyConfigs: "AAAA",
+  relays: [
+    { name: "vendor", url: "https://relay.example/", independent: true },
+    { name: "standin", url: "https://standin.example/", independent: false },
+  ],
+}
+
+/** Pin and pick directories holding the staging profile's files; an undefined file is absent. */
+export function ohttpDirs(pin: unknown, pick?: string) {
+  const pinDir = mkdtempSync(join(tmpdir(), "ohttp-pin-"))
+  const pickDir = mkdtempSync(join(tmpdir(), "ohttp-pick-"))
+  if (pin !== undefined) {
+    writeFileSync(join(pinDir, `${STAGING_PROFILE_ID}.json`), JSON.stringify(pin))
+  }
+  if (pick !== undefined) writeFileSync(join(pickDir, `${STAGING_PROFILE_ID}.relay`), pick)
+  return { pinDir, pickDir }
+}
+
 export interface RunningApp {
   baseUrl: string
   close: () => Promise<void>
