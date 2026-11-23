@@ -72,9 +72,9 @@ const { openDepositSheet, depositAddressSheet } = await import("../../support/de
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
 const { MAINNET_DAI } = await import("../../support/depositTokens")
 const { default: addressCopy } = await import(
-  "../../../src/features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+  "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 )
-const { default: sendCopy } = await import("../../../src/features/deposit/sendFromWallet.copy")
+const { default: sendCopy } = await import("@obsidion/wallet-features/deposit/sendFromWallet.copy")
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid='${id}']`)
 const button = (text: string) =>

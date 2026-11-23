@@ -61,7 +61,7 @@ import {
   depositArrivedFigure,
   depositSentStatusSheet,
 } from "../DepositSentStatus/DepositSentStatus"
-import sentStatusCopy from "../DepositSentStatus/DepositSentStatus.copy"
+import sentStatusCopy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 import { Modal } from "../../../ui/Modal"
 import { CornerButton } from "../../../ui/flow/CornerButton/CornerButton"
 import { DepositCoinModal, DepositTokensStatus } from "../DepositCoinModal/DepositCoinModal"
@@ -111,7 +111,7 @@ import {
   type DepositSpottedProblem,
 } from "../DepositAddressSheet/DepositAddressSheet"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
-import { AddressesPublishingError } from "../addressesPublishing"
+import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { openDepositScreenFlow, type DepositScreenInputs } from "./depositScreenFlow"
 import { depositScreenStart } from "./depositScreenTransition"
 import {
@@ -127,8 +127,8 @@ import { useSession } from "../../../session/session"
 import { reloadPage } from "../../../platform/storage/walletStorage"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { spottedFunds } from "./spottedFunds"
-import depositCopy from "./DepositScreen.copy"
-import sendCopy from "../sendFromWallet.copy"
+import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "../depositStart"
 import { useDepositTokensRead } from "../../sipa/useDepositTokens"

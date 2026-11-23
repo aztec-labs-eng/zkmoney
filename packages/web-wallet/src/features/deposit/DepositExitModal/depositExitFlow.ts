@@ -36,7 +36,7 @@ import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { recoverDeposit } from "../recovery/sipaRecovery"
-import copy from "./DepositExitModal.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { selfSweep } from "@obsidion/wallet-features/engine/sipa/selfSweep"
 
 /** Which exit the user is running. */

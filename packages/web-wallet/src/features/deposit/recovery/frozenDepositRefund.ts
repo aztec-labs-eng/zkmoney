@@ -22,7 +22,7 @@ import {
   type FrozenExitRuntime,
 } from "../../withdraw/frozenExitRun"
 import { refundedMoves } from "./refundedMoves"
-import copy from "./sipaRecovery.copy"
+import copy from "@obsidion/wallet-features/deposit/recovery/sipaRecovery.copy"
 import { tokenMetadata } from "@obsidion/front-core"
 
 /** One deposit address's sweeps that a frozen old version's portal still holds. */

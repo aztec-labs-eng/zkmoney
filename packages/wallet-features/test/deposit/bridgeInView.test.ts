@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { BridgeInRecord } from "@obsidion/front-core/headless"
-import { bridgeInPaid, bridgeInPhase } from "../../../src/features/deposit/bridgeInView"
+import { bridgeInPaid, bridgeInPhase } from "../../src/deposit/bridgeInView"
 
 const pays = { payee: "bob", requestId: "r" }
 

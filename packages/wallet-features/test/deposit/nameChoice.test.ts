@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { confirmsAtPick } from "../../../../src/features/deposit/ChooseNameSheet/nameChoice"
+import { confirmsAtPick } from "../../src/deposit/ChooseNameSheet/nameChoice"
 
 describe("a name sheet's pick", () => {
   it("confirms the tag only for a paid name on the deposit screen", () => {

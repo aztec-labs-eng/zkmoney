@@ -19,8 +19,8 @@ import {
   type RingStageBlock,
 } from "../../../ui/flow/RingStage/RingStage"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
-import sendCopy from "../sendFromWallet.copy"
-import copy from "./DepositSentStatus.copy"
+import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import copy from "@obsidion/wallet-features/deposit/DepositSentStatus/DepositSentStatus.copy"
 
 /** For the sheet that shows the status. */
 export const depositSentStatusSheet = ringStageSheet

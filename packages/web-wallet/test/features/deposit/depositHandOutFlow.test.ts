@@ -17,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
-import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
+import { AddressesPublishingError } from "@obsidion/wallet-features/deposit/addressesPublishing"
 import { openDepositHandOutFlow } from "../../../src/features/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,

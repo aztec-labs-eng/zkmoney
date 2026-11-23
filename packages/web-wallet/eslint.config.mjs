@@ -167,7 +167,6 @@ export default migrated({
     "test/support/claimHarness.ts",
     "test/features/onboarding/pending/railStage.test.ts",
     "test/features/onboarding/pending/registrationDepositState.test.ts",
-    "test/features/deposit/nameSheet/nameChoice.test.ts",
     "test/features/registration/signupStash.test.ts",
     "test/features/registration/pastUser/pastUserClaim.test.ts",
     "test/features/registration/pastUser/pastUser.test.ts",
