@@ -29,10 +29,10 @@ vi.mock("../../../src/features/registration/registrationDeps", () => ({
   buildClaimSubscribeWitness,
 }))
 
+import type { SponsorAccounts } from "@obsidion/front-core"
 import {
   claimSponsorContext,
   noteSubscribed,
-  type SponsorAccounts,
 } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import { closeSession } from "../../../src/session/session"

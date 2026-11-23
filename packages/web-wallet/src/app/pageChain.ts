@@ -5,11 +5,9 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { type BridgeOutProviderId, type WithdrawalExecutor, readEthUsd } from "@obsidion/sdk"
 import {
-  createChainFacts,
   createChainReads,
   DEFAULT_PORTAL_CAPACITY_POLICY,
   DEPLOYMENT_TABLE_TTL_MS,
-  fetchSignupResolverRecord,
   fleetSignerConnector,
   keyedService,
   fixed,
@@ -19,16 +17,14 @@ import {
   type L1AddressActivity,
   type RequestInlinePacket,
   type ScreeningVerdict,
-  type Database,
   type PortalCapacityKey,
-  type PrimedReads,
+  type PageChainCore,
   type QueryEntry,
   type QueryFactory,
   type RegistryTagResolution,
 } from "@obsidion/front-core"
-import { webBroadcasterArtifact, type WebClassArtifactResolver } from "../config/classArtifacts"
 import { l1ChainFor, l1Transport, type WebWalletConfig } from "../config/env"
-import { fleetUrl, l1PublicClient, oxideEnvOf, type OxideEnv } from "../config/oxideTuple"
+import { fleetUrl, l1PublicClient } from "../config/oxideTuple"
 import type { PageChain, PageFacts } from "../session/pageChain"
 import {
   bridgeChainClients,
@@ -60,7 +56,6 @@ import type { DepositTokens } from "../features/sipa/loadDepositFacts"
 import { resolveTagViaRegistry } from "../features/contacts/registryResolution"
 import { trackerRails, withdrawalReads } from "../features/withdraw/executorReads"
 import { activeCapacityKey } from "../features/deposit/capacityStore"
-import { CHAIN_READS_PREFIX } from "../platform/storage/storageKeys"
 
 /** The bridge-out provider `id` names, with its routes and quotes; null where the profile has none. */
 export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut | null
@@ -68,7 +63,6 @@ export type BridgeOutBuilder = (provider: BridgeOutProviderId) => WebBridgeOut |
 const depositFacts = () => import("../features/sipa/loadDepositFacts")
 const paylinkSource = () => import("../features/paylink/paylinkSource")
 const withdrawalFee = () => import("../features/withdraw/withdrawalFee")
-const sourceGeneration = () => import("../platform/sourceGeneration")
 const depositArrival = () => import("../features/deposit/depositArrival")
 
 /** The rollup's slot grid, off the page's node client, so no read of it opens the wallet. */
@@ -97,45 +91,36 @@ export const depositTokenReads = (
 
 const lower = (address: string) => address.toLowerCase()
 
-/** How long a resolver-operator selection is reused. Selecting one scans the deployment's whole
- *  operator log history, and the tag step starts it ahead of the claim. */
-export const RESOLVER_OPERATOR_REUSE_MS = 5 * 60_000
-
 /**
- * The page's chain reads over `config`, the profile's class catalog `resolve`, and `primed`: its
- * {@link createChainFacts} facts and the web wallet's own reads. Each read is kept for the page
- * unless its `stale` says otherwise, and its next read reads a failed one again.
+ * The page's chain reads over `config` and the engine's chain `core`: its chain reads and the web
+ * wallet's own reads beside the core. Each read is kept for the page unless its `stale` says
+ * otherwise, and its next read reads a failed one again.
  */
 export function createPageChain(
   config: WebWalletConfig,
-  { query, database, now }: { query: QueryFactory; database: Database; now: () => number },
-  resolve?: WebClassArtifactResolver,
-  primed?: PrimedReads,
+  { query, now }: { query: QueryFactory; now: () => number },
+  core: PageChainCore,
 ): PageChain & { bridgeOut: BridgeOutBuilder } {
-  const { network } = config
-  const client = () => l1PublicClient(config)
-  const chainFacts = createChainFacts(config, { query, client }, primed)
-  const { oxideTuple: tuple, bridgeOfToken: bridgeOf, tokenImmutablesOf } = chainFacts
+  const client = core.l1Client
+  const { oxideTuple: tuple, bridgeOfToken: bridgeOf, tokenImmutablesOf } = core
   const chainReads = createChainReads(
     config,
     {
       query,
       client,
       now,
-      database: database.scoped(CHAIN_READS_PREFIX),
       bridgeChainClient: bridgeChainClients(config),
       ensClient: () => {
         const chain = l1ChainFor(config.l1ChainId)
         if (!chain.contracts?.ensUniversalResolver) return null
         return createPublicClient({ chain, transport: l1Transport(config) })
       },
-      broadcasterArtifact: webBroadcasterArtifact(resolve),
       recordedRowToken: async (pinned, intent, token) =>
         (await depositFacts()).recordedRowToken(config, pinned, intent, token),
     },
-    chainFacts,
+    core,
   )
-  const { scans, bridgeChainClient } = chainReads
+  const { bridgeChainClient } = chainReads
   const connect = fleetSignerConnector(config.l1RpcUrl, config.l1Chain)
   const tagResolutions = query<[string], RegistryTagResolution>("tagResolution", {
     load: (tag) => resolveTagViaRegistry({ config, chain: reads }, tag),
@@ -165,8 +150,7 @@ export function createPageChain(
     },
   })
   const retiredMajors = query<[string], string | null>("retiredRollupMajor", {
-    load: async (address) =>
-      (await (await sourceGeneration()).retiredRollupMajor(config, address)) ?? null,
+    load: async (address) => (await core.nodeGenerations.retiredMajor(address)) ?? null,
   })
 
   let across: WebBridgeOut | undefined
@@ -181,19 +165,8 @@ export function createPageChain(
   }
 
   const reads: PageChain & { bridgeOut: BridgeOutBuilder } = {
-    ...chainFacts,
+    ...core,
     ...chainReads,
-    l1Client: client,
-    /** Kept for {@link RESOLVER_OPERATOR_REUSE_MS}: the resolver operator is reused that long. */
-    oxideEnv: query<[], OxideEnv>("oxideEnv", {
-      load: async (signal) => {
-        const pinned = await tuple.read(signal)
-        const publicClient = client()
-        const record = await fetchSignupResolverRecord(scans, pinned, network)
-        return oxideEnvOf(config, pinned, publicClient, record)
-      },
-      stale: RESOLVER_OPERATOR_REUSE_MS,
-    })(),
     capacityKey: (rowToken) => capacityKeys(rowToken),
     bridgeOut,
     withdrawalRails: keyedService(

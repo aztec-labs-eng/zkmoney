@@ -100,7 +100,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({}),
 }))
 vi.mock("../../../src/config/classArtifacts", () => ({
-  webBroadcasterArtifact: () => broadcasterArtifact,
   getWebOxideToken: async (_wallet: unknown, _contracts: unknown, l2Token: string) => ({ l2Token }),
 }))
 vi.mock("../../../src/features/registration/claimSponsorship", () => ({

@@ -10,9 +10,8 @@ import { foundry } from "viem/chains"
 import { Network } from "@obsidion/core/constants"
 import type { WebWalletConfig } from "../../../src/config/env"
 import type { PageFacts } from "../../../src/session/pageChain"
-import { testChain } from "../../support/query"
 
-const { createPageChain } = await import("../../../src/app/pageChain")
+const { testPageChain } = await import("../../support/pageChain")
 const { loadDepositDisplayFacts, loadDepositTokens, recoveryProbeTokens, sipaFundingTokens } =
   await import("../../../src/features/sipa/loadDepositFacts")
 
@@ -116,7 +115,7 @@ function serve(
     l1RpcUrl: RPC_URL,
     assets,
   } as unknown as WebWalletConfig
-  return { config, chain: createPageChain(config, testChain()) }
+  return { config, chain: testPageChain(config) }
 }
 
 const symbols = (tokens: { options: { symbol: string }[] }) => tokens.options.map((t) => t.symbol)

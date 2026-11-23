@@ -33,7 +33,6 @@ import type { ContractServiceOptions, OxideEnvProfile } from "@obsidion/core/typ
 import { assertHostProfileUrl, assertProfilePolicy, parseNetwork } from "./profilePolicy"
 import { loadWalletFeatures } from "./walletFeatures"
 import { WalletError, type PredicateScreeningConfig } from "@obsidion/front-core"
-import { http } from "viem"
 import { foundry, mainnet, sepolia, type Chain } from "viem/chains"
 
 export type EndpointSource = "settings" | "default"
@@ -659,10 +658,4 @@ export async function resolveBootConfig(
   }
 }
 
-/**
- * The L1 transport every browser-side public client shares — one seam for endpoint policy.
- * Same-tick requests coalesce into one JSON-RPC batch, so parallel reads cost one round trip.
- */
-export function l1Transport(config: WebWalletConfig) {
-  return http(config.l1RpcUrl, { timeout: 15_000, batch: true })
-}
+export { l1Transport } from "@obsidion/front-core"

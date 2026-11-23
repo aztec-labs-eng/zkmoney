@@ -3,9 +3,8 @@
  * The registration discovery derives every fee under both salts at once; through
  * `l1MulticallClient` the deriver's reads leave as one implementation read and one predictSIPA batch.
  */
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-  custom,
   decodeFunctionData,
   encodeAbiParameters,
   encodeFunctionResult,
@@ -14,42 +13,14 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
-
-const h = vi.hoisted(() => ({ batches: [] as { to: string; calls: number }[] }))
-
-vi.mock("../../src/config/env", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/config/env")>()),
-  l1Transport: () =>
-    custom({
-      async request({ method, params }: { method: string; params: [{ to: string; data: Hex }] }) {
-        if (method !== "eth_call") throw new Error(`unexpected ${method}`)
-        const { to, data } = params[0]
-        const { args } = decodeFunctionData({ abi: multicall3Abi, data }) as unknown as {
-          args: [readonly unknown[]]
-        }
-        h.batches.push({ to, calls: args[0].length })
-        const address = encodeAbiParameters(
-          [{ type: "address" }],
-          ["0x00000000000000000000000000000000000000b2"],
-        )
-        return encodeFunctionResult({
-          abi: multicall3Abi,
-          functionName: "aggregate3",
-          result: args[0].map(() => ({ success: true, returnData: address })),
-        })
-      },
-    }),
-}))
-
+import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
+import type { OxideEnvTuple } from "@obsidion/core/types"
+import { l1MulticallClient } from "../../../src/engine/page/pageChain"
 import {
   createRegistrationSipaDeriver,
   NO_NAME_PORTAL_RECIPIENT,
   oxideEnvFromTuple,
-} from "@obsidion/front-core"
-import { MULTICALL3_ADDRESS } from "@obsidion/sdk"
-import type { OxideEnvTuple } from "@obsidion/core/types"
-import { l1MulticallClient } from "../../src/config/oxideTuple"
-import type { WebWalletConfig } from "../../src/config/env"
+} from "../../../src/oxide/oxideRegistrationDeps"
 
 const TUPLE = {
   rollupVersion: "3",
@@ -61,9 +32,39 @@ const TUPLE = {
   forwardingTable: "0x0000000000000000000000000000000000000014",
 } as unknown as OxideEnvTuple
 
+type Call = { id: number; method: string; params: [{ to: string; data: Hex }] }
+
+/** The L1 node: it answers each Multicall3 call with one address per read, recording its size. */
+function multicallL1() {
+  const batches: { to: string; calls: number }[] = []
+  const address = encodeAbiParameters([{ type: "address" }], [`0x${"00".repeat(19)}b2`])
+  const answer = ({ id, method, params }: Call) => {
+    if (method !== "eth_call") throw new Error(`unexpected ${method}`)
+    const { to, data } = params[0]
+    const { args } = decodeFunctionData({ abi: multicall3Abi, data }) as unknown as {
+      args: [readonly unknown[]]
+    }
+    batches.push({ to, calls: args[0].length })
+    const result = encodeFunctionResult({
+      abi: multicall3Abi,
+      functionName: "aggregate3",
+      result: args[0].map(() => ({ success: true, returnData: address })),
+    })
+    return { jsonrpc: "2.0", id, result }
+  }
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as Call | Call[]
+    return Response.json(Array.isArray(body) ? body.map(answer) : answer(body))
+  })
+  return batches
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
 describe("l1MulticallClient", () => {
   it("sends a discovery's fourteen address predictions as one call", async () => {
-    const client = l1MulticallClient({ l1Chain: foundry } as unknown as WebWalletConfig)
+    const batches = multicallL1()
+    const client = l1MulticallClient({ l1Chain: foundry, l1RpcUrl: "http://l1.test" })
     const env = oxideEnvFromTuple(TUPLE, {
       resolverOperator: "0x00000000000000000000000000000000000000e6",
       l1ChainId: foundry.id,
@@ -87,7 +88,7 @@ describe("l1MulticallClient", () => {
         ),
       ),
     )
-    expect(h.batches).toEqual([
+    expect(batches).toEqual([
       { to: MULTICALL3_ADDRESS, calls: 1 },
       { to: MULTICALL3_ADDRESS, calls: 14 },
     ])

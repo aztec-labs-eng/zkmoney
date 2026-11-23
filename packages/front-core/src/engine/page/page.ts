@@ -24,6 +24,14 @@ import { openDatabase, type Database, type DatabaseBackend, type Write } from ".
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createTurn, type Turn } from "../store/turns"
 import type { Namespace } from "../session/session"
+import type { PrimedReads } from "../../oxide/chainFacts"
+import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
+import {
+  l1PublicClient,
+  openPageChain,
+  type PageChainConfig,
+  type PageChainCore,
+} from "./pageChain"
 
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet. `P` names the
@@ -125,8 +133,7 @@ export interface WalletPlatform {
 }
 
 /** The resolved config the page's engine reads. */
-export interface PageConfig {
-  network: Network
+export interface PageConfig extends PageChainConfig {
   /** What the page's contract service is built from. */
   contractServiceOptions: ContractServiceOptions
 }
@@ -158,11 +165,22 @@ export interface Page extends PageWallet {
   manifestGate: Service<true>
   /** Every registration session and tick of the page's sessions, one at a time. */
   registrationTurn: Turn
+  /** The resolved config the page was opened over. */
+  config: PageChainConfig
+  /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
+  chain: PageChainCore
+  /** Who pays each sponsored batch, over the auth service of the session it runs in. */
+  sponsors: PageSponsors
 }
 
-/** The page over `platform` and `config`. */
-export function openPage(platform: WalletPlatform, config: PageConfig): Page {
+/**
+ * The page over `platform` and `config`. `primed`: the demo's fixtures, read in place of the
+ * manifest.
+ */
+export function openPage(platform: WalletPlatform, config: PageConfig, primed?: PrimedReads): Page {
   const { pace, visible, now } = platform
+  const database = openDatabase(platform.databaseBackend)
+  const query = queries({ pace, visible, now })
   const wallet = createPageWallet({
     contractService: contractServiceFactory({
       network: config.network,
@@ -178,10 +196,10 @@ export function openPage(platform: WalletPlatform, config: PageConfig): Page {
   })
   return {
     platform,
-    database: openDatabase(platform.databaseBackend),
+    database,
     visible,
     pace,
-    query: queries({ pace, visible, now }),
+    query,
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
@@ -193,5 +211,13 @@ export function openPage(platform: WalletPlatform, config: PageConfig): Page {
     contractService,
     manifestGate: manifestGate(contractService),
     registrationTurn: createTurn(),
+    config,
+    chain: openPageChain(
+      config,
+      { query, database, client: () => l1PublicClient(config) },
+      config.contractServiceOptions.resolveClassArtifact,
+      primed,
+    ),
+    sponsors: pageSponsors(platform.errors),
   }
 }

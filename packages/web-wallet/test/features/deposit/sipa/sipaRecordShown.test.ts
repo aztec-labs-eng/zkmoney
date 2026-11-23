@@ -19,7 +19,7 @@ import {
   type IdentityView,
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
-import { createPageChain } from "../../../../src/app/pageChain"
+import { testPageChain } from "../../../support/pageChain"
 import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
 import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
 import { defaultConfig } from "../../../support/page"
@@ -102,7 +102,7 @@ describe("recordShown", () => {
     const addresses = createSipaAddresses({
       page: {
         config: defaultConfig,
-        chain: createPageChain(defaultConfig, testChain(), undefined, { tuple: TUPLE }),
+        chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
       },
       store,
       wallet: fixed("wallet", {

@@ -63,7 +63,7 @@ import { fmt } from "../../../lib/fmt"
 import { EmptyDepositError } from "../depositReadErrors"
 import { emptiedError, readSipaDeployed } from "../../sipa/sipaSweep"
 import { predictSipaCandidate } from "../sipaPredict"
-import { loadSourceGeneration, retiredRollupMajor } from "../../../platform/sourceGeneration"
+import { loadSourceGeneration } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
 import { recoveryProbeTokens } from "../../sipa/loadDepositFacts"
@@ -329,7 +329,10 @@ async function recoveryDeployment(
   // Another generation's factory takes its own args, so only that generation encodes the deploy.
   const major =
     origin?.protocol === "account" && record.networkId
-      ? await bestEffort("unknown", retiredRollupMajor(session.page.config, record.networkId))
+      ? await bestEffort(
+          "unknown",
+          session.page.chain.nodeGenerations.retiredMajor(record.networkId),
+        )
       : undefined
   if (origin?.protocol === "account" && major) {
     const deployCall = (await loadSourceGeneration(major)).encodeSipaDeploy(origin) as Hex

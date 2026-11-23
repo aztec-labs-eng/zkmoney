@@ -56,7 +56,6 @@ import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
 import { landingRate, type LandingRate } from "../features/savings/landingRate"
 import { createWalletPrompt, type WalletPrompt } from "../session/walletPrompt"
-import { pageSponsors, type PageSponsors } from "../features/registration/sponsorAccounts"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
 import { createPreparedTicket, type PreparedTicket } from "../features/onboarding/goldenTicket"
 import { pageTicketOffer, type PageTicketOffer } from "../features/paylink/ticketOffer"
@@ -176,8 +175,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   rollup: RollupMigrationStores
   /** The one request a connected wallet holds for the page, whichever sheet asked. */
   walletPrompt: WalletPrompt
-  /** Who pays each sponsored batch, over the page's auth service. */
-  sponsors: PageSponsors
   /** Sky's live rate the landing advertises; the boot starts it. */
   landingRate: LandingRate
   /** The taps the pre-boot screen took before the wallet's router was up. */
@@ -223,7 +220,7 @@ export function openPage(
   } = {},
 ): Page {
   const platform = browserPlatform(config.network, pace, browserHost())
-  const engine = openEnginePage(platform, { network: config.network, contractServiceOptions })
+  const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
   const core = { database, device: deviceState(database), sessionLock: sessionLock() }
@@ -233,12 +230,7 @@ export function openPage(
     { ...core, signing: prover.signing },
     () => followSavedSession(core.device, sessions),
   )
-  const chain = createPageChain(
-    config,
-    { query, database, now },
-    contractServiceOptions.resolveClassArtifact,
-    primed,
-  )
+  const chain = createPageChain(config, { query, now }, engine.chain)
   // The Main token's co-signer; it shares every token's fleet signers.
   const teeSignerSource = createOxideTeeSignerSource({
     l1RpcUrl: config.l1RpcUrl,
@@ -260,12 +252,11 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, wagmi, auth, config),
+    pastUser: createPastUser(tabStash, wagmi, auth, config, platform.errors),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     walletPrompt: createWalletPrompt(),
-    sponsors: pageSponsors(auth),
     landingRate: landingRate(query, { config, chain }),
     preBoot: createPreBoot(),
     noirWasm,

@@ -13,7 +13,7 @@ import {
   type RecordSet,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { createPageChain } from "../../../src/app/pageChain"
+import { testPageChain } from "../../support/pageChain"
 import { createL1RpcHandler, DEMO_L1_TOKEN } from "../../../src/dev/fakeL1Rpc"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
@@ -82,10 +82,14 @@ describe("a pending deposit's reason on a cold page", () => {
   it("costs at most one L1 call more than the observer's own terms read", async () => {
     const calls = countingL1()
     const query = testQuery()
-    const chain = createPageChain(defaultConfig, { ...testChain(), query }, undefined, {
-      tuple: DEMO_OXIDE_TUPLE,
-      deployment: DEMO_OXIDE_DEPLOYMENT,
-    })
+    const chain = testPageChain(
+      defaultConfig,
+      { ...testChain(), query },
+      {
+        tuple: DEMO_OXIDE_TUPLE,
+        deployment: DEMO_OXIDE_DEPLOYMENT,
+      },
+    )
     // Capacity reads are the same before and after, so they read no L1 here.
     const registry = createPortalCapacityRegistry({
       read: async () => new Promise(() => {}),

@@ -17,7 +17,7 @@ import type { PageChain } from "../../session/pageChain"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { portalContract } from "@obsidion/front-core"
 import { openSourceRollupWallet, type SourceRollupWallet } from "../../platform/sourceRollupWallet"
-import { isOtherGeneration, openSourceGenerationSession } from "../../platform/sourceGeneration"
+import { openSourceGenerationSession, type SourcePage } from "../../platform/sourceGeneration"
 import type { WebAlphaAuthService } from "../../platform/auth/WebAlphaAuthService"
 
 /** The retired deployment whose l2Token is `tokenAddress`, or null when none in the manifest has it. */
@@ -41,21 +41,22 @@ export type SourceChain =
 
 /** The account on a retired tuple's rollup; the active wallet when the tuple is on this rollup. */
 export async function sourceChain(
-  config: WebWalletConfig,
+  page: SourcePage,
   active: SourceRollupWallet,
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
   auth: Pick<WebAlphaAuthService, "getSecretKey" | "sessionKeys">,
 ): Promise<SourceChain> {
   if (historic.rollupVersion === current.rollupVersion) return { kind: "pxe", ...active }
+  const { config } = page
   const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
   if (!nodeUrl)
     // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
     throw new Error(`No node is configured for the network of portal ${historic.portal}`)
-  if (await isOtherGeneration(config, nodeUrl))
+  if (await page.chain.nodeGenerations.isOther(nodeUrl))
     return {
       kind: "generation",
-      session: await openSourceGenerationSession(config, nodeUrl, active.account, auth),
+      session: await openSourceGenerationSession(page, nodeUrl, active.account, auth),
     }
   return { kind: "pxe", ...(await openSourceRollupWallet(config, nodeUrl, active, auth)) }
 }
@@ -65,13 +66,13 @@ export async function sourceChain(
  * app until it freezes: this build reads such a source only to refund it.
  */
 export async function isReadableSource(
-  config: WebWalletConfig,
+  { config, chain }: SourcePage,
   current: OxideEnvTuple,
   historic: OxideEnvTuple,
 ): Promise<boolean> {
   if (historic.rollupVersion === current.rollupVersion) return true
   const nodeUrl = config.sourceRollupNodes?.get(historic.portal.toLowerCase())
-  if (!nodeUrl || !(await isOtherGeneration(config, nodeUrl))) return true
+  if (!nodeUrl || !(await chain.nodeGenerations.isOther(nodeUrl))) return true
   return portalContract(l1PublicClient(config), historic.portal as Address).isFrozen()
 }
 

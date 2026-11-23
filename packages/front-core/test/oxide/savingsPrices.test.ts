@@ -4,9 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
 import { Network } from "@obsidion/core/constants"
-import { createChainFacts } from "../../src/oxide/chainFacts"
 import { createChainReads } from "../../src/oxide/chainReads"
-import { chainReadsDeps } from "./chainFactsDeps"
+import { chainCore, chainReadsDeps } from "./chainFactsDeps"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
@@ -110,7 +109,7 @@ const sandboxReads = () => {
     oxideProfile: { manifestUrl: MANIFEST_URL, portal: PORTAL },
   }
   const deps = chainReadsDeps(L1_URL)
-  return createChainReads(config, deps, createChainFacts(config, deps))
+  return createChainReads(config, deps, chainCore(config, deps))
 }
 
 describe("the Savings prices", () => {

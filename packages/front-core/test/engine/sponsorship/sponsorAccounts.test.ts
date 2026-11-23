@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { createKeyedTurn } from "@obsidion/front-core"
 import { describe, expect, it, vi } from "vitest"
 import {
   ObsidionAccount,
@@ -8,11 +7,12 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 
-import {
-  singleKeyAccount,
-  sponsorAccounts,
-} from "../../../src/features/registration/sponsorAccounts"
-import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
+import { singleKeyAccount, sponsorAccounts } from "../../../src/engine/sponsorship/sponsorAccounts"
+import { createKeyedTurn } from "../../../src/engine/store/turns"
+
+/** The front's error for a session that changed on the way. */
+class SessionChangedError extends Error {}
+const errors = { sessionChanged: () => new SessionChangedError() }
 type Deps = Parameters<typeof sponsorAccounts>[0]
 type Session = Deps["session"]
 
@@ -117,7 +117,7 @@ function harness(opts: {
   } as never
   const acting = account(TWO_KEY)
   return {
-    deps: { wallet, session, holdsSubscription, registering: createKeyedTurn() },
+    deps: { wallet, session, holdsSubscription, registering: createKeyedTurn(), errors },
     acting,
     created,
     providerFor,
@@ -184,14 +184,16 @@ describe("sponsorAccounts", () => {
     expect(silent).toBeInstanceOf(WebAuthnAlphaAuthProvider)
     const [x, y] = await silent!.getPubkeys()
     expect(Buffer.concat([x, y]).toString("hex")).toBe(KEY_A)
-    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign")
+    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toMatchObject({
+      code: "invariant",
+    })
   })
 
   it("refuses an entry whose key no longer derives the account it names", async () => {
     const h = harness({
       record: record({ feePayer: { [FPC]: { address: "0xelse", passkey: KEY_A } } }),
     })
-    await expect(payerOf(h)).rejects.toThrow("does not derive")
+    await expect(payerOf(h)).rejects.toMatchObject({ code: "invariant" })
   })
 
   it("needs the unlocked wallet to register the payer", async () => {
@@ -224,7 +226,9 @@ describe("sponsorAccounts", () => {
     expect(h.providerFor).not.toHaveBeenCalled()
     const [silent] = h.created as WebAuthnAlphaAuthProvider[]
     expect(h.created).toHaveLength(1)
-    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toThrow("cannot sign")
+    await expect(silent!.signChallenge(Buffer.alloc(32))).rejects.toMatchObject({
+      code: "invariant",
+    })
   })
 
   it("lets the acting account pay when no single-key account subscribed, and writes nothing", async () => {
@@ -253,9 +257,9 @@ describe("singleKeyAccount", () => {
 
   it("refuses to sign for a key the session does not sign with, and registers nothing", async () => {
     const h = harness({ sessionKey: KEY_B })
-    await expect(singleKeyAccount(h.deps, backupRecord(), KEY_A, "sign")).rejects.toThrow(
-      "cannot sign",
-    )
+    await expect(singleKeyAccount(h.deps, backupRecord(), KEY_A, "sign")).rejects.toMatchObject({
+      code: "invariant",
+    })
     expect(h.created).toHaveLength(0)
   })
 

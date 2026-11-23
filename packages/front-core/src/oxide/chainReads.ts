@@ -19,11 +19,10 @@ import {
   type HoldingPrice,
 } from "../core/services/holdings/holdingFigures"
 import type { OriginChain } from "../engine/deposits/bridgeInTracker"
-import type { Database } from "../engine/store/database"
 import { savingsHolding, savingsHoldings } from "../engine/balances/holdings"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
 import type { ChainFacts } from "./chainFacts"
-import { deploymentScans, type DeploymentScans } from "./resolverOperatorRecords"
+import type { DeploymentScans } from "./resolverOperatorRecords"
 import { sipaIntentName, type SipaRecordRoute } from "./sipaRoute"
 
 /**
@@ -56,11 +55,8 @@ export interface ChainReadsDeps {
   query: QueryFactory
   client: () => PublicClient
   now: () => number
-  /** Where the deployments' scans keep their cursors. */
-  database: Database
   bridgeChainClient: ChainReads["bridgeChainClient"]
   ensClient: ChainReads["ensClient"]
-  broadcasterArtifact: ChainReads["broadcasterArtifact"]
   /** The row token a recorded SIPA's funds settle on, for its terms. */
   recordedRowToken(
     deployment: PinnedOxideDeployment,
@@ -142,14 +138,16 @@ export function l1AddressActivities(
 }
 
 /**
- * The page's reads over the chain facts' deployment and `config`'s Savings. Each read is kept for
- * the page unless its `stale` says otherwise, and its next read reads a failed one again.
+ * The page's reads over the chain core's deployment, scans and broadcaster artifacts, and
+ * `config`'s Savings. Each read is kept for the page unless its `stale` says otherwise, and its
+ * next read reads a failed one again.
  */
 export function createChainReads(
   config: ChainReadsConfig,
   deps: ChainReadsDeps,
-  { oxideDeployment: deployment }: Pick<ChainFacts, "oxideDeployment">,
+  core: Pick<ChainFacts, "oxideDeployment"> & Pick<ChainReads, "scans" | "broadcasterArtifact">,
 ): ChainReads {
+  const { oxideDeployment: deployment } = core
   const { query, client, now } = deps
   const holdings = query<[], DeploymentHoldings>("holdings", {
     load: async (signal) => pinnedHoldings(await deployment.read(signal), config.portals?.savings),
@@ -200,10 +198,10 @@ export function createChainReads(
       },
       poll: HOLDING_PRICE_EVERY_MS,
     })(),
-    broadcasterArtifact: deps.broadcasterArtifact,
+    broadcasterArtifact: core.broadcasterArtifact,
     ensClient: deps.ensClient,
     ensName: ensNames(query, () => reads.ensClient()),
-    scans: deploymentScans(query, client, deps.database),
+    scans: core.scans,
     l1AddressActivity: l1AddressActivities(query, client),
   }
   return reads

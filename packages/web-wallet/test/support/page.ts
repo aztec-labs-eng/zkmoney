@@ -10,6 +10,7 @@ import {
   ensAddresses,
   memoryStore,
   openDatabase,
+  pageSponsors,
   highFees,
   pageTokenServices,
   passThroughScreener,
@@ -25,16 +26,10 @@ import { browserHost } from "../../src/app/browserHost"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
-import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "../../src/features/onboarding/goldenTicket"
 import { pageTicketOffer } from "../../src/features/paylink/ticketOffer"
-import {
-  createPageChain,
-  createPageReads,
-  depositTokenReads,
-  slotGrids,
-} from "../../src/app/pageChain"
+import { createPageReads, depositTokenReads, slotGrids } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
 import type { WebWalletConfig } from "../../src/config/env"
@@ -48,6 +43,7 @@ import { verifyTag } from "../../src/features/contacts/registryResolution"
 import { sessionLock, type SessionLock } from "../../src/platform/storage/activeStorage"
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
+import { testPageChain } from "./pageChain"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
@@ -151,12 +147,7 @@ export function testPage(
   const now = () => Date.now()
   const query = queries({ pace, visible, now })
   const theme = pageTheme({ dataset: {} })
-  const chain = createPageChain(
-    config,
-    { query, database: testCore().database, now },
-    undefined,
-    primed,
-  )
+  const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const page: Page = {
     ...testCore(),
     config,
@@ -173,14 +164,16 @@ export function testPage(
     leaving: memoryStore(false),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
-    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config),
+    pastUser: createPastUser(tabStash, testWagmi, pageAuth, config, {
+      sessionChanged: () => page.platform.errors.sessionChanged(),
+    }),
     claims: createClaims(),
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(),
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
-    sponsors: pageSponsors(pageAuth),
+    sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),

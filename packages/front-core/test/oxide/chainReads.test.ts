@@ -3,9 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
 import type { QueryEntry } from "../../src/engine/runtime/query"
-import { createChainFacts } from "../../src/oxide/chainFacts"
 import { createChainReads, l1AddressActivities } from "../../src/oxide/chainReads"
-import { chainDeps, chainReadsDeps } from "./chainFactsDeps"
+import { chainCore, chainDeps, chainReadsDeps } from "./chainFactsDeps"
 
 const address = (byte: string) => `0x${byte.repeat(20)}` as const
 const PORTAL = address("a1")
@@ -52,7 +51,7 @@ const l1Requests = () => revertingL1.mock.calls.filter(([url]) => url.startsWith
 
 const reads = () => {
   const deps = chainReadsDeps(L1_RPC_URL)
-  return createChainReads(config, deps, createChainFacts(config, deps))
+  return createChainReads(config, deps, chainCore(config, deps))
 }
 
 /** When each failed load of `entry` lands, while the returned stop is not called. */
