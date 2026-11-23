@@ -24,6 +24,10 @@ export function flowFixturePlugin(walletDir) {
       ["features/requests/accountlessRequest.ts", "request-landing.ts"],
       ["lib/feedback.ts", "feedback.ts"],
       ["features/registration/webRegistration.ts", "registration.ts"],
+      [
+        "../../wallet-features/src/engine/registration/registrationDetection.ts",
+        "registration-detection.ts",
+      ],
       ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
       ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
       ["../../wallet-features/src/identity/passkeyAccount.ts", "passkey-account.ts"],

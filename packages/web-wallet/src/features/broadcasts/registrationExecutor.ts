@@ -22,16 +22,14 @@ import {
   type SponsorParts,
   registrationBroadcastSeen,
   unlockedSessionKeys,
+  knownRegistrations,
 } from "@obsidion/front-core"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
 import { buildRetrySignDeps } from "../registration/registrationDeps"
 import { rememberReissuedClaim } from "../registration/registrationTerms"
-import {
-  buildWebDetectionDeps,
-  knownRegistrations,
-  type DetectionStores,
-} from "../registration/webRegistration"
+import { buildWebDetectionDeps } from "../registration/webRegistration"
+import type { DetectionStores } from "@obsidion/wallet-features/engine/registration/registrationDetection"
 
 /** When the sweep stops accepting the payload: its claim's deadline, or its signed terms' if sooner. */
 export function payloadDeadlineMs(payload: RegistrationBroadcastPayload): number {
@@ -46,7 +44,7 @@ export type RegistrationPayloads = Map<string, RegistrationBroadcastPayload>
 /** What a session's registration broadcasts read: the payloads it signed, and its stores. */
 export type RegistrationBroadcastStores = DetectionStores &
   SponsorParts &
-  Pick<Session, "auth"> & {
+  Pick<Session, "auth" | "device"> & {
     registrationPayloads: RegistrationPayloads
     accountRecord: Pick<AccountRecord, "get"> | null
   }

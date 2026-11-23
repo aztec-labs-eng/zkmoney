@@ -12,6 +12,7 @@ import {
   type Session,
   registrationDepositCredit,
   registrationDepositGross,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { RegistrationDepositDetailModal } from "./RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -31,7 +32,6 @@ import { askRules } from "../registration/askRules"
 import { useRegistrationPricing } from "../registration/registrationPricing"
 import { formatTokenAmount } from "../deposit/DepositTermsRows/DepositTermsRows"
 import { useDepositWatch } from "../sipa/useDepositWatch"
-import { loadedRegistrations } from "../registration/webRegistration"
 import { useRegistrationStage } from "../registration/openRegistration"
 
 /** The feed's placeholder, re-exported: the registration surfaces speak the same words as the rail. */

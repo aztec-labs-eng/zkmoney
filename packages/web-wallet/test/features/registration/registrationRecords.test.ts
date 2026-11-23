@@ -7,7 +7,16 @@ import { act, createElement } from "react"
 import { testCore, testPage, defaultConfig } from "../../support/page"
 import { createRoot } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { WalletError, type PendingRegistrationRecord } from "@obsidion/front-core"
+import {
+  WalletError,
+  type PendingRegistrationRecord,
+  acknowledgeLostRegistration,
+  closeRegistration,
+  isLogoutBlockedByRegistration,
+  isTagPresentationPending,
+  lostRegistrationNotice,
+  registrationRecordForSipa,
+} from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { setIdentity } from "../../support/identity"
 import {
@@ -18,17 +27,9 @@ import {
 } from "../../../src/session/session"
 import { openTestSession } from "../../support/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import {
-  abandonPendingRegistration,
-  acknowledgeLostRegistration,
-  closeRegistration,
-  isLogoutBlockedByRegistration,
-  isTagPresentationPending,
-  lostRegistrationNotice,
-  registrationRecordForSipa,
-  registrationScheduleForSipa,
-  useTagPresentationPending,
-} from "../../../src/features/registration/webRegistration"
+import { abandonPendingRegistration } from "@obsidion/wallet-features/engine/registration/abandonRegistration"
+import { registrationScheduleForSipa } from "@obsidion/wallet-features/engine/registration/registrationDetection"
+import { useTagPresentationPending } from "../../../src/features/registration/webRegistration"
 import {
   openRegistration,
   registrationCustody,

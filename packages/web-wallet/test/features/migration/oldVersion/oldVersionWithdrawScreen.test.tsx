@@ -51,10 +51,6 @@ vi.mock("../../../../src/session/useL1Wallet", () => ({
 }))
 vi.mock("../../../../src/features/deposit/recovery/sipaRecovery", () => ({}))
 vi.mock("@obsidion/wallet-features/engine/identity/logout", () => ({ logout: vi.fn() })) // debt-check-ignore: the base mocked web's features/identity/logout.ts, now in wallet-features
-vi.mock("../../../../src/features/registration/webRegistration", () => ({
-  isLogoutBlockedByRegistration: () => false,
-  runDetectionTick: vi.fn(),
-}))
 vi.mock("../../../../src/features/migration/migrationDialog", () => ({
   openMigrationDialog: vi.fn(),
 }))

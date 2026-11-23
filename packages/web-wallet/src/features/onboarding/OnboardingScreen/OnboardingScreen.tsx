@@ -9,6 +9,9 @@ import {
   selectPendingEntry,
   claimTerms,
   reservedUntil,
+  registrationAddressPublished,
+  canManualRegistrationSweep,
+  ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
@@ -43,7 +46,6 @@ import { SpeedRow } from "../../withdraw/speedChoice"
 import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "../oxideOnboarding"
-import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "../../registration/openRegistration"
@@ -70,7 +72,6 @@ import { RegistrationRefundAction } from "../RegistrationRefundAction/Registrati
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
 import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
-import { canManualRegistrationSweep, ticketSignupFunding } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"
 import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"

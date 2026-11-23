@@ -10,6 +10,7 @@ import {
   feeField,
   updateRegistrationTerms,
   quoteExpired,
+  loadedRegistrations,
 } from "@obsidion/front-core"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
@@ -18,7 +19,6 @@ import {
   signedSchedule,
 } from "../registration/registrationTerms"
 import { readRegistrationStage } from "@obsidion/wallet-features/engine/registration/registrationStage"
-import { loadedRegistrations } from "../registration/webRegistration"
 import { peekClaimStash, peekTicketSignup, type TicketSignupStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"

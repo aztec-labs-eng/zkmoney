@@ -16,14 +16,12 @@ import {
   type RegistrationStage,
   type SipaDeposit,
   type Session,
-} from "@obsidion/front-core"
-import { useStore } from "@obsidion/front-core/react"
-import { useSession } from "../../session/session"
-import {
   isTagPresentationPending,
   loadedRegistrations,
   registrationAddressPublished,
-} from "./webRegistration"
+} from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
+import { useSession } from "../../session/session"
 import {
   readRegistrationStage,
   stageOf,

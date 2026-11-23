@@ -49,6 +49,7 @@ import {
   emptiedError,
   readSipaDeployed,
   predictSipaCandidate,
+  registrationRecordForSipa,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -64,7 +65,6 @@ import {
   registrationCandidates,
   seedRegistrationCandidates,
 } from "../../registration/registrationRederive"
-import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { fmt } from "../../../lib/fmt"
 import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
