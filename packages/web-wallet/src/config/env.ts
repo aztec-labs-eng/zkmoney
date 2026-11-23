@@ -9,8 +9,10 @@ import {
 import {
   createArtifactCatalog,
   parseOhttpPin,
+  parseServedProfile,
   retiredRollupNodes,
   resolveWalletProfile,
+  resolveWalletProfileDocument,
   type ConfigProfileErrorCode,
   type WalletSourceRollup,
   type WalletSourceRollupIssue,
@@ -42,6 +44,7 @@ import {
   assertHostProfileUrl,
   assertProfilePolicy,
   parseNetwork,
+  pinOhttpTargets,
   resolveOhttpRoute,
   type OhttpRoute,
 } from "./profilePolicy"
@@ -655,9 +658,9 @@ export async function resolveBootConfig(
   for (const { id, reason } of features.rejected)
     console.warn(`[bootConfig] feature "${id}" is off: ${reason}`)
 
-  const ohttp = resolveOhttpRoute(readOhttpPin(bakedOhttpPin), boot.profile.ohttp, (why) =>
-    console.warn(`[bootConfig] profile "${boot.profile.profileId}" ${why}; ignored`),
-  )
+  const ignored = (why: string) =>
+    console.warn(`[bootConfig] profile "${boot.profile.profileId}" ${why}; ignored`)
+  const ohttp = resolveOhttpRoute(readOhttpPin(bakedOhttpPin), boot.profile.ohttp, ignored)
   if (!ohttp && boot.profile.ohttp) {
     console.warn("[bootConfig] the profile names an OHTTP gateway this build does not pin; direct")
   }
@@ -666,7 +669,7 @@ export async function resolveBootConfig(
   const merged = mergeProfileConfig(
     env,
     base,
-    boot,
+    ohttp ? withPinnedTargets(env, boot, input.bakedProfile, request, ignored) : boot,
     features.features,
     input.readEndpointOverrides ?? readEndpointOverrides,
   )
@@ -697,6 +700,48 @@ export async function resolveBootConfig(
     bootedFromBakedProfile: boot.bootedFromBakedProfile,
     ...(bakedProfile ? { bakedProfile } : {}),
     ...(customProfileUrl ? { customProfileUrl } : {}),
+  }
+}
+
+/**
+ * The boot with its OHTTP target URLs from the baked profile, and its source rollups judged
+ * against the node it reads.
+ */
+function withPinnedTargets(
+  env: Record<string, string | undefined>,
+  boot: WalletProfileBoot,
+  bakedProfile: unknown,
+  expect: { expectedProfileId?: string; network: string },
+  ignored: (why: string) => void,
+): WalletProfileBoot {
+  if (boot.bootedFromBakedProfile) return boot
+  let baked: ConfigVersion
+  try {
+    baked = resolveWalletProfileDocument(parseServedProfile(bakedProfile, { ignoreExpiry: true }), {
+      source: "the baked profile",
+      expectedProfileId: expect.expectedProfileId ?? "",
+      network: expect.network,
+    }).version
+  } catch (cause) {
+    throw new WalletError(
+      "config.invalid",
+      "this build pins OHTTP, but its baked profile cannot name the OHTTP targets",
+      { cause },
+    )
+  }
+  // A build-time URL wins over both, so a live one that differs there changes nothing.
+  const live = {
+    ...boot.version,
+    ...(env.VITE_NODE_URL ? { nodeUrl: baked.nodeUrl } : {}),
+    ...(env.VITE_L1_RPC_URL ? { l1RpcUrl: baked.l1RpcUrl } : {}),
+  }
+  const urls = pinOhttpTargets(baked, live, ignored)
+  const activeNode = env.VITE_NODE_URL || urls.nodeUrl
+  return {
+    ...boot,
+    nodeUrl: urls.nodeUrl,
+    version: { ...boot.version, ...urls },
+    sourceRollups: boot.sourceRollups.filter((source) => source.nodeUrl !== activeNode),
   }
 }
 

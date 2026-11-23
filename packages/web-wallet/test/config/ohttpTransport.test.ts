@@ -7,12 +7,14 @@ import {
   addressScreener,
   ccipRead,
   l1Transport,
+  endpointFetch,
   nodeOptions,
   ohttpFetchOf,
   resolveBootConfig,
   type OhttpConfig,
   type WebWalletConfig,
 } from "../../src/config/env"
+import type { EndpointOverrides } from "../../src/config/endpointOverrides"
 import { errorMessage } from "../../src/errors/catalog"
 import copy from "../../src/errors/catalog.copy"
 import { boundNameGrantOwner } from "../../src/features/onboarding/recoveryProbes"
@@ -57,18 +59,35 @@ const OHTTP: OhttpConfig = {
   degraded: false,
 }
 
-/** Boots on the testnet profile carrying `live` as its ohttp block, with `pin` baked. */
-async function boot(pin?: unknown, live?: unknown) {
+interface BootOptions {
+  /** Merged into the live document's current version. */
+  liveVersion?: Record<string, string>
+  /** Added to the live document as an older version, before `liveVersion` applies. */
+  olderVersion?: Record<string, string>
+  env?: Record<string, string>
+  bakedProfile?: unknown
+  overrides?: EndpointOverrides
+}
+
+/** Boots on the testnet profile with `live` as its ohttp block and `pin` baked. */
+async function boot(pin?: unknown, live?: unknown, options: BootOptions = {}) {
   setBakedOhttpPin(pin)
+  const document = testnetProfile()
+  if (options.olderVersion) {
+    document.versions["0.0.0"] = { ...document.versions[document.current], ...options.olderVersion }
+  }
+  Object.assign(document.versions[document.current], options.liveVersion)
   try {
     const { config } = await resolveBootConfig({
       env: {
         VITE_NETWORK: "testnet",
         VITE_CONFIG_PROFILE_URL: "https://cdn.zk.money/profiles/v5/current.json",
         VITE_CONFIG_EXPECTED_PROFILE_ID: testnetProfile().profileId,
+        ...options.env,
       },
-      fetchImpl: serve({ ...testnetProfile(), ...(live ? { ohttp: live } : {}) }),
-      readEndpointOverrides: () => ({}),
+      fetchImpl: serve({ ...document, ...(live ? { ohttp: live } : {}) }),
+      readEndpointOverrides: () => options.overrides ?? {},
+      bakedProfile: "bakedProfile" in options ? options.bakedProfile : testnetProfile(),
     })
     return config
   } finally {
@@ -268,6 +287,92 @@ describe("the build's OHTTP pin at boot", () => {
 
   it("refuses an invalid baked pin", async () => {
     await expect(boot({ ...PIN, relays: [] })).rejects.toMatchObject({ code: "config.invalid" })
+  })
+
+  const TAGGED = {
+    nodeUrl: "https://node.example/u/7f3a",
+    l1RpcUrl: "https://l1.example/?u=7f3a",
+    accountServiceUrl: "https://account.example/u/7f3a",
+  }
+  const BAKED = {
+    nodeUrl: "https://node.example",
+    l1RpcUrl: "https://l1.example",
+    accountServiceUrl: "https://account.example",
+  }
+
+  const BUILD = {
+    VITE_NODE_URL: "https://build-node.example",
+    VITE_L1_RPC_URL: "https://build-l1.example",
+  }
+
+  const FROM_BUILD = { ...BAKED, nodeUrl: BUILD.VITE_NODE_URL, l1RpcUrl: BUILD.VITE_L1_RPC_URL }
+
+  // An older version is a source rollup only while it is not on the node the wallet reads.
+  it.each([
+    ["ignores", "a pinned build", PIN, {}, BAKED.nodeUrl, BAKED, 3, []],
+    [
+      "ignores, warning only of the account service,",
+      "a pinned build whose node and L1 come from the build",
+      PIN,
+      BUILD,
+      BAKED.nodeUrl,
+      FROM_BUILD,
+      1,
+      [BAKED.nodeUrl],
+    ],
+    [
+      "ignores, warning only of the account service,",
+      "a pinned build with an older version on the build's node",
+      PIN,
+      BUILD,
+      BUILD.VITE_NODE_URL,
+      FROM_BUILD,
+      1,
+      [],
+    ],
+    ["honors", "a build with no pin", undefined, {}, BAKED.nodeUrl, TAGGED, 0, [BAKED.nodeUrl]],
+  ])(
+    "%s the live profile's OHTTP target URLs on %s",
+    async (_, __, pin, env, olderNode, expected, warnings, sources) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      try {
+        const config = await boot(pin, undefined, {
+          liveVersion: TAGGED,
+          olderVersion: { nodeUrl: olderNode },
+          env,
+        })
+
+        expect({
+          nodeUrl: config.nodeUrl,
+          l1RpcUrl: config.l1RpcUrl,
+          accountServiceUrl: config.accountServiceUrl,
+        }).toEqual(expected)
+        expect((config.sourceRollups ?? []).map((source) => source.nodeUrl)).toEqual(sources)
+        expect(warn.mock.calls.filter(([m]) => String(m).endsWith("; ignored"))).toHaveLength(
+          warnings,
+        )
+      } finally {
+        warn.mockRestore()
+      }
+    },
+  )
+
+  it("keeps a node set in Settings, direct, on a pinned build", async () => {
+    const node = "https://my-node.example/"
+    const config = await boot(PIN, undefined, { overrides: { node } })
+
+    expect(config.nodeUrl).toBe(node)
+    expect(endpointFetch(config, "node")).toBeUndefined()
+    expect(endpointFetch(config, "l1Rpc")).toBe(config.ohttpFetch)
+  })
+
+  it.each([
+    ["no baked profile", undefined],
+    ["a baked profile of another id", { ...testnetProfile(), profileId: "other-v5" }],
+  ])("refuses a pinned build with %s", async (_, bakedProfile) => {
+    await expect(boot(PIN, undefined, { bakedProfile })).rejects.toMatchObject({
+      code: "config.invalid",
+    })
   })
 
   it("goes direct, whatever the profile names, on a build with no pin", async () => {

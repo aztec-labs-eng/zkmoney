@@ -52,6 +52,7 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `github-oidc-role` | IAM role GitHub Actions can assume through OIDC | `role_name`, `repo`, `sub_claim_prefix`, `allowed_refs`, policies, boundary | `accounts/*`, `zkmoney-app` |
 | `kms-signing-key` | secp256k1 signing key, AWS-generated or BYOK; key policy grants the account root only | `name`, `byok` | app-tier (domain owner) |
 | `lambda-function` | Lambda with role and log group; ignores code changes after creation | `zip_path`, `handler`, `runtime`, `runtime_secret_arns`, VPC settings | app-tier (svc proxy) |
+| `ohttp-standin-relay` | payjoin's OHTTP relay on Fargate behind an ALB and WAF, with its own VPC and a fixed egress IP | `enabled`, `gateway_origin`, `certificate_arn`, `image` | No active consumers |
 | `observability` | Alarms, log metric filters, RDS event subscriptions, dashboard, its own SNS topic | `alarms`, `actions_enabled`, `notification_topic_arn` | app-tier |
 | `service-secret` | Nothing; outputs a service's SSM path and IAM patterns (`path_prefix`, `arn_pattern`, `path_arn`) | `env`, `service` | app-tier |
 | [`static-site`](lib/static-site/README.md) | Private versioned S3 + CloudFront with OAC and origin-controlled caching | `bucket_name`, `aliases`, `acm_certificate_arn`, `tags` | `static-sites` |

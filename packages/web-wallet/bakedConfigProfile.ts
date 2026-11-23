@@ -22,12 +22,12 @@ import { assertProfilePolicy, parseNetwork, resolveOhttpRoute } from "./src/conf
 
 /**
  * Bakes the config profile into the bundle so the wallet can boot when the config service is
- * unreachable. `vite build` reads `VITE_BAKED_CONFIG_PROFILE_FILE` byte for byte, the release's
- * own profile before it is published, or else fetches `VITE_CONFIG_PROFILE_URL`. It runs the
- * checks the wallet runs at boot (identity, network, `current`, the oxide-pointer policy), and
- * serves the result as `virtual:baked-config-profile`; the build fails if any of that fails. No
- * source, a profile id the store does not hold yet, or `vite dev`, bakes nothing.
- * `dist/build-target.json` records what was baked.
+ * unreachable. `vite build` reads `VITE_BAKED_CONFIG_PROFILE_FILE`, the release's own profile
+ * before it is published, byte for byte less any relay pick, or else fetches
+ * `VITE_CONFIG_PROFILE_URL`. It runs the checks the wallet runs at boot (identity, network,
+ * `current`, the oxide-pointer policy), and serves the result as `virtual:baked-config-profile`;
+ * the build fails if any of that fails. No source, a profile id the store does not hold yet, or
+ * `vite dev`, bakes nothing. `dist/build-target.json` records what was baked.
  *
  * It also bakes the profile's committed OHTTP pin, never a gateway's live keys: the pin keeps every
  * user of a build on the same key config.
@@ -112,7 +112,9 @@ export async function bakeConfigProfile(
     network,
   })
   assertProfilePolicy(resolved, network)
-  resolveOhttpRoute(ohttpPin, profile.ohttp, (why) => {
+  // A stand-in pick belongs to the emergency it was published for, not to the bundle's lifetime.
+  if (profile.ohttp?.relay !== undefined) payload = withoutRelayPick(payload)
+  resolveOhttpRoute(ohttpPin, profile.ohttp && { ...profile.ohttp, relay: undefined }, (why) => {
     throw new WalletError("config.invalid", `profile "${profile.profileId}" ${why}`)
   })
   return {
@@ -127,6 +129,12 @@ export async function bakeConfigProfile(
       sha256: createHash("sha256").update(payload).digest("hex"),
     },
   }
+}
+
+function withoutRelayPick(payload: string): string {
+  const doc = JSON.parse(payload) as { ohttp: Record<string, unknown> }
+  delete doc.ohttp.relay
+  return JSON.stringify(doc)
 }
 
 /** The expected profile's committed OHTTP pin, if any. A pin with no usable key fails the build. */
@@ -162,7 +170,8 @@ async function fetchProfile(
     // stand-up. The baked copy only boots the wallet when the config service is unreachable, so
     // refusing to build for a fallback that cannot exist yet deadlocks the deploy that would
     // publish it. Every other failure still fails the build. This is build time only — at boot a
-    // 404 stays fatal, because there a missing document means one that was torn down.
+    // 404 stays fatal, because there a missing document means one that was torn down. A pinned
+    // build still fails, since it needs the baked profile.
     if (e instanceof ConfigProfileError && e.code === "NOT_FOUND") {
       console.warn(
         `[bakedConfigProfile] ${profileUrl} does not exist yet — building with no baked profile`,
@@ -245,6 +254,10 @@ export function bakedConfigProfile(options: BakedConfigProfileOptions = {}): Plu
       try {
         ohttpPin = bakeOhttpPin(env, options.ohttpPinDir)
         baked = await bakeConfigProfile(env, options.fetchImpl, ohttpPin?.pin)
+        // A pinned build reads its OHTTP targets' URLs from the baked profile.
+        if (ohttpPin && !baked) {
+          throw new WalletError("config.invalid", "the build pins OHTTP but bakes no profile")
+        }
       } catch (e) {
         throw new Error(`cannot bake the config profile: ${(e as Error).message}`)
       }

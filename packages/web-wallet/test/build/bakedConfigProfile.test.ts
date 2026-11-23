@@ -308,17 +308,27 @@ describe("the vite plugin", () => {
     expect(JSON.parse(emitFile.mock.calls[0][0].source).VITE_DESKTOP_BUILD).toBe(recorded)
   })
 
-  it("bakes the profile's committed OHTTP pin, even when the store holds no profile yet", async () => {
+  it("bakes the profile's committed OHTTP pin beside the profile", async () => {
     const payload = JSON.stringify(PIN)
-    const plugin = drive(ENV, "build", serve({}, 404), pinDir("sandbox", payload))
+    const plugin = drive(ENV, "build", serve(sandboxProfile()), pinDir("sandbox", payload))
     await (plugin.buildStart as Hook)()
 
     const source = (plugin.load as Hook)(("\0" + BAKED_PROFILE_MODULE_ID) as never) as string
-    expect(evaluateModule(source)).toEqual({ default: undefined, bakedOhttpPin: PIN })
+    expect(evaluateModule(source)).toMatchObject({
+      default: { profileId: "sandbox" },
+      bakedOhttpPin: PIN,
+    })
     const emitFile = vi.fn()
     ;(plugin.generateBundle as Hook).call({ emitFile } as never)
     expect(JSON.parse(emitFile.mock.calls[0][0].source).ohttpPinSha256).toBe(
       createHash("sha256").update(payload).digest("hex"),
+    )
+  })
+
+  it("fails a pinned build that bakes no profile, as when the store holds none yet", async () => {
+    const plugin = drive(ENV, "build", serve({}, 404), pinDir("sandbox", JSON.stringify(PIN)))
+    await expect((plugin.buildStart as Hook)() as Promise<void>).rejects.toThrow(
+      /pins OHTTP but bakes no profile/,
     )
   })
 })
@@ -347,12 +357,31 @@ describe("bakeOhttpPin", () => {
     expect(() => bakeOhttpPin(env, pinDir("sandbox", contents))).toThrow(message)
   })
 
+  it("bakes a fetched or a file profile without its stand-in pick", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "profile-")), "sandbox.json")
+    writeFileSync(
+      file,
+      JSON.stringify({ ...sandboxProfile(), ohttp: { ...PIN, relay: "standin" } }),
+    )
+
+    for (const baked of [
+      await bakeConfigProfile(
+        ENV,
+        serve({ ...sandboxProfile(), ohttp: { ...PIN, relay: "standin" } }),
+        PIN,
+      ),
+      await bakeConfigProfile({ ...ENV, VITE_BAKED_CONFIG_PROFILE_FILE: file }, undefined, PIN),
+    ]) {
+      expect(JSON.parse(baked!.payload).ohttp).toEqual(PIN)
+    }
+  })
+
   it.each([
     ["names another gateway", { ...PIN, gatewayOrigin: "https://other.example" }, /gateway/],
     ["picks the primary", { ...PIN, relay: "vendor" }, undefined],
-    ["picks a relay the pin lacks", { ...PIN, relay: "next" }, /"next"/],
+    ["picks a relay the pin lacks, a pick the bake drops", { ...PIN, relay: "next" }, undefined],
   ])(
-    "bakes a profile whose OHTTP block %s only if it agrees with the pin",
+    "bakes a profile whose OHTTP block %s only if its gateway and relays agree with the pin",
     async (_, ohttp, error) => {
       const baked = bakeConfigProfile(ENV, serve({ ...sandboxProfile(), ohttp }), PIN)
 

@@ -8,6 +8,7 @@ import {
   assertProfileUrlShape,
   ohttpKeyConfigBytes,
   type ConfigOhttpBlock,
+  type ConfigVersion,
   type OhttpPin,
   type ResolvedWalletProfile,
 } from "@obsidion/config-client"
@@ -131,4 +132,29 @@ export function resolveOhttpRoute(
     relayName: relay.name,
     degraded: !relay.independent,
   }
+}
+
+/** The profile's URLs for the targets a pinned build reaches over OHTTP. */
+export type OhttpTargetUrls = Pick<ConfigVersion, "nodeUrl" | "l1RpcUrl" | "accountServiceUrl">
+
+/**
+ * A pinned build's OHTTP targets, from its baked profile. The live document is fetched direct, so
+ * a URL it served one user could tag that user in every request the gateway sees.
+ */
+export function pinOhttpTargets(
+  baked: OhttpTargetUrls,
+  live: OhttpTargetUrls,
+  conflict: (why: string) => void,
+): OhttpTargetUrls {
+  const pinned = {
+    nodeUrl: baked.nodeUrl,
+    l1RpcUrl: baked.l1RpcUrl,
+    accountServiceUrl: baked.accountServiceUrl,
+  }
+  for (const key of Object.keys(pinned) as (keyof OhttpTargetUrls)[]) {
+    if (live[key] !== pinned[key]) {
+      conflict(`serves ${key} ${live[key]}; this build pins ${pinned[key]}`)
+    }
+  }
+  return pinned
 }

@@ -263,7 +263,7 @@ A build uses the first usable key in its pin and never refetches keys. A gateway
 2. Put the new key first in the pin and release.
 3. Once the oldest supported Desktop build that pins the old key is retired, copy `KEY_SEED_NEXT` into `KEY_SEED`, delete `KEY_SEED_NEXT`, and re-roll. A key id is derived from its seed, so the promoted key keeps its id.
 
-A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired.
+A relay or gateway URL moves the same way: change the pin, release, and keep the old URL serving until the builds that pin it are retired. A pinned build also takes the node, L1 RPC and account-service URLs from the profile it baked, so changing one of those is a release too.
 
 ## Add a backend service
 

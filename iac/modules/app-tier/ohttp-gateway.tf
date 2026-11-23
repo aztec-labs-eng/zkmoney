@@ -101,7 +101,7 @@ resource "aws_wafv2_ip_set" "ohttp_relay_egress" {
   provider = aws.us_east_1
 
   name               = "${local.name_prefix}-ohttp-relay-egress"
-  description        = "Egress of the OHTTP relay vendor. The only callers of the gateway."
+  description        = "Egress of the OHTTP relays (vendor ranges plus the stand-in). The only callers of the gateway."
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
   addresses          = var.ohttp_gateway_relay_egress_cidrs
