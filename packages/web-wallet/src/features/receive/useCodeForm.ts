@@ -4,7 +4,7 @@ import { useLookup } from "@obsidion/front-core/react"
 import type { ReceiveCode } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import type { CodeForm } from "@obsidion/wallet-features/receive/receiveCode"
-import { parseRequestAmount } from "./receiveView"
+import { parseRequestAmount } from "@obsidion/wallet-features/receive/receiveView"
 
 /** Typing settles for this long before the code is minted again. */
 const SETTLE_MS = 800

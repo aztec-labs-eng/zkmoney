@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { decimalInput } from "../../../src/ui/format"
-import { parseRequestAmount } from "../../../src/features/receive/receiveView"
+import { normalizeAmountInput as decimalInput } from "@obsidion/front-core/headless"
+import { parseRequestAmount } from "../../src/receive/receiveView"
 
 describe("parseRequestAmount", () => {
   it("accepts positive amounts, with or without a $ prefix", () => {
