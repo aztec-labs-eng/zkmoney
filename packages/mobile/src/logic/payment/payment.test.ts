@@ -86,19 +86,26 @@ test("the page holds the next payment until the last one has landed", () => {
     assert.equal(holdsNext(at(step)), true, step)
   assert.equal(holdsNext(SENT), true)
   assert.equal(holdsNext(MINED), false)
-  // The page gave up on the block, and takes a payment again.
-  assert.equal(holdsNext(GAVE_UP), false)
   assert.equal(holdsNext(failed("sent")), false)
+})
+
+test("the page holds the next payment while it watches one it said no block has yet", () => {
+  assert.equal(holdsNext(GAVE_UP), true)
 })
 
 test("a pay sheet spends the balance less the payment the page still holds", () => {
   const balance = { atomic: "100000000", decimals: 6 }
   for (const last of [at("proving"), SENT])
     assert.equal(spendable(balance, last)?.atomic, "75000000")
-  for (const last of [MINED, GAVE_UP, failed("sent"), undefined])
+  for (const last of [MINED, failed("sent"), undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
+})
+
+test("a pay sheet keeps a payment the page said no block has yet off the balance", () => {
+  const balance = { atomic: "100000000", decimals: 6 }
+  assert.equal(spendable(balance, GAVE_UP)?.atomic, "75000000")
 })
 
 /** A payment the person confirmed, and how many times the sheet asked the page for it. */
@@ -108,18 +115,36 @@ const confirmed = () => {
 }
 
 test("a payment confirmed while the last one runs waits until it lands, then goes once", () => {
-  for (const landed of [MINED, GAVE_UP]) {
+  const { queue, asked } = confirmed()
+  queue.hear(at("proving"), true)
+  queue.hear(SENT, true)
+  assert.equal(asked(), 0)
+  queue.hear(MINED, true)
+  // The state comes again, and the app leaves and returns, with no second request.
+  queue.hear(MINED, true)
+  queue.hear(MINED, false)
+  queue.hear(MINED, true)
+  assert.equal(asked(), 1)
+})
+
+test("a payment waits while the page watches the last one past five minutes, then goes once it lands", () => {
+  // Confirmed before the page said no block has the last one yet, and after.
+  for (const first of [SENT, GAVE_UP]) {
     const { queue, asked } = confirmed()
-    queue.hear(at("proving"), true)
-    queue.hear(SENT, true)
-    assert.equal(asked(), 0)
-    queue.hear(landed, true)
-    // The state comes again, and the app leaves and returns, with no second request.
-    queue.hear(landed, true)
-    queue.hear(landed, false)
-    queue.hear(landed, true)
-    assert.equal(asked(), 1, `inBlock ${String(landed.step === "settled" && landed.inBlock)}`)
+    assert.equal(queue.hear(first, true), false)
+    assert.equal(queue.hear(GAVE_UP, true), false)
+    assert.equal(asked(), 0, first.step)
+    queue.hear(MINED, true)
+    queue.hear(MINED, true)
+    assert.equal(asked(), 1, first.step)
   }
+})
+
+test("a payment waiting on one the page watches past five minutes holds when that one fails", () => {
+  const { queue, asked } = confirmed()
+  queue.hear(GAVE_UP, true)
+  assert.equal(queue.hear(failed("sent"), true), true)
+  assert.equal(asked(), 0)
 })
 
 test("a payment confirmed after the last one failed, or with none, goes at once", () => {

@@ -52,11 +52,11 @@ export function onWallet(payment: EnginePayment): boolean {
 }
 
 /**
- * The page takes no payment until the last one's transaction is in a block, the node dropped it,
- * or the page gave up waiting.
+ * The page takes no payment until the last one's transaction is in a block, or the payment failed.
+ * Once the page has said no block has it yet, it still watches it.
  */
 export const holdsNext = (payment: EnginePayment | undefined) =>
-  !!payment && payment.step !== "settled" && payment.step !== "failed"
+  !!payment && payment.step !== "failed" && !(payment.step === "settled" && payment.inBlock)
 
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
