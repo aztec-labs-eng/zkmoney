@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
-import { paylinkSignupQuote } from "../../../src/features/paylink/paylinkSignupQuote"
+import { paylinkSignupQuote } from "../../src/paylink/paylinkSignupQuote"
 
 const dai = (n: number) => BigInt(Math.round(n * 100)) * 10n ** 16n
 const TICKET = { fee: dai(0.5), min: 0n }

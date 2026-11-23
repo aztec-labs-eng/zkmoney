@@ -3,7 +3,7 @@ import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/front-core"
-import type { PaylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
+import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { OnboardingCard } from "../OnboardingCard"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {

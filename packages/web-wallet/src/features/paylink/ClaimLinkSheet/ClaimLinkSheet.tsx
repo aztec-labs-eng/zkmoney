@@ -20,7 +20,7 @@ import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { closedLinkMessage, useClaimCountdown } from "../claimWindow"
 import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import { paylinkSignupQuote } from "../paylinkSignupQuote"
+import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"
 import { planLinkClaimSwap } from "../sponsoredPaylink"
 import {

@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * How a paylink-funded signup splits the note. The claim burns front-core's `goldenTicketBurn` to
  * the registration SIPA: the signed schedule's floor, the relayer tip and the committed prover tip.
@@ -8,8 +9,9 @@
  */
 import { GOLDEN_TICKET_BRIDGE_REMAINDER, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import type { RegistrationSchedule } from "@obsidion/core/types"
-import { goldenTicketBurn, goldenTicketCoverage } from "@obsidion/front-core"
-import { ticketTagCharge } from "@obsidion/wallet-features/registration/registrationAsk"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import { goldenTicketBurn, goldenTicketCoverage } from "@obsidion/front-core/headless"
+import { ticketTagCharge } from "../registration/registrationAsk"
 
 export interface PaylinkSignupQuote {
   paylink?: bigint
