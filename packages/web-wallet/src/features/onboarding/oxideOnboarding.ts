@@ -48,6 +48,7 @@ import {
   type Session,
   type OnboardingKeys,
   type RegistrationPage,
+  generationAddresses,
 } from "@obsidion/front-core"
 import { activeWithdrawalFee } from "../withdraw/withdrawalFee"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
@@ -110,7 +111,6 @@ import { usertagFor } from "../../platform/auth/WebPasskeyIdentityMap"
 import { backupPasskeyOutcomeFor } from "../../lib/backupPasskeyTelemetry"
 import { type BackupSignInFacts, noteBackupSignIn } from "../identity/backupSignIn"
 import { enterTiers } from "./recoveryProbes"
-import { generationAddresses } from "../registration/generationAddresses"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 

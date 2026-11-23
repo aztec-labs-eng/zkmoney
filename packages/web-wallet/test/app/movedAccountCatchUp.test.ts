@@ -29,7 +29,6 @@ import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/pa
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import { rotationView, savedRotations } from "../../src/features/backupPasskey/backupRotations"
 import { signInDeps } from "../../src/features/identity/signInDeps"
-import { generationAddresses } from "../../src/features/registration/generationAddresses"
 import { signedInAccount } from "../../src/session/session"
 import { stillCommitted } from "../../src/session/stillCommitted"
 import { giveAccountRecord } from "../support/accountRecord"
@@ -121,7 +120,6 @@ const deps: CatchUpDeps<WebCatchUpSession> = {
   sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
   generations: h.generations,
   readAuthKeys: (_page, account) => h.authKeys(account),
-  generationAddresses,
   savedRotations: (session) => savedRotations(rotationView(session).get()),
   stillCommitted,
   signInDeps,

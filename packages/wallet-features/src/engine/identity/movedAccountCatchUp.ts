@@ -7,15 +7,16 @@ import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   deriveBootstrapKey,
+  generationAddresses,
   rerootPending,
   resolveOxideIdentity,
   task,
   type AnchoredKey,
   type BackupRotationRecord,
   type BoundedAuthKeys,
-  type L2AddressOn,
   type OxideIdentityDeps,
   type ReadonlyStore,
+  type RegistrationPage,
   type Service,
   type Session,
   type Task,
@@ -70,7 +71,8 @@ export interface CatchUpSession
   extends Pick<Session, "identity" | "backupRotations" | "accountRecord"> {
   auth: CatchUpAuth
   device: ReadonlyStore<{ credentialId?: string | null }>
-  page: Session["page"] & { platform: Pick<WalletPlatform, "errors" | "storage"> }
+  page: Session["page"] &
+    RegistrationPage & { platform: Pick<WalletPlatform, "errors" | "storage" | "generations"> }
   sessionLock<T>(run: () => Promise<T>): Promise<T>
 }
 
@@ -99,11 +101,6 @@ export interface CatchUpDeps<S extends CatchUpSession = CatchUpSession> {
   ) => Promise<OxideIdentityDeps>
   /** At most `MAX_PASSKEY_CANDIDATES` of the account's installed keys, with its total count. */
   readAuthKeys: (page: S["page"], account: Address) => Promise<BoundedAuthKeys>
-  /** A candidate's address on each retired rollup sign-in admits. */
-  generationAddresses: (
-    page: S["page"],
-    publicKeyHex: string,
-  ) => (msk: Fr, l2Address: string) => L2AddressOn
   /** The session's saved backup rotations, as the backup passkey domain reads them. */
   savedRotations: (session: S) => SavedRotations
   /** Whether the device's committed account is still the session's, so work begun under it may write. */
@@ -214,7 +211,7 @@ export async function catchUpMovedAccount<S extends CatchUpSession>(
     generations,
     bootstrap,
     recorded,
-    deps.generationAddresses(page, keys.pubkeyHex)(keys.secretKey, recorded),
+    generationAddresses(page, keys.pubkeyHex)(keys.secretKey, recorded),
   )
   if (outcome.kind === "verified") {
     if (sameAddress(recorded, current)) await finishSwitch(session, deps, keys, record, slot, owns)
