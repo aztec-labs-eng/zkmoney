@@ -36,6 +36,7 @@ import {
   l1Balances,
   type L1Balances,
   readL1DepositTokenBalance,
+  registrationFunnel,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 import {
@@ -62,7 +63,6 @@ import { createPastUser, type PastUser } from "../features/registration/pastUser
 import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "../features/contacts/registryResolution"
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
-import { registrationFunnel } from "../features/registration/registrationFunnel"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"

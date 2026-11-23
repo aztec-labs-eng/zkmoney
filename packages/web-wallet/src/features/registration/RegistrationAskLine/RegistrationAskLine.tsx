@@ -12,7 +12,10 @@ import {
 } from "../registrationTerms"
 import { askRules } from "../askRules"
 import { useRegistrationPricing } from "../registrationPricing"
-import { formatDepositDue, formatDepositSeen } from "../depositAmounts"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+} from "@obsidion/wallet-features/registration/depositAmounts"
 import { useDepositWatch } from "../../sipa/useDepositWatch"
 import { useDepositShown } from "../admission"
 import { useRegistrationPublishStalled } from "../webRegistration"

@@ -1,4 +1,4 @@
-import { toCents, usdFromCents } from "../../ui/format"
+import { toCents, usdFromCents } from "../format"
 
 /** A required amount, as money: rounded up to the cent, so sending what it says always covers it. */
 export function formatDepositDue(amount: bigint, decimals: number): string {

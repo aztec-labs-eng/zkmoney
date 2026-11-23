@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { MAX_TAG_LENGTH } from "@obsidion/core/constants"
-import { tagError } from "../../../src/features/registration/tagError"
+import { tagError } from "../../src/registration/tagError"
 
 describe("tagError", () => {
   it("refuses nothing in a usable tag, with or without its @ and domain", () => {

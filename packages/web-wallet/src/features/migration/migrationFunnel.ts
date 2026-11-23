@@ -8,12 +8,15 @@
  */
 import { useEffect } from "react"
 import { WalletError } from "@obsidion/core/errors"
-import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
+import {
+  type MetadataMigrationPhase,
+  type MetadataMigrationRecord,
+  lap,
+} from "@obsidion/front-core"
 import { fireEvent } from "../../lib/analytics"
 import { firstInTab } from "../../lib/trafficSource"
 // eslint-disable-next-line no-restricted-imports -- ZKM-1625
 import { walletStorage } from "../../platform/storage/walletStorage"
-import { lap } from "../registration/registrationFunnel"
 
 const STAGES: Partial<Record<MetadataMigrationPhase, MigrationStage>> = {
   preparing: "preparing",

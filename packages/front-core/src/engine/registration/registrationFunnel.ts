@@ -3,8 +3,21 @@
  * the store write that first sets its field, so reloads and the surfaces that observe one
  * registration never double-count. No event carries the address or the account.
  */
-import { isTicketSignup, type RegistrationChange } from "@obsidion/front-core"
-import type { fireOnboardingEvent } from "../../lib/analytics"
+import { isTicketSignup } from "./registrationRecord"
+import type { RegistrationChange } from "./registrationTransition"
+
+/** The funnel's events, as the front's analytics names them. */
+export type RegistrationFunnelEvent =
+  | "registration_deposit_shown"
+  | "registration_deposit_funded"
+  | "registration_deposit_swept"
+  | "registration_lapsed"
+
+/** Sends one funnel event through the front's analytics. */
+export type FireFunnelEvent = (
+  event: RegistrationFunnelEvent,
+  props?: Record<string, string | number>,
+) => void
 
 export function lap(ms: number): number {
   return Math.max(0, Math.round(ms))
@@ -12,7 +25,7 @@ export function lap(ms: number): number {
 
 /** Reports, through `fire`, what each committed change first set. */
 export const registrationFunnel =
-  (fire: typeof fireOnboardingEvent) =>
+  (fire: FireFunnelEvent) =>
   (changes: readonly RegistrationChange[]): void => {
     for (const { record, first } of changes) {
       const set = new Set(first)

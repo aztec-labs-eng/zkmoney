@@ -25,7 +25,10 @@ import {
   formatDepositAmount,
   fundingAssetsLabel,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
+import {
+  formatDepositDue,
+  formatDepositSeen,
+} from "@obsidion/wallet-features/registration/depositAmounts"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
