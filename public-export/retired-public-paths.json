@@ -264,6 +264,7 @@
   "packages/web-wallet/src/bridge/listener.ts",
   "packages/web-wallet/src/bridge/main.ts",
   "packages/web-wallet/src/config/campaignOrigin.ts",
+  "packages/web-wallet/src/config/classArtifacts.ts",
   "packages/web-wallet/src/features/allowance/allowanceView.ts",
   "packages/web-wallet/src/features/allowance/sponsorshipError.ts",
   "packages/web-wallet/src/features/contacts/ContactDetailScreen/ContactDetailScreen.copy.ts",

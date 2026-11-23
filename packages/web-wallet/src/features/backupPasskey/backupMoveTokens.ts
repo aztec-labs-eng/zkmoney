@@ -1,5 +1,5 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { planMove, unreadDeposits } from "@obsidion/front-core"
+import { planMove, unreadDeposits, getOxideToken } from "@obsidion/front-core"
 import {
   readSpendShape,
   type ContractService,
@@ -7,7 +7,6 @@ import {
   type SpendShape,
 } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { getWebOxideToken } from "../../config/classArtifacts"
 import { requireTupleField } from "../../config/oxideTuple"
 import type { PageChain } from "../../session/pageChain"
 
@@ -47,7 +46,7 @@ export async function readMoveBalances(
   return Promise.all(
     (await backupMoveTokens(reads)).map(async (token) => {
       const [shape, cap] = await Promise.all([
-        getWebOxideToken(wallet, contractService, token).then((oxide) =>
+        getOxideToken(wallet, contractService, token).then((oxide) =>
           readSpendShape(wallet, oxide, owner),
         ),
         moveCap(reads, token),

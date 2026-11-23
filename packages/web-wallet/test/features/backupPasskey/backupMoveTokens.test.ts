@@ -13,8 +13,9 @@ const h = vi.hoisted(() => ({
   shapes: {} as Record<string, unknown>,
 }))
 
-vi.mock("../../../src/config/classArtifacts", () => ({
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
+vi.mock("@obsidion/front-core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
+  getOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
