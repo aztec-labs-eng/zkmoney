@@ -22,7 +22,7 @@ import {
   showClaimFailure,
 } from "./ClaimLinkSheet/claimFlow"
 import { latestChainSeconds } from "./chainTime"
-import { claimWaitSeconds, withExpiry } from "./claimWindow"
+import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { Claims, ClaimsState } from "./claims"
 import { peekClaimStash } from "./claimStash"
 import { tabStash } from "../../platform/storage/tabStash"

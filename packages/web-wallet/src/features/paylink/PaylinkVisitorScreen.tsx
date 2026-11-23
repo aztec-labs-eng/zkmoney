@@ -48,10 +48,11 @@ import {
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
-import { claimWaitSeconds, useClaimCountdown } from "./claimWindow"
+import { useClaimCountdown } from "./claimWindow"
+import { claimWaitSeconds } from "@obsidion/wallet-features/paylink/claimWindow"
 import { cashOutLink, planCashOutSwap } from "./paylinkExit"
 import { useLinkVoucher, useLinkWithdrawal } from "./usePaylinkDeps"
-import { CLOSED_LINK_COPY } from "./claimWindow"
+import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { senderLine } from "./senderLine"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { useSession } from "../../session/session"
@@ -298,7 +299,7 @@ export function PaylinkVisitorScreen({
     if (!tracking && ticketOffered === true) reportTicketStart()
   })
 
-  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
+  const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   const summary = (
     <VisitorSummary
       link={link}
@@ -503,7 +504,7 @@ function VisitorSummary({
   /** The voucher read found no way to cash the link out. */
   noVoucher: boolean
 }) {
-  const closed = link.status === "unclaimed" ? undefined : CLOSED_LINK_COPY[link.status]
+  const closed = link.status === "unclaimed" ? undefined : claimWindowCopy.closed[link.status]
   return (
     <>
       <span className="ww-invite-modal-badge">
