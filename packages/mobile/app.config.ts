@@ -15,10 +15,13 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { bundleIdentifier, passkeyDomain } = VARIANTS[variant as keyof typeof VARIANTS]
+const { passkeyDomain, ...ids } = VARIANTS[variant as keyof typeof VARIANTS]
+// The smoke test signs with a wildcard team profile, so it takes no passkey domain.
+const smoke = process.env.EXPO_PUBLIC_RN_SMOKE === "true"
+const bundleIdentifier = smoke ? "money.zk.mobile.rnsmoke" : ids.bundleIdentifier
 
 const config: ExpoConfig = {
-  name: "zk.money",
+  name: smoke ? "RN smoke" : "zk.money",
   slug: "zkmoney",
   version: "0.0.1",
   orientation: "portrait",
@@ -30,7 +33,7 @@ const config: ExpoConfig = {
     bundleIdentifier,
     buildNumber: new Date().toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
-    associatedDomains: [`webcredentials:${passkeyDomain}`],
+    associatedDomains: smoke ? undefined : [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
