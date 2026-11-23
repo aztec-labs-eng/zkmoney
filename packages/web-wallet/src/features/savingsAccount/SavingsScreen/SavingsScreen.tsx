@@ -7,7 +7,6 @@ import {
   MenuList,
   MenuListRow,
   PageHeader,
-  PrimaryGradientButton,
   RatePill,
   SectionHeader,
   Shimmer,
@@ -256,36 +255,31 @@ function Savings() {
                 )}
           </div>
         </section>
-        <section className={styles.section}>
-          <SectionHeader
-            title={copy.activity}
-            action={
-              hydrated && items.length > 0
-                ? {
-                    label: copy.viewAll,
-                    style: "link",
-                    onClick: () => navigate(`${ACTIVITY_PATH}?account=savings`),
-                  }
-                : undefined
-            }
-          />
-          {!hydrated ? (
-            <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
-          ) : items.length === 0 ? (
-            <div className={styles.cta}>
-              <SavingsArt />
-              {canAdd && (
-                <PrimaryGradientButton title={copy.addToSavings} onClick={() => openMove("in")} />
-              )}
-            </div>
-          ) : (
-            <div className={styles.rows}>
-              {items.slice(0, PREVIEW_ROWS).map((item) => (
-                <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} unsigned />
-              ))}
-            </div>
-          )}
-        </section>
+        {(!hydrated || items.length > 0) && (
+          <section className={styles.section}>
+            <SectionHeader
+              title={copy.activity}
+              action={
+                hydrated
+                  ? {
+                      label: copy.viewAll,
+                      style: "link",
+                      onClick: () => navigate(`${ACTIVITY_PATH}?account=savings`),
+                    }
+                  : undefined
+              }
+            />
+            {!hydrated ? (
+              <ActivityFeedSkeleton rows={PREVIEW_ROWS} label={false} />
+            ) : (
+              <div className={styles.rows}>
+                {items.slice(0, PREVIEW_ROWS).map((item) => (
+                  <SavingsFeedEntry key={item.id} item={item} vaults={vaultNames} unsigned />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
         <div className={styles.calculator}>
           <MenuList ariaLabel={copy.calculator.title}>
             <MenuListRow
