@@ -99,7 +99,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
     /** How the transaction ended, once the node's receipt says it has. */
     const ended = async (): Promise<Inclusion | undefined> => {
       const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
-      if (receipt?.isMined()) return "mined"
+      if (receipt?.isMined()) return receipt.hasExecutionReverted() ? "reverted" : "mined"
       if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return "dropped"
       return undefined
     }

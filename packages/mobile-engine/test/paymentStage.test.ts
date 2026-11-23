@@ -95,6 +95,18 @@ describe("payment transition", () => {
     })
   })
 
+  it("fails a payment whose transaction reverted in its block, as a dropped one", () => {
+    const reverted = { kind: "included", txHash: HASH, inclusion: "reverted" } as const
+    expect(paymentTransition(at("sent", { txHash: HASH }), reverted, AT)).toEqual({
+      ...SEND,
+      step: "failed",
+      since: AT,
+      during: "sent",
+      failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
+      txHash: HASH,
+    })
+  })
+
   it.each(["preparing", "passkey"] as const)(
     "leaves no payment when the sheet closes during %s",
     (step) => {

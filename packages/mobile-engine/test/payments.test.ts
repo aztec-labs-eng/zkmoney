@@ -34,10 +34,11 @@ const NOW = 1_800_000_000_000
 const CHAIN_SECONDS = 1_700_000_000n
 const DAY = 86_400
 
-type Receipt = "pending" | "mined" | "dropped"
+type Receipt = "pending" | "mined" | "reverted" | "dropped"
 const receipt = (state: Receipt) => ({
-  isMined: () => state === "mined",
+  isMined: () => state === "mined" || state === "reverted",
   isDropped: () => state === "dropped",
+  hasExecutionReverted: () => state === "reverted",
 })
 
 const resolved = (l2Address: string): RegistryTagResolution => ({
@@ -247,6 +248,13 @@ describe("sending to a name", () => {
       states: ["pending", "pending", "mined"],
       waited: 4_000,
       ends: "mined",
+    },
+    // A block holds it, but it changed nothing.
+    {
+      name: "reverted in its block",
+      states: ["pending", "reverted"],
+      waited: 2_000,
+      ends: "reverted",
     },
     // A node can call a transaction dropped in the moment after it took it.
     { name: "stays dropped", states: ["dropped"], waited: 12_000, ends: "dropped" },

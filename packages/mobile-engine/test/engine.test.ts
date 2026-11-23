@@ -691,6 +691,16 @@ describe("engine payment stage", () => {
         failure: { code: "tx.failed", detail: expect.any(String) },
       },
     },
+    // In a block, but it changed nothing: never Sent.
+    {
+      name: "reverted",
+      inclusion: "reverted",
+      ends: {
+        step: "failed",
+        during: "sent",
+        failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
+      },
+    },
   ] as const)(
     "posts a transaction $name, and takes the next payment",
     async ({ inclusion, ends }) => {

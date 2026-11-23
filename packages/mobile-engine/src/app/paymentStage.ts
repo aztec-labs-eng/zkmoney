@@ -3,8 +3,11 @@
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
 import type { BusyWork, EngineFailure, EnginePayment, PaymentRunningStep } from "../protocol"
 
-/** Where a transaction the node took ended up once the page stopped waiting for a block. */
-export type Inclusion = "mined" | "dropped" | "unknown"
+/**
+ * Where a transaction the node took ended up once the page stopped waiting for a block. `reverted`
+ * is in a block but changed nothing.
+ */
+export type Inclusion = "mined" | "reverted" | "dropped" | "unknown"
 
 /** What the page learns about a payment, in the order it runs. */
 export type PaymentEvent =
@@ -35,7 +38,10 @@ const BOUNDARY = {
   proved: ["proving", "sending"],
 } as const
 
-const DROPPED: EngineFailure = { code: "tx.failed", detail: "the node dropped the transaction" }
+const UNDONE: Partial<Record<Inclusion, EngineFailure>> = {
+  dropped: { code: "tx.failed", detail: "the node dropped the transaction" },
+  reverted: { code: "tx.failed", detail: "the transaction reverted in its block" },
+}
 
 /** What the payment is, apart from where it stands. */
 const about = ({ kind, amount, tag }: EnginePayment) => ({ kind, amount, ...(tag && { tag }) })
@@ -70,8 +76,9 @@ export function paymentTransition(
     case "included": {
       if (current?.step !== "sent" || current.txHash !== event.txHash) return current
       const { txHash } = current
-      return event.inclusion === "dropped"
-        ? { ...about(current), step: "failed", since: at, during: "sent", failure: DROPPED, txHash }
+      const failure = UNDONE[event.inclusion]
+      return failure
+        ? { ...about(current), step: "failed", since: at, during: "sent", failure, txHash }
         : {
             ...about(current),
             step: "settled",
