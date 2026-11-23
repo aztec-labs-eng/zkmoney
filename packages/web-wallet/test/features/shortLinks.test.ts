@@ -9,7 +9,7 @@ vi.mock("../../src/features/requests/requestLinkCreation", () => ({
   requestLinkOrigin: () => "https://wallet.zk.money",
 }))
 
-const { paylinkRowShareUrl } = await import("../../src/features/shortLinks")
+const { paylinkRowShareUrl } = await import("@obsidion/wallet-features/shortLinks")
 const { pageShortLinkDeps } = await import("../../src/app/shortLinkDeps")
 const links = pageShortLinkDeps()
 

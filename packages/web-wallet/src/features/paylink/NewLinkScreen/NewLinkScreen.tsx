@@ -51,7 +51,7 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "../../shortLinks"
+import { paylinkRowUrl } from "@obsidion/wallet-features/shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"

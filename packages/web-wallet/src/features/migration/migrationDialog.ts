@@ -5,8 +5,8 @@
 import { memoryStore } from "@obsidion/front-core"
 import { useSyncExternalStore } from "react"
 import type { MetadataMigrationPhase } from "@obsidion/front-core"
-import type { WalletAction } from "../actionGate"
-import type { UpgradeState } from "./upgradeState"
+import type { WalletAction } from "@obsidion/wallet-features/actionGate"
+import type { UpgradeState } from "@obsidion/wallet-features/migration/upgradeState"
 
 export interface UpgradeStatus {
   state: UpgradeState

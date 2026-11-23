@@ -1,7 +1,11 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import { paylinkRowUrl, paylinkShareUrl, type ShortLinkDeps } from "../shortLinks"
+import {
+  paylinkRowUrl,
+  paylinkShareUrl,
+  type ShortLinkDeps,
+} from "@obsidion/wallet-features/shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the

@@ -36,7 +36,7 @@ import {
   type ClaimSponsorDeps,
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
-import { shortRequestUrl } from "../shortLinks"
+import { shortRequestUrl } from "@obsidion/wallet-features/shortLinks"
 import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
