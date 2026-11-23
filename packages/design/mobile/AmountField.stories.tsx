@@ -12,7 +12,7 @@ const meta = {
   component: Live,
   args: {
     label: "Amount",
-    note: "Balance: $4,820.15",
+    note: "Available: $4,820.15",
     action: { label: "Max", onPress: () => {} },
   },
 } satisfies Meta<typeof Live>
@@ -24,4 +24,4 @@ export const Empty: Story = {}
 
 export const Typed: Story = { args: { initial: "25.00" } }
 
-export const Error: Story = { args: { initial: "9000", error: "Balance not enough" } }
+export const Error: Story = { args: { initial: "9000", error: "Not enough available" } }

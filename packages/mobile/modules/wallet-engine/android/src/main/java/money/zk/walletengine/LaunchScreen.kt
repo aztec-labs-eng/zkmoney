@@ -22,9 +22,13 @@ object LaunchScreen {
     }
   }
 
-  /** From the activity's `onCreate`, before `super.onCreate`. It also sets the activity's `AppTheme`. */
+  /**
+   * From the activity's `onCreate`, before `super.onCreate`. It also sets the activity's `AppTheme`,
+   * in the theme the app's Settings force, if any.
+   */
   @JvmStatic
   fun hold(activity: Activity) {
+    AppearanceChoice.apply(activity, AppearanceChoice.read(activity))
     activity.installSplashScreen().run {
       setKeepOnScreenCondition { launches.held }
       setOnExitAnimationListener { it.remove() }
