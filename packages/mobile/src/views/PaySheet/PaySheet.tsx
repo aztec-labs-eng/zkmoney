@@ -218,10 +218,10 @@ export function PaySheet({
         value={amount}
         onChangeText={(text) => setAmount(amountText(text))}
         autoFocus
-        note={fill(copy.balance, {
+        note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
-        noteLabel={hidden ? fill(copy.balance, { amount: copy.hiddenSpoken }) : undefined}
+        noteLabel={hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined}
         action={
           balance && {
             label: copy.max,

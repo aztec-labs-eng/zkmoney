@@ -14,9 +14,12 @@ export const copy = {
     note: "The funds leave your balance now. You can cancel it any time before it's claimed.",
   },
   amount: "Amount",
-  /** Under the amount, `{amount}` in dollars. */
-  balance: "Balance: {amount}",
-  /** The balance while the wallet page's eye hides it. */
+  /**
+   * Under the amount, `{amount}` in dollars: what can be spent, the balance less a payment still
+   * waiting for its block.
+   */
+  available: "Available: {amount}",
+  /** The figure while the wallet page's eye hides it. */
   hidden: "$••••••",
   /** What VoiceOver says for it. */
   hiddenSpoken: "Hidden",

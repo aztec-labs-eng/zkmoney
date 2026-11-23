@@ -12,7 +12,7 @@ const meta = {
   component: Live,
   args: {
     label: "Amount",
-    note: "Balance: $4,820.15",
+    note: "Available: $4,820.15",
     action: { label: "Max", onPress: () => {} },
   },
 } satisfies Meta<typeof Live>
