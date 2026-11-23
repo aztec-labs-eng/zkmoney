@@ -171,23 +171,21 @@ function Portfolio() {
                 valueBusy={totals.busy}
                 onClick={() => navigate(WALLET_PATH)}
               />
-              {savings.available && (
-                <MenuListRow
-                  icon="line-chart-line"
-                  iconTone="brand"
-                  title={copy.savings.title}
-                  subtitle={
-                    apy === undefined
-                      ? copy.savings.subtitle
-                      : fmt(copy.savings.earning, { apy: apyPercent(apy) })
-                  }
-                  subtitleTone={apy === undefined ? "default" : "positive"}
-                  value={figure(totals.savings)}
-                  valueTestId="savings-balance"
-                  valueBusy={totals.syncing}
-                  onClick={() => navigate(SAVINGS_PATH)}
-                />
-              )}
+              <MenuListRow
+                icon="line-chart-line"
+                iconTone="brand"
+                title={copy.savings.title}
+                subtitle={
+                  apy === undefined
+                    ? copy.savings.subtitle
+                    : fmt(copy.savings.earning, { apy: apyPercent(apy) })
+                }
+                subtitleTone={apy === undefined ? "default" : "positive"}
+                value={figure(totals.savings)}
+                valueTestId="savings-balance"
+                valueBusy={totals.syncing}
+                onClick={() => navigate(SAVINGS_PATH)}
+              />
               <MenuListRow
                 icon="coins-line"
                 iconTone="brand"
