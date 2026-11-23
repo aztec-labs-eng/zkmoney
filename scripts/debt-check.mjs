@@ -263,8 +263,9 @@ for (const [i, { file, line, text }] of added.entries()) {
 // file sits in one of the Layout block's top-level folders, and under features/ in a domain's
 // folder. Engine code (stores, selectors, transitions, tasks) stays out of ui/ and component folders,
 // and a component on a lint list has its folder, copy file and CSS module. wallet-features holds
-// features that moved out of web-wallet, one folder each (`src/<x>/` for `features/<x>/`): they join
-// the same ranked graph, and nothing in wallet-features imports web-wallet.
+// features that moved out of web-wallet, one folder each (`src/<x>/` for `features/<x>/`, and
+// `src/engine/<x>/` for its flows and Tasks): they join the same ranked graph, and nothing in
+// wallet-features imports web-wallet.
 const SRC = "packages/web-wallet/src"
 const FEATURES = "packages/wallet-features/src"
 const FEATURES_PACKAGE = "@obsidion/wallet-features/"
@@ -283,6 +284,7 @@ const featureContents = readTree("HEAD", (f) => isSource(f, FEATURES))
 const areaOf = (file) => {
   if (file.startsWith(`${FEATURES}/`)) {
     const parts = path.posix.relative(FEATURES, file).split("/")
+    if (parts[0] === "engine") parts.shift()
     return parts.length === 1 ? "wallet-features" : `features/${parts[0]}`
   }
   const parts = path.posix.relative(SRC, file).split("/")

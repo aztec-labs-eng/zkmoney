@@ -72,7 +72,11 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import type { AccountReads, AccountScan, FrontWork } from "@obsidion/wallet-features/sessionTasks"
+import type {
+  AccountReads,
+  AccountScan,
+  FrontWork,
+} from "@obsidion/wallet-features/engine/sessionTasks"
 import { selectAccountHistory, type AccountHistory } from "../features/backupPasskey/accountHistory"
 import { backupAddReleases } from "../features/backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "../features/backupPasskey/accountKeys"

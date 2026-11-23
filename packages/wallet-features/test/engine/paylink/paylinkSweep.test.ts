@@ -12,8 +12,8 @@ import {
   type ReadonlyStore,
   type Task,
 } from "@obsidion/front-core/headless"
-import { paylinkSweep, type SweepPass } from "../../src/paylink/paylinkTasks"
-import { later, periodicSteps, sessions, table } from "../../../front-core/test/engine/taskTable"
+import { paylinkSweep, type SweepPass } from "../../../src/engine/paylink/paylinkTasks"
+import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
 
 const ends: (() => void)[] = []
 afterEach(() => {

@@ -42,7 +42,7 @@ import {
   type FpcRefuelService,
   type ObsidionWallet,
 } from "@obsidion/sdk"
-import { sessionTasks, type SessionEngine } from "@obsidion/wallet-features/sessionTasks"
+import { sessionTasks, type SessionEngine } from "@obsidion/wallet-features/engine/sessionTasks"
 import type { Config } from "wagmi"
 import type { Address } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"

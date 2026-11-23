@@ -24,7 +24,7 @@ import {
   type AccountReads,
   type AccountScan,
   type FrontWork,
-} from "../src/sessionTasks"
+} from "../../src/engine/sessionTasks"
 
 const unread = () => {
   throw new Error("read only once a Task runs")
