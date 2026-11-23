@@ -71,7 +71,8 @@ import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
-import { runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { tokenMetadata } from "../sipa/loadDepositFacts"
 import {
   creatorLinkFor,
@@ -734,6 +735,7 @@ export async function buildBackupFlowDeps(input: {
       ])
       const { result } = await runOperation(
         session,
+        isFlowCancelled,
         {
           operationId: nextOperationId("withdraw"),
           flow: "withdraw",

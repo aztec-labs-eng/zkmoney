@@ -44,7 +44,7 @@ import { committedProverTip } from "../../registration/registrationTerms"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "../types"
 import type { LinkFunding } from "../claims"
-import { failureCodeOf, retryableFailure } from "../../operations/operations"
+import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import copy from "./ClaimLinkSheet.copy"
 
 /** Home's claim sheet for one stashed link. */

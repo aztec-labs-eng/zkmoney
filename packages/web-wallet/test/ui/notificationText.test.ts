@@ -8,6 +8,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
+import { sponsorshipErrorCopy } from "../../src/features/allowance/sponsorshipError"
 import { operationIdOf, operationText } from "../../src/features/operations/operationEntries"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/notifications.copy"
@@ -71,6 +72,24 @@ describe("an operation's entry", () => {
     expect(notificationText({ about: { kind: "operation", record } })).toEqual(
       operationText(record),
     )
+  })
+
+  it.each([
+    ["Assertion failed: Gas settings exceed whitelist max_fee", /network fees are too high/],
+    ["Assertion failed: allowance exhausted", /no sponsored transactions left/],
+  ])("words a send the sponsorship refused after its screen handed off: %s", (refusal, words) => {
+    const record = {
+      operationId: "op-h",
+      flow: "send",
+      state: "failed",
+      summary: "$1",
+      error: refusal,
+    } as OperationRecord
+    const { description } = operationText(record)
+    expect(description).toBe(
+      ["$1", sponsorshipErrorCopy(refusal, "contact:send")!.message].join(". "),
+    )
+    expect(description).toMatch(words)
   })
 })
 

@@ -11,7 +11,8 @@ import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
 import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "../../migration/migrationDialog"
 import { SourceBusyError } from "../../migration/migrationErrors"
-import { isFlowCancelled, runOperation } from "../../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../operations/flowCancelled"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useSession } from "../../../session/session"
@@ -99,6 +100,7 @@ export function FrozenDepositRefundModal({
       run={({ wagmi, from, onHelperOpened, onStage, nextRequest }) =>
         runOperation(
           session,
+          isFlowCancelled,
           {
             operationId: crypto.randomUUID(),
             flow: "withdraw",

@@ -28,7 +28,8 @@ import {
   shortLinksEnabled,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
-import { runOperation, type OperationHandle } from "../operations/operations"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import {
   claimSponsorContext,
   noteSubscribed,
@@ -135,11 +136,16 @@ export async function publishCode(
   const summary = requestLinkSummary(amount)
   const { operations } = session
   try {
-    await runOperation(session, { operationId, flow: "request-link", summary }, async (op) => {
-      // No screen waits on it, so the bell reports how it ends.
-      await operations.apply(operationId, { type: "handedOff", at: Date.now() })
-      await announceCode(deps, key, bytes, op)
-    })
+    await runOperation(
+      session,
+      isFlowCancelled,
+      { operationId, flow: "request-link", summary },
+      async (op) => {
+        // No screen waits on it, so the bell reports how it ends.
+        await operations.apply(operationId, { type: "handedOff", at: Date.now() })
+        await announceCode(deps, key, bytes, op)
+      },
+    )
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
     await chainOutcome(operations, operationId)

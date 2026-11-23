@@ -18,7 +18,7 @@ import {
   MAX_LINK_PAYLOAD_BYTES,
   randomLinkKey,
 } from "@obsidion/sdk"
-import type { OperationHandle } from "../../../src/features/operations/operations"
+import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import type { ClaimSponsorDeps } from "../../../src/features/registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../../../src/features/registration/rails"
 import {

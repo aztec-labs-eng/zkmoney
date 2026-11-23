@@ -66,7 +66,8 @@ import {
 } from "@obsidion/sdk"
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { runOperation } from "../operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"
@@ -293,7 +294,7 @@ function browserAccount(
     const vaultSwapping = request.intoHoldingId !== undefined
     const summary = moveSummary(vaultSwapping ? "vaultSwap" : direction, amount, price)
     const input = { operationId: request.operationId, flow: "savings" as const, summary }
-    return runOperation(session, input, async (op) => {
+    return runOperation(session, isFlowCancelled, input, async (op) => {
       const sourceToken = await tokenOf(source)
       // Only a burn out of Savings needs the co-signer.
       if (!onMain(source)) sourceToken.setTeeSigner(await connectSigner(session, source.l2Token))

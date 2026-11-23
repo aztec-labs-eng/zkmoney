@@ -16,7 +16,8 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
-import { runOperation } from "../../../../src/features/operations/operations"
+import { runOperation } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../../../../src/features/operations/flowCancelled"
 import { createClaims } from "../../../../src/features/paylink/claims"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"
@@ -349,6 +350,7 @@ it("stops after one try on a link that does not match its escrow, and stays stop
   const refused = () =>
     runOperation(
       openTestSession(),
+      isFlowCancelled,
       { operationId: nextOperationId("paylink-claim"), flow: "paylink-claim", summary: "" },
       async (op) => {
         await claimNote(

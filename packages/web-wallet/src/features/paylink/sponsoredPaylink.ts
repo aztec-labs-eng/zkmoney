@@ -102,7 +102,8 @@ import {
   signedSchedule,
 } from "../registration/registrationTerms"
 import { recordBurnDuration } from "../withdraw/burnTiming"
-import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
+import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
+import { isFlowCancelled } from "../operations/flowCancelled"
 import { writeDeviceKeys, type DeviceState } from "../../platform/storage/deviceKeys"
 import { deadline, TimeoutError, withTimeout } from "@obsidion/front-core"
 import {
@@ -728,6 +729,7 @@ export function createSponsoredLink(
   const summary = linkSummary(parseEscrowAmount(amountDisplay, decimals).human)
   return runOperation(
     deps.session,
+    isFlowCancelled,
     { operationId: nextOperationId("paylink-create"), flow: "paylink-create", summary },
     (op) => createSponsoredLinkFlow(op, deps, amountDisplay, onStage, opts),
     (created) => created.txHash,
@@ -900,6 +902,7 @@ export async function claimSponsoredLink(
   try {
     return await runOperation(
       deps.session,
+      isFlowCancelled,
       {
         operationId: nextOperationId("paylink-claim"),
         flow: "paylink-claim",
@@ -1698,6 +1701,7 @@ export async function recoverSponsoredLink(
   const deps = await readyPaylinkDeps(input)
   return runOperation(
     deps.session,
+    isFlowCancelled,
     {
       operationId: nextOperationId("paylink-refund"),
       flow: "paylink-reclaim",
