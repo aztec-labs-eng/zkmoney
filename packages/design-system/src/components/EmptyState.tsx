@@ -1,8 +1,8 @@
 import { Icon } from "./Icon"
 
 export interface EmptyStateProps {
-  /** Glyph in the disc above the copy. */
-  icon: string
+  /** Glyph in the disc above the copy. Leave it out for a plain placeholder block with no disc. */
+  icon?: string
   /** Bold line under the disc. Leave it out for a one-line placeholder that shows only `body`. */
   title?: string
   body?: string
@@ -12,9 +12,11 @@ export interface EmptyStateProps {
 export function EmptyState({ icon, title, body }: EmptyStateProps) {
   return (
     <div className="zkm-empty-state">
-      <span className="zkm-empty-state__icon">
-        <Icon name={icon} size={24} />
-      </span>
+      {icon && (
+        <span className="zkm-empty-state__icon">
+          <Icon name={icon} size={24} />
+        </span>
+      )}
       {title && <p className="zkm-empty-state__title">{title}</p>}
       {body && <p className="zkm-empty-state__body">{body}</p>}
     </div>

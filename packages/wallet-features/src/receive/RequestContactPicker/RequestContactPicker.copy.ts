@@ -3,5 +3,5 @@ export default {
   request: "Request",
   search: "Search a @tag",
   recent: "Recent",
-  empty: "No one yet. Search a @tag above.",
+  empty: "No contacts yet. Search a @tag above.",
 } as const

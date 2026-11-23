@@ -243,7 +243,8 @@
   min-height: 48px;
   padding: 10px 12px;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--text-secondary) 55%, transparent);
+  border: none;
+  --field-edge: color-mix(in srgb, var(--text-secondary) 55%, transparent);
   border-radius: var(--radius-12);
   background: var(--surface-sheet);
   color: var(--text-primary);

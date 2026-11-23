@@ -11,6 +11,10 @@ control, such as a paste chip.
 While it is typed in, the box draws a 1px ring in the indigo accent (#5762EA), the
 `--shadow-field-focus` token. That ring is the one text-field focus in the wallet and also its
 keyboard focus indicator: `SearchField` draws it, and any other text box gets it by carrying the
-`zkm-field-focus` class, as the wallet's amount, address, tag, note and settings boxes do. On a
-`zkm-field-focus` box, the ring replaces the box's own border while the input inside has focus. A
-box in the error or valid state keeps its pink or green border inside the ring.
+`zkm-field-focus` class, as the wallet's amount, address, tag, note and settings boxes do.
+
+Every input draws its resting edge the same way: an inset 1px shadow in the `--field-edge` color,
+never a border, from the one shared rule in `styles.css` that covers `TextField`'s box,
+`SearchField` and every `zkm-field-focus` box. A box sets `--field-edge` (none means no edge), and
+focus adds the ring outside it, so a focused input keeps its size. A box in the error or valid state
+keeps its pink or green edge inside the ring.

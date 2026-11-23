@@ -19,10 +19,9 @@ export const NoRequests: Story = {
   },
 }
 
-/** One side of Requests empty: the message alone. */
+/** One side of Requests empty: the message alone, with no disc. */
 export const OneLine: Story = {
   args: {
-    icon: "arrow-up-down-line",
     body: "No requests waiting to be paid.",
   },
 }
