@@ -20,7 +20,7 @@ import {
 } from "../src/app/engine"
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
-import { createPaymentStage, type Inclusion } from "../src/app/paymentStage"
+import { createPaymentStage, type Ending, type Inclusion } from "../src/app/paymentStage"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
@@ -78,6 +78,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   send: () => Promise.resolve({ ...SENT, included: MINED }),
   createPaylink: () => Promise.resolve({ ...PAYLINK, included: MINED }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  watch: () => new Promise(() => {}),
   ...over,
 })
 
@@ -729,8 +730,6 @@ describe("engine payment stage", () => {
 
   it.each([
     { name: "in a block", inclusion: "mined", ends: { step: "settled", inBlock: true } },
-    // The page takes the next payment, with no word that this one is in a block.
-    { name: "given up on", inclusion: "unknown", ends: { step: "settled", inBlock: false } },
     {
       name: "dropped",
       inclusion: "dropped",
@@ -773,6 +772,103 @@ describe("engine payment stage", () => {
           since: expect.any(Number),
           txHash: SENT.txHash,
           ...ends,
+        }),
+      )
+      expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+    },
+  )
+
+  /** A send the page gives up on after five minutes, whose watch `end` ends. */
+  const givenUp = (over: Partial<OpenedAccount> = {}) => {
+    let end!: (ending: Ending) => void
+    const ended = new Promise<Ending>((resolve) => (end = resolve))
+    const sends = [
+      { ...SENT, included: Promise.resolve<Inclusion>("unknown") },
+      { ...SENT, included: MINED },
+    ]
+    const held = account({
+      send: () => Promise.resolve(sends.shift()!),
+      watch: (txHash) => (txHash === SENT.txHash ? ended : new Promise(() => {})),
+      ...over,
+    })
+    return { held, end }
+  }
+  const about = {
+    kind: "send",
+    amount: "5",
+    tag: "bob",
+    since: expect.any(Number),
+    txHash: SENT.txHash,
+  }
+
+  it("refuses a second payment while it watches a transaction it gave up on", async () => {
+    const { held, end } = givenUp()
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("send", PAYMENT)
+    // Wallet hears that no block has it yet, and the page still takes no payment.
+    await vi.waitFor(() =>
+      expect(slice(page)).toEqual({ ...about, step: "settled", inBlock: false }),
+    )
+    expect(await page.request("send", PAYMENT)).toEqual({
+      ok: false,
+      failure: { code: "operation.running" },
+    })
+    end("mined")
+    await vi.waitFor(async () =>
+      expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT }),
+    )
+  })
+
+  it("posts a transaction it gave up on once it is in a block, with the balance after it", async () => {
+    vi.useFakeTimers()
+    let reads = 0
+    const { held, end } = givenUp({
+      // The read after the block takes a second to land.
+      balance: () =>
+        ++reads === 1
+          ? Promise.resolve({ atomic: ATOMIC, symbol: "DAI", decimals: 18 })
+          : new Promise((resolve) =>
+              setTimeout(() => resolve({ atomic: 7n, symbol: "DAI", decimals: 18 }), 1_000),
+            ),
+    })
+    const page = (open = running(holding(held)))
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("signIn", SIGN_IN)
+    await vi.advanceTimersByTimeAsync(0)
+    await page.request("send", PAYMENT)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(slice(page)).toEqual({ ...about, step: "settled", inBlock: false })
+    end("mined")
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(slice(page)).toEqual({ ...about, step: "settled", inBlock: true })
+    const landed = page.states.filter((state) => {
+      const payment = state.account?.payment
+      return payment?.step === "settled" && payment.inBlock
+    })
+    expect(landed.map((state) => state.account?.balance?.atomic)).not.toContain(ATOMIC.toString())
+  })
+
+  it.each([
+    { ending: "dropped", detail: "dropped" },
+    { ending: "reverted", detail: "reverted" },
+  ] as const)(
+    "fails a transaction it gave up on once it is $ending, and then takes the next payment",
+    async ({ ending, detail }) => {
+      const { held, end } = givenUp()
+      const page = (open = running(holding(held)))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      await page.request("send", PAYMENT)
+      await vi.waitFor(() => expect(slice(page)).toMatchObject({ step: "settled", inBlock: false }))
+      end(ending)
+      await vi.waitFor(() =>
+        expect(slice(page)).toEqual({
+          ...about,
+          step: "failed",
+          during: "sent",
+          failure: { code: "tx.failed", detail: expect.stringContaining(detail) },
         }),
       )
       expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })

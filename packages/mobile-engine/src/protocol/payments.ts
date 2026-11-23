@@ -68,16 +68,16 @@ export type EnginePayment = {
       step: PaymentRunningStep
       /**
        * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a
-       * block, for up to five minutes, as it does after the page gave up waiting for that block.
+       * block, for up to five minutes.
        */
       waitsForLast?: true
     }
   /** The node has the transaction. It is not in a block yet. */
   | { step: "sent"; txHash: string }
   /**
-   * The page stopped waiting for a block, and takes the next payment. `inBlock` when the
-   * transaction is in one; false when the page gave up after five minutes, with the transaction
-   * neither in a block nor dropped.
+   * `inBlock` when the transaction is in a block, and the page takes the next payment. False once
+   * five minutes passed with the transaction neither in a block nor dropped: the page still watches
+   * it and takes no payment, until it is in one, settled again, or reverted or dropped, failed.
    */
   | { step: "settled"; txHash: string; inBlock: boolean }
   /** `during` is the step it failed in: a transaction the node dropped fails during `sent`. */

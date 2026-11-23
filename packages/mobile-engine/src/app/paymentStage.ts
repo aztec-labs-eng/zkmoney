@@ -9,6 +9,9 @@ import type { BusyWork, EngineFailure, EnginePayment, PaymentRunningStep } from 
  */
 export type Inclusion = "mined" | "reverted" | "dropped" | "unknown"
 
+/** How a transaction the node took ended: in a block, reverted in one, or dropped. */
+export type Ending = Exclude<Inclusion, "unknown">
+
 /** What the page learns about a payment, in the order it runs. */
 export type PaymentEvent =
   | { kind: "begin"; work: BusyWork; amount: string; tag?: string }
@@ -22,7 +25,10 @@ export type PaymentEvent =
   | { kind: "sent"; txHash: string }
   /** The sdk holds the payment for the last send's block, or stops holding it. */
   | { kind: "lastSend"; waiting: boolean }
-  /** The page stopped waiting for `txHash`'s block. */
+  /**
+   * How `txHash` ended, or `unknown` once five minutes passed with no word. The page then goes
+   * on watching it, and hears how it ended.
+   */
   | { kind: "included"; txHash: string; inclusion: Inclusion }
   | { kind: "failed"; failure: EngineFailure }
   /**
@@ -85,13 +91,19 @@ export function paymentTransition(
         ? { ...about(running), step: "sent", since: at, txHash: event.txHash }
         : current
     case "included": {
-      if (current?.step !== "sent" || current.txHash !== event.txHash) return current
-      const { txHash } = current
+      // Past five minutes with no word, the page goes on watching the transaction it gave up on.
+      const watched =
+        current?.step === "sent" ||
+        (current?.step === "settled" && !current.inBlock && event.inclusion !== "unknown")
+          ? current
+          : undefined
+      if (!watched || watched.txHash !== event.txHash) return current
+      const { txHash } = watched
       const failure = UNDONE[event.inclusion]
       return failure
-        ? { ...about(current), step: "failed", since: at, during: "sent", failure, txHash }
+        ? { ...about(watched), step: "failed", since: at, during: "sent", failure, txHash }
         : {
-            ...about(current),
+            ...about(watched),
             step: "settled",
             since: at,
             txHash,

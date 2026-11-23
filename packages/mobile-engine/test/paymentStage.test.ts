@@ -72,6 +72,16 @@ describe("payment transition", () => {
       from: at("settled", { txHash: HASH, inBlock: true }),
       event: { kind: "included", txHash: HASH, inclusion: "dropped" },
     },
+    {
+      name: "a second give-up",
+      from: at("settled", { txHash: HASH, inBlock: false }),
+      event: { kind: "included", txHash: HASH, inclusion: "unknown" },
+    },
+    {
+      name: "another transaction's block once it gave up",
+      from: at("settled", { txHash: HASH, inBlock: false }),
+      event: { kind: "included", txHash: "0x02", inclusion: "mined" },
+    },
   ] as { name: string; from?: EnginePayment; event: PaymentEvent }[])(
     "ignores $name",
     ({ from, event }) => {
@@ -121,6 +131,35 @@ describe("payment transition", () => {
       txHash: HASH,
     })
   })
+
+  it.each([
+    { inclusion: "mined", ends: { step: "settled", txHash: HASH, inBlock: true } },
+    {
+      inclusion: "dropped",
+      ends: {
+        step: "failed",
+        during: "sent",
+        failure: { code: "tx.failed", detail: expect.stringContaining("dropped") },
+        txHash: HASH,
+      },
+    },
+    {
+      inclusion: "reverted",
+      ends: {
+        step: "failed",
+        during: "sent",
+        failure: { code: "tx.failed", detail: expect.stringContaining("reverted") },
+        txHash: HASH,
+      },
+    },
+  ] as const)(
+    "takes a transaction it gave up on as $inclusion, once it ends",
+    ({ inclusion, ends }) => {
+      const gaveUp = at("settled", { txHash: HASH, inBlock: false })
+      const event = { kind: "included", txHash: HASH, inclusion } as const
+      expect(paymentTransition(gaveUp, event, AT)).toEqual({ ...SEND, since: AT, ...ends })
+    },
+  )
 
   it.each(["preparing", "passkey"] as const)(
     "leaves no payment when the sheet closes during %s",

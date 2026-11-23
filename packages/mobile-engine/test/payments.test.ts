@@ -287,6 +287,17 @@ describe("sending to a name", () => {
     expect(ended).toBe("mined")
     expect(states).toEqual([])
   })
+
+  it.each(["mined", "reverted", "dropped"] as const)(
+    "watches a transaction past the five minutes until it is %s",
+    async (ending) => {
+      // Ten minutes in the pool, then the ending.
+      const states: Receipt[] = [...Array<Receipt>(300).fill("pending"), ending]
+      const page = payments({ receipts: () => states.shift() ?? ending })
+      expect(await page.made.watch(SENT)).toBe(ending)
+      expect(page.waited()).toBe(600_000)
+    },
+  )
 })
 
 describe("a paylink", () => {

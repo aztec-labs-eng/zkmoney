@@ -332,9 +332,10 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * From a payment's request until its transaction is in a block. The sdk holds a send until
-   * the one before it is, and the app allows a signature for two minutes from the tap
-   * (docs/mobile/README.md, "Signing a payment"), so a payment that waited would outlast it.
+   * From a payment's request until its transaction is in a block, reverted in one or dropped, also
+   * past the five minutes after which the page tells the app no block has it yet. The sdk holds a
+   * send until the one before it is in a block, and the app allows a signature for two minutes
+   * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
    */
   let paying = false
   /**
@@ -354,7 +355,11 @@ export function createEngine(deps: EngineDeps): Engine {
     try {
       const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
       deps.payment.hear({ kind: "sent", txHash: made.txHash })
-      void included.then(async (inclusion) => {
+      void included.then(async (first) => {
+        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
+        if (first === "unknown")
+          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
+        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
         // The figure and the activity move only now. The app hears the block with the figure
         // after it, or without it once that read fails or runs past a poll.
         balance().refresh()
