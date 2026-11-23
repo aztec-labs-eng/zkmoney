@@ -26,7 +26,7 @@ import type { Address } from "viem"
 import { vi } from "vitest"
 import type { BackupAddDeps } from "../../src/features/backupPasskey/backupPasskeyAdd"
 import type { BackupFlowDeps } from "../../src/features/backupPasskey/backupPasskeyRuntime"
-import type { EntryConditions } from "../../src/features/backupPasskey/backupPasskeyEntry"
+import type { EntryConditions } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import type { BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
 

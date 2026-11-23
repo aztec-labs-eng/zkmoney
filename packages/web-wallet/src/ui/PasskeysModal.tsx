@@ -14,7 +14,7 @@ import type { AccountKeys, Row } from "../features/backupPasskey/accountKeys"
 import { BackupPasskeyHost } from "../features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost"
 import type { SheetFrom } from "../features/backupPasskey/backupFunnel"
 import { panelCopy } from "../features/backupPasskey/backupPasskeyCopy"
-import type { EntryAction } from "../features/backupPasskey/backupPasskeyEntry"
+import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupRotation } from "../features/backupPasskey/backupRotations"
 import {
   pendingRecord,
@@ -24,7 +24,7 @@ import {
 } from "../features/backupPasskey/backupScreen"
 import { useRotationDrive } from "../features/backupPasskey/rotationDrive"
 import { LeaveSheet } from "../features/backupPasskey/screens/LeaveSheet/LeaveSheet"
-import { hostSheetShows } from "../features/backupPasskey/screens/KeysScreen/keysSheet"
+import { hostSheetShows } from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/keysSheet"
 import { Modal } from "./Modal"
 import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"

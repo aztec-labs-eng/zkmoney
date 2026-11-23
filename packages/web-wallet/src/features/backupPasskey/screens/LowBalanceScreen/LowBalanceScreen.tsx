@@ -7,7 +7,7 @@ import { HIDDEN_BALANCE, usdAtomicFloor } from "../../../../ui/format"
 import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { reportBlockAction } from "../../backupFunnel"
 import type { BackupScreenProps } from "../../backupScreen"
-import copy from "./LowBalanceScreen.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/LowBalanceScreen/LowBalanceScreen.copy"
 
 /** B1 when a short balance is all that holds the add: what the add takes, and where to deposit. */
 export function LowBalanceScreen({ screen, actions }: BackupScreenProps<"lowBalance">) {

@@ -1,4 +1,4 @@
-import type { BackupRotationRecord } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@obsidion/front-core/headless"
 
 /**
  * Whether A1 lists the account's keys in place of the Passkeys modal's own list: the redesign is

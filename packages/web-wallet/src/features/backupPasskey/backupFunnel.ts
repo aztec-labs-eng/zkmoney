@@ -24,7 +24,10 @@ import { firstInTab } from "../../lib/trafficSource"
 import type { WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
-import type { EntryAction, EntryCondition } from "./backupPasskeyEntry"
+import type {
+  EntryAction,
+  EntryCondition,
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import type { HomeNudge } from "./backupReminder"
 import {
   blockedScreen,

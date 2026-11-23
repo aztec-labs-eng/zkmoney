@@ -43,7 +43,7 @@ import {
   type SheetFrom,
 } from "../backupFunnel"
 import { startBackupAdd } from "../backupPasskeyAdd"
-import type { EntryAction } from "../backupPasskeyEntry"
+import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupEntryFacts } from "../backupPasskeyFacts"
 import {
   buildBackupAddDeps,

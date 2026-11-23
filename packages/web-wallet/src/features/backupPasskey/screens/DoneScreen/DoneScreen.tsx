@@ -4,7 +4,7 @@ import { addCost } from "../../backupCost"
 import { failureLine } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
 import type { BackupKey, BackupSaved, BackupScreenProps } from "../../backupScreen"
-import copy from "./DoneScreen.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/DoneScreen/DoneScreen.copy"
 
 const ROLE = { "sign-up": copy.signUp, "backup": copy.backup, "unknown": copy.other } as const
 

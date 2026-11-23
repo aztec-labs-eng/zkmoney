@@ -203,7 +203,6 @@ export default migrated({
     "test/features/backupPasskey/backupNudge.test.tsx",
     "test/features/backupPasskey/accountHistory.test.ts",
     "test/features/savings/savingsEstimate.test.ts",
-    "test/features/backupPasskey/backupEntryGate.test.ts",
     "test/features/migration/upgrade/upgradePricing.test.ts",
     "test/features/backupPasskey/fundFitFlow.test.ts",
     "test/ui/moveSteps.test.tsx",

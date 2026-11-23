@@ -1,4 +1,4 @@
-import type { BackupLinkHold, ChunkFit } from "@obsidion/front-core"
+import type { BackupLinkHold, ChunkFit } from "@obsidion/front-core/headless"
 
 /** Where the user goes to clear a condition; `signOut` to sign in again with the first passkey. */
 export type EntryAction = "activity" | "deposit" | "migration" | "savings" | "signOut"

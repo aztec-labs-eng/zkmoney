@@ -10,7 +10,7 @@ import {
   type BackupMoveRow,
   type BackupScreenProps,
 } from "../../backupScreen"
-import trackerCopy from "../AddTracker/AddTracker.copy"
+import trackerCopy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import {
   AddTracker,
   closeAction,
@@ -19,7 +19,7 @@ import {
   type StepLine,
 } from "../AddTracker/AddTracker"
 import { DelayedSheet } from "../DelayedSheet/DelayedSheet"
-import copy from "./FinishScreen.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/FinishScreen/FinishScreen.copy"
 
 type Finish = BackupScreenProps<"finish">["screen"]
 

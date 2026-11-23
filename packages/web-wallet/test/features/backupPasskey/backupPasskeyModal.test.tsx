@@ -112,8 +112,8 @@ import {
   type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
-import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
+import unreadableCopy from "@obsidion/wallet-features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
+import approveCopy from "@obsidion/wallet-features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import {
   WebPasskeyIdentityMap,
   type AuthenticatorRecord,
@@ -131,8 +131,8 @@ import {
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
-import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
+import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
+import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 const { PasskeysModal } = await import("../../../src/ui/PasskeysModal")
 const { PasskeysSheet } = await import("../../../src/ui/PasskeysSheet/PasskeysSheet")

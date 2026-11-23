@@ -52,7 +52,7 @@ import {
   type EntryAction,
   type EntryBlock,
   type OpenEntryBlock,
-} from "./backupPasskeyEntry"
+} from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import type { EntryFacts } from "./backupPasskeyFacts"
 import type { FundFit } from "./fundFitFlow"
 

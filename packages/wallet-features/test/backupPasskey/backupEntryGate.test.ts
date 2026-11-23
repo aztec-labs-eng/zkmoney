@@ -2,7 +2,7 @@
 // The backup entry shows its open links only once every read is in, and fails closed on any that
 // failed: a move the replay missed would land after the switch, unclaimed.
 import { describe, expect, it } from "vitest"
-import { gatedLinks, type EntryReads } from "../../../src/features/backupPasskey/backupEntryGate"
+import { gatedLinks, type EntryReads } from "../../src/backupPasskey/backupEntryGate"
 
 const LINKS = { open: [] }
 const reads = (over: Partial<EntryReads<typeof LINKS>> = {}): EntryReads<typeof LINKS> => ({

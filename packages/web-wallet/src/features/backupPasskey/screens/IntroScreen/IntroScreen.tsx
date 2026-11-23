@@ -5,7 +5,7 @@ import { usdFromCents } from "../../../../ui/format"
 import { addCost, feeSplit } from "../../backupCost"
 import { reportIntroAnswered } from "../../backupFunnel"
 import type { BackupScreenProps, IntroCost } from "../../backupScreen"
-import copy from "./IntroScreen.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 
 /** The fee and its breakdown. */
 function costFacts({ funding, fixed }: IntroCost): Fact[] {

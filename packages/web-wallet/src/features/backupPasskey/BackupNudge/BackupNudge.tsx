@@ -10,7 +10,7 @@ import { useBackupRotation } from "../backupRotations"
 import { selectAddBadge } from "../backupScreen"
 import { minutes } from "../screens/AddTracker/AddTracker"
 import { useBackupNudge, useHomeNudge } from "../useBackupNudge"
-import copy from "./BackupNudge.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/BackupNudge/BackupNudge.copy"
 import styles from "./BackupNudge.module.css"
 
 /** A step under way: its card asks to go on, and can't be put off. */

@@ -2,8 +2,8 @@ import type {
   BackupRotationRecord,
   RerootCheckpoints,
   StoredRecoveryMetadata,
-} from "@obsidion/front-core"
-import { RootPasskeyRequiredError, WalletError } from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
+import { RootPasskeyRequiredError, WalletError } from "@obsidion/front-core/headless"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */

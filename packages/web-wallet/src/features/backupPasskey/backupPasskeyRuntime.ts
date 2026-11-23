@@ -105,7 +105,11 @@ import {
 } from "./backupMoveTokens"
 import { passkeyDeclined, type BackupAddDeps } from "./backupPasskeyAdd"
 import { fundingSummary } from "./backupPasskeyCopy"
-import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
+import {
+  rerootToPasskeySet,
+  sessionChanged,
+  type RerootDeps,
+} from "@obsidion/wallet-features/engine/backupPasskey/rerootToPasskeySet"
 import {
   publishRotationAddress,
   republishRotationAddress,

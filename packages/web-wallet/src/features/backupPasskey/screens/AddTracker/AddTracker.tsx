@@ -5,7 +5,7 @@ import { addCost } from "../../backupCost"
 import { failureLine, type BackupFailure } from "../../backupFailure"
 import { relandingCopy } from "../../backupPasskeyCopy"
 import type { BackupActions, BackupSaved, Tracked } from "../../backupScreen"
-import copy from "./AddTracker.copy"
+import copy from "@obsidion/wallet-features/backupPasskey/screens/AddTracker/AddTracker.copy"
 import styles from "./AddTracker.module.css"
 
 const MINUTE = 60_000

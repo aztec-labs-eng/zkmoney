@@ -37,7 +37,7 @@ import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import { useSession } from "../../session/session"
 import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
 import { useUpgradeLock } from "../migration/useUpgradeLock"
-import { gatedLinks } from "./backupEntryGate"
+import { gatedLinks } from "@obsidion/wallet-features/backupPasskey/backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
 import { moveCount, readMoveBalances, spendShapes, type MoveBalance } from "./backupMoveTokens"
 
