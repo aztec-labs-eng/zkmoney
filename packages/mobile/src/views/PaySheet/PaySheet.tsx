@@ -165,9 +165,9 @@ export function PaySheet({
   useEffect(() => {
     queue.current?.hear(account.payment, inFront)
   }, [account.payment, inFront])
+  // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
-    queue.current?.cancel()
-    onClose()
+    if (queue.current?.cancel() ?? true) onClose()
   }
 
   if (outcome?.kind === "link") {

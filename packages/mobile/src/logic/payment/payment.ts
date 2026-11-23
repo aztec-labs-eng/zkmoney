@@ -88,8 +88,11 @@ export function queuePayment(send: () => void) {
       waiting = false
       send()
     },
+    /** Stops the payment unless it has gone, and says whether it stopped it. */
     cancel() {
+      const stopped = waiting
       waiting = false
+      return stopped
     },
   }
 }
