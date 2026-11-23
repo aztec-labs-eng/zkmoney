@@ -5,8 +5,8 @@ import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
-import { sourceFromSipaKey } from "./capacitySources"
-import type { CapacitySource } from "./capacitySources"
+import { sourceFromSipaKey } from "@obsidion/wallet-features/limits/capacitySources"
+import type { CapacitySource } from "@obsidion/wallet-features/limits/capacitySources"
 import { useAboutLimitsCapacity } from "./useAboutLimitsCapacity"
 import { productLimitFacts, sponsorshipFacts } from "./aboutLimitsFacts"
 import type {
@@ -16,7 +16,7 @@ import type {
   SponsorshipFacts,
 } from "./aboutLimitsView"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
-import { SHEET_TITLE } from "./limitsCopy"
+import { SHEET_TITLE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { useDepositTokens } from "../sipa/useDepositTokens"
 
 /** The About limits sheet, drawn from the facts it is given. */

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { spottedFunds } from "../../../src/features/deposit/DepositScreen/spottedFunds"
+import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
 import { mainnetTokens } from "../../support/depositTokens"
 
 const { offered } = mainnetTokens()

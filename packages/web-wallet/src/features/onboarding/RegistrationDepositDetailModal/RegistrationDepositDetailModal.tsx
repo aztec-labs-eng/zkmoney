@@ -71,9 +71,9 @@ import {
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../../limits/capacitySources"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import {
   DepositLimitRows,
   type DepositTerms,

@@ -37,7 +37,10 @@ import { useSession } from "../../../../session/session"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import { useTargetCapacity } from "../../../deposit/targetCapacity"
 import { capacityShareWarning } from "../../../deposit/AddressCapacity"
-import { fundingCapacityView, type FundingCapacityView } from "../../../deposit/fundingCapacity"
+import {
+  fundingCapacityView,
+  type FundingCapacityView,
+} from "@obsidion/wallet-features/limits/fundingCapacity"
 import { OneTimeAddressWarning } from "../../../deposit/OneTimeAddressWarning"
 import { useWalletPromptStall } from "../../../../session/walletPrompt"
 import { WalletPromptNote } from "../../../deposit/WalletPromptNote/WalletPromptNote"
@@ -55,7 +58,7 @@ import copy from "./DepositAddress.copy"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
 import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
-import { formatPublicLimit } from "../../../limits/publicLimitWords"
+import { formatPublicLimit } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 type OverLimit = "public" | "protocol"
 

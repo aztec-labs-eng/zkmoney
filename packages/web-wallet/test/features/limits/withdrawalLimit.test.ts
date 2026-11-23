@@ -9,7 +9,7 @@ import {
   withdrawalLimitProblem,
   withdrawalLimitRefusal,
   withdrawalMaxAtomic,
-} from "../../../src/features/limits/withdrawalLimit"
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { LIMIT, LIMIT_USD } from "../../support/publicLimit"
 
 const LIMIT_ATOMIC = parseUnits(String(LIMIT), 18)

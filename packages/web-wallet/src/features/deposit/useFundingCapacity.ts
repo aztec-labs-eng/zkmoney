@@ -7,7 +7,11 @@ import type {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { fundingCapacityView, type FundingCapacityView, type FundingMode } from "./fundingCapacity"
+import {
+  fundingCapacityView,
+  type FundingCapacityView,
+  type FundingMode,
+} from "@obsidion/wallet-features/limits/fundingCapacity"
 import {
   depositCapacityStore,
   fundingEligibility,

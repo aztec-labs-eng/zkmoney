@@ -52,7 +52,10 @@ import { OperationHandOff } from "../operations/OperationHandOff"
 import { LocalPasskeyHint } from "../../ui/LocalPasskeyHint"
 import { Warning } from "../../ui/Warning"
 import { LimitReason } from "../limits/publicLimit"
-import { withdrawalLimitProblem, withdrawalLimitRefusal } from "../limits/withdrawalLimit"
+import {
+  withdrawalLimitProblem,
+  withdrawalLimitRefusal,
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useTxAmountCap } from "../token/useTxAmountCap"
 import { ChainIcon } from "../../ui/ChainIcon/ChainIcon"
 import { PickerList } from "../../ui/PickerList/PickerList"

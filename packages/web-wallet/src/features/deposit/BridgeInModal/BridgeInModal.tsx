@@ -17,7 +17,7 @@ import { PickerList } from "../../../ui/PickerList/PickerList"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import { fixedCents, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../../ui/format"
 import { coinFigure, displayDecimals } from "../../../ui/coinDecimals"
-import { groupedCents } from "../../../ui/groupedCents"
+import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
 import { AmountStep } from "../../../ui/flow/AmountStep/AmountStep"
@@ -60,7 +60,10 @@ import { UNKNOWN_CAPACITY } from "@obsidion/wallet-features/engine/deposit/fundi
 import { LimitNotice } from "../../limits/publicLimit"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { ScreeningNotice, useScreenedAddress } from "../../../ui/screening"
-import { usdFigureGrouped, type LimitProblem } from "../../limits/publicLimitWords"
+import {
+  usdFigureGrouped,
+  type LimitProblem,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** How deep each step sits, for the direction it swaps in from. */
 const STEP_DEPTH: Record<BridgeInStep, number> = {

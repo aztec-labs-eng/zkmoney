@@ -73,7 +73,7 @@ import { runOperation, type OperationHandle } from "@obsidion/wallet-features/op
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee, type WithdrawalPayout } from "./withdrawalFee"
 import type { PageChain } from "../../session/pageChain"

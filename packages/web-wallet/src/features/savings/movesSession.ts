@@ -71,7 +71,10 @@ import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelle
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"
-import { assertWithinWithdrawalLimit, sharesBurnLimitProblem } from "../limits/withdrawalLimit"
+import {
+  assertWithinWithdrawalLimit,
+  sharesBurnLimitProblem,
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { portalContract } from "@obsidion/front-core"
 import { l1ExitChannel, walletRecoverer, type MoveSendWatch } from "../withdraw/swapRecovery"

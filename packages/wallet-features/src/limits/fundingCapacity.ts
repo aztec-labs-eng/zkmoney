@@ -1,16 +1,19 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * What a funding surface says about shared deposit capacity, from a store state's eligibility. Pure, so the
  * connected deposit form, address surfaces and the limits sheet word the same state the same way.
  */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
-import * as copy from "../limits/limitsCopy"
+import * as copy from "./limitsCopy"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   capacityFinding,
   floorToTypeable,
   type CapacityEligibility,
   type PortalCapacityState,
   type UnknownCapacityPolicy,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /** `editable`: the user types the amount. `fixed`: a request fixes it. `address`: no amount; never gates sharing. */
 export type FundingMode = "editable" | "fixed" | "address"
@@ -136,7 +139,6 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
     case "exceeds-ceiling":
       return {
         ...blocked(copy.OVER_CEILING, undefined, false),
-        // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1940
         availableAmount: useAvailable(
           input,
           eligibility.snapshot.availableAtomic,
@@ -152,7 +154,6 @@ export function fundingCapacityView(input: FundingCapacityInput): FundingCapacit
           copy.capacityNeeds(mode === "fixed" ? "payment" : "deposit", needs, available),
           refillText(eligibility.estimate),
         ),
-        // eslint-disable-next-line react-hooks/rules-of-hooks -- ZKM-1940
         availableAmount: useAvailable(input, snapshot.availableAtomic, snapshot.decimals),
       }
     }

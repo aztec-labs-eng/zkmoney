@@ -23,7 +23,7 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { requireTupleField } from "../../config/oxideTuple"
 import { usdBalance } from "../../ui/format"
 import type { PageFacts } from "../../session/pageChain"
-import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
+import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import {

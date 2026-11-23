@@ -56,7 +56,7 @@ import {
   sharesBurnMax,
   withdrawalLimitProblem,
   withdrawalMaxAtomic,
-} from "../../limits/withdrawalLimit"
+} from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { apyPercent } from "../EarningsCalculator"
 import { moveOperationId } from "../movesSession"
 import { holdingRow, type HoldingRowView } from "../holdingRows"
@@ -68,7 +68,7 @@ import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
-import { usdFigureGrouped } from "../../limits/publicLimitWords"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 const QUOTE_DEBOUNCE_MS = 400
 

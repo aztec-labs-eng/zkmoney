@@ -57,7 +57,10 @@ import type { FundNote } from "./fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import type { DepositAddress, DepositTarget } from "@obsidion/wallet-features/sipa/depositTarget"
-import { usdFigureGrouped, type LimitProblem } from "../../limits/publicLimitWords"
+import {
+  usdFigureGrouped,
+  type LimitProblem,
+} from "@obsidion/wallet-features/limits/publicLimitWords"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

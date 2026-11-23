@@ -8,8 +8,8 @@ import {
   type ProductLimitFacts,
   type SponsorshipFacts,
 } from "../../../src/features/limits/aboutLimitsView"
-import { CAPACITY_LOW, CAPACITY_NONE } from "../../../src/features/limits/limitsCopy"
-import * as copy from "../../../src/features/limits/limitsCopy"
+import { CAPACITY_LOW, CAPACITY_NONE } from "@obsidion/wallet-features/limits/limitsCopy"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, grouped } from "../../support/publicLimit"
 
 const E18 = 10n ** 18n

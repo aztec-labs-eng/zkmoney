@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
-import type { QueryState } from "@obsidion/front-core"
+import type { QueryState } from "@obsidion/front-core/headless"
 import {
   balanceAccount,
   coinBalanceFigure,
   coinPricing,
   coinUsdRate,
   readValue,
-} from "../../../src/features/deposit/coinBalance"
+} from "../../src/deposit/coinBalance"
 
 const coins = [{ symbol: "USDC" }, { symbol: "USDT" }, { symbol: "DAI" }]
 const NOMINAL = { numerator: 1n, denominator: 1n }

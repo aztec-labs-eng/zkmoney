@@ -1,5 +1,5 @@
 import { zeroAddress, type Address } from "viem"
-import { coinPricing, type CoinPricing } from "../deposit/coinBalance"
+import { coinPricing, type CoinPricing } from "@obsidion/wallet-features/deposit/coinBalance"
 import type { BridgeOutChain } from "./bridgeOutQuote"
 
 /** Where a picker row reads the recipient's balance of the coin that lands. */
