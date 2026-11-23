@@ -1,11 +1,16 @@
-// Draws before the Aztec stack loads, then loads it a step at a time, so a hang or a throw at
-// load shows on screen.
+// Draws before the Aztec stack loads, then loads it and the wallet a step at a time, so a hang
+// or a throw at load shows on screen.
 import { useEffect, useState, type ComponentType } from "react"
 import { ScrollView, Text } from "react-native"
 
 const STEPS: [string, () => unknown][] = [
   ["@aztec-foundation/react-native", () => require("@aztec-foundation/react-native")],
-  ["smoke screen and @aztec-labs stack", () => require("./TokenSmoke").default],
+  ...((process.env.EXPO_PUBLIC_RN_SMOKE === "true"
+    ? [["smoke screen and @aztec-labs stack", () => require("../smoke/TokenSmoke").default]]
+    : [
+        ["wallet engine", () => require("../engine/hermesEngine").startHermesEngine()],
+        ["app", () => require("../../App").default],
+      ]) as [string, () => unknown][]),
 ]
 
 // A fatal JS error shows on screen instead of aborting the app.
@@ -36,13 +41,13 @@ export default function SmokeBoot() {
       say(`loading ${name}…`)
       setTimeout(() => {
         const start = Date.now()
-        try {
-          const loaded = load()
-          say(`loaded ${name} in ${((Date.now() - start) / 1000).toFixed(1)}s`)
-          run(i + 1, loaded)
-        } catch (e) {
-          say(`FAIL ${name}: ${describe(e)}`)
-        }
+        new Promise((done) => done(load())).then(
+          (loaded) => {
+            say(`loaded ${name} in ${((Date.now() - start) / 1000).toFixed(1)}s`)
+            run(i + 1, loaded)
+          },
+          (e: unknown) => say(`FAIL ${name}: ${describe(e)}`),
+        )
       }, 300)
     }
     run(0, undefined)
@@ -51,7 +56,7 @@ export default function SmokeBoot() {
   if (Screen) return <Screen />
   return (
     <ScrollView style={{ flex: 1, backgroundColor: "#fff" }} contentContainerStyle={{ padding: 16, paddingTop: 70 }}>
-      <Text style={{ fontSize: 18, fontWeight: "600" }}>Aztec RN smoke: starting</Text>
+      <Text style={{ fontSize: 18, fontWeight: "600" }}>Starting</Text>
       {lines.map((line, i) => (
         <Text key={i} selectable style={{ fontFamily: "Menlo", fontSize: 11, marginTop: 4 }}>
           {line}

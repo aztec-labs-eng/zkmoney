@@ -1,11 +1,5 @@
 import { registerRootComponent } from "expo"
 
-// EXPO_PUBLIC_RN_SMOKE runs Aztec's stack in Hermes, in place of the wallet.
-if (process.env.EXPO_PUBLIC_RN_SMOKE === "true") {
-  registerRootComponent(require("./src/smoke/SmokeBoot").default)
-} else {
-  require("./src/engine/hermesEngine")
-    .startHermesEngine()
-    .catch((e: unknown) => console.error("[engine] did not start", e))
-  registerRootComponent(require("./App").default)
-}
+// Loads Aztec's stack, then the wallet engine and the app, or the smoke screen with
+// EXPO_PUBLIC_RN_SMOKE, showing each step and any error on screen.
+registerRootComponent(require("./src/boot/StackBoot").default)
