@@ -77,21 +77,38 @@ export function spendable(
 
 /**
  * A payment the person confirmed, which `send` asks the page for once: when the last payment has
- * ended, and the app is in front, where the passkey can ask. Once cancelled, it never sends.
+ * ended, and the app is in front, where the passkey can ask. When the last payment it waited on
+ * failed, it holds until the person sends it anyway. Once cancelled, it never sends.
  */
 export function queuePayment(send: () => void) {
-  let waiting = true
+  let state: "waiting" | "held" | "sendAnyway" | "gone" = "waiting"
+  /** It saw the last payment run, so that payment's failure is news to the person. */
+  let waited = false
   return {
-    /** Where the last payment stands, and whether the app is in front. */
-    hear(last: EnginePayment | undefined, inFront: boolean) {
-      if (!waiting || !inFront || holdsNext(last)) return
-      waiting = false
+    /**
+     * Where the last payment stands, and whether the app is in front. Says whether the payment is
+     * held because the last one failed while it waited.
+     */
+    hear(last: EnginePayment | undefined, inFront: boolean): boolean {
+      if (state === "waiting" && holdsNext(last)) {
+        waited = true
+        return false
+      }
+      if (state === "waiting" && waited && last?.step === "failed") state = "held"
+      if (state === "held") return true
+      if (state === "gone" || !inFront) return false
+      state = "gone"
       send()
+      return false
+    },
+    /** Lets a held payment go, still only once the app is in front. */
+    sendAnyway() {
+      if (state === "held") state = "sendAnyway"
     },
     /** Stops the payment unless it has gone, and says whether it stopped it. */
     cancel() {
-      const stopped = waiting
-      waiting = false
+      const stopped = state !== "gone"
+      state = "gone"
       return stopped
     },
   }

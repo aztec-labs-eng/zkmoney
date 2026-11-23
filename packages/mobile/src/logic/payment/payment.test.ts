@@ -148,6 +148,37 @@ test("a payment whose sheet closed while it waited never goes", () => {
   assert.equal(asked(), 0)
 })
 
+test("a payment whose last one failed while it waited holds, and goes only if sent anyway", () => {
+  // A failure while it proves, and a transaction the node dropped or that reverted.
+  for (const lost of [failed("proving"), failed("sent")]) {
+    const { queue, asked } = confirmed()
+    assert.equal(queue.hear(at("proving"), true), false)
+    assert.equal(queue.hear(lost, true), true)
+    // The state comes again, and the app leaves and returns: Wallet keeps the failure.
+    queue.hear(lost, true)
+    queue.hear(lost, false)
+    assert.equal(queue.hear(lost, true), true)
+    assert.equal(asked(), 0)
+    // Sent anyway, it still asks only in front, and once.
+    queue.sendAnyway()
+    queue.hear(lost, false)
+    assert.equal(asked(), 0)
+    queue.hear(lost, true)
+    queue.hear(lost, true)
+    assert.equal(asked(), 1)
+  }
+})
+
+test("a held payment closed instead never goes", () => {
+  const { queue, asked } = confirmed()
+  queue.hear(SENT, true)
+  queue.hear(failed("sent"), true)
+  assert.equal(queue.cancel(), true)
+  queue.sendAnyway()
+  queue.hear(failed("sent"), true)
+  assert.equal(asked(), 0)
+})
+
 test("closing a sheet says whether it stopped a payment that had not gone", () => {
   const waiting = confirmed()
   waiting.queue.hear(SENT, true)

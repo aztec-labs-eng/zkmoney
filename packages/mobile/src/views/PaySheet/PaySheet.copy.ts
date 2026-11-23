@@ -46,6 +46,12 @@ export const copy = {
     slowWhy: "The first payment after you sign in takes the longest.",
     /** What VoiceOver calls the button that closes the sheet while it waits for the last payment. */
     close: "Close",
+    /** The last payment failed while this one waited for it: it goes only if sent anyway. */
+    held: {
+      title: "Your last payment didn't go through",
+      send: "Send anyway",
+      cancel: "Cancel",
+    },
   },
   ready: {
     title: "Paylink ready",

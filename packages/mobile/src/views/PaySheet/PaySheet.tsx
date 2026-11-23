@@ -92,6 +92,8 @@ export function PaySheet({
   /** When the person confirmed, while the page holds the payment until the last one lands. */
   const [waitingSince, setWaitingSince] = useState<number>()
   const queue = useRef<QueuedPayment>(undefined)
+  /** The last payment failed while this one waited, so it goes only if the person says so. */
+  const [held, setHeld] = useState(false)
   /** When the sheet asked the page for the payment, while the page pays. */
   const [askedAt, setAskedAt] = useState<number>()
   const working = askedAt !== undefined
@@ -158,13 +160,19 @@ export function PaySheet({
   const onConfirm = () => {
     if (!request) return
     setFailure(undefined)
+    setHeld(false)
     setWaitingSince(Date.now())
     queue.current = queuePayment(() => void send(request))
     queue.current.hear(account.payment, inFront)
   }
   useEffect(() => {
-    queue.current?.hear(account.payment, inFront)
+    if (queue.current?.hear(account.payment, inFront)) setHeld(true)
   }, [account.payment, inFront])
+  const sendAnyway = () => {
+    queue.current?.sendAnyway()
+    setHeld(false)
+    queue.current?.hear(account.payment, inFront)
+  }
   // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
   const cancel = () => {
     if (queue.current?.cancel() ?? true) onClose()
@@ -193,7 +201,11 @@ export function PaySheet({
   if (waitingSince !== undefined) {
     return (
       <Sheet onClose={cancel}>
-        <Wait beat="landing" since={waitingSince} what={what} paused={false} onClose={cancel} />
+        {held ? (
+          <Held what={what} onSend={sendAnyway} onCancel={cancel} />
+        ) : (
+          <Wait beat="landing" since={waitingSince} what={what} paused={false} onClose={cancel} />
+        )}
       </Sheet>
     )
   }
@@ -347,6 +359,45 @@ function Wait({
         )}
       </View>
       {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
+    </View>
+  )
+}
+
+/**
+ * The last payment failed while this one waited for it. Wallet keeps that failure, and this payment
+ * goes only if the person sends it anyway.
+ */
+function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCancel(): void }) {
+  const styles = useStyles()
+  const { title, send, cancel } = copy.wait.held
+  // VoiceOver's focus was on the sheet's wait, which is gone.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(title)
+  }, [title])
+  return (
+    <View style={styles.wait}>
+      <View style={styles.close}>
+        <RoundButton
+          icon="close"
+          iconSize={18}
+          size={size.sheetButton}
+          label={copy.wait.close}
+          onPress={onCancel}
+        />
+      </View>
+      <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
+        <Disc icon="alert" tone="bad" size={size.waitMark} />
+        <Text variant="heading" align="center">
+          {title}
+        </Text>
+        <Text variant="caption" tone="secondary" align="center">
+          {what}
+        </Text>
+      </View>
+      <View style={styles.submit}>
+        <Button title={send} onPress={onSend} />
+        <Button buttonStyle="secondary" title={cancel} onPress={onCancel} />
+      </View>
     </View>
   )
 }
