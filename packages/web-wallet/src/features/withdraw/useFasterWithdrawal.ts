@@ -8,6 +8,7 @@ import {
   type BurnDurations,
   type Service,
   type WithdrawalSpeedupEstimate,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
@@ -16,7 +17,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { SWAP_QUOTE_MAX_AGE_MS } from "./swapQuotes"
 import { burnLanding } from "./burnTiming"
-import { useSession, type Session } from "../../session/session"
+import { useSession } from "../../session/session"
 
 /** A tip that saves less than this for certain is not worth paying. */
 export const FASTER_WITHDRAWAL_MIN_SPEEDUP_SECONDS = 60

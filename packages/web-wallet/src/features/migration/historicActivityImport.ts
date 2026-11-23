@@ -9,6 +9,7 @@ import {
   importHistoricContacts,
   savingsHoldingRef,
   task,
+  type Session,
 } from "@obsidion/front-core"
 import type {
   Contacts,
@@ -18,7 +19,6 @@ import type {
   Service,
 } from "@obsidion/front-core"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
-import type { Session, SessionDeps } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 
 // eslint-disable-next-line no-restricted-syntax -- ZKM-1625
@@ -30,7 +30,7 @@ export interface HistoricSource {
   read(): Promise<RetiredDatabase>
 }
 
-type ImportSession = Pick<SessionDeps, "device" | "namespace" | "sessionLock"> &
+type ImportSession = Pick<Session, "device" | "namespace" | "sessionLock"> &
   Pick<Session, "transfers" | "sipaDeposits" | "withdrawals" | "moves" | "page">
 
 /** This browser's retired databases, or `from` in their place. */

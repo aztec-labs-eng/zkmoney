@@ -1,5 +1,5 @@
 import { runOperation, type OperationHandle } from "../operations/operations"
-import type { Session } from "../../session/session"
+import type { Session } from "@obsidion/front-core"
 import { linkIdentity } from "./linkIdentity"
 
 /** A link's burn to L1 under the link's one operation: a second burn of the link is refused. */

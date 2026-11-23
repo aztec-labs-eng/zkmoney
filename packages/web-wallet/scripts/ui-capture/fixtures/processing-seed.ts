@@ -1,7 +1,6 @@
-import type { SipaDepositFields } from "@obsidion/front-core"
+import type { SipaDepositFields, Session } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { currentRegistration } from "@obsidion/front-core"
-import type { Session } from "../../../src/session/session"
 import { DEMO_L1_TOKEN, DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
 import { putRegistration, seedRegistration } from "./registration-seed"
 import { ROLLUP, SIPA, field } from "./data"

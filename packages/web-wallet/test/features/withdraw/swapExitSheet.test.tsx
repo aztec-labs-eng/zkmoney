@@ -12,10 +12,10 @@ import {
   type MoveQuote,
   type MoveRecord,
   type WithdrawalRecord,
+  type Session,
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import { l1ExitChannel, type MoveSendWatch } from "../../../src/features/withdraw/swapRecovery"
-import type { Session } from "../../../src/session/session"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { moveRecord } from "../../support/moves"
 import { testScreenings } from "../../support/page"

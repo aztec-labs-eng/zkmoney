@@ -50,6 +50,9 @@ import {
   within,
   WalletError,
   withdrawalFailure,
+  accountKitOf,
+  type AccountKit,
+  type Session,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -67,7 +70,6 @@ import { tokenMetadata } from "../sipa/loadDepositFacts"
 import { portalDomainOfToken } from "@obsidion/front-core"
 import { usdBalance } from "../../ui/format"
 import { isFlowCancelled, runOperation, type OperationHandle } from "../operations/operations"
-import { accountKitOf, type AccountKit, type Session } from "../../session/session"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"

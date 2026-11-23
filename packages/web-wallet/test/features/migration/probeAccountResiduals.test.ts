@@ -1,4 +1,4 @@
-import type { Session } from "../../../src/session/session"
+import type { Session } from "@obsidion/front-core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { assignReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"

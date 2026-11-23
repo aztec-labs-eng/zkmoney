@@ -316,6 +316,7 @@
   "packages/web-wallet/test/removeRequestLinkModal.test.tsx",
   "packages/web-wallet/test/runIntraRollupMigration.test.ts",
   "packages/web-wallet/test/secondDeviceRescan.test.ts",
+  "packages/web-wallet/test/session/subscriptionChecks.test.ts",
   "packages/web-wallet/test/sipaBroadcastState.test.ts",
   "packages/web-wallet/test/teeSignerNotice.test.tsx",
   "packages/web-wallet/test/trafficSource.test.ts",

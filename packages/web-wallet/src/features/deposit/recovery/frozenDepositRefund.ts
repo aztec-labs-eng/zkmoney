@@ -5,10 +5,9 @@
  */
 import type { Address } from "viem"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
-import type { SipaDeposit } from "@obsidion/front-core"
+import type { SipaDeposit, Session } from "@obsidion/front-core"
 import type { FrozenRefundCandidate } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import type { Session } from "../../../session/session"
 import { createWebMetadataMigration } from "../../migration/createWebMetadataMigration"
 import {
   noteOldVersionWithdrawn,

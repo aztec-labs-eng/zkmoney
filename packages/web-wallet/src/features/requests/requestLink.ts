@@ -6,7 +6,7 @@
  * the accountless surface must reject it (token pairing is unverifiable).
  */
 import { formatUnits } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core"
+import type { RequestInlinePacket, Requests } from "@obsidion/front-core"
 
 export type RequestLinkProblem = "expired" | "wrongNetwork" | "wrongToken" | "legacyUnverifiable"
 
@@ -31,4 +31,10 @@ export function validateRequestPacket(
 export function requestAmountDisplay(packet: RequestInlinePacket): string {
   if (packet.amountAtomic <= 0n) return ""
   return formatUnits(packet.amountAtomic, packet.tokenDecimals ?? 6)
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    requests: Requests
+  }
 }

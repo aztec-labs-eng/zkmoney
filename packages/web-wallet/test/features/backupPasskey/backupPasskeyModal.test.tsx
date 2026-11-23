@@ -111,6 +111,7 @@ import {
   type MemoryBackend,
   type QueryState,
   type Store,
+  type Session,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
@@ -132,7 +133,6 @@ import {
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import type { Session } from "../../../src/session/session"
 import { holdCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import introCopy from "../../../src/features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "../../../src/features/backupPasskey/screens/KeysScreen/KeysScreen.copy"

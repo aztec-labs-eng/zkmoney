@@ -25,6 +25,7 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
+import type { Claims } from "./claims"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
@@ -159,3 +160,10 @@ export const chainPass =
         ),
     }
   }
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    claims: Claims
+    paylinkSweep: Omit<PaylinkSweep, "task">
+  }
+}

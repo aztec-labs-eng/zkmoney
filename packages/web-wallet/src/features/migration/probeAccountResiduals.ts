@@ -15,6 +15,7 @@ import {
   linkedActivity,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
+  type Session,
 } from "@obsidion/front-core"
 import {
   detectHistoricDeployments,
@@ -27,7 +28,6 @@ import {
 import { l1MulticallClient } from "../../config/oxideTuple"
 import { webStorage } from "../../platform/storage/WebStorageAdapter"
 import type { PageChain } from "../../session/pageChain"
-import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
 import { isReadableSource, sourceChain } from "./historicTokenContext"

@@ -7,6 +7,7 @@ import {
   fundingLocalId,
   persistedRotation,
   RootPasskeyRequiredError,
+  type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@oxide/l1-contracts"
 import {
@@ -28,7 +29,7 @@ import {
   DepositReadError,
   EmptyDepositError,
 } from "../../../src/features/deposit/depositReadErrors"
-import { closeSession, type Session } from "../../../src/session/session"
+import { closeSession } from "../../../src/session/session"
 import {
   OWNER as RECORD_OWNER,
   PLAN,

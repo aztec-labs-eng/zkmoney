@@ -1,5 +1,5 @@
 import type { ObsidionAccount, TokenService } from "@obsidion/sdk"
-import type { Session } from "../../session/session"
+import type { Session } from "@obsidion/front-core"
 
 /** The service of one L2 token for one account, shared by every reader. */
 export function l2TokenService(

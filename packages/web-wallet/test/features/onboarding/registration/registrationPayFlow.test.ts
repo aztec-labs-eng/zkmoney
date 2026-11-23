@@ -20,6 +20,7 @@ import {
   registrationPayment,
   UNKNOWN_HASH_MS,
   unresolvedSendState,
+  type Session,
 } from "@obsidion/front-core"
 import { FakeTransferNode } from "../../../../../front-core/test/engine/fakeTransferNode"
 import {
@@ -28,7 +29,7 @@ import {
   type PayInputs,
 } from "../../../../src/features/onboarding/steps/DepositAddress/registrationPayFlow"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
-import { closeSession, type Session } from "../../../../src/session/session"
+import { closeSession } from "../../../../src/session/session"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { tokenOption } from "../../../support/depositTokens"

@@ -14,11 +14,12 @@ import {
   type OperationRecord,
   type Operations,
   type RecordSet,
+  type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { useState } from "react"
-import { openedSession, useSession, type Session } from "../../session/session"
+import { openedSession, useSession } from "../../session/session"
 import { flowCopy } from "./operationCopy"
 
 /** Named as the analytics `flow` prop, so events about an operation forward as they are. */

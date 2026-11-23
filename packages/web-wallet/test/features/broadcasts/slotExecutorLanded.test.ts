@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { broadcastJob, fixed, type SipaDepositFields } from "@obsidion/front-core"
+import {
+  broadcastJob,
+  fixed,
+  type SipaDepositFields,
+  openSession as buildSession,
+} from "@obsidion/front-core"
 import { slotExecutor } from "../../../src/features/broadcasts/slotExecutor"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import {
-  closeSession,
-  namespaceOf,
-  openSession as buildSession,
-} from "../../../src/session/session"
+import { closeSession, namespaceOf } from "../../../src/session/session"
 import { testPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"

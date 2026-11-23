@@ -1,6 +1,6 @@
-import { bestEffort, readIdentity, stageIdentity } from "@obsidion/front-core"
+import { bestEffort, readIdentity, stageIdentity, type Session } from "@obsidion/front-core"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { activeNamespace, servesAnotherAccount, type Session } from "./session"
+import { activeNamespace, servesAnotherAccount } from "./session"
 import { stillCommitted } from "./stillCommitted"
 
 /**
