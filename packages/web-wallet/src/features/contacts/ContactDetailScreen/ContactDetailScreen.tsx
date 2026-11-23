@@ -21,15 +21,18 @@ import { useStore } from "@obsidion/front-core/react"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
+  ActionPill,
+  avatarColors,
+  BackButton,
   DateDivider,
   DropdownMenu,
   DropdownMenuList,
-  MenuList,
-  MenuListRow,
-  PillButton,
   GradientText,
   IdentityPill,
+  MenuList,
+  MenuListRow,
   PaymentBubble,
+  PillButton,
   PrimaryGradientButton,
   PrivacyRating,
   SheetDragHandle,
@@ -37,7 +40,6 @@ import {
   TextField,
   TopNavIconButton,
   TwoPartyAmountCard,
-  avatarColors,
   type DropdownMenuItem,
   type PaymentBubbleAction,
 } from "@obsidion/web-ds"
@@ -460,7 +462,7 @@ function ContactDetail() {
   const bar = (children?: ReactNode) => (
     <div className={styles.bar}>
       <span className={styles.who}>
-        <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
+        <BackButton label={copy.back} onClick={back} />
         {children}
       </span>
     </div>
@@ -544,11 +546,42 @@ function ContactDetail() {
         } satisfies WithdrawLocationState,
       }),
     )
+  const barActions = (
+    <>
+      {rating && (
+        <PrivacyRating
+          variant="pill"
+          tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
+          label={badgeCopy.level[rating.level]}
+          hideLabel={phone}
+          ariaLabel={fmt(copy.privacy, {
+            level: badgeCopy.level[rating.level],
+            rated: badgeCopy.rated,
+          })}
+          onClick={() => setExplainerOpen(true)}
+        />
+      )}
+      {menuItems.length > 0 &&
+        (phone ? (
+          moreButton
+        ) : (
+          <DropdownMenu
+            id="contact-menu"
+            ariaLabel={copy.menu.more}
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            items={menuItems}
+          >
+            {moreButton}
+          </DropdownMenu>
+        ))}
+    </>
+  )
   return (
     <div className={styles.page} ref={setPanel} data-testid="contact-page">
       <div className={styles.bar}>
         <span className={styles.who}>
-          <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
+          <BackButton label={copy.back} onClick={back} />
           <IdentityPill
             avatar={
               <ContactKindAvatar
@@ -562,35 +595,12 @@ function ContactDetail() {
             subtitle={subtitle}
           />
         </span>
-        <span className={styles.barActions}>
-          {rating && (
-            <PrivacyRating
-              variant="pill"
-              tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
-              label={badgeCopy.level[rating.level]}
-              hideLabel={phone}
-              ariaLabel={fmt(copy.privacy, {
-                level: badgeCopy.level[rating.level],
-                rated: badgeCopy.rated,
-              })}
-              onClick={() => setExplainerOpen(true)}
-            />
-          )}
-          {menuItems.length > 0 &&
-            (phone ? (
-              moreButton
-            ) : (
-              <DropdownMenu
-                id="contact-menu"
-                ariaLabel={copy.menu.more}
-                open={menuOpen}
-                onClose={() => setMenuOpen(false)}
-                items={menuItems}
-              >
-                {moreButton}
-              </DropdownMenu>
-            ))}
-        </span>
+        {/* A phone groups the ring and the more button in one pill (Figma 2643:55394). */}
+        {phone ? (
+          <ActionPill>{barActions}</ActionPill>
+        ) : (
+          <span className={styles.barActions}>{barActions}</span>
+        )}
       </div>
 
       {!saved && (

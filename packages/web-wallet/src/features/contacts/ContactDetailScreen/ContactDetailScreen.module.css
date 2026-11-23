@@ -8,10 +8,14 @@
   max-width: var(--shell-content-width);
   min-height: 0;
 }
-/* The page ends at the window, so only its thread scrolls. */
-@media (min-width: 641px) {
+/* The page ends at the window, so only its thread scrolls, under a header and above actions that
+   sit on the page's own background (Figma 2643:55394). */
+:global(.ww-content):has(> .page) {
+  height: 100%;
+}
+@media (max-width: 640px) {
   :global(.ww-content):has(> .page) {
-    height: 100%;
+    padding-bottom: max(var(--space-28), var(--ww-safe-area-bottom));
   }
 }
 .bar {
@@ -78,24 +82,8 @@
 }
 @media (max-width: 640px) {
   .bar {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin: calc(-1 * var(--space-16)) calc(-1 * var(--space-24)) 0;
-    padding: var(--space-16) var(--space-24);
+    padding-bottom: 0;
     border-bottom: none;
-    background: linear-gradient(to bottom, var(--surface-dark) 70%, transparent);
-  }
-  .thread {
-    overflow-y: visible;
-  }
-  .foot {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
-    margin: 0 calc(-1 * var(--space-24));
-    padding: var(--space-16) var(--space-24) calc(var(--space-16) + var(--ww-safe-area-bottom));
-    background: linear-gradient(to top, var(--surface-dark) 70%, transparent);
   }
 }
 .chatUnsavedError {

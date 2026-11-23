@@ -17,6 +17,7 @@ import {
   ActiveFilters,
   ActivityFeedSkeleton,
   CountBadge,
+  EmptyState,
   MenuList,
   MenuListRow,
   PageHeader,
@@ -330,9 +331,7 @@ function Activity({ pages }: { pages: TransferPages }) {
         <PageEnd key={page.records.length} onReach={pages.more} />
       )}
       {hydrated && list.items.length === 0 && (
-        <div className="ww-empty">
-          <span>{applied.length > 0 ? copy.noMatch : copy.empty}</span>
-        </div>
+        <EmptyState body={applied.length > 0 ? copy.noMatch : copy.empty} />
       )}
     </div>
   )

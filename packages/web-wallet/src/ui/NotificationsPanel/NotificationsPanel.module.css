@@ -51,14 +51,9 @@
   overflow-y: auto;
   padding: 8px;
 }
-:is(:global(.ww-shell), :global(.ww-invite)) .notificationsEmpty {
-  margin: 0;
-  padding: 24px;
-  text-align: center;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
-:is(:global(.ww-shell), :global(.ww-invite)) .notificationsBody {
+:is(:global(.ww-shell), :global(.ww-invite))
+  :is(:global(.ww-shell), :global(.ww-invite))
+  .notificationsBody {
   flex: 1;
   min-width: 0;
   display: flex;

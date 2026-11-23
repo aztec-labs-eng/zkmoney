@@ -3,16 +3,17 @@ import { useNavigate } from "react-router-dom"
 import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import type { PaymentRequest } from "@obsidion/front-core"
 import {
+  avatarColors,
   AvatarStack,
+  BackButton,
   CountBadge,
+  EmptyState,
   GradientInitialAvatar,
   Icon,
   InfoBox,
   MenuList,
   MenuListRow,
   PillButton,
-  TopNavIconButton,
-  avatarColors,
 } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
 import copy from "./NonContactRequestsScreen.copy"
@@ -152,7 +153,7 @@ export function NonContactRequestsScreen() {
   return (
     <div className={styles.page} data-testid="non-contact-requests">
       <div className={styles.head}>
-        <TopNavIconButton icon="chevron-left" ariaLabel={copy.back} onClick={back} />
+        <BackButton label={copy.back} onClick={back} />
         <h1 className={styles.title}>{copy.title}</h1>
         {requests.length > 0 && (
           <PillButton
@@ -198,7 +199,7 @@ export function NonContactRequestsScreen() {
           ))}
         </MenuList>
       ) : (
-        <p className={styles.empty}>{allowed ? copy.empty.allowed : copy.empty.off}</p>
+        <EmptyState body={allowed ? copy.empty.allowed : copy.empty.off} />
       )}
       <MenuList ariaLabel={copy.settingsLabel}>
         <MenuListRow

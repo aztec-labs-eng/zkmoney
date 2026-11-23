@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import {
   ConfirmationSheetDetailRow,
+  EmptyState,
   GradientSpinner,
   GradientText,
   Icon,
@@ -100,7 +101,7 @@ export function AccountHistorySheet({ onClose }: { onClose: () => void }) {
             <Status status={history.status} check={check} move={move} amount={amount} />
           </>
         ) : (
-          <p className={`ww-sheet__note ${styles.note}`}>{copy.empty}</p>
+          <EmptyState body={copy.empty} />
         )}
       </div>
     </Modal>

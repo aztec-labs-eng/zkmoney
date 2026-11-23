@@ -10,12 +10,6 @@
   flex-direction: column;
   gap: var(--space-6);
 }
-.empty {
-  padding: var(--space-16) 0;
-  font-size: var(--font-size-14);
-  color: var(--text-secondary);
-  text-align: center;
-}
 .cta {
   display: flex;
   flex-direction: column;

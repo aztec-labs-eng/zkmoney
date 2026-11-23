@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import type { ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
-import { ContactRow, GradientText, Icon, avatarColors } from "@obsidion/web-ds"
+import { avatarColors, ContactRow, EmptyState, GradientText, Icon } from "@obsidion/web-ds"
 import { PaylinkInfoModal, shownVariant } from "../../paylink/PaylinkInfoModal"
 import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
@@ -95,7 +95,9 @@ export function SendScreen() {
         <div className="ww-contacts__section">
           <span className="ww-contacts__label">{copy.recent}</span>
           {recent.length === 0 ? (
-            <span className={`ww-contacts__label ww-contacts__empty ${pending}`}>{copy.empty}</span>
+            <div className={pending}>
+              <EmptyState body={copy.empty} />
+            </div>
           ) : (
             <div className={`ww-contacts__group ${pending}`}>
               {recent.map((c) => {

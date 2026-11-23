@@ -1,4 +1,4 @@
-import { Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
+import { EmptyState, Icon, Spinner, TopNavIconButton } from "@obsidion/web-ds"
 import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import {
@@ -368,7 +368,7 @@ export function NotificationsPanel({
         </span>
       </div>
       <div className={styles.notificationsList}>
-        {rows.length === 0 && <p className={styles.notificationsEmpty}>{copy.panel.empty}</p>}
+        {rows.length === 0 && <EmptyState body={copy.panel.empty} />}
         {rows.map(({ key, op, entry }) =>
           op ? (
             <OperationRow key={key} operation={op} place={place} />
