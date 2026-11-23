@@ -21,6 +21,7 @@ import {
   memoryStore,
   mergedRows,
   notificationStamps,
+  recordReorgOutcome,
   oldVersionWithdrawalTask,
   payerApprovals,
   previousAccountFind,
@@ -118,8 +119,7 @@ import {
   bell,
   bellRows,
   notificationSources,
-  recordReorgOutcome,
-} from "../features/notifications/notifications"
+} from "@obsidion/wallet-features/notifications/notifications"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding } from "../features/registration/registrationFunding"
