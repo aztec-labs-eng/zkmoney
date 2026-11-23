@@ -21,7 +21,7 @@ const VERIFIED_AND_BACKED_UP = 0x1d
 const NOT_VERIFIED = 0x19
 
 /** A P-256 key with a PRF, answering as iOS does: both slots and a challenge of its own. */
-function passkey(opts: { flags?: number; prf?: boolean } = {}) {
+function passkey(opts: { flags?: number; prf?: boolean; handle?: Uint8Array } = {}) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" })
   const { x, y } = publicKey.export({ format: "jwk" })
   const prfFirst = randomBytes(32)
@@ -40,7 +40,9 @@ function passkey(opts: { flags?: number; prf?: boolean } = {}) {
       const signed = Buffer.concat([authenticatorData, sha256(clientDataJSON)])
       return {
         credentialId: randomBytes(16).toString("base64url"),
-        userHandle: hex(Buffer.concat([Buffer.from("ada"), Buffer.from([0]), randomBytes(22)])),
+        userHandle: hex(
+          opts.handle ?? Buffer.concat([Buffer.from("ada"), Buffer.from([0]), randomBytes(22)]),
+        ),
         authenticatorData: hex(authenticatorData),
         clientDataJSON: hex(clientDataJSON),
         signature: hex(sign("sha256", signed, privateKey)),
@@ -130,6 +132,7 @@ describe("signIn", () => {
       pubkeyHex: key.pubkey,
       passkeys: [key.pubkey],
       tag: "ada",
+      name: expect.any(Function),
     })
   })
 
@@ -139,6 +142,20 @@ describe("signIn", () => {
     const found = await signIn(chain(account), key.assert())
     expect(found).toMatchObject({ address: account.l2Address })
     expect(found.tag).toBeUndefined()
+  })
+
+  it("names the account of a v5 passkey, whose handle is 32 random bytes, only by the tag typed for it", async () => {
+    // The web wrote 32 random bytes as the handle until 2026-09-27, so a passkey made on v5 before
+    // then carries no name, as @anothertest's. Its account moved to this rollup with its tag.
+    const key = passkey({ handle: randomBytes(32) })
+    const account = await accountOf(key, "anothertest")
+    const found = await signIn(chain(account), key.assert())
+    expect(found).toMatchObject({ address: account.l2Address })
+    expect(found.tag).toBeUndefined()
+    expect(found.name(" @AnotherTest ")).toBe("anothertest")
+    expect(found.name(`anothertest.${ENS_DOMAIN}`)).toBe("anothertest")
+    expect(found.name("ada")).toBeUndefined()
+    expect(found.name("")).toBeUndefined()
   })
 
   it.each([

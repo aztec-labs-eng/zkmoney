@@ -8,7 +8,7 @@ import { walletFirst, type WalletFirst } from "./walletFirst.ts"
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 2,
+  protocol: 3,
   build: "b",
   network: "staging",
   threads: true,
@@ -137,6 +137,29 @@ test("finding the account fills the notice in place, with the elapsed time once 
 test("clearing another account and opening this one each have their notice", () => {
   assert.deepEqual(show(step(READY, "clearing", 1_000), ASKED).notice, { kind: "clearing" })
   assert.deepEqual(show(step(READY, "opening", 1_000), ASKED).notice, { kind: "opening" })
+})
+
+test("a passkey that carries no @tag asks for it on a sheet, which keeps the tag the page refused", () => {
+  const asks = step(READY, "needsTag", 2_000)
+  assert.deepEqual(show(asks, ASKED, { remembered: null }), {
+    mark: { kind: "tile" },
+    sheet: { kind: "needsTag" },
+    ...SHUT,
+  })
+  const refused = { ...asks, signIn: { ...asks.signIn, wrongTag: "ada" } }
+  assert.deepEqual(show(refused, ASKED), {
+    mark: AVATAR,
+    sheet: { kind: "needsTag", wrongTag: "ada" },
+    ...SHUT,
+  })
+})
+
+test("a sign-in the app answers with the remembered @tag shows the account opening, with no sheet", () => {
+  assert.deepEqual(show(step(READY, "needsTag", 2_000), ASKED, { askingSoon: true }), {
+    mark: AVATAR,
+    notice: { kind: "opening" },
+    ...SHUT,
+  })
 })
 
 test("a passkey that answered before the boot ended says so while the wallet starts", () => {

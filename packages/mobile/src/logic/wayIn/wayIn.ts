@@ -28,10 +28,13 @@ export interface WayIn {
   /** `idle` until the app asks, and again once a sign-in failed. */
   passkey: "idle" | "asking" | "answered" | "closed"
   /**
-   * From the passkey's answer: `waiting` for the boot, `finding` the account, `clearing` another
-   * account's data from this phone and `opening` the account, as the page posts them.
+   * From the passkey's answer: `waiting` for the boot, `finding` the account, `needsTag` while the
+   * person gives its @tag, `clearing` another account's data from this phone and `opening` the
+   * account, as the page posts them.
    */
   account: "idle" | SignInStep | "done"
+  /** At `needsTag`, the last tag the person typed, which is not the account's. */
+  wrongTag?: string
   /** The first balance read once the account opened, which is a whole sync on a fresh PXE. */
   balance: "idle" | "reading" | "done"
   /** How long the step that holds the way in has run: the ask, the account's step, the read. */
@@ -89,6 +92,7 @@ export function wayIn(state: EngineState | undefined, signIn: SignIn, now: numbe
       stage: entering.step === "waiting" ? "boot" : "account",
       passkey: "answered",
       account: entering.step,
+      ...(entering.wrongTag !== undefined && { wrongTag: entering.wrongTag }),
       balance: "idle",
       elapsedMs,
       slow: entering.step === "finding" && elapsedMs >= SLOW_FIND_MS,

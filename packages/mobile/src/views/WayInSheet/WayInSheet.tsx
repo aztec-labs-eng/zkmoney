@@ -1,5 +1,5 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Alert, Linking, StyleSheet, View } from "react-native"
 import {
   Announced,
@@ -7,6 +7,7 @@ import {
   BrandTile,
   Button,
   Disc,
+  Field,
   LinkRow,
   Sheet,
   SheetHead,
@@ -38,13 +39,70 @@ interface Props {
   onAnotherPasskey(): void
   /** Forgets the remembered account, so the phone greets nobody. */
   onForget(): void
+  /** Answers the page's ask for the account's @tag with what the person typed. */
+  onConfirmTag(typed: string): Promise<unknown>
+  /** Ends the sign-in that asks for the @tag. */
+  onCancelTag(): void
+}
+
+/** The field for the account's @tag, which the page checks against the hash the chain holds. */
+function TagForm({
+  wrongTag,
+  onConfirm,
+  onCancel,
+}: {
+  wrongTag?: string
+  onConfirm(typed: string): Promise<unknown>
+  onCancel(): void
+}) {
+  const [typed, setTyped] = useState("")
+  const [checking, setChecking] = useState(false)
+  const empty = !typed.trim()
+  const confirm = () => {
+    if (empty || checking) return
+    setChecking(true)
+    void onConfirm(typed).finally(() => setChecking(false))
+  }
+  return (
+    <>
+      <Field
+        label={copy.needsTag.label}
+        leading="@"
+        value={typed}
+        onChangeText={setTyped}
+        onSubmitEditing={confirm}
+        placeholder={copy.needsTag.placeholder}
+        autoCapitalize="none"
+        autoFocus
+        error={wrongTag !== undefined && wrongTag === typed ? copy.needsTag.wrong : undefined}
+      />
+      <Button
+        title={checking ? copy.needsTag.checking : copy.needsTag.confirm}
+        isDisabled={empty || checking}
+        onPress={confirm}
+      />
+      <View style={styles.links}>
+        <TextButton label={copy.needsTag.cancel} onPress={onCancel} />
+      </View>
+    </>
+  )
 }
 
 /**
  * The app's own sheet over Wallet, for a way in that waits on the person: the remembered account's
- * Welcome back, a passkey that opens no wallet, and a first run's log in and sign-up.
+ * Welcome back, a passkey that opens no wallet, the @tag a passkey doesn't carry, and a first run's
+ * log in and sign-up.
  */
-export function WayInSheet({ sheet, route, dataStayed, onLogIn, onAnotherPasskey, onForget }: Props) {
+export function WayInSheet({
+  sheet,
+  route,
+  dataStayed,
+  onLogIn,
+  onAnotherPasskey,
+  onForget,
+  onConfirmTag,
+  onCancelTag,
+}: Props) {
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   const create = () => Alert.alert(copy.signUp.title, copy.signUp.body)
@@ -145,6 +203,18 @@ export function WayInSheet({ sheet, route, dataStayed, onLogIn, onAnotherPasskey
         </>
       )
       legal = true
+      break
+    case "needsTag":
+      head = (
+        <SheetHead
+          mark={<Disc icon="person" tone="control" size={size.sheetAvatar} />}
+          title={copy.needsTag.title}
+          subtitle={copy.needsTag.line}
+        />
+      )
+      actions = (
+        <TagForm wrongTag={sheet.wrongTag} onConfirm={onConfirmTag} onCancel={onCancelTag} />
+      )
       break
   }
   return (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { afterSignIn, asked, asking, IDLE } from "./signIn.ts"
+import { afterSignIn, asked, asking, IDLE, rememberedTag, settle } from "./signIn.ts"
 
 const REFUSED = { code: "account.unlockFailed", refusal: { name: "NoWallet", message: "No." } }
 
@@ -16,8 +16,45 @@ test("a refused sign-in keeps its failure for the screen", () => {
   assert.deepEqual(afterSignIn({ ok: false, failure: REFUSED }), { busy: false, failure: REFUSED })
 })
 
+test("a sign-in cancelled at its @tag leaves no message", () => {
+  assert.deepEqual(afterSignIn({ ok: false, failure: { code: "aborted" } }), IDLE)
+})
+
+test("a reply moves only the sign-in it answers, not one a cancel or a later ask put in its place", () => {
+  const first = asking(7, "cred")
+  const ok = { ok: true, value: { address: "0x1", tag: "anothertest" } } as const
+  assert.deepEqual(settle(first, first, ok), IDLE)
+  // The person cancelled at the @tag: the screen is already the way in's.
+  assert.deepEqual(settle(IDLE, first, { ok: false, failure: REFUSED }), IDLE)
+  const later = asking(9)
+  assert.deepEqual(settle(later, first, { ok: false, failure: REFUSED }), later)
+  // The auto-answer failed, so the same sign-in waits for a typed tag, as for any passkey.
+  assert.deepEqual(settle(asking(7), first, { ok: false, failure: REFUSED }), {
+    busy: false,
+    failure: REFUSED,
+  })
+})
+
+test("the app answers the ask for a @tag with the remembered one only for the remembered account's passkey", () => {
+  const remembered = { tag: "anothertest", credentialId: "cred" }
+  const asks = { step: "needsTag", since: 7 } as const
+  assert.equal(rememberedTag(asks, asking(7, "cred"), remembered), "anothertest")
+  // Any passkey of the domain may be another account's.
+  assert.equal(rememberedTag(asks, asking(7), remembered), undefined)
+  assert.equal(rememberedTag(asks, asking(7, "other"), remembered), undefined)
+  assert.equal(rememberedTag(asks, asking(7, "cred"), undefined), undefined)
+  // The page refused it, so the person types the tag.
+  assert.equal(
+    rememberedTag({ ...asks, wrongTag: "anothertest" }, asking(7, "cred"), remembered),
+    undefined,
+  )
+  assert.equal(rememberedTag({ step: "opening", since: 7 }, asking(7, "cred"), remembered), undefined)
+  assert.equal(rememberedTag(asks, IDLE, remembered), undefined)
+})
+
 test("a sign-in counts as asked from the ask until an account opens or none was asked", () => {
   assert.deepEqual(asking(7), { busy: true, since: 7 })
+  assert.deepEqual(asking(7, "cred"), { busy: true, since: 7, credentialId: "cred" })
   assert.equal(asked(asking(7)), true)
   assert.equal(asked(afterSignIn(undefined)), true)
   assert.equal(asked(afterSignIn({ ok: false, failure: REFUSED })), true)

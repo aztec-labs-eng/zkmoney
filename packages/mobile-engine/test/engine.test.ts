@@ -1,6 +1,13 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Gas, GasFees } from "@aztec-labs/stdlib/gas"
+import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import { createPace } from "@obsidion/core/cadence"
+import { Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  createContacts,
+  matchWireNameHash,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -8,6 +15,7 @@ import {
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
+import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createEngine,
@@ -21,6 +29,7 @@ import {
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { createPaymentStage, type Ending, type Inclusion } from "../src/app/paymentStage"
+import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { serve, type PageEntry } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
@@ -84,6 +93,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
 
 const found = (held = account(), stale = false): FoundAccount => ({
   stale,
+  tag: "ada",
+  name: () => undefined,
   open: () => Promise.resolve(held),
 })
 
@@ -108,7 +119,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-const posted = { protocol: 2, ...facts, prefs: { hideBalances: false } } as const
+const posted = { protocol: 3, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -370,6 +381,8 @@ describe("engine account", () => {
         find: () =>
           Promise.resolve({
             stale: false,
+            tag: "ada",
+            name: () => undefined,
             open: () => new Promise((resolve) => (opens = resolve)),
           }),
       }),
@@ -478,6 +491,156 @@ describe("engine account", () => {
     await page.request("signIn", SIGN_IN)
     expect(await page.request("signOut")).toEqual(reply)
     expect(page.reloads()).toBe(1)
+  })
+})
+
+describe("engine sign-in with a passkey that carries no tag", () => {
+  const TAG = "anothertest"
+  const BOB = `0x${"2b".repeat(32)}`
+  const TX = `0x${"0e".repeat(32)}`
+  const TOKEN = `0x${"0c".repeat(32)}`
+
+  /**
+   * An account made on v5 and moved to v6, as @anothertest's: the registry names it by its tag's
+   * hash, and its passkey, made before the web wrote names into handles, carries none.
+   */
+  const migrated = (open: FoundAccount["open"]): FoundAccount => ({
+    stale: false,
+    name: (typed) => matchWireNameHash(typed, "zk.test", namehash(`${TAG}.zk.test`)) ?? undefined,
+    open,
+  })
+
+  /** What the account pays with under `tag`, over a node and a token that exist only here. */
+  const payingAs = (tag: string, sendToken: PaymentsDeps["token"]["sendToken"]) =>
+    openPayments({
+      node: {
+        getNodeInfo: () => Promise.resolve({ txsLimits: { gas: new Gas(1_000, 2_000) } }),
+        getCurrentMinFees: () => Promise.resolve(new GasFees(1, 1)),
+        getBlockData: () =>
+          Promise.resolve({ header: { globalVariables: { gasFees: new GasFees(3, 3) } } }),
+        getTxReceipt: () =>
+          Promise.resolve({
+            isMined: () => true,
+            isDropped: () => false,
+            hasExecutionReverted: () => false,
+          }),
+      } as unknown as AztecNode,
+      account: {
+        getAddress: () => AztecAddress.fromStringUnsafe(ADDRESS),
+        makeSpendMetadataResolver: () => Promise.resolve(() => Promise.resolve([])),
+      } as unknown as PaymentsDeps["account"],
+      token: {
+        tokenAddress: AztecAddress.fromStringUnsafe(TOKEN),
+        fetchTokenInformation: () =>
+          Promise.resolve({ address: TOKEN, name: "Dai", symbol: "DAI", decimals: 18 }),
+        sendToken,
+      },
+      prepare: () => Promise.resolve(),
+      sponsor: () => Promise.resolve(AztecAddress.fromStringUnsafe(`0x${"0d".repeat(32)}`)),
+      paylinks: () => Promise.reject(new Error("no paylinks here")),
+      resolveTag: () =>
+        Promise.resolve({
+          status: "resolved",
+          account: `0x${"5e".repeat(20)}`,
+          l2Address: BOB,
+          rollupId: "7",
+          sipaStealthPublicKey: { x: 1n, y: 2n },
+          xmtpAddress: `0x${"6f".repeat(20)}`,
+        }),
+      contacts: createContacts({ db: openDatabase(memoryBackend()), now: Date.now }),
+      pace: { wait: () => Promise.resolve() },
+      msk: new Fr(99n),
+      tag,
+      network: Network.SANDBOX,
+      networkId: ROLLUP,
+      linkOrigin: "https://wallet.test",
+      now: Date.now,
+    })
+
+  const action = (params: object) => JSON.stringify(params)
+  const needsTag = (page: ReturnType<typeof running>) =>
+    vi.waitFor(() => expect(page.states.at(-1)?.signIn?.step).toBe("needsTag"))
+
+  it("opens a v5-migrated account under the tag the person types, which Receive and a send carry", async () => {
+    const sendToken = vi.fn<PaymentsDeps["token"]["sendToken"]>(() =>
+      Promise.resolve({ txHash: Promise.resolve(TX), txPromise: Promise.resolve() } as never),
+    )
+    const opened: string[] = []
+    const find = () =>
+      Promise.resolve(
+        migrated(async (tag) => {
+          opened.push(tag)
+          return account({ tag, ...payingAs(tag, sendToken) })
+        }),
+      )
+    const page = (open = running(() => Promise.resolve(booted({ find }))))
+    await page.settled()
+    const reply = page.request("signIn", SIGN_IN)
+    await needsTag(page)
+    expect(opened).toEqual([])
+
+    expect(
+      await page.request("signInAction", action({ action: "confirmTag", tag: "ada" })),
+    ).toEqual({
+      ok: true,
+      value: null,
+    })
+    expect(page.states.at(-1)?.signIn).toMatchObject({ step: "needsTag", wrongTag: "ada" })
+    expect(opened).toEqual([])
+
+    await page.request("signInAction", action({ action: "confirmTag", tag: " @AnotherTest " }))
+    expect(await reply).toEqual({ ok: true, value: { address: ADDRESS, tag: TAG } })
+    expect(opened).toEqual([TAG])
+    expect(page.states.at(-1)).not.toHaveProperty("signIn")
+
+    // Receive shows the tag, and its request link asks for it.
+    expect(page.states.at(-1)?.account?.tag).toBe(TAG)
+    expect(await page.request("createRequestLink", action({ amount: "1" }))).toMatchObject({
+      ok: true,
+      value: { url: expect.stringContaining(`/pay/${TAG}#`) },
+    })
+    // A send names its sender, so the payee sees @anothertest and not "Unknown sender".
+    expect(await page.request("send", action({ amount: "1", tag: "bob" }))).toMatchObject({
+      ok: true,
+    })
+    expect(sendToken.mock.calls[0]?.[2]).toMatchObject({ senderTag: TAG, recipientTag: "bob" })
+  })
+
+  it("asks for the tag before it deletes another account's data, so a cancel there deletes nothing", async () => {
+    let stale = true
+    const removed: true[] = []
+    const removeData = async () => {
+      removed.push(true)
+      stale = false
+    }
+    const find = () => Promise.resolve({ ...migrated(async (tag) => account({ tag })), stale })
+    const page = (open = running(() => Promise.resolve(booted({ find })), removeData))
+    await page.settled()
+    const cancelled = page.request("signIn", SIGN_IN)
+    await needsTag(page)
+    await page.request("signInAction", action({ action: "cancel" }))
+    expect(await cancelled).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(removed).toEqual([])
+    expect(page.states.at(-1)).not.toHaveProperty("signIn")
+
+    const again = page.request("signIn", SIGN_IN)
+    await needsTag(page)
+    await page.request("signInAction", action({ action: "confirmTag", tag: TAG }))
+    expect(await again).toEqual({ ok: true, value: { address: ADDRESS, tag: TAG } })
+    expect(removed).toEqual([true])
+  })
+
+  it("refuses an answer when no sign-in waits for a tag, and asks none of a passkey that carries one", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(
+      await page.request("signInAction", action({ action: "confirmTag", tag: TAG })),
+    ).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(page.states.flatMap((state) => state.signIn?.step ?? [])).not.toContain("needsTag")
   })
 })
 
