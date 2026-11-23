@@ -1555,7 +1555,10 @@ export function MigrationDetectionMount() {
     if (!raw || (JSON.parse(raw) as MetadataMigrationRecord).phase === "done") return undefined
     return queueJob(current!, signal)
   }
-  /** The queue's jobs. An old version's source that can't be opened waits for the next check. */
+  /**
+   * The queue's jobs. An old version's source that can't be opened waits for the next check, which
+   * no longer reads it once the registration lands.
+   */
   const queueJobs = async (lead: QueueJob | undefined, signal: AbortSignal) => {
     const jobs = lead ? [lead] : []
     let unavailable: unknown

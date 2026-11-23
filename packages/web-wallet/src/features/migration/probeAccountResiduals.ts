@@ -5,6 +5,7 @@
  * paylink it finds is recorded for `reconcilePendingPaylinks`.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import {
@@ -13,6 +14,7 @@ import {
   type CheckSpent,
   HISTORIC_ACTIVITY_IMPORTED_KEY,
   linkedActivity,
+  type MetadataMigrationRecord,
   PendingPaylinkMigrationService,
   PendingPaylinkMigrationStore,
 } from "@obsidion/front-core"
@@ -30,6 +32,7 @@ import type { PageChain } from "../../session/pageChain"
 import type { Session } from "../../session/session"
 import { stillCommitted } from "../../session/stillCommitted"
 import { latestChainSeconds } from "../paylink/chainTime"
+import { webMetadataMigrationKey } from "./createWebMetadataMigration"
 import { isReadableSource, sourceChain } from "./historicTokenContext"
 import { markRefundedSourceLinks, sourceFrozenEscrows, sourceLinkRows } from "./sourceFrozenEscrows"
 import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
@@ -196,10 +199,28 @@ export async function probeAccountResiduals(
   )
   const accountId = account.getAddress().toString()
   const offRollup = (tuple: OxideEnvTuple) => tuple.rollupVersion !== current.rollupVersion
-  // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
-  const settled = listed.filter(
-    (tuple) => offRollup(tuple) && retiredSourceSettled(config, accountId, tuple.portal),
+  const unsettled = listed.filter(
+    (tuple) => offRollup(tuple) && !retiredSourceSettled(config, accountId, tuple.portal),
   )
+  // The account's L1 record names it on this version: it upgraded, and its upgrade is taken to have
+  // moved every old version's funds. An unread record reads them as before.
+  const record = session.metadataRecordState
+  const upgraded =
+    !!record && unsettled.length > 0 && (await bestEffort("unknown", record().read())) === "current"
+  // The run from `tuple` this browser saved and has not finished, which the upgrade check resumes.
+  const resumable = async (tuple: OxideEnvTuple) => {
+    const destination = destinations.get(tuple.portal.toLowerCase())?.tuple ?? current
+    // eslint-disable-next-line local/legacy-store -- ZKM-1625
+    const raw = await webStorage.getItem(webMetadataMigrationKey(destination, tuple, account))
+    return !!raw && (JSON.parse(raw) as MetadataMigrationRecord).phase !== "done"
+  }
+  const kept = upgraded
+    ? (
+        await Promise.all(unsettled.map(async (tuple) => ((await resumable(tuple)) ? [tuple] : [])))
+      ).flat()
+    : unsettled
+  // A settled source on another rollup is not read, so its rollup's node, PXE and bundle stay unloaded.
+  const settled = listed.filter((tuple) => offRollup(tuple) && !kept.includes(tuple))
   const reading = listed.filter((tuple) => !settled.includes(tuple))
   const readable = await Promise.all(reading.map((t) => isReadableSource(config, current, t)))
   const historic = reading.filter((_, i) => readable[i])
@@ -363,7 +384,6 @@ export async function probeAccountResiduals(
         if (!stillCommitted(session)) return false
         // A link row either import brings in later would miss its refund check.
         const imported = await Promise.all(
-          // eslint-disable-next-line local/legacy-store -- ZKM-1625
           [key, HISTORIC_ACTIVITY_IMPORTED_KEY].map((k) => webStorage.getItem(k)),
         )
         return imported.every((marker) => marker !== null)

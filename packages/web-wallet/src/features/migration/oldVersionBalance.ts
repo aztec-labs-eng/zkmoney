@@ -103,9 +103,9 @@ export function releaseOldHoldingsWait(release: boolean): void {
 /**
  * What the signed-in account holds on old versions, and whether Home waits for it: no check has
  * read every old version yet. Home hides the total once the upgrade lock is taken, and shows it again
- * after the upgrade only while the last check offers to move funds: an upgrade that did not see them,
- * or funds that reached an old version since. Recorded amounts keep each account's holdings
- * available for the upgrade snapshot.
+ * after the upgrade only while the last check offers to move funds. Once the account's L1 record
+ * names it here, the check reads only an old version a run saved in this browser has yet to finish.
+ * Recorded amounts keep each account's holdings available for the upgrade snapshot.
  */
 export function useOldVersionHoldings(): {
   total: bigint

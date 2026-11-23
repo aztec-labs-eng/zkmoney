@@ -594,6 +594,69 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       expect(history.mock.calls[0]![0]).toMatchObject({ deployments: [v5, v5Savings] })
     })
 
+    describe("of an account whose L1 record names it on this version", () => {
+      const runKey = `metadata-migration/${current.portal}/${v5.portal}/0xacct`
+      beforeEach(() => {
+        Object.assign(session, { metadataRecordState: () => ({ read: async () => "current" }) })
+      })
+
+      it("reads nothing of it: the upgrade moved its funds", async () => {
+        const result = await probeAccountResiduals(session, wallet, account, undefined)
+        expect(h.isReadableSource).not.toHaveBeenCalled()
+        expect(h.sourceChain).not.toHaveBeenCalled()
+        expect(h.probe).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ historic: [], residuals: [] })
+      })
+
+      it("still reads a source on its own rollup", async () => {
+        const live = { ...v5, portal: "0xlive", rollupVersion: undefined }
+        h.detect.mockResolvedValue({ current, historic: [v5, live], destinations: new Map() })
+        h.probe.mockResolvedValue([])
+        const result = await probeAccountResiduals(session, wallet, account, undefined)
+        expect(result?.historic).toEqual([live])
+      })
+
+      it.each([
+        ["reads it while its run saved here is unfinished", "arriving", [v5]],
+        ["reads nothing of it once that run is done", "done", []],
+      ])("%s", async (_case, phase, historic) => {
+        h.getItem.mockImplementation(async (key) =>
+          key === runKey ? JSON.stringify({ phase }) : null,
+        )
+        h.probe.mockResolvedValue([])
+        const result = await probeAccountResiduals(session, wallet, account, undefined)
+        expect(h.getItem).toHaveBeenCalledWith(runKey)
+        expect(result?.historic).toEqual(historic)
+      })
+
+      it("finds a run saved into the source's own destination", async () => {
+        const savings = { ...current, portal: "0xsavings" }
+        const key = `metadata-migration/${savings.portal}/${v5.portal}/0xacct`
+        h.detect.mockResolvedValue({
+          current,
+          historic: [v5],
+          destinations: new Map([[v5.portal, savings]]),
+        })
+        h.getItem.mockImplementation(async (k) =>
+          k === key ? JSON.stringify({ phase: "waiting" }) : null,
+        )
+        h.probe.mockResolvedValue([])
+        const result = await probeAccountResiduals(session, wallet, account, undefined)
+        expect(result?.historic).toEqual([v5])
+      })
+    })
+
+    it.each([
+      ["names another version", async () => "other"],
+      ["cannot be read", async () => Promise.reject(new Error("rpc down"))],
+    ])("still reads it when the account's L1 record %s", async (_case, read) => {
+      Object.assign(session, { metadataRecordState: () => ({ read }) })
+      h.probe.mockResolvedValue([])
+      const result = await probeAccountResiduals(session, wallet, account, undefined)
+      expect(h.getItem).not.toHaveBeenCalledWith(expect.stringMatching(/^metadata-migration\//))
+      expect(result?.historic).toEqual([v5])
+    })
+
     it("does not settle while its history replay is missing", async () => {
       h.probe.mockResolvedValue([empty])
       await probeAccountResiduals(session, wallet, account, undefined)
