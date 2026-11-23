@@ -42,7 +42,8 @@ import { RAIL_VOUCHER } from "../registration/rails"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
 import { assertPaylinkSwapSource, paylinkTuple, readPaylinkSource } from "./paylinkSource"
 import { linkIdentity } from "@obsidion/wallet-features/engine/paylink/linkIdentity"
-import { runLinkBurn } from "./linkBurn"
+import { isFlowCancelled } from "../operations/flowCancelled"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
 import { historicTeeSigner } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
@@ -133,19 +134,24 @@ export function cashOutLink(
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
-  return runLinkBurn(deps.session, fragment, cashOutSummary(bridge?.chain.name), (op) =>
-    cashOutLinkFlow(
-      op,
-      deps,
-      fragment,
-      recipient,
-      onStage,
-      receiveAsset,
-      quote,
-      zkProof,
-      swap,
-      bridge,
-    ),
+  return runLinkBurn(
+    deps.session,
+    isFlowCancelled,
+    fragment,
+    cashOutSummary(bridge?.chain.name),
+    (op) =>
+      cashOutLinkFlow(
+        op,
+        deps,
+        fragment,
+        recipient,
+        onStage,
+        receiveAsset,
+        quote,
+        zkProof,
+        swap,
+        bridge,
+      ),
   )
 }
 
