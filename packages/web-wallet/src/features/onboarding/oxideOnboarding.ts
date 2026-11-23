@@ -574,7 +574,11 @@ export function claimTag(
     payloads: session.registrationPayloads,
     sessionDeps: async (stage) => {
       // Settled before anything registers: account-service refuses an invitee who already is.
-      await attributeInboundInvite(accountServiceFor(config, keys))
+      await attributeInboundInvite(
+        session.page.platform.storage.deviceStash,
+        accountServiceFor(config, keys),
+        session.page.now(),
+      )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
     },
     redeemTicket: (onProving) =>

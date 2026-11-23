@@ -6,6 +6,7 @@ import { captureInboundInvite } from "./features/invite/inboundInvite"
 import { captureLandingSource } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { importOrReload } from "./platform/moduleDownload"
+import { deviceStash } from "./platform/storage/rollupStorage"
 import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
 import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
 import { FREEZES, isFrozen, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
@@ -48,7 +49,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 function startWallet() {
   const missing = missingBrowserFeatures()
   captureLandingSource()
-  captureInboundInvite()
+  captureInboundInvite(deviceStash, window.location.href, Date.now())
 
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
