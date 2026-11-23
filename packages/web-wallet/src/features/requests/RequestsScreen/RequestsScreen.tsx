@@ -12,7 +12,7 @@ import { ActivityListSkeleton } from "../../../ui/Skeletons"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
 import { NonContactRequestsEntry } from "../NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../RequestsUnavailableNotice/RequestsUnavailableNotice"
-import copy from "./RequestsScreen.copy"
+import copy from "@obsidion/wallet-features/requests/RequestsScreen/RequestsScreen.copy"
 import { useNonContactRequests } from "../useNonContactRequests"
 import styles from "./RequestsScreen.module.css"
 

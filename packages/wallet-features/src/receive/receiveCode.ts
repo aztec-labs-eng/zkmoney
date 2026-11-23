@@ -2,8 +2,9 @@
  * Receive's live code: one minted request per address, kept until it is paid. The address comes
  * ready from the deposit pool; with none ready the code carries no address until one is.
  */
-import type { Address } from "viem"
-import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core"
+import type { MintedRequestLink, ReceiveCode, ReceiveCodes } from "@obsidion/front-core/headless"
+
+type Address = `0x${string}`
 
 const DAY_MS = 86_400_000
 
@@ -65,7 +66,7 @@ export async function replaceCode(
   deps: CodeDeps,
   previous: ReceiveCode | null,
   next: { ready: ReadyAddress | null; form: CodeForm; previousPaid?: boolean },
-  now: number = Date.now(),
+  now: number,
 ): Promise<ReceiveCode> {
   const minted = await deps.mint({
     ...next.form,
@@ -99,7 +100,7 @@ const formOf = (code: ReceiveCode | null): CodeForm => ({
  * The code to show: the stored one while it is good, else a new one with the same amount and note.
  * A code without an address takes one as soon as one is ready.
  */
-export async function currentCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
+export async function currentCode(deps: CodeDeps, now: number): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
   // Paid while Receive was closed: its address is spent.
   if (code && (await deps.paid(code))) return nextCode(deps, code, now)
@@ -111,7 +112,7 @@ export async function currentCode(deps: CodeDeps, now: number = Date.now()): Pro
 }
 
 /** The code Receive opens on: an amount or note from an earlier visit is cleared, the address kept. */
-export async function openCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
+export async function openCode(deps: CodeDeps, now: number): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
   if (!code || (code.amount === 0 && !code.note) || codeIsStale(code, now, deps.requester))
     return currentCode(deps, now)
@@ -120,7 +121,7 @@ export async function openCode(deps: CodeDeps, now: number = Date.now()): Promis
 }
 
 /** Drops the code's amount and note, keeping its address; the code it replaces leaves the requests list. */
-export function clearCode(deps: CodeDeps, now: number = Date.now()): Promise<ReceiveCode> {
+export function clearCode(deps: CodeDeps, now: number): Promise<ReceiveCode> {
   return setCodeAmount(deps, BLANK_FORM, now)
 }
 
@@ -128,7 +129,7 @@ export function clearCode(deps: CodeDeps, now: number = Date.now()): Promise<Rec
 export async function setCodeAmount(
   deps: CodeDeps,
   form: CodeForm,
-  now: number = Date.now(),
+  now: number,
 ): Promise<ReceiveCode> {
   const code = await deps.codes.get(deps.id)
   const ready =
@@ -142,7 +143,7 @@ export async function setCodeAmount(
 export async function nextCode(
   deps: CodeDeps,
   paid: ReceiveCode,
-  now: number = Date.now(),
+  now: number,
 ): Promise<ReceiveCode> {
   const ready = await deps.readyAddress()
   return replaceCode(deps, paid, { ready, form: BLANK_FORM, previousPaid: true }, now)

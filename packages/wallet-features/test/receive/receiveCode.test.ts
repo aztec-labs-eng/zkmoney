@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest"
-import type { Address } from "viem"
 import {
   createReceiveCodes,
   memoryBackend,
   openDatabase,
   type MintedRequestLink,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   CODE_LIFETIME_MS,
   currentCode,
@@ -13,12 +12,12 @@ import {
   setCodeAmount,
   type CodeDeps,
   type ReadyAddress,
-} from "../../../src/features/receive/receiveCode"
+} from "../../src/receive/receiveCode"
 
 const DAY_MS = 86_400_000
 const NOW = 1_800_000_000_000
 const TODAY = Math.floor(NOW / DAY_MS)
-const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as Address
+const addr = (n: number): ReadyAddress["address"] => `0x${n.toString(16).padStart(40, "0")}`
 
 let seq = 0
 /** With `requester`, each code is minted for the account's address then. */
@@ -26,7 +25,7 @@ function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
   ++seq
   const db = openDatabase(memoryBackend())
   const cancelled: string[] = []
-  const minted: Array<{ amountInput: string; sipaAddress?: Address }> = []
+  const minted: Array<{ amountInput: string; sipaAddress?: ReadyAddress["address"] }> = []
   const paidIds = new Set<string>()
   const deps: CodeDeps = {
     codes: createReceiveCodes({ db, legacy: db }),

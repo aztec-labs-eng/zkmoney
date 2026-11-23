@@ -3,9 +3,9 @@ import {
   sipaDeploymentTag,
   type StoredRequest,
   type SipaOrigin,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
-import { createAndStoreRequestLink } from "../../../src/features/requests/requestLinkCreation"
+import { createAndStoreRequestLink } from "../../../src/engine/requests/requestLinkCreation"
 
 const FIELD_ID = `0x${"0a".repeat(32)}`
 const TOKEN_ADDRESS = `0x${"1b".repeat(32)}`
