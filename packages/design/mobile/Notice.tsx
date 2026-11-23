@@ -1,15 +1,17 @@
-import type { ReactNode } from "react"
-import { View } from "react-native"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Animated, Easing, View } from "react-native"
 import { Disc, type DiscProps } from "./Disc"
 import type { IconName } from "./Icon"
+import { useReduceMotion } from "./reduceMotion"
 import { GradientSpinner } from "./Spinner"
+import { lightPath } from "./sweep"
 import { Text } from "./Text"
-import { radius, size, space } from "./tokens"
+import { motion, radius, size, skeleton, space } from "./tokens"
 import { themedStyles } from "./theme"
 
 export interface NoticeProps {
   icon: IconName
-  /** The disc's: `control` for news, `warn` for a wait, `bad` for a failure. */
+  /** The disc's: `control` for news, `warn` for a wait, `bad` for a failure, `brand` for a success. */
   tone?: DiscProps["tone"]
   title: string
   body?: string
@@ -17,6 +19,10 @@ export interface NoticeProps {
   aside?: string
   /** What it says still runs: a spinner takes the disc's icon's place. */
   busy?: boolean
+  /** A slimmer tile with smaller words, for a notice that sits over a page's own content. */
+  compact?: boolean
+  /** A light runs along the tile's foot while what it says runs. It does not show under Reduce Motion. */
+  sweep?: boolean
   /** The actions it offers, under its words. */
   children?: ReactNode
 }
@@ -29,27 +35,30 @@ export function Notice({
   body,
   aside,
   busy,
+  compact,
+  sweep,
   children,
 }: NoticeProps) {
   const styles = useStyles()
+  const mark = compact ? size.noticeMark : size.rowMark
   return (
-    <View style={styles.notice}>
+    <View style={[styles.notice, compact && styles.compact, sweep && styles.clipped]}>
       <View
-        style={styles.row}
+        style={[styles.row, compact && styles.compactRow]}
         accessible
         accessibilityLabel={[title, aside, body].filter(Boolean).join(", ")}
         accessibilityState={{ busy }}
       >
         {busy ? (
-          <View style={styles.spinning}>
+          <View style={[styles.spinning, { width: mark, height: mark }]}>
             <GradientSpinner size={size.rowGlyph} />
           </View>
         ) : (
-          <Disc icon={icon} tone={tone} size={size.rowMark} />
+          <Disc icon={icon} tone={tone} size={mark} />
         )}
         <View style={styles.words}>
           <View style={styles.head}>
-            <Text variant="heading" style={styles.title}>
+            <Text variant={compact ? "label" : "heading"} style={styles.title}>
               {title}
             </Text>
             {aside && (
@@ -59,28 +68,82 @@ export function Notice({
             )}
           </View>
           {body && (
-            <Text variant="body" tone="secondary">
+            <Text variant={compact ? "caption" : "body"} tone="secondary">
               {body}
             </Text>
           )}
         </View>
       </View>
       {children}
+      {sweep && <Sweep />}
     </View>
   )
 }
 
-const useStyles = themedStyles(({ color }) => ({
+/** The light along a running notice's foot: it crosses from the left edge to the right, again and again. */
+function Sweep() {
+  const styles = useStyles()
+  const still = useReduceMotion()
+  const [width, setWidth] = useState(0)
+  const progress = useRef(new Animated.Value(0)).current
+  const moving = !still && width > 0
+  useEffect(() => {
+    if (!moving) return
+    const loop = Animated.loop(
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: motion.noticeSweep,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      }),
+    )
+    loop.start()
+    return () => {
+      loop.stop()
+      progress.setValue(0)
+    }
+  }, [moving, progress])
+  const path = lightPath(width, skeleton.light)
+  return (
+    <View
+      pointerEvents="none"
+      style={styles.track}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+    >
+      {moving && (
+        <Animated.View
+          style={[
+            styles.light,
+            {
+              width: path.width,
+              transform: [
+                {
+                  translateX: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [path.from, path.to],
+                  }),
+                },
+              ],
+            },
+          ]}
+        />
+      )}
+    </View>
+  )
+}
+
+const useStyles = themedStyles(({ color, gradient }) => ({
   notice: {
     gap: space[16],
     padding: space[16],
     borderRadius: radius[16],
     backgroundColor: color.tile,
   },
+  compact: { gap: space[12], paddingVertical: space[12] },
+  clipped: { overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "flex-start", gap: space[12] },
+  compactRow: { alignItems: "center" },
   spinning: {
-    width: size.rowMark,
-    height: size.rowMark,
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
@@ -89,4 +152,13 @@ const useStyles = themedStyles(({ color }) => ({
   words: { flex: 1, gap: space[2] },
   head: { flexDirection: "row", alignItems: "center", gap: space[8] },
   title: { flex: 1 },
+  track: { position: "absolute", left: 0, right: 0, bottom: 0, height: size.noticeSweep },
+  light: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    borderRadius: radius.full,
+    backgroundColor: color.action,
+    backgroundImage: gradient.brand,
+  },
 }))

@@ -128,6 +128,27 @@ class WalletEngineModule : Module() {
       RememberedAccount.write(context, null)
     }
 
+    /** The look the app's Settings picked, as the app wrote it in JSON, or null. Read at once, so the
+     * app draws it on its first frame. */
+    Function("appearance") {
+      AppearanceChoice.read(context)
+    }
+
+    /** Keeps the look the app's Settings picked, so the next launch opens in its theme, and from
+     * Android 12 the system's splash screen too. */
+    Function("setAppearance") { json: String ->
+      if (!AppearanceChoice.write(context, json)) {
+        throw EngineException("WalletEngineRefused", "The appearance to keep is not a JSON object.")
+      }
+      AppearanceChoice.apply(context, json)
+    }
+
+    /** The app's version and build number, from its package. */
+    Function("appVersion") {
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      mapOf("version" to (info.versionName ?: ""), "build" to info.longVersionCode.toString())
+    }
+
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
      * dismissed the sheet. With `credentialId`, base64url, Android offers that passkey alone. The
      * page may still be loading: the answer waits for it. */
