@@ -14,6 +14,7 @@ import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
 import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
+import { OhttpStatusError } from "../ohttp/ohttpFetch"
 
 /** Produces the platform attestation assertion over a base64 clientDataHash. */
 export interface AssertionProvider {
@@ -733,7 +734,8 @@ export class AccountServiceClient {
 
   /**
    * Read-only requests retry a rejected fetch. A response of any status, 429 included, goes to
-   * `parse` without a retry. Mutating requests never come through here.
+   * `parse` without a retry, and an OHTTP relay's or gateway's own status is thrown without one.
+   * Mutating requests never come through here.
    */
   private async fetchRead(url: string, init: RequestInit): Promise<Response> {
     let lastError: unknown
@@ -741,6 +743,7 @@ export class AccountServiceClient {
       try {
         return await this.fetchWithTimeout(url, init)
       } catch (err) {
+        if (err instanceof OhttpStatusError) throw err
         lastError = err
         if (attempt < READ_ATTEMPTS - 1) await sleep(READ_BACKOFF_MS * 2 ** attempt)
       }

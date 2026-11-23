@@ -31,6 +31,13 @@ export interface OhttpFetchOptions {
   maxResponseBytes?: number
 }
 
+/** A relay's non-200 status or a gateway's refusal: an answer, unlike a request that was lost. */
+export class OhttpStatusError extends WalletError {
+  constructor(readonly status: number, from: "relay" | "gateway") {
+    super(statusCode(status), `${from} answered ${status}`)
+  }
+}
+
 /** A status whose response must not have a body (Fetch standard, "null body status"). */
 const isNullBodyStatus = (status: number) => status === 204 || status === 205 || status === 304
 
@@ -86,7 +93,7 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
     const status = response.status
     if (status !== 200) {
       await discard(response)
-      throw new WalletError(statusCode(status), `relay answered ${status}`)
+      throw new OhttpStatusError(status, "relay")
     }
     const mediaType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
     if (mediaType !== MEDIA_TYPE_RESPONSE) {
@@ -101,7 +108,7 @@ export function createOhttpFetch(options: OhttpFetchOptions): typeof fetch {
     try {
       const answer = decodeResponse(await sealed.openResponse(body))
       if (answer.headers.some(([name]) => name === REFUSAL_FIELD)) {
-        throw new WalletError(statusCode(answer.status), `gateway answered ${answer.status}`)
+        throw new OhttpStatusError(answer.status, "gateway")
       }
       return toResponse(answer)
     } catch (cause) {

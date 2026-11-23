@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BhttpRequest } from "@obsidion/ohttp"
+import { REFUSAL_FIELD, type BhttpRequest } from "@obsidion/ohttp"
 import { PredicateScreeningService } from "../../src/core/services/screening/PredicateScreeningService"
 import { AccountServiceClient } from "../../src/oxide/accountServiceClient"
 import { createOhttpFetch } from "../../src/ohttp/ohttpFetch"
@@ -50,6 +50,53 @@ describe("clients that take a fetchImpl", () => {
       ["GET", "acct.example", "/domain/available"],
       ["POST", "acct.example", "/domain/reservation"],
     ])
+  })
+
+  /** A read-only client whose relay answers each post with `post`, given the gateway behind it. */
+  async function readsOver(
+    target: Target,
+    post: (n: number, gateway: typeof fetch) => typeof fetch,
+  ) {
+    const relay = await fakeRelay(target)
+    const counted = { posts: 0 }
+    const fetchImpl = createOhttpFetch({
+      relayUrl: "https://relay.example/",
+      gatewayOrigin: "https://gateway.example",
+      keyConfigs: relay.keyConfigs,
+      fetchImpl: (input, init) => post(counted.posts++, relay.fetchImpl)(input, init),
+    })
+    const client = new AccountServiceClient("https://acct.example", { readOnly: true, fetchImpl })
+    return { client, counted }
+  }
+
+  it.each<[string, Target, (n: number, gateway: typeof fetch) => typeof fetch]>([
+    [
+      "a gateway's rate-limit refusal",
+      () => ({ status: 429, headers: [[REFUSAL_FIELD, "?1"]] }),
+      (_, gateway) => gateway,
+    ],
+    [
+      "a relay's own 503",
+      () => ({ status: 200 }),
+      () => async () => new Response(null, { status: 503 }),
+    ],
+  ])("AccountServiceClient does not repeat a read after %s", async (_, target, post) => {
+    const { client, counted } = await readsOver(target, post)
+
+    await expect(client.availableName(`0x${"cd".repeat(32)}`)).rejects.toMatchObject({
+      code: "ohttp.relayUnreachable",
+    })
+    expect(counted.posts).toBe(1)
+  })
+
+  it("AccountServiceClient repeats a read the relay could not carry", async () => {
+    const { client, counted } = await readsOver(
+      () => json({ status: "reserved" }),
+      (n, gateway) => (n === 0 ? () => Promise.reject(new TypeError("network down")) : gateway),
+    )
+
+    expect(await client.availableName(`0x${"cd".repeat(32)}`)).toBe("reserved")
+    expect(counted.posts).toBe(2)
   })
 
   it.each([
