@@ -18,12 +18,12 @@ import {
   type Session,
   type XmtpClientManagerLike,
   type XmtpCursors,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   createRequestBindingResolver,
   createRequestSenderPolicy,
   createRequestStoreWrites,
-} from "./adapters"
+} from "./inboxPorts"
 
 /** Bound on the KTD-10 catch-up gate: after this the inbox reads "ready" with local content. */
 const XMTP_CATCH_UP_TIMEOUT_MS = 120_000
@@ -47,6 +47,8 @@ export interface InboxInput {
   /** The Settings toggle: whether someone who isn't a contact may send requests. */
   allowNonContactRequests(): boolean
   onState(state: InboxState): void
+  /** Wall time, ms epoch: a received request's row is stamped with it. */
+  now(): number
 }
 
 /** The inbox over an already-constructed leader client; closing the handle closes the client. */
@@ -63,6 +65,7 @@ export async function startInbox(
     verifyTag,
     allowNonContactRequests,
     onState,
+    now,
   }: InboxInput,
 ): Promise<{ close(): void }> {
   // KTD-10: a fresh installation pulls history from the account's other installations. Must
@@ -82,7 +85,7 @@ export async function startInbox(
 
   // Sender- and binding-gated — see RequestReceiver.
   const requestReceiver = new RequestReceiver(
-    createRequestStoreWrites(requests),
+    createRequestStoreWrites(requests, now),
     receiverLogger,
     createRequestBindingResolver(verifyTag),
     createRequestSenderPolicy(contacts, allowNonContactRequests),

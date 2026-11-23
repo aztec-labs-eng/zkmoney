@@ -13,7 +13,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { usdCents } from "../../ui/screens/activityView"
-import copy from "./contactChat.copy"
+import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
 
 /** One chat bubble. */
 export interface ChatMessage {

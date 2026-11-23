@@ -13,7 +13,7 @@ import {
   chatMessageOf,
 } from "../../../src/features/contacts/contactChat"
 import { usdCents } from "../../../src/ui/screens/activityView"
-import copy from "../../../src/features/contacts/contactChat.copy"
+import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
 
 const { label } = copy
 const view = (role: ChatRole) => bubbleViewOf(role)

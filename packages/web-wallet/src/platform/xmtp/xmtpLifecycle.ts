@@ -16,7 +16,7 @@ import {
   memoryStore,
 } from "@obsidion/front-core"
 import words from "../../errors/catalog.copy"
-import type { InboxState } from "./inbox"
+import type { InboxState } from "@obsidion/wallet-features/engine/contacts/inbox"
 import type { WebXmtpClient } from "./WebXmtpClient"
 
 export type XmtpUiState = "off" | "leader" | "another-tab" | "unsupported" | "error"
