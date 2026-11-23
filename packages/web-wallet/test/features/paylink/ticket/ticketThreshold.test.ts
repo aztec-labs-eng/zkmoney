@@ -8,7 +8,7 @@ import { fmt } from "../../../../src/lib/fmt"
 import {
   linkBaseUnits,
   ticketThresholdLabel,
-} from "../../../../src/features/paylink/ticketThreshold"
+} from "@obsidion/wallet-features/paylink/ticketThresholdUnits"
 
 const ONE = 10n ** 18n
 

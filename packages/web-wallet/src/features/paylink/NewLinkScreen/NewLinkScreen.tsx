@@ -25,7 +25,10 @@ import {
 } from "../sponsoredPaylink"
 import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
-import { linkBaseUnits, ticketThresholdLabel } from "../ticketThreshold"
+import {
+  linkBaseUnits,
+  ticketThresholdLabel,
+} from "@obsidion/wallet-features/paylink/ticketThresholdUnits"
 import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
