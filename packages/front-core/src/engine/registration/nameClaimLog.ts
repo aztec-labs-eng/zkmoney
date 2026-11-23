@@ -2,7 +2,7 @@
  * The NameClaim cache's one source: the `NameClaimed` entry the Registry logged for an account, which
  * the first sponsored batch subscribes with.
  */
-import type { NameClaimRecord, NameClaims } from "@obsidion/front-core"
+import type { NameClaimRecord, NameClaims } from "../account/nameClaims"
 import { readNameClaimLog } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
 

@@ -112,10 +112,10 @@ import {
   type QueryState,
   type Store,
   type Session,
+  type RegistrationPending,
 } from "@obsidion/front-core"
 import { RotationRouteNotLiveError } from "@obsidion/sdk"
 import unreadableCopy from "../../../src/features/backupPasskey/screens/UnreadableScreen/UnreadableScreen.copy"
-import type { RegistrationPending } from "../../../src/features/registration/registrationRail"
 import approveCopy from "../../../src/features/backupPasskey/screens/ApproveScreen/ApproveScreen.copy"
 import {
   WebPasskeyIdentityMap,

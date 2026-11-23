@@ -30,10 +30,11 @@ import {
   type Session,
   scheduleSource,
   type SignupStash,
+  cacheNameClaimFromLog,
+  type ConfirmedClaimSubject,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { OxideSipaIntent } from "@obsidion/sdk"
-import { cacheNameClaimFromLog, type ConfirmedClaimSubject } from "./nameClaimLog"
 import { signedSchedule } from "./registrationTerms"
 import { hasCustody } from "@obsidion/wallet-features/registration/admission"
 import type { Address, Hex, PublicClient } from "viem"

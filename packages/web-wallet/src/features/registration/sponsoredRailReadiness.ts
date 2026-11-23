@@ -13,6 +13,9 @@ import {
   type QueryState,
   type ReadonlyStore,
   type Service,
+  RegistrationPendingError,
+  type RegistrationPending,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -22,8 +25,6 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { claimSponsorContext, type ClaimSponsorDeps } from "./claimSponsorship"
-import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
-import { RAIL_REGISTERED } from "./rails"
 import { useSession } from "../../session/session"
 
 /**

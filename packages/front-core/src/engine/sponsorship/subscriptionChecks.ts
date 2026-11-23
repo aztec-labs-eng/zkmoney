@@ -1,4 +1,4 @@
-import type { QueryFactory } from "@obsidion/front-core/headless"
+import type { QueryFactory } from "../runtime/query"
 
 /** One subscription read: it keys by its (account, ClaimFPC, rail), and `read` asks the PXE. */
 export interface SubscriptionRead {
@@ -22,3 +22,6 @@ export function createSubscriptionChecks(query: QueryFactory) {
     landed: (key: string) => void landed.add(key),
   }
 }
+
+/** The session's subscription checks, as `createSubscriptionChecks` builds them. */
+export type SubscriptionChecks = ReturnType<typeof createSubscriptionChecks>

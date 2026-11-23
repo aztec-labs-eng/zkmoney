@@ -54,6 +54,7 @@ import {
   type AccountKit,
   type Session,
   tokenMetadata,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import type {
   Task,
@@ -72,7 +73,6 @@ import { usdBalance } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, noteSubscribed } from "../registration/claimSponsorship"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { assertWithinWithdrawalLimit } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import type { WithdrawalReceiveAsset } from "./withdrawAssets"
 import { withdrawalExecutorFee, type WithdrawalPayout } from "./withdrawalFee"

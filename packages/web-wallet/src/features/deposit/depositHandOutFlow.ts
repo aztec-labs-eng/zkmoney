@@ -6,10 +6,10 @@ import {
   SELF_SLOTS,
   type ReadonlyStore,
   type SipaDeposit,
+  RegistrationPendingError,
 } from "@obsidion/front-core"
 import { showReportableError } from "../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../lib/analytics"
-import { RegistrationPendingError } from "../registration/registrationRail"
 import {
   AddressesPublishingError,
   addressesPublishing,

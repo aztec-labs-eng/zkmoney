@@ -23,6 +23,7 @@ import {
   type SavedPreviousAccount,
   type Session,
   type TxOutcome,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   normalizePubkeyHex,
@@ -37,7 +38,6 @@ import { getWebOxideToken } from "../../config/classArtifacts"
 import { usdAtomicFloor } from "../../ui/format"
 import { claimSponsorContext, type SponsorParts } from "../registration/claimSponsorship"
 import { loadOxideGenerations } from "../registration/oxideGenerations"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
@@ -46,7 +46,7 @@ import { sponsoredTokenService, walletOutcomeNode } from "./backupPasskeyRuntime
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
   /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "contractService">
+  session: SponsorParts & Pick<Session, "contractService" | "auth">
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {

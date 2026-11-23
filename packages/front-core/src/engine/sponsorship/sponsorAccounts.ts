@@ -21,6 +21,7 @@ import {
 import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/rotation/feePayer"
 import type { PlatformErrors } from "../page/page"
 import { createKeyedTurn, type KeyedTurn } from "../store/turns"
+import { claimSponsorContext, claimSponsorRail } from "./claimSponsorship"
 
 /** Who pays a sponsored batch, and the account it acts for. */
 export interface SponsorAccounts {
@@ -198,6 +199,10 @@ export interface PageSponsors {
   /** One registration at a time per address. Not the registration turn: a registration session
    *  resolves its payer from inside that turn. */
   registering: KeyedTurn
+  /** The ClaimFPC context a batch rides on a rail: its payer, and the subscribe leg it owes. */
+  context: typeof claimSponsorContext
+  /** One rail's ClaimFPC, registered, with no subscribe leg: a batch whose user is no account. */
+  rail: typeof claimSponsorRail
 }
 
 /** The page's sponsors, over the auth service of the session each batch runs in. */
@@ -211,5 +216,7 @@ export function pageSponsors(errors: Pick<PlatformErrors, "sessionChanged">): Pa
         account,
         sponsor,
       ),
+    context: claimSponsorContext,
+    rail: claimSponsorRail,
   }
 }

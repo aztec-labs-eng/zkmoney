@@ -38,6 +38,11 @@ import {
   type WalletPlatform,
   committedProverTip,
   quoteExpired,
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
+  cacheFreshClaim,
+  createRegistrationBroadcaster,
+  registrationBroadcastCalls,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -129,10 +134,9 @@ import {
 import { latestChainSeconds } from "./chainTime"
 import { resolveTagViaRegistry } from "../contacts/registryResolution"
 import { owePaylinkClaim, reportPaylinkClaims } from "./paylinkClaimReport"
-import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../registration/rails"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { canCancelAt, linkMadeBy } from "@obsidion/front-core"
+import { runLinkBurn } from "@obsidion/wallet-features/engine/paylink/linkBurn"
 import type { WithdrawalReceiveAsset } from "../withdraw/withdrawAssets"
 import {
   burnPayout,
@@ -156,11 +160,6 @@ import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
 } from "../broadcasts/registrationExecutor"
-import {
-  cacheFreshClaim,
-  createWebRegistrationBroadcaster,
-  registrationBroadcastCalls,
-} from "../registration/webRegistrationBroadcast"
 import { loadedRegistrations } from "../registration/webRegistration"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
@@ -1316,7 +1315,7 @@ async function registrationPublish(
       let noted: Promise<unknown> | undefined
       const release = holdBroadcast(address)
       try {
-        await createWebRegistrationBroadcaster(sender)(built.payload, {
+        await createRegistrationBroadcaster(sender)(built.payload, {
           onTxHash: async (txHash) => {
             noted = owed(txHash)
             await noted

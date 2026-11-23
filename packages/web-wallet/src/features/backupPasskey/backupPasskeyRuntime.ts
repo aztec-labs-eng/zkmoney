@@ -26,6 +26,7 @@ import {
   type Session,
   tokenMetadata,
   type OnboardingKeys,
+  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
@@ -74,7 +75,6 @@ import { saveIdentity } from "../../session/account"
 import { markCreatedHere } from "@obsidion/wallet-features/engine/migration/upgradeLock"
 import { claimSponsorContext } from "../registration/claimSponsorship"
 import { generationFactories, loadOxideGenerations } from "../registration/oxideGenerations"
-import { RAIL_REGISTERED } from "../registration/rails"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
