@@ -51,7 +51,7 @@ describe("sponsorshipErrorCopy", () => {
       const copy = sponsorshipErrorCopy(overCap, context)
       expect(copy?.title).toBe("Network fees are too high")
       expect(copy?.message).toMatch(/was not sent/)
-      expect(copy?.link?.href).toBe("https://docs.zk.money/docs/limits")
+      expect(copy?.link).toBeDefined()
     },
   )
 

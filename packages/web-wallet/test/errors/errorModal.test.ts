@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { LIMITS_DOCS_URL } from "../../src/lib/links"
 import { passkeyTelemetry } from "../../src/lib/passkeyTelemetry"
 import {
   type ErrorModalPayload,
@@ -25,6 +26,11 @@ function shown(error: unknown): ErrorModalPayload {
 
 describe("showReportableError", () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
+    const overCap = new Error("Assertion failed: Gas settings exceed whitelist max_fee")
+    expect(shown(overCap).link?.href).toBe(LIMITS_DOCS_URL)
+  })
 
   it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
     const reload = vi.fn()
