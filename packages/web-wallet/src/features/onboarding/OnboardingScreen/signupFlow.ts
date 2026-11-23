@@ -130,7 +130,7 @@ import {
 } from "../oxideOnboarding"
 import { prewarmGoldenTicket } from "../goldenTicket"
 import { classifyCreateFailure, type CreateAttempt } from "./createFailure"
-import copy from "./OnboardingScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
 import {
   signupTransition,
   type InviteNote,

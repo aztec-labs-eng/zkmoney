@@ -20,7 +20,10 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { railStage, type RailStage } from "./railStage"
+import {
+  railStage,
+  type RailStage,
+} from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
@@ -62,7 +65,7 @@ import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRo
 import { useRegistrationRefunded } from "../../registration/registrationRecovery"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./SecureNameNoticeCard.copy"
+import copy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
 
 /** A direct link, which Home claims without a tap; an email link's sign-in needs one. */
 

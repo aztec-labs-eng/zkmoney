@@ -70,7 +70,7 @@ import {
   type AccountFound,
   type Found,
 } from "../rowKeys"
-import copy from "./EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
   enterOutcome,

@@ -32,7 +32,7 @@ import {
   runFundingPreflight,
 } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import type { PayTarget } from "./DepositAddress"
-import copy from "./DepositAddress.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/DepositAddress/DepositAddress.copy"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
 import { L1_RECEIPT_POLL_MS } from "@obsidion/front-core"
 

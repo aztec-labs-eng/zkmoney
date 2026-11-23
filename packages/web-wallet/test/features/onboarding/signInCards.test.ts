@@ -2,7 +2,7 @@
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
 import { afterEach, describe, expect, it } from "vitest"
 import { DeviceBoundPasskeyError, NoPrfError } from "@obsidion/passkey-web"
-import copy from "../../../src/features/onboarding/EnterAppScreen/EnterAppScreen.copy"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import {
   classifyEntryFailure,
   type SignInKind,

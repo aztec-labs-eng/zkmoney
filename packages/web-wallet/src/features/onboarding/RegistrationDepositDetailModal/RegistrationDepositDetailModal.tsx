@@ -76,7 +76,7 @@ import {
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
-import copy from "./RegistrationDepositDetailModal.copy"
+import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "../../sipa/useDepositTokens"
 import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"

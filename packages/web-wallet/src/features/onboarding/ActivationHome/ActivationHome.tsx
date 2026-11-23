@@ -16,7 +16,7 @@ import {
   activationSteps,
   activationStepsLeft,
   type ActivationStep,
-} from "../activationSteps"
+} from "@obsidion/wallet-features/onboarding/activationSteps"
 import { PAY_PRICE } from "../../deposit/ChooseNameSheet/ChooseNameSheet"
 import { chooseOwnName } from "../../registration/chooseOwnName"
 import { claimChosenName } from "../oxideOnboarding"
@@ -39,7 +39,7 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import copy from "./ActivationHome.copy"
+import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
 
 // A drawn tag is free, so its deposit is the earned-tag total.
 const RANDOM_TAG_DEPOSIT = usdFigure(formatUnits(askedTotal("earned_tag"), 18))

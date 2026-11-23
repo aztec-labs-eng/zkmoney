@@ -54,7 +54,7 @@ import { formatDepositDue } from "@obsidion/wallet-features/registration/deposit
 import connectIcon from "../../../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../../../assets/deposit/ethereum.webp"
 import { fmt } from "../../../../lib/fmt"
-import copy from "./DepositAddress.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/DepositAddress/DepositAddress.copy"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
 import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
 import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"

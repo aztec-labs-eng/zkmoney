@@ -7,7 +7,7 @@ import { KeyCards } from "../../../identity/KeyCards"
 import { OnboardingCard } from "../../OnboardingCard"
 import { tagError } from "@obsidion/wallet-features/registration/tagError"
 import { fmt, fmtNodes } from "../../../../lib/fmt"
-import copy from "./ConfirmTagModal.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/ConfirmTagModal/ConfirmTagModal.copy"
 import styles from "./ConfirmTagModal.module.css"
 
 /** What a typed tag came to, shown under the field: a row it duplicates, or what the L1 read said. */

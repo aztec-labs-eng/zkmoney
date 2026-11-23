@@ -7,7 +7,7 @@ import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
 import { SignupStepper } from "./SignupStepper"
 import { senderLine } from "@obsidion/wallet-features/paylink/senderLine"
-import copy from "./ClaimReviewStep.copy"
+import copy from "@obsidion/wallet-features/onboarding/steps/ClaimReviewStep.copy"
 
 /**
  * Step three of a paylink-funded signup (Figma 11118:54014): the payment, its memo and the exact
