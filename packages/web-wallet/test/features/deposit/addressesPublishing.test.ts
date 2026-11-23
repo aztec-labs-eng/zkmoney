@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The shown, unfunded deposit addresses whose broadcast still has to land. */
 import { describe, expect, it } from "vitest"
-import type { BroadcastJob } from "@obsidion/front-core"
+import type { BroadcastJob } from "@obsidion/front-core/headless"
 import {
   AddressesPublishingError,
   addressesPublishing,
