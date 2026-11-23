@@ -1,6 +1,11 @@
 import { holdingCatalog } from "@obsidion/core/oxide"
-import { bestEffort, type QueryEntry, type QueryFactory } from "@obsidion/front-core"
-import { deadline, TimeoutError } from "../../lib/withTimeout"
+import {
+  bestEffort,
+  deadline,
+  TimeoutError,
+  type QueryEntry,
+  type QueryFactory,
+} from "@obsidion/front-core"
 import type { PageFacts } from "../../session/pageChain"
 import { highestRate } from "./savingsLine"
 

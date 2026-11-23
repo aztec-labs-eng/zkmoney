@@ -4,18 +4,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Network } from "@obsidion/core/constants"
-import type { WebWalletConfig } from "../../../src/config/env"
-import { testChain } from "../../support/query"
-
-const h = vi.hoisted(() => ({ loadOxideManifestTuple: vi.fn() }))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  loadOxideManifestTuple: h.loadOxideManifestTuple,
-}))
-
-const { createPageChain } = await import("../../../src/app/pageChain")
+import { createChainFacts, type ChainFactsConfig } from "../../src/oxide/chainFacts"
+import { chainDeps } from "./chainFactsDeps"
 
 const MANIFEST_URL = "https://oxide.example/manifest.json"
+const V5_URL = "https://oxide.example/v5.json"
 const token = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
 const portal = (n: number) => `0x${n.toString(16).padStart(40, "0")}`
 
@@ -36,22 +29,27 @@ const manifest = (...bridges: ReturnType<typeof bridge>[]) => ({
 })
 
 const reads = (sourceRollups: unknown[] = [], pin = portal(1)) =>
-  createPageChain(
+  createChainFacts(
     {
       oxideProfile: { manifestUrl: MANIFEST_URL, portal: pin },
       network: Network.TESTNET,
       sourceRollups,
-    } as unknown as WebWalletConfig,
-    testChain(),
+    } as unknown as ChainFactsConfig,
+    chainDeps(),
   )
 
 let served: unknown
-const fetchMock = vi.fn(async () => new Response(JSON.stringify(served)))
+let servedV5: unknown
+const fetchMock = vi.fn(async (url: string) =>
+  url === V5_URL && servedV5 === undefined
+    ? new Response(null, { status: 503 })
+    : new Response(JSON.stringify(url === V5_URL ? servedV5 : served)),
+)
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock)
   fetchMock.mockClear()
-  h.loadOxideManifestTuple.mockReset()
+  servedV5 = undefined
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -67,12 +65,11 @@ describe("manifestBridges", () => {
   it("does not keep a list missing another manifest's bridges", async () => {
     served = manifest(bridge(1))
     const { manifestBridges } = reads(
-      [{ manifestUrl: "https://oxide.example/v5.json", pins: [{ portal: portal(5) }] }],
+      [{ manifestUrl: V5_URL, pins: [{ portal: portal(5) }] }],
       portal(2),
     )
-    h.loadOxideManifestTuple.mockRejectedValueOnce(new Error("v5 manifest down"))
     expect((await manifestBridges.read()).map((b) => b.l2Token)).toEqual([token(1)])
-    h.loadOxideManifestTuple.mockResolvedValueOnce({ ...bridge(5), enclaveUrl: "https://v5/rpc" })
+    servedV5 = manifest(bridge(5))
     expect((await manifestBridges.read()).map((b) => b.l2Token)).toEqual([1, 5].map(token))
   })
 })

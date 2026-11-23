@@ -1,11 +1,17 @@
 import { useMemo } from "react"
 import type { Address } from "viem"
-import { derived, memoryStore, type QueryState, type ReadonlyStore } from "@obsidion/front-core"
+import {
+  derived,
+  memoryStore,
+  type L1AddressActivity,
+  type QueryState,
+  type ReadonlyStore,
+} from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { isEtherfiContact, type SavedL1Wallet } from "../../session/savedL1Wallets"
 import { localVerdict, useDepositFunders, withdrawalsTo } from "./addressFacts"
-import type { AddressFacts, L1AddressActivity } from "./addressFacts"
+import type { AddressFacts } from "./addressFacts"
 import { privacyLevel, privacyRing } from "./privacyRing"
 import type { PrivacyLevel, PrivacyRing } from "./privacyRing"
 import { useWithdrawals } from "./useWithdrawals"

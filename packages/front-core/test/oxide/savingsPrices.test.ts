@@ -3,13 +3,14 @@
 // its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { encodeAbiParameters, toFunctionSelector, toHex } from "viem"
-import { PORTAL } from "../fixtures/sandboxProfile"
-import { createPageChain } from "../../src/app/pageChain"
-import { sandboxConfig } from "../support/seedBootConfig"
-import { testChain } from "../support/query"
+import { Network } from "@obsidion/core/constants"
+import { createChainFacts } from "../../src/oxide/chainFacts"
+import { createChainReads } from "../../src/oxide/chainReads"
+import { chainReadsDeps } from "./chainFactsDeps"
 
 const MANIFEST_URL = "http://profile-oxide.test/sandbox.json"
 const L1_URL = "http://profile-l1.test"
+const PORTAL = "0x92308cE04e2416f20b03e941a14F9238C3603334"
 const VAULT = `0x${"d2".repeat(20)}`
 const OLD_VAULT = `0x${"d3".repeat(20)}`
 const USDC_VAULT = `0x${"d4".repeat(20)}`
@@ -102,10 +103,20 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+/** The sandbox profile's reads: it lists no Savings portals and no holdings. */
+const sandboxReads = () => {
+  const config = {
+    network: Network.SANDBOX,
+    oxideProfile: { manifestUrl: MANIFEST_URL, portal: PORTAL },
+  }
+  const deps = chainReadsDeps(L1_URL)
+  return createChainReads(config, deps, createChainFacts(config, deps))
+}
+
 describe("the Savings prices", () => {
   it("price each holding on its own, a vault's beside Sky's: one that fails leaves the others priced", async () => {
     down.add(OLD_VAULT)
-    const chain = createPageChain(await sandboxConfig(), testChain())
+    const chain = sandboxReads()
     const prices = await chain.savingsPrices.read()
     expect(prices.map((p) => [p.holding.id, p.holding.rail])).toEqual([
       ["fea-sky-sandbox", "skyEscrow"],
@@ -118,12 +129,12 @@ describe("the Savings prices", () => {
   })
 
   it("keep Sky's price as an older build's Savings price beside a vault's", async () => {
-    const chain = createPageChain(await sandboxConfig(), testChain())
+    const chain = sandboxReads()
     expect((await chain.savingsPrice.read())?.holding.id).toBe("fea-sky-sandbox")
   })
 
   it("keep a holding's earlier price through a re-read of it that fails", async () => {
-    const chain = createPageChain(await sandboxConfig(), testChain())
+    const chain = sandboxReads()
     const [, old] = await chain.savingsPrices.read()
     down.add(OLD_VAULT)
     chain.savingsPrices.refresh()
