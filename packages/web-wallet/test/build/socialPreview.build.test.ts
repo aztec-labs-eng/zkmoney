@@ -51,6 +51,8 @@ function card(html: string) {
     searchDescription: meta("name", "description"),
     twitterTitle: meta("name", "twitter:title"),
     image: meta("property", "og:image"),
+    imageHeight: meta("property", "og:image:height"),
+    url: meta("property", "og:url"),
     twitterImage: meta("name", "twitter:image"),
     documentTitle: html.match(/<title>([^<]*)<\/title>/)?.[1],
   }
@@ -75,6 +77,7 @@ describe("socialPreview", () => {
         "Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.",
       twitterTitle: "zk.money",
       image,
+      imageHeight: "600",
       twitterImage: image,
       documentTitle: "zk.money",
     })
@@ -85,6 +88,7 @@ describe("socialPreview", () => {
         searchDescription: "Receive or send crypto privately with pay links.",
         twitterTitle: "zk.money pay link",
         image,
+        imageHeight: "600",
         twitterImage: image,
         documentTitle: "zk.money",
       })
@@ -119,10 +123,10 @@ describe("socialPreview", () => {
     for (const html of pages.values()) {
       expect(card(html)).toMatchObject({
         image: "https://zk.money/og.png",
+        imageHeight: "630",
+        url: undefined,
         twitterImage: "https://zk.money/og.png",
       })
-      expect(html).toContain('<meta property="og:image:height" content="630"')
-      expect(html).not.toContain('<meta property="og:url" content="https://zk.money')
     }
   })
 
