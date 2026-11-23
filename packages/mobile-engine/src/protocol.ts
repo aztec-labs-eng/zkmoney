@@ -70,12 +70,6 @@ export interface EngineState {
   wallet: "loading" | "ready" | "failed"
   /** Why the wallet did not start. The page keeps retrying. */
   failure?: EngineFailure
-  /** Where the PXE keeps its data. "memory" is lost when the page closes. */
-  store?: "opfs" | "memory"
-  /** The page has shared memory, which bb.js needs to prove on several threads. */
-  threads: boolean
-  /** What makes a transaction's proof: the app's native prover, or bb.js in the page. */
-  prover: "native" | "wasm"
   /** The rollup the wallet syncs. */
   rollupAddress?: string
   /** What named that rollup: L1, or the node alone when L1 gave no identity. */

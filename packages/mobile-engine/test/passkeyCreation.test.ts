@@ -36,17 +36,13 @@ function app(replies: { create?: unknown; read?: unknown; refuse?: string }) {
       return Promise.resolve(JSON.stringify(replies[kind] ?? null))
     },
   }
-  return { posted, ceremony: nativeCeremony(zkmEngine.postMessage)! }
+  return { posted, ceremony: nativeCeremony(zkmEngine.postMessage) }
 }
 
 const create = (ceremony: Parameters<typeof createPasskey>[0], name = "ada") =>
   createPasskey(ceremony, { rpId: RP_ID, name, userAgent: IPHONE })
 
 describe("creating a passkey through the app", () => {
-  it("has no ceremony in a plain browser", () => {
-    expect(nativeCeremony()).toBeUndefined()
-  })
-
   it.each([
     {
       name: "reads the PRF from the creation when iOS evaluated the salts",

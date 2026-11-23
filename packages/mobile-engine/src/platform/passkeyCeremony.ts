@@ -67,10 +67,9 @@ export function registrationResult(
 /**
  * The app's passkey sheet, as passkey-web's ceremony (docs/mobile/README.md, "Creating a
  * passkey"). The app picks the challenge and the salts, so the page sends neither, and it reads
- * only the passkey it has just created. A plain browser has no app.
+ * only the passkey it has just created.
  */
-export function nativeCeremony(app?: AppChannel): PasskeyCeremony | undefined {
-  if (!app) return undefined
+export function nativeCeremony(app: AppChannel): PasskeyCeremony {
   const ask = async <T>(kind: "create" | "read", body: unknown): Promise<T> => {
     const reply = await app({ kind, body: JSON.stringify(body) }).catch((cause: unknown) => {
       // The app's own words for why it did not ask, such as no sign-up the user confirmed.

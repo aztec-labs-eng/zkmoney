@@ -22,7 +22,6 @@ import {
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
-import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
@@ -39,23 +38,21 @@ const L1_RETRIES = 1
 /** For log scans, which a public RPC answers slowly. */
 const L1_SCAN_TIMEOUT_MS = 15_000
 
-/** What the app that hosts the page gives it. A plain browser gives nothing. */
+/** What the app gives the engine. */
 export interface NativeDeps {
-  /** The app's prover. Without it the page proves with bb.js. */
-  prove?: NativeProve
-  /** The key the page's stores are encrypted with. */
+  /** The key the engine's stores are encrypted with. */
   storeKey?: StoreKey
 }
 
 /**
- * The wallet's PXE over the node the config profile names. It proves with the app's native prover,
- * or with bb.js in the page when the app has none. The profile passes the wallet's policy and the
+ * The wallet's PXE over the node the config profile names. bb.js proves on the foundation's native
+ * bb. The profile passes the wallet's policy and the
  * node agrees with L1 before the PXE's data opens, encrypted with the app's store key.
  */
 export async function bootWallet(
   config: EngineConfig,
   page: PageDeps,
-  { prove, storeKey }: NativeDeps,
+  { storeKey }: NativeDeps,
 ): Promise<BootedWallet> {
   const log = createLogger("mobile-engine:boot")
   const network = parseNetwork(config.network)
@@ -105,18 +102,16 @@ export async function bootWallet(
     },
   })
   const {
-    pxe: { store, kind },
+    pxe: { store },
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
-  const proverLog = createLogger("pxe:prover")
   try {
     const wallet = await ObsidionWallet.create(
       node,
       { proverEnabled: true, l1ChainId },
       {
-        loggers: { pxe: createLogger("pxe"), prover: proverLog },
+        loggers: { pxe: createLogger("pxe"), prover: createLogger("pxe:prover") },
         store,
-        ...(prove && { proverOrOptions: new NativeChonkProver(prove, proverLog) }),
       },
       {
         chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
@@ -144,7 +139,6 @@ export async function bootWallet(
     // The engine stops a wallet to delete its data, and again when it lets the wallet go.
     let stopped: Promise<void> | undefined
     return {
-      store: kind,
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
       blockNumber: () => node.getBlockNumber(),

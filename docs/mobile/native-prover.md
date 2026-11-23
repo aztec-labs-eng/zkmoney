@@ -4,7 +4,7 @@ title: The native Chonk prover for mobile
 
 # The native Chonk prover for mobile
 
-The mobile app runs the v6 wallet in a hidden web view. The web view's PXE simulates a transaction and builds its witnesses, then hands the last and heaviest step, the Chonk proof, to native code. `packages/mobile-prover` builds that native code: barretenberg at a pinned commit behind one C function, as one dynamic framework per Aztec major version for iOS, and one shared library per ABI and Aztec major version for Android.
+The app's Hermes build does not use this prover: bb.js proves on Aztec's native barretenberg there ([proving](./README.md#proving)). This prover served the app when it ran the v6 wallet in a hidden web view, whose PXE handed the Chonk proof to native code. `packages/mobile-prover` builds that native code: barretenberg at a pinned commit behind one C function, as one dynamic framework per Aztec major version for iOS, and one shared library per ABI and Aztec major version for Android.
 
 Nothing built is committed. The package holds a pin per Aztec version, a wrapper of about 60 lines, a JNI entry of about 50 lines for Android, and the scripts that build and test them.
 

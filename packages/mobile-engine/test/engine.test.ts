@@ -21,7 +21,7 @@ import {
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
 import { createPaymentStage, type Ending, type Inclusion } from "../src/app/paymentStage"
-import { serve, type PageEntry } from "../src/app/serve"
+import { watch } from "../src/app/serve"
 import type { AccountActivity } from "../src/app/activity"
 import type {
   ActivityItem,
@@ -88,7 +88,6 @@ const found = (held = account(), stale = false): FoundAccount => ({
 })
 
 const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
-  store: "opfs",
   rollupAddress: ROLLUP,
   identity: "l1",
   blockNumber: () => Promise.resolve(BLOCK),
@@ -104,8 +103,6 @@ const holding = (held: OpenedAccount) => () =>
 const facts = {
   build: "2026-11-11T22:00",
   network: "sandbox",
-  threads: true,
-  prover: "wasm",
 } as const
 /** The facts as the page posts them. */
 const posted = { protocol: 2, ...facts, prefs: { hideBalances: false } } as const
@@ -160,13 +157,12 @@ function running(
     payment,
   })
   const states: EngineState[] = []
-  const scope: { zkmEngine?: PageEntry } = {}
-  const stop = serve(engine, scope, (state) => states.push(state))
+  const stop = watch(engine, (state) => states.push(state))
   const settled = () => vi.waitFor(() => expect(states.at(-1)?.wallet).not.toBe("loading"))
   const request = async (method: string, params = "null") =>
-    JSON.parse(await scope.zkmEngine!.request(method, params)) as unknown
+    JSON.parse(await engine.request(method, params)) as unknown
   const balance = () => states.at(-1)?.account?.balance
-  const hear = (event: AppEvent) => scope.zkmEngine!.lifecycle(event)
+  const hear = (event: AppEvent) => engine.lifecycle(event)
   return {
     engine,
     states,
@@ -196,7 +192,7 @@ describe("engine state", () => {
     await page.settled()
     expect(page.states).toEqual([
       { ...posted, wallet: "loading" },
-      { ...posted, wallet: "ready", store: "opfs", rollupAddress: ROLLUP, identity: "l1" },
+      { ...posted, wallet: "ready", rollupAddress: ROLLUP, identity: "l1" },
     ])
   })
 
@@ -663,7 +659,7 @@ describe("engine payment stage", () => {
     const [signed, proved, taken] = [gate(), gate(), gate()]
     let include!: (inclusion: Inclusion) => void
     const included = new Promise<Inclusion>((resolve) => (include = resolve))
-    // The account's signer and the app's prover, as the page wires them.
+    // The account's signer, and a proof report the engine could wire.
     const held = account({
       send: async () => {
         page.payment.hear({ kind: "asked" })

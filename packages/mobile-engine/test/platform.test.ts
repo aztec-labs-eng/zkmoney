@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { bootWallet } from "../src/app/boot"
 import { readEngineConfig } from "../src/app/config"
-import {
-  nativeHold,
-  nativeHost,
-  nativeSign,
-  nativeStoreKey,
-  webViewChannel,
-} from "../src/platform/host"
+import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "../src/platform/host"
 import type { EngineState } from "../src/protocol"
 
 describe("engine config", () => {
@@ -25,30 +19,11 @@ describe("wallet boot", () => {
   })
 })
 
-describe("web view channel", () => {
-  it("is absent in a plain browser", () => {
-    expect(webViewChannel({})).toBeUndefined()
-  })
-
-  it("posts to the handler the app's web view installs, and returns its reply", async () => {
-    const posted: unknown[] = []
-    const zkmEngine = { postMessage: (m: unknown) => (posted.push(m), Promise.resolve("ok")) }
-    const app = webViewChannel({ webkit: { messageHandlers: { zkmEngine } } })!
-    expect(await app({ kind: "storeKey" })).toBe("ok")
-    expect(posted).toEqual([{ kind: "storeKey" }])
-  })
-})
-
 describe("native host", () => {
-  it("is absent in a plain browser", () => {
-    expect(nativeHost()).toBeUndefined()
-    expect(nativeHold()).toBeUndefined()
-  })
-
   it("tells the app when the page's work begins and when the last of it ends", () => {
     const posted: unknown[] = []
     const zkmEngine = { postMessage: (message: unknown) => Promise.resolve(posted.push(message)) }
-    const hold = nativeHold(zkmEngine.postMessage)!
+    const hold = nativeHold(zkmEngine.postMessage)
     hold(true)
     hold(false)
     expect(posted).toEqual([
@@ -68,11 +43,9 @@ describe("native host", () => {
       build: "b",
       network: "sandbox",
       wallet: "loading",
-      threads: false,
-      prover: "wasm",
       prefs: { hideBalances: false },
     }
-    nativeHost(zkmEngine.postMessage)!(state)
+    nativeHost(zkmEngine.postMessage)(state)
     expect(posted.map(({ kind, body }) => ({ kind, state: JSON.parse(body) }))).toEqual([
       { kind: "state", state },
     ])
@@ -86,12 +59,8 @@ describe("native signer", () => {
     const zkmEngine = {
       postMessage: (message: unknown) => (posted.push(message), Promise.resolve(reply)),
     }
-    return { posted, sign: nativeSign(zkmEngine.postMessage)! }
+    return { posted, sign: nativeSign(zkmEngine.postMessage) }
   }
-
-  it("is absent in a plain browser", () => {
-    expect(nativeSign()).toBeUndefined()
-  })
 
   it.each([
     { name: "the passkey's signature", reply: JSON.stringify(SIGNATURE), answer: SIGNATURE },
@@ -110,12 +79,8 @@ describe("native store key", () => {
     const zkmEngine = {
       postMessage: (message: unknown) => (posted.push(message), Promise.resolve(reply)),
     }
-    return { posted, key: nativeStoreKey(zkmEngine.postMessage)! }
+    return { posted, key: nativeStoreKey(zkmEngine.postMessage) }
   }
-
-  it("is absent in a plain browser", () => {
-    expect(nativeStoreKey()).toBeUndefined()
-  })
 
   it("reads the app's key as 32 bytes", async () => {
     const { posted, key } = asked(KEY)

@@ -7,10 +7,9 @@ const LOADING = {
   build: "b",
   network: "sandbox",
   wallet: "loading",
-  threads: true,
   prover: "wasm",
 }
-const READY = { ...LOADING, wallet: "ready", store: "opfs" }
+const READY = { ...LOADING, wallet: "ready" }
 
 /**
  * The native module, with the page's posts driven by the test. `reply` answers every call, and

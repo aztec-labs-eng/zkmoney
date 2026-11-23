@@ -7,7 +7,6 @@ const page = {
   protocol: 2,
   build: "b",
   network: "sandbox",
-  threads: true,
   prover: "wasm",
   prefs: { hideBalances: false },
 } as const

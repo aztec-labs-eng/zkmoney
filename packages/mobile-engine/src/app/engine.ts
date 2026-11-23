@@ -86,8 +86,7 @@ export interface FoundAccount {
 }
 
 /** What the engine needs of the wallet once it has booted. */
-export interface BootedWallet
-  extends Required<Pick<EngineState, "store" | "rollupAddress" | "identity">> {
+export interface BootedWallet extends Required<Pick<EngineState, "rollupAddress" | "identity">> {
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
@@ -97,8 +96,6 @@ export interface BootedWallet
 export interface EngineDeps {
   build: string
   network: string
-  threads: boolean
-  prover: EngineState["prover"]
   boot(): Promise<BootedWallet>
   query: QueryFactory
   /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
@@ -111,13 +108,13 @@ export interface EngineDeps {
   removeData(): Promise<void>
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
-  /** The app's passkey sheet. A plain browser has none. */
+  /** The app's passkey sheet, when the engine has one. */
   ceremony: PasskeyCeremony | undefined
   /** A new passkey for `name` over `ceremony`, under the build's domain (`passkeyCreation.ts`). */
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
   /** The phone's settings, kept apart from the data a sign-out deletes. */
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
-  /** Where the account's payment stands. The account's signer and the app's prover move it too. */
+  /** Where the account's payment stands. The account's signer moves it too. */
   payment: PaymentStage
 }
 
@@ -281,12 +278,9 @@ export function createEngine(deps: EngineDeps): Engine {
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
-      threads: deps.threads,
-      prover: deps.prover,
       wallet: serviceStatus(booted),
       ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
       ...(booted.status === "ready" && {
-        store: booted.value.store,
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),

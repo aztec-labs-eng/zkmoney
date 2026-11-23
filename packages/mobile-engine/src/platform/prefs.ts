@@ -3,23 +3,21 @@ import type { EnginePrefs } from "../protocol"
 const KEY = "zkm.prefs"
 
 /**
- * The phone's settings in the page's local storage, or in `storage`, which a sign-out leaves: it
- * deletes the page's stores alone. Unreadable settings, or storage the page cannot reach, read as
- * none set.
+ * The phone's settings in `storage`, which a sign-out leaves: it deletes the engine's stores alone.
+ * Unreadable settings read as none set.
  */
-export function pagePrefs(storage?: Storage) {
+export function pagePrefs(storage: Storage) {
   return {
     read(): EnginePrefs {
       try {
-        const saved: unknown = JSON.parse((storage ?? localStorage).getItem(KEY) ?? "{}")
+        const saved: unknown = JSON.parse(storage.getItem(KEY) ?? "{}")
         return { hideBalances: (saved as Partial<EnginePrefs>).hideBalances === true }
       } catch {
         return { hideBalances: false }
       }
     },
     write(prefs: EnginePrefs) {
-      const kept = storage ?? localStorage
-      kept.setItem(KEY, JSON.stringify(prefs))
+      storage.setItem(KEY, JSON.stringify(prefs))
     },
   }
 }

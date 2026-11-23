@@ -11,7 +11,6 @@ const page = {
   protocol: 2,
   build: "b",
   network: "staging",
-  threads: true,
   prover: "native",
   prefs: { hideBalances: false },
 } as const

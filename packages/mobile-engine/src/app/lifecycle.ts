@@ -21,7 +21,7 @@ export interface Lifecycle {
 
 /**
  * The lifecycle the app reports. `hold` tells the app that work began, with true, and that the last
- * of it ended. A plain browser has no app to tell.
+ * of it ended.
  */
 export function createLifecycle(
   pace: Pick<Pace, "wake">,

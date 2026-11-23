@@ -19,7 +19,7 @@ export type PaymentEvent =
   | { kind: "asked" }
   /** The passkey's signature checked out. */
   | { kind: "signed" }
-  /** The app's native prover returned the proof. */
+  /** The proof is ready. Nothing reports it yet, so a send goes from proving to sent. */
   | { kind: "proved" }
   /** The node has the transaction. */
   | { kind: "sent"; txHash: string }

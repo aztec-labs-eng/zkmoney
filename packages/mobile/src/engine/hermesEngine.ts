@@ -49,7 +49,7 @@ function open() {
         open()
       }),
   })
-  stopServing = watch(engine, nativeHost(app)!)
+  stopServing = watch(engine, nativeHost(app))
 }
 
 export async function startHermesEngine() {

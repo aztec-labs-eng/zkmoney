@@ -2,12 +2,12 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import { deleteStore, listStores, SqliteEncryptionError } from "@aztec-labs/kv-store/sqlite-opfs"
 import { bestEffort } from "@obsidion/core/errors"
 import type { StoreKey } from "./host"
-import { opfsAvailable, openPxeStore, type PxeStore } from "./pxeStore"
+import { openPxeStore, type PxeStore } from "./pxeStore"
 import { openWalletStore, type WalletStore } from "./walletStore"
 
 const log = createLogger("mobile-engine:stores")
 
-/** The two databases the page keeps of a rollup: the PXE's data and the wallet's. */
+/** The two databases the engine keeps of a rollup: the PXE's data and the wallet's. */
 export interface PageStores {
   pxe: PxeStore
   saved: WalletStore
@@ -68,15 +68,7 @@ export async function removePageData(storeKey?: StoreKey): Promise<void> {
   }
 }
 
-/**
- * The PXE's store and the wallet's of every rollup the page ever synced, and anything else left in
- * its OPFS, such as a pool the store library set aside.
- */
+/** The PXE's store and the wallet's of every rollup the engine ever synced. */
 async function deleteData(): Promise<void> {
-  if (!(await opfsAvailable())) return
   for (const name of await listStores()) await deleteStore(name)
-  if ("__aztecReactNative" in globalThis) return
-  const root = await navigator.storage.getDirectory()
-  // The page's OPFS holds nothing but the PXE's data and the wallet's.
-  for await (const name of root.keys()) await root.removeEntry(name, { recursive: true })
 }
