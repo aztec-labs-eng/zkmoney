@@ -40,6 +40,9 @@ export function signUpSheetOptions(input: {
   })
 }
 
+/** What a sign-in, a phone, or a failed probe says about this laptop creating: it doesn't. */
+export const PHONE_CREATION: LaptopCreation = { local: false, chromeTip: false }
+
 export const SIGN_UP_ICONS: Readonly<Record<SignUpChoice, IconName>> = {
   "computer": "fingerprint",
   "1password": "lock",

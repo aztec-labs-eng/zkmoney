@@ -50,6 +50,7 @@ import { createSignupStash, type SignupStash } from "../features/registration/si
 import type { OnboardingMock } from "../features/onboarding/OnboardingScreen/signupFlow"
 import type { ShownAddress } from "../features/sipa/depositTarget"
 import { registrationFunnel } from "../features/registration/registrationFunnel"
+import type { IdentityDeps } from "../features/identity/identityDeps"
 import { fireOnboardingEvent } from "../lib/analytics"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { bindPasskeyEnvironment } from "../lib/passkeyTelemetry"
@@ -73,6 +74,7 @@ import {
   type PageSessionDeps,
   type PageSessions,
 } from "../session/session"
+import { pageIdentityDeps } from "./identityDeps"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -186,6 +188,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   preparedTicket: PreparedTicket
   ticketOffer: PageTicketOffer
   theme: PageTheme
+  /** What the identity domain runs of front-core, the SDK and this front. */
+  identityDeps: IdentityDeps
 }
 
 /** Where each screen of a demo page opens. */
@@ -269,6 +273,7 @@ export function openPage(
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
     theme: platform.theme,
+    identityDeps: pageIdentityDeps(),
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,

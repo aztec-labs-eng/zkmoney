@@ -22,11 +22,11 @@ import { showErrorModal, showReportableError } from "../../../errors/errorModal"
 import { failureCode, fireEvent, lapTimer } from "../../../lib/analytics"
 import { passkeyTelemetry } from "../../../lib/passkeyTelemetry"
 import { isWalletRejection } from "../../../session/l1Wallet"
-import { signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { WalletPromptOpenError, type WalletPromptToken } from "../../../session/walletPrompt"
 import { isGateCancelled, type CeremonyGate } from "../../identity/ceremonyGate"
 import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { signInDeps } from "../../identity/signInDeps"
 import { manualRegistrationSweep } from "../../registration/registrationSweep"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import type { L1ExitStage } from "../../sipa/l1ExitChannels"
@@ -153,7 +153,7 @@ export function openDepositExitFlow(
     op = new AbortController()
     const { signal } = op
     attempt = passkeyTelemetry.begin({ ceremony: "unlock", flow: "deposit" })
-    const signIn = { session, accounts: () => signedInAccount(session) }
+    const signIn = signInDeps(session)
     const keys = await attempt.run((scope) =>
       exits.signIn(wallet, signIn, reg.l2Address, undefined, latest().gate, signal, scope),
     )

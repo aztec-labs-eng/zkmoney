@@ -10,13 +10,14 @@ import copy from "./MovedAccountLine.copy"
  * alone.
  */
 export function MovedAccountLine() {
+  const session = useSession()
   const [mark] = useState(() => {
-    const mark = movedAccountMark()
-    clearMovedAccountMark()
+    const mark = movedAccountMark(session.page.identityDeps)
+    clearMovedAccountMark(session.page.identityDeps)
     return mark
   })
   const [dismissed, setDismissed] = useState(false)
-  const identity = useStore(useSession().identity).value
+  const identity = useStore(session.identity).value
   const show =
     !dismissed &&
     mark !== undefined &&

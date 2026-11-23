@@ -70,7 +70,6 @@ import {
 import { GateCancelledError, type CeremonyGate, isGateCancelled } from "../identity/ceremonyGate"
 import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
 import {
-  PasskeyMismatchError,
   adoptRecoveredAccount,
   attemptFrom,
   ceremonyPath,
@@ -80,8 +79,9 @@ import {
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
-  type SignInDeps,
 } from "../identity/passkeyAccount"
+import { PasskeyMismatchError } from "../identity/passkeyMismatch"
+import type { WebSignIn } from "../identity/signInDeps"
 import type { OnboardingKeys } from "../../session/account"
 import { accountServiceFor, registrationSessionDeps } from "../registration/registrationDeps"
 import {
@@ -785,7 +785,7 @@ export async function enterWithPasskey(
   page: PageFacts,
   handle: string | undefined,
   options: {
-    signIn: SignInDeps
+    signIn: WebSignIn
     contractService: ContractService
     tiers?: AnchorTier[]
     grantToken?: string
@@ -839,6 +839,7 @@ async function enterOnce(
   void bestEffort("unknown", generationsRead)
 
   const { auth } = options.signIn.session
+  const deps = options.signIn.session.page.identityDeps
   const material = await enterKeyMaterial({ ...options, auth })
   if (!material) return { entered: false, reason: "ceremony-required" }
   const { recovered: begun, attempt } = material
@@ -933,7 +934,7 @@ async function enterOnce(
   const movedPast = async (accounts: readonly Address[]) => {
     if (recovered.expectedAddress === undefined || recovered.staleSet) return undefined
     try {
-      return await movedAccount({
+      return await movedAccount(deps, {
         generations,
         bootstrap: deriveBootstrapKey(msk).address,
         accounts,
@@ -994,7 +995,7 @@ async function enterOnce(
       undefined,
       active,
     )
-    if (moved) markMovedAccount(derived)
+    if (moved) markMovedAccount(deps, derived)
     // The commit stands, but a scope that ended while the account was persisted hands nothing back:
     // no result reaches a screen the user left.
     throwIfEnded()

@@ -35,6 +35,7 @@ import {
   markCommitted,
   recoveryRecord,
 } from "../features/identity/passkeyAccount"
+import { signInDeps } from "../features/identity/signInDeps"
 import { generationAddresses } from "../features/registration/generationAddresses"
 import { loadOxideGenerations } from "../features/registration/oxideGenerations"
 import { unlockedSessionKeys } from "../features/registration/registrationResume"
@@ -189,7 +190,7 @@ export async function catchUpMovedAccount(
     return
   }
   if (outcome.kind !== "unverified") return
-  const moved = await movedAccount({
+  const moved = await movedAccount(page.identityDeps, {
     generations,
     bootstrap,
     accounts: outcome.accounts,
@@ -205,7 +206,7 @@ export async function catchUpMovedAccount(
   }
   const { held, session: committed } = await adoptRecoveredAccount(
     wallet,
-    { session: { auth, device, page: session.page }, accounts: () => signedInAccount(session) },
+    signInDeps(session),
     {
       credentialId: record.credentialId,
       pubkey: record.pubkey,
@@ -237,7 +238,7 @@ export async function catchUpMovedAccount(
   } catch (err) {
     throw markCommitted(err)
   }
-  markMovedAccount(moved.address)
+  markMovedAccount(session.page.identityDeps, moved.address)
   deps.reload(session, moved.address)
 }
 
@@ -287,6 +288,6 @@ async function finishSwitch(
     if (staleIdentity) await moveIdentity(session, deps, address, owns)
     if (!owns()) throw new SessionChangedError()
   })
-  if (passkeys) markMovedAccount(address)
+  if (passkeys) markMovedAccount(session.page.identityDeps, address)
   deps.reload(session, address)
 }

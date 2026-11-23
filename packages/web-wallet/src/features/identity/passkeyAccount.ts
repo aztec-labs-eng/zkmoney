@@ -2,59 +2,139 @@
  * A passkey's account adopted on this wallet: the key source, the ceremony behind the screen's gate,
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
-import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
+import type { PrfSlot } from "@obsidion/core/types"
+import type {
+  AccountEvent,
+  AccountRecord,
+  AnchoredKey,
+  RecoveredCandidates,
+  Session,
+  SignInDeps as EngineSignIn,
   collectingDeriver,
-  type AccountEvent,
-  type AccountRecord,
-  type RecoveredCandidates,
-  type Session,
-} from "@obsidion/front-core"
-import type { ObsidionAccount, ObsidionWallet, PrfSlot, RecoverPasskeyResult } from "@obsidion/sdk"
-import { PasskeyPolicyError, type PasskeyRequestScope } from "@obsidion/passkey-web"
-import { SessionChangedError } from "../../platform/auth/sessionErrors"
-import type { StoredRecoveryMetadata } from "../../platform/auth/WebPasskeyIdentityMap"
-import {
-  type AccountPasskeys,
-  type BeginRecoveryResult,
-  type WebAlphaAuthService,
-  type WebRecoverResult,
-  isUnsettled,
-} from "../../platform/auth/WebAlphaAuthService"
-import { pubkeyHexFrom, type OnboardingKeys } from "../../session/account"
-import { noteBackupSignIn } from "./backupSignIn"
-import { GateCancelledError, type CeremonyGate } from "./ceremonyGate"
-import { commitSecret, handOffAccount, type CommitScope } from "../../session/session"
+} from "@obsidion/front-core/headless"
+import { GateCancelledError, type CeremonyGate, type PasskeyTerms } from "./ceremonyGate"
+
+type Fr = AnchoredKey["msk"]
+type ObsidionWallet = Parameters<EngineSignIn["auth"]>[0]
+type ObsidionAccount = NonNullable<EngineSignIn["handoff"]>
+type AuthProvider = NonNullable<
+  Awaited<ReturnType<ReturnType<EngineSignIn["auth"]>["getAuthProvider"]>>
+>
+
+/** The key an adoption commits and records: a ceremony's result, or a record the session already holds. */
+export interface AdoptedKey {
+  credentialId: string
+  pubkey: string
+  authProvider: AuthProvider
+  /** Every key of the account, as `pubkey` is encoded, in the account's order; absent means the signer alone. */
+  passkeys?: readonly string[]
+  /** Set on a backup credential: the Ethereum account its envelope is bound to, and the envelope. */
+  backup?: { account: string; envelope: string }
+  transports?: readonly string[]
+  /** The record's key set when the chain's list moved past it: the record is rewritten to `passkeys`. */
+  staleSet?: readonly string[]
+  /** The address the incoming record names. */
+  expectedAddress?: string
+}
+
+/** A recovery's result, settled: the key, its account's set, and both candidate master keys. */
+type Recovered = PasskeyTerms extends {
+  recovered: infer T extends AdoptedKey & RecoveredCandidates
+}
+  ? T
+  : AdoptedKey & RecoveredCandidates
+/** A recovery whose public key is not yet settled: `settle` asks the passkey a second time. */
+type Unsettling = RecoveredCandidates & {
+  settle(pubkey?: string, attempt?: AbortSignal, passkeys?: readonly string[]): Promise<Recovered>
+}
+/** A recovery's result as a ceremony hands it back: settled, or not yet. */
+type Begun = PasskeyTerms extends { begun: infer T } ? T : Recovered | Unsettling
+type Unsettled = Extract<Begun, Unsettling>
+/** A tag's account and the keys it installed. */
+type AccountPasskeys = PasskeyTerms extends { accountPasskeys: infer T extends object } ? T : object
+/** The attempt a request is reported as. */
+type RequestScope = PasskeyTerms extends { requestScope: infer T } ? T : unknown
+
+const isUnsettled = (result: Begun): result is Unsettled =>
+  typeof result === "object" && result !== null && "settle" in result
+
+/** The record an adoption writes for its key, as the auth service saves it. */
+export interface RecoveryRecord {
+  credentialId: string
+  l2Address: string
+  pubkey: string
+  prfSlot: PrfSlot
+  isMskRoot: boolean
+  backup?: { account: string; envelope: string }
+  passkeySet: readonly string[]
+  authenticatorType: "platform"
+  transports?: readonly string[]
+}
+
+/** What an adoption runs of front-core, and of the front: its errors, telemetry and key encoding. */
+export interface AdoptionDeps {
+  collectingDeriver: typeof collectingDeriver
+  /** The session changed while the work ran: a commit, a sign-out, or another tab's. */
+  sessionChanged(): Error
+  /** The asserted passkey derives a different account than the one the claim was started with. */
+  passkeyMismatch(): Error
+  /** Hears a key's commit: a backup passkey's sign-in reports that it succeeded. */
+  keyCommitted(key: AdoptedKey): void
+  /** The passkey's public key as the `0x`-prefixed 64-byte (x‖y) hex the claim steps send. */
+  pubkeyHexFrom(...xy: Awaited<ReturnType<AuthProvider["getPubkeys"]>>): string
+}
+
+/** What an adoption asks the auth service of the session it starts in. */
+export interface AdoptionAuth {
+  recordRecoveryMetadata(record: RecoveryRecord, stillOwns?: () => boolean): Promise<void>
+  /** The address the page's stores were loaded for: the session's record's. */
+  sessionAddress(): Promise<string | undefined>
+  /** The page's stores hold another address than the one the session moved to. */
+  markRecordsStale(): void
+  /** Whether the session committed as `generation` is still the auth's, with no commit saving over it. */
+  sessionHeld(generation: number): boolean
+}
 
 /** Where a sign-in saves the account it adopted: the session's record once the commit lands. */
 export type AccountsOf = () => Pick<AccountRecord, "apply">
 
-/** What a sign-in takes: the session it starts in, and where it saves the account. */
-export interface SignInDeps {
-  session: CommitScope
-  accounts: AccountsOf
+/** A session an adoption goes on in: its lock, and the account record a save writes. */
+export type AdoptedSession = Pick<Session, "accountRecord"> & {
+  sessionLock<T>(run: () => Promise<T>): Promise<T>
 }
 
-/** The key an adoption commits and records: a ceremony's result, or a record the session already holds. */
-export type AdoptedKey = Pick<
-  WebRecoverResult,
-  | "credentialId"
-  | "pubkey"
-  | "authProvider"
-  | "passkeys"
-  | "backup"
-  | "backupFacts"
-  | "transports"
-  | "staleSet"
-  | "expectedAddress"
->
+/** The session a sign-in starts in: its auth, and the page whose identity deps it runs. */
+export interface SignInScope {
+  auth: AdoptionAuth
+  page: { identityDeps: AdoptionDeps }
+}
+
+/**
+ * What a sign-in takes: the session it starts in, where it saves the account, and the front's
+ * commit of its key, which makes the committed namespace's session current.
+ */
+export interface SignInDeps<
+  S extends AdoptedSession = AdoptedSession,
+  Scope extends SignInScope = SignInScope,
+> {
+  session: Scope
+  accounts: AccountsOf
+  /** Commits the key over `scope`; false when the commit lost the session's ownership before it saved. */
+  commit(
+    scope: Scope,
+    input: { secretKey: Fr; authProvider: AuthProvider },
+    stillOwns: () => boolean,
+  ): Promise<{ generation: number; session: S } | false>
+  /** The session a hand-off of `account` opens over `session`'s namespace, which reads its save. */
+  handOff(session: S, account: ObsidionAccount): S
+}
 
 /** The record an adoption writes for its key: the account `derived` under the key's set. */
 export const recoveryRecord = (
   recovered: Pick<AdoptedKey, "credentialId" | "pubkey" | "passkeys" | "backup" | "transports">,
   derived: string,
   slot: PrfSlot,
-): StoredRecoveryMetadata => ({
+): RecoveryRecord => ({
   credentialId: recovered.credentialId,
   l2Address: derived,
   pubkey: recovered.pubkey,
@@ -107,15 +187,15 @@ async function persistAccount(
  * generation is the ownership from then on, asked under the session lock — where a commit
  * publishes its tuple and moves the generation in one turn — as the record is rewritten, before
  * the account is built, and as its snapshot is saved: a newer commit or a sign-out since ends the
- * work as `SessionChangedError`, with nothing written into the session that replaced it, and a
- * commit cancelled as it saved is waited out, the session put back, the work going on.
+ * work as the front's session-changed error, with nothing written into the session that replaced
+ * it, and a commit cancelled as it saved is waited out, the session put back, the work going on.
  * The build itself is not fenced: an account a newer session outran may still be registered and
  * cached on the wallet; only what names the session is. The caller gets the account with `held`,
  * the ownership it was saved under, for whatever it hands on.
  */
-export async function adoptRecoveredAccount(
+export async function adoptRecoveredAccount<S extends AdoptedSession, Scope extends SignInScope>(
   wallet: ObsidionWallet,
-  { session: start, accounts }: SignInDeps,
+  signIn: SignInDeps<S, Scope>,
   recovered: AdoptedKey,
   msk: Fr,
   slot: PrfSlot,
@@ -123,8 +203,10 @@ export async function adoptRecoveredAccount(
   attempt: AbortSignal,
   beforeCommit?: () => Promise<void>,
   stillOwns?: () => boolean,
-): Promise<{ account: ObsidionAccount; held: () => boolean; session: Session }> {
+): Promise<{ account: ObsidionAccount; held: () => boolean; session: S }> {
+  const start = signIn.session
   const { auth } = start
+  const deps = start.page.identityDeps
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
   if (ended()) throw new GateCancelledError()
@@ -141,10 +223,10 @@ export async function adoptRecoveredAccount(
   // The address the page's stores were loaded for, read while that session is still the one.
   const before = await auth.sessionAddress()
   const input = { secretKey: msk, authProvider: recovered.authProvider }
-  const committed = await commitSecret(start, input, owns)
+  const committed = await signIn.commit(start, input, owns)
   if (committed === false) throw new GateCancelledError()
   const { generation, session } = committed
-  if (recovered.backupFacts) noteBackupSignIn("succeeded", recovered.backupFacts)
+  deps.keyCommitted(recovered)
   // The address moved under the same key: the page's stores still hold the old one. The session's
   // own address is the evidence; the incoming record's stands in only when there was no session.
   const from = before ?? recovered.expectedAddress
@@ -154,21 +236,21 @@ export async function adoptRecoveredAccount(
     // A commit saving over this session is waited out: one cancelled as it saved put the session
     // back, and the work goes on.
     await session.sessionLock(async () => {
-      if (!held()) throw new SessionChangedError()
+      if (!held()) throw deps.sessionChanged()
       if (staleRecord) await writeRecord(held)
-      if (!held()) throw new SessionChangedError()
+      if (!held()) throw deps.sessionChanged()
     })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
     await session.sessionLock(async () => {
-      if (!held()) throw new SessionChangedError()
-      await persistAccount(accounts, account, recovered.credentialId, recovered.pubkey)
+      if (!held()) throw deps.sessionChanged()
+      await persistAccount(signIn.accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account
       // reaches no caller.
-      if (!held()) throw new SessionChangedError()
+      if (!held()) throw deps.sessionChanged()
     })
     // A save over a record that failed to open is read by the session the hand-off opens.
     const failed = session.accountRecord?.view.get().failed
-    return { account, held, session: failed ? handOffAccount(session, account) : session }
+    return { account, held, session: failed ? signIn.handOff(session, account) : session }
   } catch (err) {
     throw markCommitted(err)
   }
@@ -190,16 +272,8 @@ export const deriveAddressWith =
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
 /** The key set a settled recovery derives with: the account's when it was read, else the signer alone. */
-export const keySetOf = (recovered: RecoverPasskeyResult): readonly string[] =>
+export const keySetOf = (recovered: Pick<AdoptedKey, "passkeys" | "pubkey">): readonly string[] =>
   recovered.passkeys ?? [recovered.pubkey]
-
-/** The asserted passkey derives a different account than the one the claim was started with. */
-export class PasskeyMismatchError extends PasskeyPolicyError {
-  constructor() {
-    super("that isn't the passkey this claim was started with")
-    this.name = "PasskeyMismatchError"
-  }
-}
 
 /**
  * Which existing passkey to enter with: the credential to assert with. `discover` leaves the
@@ -232,15 +306,31 @@ export type CeremonyRequest = {
  * ceremony described by `request`.
  */
 export type KeySource =
-  | { kind: "cache"; result: WebRecoverResult }
+  | { kind: "cache"; result: Recovered }
   | { kind: "ceremony-required"; request: CeremonyRequest }
+
+/** What a ceremony asks the auth service: the key it holds, a recovery, or a tag's account's passkey. */
+export interface CeremonyAuth {
+  recoverFromCache(options?: { restore?: boolean }): Promise<Recovered | undefined>
+  beginRecovery(request: {
+    credentialId?: string
+    discover?: boolean
+    chosen?: boolean
+    signal?: AbortSignal
+    own?: RequestScope
+    phone?: boolean
+  }): Promise<Begun>
+  adoptAccountPasskey(
+    hint: AccountPasskeys & { signal?: AbortSignal; own?: RequestScope; phone?: boolean },
+  ): Promise<Recovered>
+}
 
 /**
  * `restore: false` consults only a key already in memory: a call answering a tap must not start
  * the cache proof on the way to the prompt.
  */
 export async function resolveKeySource(
-  auth: WebAlphaAuthService,
+  auth: Pick<CeremonyAuth, "recoverFromCache">,
   hints?: CeremonyRequest,
   options?: { restore?: boolean },
 ): Promise<KeySource> {
@@ -258,7 +348,7 @@ export async function resolveKeySource(
 }
 
 /** Whether the key this session holds is the credential `request` names, or any key when it names none. */
-function heldKeyAnswers(cached: WebRecoverResult, request: CeremonyRequest): boolean {
+function heldKeyAnswers(cached: Recovered, request: CeremonyRequest): boolean {
   return !request.credentialId || cached.credentialId === request.credentialId
 }
 
@@ -267,11 +357,11 @@ function heldKeyAnswers(cached: WebRecoverResult, request: CeremonyRequest): boo
  * `signal`, when the gate handed one out, ends the prompt on the attempt's cancel.
  */
 async function ceremonyFor(
-  auth: WebAlphaAuthService,
+  auth: CeremonyAuth,
   request: CeremonyRequest,
   signal: AbortSignal | undefined,
-  own?: PasskeyRequestScope,
-): Promise<BeginRecoveryResult> {
+  own?: RequestScope,
+): Promise<Begun> {
   const cancel = {
     ...(signal ? { signal } : {}),
     ...(own ? { own } : {}),
@@ -299,11 +389,11 @@ export const attemptFrom = (signal: AbortSignal | undefined): AbortSignal =>
  * prompt asks the caller's cancel as well, through the ownership predicate each flow builds.
  */
 export async function ceremonyPath(
-  auth: WebAlphaAuthService,
+  auth: CeremonyAuth,
   request: CeremonyRequest,
   gate: CeremonyGate,
   cancel?: AbortSignal,
-  own?: PasskeyRequestScope,
+  own?: RequestScope,
 ) {
   if (cancel?.aborted) throw new GateCancelledError()
   const { signal } = await gate()
@@ -324,12 +414,12 @@ export async function ceremonyPath(
  * its adoption the way it ends a prompt's.
  */
 async function keyMaterial(
-  auth: WebAlphaAuthService,
+  auth: CeremonyAuth,
   hints: CeremonyRequest | undefined,
   gate: CeremonyGate,
   cancel?: AbortSignal,
-  own?: PasskeyRequestScope,
-): Promise<{ recovered: BeginRecoveryResult; attempt?: AbortSignal }> {
+  own?: RequestScope,
+): Promise<{ recovered: Begun; attempt?: AbortSignal }> {
   const source = await resolveKeySource(auth, hints)
   if (source.kind !== "ceremony-required") return { recovered: source.result, attempt: cancel }
   return ceremonyPath(auth, source.request, gate, cancel, own)
@@ -353,17 +443,17 @@ export interface InstalledKey {
  * the last one. The attempt's cancel is checked before every step this adds; nothing here writes.
  */
 export async function settleRecovery(
-  recovered: BeginRecoveryResult,
+  recovered: Begun,
   gate: CeremonyGate,
   attempt: AbortSignal = attemptFrom(undefined),
   installed?: InstalledKey,
-): Promise<WebRecoverResult> {
+): Promise<Recovered> {
   if (!isUnsettled(recovered)) return recovered
   throwIfCancelled(attempt)
   if (installed) return recovered.settle(installed.pubkeyHex, undefined, installed.passkeys)
   await gate({ again: attempt })
   throwIfCancelled(attempt)
-  let settled: WebRecoverResult
+  let settled: Recovered
   try {
     settled = await recovered.settle(undefined, attempt)
   } catch (err) {
@@ -375,12 +465,22 @@ export async function settleRecovery(
   return settled
 }
 
+/** An adopted account's key material: what the claim and subscription steps need of it. */
+export interface AccountKeys {
+  account: ObsidionAccount
+  secretKey: Fr
+  authProvider: AuthProvider
+  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
+  pubkeyHex: string
+}
+
 async function keysFor(
+  deps: Pick<AdoptionDeps, "pubkeyHexFrom">,
   account: ObsidionAccount,
-  recovered: RecoverPasskeyResult,
+  recovered: Pick<AdoptedKey, "authProvider">,
   secretKey: Fr,
   active?: () => boolean,
-): Promise<OnboardingKeys> {
+): Promise<AccountKeys> {
   // The commit has landed and the session has switched, but the keys are only now handed to the
   // caller. A scope cancelled, or a session replaced, in that window (a modal closed, the gate
   // cancelled, a newer commit), before or during the key read, stops here, so no sweep or pending
@@ -392,7 +492,7 @@ async function keysFor(
     account,
     secretKey,
     authProvider: recovered.authProvider,
-    pubkeyHex: pubkeyHexFrom(x, y),
+    pubkeyHex: deps.pubkeyHexFrom(x, y),
   }
 }
 
@@ -414,28 +514,32 @@ async function candidateDeriving(
  * Reuse an EXISTING passkey for an account this browser already knows the address of (a pending
  * registration's `l2Address`, or a nameless identity's) instead of minting a fresh credential.
  * Both candidate keys are derived and the one that reproduces `expectedL2Address` is adopted; when
- * neither does, `PasskeyMismatchError` is thrown having mutated nothing. `signal` is the caller's
- * cancel — a closed sheet — and ends the adoption anywhere before the commit, prompt or no prompt;
- * past the commit the account is still built and saved, and the keys reach only a scope still open
- * over the session that saved them.
+ * neither does, the front's passkey mismatch is thrown having mutated nothing. `signal` is the
+ * caller's cancel — a closed sheet — and ends the adoption anywhere before the commit, prompt or no
+ * prompt; past the commit the account is still built and saved, and the keys reach only a scope
+ * still open over the session that saved them.
  */
-export async function reusePasskeyAccount(
+export async function reusePasskeyAccount<
+  S extends AdoptedSession,
+  Scope extends SignInScope & { auth: CeremonyAuth },
+>(
   wallet: ObsidionWallet,
-  signIn: SignInDeps,
+  signIn: SignInDeps<S, Scope>,
   expectedL2Address: string,
   hints: PasskeyHints | undefined,
   gate: CeremonyGate,
   signal?: AbortSignal,
-  own?: PasskeyRequestScope,
-): Promise<OnboardingKeys> {
+  own?: RequestScope,
+): Promise<AccountKeys> {
+  const deps = signIn.session.page.identityDeps
   const { recovered, attempt } = await keyMaterial(signIn.session.auth, hints, gate, signal, own)
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
   if (!owns()) throw new GateCancelledError()
-  const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(settled)))
+  const deriver = deps.collectingDeriver(deriveAddressWith(wallet, keySetOf(settled)))
   const picked = await candidateDeriving(settled, expectedL2Address, deriver.derive)
-  if (!picked) throw new PasskeyMismatchError()
+  if (!picked) throw deps.passkeyMismatch()
   const { account, held } = await adoptRecoveredAccount(
     wallet,
     signIn,
@@ -447,5 +551,5 @@ export async function reusePasskeyAccount(
     undefined,
     owns,
   )
-  return keysFor(account, settled, picked.msk, () => owns() && held())
+  return keysFor(deps, account, settled, picked.msk, () => owns() && held())
 }

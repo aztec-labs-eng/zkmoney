@@ -17,9 +17,9 @@ import { useStore } from "@obsidion/front-core/react"
 import { PASSKEYS_DOCS_URL, TERMS_URL } from "../../lib/links"
 import { useSession } from "../../session/session"
 import { TipRow } from "../../ui/TipRow"
-import { PHONE_CREATION, type GateState } from "./ceremonyGate"
+import type { GateState } from "./ceremonyGate"
 import { SignUpChoiceSelect } from "./SignUpChoiceSelect"
-import { SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
+import { PHONE_CREATION, SIGN_UP_ICONS, signUpSheetOptions } from "./signUpSheetOptions"
 
 /** Under Continue: the help page's list of the passkeys that work. */
 function DocsLink() {

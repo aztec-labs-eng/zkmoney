@@ -1,19 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { memoryStore, type Session } from "@obsidion/front-core"
 import type { SignInRoute } from "@obsidion/core/types"
-import {
-  type DevicePosture,
-  type LaptopCreation,
-  type PhoneReach,
-  type SheetReopen,
-  type SignUpChoice,
-  PhoneUnreachableError,
-  currentDevicePosture,
-  mayStartLaptopCeremony,
-  routeForChoice,
-} from "@obsidion/passkey-web"
-import { signUpSheetOptions } from "./signUpSheetOptions"
-import { useSession } from "../../session/session"
+import type { memoryStore } from "@obsidion/front-core/headless"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
@@ -33,15 +19,28 @@ import { useSession } from "../../session/session"
 export type CeremonyPurpose = "create" | "sign-in"
 
 /**
+ * The passkey policy's and the passkey service's types, which this domain passes through without
+ * reading them: what a probe says, the creation sheet's options, a recovery's result, a tag's
+ * account and its keys, and the scope a request is reported under. A front names its own by
+ * declaration merging; one it leaves unnamed falls back to what this domain reads of it.
+ */
+export interface PasskeyTerms {}
+
+type Reach = PasskeyTerms extends { reach: infer T } ? T : string
+type Creation = PasskeyTerms extends { creation: infer T } ? T : unknown
+type Choice = PasskeyTerms extends { choice: infer T extends string } ? T : string
+type Reopen = PasskeyTerms extends { reopen: infer T } ? T : string
+
+/**
  * What the gate resolves with: the attempt signal, the option a creation picked and the route it
  * asks for, and what the probes said. Only a creation carries `creation`.
  */
 export type GateResult = {
   signal: AbortSignal
-  choice?: SignUpChoice
+  choice?: Choice
   route?: SignInRoute
-  reach: PhoneReach
-  creation?: LaptopCreation
+  reach: Reach
+  creation?: Creation
 }
 
 export type GatePrompt = "phone-steps" | "sign-in" | "approve-again"
@@ -59,15 +58,15 @@ export type GateState =
   | {
       kind: "awaiting-action"
       prompt: GatePrompt
-      reach: PhoneReach
-      creation: LaptopCreation
-      openOn?: SignUpChoice
-      reopened?: SheetReopen
-      proceed: (choice?: SignUpChoice) => void
+      reach: Reach
+      creation: Creation
+      openOn?: Choice
+      reopened?: Reopen
+      proceed: (choice?: Choice) => void
     }
 
 /** A pick the screen's own sheet took, with the managers its Supported passkeys listed. */
-export type UnheldPick = { choice: SignUpChoice; supported: readonly string[] }
+export type UnheldPick = { choice: Choice; supported: readonly string[] }
 
 export type GateOptions = {
   /** What the ceremony is for; a sign-in shows the "Sign in" sheet, a creation the phone steps. Default sign-in. */
@@ -82,9 +81,9 @@ export type GateOptions = {
    */
   unheld?: UnheldPick
   /** Hold the creation sheet on this option: a refusal's way back, or a closed prompt's. */
-  openOn?: SignUpChoice
+  openOn?: Choice
   /** Why the sheet re-opens after a creation made nothing. */
-  reopened?: SheetReopen
+  reopened?: Reopen
 }
 
 export const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -105,197 +104,235 @@ export function isGateCancelled(err: unknown): boolean {
 
 const IDLE: GateState = { kind: "idle" }
 
-/** What a sign-in, a phone, or a failed probe says about this laptop creating: it doesn't. */
-export const PHONE_CREATION: LaptopCreation = { local: false, chromeTip: false }
+/** What the browser said: whether it reaches a phone, and whether this computer may create. */
+type Probed = { reach: Reach; creation: Creation }
+
+/** What the gate runs of front-core, and the passkey policy it asks: each front's own. */
+export interface CeremonyGateDeps {
+  memoryStore: typeof memoryStore
+  /** What a sign-in, a phone, or a failed probe says: no phone reach known, and no laptop creation. */
+  unprobed: Probed
+  /** Whether a laptop may start a creation, with what the browser said about reaching a phone. */
+  mayStartLaptopCeremony(reach: Reach): boolean
+  /** The refusal of a creation on a laptop that cannot reach a phone. */
+  phoneUnreachable(): Error
+  /** The route a creation's pick asks for. */
+  routeForChoice(choice: Choice): SignInRoute
+  /** The creation sheet's options for what the probes said, with the page's own reads taken now. */
+  sheetOptions(input: Probed & { preferred?: Choice; refusals: number }): {
+    options: readonly { id: Choice; supported: readonly string[] }[]
+    selected: Choice
+  }
+}
+
+/** What the gate asks the auth service: the browser's two probes. */
+export interface GateAuth {
+  probePhoneReach(): Promise<Reach>
+  probeLaptopCreation(): Promise<Creation>
+}
 
 /** One gate() call; `reject` points at whatever the call is currently waiting on. */
 type Attempt = { reject: (err: Error) => void }
 
-async function probeReach(auth: Session["auth"]): Promise<PhoneReach> {
+async function probeReach(deps: Pick<CeremonyGateDeps, "unprobed">, auth: GateAuth) {
   try {
     return await auth.probePhoneReach()
   } catch {
-    return "unknown"
+    return deps.unprobed.reach
   }
 }
 
-async function probeCreation(auth: Session["auth"]): Promise<LaptopCreation> {
+async function probeCreation(deps: Pick<CeremonyGateDeps, "unprobed">, auth: GateAuth) {
   try {
     return await auth.probeLaptopCreation()
   } catch {
-    return PHONE_CREATION
+    return deps.unprobed.creation
   }
 }
 
-type Probed = { reach: PhoneReach; creation: LaptopCreation }
-
 /** Both probes for one attempt, so a creation sheet never opens on half an answer. */
-async function probe(auth: Session["auth"]): Promise<Probed> {
-  const [reach, creation] = await Promise.all([probeReach(auth), probeCreation(auth)])
+async function probe(deps: Pick<CeremonyGateDeps, "unprobed">, auth: GateAuth): Promise<Probed> {
+  const [reach, creation] = await Promise.all([probeReach(deps, auth), probeCreation(deps, auth)])
   return { reach, creation }
 }
 
 /** A creation sheet's own probes, per showing (useScreenFlow): `answers` is unset until both land. */
-export function openCreationProbe(auth: Session["auth"]) {
-  const answers = memoryStore<Probed | undefined>(undefined)
+export function openCreationProbe(
+  deps: Pick<CeremonyGateDeps, "memoryStore" | "unprobed">,
+  auth: GateAuth,
+) {
+  const answers = deps.memoryStore<Probed | undefined>(undefined)
   return {
     answers: answers.readonly,
     start: (signal: AbortSignal) =>
-      void probe(auth).then((probed) => signal.aborted || answers.set(probed)),
+      void probe(deps, auth).then((probed) => signal.aborted || answers.set(probed)),
   }
 }
 
 /**
- * `holdsSignIn: false` is for a screen whose own buttons are the tap before a sign-in's first
- * prompt: the gate then hands out the attempt at once on every posture instead of holding the
- * "Sign in" sheet. The second-prompt hold and a creation's steps are unaffected.
+ * What the gate reads of the screen that owns it, as of the call: its session's auth, the device's
+ * refusals and posture, and whether the screen's own buttons are the tap before a sign-in.
  */
-export function useCeremonyGate(
-  posture: () => DevicePosture = currentDevicePosture,
-  { holdsSignIn = true }: { holdsSignIn?: boolean } = {},
-): {
-  gate: CeremonyGate
-  state: GateState
-  /** The user's cancel: the held sheet goes, and so does the attempt behind it. */
-  cancel: () => void
+export interface GateScreen {
+  auth: GateAuth
+  /** The device's `localRefusals`. */
+  refusals(): number
+  onLaptop(): boolean
+  /**
+   * `false` is for a screen whose own buttons are the tap before a sign-in's first prompt: the gate
+   * then hands out the attempt at once on every posture instead of holding the "Sign in" sheet. The
+   * second-prompt hold and a creation's steps are unaffected.
+   */
+  holdsSignIn: boolean
+}
+
+/**
+ * The gate a screen owns, from its mount to its unmount. `state` is what the screen renders;
+ * `gate` takes the screen as of each call.
+ */
+export function openCeremonyGate(deps: CeremonyGateDeps) {
+  const state = deps.memoryStore<GateState>(IDLE)
+  let pending: Attempt | undefined
+  let attempt: AbortController | undefined
+  let mounted = true
+
   /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
-  dismiss: () => void
-} {
-  const { auth, device } = useSession()
-  const [state, setState] = useState<GateState>(IDLE)
-  const pending = useRef<Attempt | undefined>(undefined)
-  const attempt = useRef<AbortController | undefined>(undefined)
-  const mounted = useRef(true)
+  const dismiss = () => {
+    pending?.reject(new GateCancelledError())
+    pending = undefined
+    state.set(IDLE)
+  }
 
-  const dismiss = useCallback(() => {
-    pending.current?.reject(new GateCancelledError())
-    pending.current = undefined
-    setState(IDLE)
-  }, [])
-
-  const cancel = useCallback(() => {
+  /** The user's cancel: the held sheet goes, and so does the attempt behind it. */
+  const cancel = () => {
     dismiss()
-    attempt.current?.abort()
-  }, [dismiss])
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1944
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      dismiss()
-    }
-  }, [dismiss])
+    attempt?.abort()
+  }
 
   /**
    * Hold in `awaiting-action` until the user proceeds; `probeFirst` (a creation only) asks the
    * browser about a phone and this computer first, so the steps can name a device and a below-floor
    * laptop is refused.
    */
-  const hold = useCallback(
-    async (params: {
+  const hold = async (
+    screen: GateScreen,
+    params: {
       prompt: GatePrompt
       purpose: CeremonyPurpose
       probeFirst: boolean
       /** The screen's own sheet already took the tap: resolve straight after the probe, no sheet. */
       unheld?: UnheldPick
-      openOn?: SignUpChoice
-      reopened?: SheetReopen
-    }): Promise<Probed & { choice?: SignUpChoice }> => {
-      // The waiter is registered before any async work, so a cancel during a probe that never settles
-      // still ends the call at once.
-      const waiter: Attempt = { reject: () => {} }
-      const cancelled = new Promise<never>((_, reject) => (waiter.reject = reject))
-      pending.current = waiter
-      let probed: Probed = { reach: "unknown", creation: PHONE_CREATION }
-      let openOn = params.openOn
-      if (params.probeFirst) {
-        setState({ kind: "probing" })
-        probed = await Promise.race([probe(auth), cancelled])
-        if (pending.current !== waiter) throw new GateCancelledError()
-        if (params.purpose === "create" && !mayStartLaptopCeremony(probed.reach)) {
-          pending.current = undefined
-          setState(IDLE)
-          throw new PhoneUnreachableError()
-        }
-        if (params.unheld && !openOn) {
-          const { choice, supported } = params.unheld
-          const refusals = device.get().localRefusals
-          const fresh = signUpSheetOptions({ ...probed, preferred: choice, refusals })
-          const now = fresh.options.find((o) => o.id === choice)
-          if (now && sameList(now.supported, supported)) {
-            pending.current = undefined
-            setState(IDLE)
-            if (!mounted.current) throw new GateCancelledError()
-            return { ...probed, choice }
-          }
-          // The pick no longer means what the user saw: the sheet again, never another device in
-          // silence. The same option behind other managers is a new pick, so the sheet opens fresh.
-          openOn = now ? signUpSheetOptions({ ...probed, refusals }).selected : fresh.selected
-        }
-      }
-      const choice = await new Promise<SignUpChoice | undefined>((resolve, reject) => {
-        waiter.reject = reject
-        setState({
-          kind: "awaiting-action",
-          prompt: params.prompt,
-          ...probed,
-          openOn,
-          reopened: params.reopened,
-          proceed: (choice) => {
-            // A button from an earlier render must not release a later call's waiter.
-            if (pending.current !== waiter) return
-            pending.current = undefined
-            setState(IDLE)
-            resolve(choice)
-          },
-        })
-      })
-      // The screen may have gone between the tap and this continuation; its prompt goes with it.
-      if (!mounted.current) throw new GateCancelledError()
-      return { ...probed, choice }
+      openOn?: Choice
+      reopened?: Reopen
     },
-    [auth, device],
-  )
-
-  const gate = useCallback<CeremonyGate>(
-    async (options) => {
-      const purpose = options?.purpose ?? "sign-in"
-      if (options?.again) {
-        const signal = options.again
-        if (signal.aborted || !mounted.current) throw new GateCancelledError()
-        await hold({ prompt: "approve-again", purpose, probeFirst: false })
-        return { signal, reach: "unknown" }
+  ): Promise<Probed & { choice?: Choice }> => {
+    // The waiter is registered before any async work, so a cancel during a probe that never settles
+    // still ends the call at once.
+    const waiter: Attempt = { reject: () => {} }
+    const cancelled = new Promise<never>((_, reject) => (waiter.reject = reject))
+    pending = waiter
+    let probed: Probed = deps.unprobed
+    let openOn = params.openOn
+    if (params.probeFirst) {
+      state.set({ kind: "probing" })
+      probed = await Promise.race([probe(deps, screen.auth), cancelled])
+      if (pending !== waiter) throw new GateCancelledError()
+      if (params.purpose === "create" && !deps.mayStartLaptopCeremony(probed.reach)) {
+        pending = undefined
+        state.set(IDLE)
+        throw deps.phoneUnreachable()
       }
-      cancel()
-      const controller = new AbortController()
-      attempt.current = controller
-      // A sign-in that owns its own screen's tap (EnterAppScreen, `holdsSignIn: false`) asks nothing
-      // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
-      const signIn = purpose === "sign-in"
-      if (signIn && !holdsSignIn) return { signal: controller.signal, reach: "unknown" }
-      if (posture() !== "laptop") return { signal: controller.signal, reach: "unknown" }
-      const { choice, reach, creation } = await hold({
-        prompt: signIn ? "sign-in" : "phone-steps",
-        purpose,
-        probeFirst: !signIn,
-        ...(signIn
-          ? {}
-          : {
-              unheld: options?.unheld,
-              openOn: options?.openOn,
-              reopened: options?.reopened,
-            }),
+      if (params.unheld && !openOn) {
+        const { choice, supported } = params.unheld
+        const refusals = screen.refusals()
+        const fresh = deps.sheetOptions({ ...probed, preferred: choice, refusals })
+        const now = fresh.options.find((o) => o.id === choice)
+        if (now && sameList(now.supported, supported)) {
+          pending = undefined
+          state.set(IDLE)
+          if (!mounted) throw new GateCancelledError()
+          return { ...probed, choice }
+        }
+        // The pick no longer means what the user saw: the sheet again, never another device in
+        // silence. The same option behind other managers is a new pick, so the sheet opens fresh.
+        openOn = now ? deps.sheetOptions({ ...probed, refusals }).selected : fresh.selected
+      }
+    }
+    const choice = await new Promise<Choice | undefined>((resolve, reject) => {
+      waiter.reject = reject
+      state.set({
+        kind: "awaiting-action",
+        prompt: params.prompt,
+        ...probed,
+        openOn,
+        reopened: params.reopened,
+        proceed: (choice) => {
+          // A button from an earlier render must not release a later call's waiter.
+          if (pending !== waiter) return
+          pending = undefined
+          state.set(IDLE)
+          resolve(choice)
+        },
       })
-      return {
-        signal: controller.signal,
-        ...(choice ? { choice, route: routeForChoice(choice) } : {}),
-        reach,
-        ...(signIn ? {} : { creation }),
-      }
-    },
-    [cancel, hold, holdsSignIn, posture],
-  )
+    })
+    // The screen may have gone between the tap and this continuation; its prompt goes with it.
+    if (!mounted) throw new GateCancelledError()
+    return { ...probed, choice }
+  }
 
-  return { gate, state, cancel, dismiss }
+  const gate = async (
+    options: GateOptions | undefined,
+    screen: GateScreen,
+  ): Promise<GateResult> => {
+    const purpose = options?.purpose ?? "sign-in"
+    if (options?.again) {
+      const signal = options.again
+      if (signal.aborted || !mounted) throw new GateCancelledError()
+      await hold(screen, { prompt: "approve-again", purpose, probeFirst: false })
+      return { signal, reach: deps.unprobed.reach }
+    }
+    cancel()
+    const controller = new AbortController()
+    attempt = controller
+    // A sign-in that owns its own screen's tap (EnterAppScreen, `holdsSignIn: false`) asks nothing
+    // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
+    const signIn = purpose === "sign-in"
+    if (signIn && !screen.holdsSignIn)
+      return { signal: controller.signal, reach: deps.unprobed.reach }
+    if (!screen.onLaptop()) return { signal: controller.signal, reach: deps.unprobed.reach }
+    const { choice, reach, creation } = await hold(screen, {
+      prompt: signIn ? "sign-in" : "phone-steps",
+      purpose,
+      probeFirst: !signIn,
+      ...(signIn
+        ? {}
+        : {
+            unheld: options?.unheld,
+            openOn: options?.openOn,
+            reopened: options?.reopened,
+          }),
+    })
+    return {
+      signal: controller.signal,
+      ...(choice ? { choice, route: deps.routeForChoice(choice) } : {}),
+      reach,
+      ...(signIn ? {} : { creation }),
+    }
+  }
+
+  return {
+    state: state.readonly,
+    gate,
+    cancel,
+    dismiss,
+    /** The screen mounted: a held sheet resolves into it again. */
+    mount() {
+      mounted = true
+    },
+    /** The screen went: its sheet goes with it, and a tap it held resolves into nothing. */
+    unmount() {
+      mounted = false
+      dismiss()
+    },
+  }
 }

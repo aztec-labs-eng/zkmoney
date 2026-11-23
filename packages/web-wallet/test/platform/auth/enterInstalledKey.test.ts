@@ -9,10 +9,11 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, committed, pageOver } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
@@ -76,7 +77,7 @@ const { enterWithPasskey } = await import("../../../src/features/onboarding/oxid
 const { credentialIdToMetadata, deriveBootstrapKey } = await import("@obsidion/front-core")
 let accounts = recordingAccounts()
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const signInDeps: WebSignIn = {
   get accounts() {
     return accounts
   },
@@ -84,6 +85,8 @@ const signInDeps = {
     const { device, page } = openTestSession()
     return { auth: h.service as never, device, page }
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
 /** The L1 account the installed-key read predicts for a master key under the catalog's factory. */

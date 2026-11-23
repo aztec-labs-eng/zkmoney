@@ -7,10 +7,13 @@ import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import {
   activeNamespace,
   closeSession,
+  commitSecret,
+  handOffAccount,
   namespaceOf,
   openedSession,
   switchSession,
 } from "../../../src/session/session"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { testPage } from "../../support/page"
 import { sessionPage } from "../../support/session"
 
@@ -42,9 +45,15 @@ describe("adoptRecoveredAccount", () => {
     const open = switchSession(activeNamespace(page.device), pageSessionDeps(page))
     await Promise.allSettled([open.accountRecord!.get()])
 
+    const signIn: WebSignIn = {
+      session: open,
+      accounts: () => openedSession.get()!.accountRecord!,
+      commit: commitSecret,
+      handOff: handOffAccount,
+    }
     const { session } = await adoptRecoveredAccount(
       wallet,
-      { session: open, accounts: () => openedSession.get()!.accountRecord! },
+      signIn,
       recovered as never,
       {} as never,
       "first",

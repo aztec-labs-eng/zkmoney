@@ -20,7 +20,9 @@ import {
   type Database,
   type PrimedReads,
 } from "@obsidion/front-core"
+import { pageIdentityDeps } from "../../src/app/identityDeps"
 import type { Page } from "../../src/app/sessionDeps"
+import type { IdentityDeps } from "../../src/features/identity/identityDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
@@ -122,6 +124,17 @@ export const testWagmi = createConfig({
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /**
+ * The page's identity deps, built on their first read: a suite that stubs a module they name and
+ * never reaches the identity domain never builds them.
+ */
+function lazyIdentityDeps(): IdentityDeps {
+  let built: IdentityDeps | undefined
+  return new Proxy({} as IdentityDeps, {
+    get: (_, key) => (built ??= pageIdentityDeps())[key as keyof IdentityDeps],
+  })
+}
+
+/**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
  * reads `primed`.
  */
@@ -176,6 +189,7 @@ export function testPage(
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
     theme: pageTheme({ dataset: {} }),
+    identityDeps: lazyIdentityDeps(),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

@@ -54,10 +54,13 @@ import {
 } from "../../../session/account"
 import { handOffAccount, signedInAccount } from "../../../session/session"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
-import { isGateCancelled, PHONE_CREATION, type CeremonyGate } from "../../identity/ceremonyGate"
+import { isGateCancelled, type CeremonyGate } from "../../identity/ceremonyGate"
 import { isPasskeyNotOffered } from "../../identity/PasskeyRefusal"
-import { PasskeyMismatchError, reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { reusePasskeyAccount } from "../../identity/passkeyAccount"
+import { PasskeyMismatchError } from "../../identity/passkeyMismatch"
+import { signInDeps } from "../../identity/signInDeps"
 import { signOut } from "../../identity/signOut"
+import { PHONE_CREATION } from "../../identity/signUpSheetOptions"
 import { walletInAppUpFront } from "../../identity/inAppUpFront"
 import { markNewAccountHere } from "../../migration/upgradeLock"
 import {
@@ -419,15 +422,7 @@ export function openSignupFlow(deps: SignupDeps, latest: () => SignupInputs) {
     const wallet = valueOf(session.wallet)
     if (!wallet) throw new WalletError("wallet.notReady")
     return passkeyAttempt(REUSE_PASSKEY, (scope) =>
-      io.reuse(
-        wallet,
-        { session, accounts: () => signedInAccount(session) },
-        address,
-        hints,
-        latest().gate.gate,
-        signal,
-        scope,
-      ),
+      io.reuse(wallet, signInDeps(session), address, hints, latest().gate.gate, signal, scope),
     )
   }
 

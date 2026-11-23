@@ -9,10 +9,11 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
 import { testPage, pageOver, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession } from "../../../src/session/session"
+import { closeSession, commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -96,9 +97,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
 const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
-const { isCommittedFailure, PasskeyMismatchError } = await import(
-  "../../../src/features/identity/passkeyAccount"
-)
+const { isCommittedFailure } = await import("../../../src/features/identity/passkeyAccount")
+const { PasskeyMismatchError } = await import("../../../src/features/identity/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("../../../src/features/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
@@ -278,12 +278,14 @@ const nothingAdopted = (wallet: { createObsidionAccount: ReturnType<typeof vi.fn
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const signInDeps: WebSignIn = {
   accounts,
   get session() {
     const { device, page } = openTestSession()
     return { auth: h.service as never, device, page }
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 
 beforeEach(() => {

@@ -31,9 +31,10 @@ import {
 } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { leavePage } from "../../../platform/storage/walletStorage"
 import { collectOnboardingKeys, saveIdentity } from "../../../session/account"
-import { handOffAccount, servesAnotherAccount, signedInAccount } from "../../../session/session"
+import { handOffAccount, servesAnotherAccount } from "../../../session/session"
 import { stillCommitted } from "../../../session/stillCommitted"
 import { type CeremonyGate, isGateCancelled } from "../../identity/ceremonyGate"
+import { signInDeps } from "../../identity/signInDeps"
 import {
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
@@ -610,7 +611,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         result = await begun.run(
           (scope) =>
             io.enterWithPasskey(wallet, session.page, tag || undefined, {
-              signIn: { session, accounts: () => signedInAccount(session) },
+              signIn: signInDeps(session),
               contractService,
               ...(grantToken ? { grantToken } : {}),
               gate: promptGate,

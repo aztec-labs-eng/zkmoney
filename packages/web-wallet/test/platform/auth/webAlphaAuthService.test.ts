@@ -55,6 +55,8 @@ import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page
 import { adoptRecoveredAccount } from "../../../src/features/identity/passkeyAccount"
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
+import { commitSecret, handOffAccount } from "../../../src/session/session"
+import type { WebSignIn } from "../../../src/features/identity/signInDeps"
 
 const deviceDb = testPage().database
 
@@ -2954,12 +2956,15 @@ describe("WebAlphaAuthService cached key restore", () => {
         }),
       } as never
       // What the catch-up hands the adoption: the session's record under the chain's two keys.
+      const signIn: WebSignIn = {
+        session: { auth: service, device: pageOver(storage).device, page: sessionPage(service) },
+        accounts,
+        commit: commitSecret,
+        handOff: handOffAccount,
+      }
       await adoptRecoveredAccount(
         wallet,
-        {
-          session: { auth: service, device: pageOver(storage).device, page: sessionPage(service) },
-          accounts,
-        },
+        signIn,
         {
           credentialId: created.credentialId,
           pubkey: created.pubkey,

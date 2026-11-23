@@ -2,12 +2,15 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { pageIdentityDeps } from "../../../src/app/identityDeps"
 import { MovedAccountLine } from "../../../src/features/identity/MovedAccountLine/MovedAccountLine"
 import { markMovedAccount, movedAccountMark } from "../../../src/features/identity/movedAccount"
 import copy from "../../../src/features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { setIdentity } from "../../support/identity"
 import { seedDeviceKeys } from "../../support/page"
 import { openTestSession } from "../../support/session"
+
+const identityDeps = pageIdentityDeps()
 
 const ADDRESS = `0x${"bb".repeat(32)}`
 
@@ -38,10 +41,10 @@ describe("MovedAccountLine", () => {
   })
 
   it("shows the copy once for the session's account and clears the mark", async () => {
-    markMovedAccount(ADDRESS.toUpperCase())
+    markMovedAccount(identityDeps, ADDRESS.toUpperCase())
     await show()
     expect(line()?.textContent).toContain(copy.body)
-    expect(movedAccountMark()).toBeUndefined()
+    expect(movedAccountMark(identityDeps)).toBeUndefined()
   })
 
   it("renders nothing without a mark", async () => {
@@ -50,14 +53,14 @@ describe("MovedAccountLine", () => {
   })
 
   it("renders nothing for a mark naming another account, and clears it", async () => {
-    markMovedAccount(`0x${"cc".repeat(32)}`)
+    markMovedAccount(identityDeps, `0x${"cc".repeat(32)}`)
     await show()
     expect(line()).toBeNull()
-    expect(movedAccountMark()).toBeUndefined()
+    expect(movedAccountMark(identityDeps)).toBeUndefined()
   })
 
   it("OK hides the line", async () => {
-    markMovedAccount(ADDRESS)
+    markMovedAccount(identityDeps, ADDRESS)
     await show()
     const button = container.querySelector<HTMLButtonElement>(
       '[data-testid="moved-account-dismiss"]',

@@ -83,9 +83,8 @@ const fakeAuth = () => ({
   suggestedRoute: h.suggestedRoute,
 })
 
-const { useCeremonyGate, isGateCancelled } = await import(
-  "../../../src/features/identity/ceremonyGate"
-)
+const { isGateCancelled } = await import("../../../src/features/identity/ceremonyGate")
+const { useCeremonyGate } = await import("../../../src/features/identity/useCeremonyGate")
 
 type Handle = { gate: CeremonyGate; state: GateState; cancel: () => void; dismiss: () => void }
 let handle: Handle
