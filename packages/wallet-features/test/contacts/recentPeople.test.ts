@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { ContactRow, PaymentRequest, Transaction } from "@obsidion/front-core"
-import { holdOrder, recentPeople } from "../../../src/features/contacts/recentPeople"
+import type { ContactRow, PaymentRequest, Transaction } from "@obsidion/front-core/headless"
+import { holdOrder, recentPeople } from "../../src/contacts/recentPeople"
 
 const addr = (byte: string) => `0x${byte.repeat(32)}`
 const contact = (tag: string, byte: string): ContactRow => ({

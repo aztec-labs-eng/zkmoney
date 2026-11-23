@@ -1,9 +1,11 @@
+// hermes-check: skipped until S9 -- ZKM-2271
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   normalizeTag,
   recentContacts,
   type ContactActivitySources,
   type ContactRow,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 /**
  * Who the Send screen offers first: whoever the user last paid, asked or was paid by, saved or not,

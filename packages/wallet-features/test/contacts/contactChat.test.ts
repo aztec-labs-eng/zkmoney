@@ -6,14 +6,10 @@ import {
   formatTimeLabel,
   type ChatItem,
   type ChatRole,
-} from "@obsidion/front-core"
-import {
-  bubbleViewOf,
-  chatContactOf,
-  chatMessageOf,
-} from "../../../src/features/contacts/contactChat"
-import { usdCents } from "@obsidion/wallet-features/money"
-import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
+} from "@obsidion/front-core/headless"
+import { bubbleViewOf, chatContactOf, chatMessageOf } from "../../src/contacts/contactChat"
+import { usdCents } from "../../src/money"
+import copy from "../../src/contacts/contactChat.copy"
 
 const { label } = copy
 const view = (role: ChatRole) => bubbleViewOf(role)

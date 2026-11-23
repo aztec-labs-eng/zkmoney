@@ -29,7 +29,7 @@ import { fmt } from "../../../lib/fmt"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
-import { contactDisplayName } from "../../../features/contacts/contactsView"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"

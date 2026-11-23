@@ -4,7 +4,11 @@ import { useInlineAddContact, useStore, type InlineAddedContact } from "@obsidio
 import { accountContacts } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import { resolveTagForCommit, resolveTagViaRegistry } from "./registryResolution"
-import { freshResolutionConfirms, inlinePanelState, shouldResolveInline } from "./contactsView"
+import {
+  freshResolutionConfirms,
+  inlinePanelState,
+  shouldResolveInline,
+} from "@obsidion/wallet-features/contacts/contactsView"
 import { probeNameAvailability } from "../registration/nameAvailability"
 
 /** Write-through for the shared add-contact hooks over the contact book. */
