@@ -59,6 +59,11 @@ describe("TARGETS", () => {
       [target("node", SECRET, { jsonRpc: { maxBatch: 1, methods: "(" } })],
       /regular expression/,
     ],
+    [
+      "a batch cap no minute's rate could take",
+      [target("node", SECRET, { ratePerMinute: 99, jsonRpc: { maxBatch: 100 } })],
+      /maxBatch is over its ratePerMinute/,
+    ],
   ])("refuses %s, without naming a value", (_name, targets, message, env = { L1: SECRET }) => {
     const json = typeof targets === "string" ? targets : JSON.stringify(targets)
     expect(() => parseTargets(json, env)).toThrow(message)

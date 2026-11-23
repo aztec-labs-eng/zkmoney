@@ -92,8 +92,8 @@ describe("targets.example.json", () => {
       const target = targets.find((t) => t.origin === origin)!
       const sent = (n: number) =>
         checkContent(target, request(origin, { content: batch(n, method) }))
-      expect(sent(size)).toBeUndefined()
-      expect(sent(size + 1)?.outcome).toBe("tooLarge")
+      expect(sent(size)).toBe(size)
+      expect(sent(size + 1)).toMatchObject({ outcome: "tooLarge" })
     },
   )
 
@@ -103,9 +103,9 @@ describe("targets.example.json", () => {
     [OPTIMISM, "eth_getLogs"],
   ])("refuses %s the method %s", (origin, method) => {
     const target = targets.find((t) => t.origin === origin)!
-    expect(checkContent(target, request(origin, { content: batch(1, method) }))?.outcome).toBe(
-      "notAllowed",
-    )
+    expect(checkContent(target, request(origin, { content: batch(1, method) }))).toMatchObject({
+      outcome: "notAllowed",
+    })
   })
 
   it("lists the account-service POSTs but refuses them until they are safe to replay", () => {

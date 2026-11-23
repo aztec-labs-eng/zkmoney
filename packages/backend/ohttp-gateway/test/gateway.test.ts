@@ -361,6 +361,25 @@ describe("upstream failures", () => {
     expect(Number(new Map(limited.response?.headers).get("retry-after"))).toBeGreaterThan(0)
     expect(upstream.seen).toHaveLength(1)
   })
+
+  it("counts each call of a batch toward the rate, and refuses whole a batch that would pass it", async () => {
+    const upstream = await startUpstream((_req, res) => res.end("[]"))
+    const gateway = await startGateway([
+      target("l1", upstream.origin, { ratePerMinute: 5, jsonRpc: { maxBatch: 3 } }),
+    ])
+    const batch = (size: number) =>
+      request("https://l1.example", {
+        content: new TextEncoder().encode(JSON.stringify(Array(size).fill({ method: "eth_call" }))),
+      })
+    const statuses: (number | undefined)[] = []
+    for (const size of [3, 3, 2, 1]) {
+      statuses.push((await send(gateway, batch(size))).response?.status)
+    }
+    expect(statuses).toEqual([200, 429, 200, 429])
+    expect(upstream.seen.map((s) => (JSON.parse(s.body.toString()) as unknown[]).length)).toEqual([
+      3, 2,
+    ])
+  })
 })
 
 describe("keys", () => {

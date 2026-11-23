@@ -122,9 +122,9 @@ export function createGateway({
   ): Promise<Forwarded & { target?: string }> {
     const { target, allowed } = matchTarget(targets, request)
     if (!target || !allowed) return { ...refusal("notAllowed"), target: target?.name }
-    const refused = checkContent(target, request)
-    if (refused) return { ...refused, target: target.name }
-    const admitted = admission.admit(target)
+    const calls = checkContent(target, request)
+    if (typeof calls !== "number") return { ...calls, target: target.name }
+    const admitted = admission.admit(target, calls)
     if (typeof admitted !== "function") return { ...admitted, target: target.name }
     try {
       return { ...(await forward(target, request, fetchImpl, exchange.gone)), target: target.name }

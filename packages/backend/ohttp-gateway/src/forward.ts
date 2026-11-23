@@ -63,15 +63,18 @@ export function matchTarget(
   return { target, allowed }
 }
 
-/** Per-target admission: a concurrency limit and a fixed one-minute window. */
+/** Per-target admission: a concurrency limit and a fixed one-minute window of calls. */
 export class Admission {
   private readonly active = new Map<string, number>()
   private readonly windows = new Map<string, { start: number; count: number }>()
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  /** A release function, or the refusal when the target is full. Only an admitted request counts. */
-  admit(target: Target): (() => void) | Forwarded {
+  /**
+   * A release function, or the refusal when the target is full. Only an admitted request counts,
+   * as its `calls`; one whose calls would pass the rate is refused whole.
+   */
+  admit(target: Target, calls: number): (() => void) | Forwarded {
     const active = this.active.get(target.name) ?? 0
     if (active >= target.concurrency) return refusal("busy", 1)
     if (target.ratePerMinute !== undefined) {
@@ -79,10 +82,10 @@ export class Admission {
       const start = now - (now % 60_000)
       const window = this.windows.get(target.name)
       const current = window?.start === start ? window : { start, count: 0 }
-      if (current.count >= target.ratePerMinute) {
+      if (current.count + calls > target.ratePerMinute) {
         return refusal("rateLimited", Math.ceil((start + 60_000 - now) / 1000))
       }
-      current.count++
+      current.count += calls
       this.windows.set(target.name, current)
     }
     this.active.set(target.name, active + 1)
@@ -110,21 +113,24 @@ function rpcMethods(content: Uint8Array): unknown[] | undefined {
   )
 }
 
-/** A batch over the cap, or a method the target does not list, is refused. */
-function checkJsonRpc({ maxBatch, methods }: JsonRpc, content: Uint8Array): Forwarded | undefined {
+/** The body's calls. A batch over the cap, or a method the target does not list, is refused. */
+function checkJsonRpc({ maxBatch, methods }: JsonRpc, content: Uint8Array): number | Forwarded {
   const called = rpcMethods(content)
   if (!called) return refusal("malformed")
   if (called.length > maxBatch) return refusal("tooLarge")
   const listed = (m: unknown) => typeof m === "string" && (!methods || methods.test(m))
-  return called.every(listed) ? undefined : refusal("notAllowed")
+  return called.every(listed) ? called.length : refusal("notAllowed")
 }
 
-/** A refusal for content the target does not take, checked before admission. */
-export function checkContent(target: Target, request: BhttpRequest): Forwarded | undefined {
+/**
+ * The calls the request makes, one unless it is a JSON-RPC batch, or a refusal for content the
+ * target does not take. Checked before admission.
+ */
+export function checkContent(target: Target, request: BhttpRequest): number | Forwarded {
   if (request.content.length > target.maxRequestBytes) return refusal("tooLarge")
   const bodyless = request.method === "GET" || request.method === "HEAD"
   if (bodyless && request.content.length > 0) return refusal("malformed")
-  return target.jsonRpc && checkJsonRpc(target.jsonRpc, request.content)
+  return target.jsonRpc ? checkJsonRpc(target.jsonRpc, request.content) : 1
 }
 
 /** The base and path joined as text; undefined when URL parsing would change the result. */

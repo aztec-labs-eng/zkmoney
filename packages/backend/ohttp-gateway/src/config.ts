@@ -51,7 +51,10 @@ const targetSchema = z
       .max(8 * MIB),
     timeoutMs: z.number().int().min(100).max(MAX_TARGET_TIMEOUT_MS),
     concurrency: z.number().int().min(1).max(100_000),
-    /** Requests per minute for this target, per gateway task. Unlimited when absent. */
+    /**
+     * Calls per minute for this target, per gateway task: a JSON-RPC batch counts each of its
+     * calls, any other request one. Unlimited when absent.
+     */
     ratePerMinute: z.number().int().positive().optional(),
     /** A JSON-RPC target: each body is a call or a batch of calls. */
     jsonRpc: z
@@ -191,6 +194,9 @@ export function parseTargets(json: string, env: NodeJS.ProcessEnv): Target[] {
       path: compileWhole(r.path, `${what} route ${i}`),
     }))
     const { jsonRpc } = t
+    if (jsonRpc && t.ratePerMinute !== undefined && jsonRpc.maxBatch > t.ratePerMinute) {
+      throw new Error(`${what} maxBatch is over its ratePerMinute`)
+    }
     return {
       name: t.name,
       origin: t.origin,
