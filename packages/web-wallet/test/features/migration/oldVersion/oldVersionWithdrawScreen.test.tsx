@@ -80,7 +80,7 @@ vi.mock("../../../../src/features/cutover/networkReady", () => ({
 }))
 
 const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = await import(
-  "../../../../src/features/cutover/cutoverCopy"
+  "@obsidion/wallet-features/cutover/cutoverCopy"
 )
 const { shortL1Addr } = await import("../../../../src/ui/format")
 const { OldVersionWithdrawScreen } = await import(

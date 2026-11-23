@@ -44,7 +44,11 @@ import {
   type FrozenFunds,
   type FrozenSourceFunds,
 } from "./frozenExitRun"
-import { reviewCopy, withdrawDoneCopy, withdrawingCopy } from "../cutover/cutoverCopy"
+import {
+  reviewCopy,
+  withdrawDoneCopy,
+  withdrawingCopy,
+} from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { useNetworkReady } from "../cutover/networkReady"
 import { notifyIfArmed } from "../cutover/notify"
 import { TextButton } from "../cutover/parts"

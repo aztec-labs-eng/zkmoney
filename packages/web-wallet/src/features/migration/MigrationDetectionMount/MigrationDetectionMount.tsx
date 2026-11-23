@@ -105,10 +105,14 @@ import {
 } from "../upgradeFlow"
 import { BugReportModal } from "../../../ui/FeedbackModals"
 import { ErrorSheet } from "../../cutover/sheets"
-import { upgradeDoneCopy, upgradingCopy } from "../../cutover/cutoverCopy"
+import { upgradeDoneCopy, upgradingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import { useNetworkReady } from "../../cutover/networkReady"
 import { notifyIfArmed } from "../../cutover/notify"
-import { queueProgress, upgradeProgress, upgradeSteps } from "../../cutover/upgradeProgress"
+import {
+  queueProgress,
+  upgradeProgress,
+  upgradeSteps,
+} from "@obsidion/wallet-features/cutover/upgradeProgress"
 import { WINDOW_ENDS } from "../../../upgradeFreeze"
 import { useBackGuard } from "../backGuard"
 import {

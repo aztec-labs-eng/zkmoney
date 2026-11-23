@@ -1,5 +1,5 @@
 /** Where a run stands, as the Upgrading page draws it (Figma 389:31309). */
-import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core"
+import type { MetadataMigrationPhase, MetadataMigrationRecord } from "@obsidion/front-core/headless"
 import { upgradingCopy } from "./cutoverCopy"
 
 export interface UpgradeRing {
