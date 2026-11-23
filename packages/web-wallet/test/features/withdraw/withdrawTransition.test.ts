@@ -97,15 +97,15 @@ describe("withdrawTransition", () => {
       type: "priced",
       bridge: {
         key: "8453:USDC:1",
-        floorRoute: "8453:USDC:0",
+        route: "8453:USDC:0",
         floor: dai("2"),
         answer,
-        fee: { route: "8453:USDC", fee: dai("0.3") },
+        fee: dai("0.3"),
       },
     })
     expect(s.bridge).toEqual({ key: "8453:USDC:1", answer })
     expect(s.floor).toEqual({ route: "8453:USDC:0", floor: dai("2") })
-    expect(s.lastFee).toEqual({ route: "8453:USDC", fee: dai("0.3") })
+    expect(s.lastFee).toEqual({ route: "8453:USDC:0", fee: dai("0.3") })
   })
 
   it("flags a fee that moves after the review was entered, until the user goes back", () => {

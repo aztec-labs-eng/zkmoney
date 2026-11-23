@@ -37,14 +37,13 @@ import {
   type WithdrawDeps,
   type WithdrawStage,
 } from "../withdrawGateway"
-import type { SwapQuote } from "../withdrawQuote"
+import { routeFee, type ExecutorTerms, type SwapQuote } from "../withdrawQuote"
 import { ACTIVE_SOURCE, type SwapKey } from "../swapQuotes"
 import {
   CENT,
   bridgeFee,
   bridgeKey,
   feeRoute,
-  floorRoute,
   selectWithdrawQuote,
   type Chosen,
   type WithdrawBalance,
@@ -80,6 +79,8 @@ export interface WithdrawFlowDeps {
   l1Wallet: Pick<L1Wallet, "connectAnother" | "view">
   bridgeOutQuote: (ask: BridgeOutAsk) => QueryEntry<BridgeOutAnswer>
   swapQuote: (key: SwapKey) => QueryEntry<SwapQuote>
+  /** The active executor's fee, which prices the direct route. */
+  executorTerms: QueryEntry<ExecutorTerms>
 }
 
 /** What the flow reads from the latest render. */
@@ -198,6 +199,7 @@ export function withdrawFlowDeps(
     l1Wallet: page.l1Wallet,
     bridgeOutQuote: page.bridgeOutQuote,
     swapQuote: page.swapQuote,
+    executorTerms: page.activeExecutorTerms,
   }
 }
 
@@ -251,8 +253,9 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       return { received: answer.quote.minReceived, fee: bridgeFee(from, answer.quote, toDecimals) }
     }
     if (view.direct) {
-      const fee = view.feeAtomic
-      return fee === undefined || from <= fee ? undefined : { received: from - fee, fee }
+      // The last render priced the fee at the speed and route it showed, which may have moved since.
+      const { floorAtomic: fee } = routeFee(pricedTip, await deps.executorTerms.read(signal))
+      return from <= fee ? undefined : { received: from - fee, fee }
     }
     const quote = await deps
       .swapQuote({
@@ -321,10 +324,10 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       type: "priced",
       bridge: {
         key: bridgeKey(ask),
-        floorRoute: floorRoute(ask.chainId, ask.token, ask.proverTip),
+        route: feeRoute(ask.chainId, ask.token, ask.proverTip),
         floor: answerFloor(answer),
         answer,
-        ...(fee !== undefined && { fee: { route: feeRoute(ask.chainId, ask.token), fee } }),
+        fee,
       },
       fee,
     })
@@ -366,13 +369,13 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
   }
 
   const observed = new WeakMap<QueryEntry<SwapQuote>, ReadonlyStore<QueryState<SwapQuote>>>()
-  /** A live swap quote answered on `output`'s route. */
-  const swapPriced = (output: WithdrawalReceiveAsset, fee: bigint) => {
-    const { view, quotes } = latest()
+  /** A live swap quote answered on `key`'s route and tip. */
+  const swapPriced = (key: SwapKey, fee: bigint) => {
+    const route = feeRoute(latest().quotes.l1ChainId, key.output, key.proverTip ?? 0n)
     dispatch({
       type: "priced",
       fee,
-      ...(view.gasAtomic === 0n && { lastFee: { route: feeRoute(quotes.l1ChainId, output), fee } }),
+      ...((key.daiForGas ?? 0n) === 0n && { lastFee: { route, fee } }),
     })
     resolveIfMoved(fee)
   }
@@ -453,7 +456,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
             const state = entry.get()
             if (state.status !== "ready" || state.value === seen) return
             seen = state.value
-            swapPriced(key.output, state.value.fee.floorAtomic)
+            swapPriced(key, state.value.fee.floorAtomic)
           }
           check()
           return entry.subscribe(() => {
@@ -515,7 +518,10 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       dispatch({ type: "gas", gasAtomic })
     },
     speed(speed: WithdrawalSpeed) {
+      const moved = latest().view.speed !== speed
       dispatch({ type: "speed", speed })
+      // A typed To stays; From solves again at the new tip.
+      if (moved && s().amount.side === "to") solve()
     },
     /** The passkey beat of a live burn's hand-off. */
     beat(beat: OperationHandOffHandle["beat"]) {
