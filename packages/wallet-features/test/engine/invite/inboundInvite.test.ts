@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** An invite link's code waits in device storage for the signup it brought. */
 import { beforeEach, describe, expect, it } from "vitest"
-import { captureInboundInvite, inboundInvite } from "../../../src/features/invite/inboundInvite"
+import { captureInboundInvite, inboundInvite } from "../../../src/engine/invite/inboundInvite"
 
 let local: Map<string, string>
 let refused: boolean
