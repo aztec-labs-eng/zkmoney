@@ -98,9 +98,7 @@ export const seedDemo: typeof actual = async (scenario, boot, demo, _primed, pac
     )
   }
   // `?requestsFixture=sent`: only the demo's own requests, so Requests' Received side is empty.
-  const requests = query.get("requestsFixture")
-  if (requests) {
-    if (requests !== "sent") throw new Error(`Unknown requests fixture: ${requests}`)
+  if (query.get("requestsFixture") === "sent") {
     for (const request of demoRequests(Date.now(), config.network))
       if (request.direction === "outgoing") await session.requests.add(request)
   }
