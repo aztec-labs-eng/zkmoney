@@ -1,7 +1,7 @@
 import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useEffect, useState } from "react"
-import { AccessibilityInfo, Alert, Share, View } from "react-native"
+import { useEffect, useRef, useState } from "react"
+import { AccessibilityInfo, Alert, AppState, Share, View } from "react-native"
 import {
   AmountField,
   Announced,
@@ -9,18 +9,22 @@ import {
   Disc,
   Field,
   GradientSpinner,
+  Icon,
+  NoteLine,
   Qr,
   radius,
+  RoundButton,
   Sheet,
   SheetHead,
   size,
   space,
   Text,
   themedStyles,
+  usePalette,
 } from "@obsidion/mobile-ds"
 import { dollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { fill } from "../../logic/fill/fill"
+import { fill, sentences } from "../../logic/fill/fill"
 import {
   afterPay,
   amountProblem,
@@ -28,11 +32,23 @@ import {
   checkAmount,
   confirmRequest,
   payRequest,
+  readThisLaunch,
   shownAmount,
-  spendable,
   type PayOutcome,
+  type PayRequest,
   type TagCheck,
 } from "../../logic/pay/pay"
+import {
+  onWallet,
+  paymentSince,
+  queuePayment,
+  sheetBeat,
+  slowFor,
+  spendable,
+  type QueuedPayment,
+  type SheetBeat,
+} from "../../logic/payment/payment"
+import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./PaySheet.copy"
 import { useVoucherAvailable } from "./useVoucherAvailable"
@@ -51,27 +67,72 @@ interface Props {
   feesAboveCap: boolean
   /** The balance shows as dots, as the wallet page's eye hides it. */
   hidden: boolean
+  /** The phone ended the app's background time while the payment ran. */
+  paused: boolean
   onClose(): void
+  /**
+   * Wallet carries a send from the passkey's answer on, so the sheet closes. Its request goes on
+   * without the sheet.
+   */
+  onWallet(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
 
-/** The pay sheet: the amount, the passkey, and what the payment made. */
-export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden, onClose }: Props) {
+/**
+ * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
+ * until the passkey answers, after which Wallet carries a send. A paylink's sheet waits until the
+ * node has it, and shows the link.
+ */
+export function PaySheet({
+  engine,
+  to,
+  account,
+  signedOut,
+  feesAboveCap,
+  hidden,
+  paused,
+  onClose,
+  onWallet: toWallet,
+}: Props) {
   const styles = useStyles()
-  const [working, setWorking] = useState(false)
+  /** When the person confirmed, while the page holds the payment until the last one lands. */
+  const [waitingSince, setWaitingSince] = useState<number>()
+  const queue = useRef<QueuedPayment>(undefined)
+  /** The last payment failed while this one waited, so it goes only if the person says so. */
+  const [held, setHeld] = useState(false)
+  /** When the sheet asked the page for the payment, while the page pays. */
+  const [askedAt, setAskedAt] = useState<number>()
+  const working = askedAt !== undefined
   const [amount, setAmount] = useState("")
   const [note, setNote] = useState("")
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   const [kept, setKept] = useState(false)
+  // A send's reply can come after the sheet closed, which is no time to set its state. A payment
+  // still waiting for the last one never goes.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      queue.current?.cancel()
+    }
+  }, [])
+  // The passkey asks only while the app is in front.
+  const [inFront, setInFront] = useState(AppState.currentState === "active")
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (next) => setInFront(next === "active"))
+    return () => listener.remove()
+  }, [])
 
   // A form has nothing to send from. An outcome stays: its link exists nowhere else.
   useEffect(() => {
     if (signedOut && !outcome && !working) onClose()
   }, [signedOut, outcome, working, onClose])
 
-  const balance = spendable(account.balance)
+  // A payment confirmed now goes after the last one, out of what that one leaves.
+  const balance = spendable(readThisLaunch(account.balance), account.payment)
   const toTag = to.kind === "tag"
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
   const request = payRequest(
@@ -85,27 +146,51 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
   // Read as the link sheet opens: the create asks for a voucher only when the page offers one.
   const voucher = useVoucherAvailable(engine, !toTag)
   const confirmed = confirmRequest(request, voucher)
+  const ours = askedAt === undefined ? undefined : paymentSince(account.payment, askedAt)
+  const carried = toTag && !!ours && onWallet(ours)
+  useEffect(() => {
+    if (carried) toWallet()
+  }, [carried, toWallet])
 
-  const onConfirm = async (request: NonNullable<typeof confirmed>) => {
-    setWorking(true)
-    setFailure(undefined)
-    // Only a payment may ask the passkey, and only from this tap.
+  const send = async (confirmed: PayRequest) => {
+    setWaitingSince(undefined)
+    setAskedAt(Date.now())
+    // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
-      request.method === "createRequestLink"
-        ? await engine.request(request.method, request.params)
-        : await engine.requestSigned(request.method, request.params)
-    const next = afterPay(request, reply)
+      confirmed.method === "createRequestLink"
+        ? await engine.request(confirmed.method, confirmed.params)
+        : await engine.requestSigned(confirmed.method, confirmed.params)
+    if (!mounted.current) return
+    const next = afterPay(confirmed, reply)
+    if (next.outcome?.kind === "sent") return toWallet()
     setFailure(next.failure)
     setOutcome(next.outcome)
-    setWorking(false)
+    setAskedAt(undefined)
+  }
+  // The page takes no payment until the last one has landed, so the sheet asks for this one then.
+  const onConfirm = () => {
+    if (!confirmed) return
+    setFailure(undefined)
+    setHeld(false)
+    setWaitingSince(Date.now())
+    queue.current = queuePayment(() => void send(confirmed))
+    queue.current.hear(account.payment, inFront)
+  }
+  useEffect(() => {
+    if (queue.current?.hear(account.payment, inFront)) setHeld(true)
+  }, [account.payment, inFront])
+  const sendAnyway = () => {
+    queue.current?.sendAnyway()
+    setHeld(false)
+    queue.current?.hear(account.payment, inFront)
+  }
+  // An X tapped in the frame the payment went finds it gone, and the passkey needs the sheet.
+  const cancel = () => {
+    if (queue.current?.cancel() ?? true) onClose()
   }
 
-  if (outcome) {
-    return outcome.kind === "sent" ? (
-      <Sheet onClose={onClose}>
-        <Sent amount={figure} tag={outcome.tag} onClose={onClose} />
-      </Sheet>
-    ) : (
+  if (outcome?.kind === "link") {
+    return (
       <Sheet onClose={kept ? onClose : undefined}>
         <Ready
           amount={figure}
@@ -121,25 +206,24 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
   const title = toTag ? fill(copy.tag.title, { tag: to.tag }) : copy.link.title
   const subtitle = toTag ? fill(copy.tag.subtitle, { tag: to.tag }) : copy.link.subtitle
 
-  if (working) {
+  const what = toTag
+    ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
+    : fill(copy.wait.creating, { amount: figure })
+  if (waitingSince !== undefined) {
+    return (
+      <Sheet onClose={cancel}>
+        {held ? (
+          <Held what={what} onSend={sendAnyway} onCancel={cancel} />
+        ) : (
+          <Wait beat="landing" since={waitingSince} what={what} paused={false} onClose={cancel} />
+        )}
+      </Sheet>
+    )
+  }
+  if (askedAt !== undefined) {
     return (
       <Sheet>
-        <View
-          style={styles.working}
-          accessible
-          accessibilityLabel={[copy.working.stage, copy.working.hint, ...copy.working.warn].join(
-            " ",
-          )}
-        >
-          <GradientSpinner />
-          <Text>{copy.working.stage}</Text>
-          <Text variant="caption" tone="secondary" align="center">
-            {copy.working.hint}
-          </Text>
-          <Text variant="fine" tone="warn" align="center" style={styles.warn}>
-            {copy.working.warn.join("\n")}
-          </Text>
-        </View>
+        <Wait beat={sheetBeat(ours)} since={ours?.since ?? askedAt} what={what} paused={paused} />
       </Sheet>
     )
   }
@@ -157,10 +241,10 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
         value={amount}
         onChangeText={(text) => setAmount(amountText(text))}
         autoFocus
-        note={fill(copy.balance, {
+        note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
-        noteLabel={hidden ? fill(copy.balance, { amount: copy.hiddenSpoken }) : undefined}
+        noteLabel={hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined}
         action={
           balance && {
             label: copy.max,
@@ -195,7 +279,7 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
               : copy.link.submit
           }
           isDisabled={!confirmed}
-          onPress={() => confirmed && void onConfirm(confirmed)}
+          onPress={onConfirm}
         />
         {!toTag && (
           <Text variant="fine" tone="secondary" align="center">
@@ -207,28 +291,130 @@ export function PaySheet({ engine, to, account, signedOut, feesAboveCap, hidden,
   )
 }
 
-/** A send the node took. */
-function Sent({ amount, tag, onClose }: { amount: string; tag: string; onClose(): void }) {
+/**
+ * The wait from the tap: the beat, and whom the payment pays. Either sheet first waits for the last
+ * payment to land when it has not, and closes only then. Then a send's sheet holds Preparing and the
+ * passkey, and a paylink's every beat until the node has it.
+ */
+function Wait({
+  beat,
+  since,
+  what,
+  paused,
+  onClose,
+}: {
+  beat: SheetBeat
+  /** When the beat began. */
+  since: number
+  what: string
+  paused: boolean
+  onClose?(): void
+}) {
   const styles = useStyles()
-  const lead = fill(copy.sent.lead, { tag: `@${tag}` })
-  // VoiceOver's focus was on the sheet's button, which is gone.
+  const { color } = usePalette()
+  const title = copy.wait.beat[beat]
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility(`${copy.sent.title}. ${amount}. ${lead}`)
-  }, [amount, lead])
+    if (beat !== "preparing") return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [beat])
+  const slow = slowFor(beat, since, now)
+  // VoiceOver's focus was on the sheet's button, which is gone: it hears when the sheet waits for
+  // the last payment, and when the passkey asks.
+  useEffect(() => {
+    if (beat === "landing" || beat === "passkey") AccessibilityInfo.announceForAccessibility(title)
+  }, [beat, title])
   return (
-    <>
-      <View style={styles.result}>
-        <Disc icon="check" size={size.resultMark} />
-        <Text variant="title" style={styles.resultTitle} accessibilityRole="header">
-          {copy.sent.title}
+    <View style={styles.wait}>
+      {onClose && (
+        <View style={styles.close}>
+          <RoundButton
+            icon="close"
+            iconSize={18}
+            size={size.sheetButton}
+            label={copy.wait.close}
+            onPress={onClose}
+          />
+        </View>
+      )}
+      <View
+        style={styles.beat}
+        accessible
+        accessibilityLabel={sentences(
+          title,
+          what,
+          slow && fill(copy.wait.slowSpoken, { time: slow }),
+          slow && copy.wait.slowWhy,
+        )}
+        accessibilityState={{ busy: true }}
+      >
+        {beat === "passkey" ? (
+          <Disc icon="key" size={size.waitMark} />
+        ) : (
+          <GradientSpinner size={size.waitMark} />
+        )}
+        <Text variant="heading" align="center">
+          {title}
         </Text>
-        <Text variant="amount">{amount}</Text>
-        <Text tone="secondary" align="center">
-          {lead}
+        <Text variant="caption" tone="secondary" align="center">
+          {what}
+        </Text>
+        {slow && (
+          <View style={styles.slow}>
+            <View style={styles.slowHead}>
+              <Icon name="hourglass" size={size.noteIcon} color={color.textSecondary} />
+              <Text variant="captionMed" tone="secondary">
+                {fill(copy.wait.slow, { time: slow })}
+              </Text>
+            </View>
+            <Text variant="caption" tone="secondary" align="center">
+              {copy.wait.slowWhy}
+            </Text>
+          </View>
+        )}
+      </View>
+      {paused && <NoteLine icon="info" label={paymentCopy.paused} />}
+    </View>
+  )
+}
+
+/**
+ * The last payment failed while this one waited for it. Wallet keeps that failure, and this payment
+ * goes only if the person sends it anyway.
+ */
+function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCancel(): void }) {
+  const styles = useStyles()
+  const { title, send, cancel } = copy.wait.held
+  // VoiceOver's focus was on the sheet's wait, which is gone.
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(title)
+  }, [title])
+  return (
+    <View style={styles.wait}>
+      <View style={styles.close}>
+        <RoundButton
+          icon="close"
+          iconSize={18}
+          size={size.sheetButton}
+          label={copy.wait.close}
+          onPress={onCancel}
+        />
+      </View>
+      <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
+        <Disc icon="alert" tone="bad" size={size.waitMark} />
+        <Text variant="heading" align="center">
+          {title}
+        </Text>
+        <Text variant="caption" tone="secondary" align="center">
+          {what}
         </Text>
       </View>
-      <Button title={copy.done} onPress={onClose} />
-    </>
+      <View style={styles.submit}>
+        <Button title={send} onPress={onSend} />
+        <Button buttonStyle="secondary" title={cancel} onPress={onCancel} />
+      </View>
+    </View>
   )
 }
 
@@ -312,11 +498,12 @@ function Ready({
 }
 
 const useStyles = themedStyles(({ color }) => ({
-  working: { alignItems: "center", gap: space[16], paddingBottom: space[8] },
-  warn: { marginTop: space[40] },
+  wait: { gap: space[24], paddingBottom: space[8] },
+  close: { alignItems: "flex-end" },
+  beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
+  slow: { alignItems: "center", gap: space[2] },
+  slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },
-  result: { alignItems: "center", gap: space[8] },
-  resultTitle: { marginTop: space[8] },
   qr: {
     alignSelf: "center",
     padding: space[16],

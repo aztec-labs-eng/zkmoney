@@ -92,6 +92,29 @@ public final class WalletEngineModule: Module {
       RememberedAccount.write(nil)
     }
 
+    /// The look the app's Settings picked, as the app wrote it in JSON, or nil. Read at once, so the
+    /// app draws it on its first frame.
+    Function("appearance") { () -> String? in
+      AppearanceChoice.read()
+    }
+
+    /// Keeps the look the app's Settings picked, so the next launch opens in its theme.
+    Function("setAppearance") { (json: String) throws in
+      guard AppearanceChoice.write(json) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "The appearance to keep is not a JSON object.")
+      }
+    }
+
+    /// The app's version and build number, from its bundle.
+    Function("appVersion") { () -> [String: String] in
+      let info = Bundle.main.infoDictionary ?? [:]
+      return [
+        "version": info["CFBundleShortVersionString"] as? String ?? "",
+        "build": info["CFBundleVersion"] as? String ?? "",
+      ]
+    }
+
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
     /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
     /// page may still be loading: the answer waits for it.

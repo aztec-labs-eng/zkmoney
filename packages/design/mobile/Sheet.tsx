@@ -52,11 +52,13 @@ export function Sheet({ children, onClose }: SheetProps) {
   const hold = presence?.hold
   useEffect(() => hold?.(), [hold])
   const presented = presence?.presented ?? true
+  // One list with or without onClose: a list that changes length makes SwiftUI rebuild the sheet's
+  // content, and @expo/ui's RNHostView then loses its touch handler.
   const modifiers = [
     frame({ maxWidth: Infinity, alignment: "topLeading" }),
     presentationDragIndicator(onClose ? "visible" : "hidden"),
     presentationBackground(color.sheet),
-    ...(onClose ? [] : [interactiveDismissDisabled()]),
+    interactiveDismissDisabled(!onClose),
   ]
   return (
     <Host style={styles.host} pointerEvents="none">

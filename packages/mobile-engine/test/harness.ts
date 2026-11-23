@@ -30,6 +30,7 @@ import {
 } from "../src/app/engine"
 import { createLifecycle } from "../src/app/lifecycle"
 import { createPasskey } from "../src/app/passkeyCreation"
+import { createPaymentStage, type Inclusion } from "../src/app/paymentStage"
 import { serve, type PageEntry } from "../src/app/serve"
 import type {
   AppEvent,
@@ -63,6 +64,7 @@ export const SIGN_IN = JSON.stringify(ASSERTION)
 export const SENT = { txHash: "0x01" }
 export const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 export const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+export const MINED = Promise.resolve<Inclusion>("mined")
 
 export const NOTHING_YET: EngineActivity = { items: [], complete: true }
 export const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
@@ -140,10 +142,11 @@ export const account = (over: Partial<OpenedAccount> = {}, chain: Chain = {}): O
       now: Date.now,
     }),
     findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
-    send: () => Promise.resolve({ ...SENT, included: Promise.resolve() }),
+    send: () => Promise.resolve({ ...SENT, included: MINED }),
     voucherAvailable: () => Promise.resolve(true),
-    createPaylink: () => Promise.resolve({ ...PAYLINK, included: Promise.resolve() }),
+    createPaylink: () => Promise.resolve({ ...PAYLINK, included: MINED }),
     createRequestLink: () => Promise.resolve(REQUEST_LINK),
+    watch: () => new Promise(() => {}),
     ...over,
   }
 }
@@ -175,7 +178,7 @@ const facts = {
   prover: "wasm",
 } as const
 /** The facts as the page posts them. */
-export const posted = { protocol: 1, ...facts, prefs: { hideBalances: false } } as const
+export const posted = { protocol: 2, ...facts, prefs: { hideBalances: false } } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -202,6 +205,7 @@ export function running(
   const { visible } = lifecycle
   const now = Date.now
   let reloads = 0
+  const payment = createPaymentStage(now)
   const engine = createEngine({
     ...facts,
     gate: createProver({ now }),
@@ -225,6 +229,7 @@ export function running(
         written.push(prefs)
       },
     },
+    payment,
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -245,5 +250,6 @@ export function running(
     holds,
     reloads: () => reloads,
     written,
+    payment,
   }
 }
