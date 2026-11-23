@@ -63,6 +63,7 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
       withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
       activeSince: () => 5_000,
+      now: () => Date.now(),
     }),
   )
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10))

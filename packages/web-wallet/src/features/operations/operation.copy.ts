@@ -1,0 +1,87 @@
+export default {
+  /**
+   * Per flow: `live` titles the row while it runs, before the summary ("Sending", "$25 to @alice"),
+   * and labels the working beat while it runs as a child operation; `settled` titles the settled
+   * row, where one is due; `busy` labels a transaction button while this runs.
+   */
+  flows: {
+    "send": {
+      live: "Sending",
+      settled: "Sent",
+      failed: "Send failed",
+      busy: "Waiting for your send to finish",
+    },
+    "withdraw": {
+      live: "Withdrawing",
+      failed: "Withdrawal failed",
+      busy: "Waiting for your withdrawal to finish",
+    },
+    "savings": {
+      live: "Moving",
+      failed: "Move failed",
+      busy: "Waiting for your move to finish",
+    },
+    "paylink-create": {
+      live: "Creating",
+      settled: "Paylink created",
+      failed: "Paylink failed",
+      busy: "Waiting for your new paylink to be created",
+    },
+    "paylink-claim": {
+      live: "Receiving",
+      settled: "Received",
+      failed: "Claim failed",
+      busy: "Waiting for your paylink claim to finish",
+    },
+    "paylink-claim-l1": {
+      live: "Withdrawing",
+      failed: "Withdrawal failed",
+      busy: "Waiting for your withdrawal to finish",
+    },
+    "paylink-reclaim": {
+      live: "Recovering",
+      settled: "Paylink recovered",
+      failed: "Recovery failed",
+      busy: "Waiting for your paylink recovery to finish",
+    },
+    "deposit": {
+      live: "Preparing",
+      failed: "Deposit address failed",
+      busy: "Waiting for your deposit address",
+    },
+    "request-link": {
+      live: "Publishing",
+      settled: "Request link ready",
+      failed: "Request link not published",
+      busy: "Waiting for your request link",
+    },
+    "migration": {
+      live: "Upgrading",
+      failed: "Upgrade failed",
+      busy: "Waiting for your upgrade",
+    },
+    "migration-arrival": {
+      live: "Publishing your new address",
+      failed: "Couldn't publish your new address",
+      busy: "Waiting for your new address",
+    },
+  },
+  /** A failure's row text, after its summary. */
+  failure: {
+    interrupted: "The tab closed before it was sent.",
+    dropped: "The network turned it down.",
+    thrown: "It didn't go through.",
+    /** Added where the amount came out of the balance, so the user hears it is still there. */
+    kept: " The amount is still in your balance.",
+  },
+  /** A request link's failure: its link was never published, so sharing again makes a new one. */
+  requestLink: {
+    interrupted: "The tab closed before it was sent. Share again for a new link.",
+    dropped: "The network turned it down. Share again for a new link.",
+    thrown: "It didn't go through. Share again for a new link.",
+  },
+  /** An arrival address runs before the burn: nothing moved, and the move is offered again. */
+  migrationArrival: "Nothing moved. You can try again.",
+  /** A transaction button's label while a transaction proves that no flow names. */
+  busy: "Another transaction in progress…",
+} as const

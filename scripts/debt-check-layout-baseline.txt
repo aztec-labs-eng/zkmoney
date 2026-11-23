@@ -43,9 +43,7 @@ cycle features/onboarding -> features/operations  # ZKM-1881
 cycle features/onboarding -> features/paylink  # ZKM-1881
 cycle features/onboarding -> features/savings  # ZKM-1881
 cycle features/onboarding -> features/withdraw  # ZKM-1881
-cycle features/operations -> features/allowance  # ZKM-1881
 cycle features/operations -> features/contacts  # ZKM-1881
-cycle features/operations -> features/paylink  # ZKM-1881
 cycle features/paylink -> features/allowance  # ZKM-1881
 cycle features/paylink -> features/backupPasskey  # ZKM-1881
 cycle features/paylink -> features/broadcasts  # ZKM-1881
@@ -449,7 +447,6 @@ rank features/limits/useAboutLimitsCapacity.ts -> features/deposit/fundingCapaci
 rank features/migration/MigrationDetectionMount/MigrationDetectionMount.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
 rank features/migration/probeAccountResiduals.ts -> features/paylink/chainTime.ts  # ZKM-1881
 rank features/operations/OperationHandOff.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
-rank features/operations/operationCopy.ts -> features/paylink/claimWindow.ts  # ZKM-1881
 rank features/paylink/ClaimLinkModal.tsx -> features/contacts/PayWorking.tsx  # ZKM-1881
 rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/backupPasskey/backupPasskeyCopy.ts  # ZKM-1881
 rank features/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx -> features/onboarding/steps/ClaimReviewStep.tsx  # ZKM-1881

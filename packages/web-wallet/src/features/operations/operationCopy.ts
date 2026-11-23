@@ -1,10 +1,6 @@
-import {
-  INTERRUPTED_ERRORS,
-  type OperationFailureCause,
-  type OperationRecord,
-} from "@obsidion/front-core"
+import type { OperationFailureCause, OperationRecord } from "@obsidion/front-core/headless"
 import type { OperationFlow } from "@obsidion/wallet-features/operations/operations"
-import { claimWindowRevertCopy } from "../paylink/claimWindow"
+import copy from "./operation.copy"
 
 interface FlowCopy {
   /**
@@ -28,123 +24,94 @@ interface FlowCopy {
   describeError?: (error: string) => string | undefined
 }
 
-/**
- * `balanceKept`: the amount came out of the balance, so the user needs to hear it is still there.
- * `interrupted` is the activity row's own tab-close text, where the flow writes one.
- */
-function failures(balanceKept: boolean, interrupted?: string): Pick<FlowCopy, "causes" | "thrown"> {
-  const kept = balanceKept ? " The amount is still in your balance." : ""
+/** `balanceKept`: the amount came out of the balance, so the user needs to hear it is still there. */
+function failures(balanceKept: boolean): Pick<FlowCopy, "causes" | "thrown"> {
+  const kept = balanceKept ? copy.failure.kept : ""
   return {
     causes: {
-      interrupted: interrupted ?? `The tab closed before it was sent.${kept}`,
-      dropped: `The network turned it down.${kept}`,
+      interrupted: `${copy.failure.interrupted}${kept}`,
+      dropped: `${copy.failure.dropped}${kept}`,
     },
-    thrown: `It didn't go through.${kept}`,
+    thrown: `${copy.failure.thrown}${kept}`,
   }
 }
 
+const { flows } = copy
+
 export const OPERATION_COPY: Readonly<Record<OperationFlow, FlowCopy>> = {
   "send": {
-    live: "Sending",
-    settled: "Sent",
-    failed: "Send failed",
-    busy: "Waiting for your send to finish",
+    ...flows.send,
     icon: "arrow.up.right",
     outcome: "operation",
-    ...failures(true, INTERRUPTED_ERRORS.send),
+    ...failures(true),
   },
   "withdraw": {
-    live: "Withdrawing",
-    failed: "Withdrawal failed",
-    busy: "Waiting for your withdrawal to finish",
+    ...flows.withdraw,
     icon: "arrow.up.right",
     outcome: "record",
     ...failures(true),
   },
   "savings": {
-    live: "Moving",
-    failed: "Move failed",
-    busy: "Waiting for your move to finish",
+    ...flows.savings,
     icon: "arrow.up.right",
     outcome: "record",
     ...failures(true),
   },
   "paylink-create": {
-    live: "Creating",
-    settled: "Paylink created",
-    failed: "Paylink failed",
-    busy: "Waiting for your new paylink to be created",
+    ...flows["paylink-create"],
     icon: "link",
     outcome: "operation",
-    ...failures(true, INTERRUPTED_ERRORS.paylinkCreate),
+    ...failures(true),
   },
   "paylink-claim": {
-    live: "Receiving",
-    settled: "Received",
-    failed: "Claim failed",
-    busy: "Waiting for your paylink claim to finish",
+    ...flows["paylink-claim"],
     icon: "arrow.down.left",
     outcome: "operation",
-    ...failures(false, INTERRUPTED_ERRORS.paylinkClaim),
-    describeError: (error) => claimWindowRevertCopy(error)?.message,
+    ...failures(false),
   },
   "paylink-claim-l1": {
-    live: "Withdrawing",
-    failed: "Withdrawal failed",
-    busy: "Waiting for your withdrawal to finish",
+    ...flows["paylink-claim-l1"],
     icon: "arrow.up.right",
     outcome: "record",
     ...failures(false),
   },
   "paylink-reclaim": {
-    live: "Recovering",
-    settled: "Paylink recovered",
-    failed: "Recovery failed",
-    busy: "Waiting for your paylink recovery to finish",
+    ...flows["paylink-reclaim"],
     icon: "arrow.uturn.backward",
     outcome: "operation",
     ...failures(false),
   },
   "deposit": {
-    live: "Preparing",
-    failed: "Deposit address failed",
-    busy: "Waiting for your deposit address",
+    ...flows.deposit,
     icon: "arrow.down.left",
     outcome: "operation",
     ...failures(false),
   },
   "request-link": {
-    live: "Publishing",
-    settled: "Request link ready",
-    failed: "Request link not published",
-    busy: "Waiting for your request link",
+    ...flows["request-link"],
     icon: "link",
     outcome: "operation",
     causes: {
-      interrupted: "The tab closed before it was sent. Share again for a new link.",
-      dropped: "The network turned it down. Share again for a new link.",
+      interrupted: copy.requestLink.interrupted,
+      dropped: copy.requestLink.dropped,
     },
-    thrown: "It didn't go through. Share again for a new link.",
+    thrown: copy.requestLink.thrown,
   },
   "migration": {
-    live: "Upgrading",
-    failed: "Upgrade failed",
-    busy: "Waiting for your upgrade",
+    ...flows.migration,
     icon: "arrow.up.right",
     outcome: "record",
     ...failures(false),
   },
   // Only saved records carry this flow: a migration's arrival address, published before its burn.
   "migration-arrival": {
-    live: "Publishing your new address",
-    failed: "Couldn't publish your new address",
-    busy: "Waiting for your new address",
+    ...flows["migration-arrival"],
     icon: "arrow.down.left",
     outcome: "operation",
     // It runs before the burn: nothing moved, and the move is offered again.
     causes: { interrupted: null, dropped: null },
-    thrown: "Nothing moved. You can try again.",
-    describeError: () => "Nothing moved. You can try again.",
+    thrown: copy.migrationArrival,
+    describeError: () => copy.migrationArrival,
   },
 }
 
@@ -154,5 +121,5 @@ export function flowCopy(flow: string): FlowCopy {
 
 /** A transaction button's label while another transaction proves, named after `current`. */
 export function busyLabelOf(current: OperationRecord | undefined): string {
-  return current ? flowCopy(current.flow).busy : "Another transaction in progress…"
+  return current ? flowCopy(current.flow).busy : copy.busy
 }

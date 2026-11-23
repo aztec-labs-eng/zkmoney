@@ -112,11 +112,7 @@ import {
   notificationSources,
   recordReorgOutcome,
 } from "../features/notifications/notifications"
-import {
-  interruptedSweep,
-  operationsSettle,
-  provingMarks,
-} from "../features/operations/operationsTasks"
+import { operationsWork } from "../features/operations/operationsTasks"
 import { claimPublishesAddress } from "../features/paylink/ticketContinuation"
 import { ticketClaim } from "../features/paylink/ticketClaim"
 import { chainFunding, fundingTransfers } from "../features/registration/registrationFunding"
@@ -328,6 +324,7 @@ export function sessionFront(
   const { deps, db, transfers, withdrawals, sipaDeposits, notifications, milestones } = core
   const { namespace, wallet, contractService, signIn } = deps
   const { account, token, wake, contacts, balanceStore, page } = core
+  const operationTasks = operationsWork(core, page)
   /** The core with the page's auth, device and lock, and its sponsored flows' checks and refuels. */
   const session = {
     ...core,
@@ -382,7 +379,7 @@ export function sessionFront(
   })
   /** They write from the session's own stores, so they run with no wallet. */
   const writers = [
-    provingMarks(page.prover.progress, session.operations),
+    operationTasks.provingMarks,
     withdrawReports({ withdrawals, funnel: session.withdrawFunnel, claims: session.owedClaims }),
     ...(session.backupRotations && session.backupFunnel
       ? [backupReports({ rotations: session.backupRotations, funnel: session.backupFunnel })]
@@ -797,13 +794,8 @@ export function sessionFront(
       onOutcome: (outcome) =>
         void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
     }),
-    operationsSettle({ wallet, operations }),
-    interruptedSweep({
-      wallet,
-      withdrawals,
-      operations,
-      activeSince: () => deps.page.activeSince.get(),
-    }),
+    operationTasks.settle,
+    operationTasks.interruptedSweep,
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(
