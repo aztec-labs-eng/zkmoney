@@ -44,7 +44,7 @@ import {
 } from "../ticketContinuation"
 import { paylinkSignupQuote, type PaylinkSignupQuote } from "../paylinkSignupQuote"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
-import type { LinkFunding } from "../claims"
+import type { LinkFunding } from "@obsidion/front-core"
 import { failureCodeOf, retryableFailure } from "@obsidion/wallet-features/operations/operations"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkSheet/ClaimLinkSheet.copy"
 

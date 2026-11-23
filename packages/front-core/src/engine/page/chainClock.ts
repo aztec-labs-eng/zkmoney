@@ -1,12 +1,9 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import {
-  liveStore,
-  WalletError,
-  type QueryEntry,
-  type QueryFactory,
-  type ReadonlyStore,
-  type Service,
-} from "@obsidion/front-core"
+import { WalletError } from "../errors"
+import type { QueryEntry, QueryFactory } from "../runtime/query"
+import type { Service } from "../runtime/service"
+import { liveStore } from "../store/liveStore"
+import type { ReadonlyStore } from "../store/store"
 
 /**
  * Chain timestamps move per block, not per wall-clock second — poll the tip so time gates stay
