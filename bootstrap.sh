@@ -377,6 +377,8 @@ function build_wallet_dist {
   # shellcheck disable=SC1090
   local bake_route=$root/packages/tooling/sandbox-env/scripts/e2e-world/bake-route.mjs
   (. "$env_sh" && cd packages/web-wallet &&
+    # A pinned build refuses an Optimism RPC URL: it asks a fixed origin through its gateway.
+    { [ -z "${OHTTP_SANDBOX_PIN_DIR:-}" ] || unset VITE_OPTIMISM_RPC_URL; } &&
     export VITE_CONFIG_PROFILE_URL=http://config.e2e.invalid/profiles/sandbox.json \
       E2E_BAKED_PROFILE_FILE="$E2E_WORLD_SNAPSHOT/profile-placeholder.json" VITE_PROVER_ENABLED=false &&
     # As `pnpm build`, whose own NODE_OPTIONS would drop the preload.
