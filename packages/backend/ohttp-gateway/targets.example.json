@@ -21,7 +21,7 @@
     "timeoutMs": 20000,
     "concurrency": 32,
     "ratePerMinute": 30000,
-    "jsonRpc": { "maxBatch": 100, "methods": "eth_[A-Za-z]+" }
+    "jsonRpc": { "maxBatch": 100, "methods": "eth_[A-Za-z0-9]+" }
   },
   {
     "name": "account",

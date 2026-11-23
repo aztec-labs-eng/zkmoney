@@ -196,7 +196,7 @@ describe("refusals", () => {
   ])("answers %s on a JSON-RPC target with %i", async (_name, body, status) => {
     const upstream = await startUpstream((_req, res) => res.end("{}"))
     const gateway = await startGateway([
-      target("l1", upstream.origin, { jsonRpc: { maxBatch: 2, methods: "eth_[A-Za-z]+" } }),
+      target("l1", upstream.origin, { jsonRpc: { maxBatch: 2, methods: "eth_[A-Za-z0-9]+" } }),
     ])
     const content = new TextEncoder().encode(body)
     const sent = await send(gateway, request("https://l1.example", { content }))

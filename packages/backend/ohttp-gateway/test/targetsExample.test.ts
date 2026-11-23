@@ -97,6 +97,29 @@ describe("targets.example.json", () => {
     },
   )
 
+  // The methods of the viem actions the wallet calls over `l1Transport`.
+  it.each([
+    "eth_blockNumber",
+    "eth_call",
+    "eth_chainId",
+    "eth_estimateGas",
+    "eth_gasPrice",
+    "eth_getBalance",
+    "eth_getBlockByHash",
+    "eth_getBlockByNumber",
+    "eth_getCode",
+    "eth_getLogs",
+    "eth_getTransactionByHash",
+    "eth_getTransactionCount",
+    "eth_getTransactionReceipt",
+    "eth_maxPriorityFeePerGas",
+    "eth_simulateV1",
+  ])("lets the wallet send %s to L1", (method) => {
+    const l1 = targets.find((t) => t.name === "l1")!
+    const sent = checkContent(l1, request("https://l1.example", { content: batch(1, method) }))
+    expect(sent).toBe(1)
+  })
+
   it.each([
     ["https://l1.example", "debug_traceTransaction"],
     ["https://l1.example", "alchemy_getAssetTransfers"],
