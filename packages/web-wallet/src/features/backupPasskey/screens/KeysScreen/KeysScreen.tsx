@@ -4,6 +4,7 @@ import { panelCopy } from "../../backupPasskeyCopy"
 import type { BackupKey, BackupScreenProps } from "../../backupScreen"
 import copy from "./KeysScreen.copy"
 import styles from "./KeysScreen.module.css"
+import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { keysSheetShows } from "./keysSheet"
 
 /**
@@ -18,7 +19,7 @@ const keyDetail = (key: BackupKey): string =>
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, add, busy } = screen
   // The modal lists these keys itself.
-  if (!keysSheetShows(keys.length))
+  if (!keysSheetShows(keys.length, backupPasskeySettingsEnabled))
     return screen.cancelled ? (
       <p className="ww-sheet__note" data-testid="backup-cancelled">
         {`${panelCopy.cancelled} ${panelCopy.leftoverPasskey}`}

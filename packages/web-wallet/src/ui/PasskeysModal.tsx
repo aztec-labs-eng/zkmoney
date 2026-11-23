@@ -198,7 +198,11 @@ export function PasskeysModal({
   const record = pendingRecord(read, saved)
   const list =
     (keys === "unverified" || typeof keys === "object") &&
-    !hostSheetShows(keys === "unverified" ? 0 : keys.rows.length, record)
+    !hostSheetShows(
+      keys === "unverified" ? 0 : keys.rows.length,
+      record,
+      backupPasskeySettingsEnabled,
+    )
   // The modal's title stays over its own list and its key-read lines. With the flag on, the
   // backup's own sheet says the keys did not read.
   const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
