@@ -14,7 +14,7 @@ import {
   WithdrawalSpeedPicker,
   type WithdrawalSpeed,
 } from "./WithdrawalSpeedPicker"
-import { formatPublicLimit } from "../limits/publicLimit"
+import { formatPublicLimit } from "../limits/publicLimitWords"
 
 export const FASTER_BLOCKED_COPY = "The amount can't cover the tip"
 /** Why Faster is refused where the tip rides on top of the amount. */

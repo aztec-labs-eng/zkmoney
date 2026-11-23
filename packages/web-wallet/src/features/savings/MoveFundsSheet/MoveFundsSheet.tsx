@@ -50,7 +50,7 @@ import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../../operations/OperationHandOff"
 import { FEE_UNAVAILABLE_COPY, ProtocolFeeNote } from "../../withdraw/withdrawQuote"
 import { mainTransferAsset } from "../../withdraw/withdrawAssets"
-import { LimitNotice, usdFigureGrouped } from "../../limits/publicLimit"
+import { LimitNotice } from "../../limits/publicLimit"
 import {
   sharesBurnLimitProblem,
   sharesBurnMax,
@@ -68,6 +68,7 @@ import { useSession } from "../../../session/session"
 import styles from "./MoveFundsSheet.module.css"
 import copy from "./MoveFundsSheet.copy"
 import { fmt } from "../../../lib/fmt"
+import { usdFigureGrouped } from "../../limits/publicLimitWords"
 
 const QUOTE_DEBOUNCE_MS = 400
 

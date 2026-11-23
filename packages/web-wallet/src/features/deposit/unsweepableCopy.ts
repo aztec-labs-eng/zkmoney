@@ -12,7 +12,11 @@
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { depositAmounts, isNativeEth, type SipaDeposit } from "@obsidion/front-core"
-import { DEPOSIT_LIMIT_BASIS, formatPublicLimit, nominalValuationNote } from "../limits/publicLimit"
+import {
+  DEPOSIT_LIMIT_BASIS,
+  formatPublicLimit,
+  nominalValuationNote,
+} from "../limits/publicLimitWords"
 
 type UnsweepableRecord = Pick<SipaDeposit, "amount" | "netAmount" | "fee" | "messageSecret"> &
   Partial<Pick<SipaDeposit, "tokenSymbol" | "tokenAddress">>
