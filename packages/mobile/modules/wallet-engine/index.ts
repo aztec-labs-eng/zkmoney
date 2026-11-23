@@ -1,12 +1,22 @@
 import { requireNativeModule, type NativeModule } from "expo"
 
 type Events = {
-  /** The wallet page's state, as JSON; null when iOS ended the page's process. */
+  /** The wallet engine's state, as JSON; null when the engine was replaced. */
   onState(event: { state: string | null }): void
+  /** A request for the engine, which `engineReply` answers by `id`. */
+  onEngineRequest(event: { id: string; method: string; params: string }): void
+  /** Where the app is, for the engine's `lifecycle`. */
+  onEngineLifecycle(event: { event: string }): void
 }
 
-/** The hidden web view that runs the wallet page. Text crosses it as JSON. */
+/** Relays the app's requests to the wallet engine in the app's JavaScript. Text crosses as JSON. */
 declare class WalletEngineModule extends NativeModule<Events> {
+  /** The passkey request and the signing policy, as `passkey.json` and `signing.json` hold them. */
+  configure(passkey: string, signing: string): void
+  /** A message from the engine: a state, a signature or passkey to ask for, the store key. */
+  engineMessage(message: { kind: string; body?: string }): Promise<unknown>
+  /** The engine's answer to `onEngineRequest`: its reply, or why it failed. */
+  engineReply(id: string, reply: string | null, error: string | null): Promise<void>
   /** Starts the page if it is not running, and resolves with the last state it posted. */
   start(): Promise<string | null>
   /** The page's reply to `method`. Rejects when the page cannot answer. */

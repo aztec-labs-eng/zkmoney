@@ -1,8 +1,7 @@
 import Foundation
 
-/// Which of the page's requests may ask for a passkey's signature, read from the `signing.json`
-/// that the page's build writes beside the page (`signedRequests` in its protocol,
-/// docs/mobile/README.md, "Signing a payment").
+/// Which of the engine's requests may ask for a passkey's signature, as the engine gives it at start
+/// (`signedRequests` in its protocol).
 struct SigningPolicy: Decodable {
   private let requests: [String: Entry]
 
@@ -42,19 +41,6 @@ struct SigningPolicy: Decodable {
     }
   }
 
-  /// Nil when the app was built without the page, or with a page whose file is not this shape.
-  /// No request may sign then.
-  static let bundled: SigningPolicy? = {
-    guard let file = EnginePageScheme.bundled?.appendingPathComponent("signing.json") else {
-      return nil
-    }
-    do {
-      return try JSONDecoder().decode(SigningPolicy.self, from: Data(contentsOf: file))
-    } catch {
-      #if DEBUG
-      NSLog("[wallet page] signing.json: %@", String(describing: error))
-      #endif
-      return nil
-    }
-  }()
+  /// Set by the engine when it starts; nil before, so no request may sign.
+  nonisolated(unsafe) static var bundled: SigningPolicy?
 }

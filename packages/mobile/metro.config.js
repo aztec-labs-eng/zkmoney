@@ -20,16 +20,26 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return context.resolveRequest(origin, moduleName, platform)
 }
 
-// EXPO_PUBLIC_RN_SMOKE: Aztec's stack from local checkouts of labs (AZTEC_LABS_DIR) and the
-// foundation (AZTEC_FOUNDATION_DIR), through withAztec.
-function withSmoke(config) {
+// Aztec's stack from local checkouts of labs (AZTEC_LABS_DIR) and the foundation
+// (AZTEC_FOUNDATION_DIR), through withAztec, and the wallet engine from this repository's packages.
+function withAztecStack(config) {
   const aztec = path.resolve(__dirname, "../../..")
   const labs = process.env.AZTEC_LABS_DIR ?? path.join(aztec, "aztec-node-test-rn-v6")
   const foundation = process.env.AZTEC_FOUNDATION_DIR ?? path.join(aztec, "aztec-packages-rn-parity")
   const labsModules = path.join(labs, "yarn-project/node_modules")
   const appEntry = path.join(__dirname, "index.ts")
+  const repo = path.resolve(__dirname, "../..")
   config.watchFolders = [
     ...config.watchFolders,
+    ...["mobile-engine", "core", "front-core", "sdk", "contracts", "config-client", "passkey-web"].map(
+      (pkg) => path.join(repo, "packages", pkg),
+    ),
+    path.join(repo, "node_modules"),
+    path.join(repo, "vendor/oxide/yarn-project"),
+    // Oxide's refund circuits, which `pnpm --filter @obsidion/oxide-build build:refund-circuits` extracts.
+    ...["frozen_deposits_refund", "frozen_notes_refund", "unprocessed_deposit_refund"].map((circuit) =>
+      path.join(repo, "vendor/oxide/noir-projects", circuit, "target"),
+    ),
     path.join(labs, "yarn-project"),
     path.join(foundation, "native-packages"),
     path.join(foundation, "barretenberg/ts"),
@@ -46,13 +56,23 @@ function withSmoke(config) {
     /\/native-packages\/.*\/(target|target-mac|build|build-mac|prebuilt)\//,
   ]
   const upstream = config.resolver.resolveRequest
+  const labsOrigin = path.join(labs, "yarn-project/package.json")
+  const engineOrigin = path.join(repo, "packages/mobile-engine/package.json")
   config.resolver.resolveRequest = (context, moduleName, platform) => {
+    const named = (pkg) => moduleName === pkg || moduleName.startsWith(`${pkg}/`)
+    // Node-only code the engine never runs, such as labs' L1 deploy scripts.
+    if (require("node:module").isBuiltin(moduleName)) return { type: "empty" }
     // bb.js's react-native build is the app's link; labs' node_modules has the published one.
-    const origin =
-      moduleName === "@aztec-foundation/bb.js" || moduleName.startsWith("@aztec-foundation/bb.js/")
-        ? { ...context, originModulePath: appEntry }
-        : context
-    return upstream(origin, moduleName, platform)
+    if (named("@aztec-foundation/bb.js"))
+      return upstream({ ...context, originModulePath: appEntry }, moduleName, platform)
+    // The engine's packages pin the published @aztec-labs release; the stack is labs' checkout.
+    if (moduleName.startsWith("@aztec-labs/") && context.originModulePath.startsWith(repo + path.sep))
+      return upstream({ ...context, originModulePath: labsOrigin }, moduleName, platform)
+    // This repository's packages, built (`pnpm bootstrap`). The app's own pnpm root has none of
+    // them, so its imports resolve as the engine's would.
+    if (moduleName.startsWith("@obsidion/") && context.originModulePath.startsWith(__dirname + path.sep))
+      return upstream({ ...context, originModulePath: engineOrigin }, moduleName, platform)
+    return upstream(context, moduleName, platform)
   }
   return require("@aztec-foundation/react-native/metro").withAztec(config)
 }
@@ -64,8 +84,7 @@ if (storybook) {
 }
 
 // Storybook's modules leave the bundle unless `pnpm storybook` started Metro.
-const smoke = process.env.EXPO_PUBLIC_RN_SMOKE === "true"
-module.exports = withStorybook(smoke ? withSmoke(config) : config, {
+module.exports = withStorybook(withAztecStack(config), {
   enabled: storybook,
   configPath: path.join(__dirname, ".rnstorybook"),
 })
