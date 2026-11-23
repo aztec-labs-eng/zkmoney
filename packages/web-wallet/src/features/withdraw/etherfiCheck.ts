@@ -94,7 +94,8 @@ export function etherfiFactoryClient(config: WebWalletConfig): Reader {
 
 /**
  * `VITE_OPTIMISM_RPC_URL` names the Optimism RPC; the public one stands in otherwise. A pinned
- * build asks the public one's origin over OHTTP, a gateway target with a keyed upstream.
+ * build asks the public one's origin over OHTTP, a gateway target with a keyed upstream. It follows
+ * no CCIP-read: the lookup would go direct.
  */
 export function etherfiOptimismClient(config: WebWalletConfig): Reader {
   const fetchFn = ohttpFetchOf(config)
@@ -104,6 +105,7 @@ export function etherfiOptimismClient(config: WebWalletConfig): Reader {
   return createPublicClient({
     chain: optimism,
     transport: http(url, { timeout: 15_000, ...(fetchFn ? { fetchFn, retryCount: 0 } : {}) }),
+    ccipRead: false,
   })
 }
 

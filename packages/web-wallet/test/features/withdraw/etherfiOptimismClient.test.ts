@@ -1,6 +1,6 @@
 /** Where ether.fi's Optimism read goes: over the page's OHTTP fetch on a pinned build. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { pad } from "viem"
+import { encodeErrorResult, pad, parseAbi } from "viem"
 import type { WebWalletConfig } from "../../../src/config/env"
 import {
   ETHERFI_FACTORY,
@@ -50,5 +50,40 @@ describe("etherfiOptimismClient", () => {
 
     expect(safe).toBe(true)
     expect([relay.urls, direct.urls]).toEqual(pinned ? [[url], []] : [[], [url]])
+  })
+
+  it("follows no CCIP-read the factory answers with, which would go direct", async () => {
+    const lookup = encodeErrorResult({
+      abi: parseAbi([
+        "error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData)",
+      ]),
+      errorName: "OffchainLookup",
+      args: [
+        ETHERFI_FACTORY,
+        ["https://lookup.example/{sender}/{data}.json"],
+        "0x12",
+        "0xabcdef01",
+        "0x",
+      ],
+    })
+    const direct = rpc()
+    vi.stubGlobal("fetch", direct.fetchImpl)
+    const ohttpFetch: typeof fetch = async (input, init) => {
+      const { id } = (await new Request(input, init).json()) as { id: number }
+      const error = { code: 3, message: "reverted", data: lookup }
+      return Response.json({ jsonrpc: "2.0", id, error })
+    }
+    const config = { ohttp: { relayUrl: "https://relay.example/" }, ohttpFetch } as WebWalletConfig
+
+    await expect(
+      etherfiOptimismClient(config).readContract({
+        address: ETHERFI_FACTORY,
+        abi: ETHERFI_FACTORY_ABI,
+        functionName: "isEtherFiSafe",
+        args: [`0x${"dd".repeat(20)}`],
+      }),
+    ).rejects.toThrow()
+
+    expect(direct.urls).toEqual([])
   })
 })
