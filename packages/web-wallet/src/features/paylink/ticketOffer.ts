@@ -6,7 +6,7 @@ import {
   type QueryState,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../../config/env"
-import { isBaseUnits } from "./ticketThreshold"
+import { isBaseUnits } from "@obsidion/wallet-features/paylink/ticketThreshold"
 
 /** What the claim server offers a paylink signup: the threshold and the reduced schedule it buys. */
 export interface GoldenTicketOffer {

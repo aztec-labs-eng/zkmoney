@@ -40,7 +40,8 @@ import { paylinkSignupQuote } from "../../paylink/paylinkSignupQuote"
 import { useActiveWithdrawalFee } from "../../withdraw/withdrawalFee"
 import { useRegistrationSpeed } from "../../paylink/registrationProverTip"
 import { SpeedRow } from "../../withdraw/speedChoice"
-import { belowTicketThresholdCopy, ticketEligibility } from "../../paylink/ticketThreshold"
+import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "../oxideOnboarding"
 import { registrationAddressPublished } from "../../registration/webRegistration"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
@@ -677,13 +678,13 @@ export function OnboardingScreen({
         />
         {ticketThreshold === "below_threshold" && ticketStash.threshold && (
           <p className="ww-invite-modal-error" role="alert">
-            {belowTicketThresholdCopy(
-              formatTokenAmount(
+            {fmt(ticketCopy.below, {
+              minimum: formatTokenAmount(
                 BigInt(ticketStash.threshold),
                 tokenDecimalsForNetwork(config.network),
                 WALLET_TOKEN_SYMBOL,
               ),
-            )}
+            })}
           </p>
         )}
         {ticketThreshold === "unknown" && (
