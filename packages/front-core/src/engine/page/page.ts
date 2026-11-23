@@ -38,8 +38,9 @@ import {
 } from "./pageChain"
 
 /**
- * The front's passkey policy, which a ceremony gate asks before it holds a sheet. `P` names the
- * policy's own terms, which the engine passes through without reading them.
+ * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
+ * ceremony's failure reads. `P` names the policy's own terms, which the engine passes through
+ * without reading them.
  */
 export interface PasskeyPolicy<P extends PasskeyTypes = PasskeyTypes> {
   /** What a sign-in, a phone, or a failed probe says: no phone reach known, and no laptop creation. */
@@ -60,6 +61,8 @@ export interface PasskeyPolicy<P extends PasskeyTypes = PasskeyTypes> {
     options: readonly { id: P["choice"]; supported: readonly string[] }[]
     selected: P["choice"]
   }
+  /** The user closed the passkey prompt, or it timed out, before it answered: nothing was signed. */
+  isCancelled(error: unknown): boolean
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */

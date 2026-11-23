@@ -29,7 +29,7 @@ import {
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../ui/format"
 import { runOperation, type OperationHandle } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "../operations/flowCancelled"
 import {
   claimSponsorContext,
   noteSubscribed,
@@ -138,7 +138,7 @@ export async function publishCode(
   try {
     await runOperation(
       session,
-      isFlowCancelled,
+      flowCancelled(session.page.platform),
       { operationId, flow: "request-link", summary },
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.

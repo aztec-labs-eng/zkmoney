@@ -19,7 +19,7 @@ import {
   type OperationHandle,
   type OperationInput,
 } from "@obsidion/wallet-features/operations/operations"
-import { isFlowCancelled } from "../../../src/features/operations/flowCancelled"
+import { flowCancelled } from "../../../src/features/operations/flowCancelled"
 import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
 import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
 import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
@@ -67,12 +67,17 @@ async function start(
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
-  const done = runOperation(testSession(), isFlowCancelled, { operationId, ...named }, (h) => {
-    op = h
-    return new Promise<void>((resolve, reject) => {
-      end = (err) => (err ? reject(err) : resolve())
-    })
-  })
+  const done = runOperation(
+    testSession(),
+    flowCancelled(testSession().page.platform),
+    { operationId, ...named },
+    (h) => {
+      op = h
+      return new Promise<void>((resolve, reject) => {
+        end = (err) => (err ? reject(err) : resolve())
+      })
+    },
+  )
   await act(async () => {
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })
