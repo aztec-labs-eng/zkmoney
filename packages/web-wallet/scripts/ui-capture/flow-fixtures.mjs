@@ -39,7 +39,6 @@ export function flowFixturePlugin(walletDir) {
     "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
     "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
     "features/receive/useReceiveCode.ts",
-    "features/paylink/usePaylinkDeps.ts",
     "features/paylink/LinkViewScreen.tsx",
     "features/withdraw/WithdrawFlow/WithdrawFlow.tsx",
     "features/deposit/DepositScreen/DepositScreen.tsx",
@@ -63,6 +62,10 @@ export function flowFixturePlugin(walletDir) {
       const owner = importer.split("?")[0]
       if (source === "@obsidion/front-core/react" && contextConsumers.has(owner)) {
         return path.join(fixtures, "contexts.ts")
+      }
+      // The paylink hooks also read the page's rollup as the built wallet's.
+      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/paylink/usePaylinkDeps.ts")) {
+        return path.join(fixtures, "paylink-contexts.ts")
       }
       // The Passkeys sheet reads its keys through the backup fixture.
       if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")) {

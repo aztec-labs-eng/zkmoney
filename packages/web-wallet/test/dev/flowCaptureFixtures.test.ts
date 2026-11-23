@@ -2,14 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { testCore } from "../support/page"
 import { sessionPage } from "../support/session"
-import { operationRows, type PaylinkTransaction } from "@obsidion/front-core"
+import { linkedActivity, operationRows, type PaylinkTransaction } from "@obsidion/front-core"
 import { activeNamespace, closeSession, type Session } from "../../src/session/session"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { captureOn, fixtureState, operation } from "../../scripts/ui-capture/fixtures/control"
 import { capturePaylinkRows, claimSponsoredLink, createSponsoredLink } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
-import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
+import { DEMO_L2_ADDRESS, demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
 import { EmailPaylinkUnsupportedError, type SponsoredPaylinkDeps } from "../../src/features/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
@@ -241,6 +241,16 @@ describe("capture service boundary contracts", () => {
     expect(settled).toMatchObject({ operationId: pending.operationId, secret: pending.secret, status: "success", txHash: value?.txHash, paylink: value?.url })
     expect(decodePaylinkInline(value!.url.split("#")[1]).secret.toString()).toBe(pending.secret)
     expect(observations).toHaveLength(1)
+  })
+
+  it("creates the link as the demo account when the session has built none", async () => {
+    const unbuilt = { rollupAddress: deps.rollupAddress, session } as SponsoredPaylinkDeps
+    const result = handled(createSponsoredLink(unbuilt, "24"))
+    await vi.advanceTimersByTimeAsync(6000)
+    expect((await result).error).toBeUndefined()
+    const { transfers, paylinks, operations } = session
+    const rows = (await linkedActivity(transfers, paylinks, operations)) as PaylinkTransaction[]
+    expect(rows.map((row) => row.obsidionAccountAddress)).toEqual([DEMO_L2_ADDRESS])
   })
 
   it("keeps failed and retried creator identities distinct even with a fixed clock", async () => {
