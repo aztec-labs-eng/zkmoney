@@ -26,7 +26,10 @@ import {
   isWalletRejection,
   isWrongNetwork,
 } from "../../../../session/l1Wallet"
-import { FundingPreflightError, runFundingPreflight } from "../../../deposit/fundingPreflight"
+import {
+  FundingPreflightError,
+  runFundingPreflight,
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { readL1DepositTokenBalance } from "../../../deposit/l1DepositTokenBalance"
 import { WalletPromptOpenError } from "../../../../session/walletPrompt"
 import type { WalletPromptToken } from "../../../../session/walletPrompt"
@@ -144,7 +147,7 @@ export function openRegistrationPayFlow(session: Session, latest: () => PayInput
         const { store, admission } = funding
         if (!store || !admission || admission.problem)
           throw new FundingPreflightError("capacity", copy.capacityUnconfirmed)
-        await runFundingPreflight({ store, required: admission.required })
+        await runFundingPreflight({ store, required: admission.required, now: Date.now })
         // Saved before the wallet is asked: after a reload, the wallet may still send it.
         await session.unresolvedSends.apply({
           type: "held",

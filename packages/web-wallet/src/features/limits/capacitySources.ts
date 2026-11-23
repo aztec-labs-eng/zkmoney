@@ -4,8 +4,8 @@
  * Neither mapping derives a key or falls back to the active deployment.
  */
 import type { SipaCapacityKey } from "@obsidion/front-core"
-import type { TargetCapacity } from "../deposit/targetCapacity"
 import type { CapacitySource } from "./useAboutLimitsCapacity"
+import type { TargetCapacity } from "@obsidion/front-core"
 
 export function sourceFromTarget(
   capacity: Pick<TargetCapacity, "resolution" | "key" | "retry">,

@@ -19,6 +19,7 @@ import {
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
+  targetEligibility,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { SipaIntentName } from "@obsidion/core/oxide"
@@ -74,7 +75,7 @@ import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import { formatPublicLimit, usdFigureGrouped } from "../../limits/publicLimit"
 import { sourceFromTarget } from "../../limits/capacitySources"
-import { targetEligibility, useTargetCapacity } from "../targetCapacity"
+import { useTargetCapacity } from "../targetCapacity"
 import { fundingCapacityView } from "../fundingCapacity"
 import { permittedAccount, pickAccount, savedInWallet } from "../../../session/l1Wallet"
 import { useL1Wallet } from "../../../session/useL1Wallet"
@@ -478,7 +479,7 @@ function DepositScreenBody({
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity({ kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes()
-  const capacityEligibility = targetEligibility(capacity, { status: "unknown" })
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",

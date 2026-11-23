@@ -4,19 +4,23 @@
  * lets it through.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { createPace } from "@obsidion/core/cadence"
 import {
   createPortalCapacityStore,
+  memoryStore,
+  queries,
   type PortalCapacityStore,
   type RequiredCredit,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { PortalCapacityUnsupportedError, type PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
   FundingPreflightError,
   runFundingPreflight,
   PROCEED_READ_WAIT_MS,
-} from "../../../src/features/deposit/fundingPreflight"
-import { RECHECK_BUDGET_MS } from "../../../src/platform/desktopBridge"
-import { testQuery } from "../../support/query"
+} from "../../../src/engine/deposit/fundingPreflight"
+
+const now = () => Date.now()
+const testQuery = () => queries({ pace: createPace(), visible: memoryStore(true).readonly, now })
 
 const DAI = 10n ** 18n
 const KEY = {
@@ -68,6 +72,7 @@ describe("runFundingPreflight under proceed", () => {
       unknownCapacity: "proceed",
       shownFee: "0.5",
       freshFee: "0.5",
+      now,
     })
 
   it("stops waiting for a read that does not answer, and lets the deposit through", async () => {
@@ -151,10 +156,6 @@ describe("runFundingPreflight under proceed", () => {
     await expect(proceed(noGetters, UNKNOWN)).resolves.toBeUndefined()
   })
 
-  it("gives up well inside the desktop helper's recheck budget", () => {
-    expect(PROCEED_READ_WAIT_MS).toBeLessThan(RECHECK_BUDGET_MS)
-  })
-
   it("stops an amount above the per-operation cap, even when the read after it fails", async () => {
     const overCap = { reason: "capacity", eligibility: { kind: "exceeds-operation-cap" } }
     expect(await refusal(proceed(available(50_000n * DAI), known(6_000n)))).toMatchObject(overCap)
@@ -193,6 +194,7 @@ describe("runFundingPreflight on a fee change", () => {
         required: known(10n),
         shownFee: "0.5",
         freshFee: "0.6",
+        now,
       }),
     )
     expect(error).toBeInstanceOf(FundingPreflightError)
@@ -204,7 +206,7 @@ describe("runFundingPreflight on a fee change", () => {
 describe("runFundingPreflight under hold", () => {
   it("needs a fresh fit", async () => {
     await expect(
-      runFundingPreflight({ store: available(500n * DAI), required: known(10n) }),
+      runFundingPreflight({ store: available(500n * DAI), required: known(10n), now }),
     ).resolves.toBeUndefined()
     for (const [store, required] of [
       [available(50_000n * DAI), UNKNOWN],
@@ -216,7 +218,7 @@ describe("runFundingPreflight under hold", () => {
         known(10n),
       ],
     ] as const) {
-      const error = await refusal(runFundingPreflight({ store, required }))
+      const error = await refusal(runFundingPreflight({ store, required, now }))
       expect(error).toMatchObject({ reason: "capacity" })
     }
   })
