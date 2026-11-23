@@ -46,7 +46,7 @@ import { useVaultFaces } from "../../savings/vaultFaces"
 import { isUnclaimedLink } from "../../paylink/unclaimedLink"
 import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { fmt } from "../../../lib/fmt"
-import { WalletHero } from "../WalletHero/WalletHero"
+import { BalanceHero } from "../../portfolio/BalanceHero/BalanceHero"
 import copy from "./WalletScreen.copy"
 import styles from "./WalletScreen.module.css"
 
@@ -171,7 +171,7 @@ function Wallet() {
             )
           }
         />
-        <WalletHero
+        <BalanceHero
           figure={figure}
           loading={!hidden && !known}
           busy={syncing || updating}
@@ -181,7 +181,7 @@ function Wallet() {
           <UpgradeBanner />
           {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
-        </WalletHero>
+        </BalanceHero>
         <InviteRow />
         {hydrated && requestsUnavailable && <RequestsUnavailableNotice />}
         {/* Until the account is upgraded, the upgrade still moves these funds. */}

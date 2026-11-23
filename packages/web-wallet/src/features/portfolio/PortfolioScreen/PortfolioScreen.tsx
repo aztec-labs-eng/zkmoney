@@ -38,7 +38,7 @@ import { SAVINGS_PATH, WALLET_PATH } from "../../../ui/navPaths"
 import { AppMarks } from "../../../ui/AppMarks/AppMarks"
 import { ChainStack } from "../../../ui/flow/ChainStack/ChainStack"
 import { fmt } from "../../../lib/fmt"
-import { WalletHero } from "../../wallet/WalletHero/WalletHero"
+import { BalanceHero } from "../BalanceHero/BalanceHero"
 import copy from "./PortfolioScreen.copy"
 import styles from "./PortfolioScreen.module.css"
 
@@ -84,7 +84,7 @@ function Portfolio() {
               onToggle: () => void savePrefs(database, { hideBalances: String(!hidden) }),
             }}
           />
-          <WalletHero
+          <BalanceHero
             figure={total ?? ""}
             loading={total === undefined}
             busy={totals.busy}
@@ -95,7 +95,7 @@ function Portfolio() {
             <BackupNudge />
             {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
             <MovedAccountLine />
-          </WalletHero>
+          </BalanceHero>
           <InviteRow />
           <section className={styles.section}>
             <SectionHeader title={copy.accounts} />

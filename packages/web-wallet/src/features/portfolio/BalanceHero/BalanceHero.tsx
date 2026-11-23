@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { BalanceHeroCard, type HomeQuickAction } from "@obsidion/web-ds"
-import { useActionGuard } from "../../actionGate"
+import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
-import { useSavings } from "../../savings/useSavings"
+import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useSession } from "../../../session/session"
+import { useDemoMode } from "../../../dev/demoFlag"
 import { usePhoneLayout } from "../../../ui/usePhoneLayout"
-import copy from "./WalletHero.copy"
+import copy from "./BalanceHero.copy"
 
 /** A dollar figure split at its cents, as the hero sets them. */
 const splitCents = (text: string) => {
@@ -17,7 +19,7 @@ const splitCents = (text: string) => {
  * The balance hero with the wallet's actions, shared by Accounts and Wallet: Deposit, Request,
  * Send, Move and Withdraw, without Request on a phone, and Move only where a move can happen.
  */
-export function WalletHero(props: {
+export function BalanceHero(props: {
   figure: string
   loading: boolean
   busy: boolean
@@ -26,8 +28,9 @@ export function WalletHero(props: {
   children?: ReactNode
 }) {
   const navigate = useNavigate()
-  const guard = useActionGuard()
-  const savings = useSavings()
+  const session = useSession()
+  const guard = useActionGuard(session, useDemoMode().active())
+  const savings = useSavings(session)
   const phone = usePhoneLayout()
   const [moving, setMoving] = useState(false)
 
