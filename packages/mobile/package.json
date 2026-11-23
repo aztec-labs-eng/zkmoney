@@ -16,6 +16,8 @@
     "test:swift": "node scripts/test-swift.mjs"
   },
   "dependencies": {
+    "@aztec-foundation/bb.js": "link:../../../aztec-packages-rn-parity/barretenberg/ts/bb.js",
+    "@aztec-foundation/react-native": "link:../../../aztec-packages-rn-parity/native-packages/react-native",
     "@expo/ui": "~58.0.29",
     "@obsidion/mobile-ds": "workspace:*",
     "expo": "~58.0.24",

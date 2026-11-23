@@ -32,7 +32,12 @@ const config: ExpoConfig = {
     appleTeamId: "YL5MS3Z639",
     associatedDomains: [`webcredentials:${passkeyDomain}`],
     config: { usesNonExemptEncryption: false },
-    infoPlist: { CFBundleURLTypes: [] },
+    infoPlist: {
+      CFBundleURLTypes: [],
+      // ponytail: smoke test reaches a local network over plain HTTP on the LAN.
+      NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+      NSLocalNetworkUsageDescription: "The smoke test reaches a local Aztec network.",
+    },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],
