@@ -2,16 +2,22 @@ import type { Address } from "viem"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { SipaSweepRoute } from "@obsidion/sdk"
-import { sipaSweepRoutes } from "@obsidion/front-core"
-import { requireTupleField } from "../../config/oxideTuple"
-import type { PageFacts } from "../../session/pageChain"
+import {
+  requireTupleField,
+  sipaSweepRoutes,
+  type ChainFacts,
+  type PageChainConfig,
+} from "@obsidion/front-core"
 
 /**
  * The sweeps a SIPA needs for `intent`: every token the table it commits to accepts, each through its settling row's
  * subsidy. A legacy SIPA commits to no table and sweeps `legacyToken` on `tuple`'s bridge alone.
  */
 export async function getSipaSweepRoutes(
-  page: PageFacts,
+  page: {
+    config: Pick<PageChainConfig, "l1ChainId">
+    chain: Pick<ChainFacts, "sipaDeploymentTable">
+  },
   tuple: OxideEnvTuple,
   sipaArgs: { forwardingTable: string } | { recoveryAddress: string },
   intent: SipaIntentName,

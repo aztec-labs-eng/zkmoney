@@ -12,7 +12,7 @@ import {
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { savingsValue } from "@obsidion/front-core"
+import { savingsValue, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import type { WebWalletConfig } from "../../config/env"
@@ -24,11 +24,7 @@ import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../ui/format"
 import { useScreenedAddress } from "../../ui/screening"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import {
   noteOldVersionWithdrawn,
   openOldVersionExit,

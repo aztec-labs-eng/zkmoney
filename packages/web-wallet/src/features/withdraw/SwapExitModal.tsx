@@ -20,6 +20,7 @@ import {
   type WithdrawalRecord,
   waitingSince,
   withdrawalOutput,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -44,7 +45,6 @@ import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
-import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,

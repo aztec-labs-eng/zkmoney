@@ -173,6 +173,7 @@ import { activityReads, contactActivity, feedBase, feedSources } from "../ui/act
 import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"
+import type { ShownAddress } from "../features/sipa/depositTarget"
 
 const NOTHING_WAITS: ReadonlyStore<ReadonlyMap<string, SipaProcessingState>> = memoryStore(
   new Map(),
@@ -1006,5 +1007,6 @@ export function sessionFront(
 declare module "@obsidion/front-core" {
   interface SessionParts {
     requests: Requests
+    demoDepositAddress: ((tag: string) => ShownAddress) | undefined
   }
 }

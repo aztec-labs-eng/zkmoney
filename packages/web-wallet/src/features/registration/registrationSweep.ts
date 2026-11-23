@@ -43,6 +43,8 @@ import {
   type Session,
   readRegistrationSchedule,
   seededRegistrationSalt,
+  type L1ExitChannel,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -56,12 +58,7 @@ import {
   sweepManifestFrom,
 } from "../sipa/sipaSweep"
 import { sipaFundingTokens } from "../sipa/loadDepositFacts"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { requireNameClaim } from "./nameClaim"
 import type { OnboardingKeys } from "../../session/account"

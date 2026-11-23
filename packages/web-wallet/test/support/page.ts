@@ -22,7 +22,7 @@ import {
   type PrimedReads,
   createSignupStash,
 } from "@obsidion/front-core"
-import { browserHost, browserL1Wallet } from "../../src/app/browserHost"
+import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
 import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
@@ -188,6 +188,7 @@ export function testPage(
       l1Wallet: browserL1Wallet(testWagmi),
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
+      l1: browserL1Exits(config, testWagmi, pace),
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
       visible,

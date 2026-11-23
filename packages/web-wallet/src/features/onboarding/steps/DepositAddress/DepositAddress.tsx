@@ -28,7 +28,7 @@ import { ScreeningNotice, useScreenedAddress } from "../../../../ui/screening"
 import { useScreenFlow } from "../../../../ui/useScreenFlow"
 import { useL1Wallet } from "../../../../session/useL1Wallet"
 import { useSession } from "../../../../session/session"
-import { useDepositTokensRead, type DepositTokenOption } from "../../../sipa/loadDepositFacts"
+import type { DepositTokenOption } from "../../../sipa/loadDepositFacts"
 import { DepositTokensStatus } from "../../../deposit/DepositCoinModal/DepositCoinModal"
 import {
   capacityHold,
@@ -56,6 +56,8 @@ import ethIcon from "../../../../assets/deposit/ethereum.webp"
 import { fmt } from "../../../../lib/fmt"
 import copy from "./DepositAddress.copy"
 import { openRegistrationPayFlow, pickedAmount } from "./registrationPayFlow"
+import { useDepositTokensRead } from "../../../sipa/useDepositTokens"
+import { depositTokenIcon } from "../../../../ui/CoinIcon/coinIcons"
 
 type OverLimit = "public" | "protocol"
 
@@ -473,7 +475,7 @@ function PayConfirmModal({
   const usd = (v?: bigint) =>
     v === undefined ? DEPOSIT_TERMS_PENDING : formatDepositAmount(v, feeToken.decimals)
   const split = terms && !terms.scheduleUnavailable ? depositTermsSplit(terms) : undefined
-  const tokenIcon = <img src={pick.icon} alt="" width={16} height={16} />
+  const tokenIcon = <img src={depositTokenIcon(pick.symbol)} alt="" width={16} height={16} />
   return (
     <Modal
       variant="bare"
@@ -542,7 +544,7 @@ function PayConfirmModal({
                       setPickerOpen(false)
                     }}
                   >
-                    <img src={t.icon} alt="" width={30} height={30} />
+                    <img src={depositTokenIcon(t.symbol)} alt="" width={30} height={30} />
                     <span>
                       <b>{t.symbol}</b>
                       <small>{fmt(copy.confirm.tokenRate, { symbol: t.symbol })}</small>

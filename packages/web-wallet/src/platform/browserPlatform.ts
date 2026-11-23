@@ -58,7 +58,15 @@ export interface BrowserPlatform extends WalletPlatform {
 /** What the app composes over its session holder, screens and copy, and hands the platform. */
 export type BrowserHost = Pick<
   BrowserPlatform,
-  "passkey" | "session" | "navigation" | "storage" | "errors" | "telemetry" | "links" | "l1Wallet"
+  | "passkey"
+  | "session"
+  | "navigation"
+  | "storage"
+  | "errors"
+  | "telemetry"
+  | "links"
+  | "l1Wallet"
+  | "l1"
 >
 
 /** This browser's identity map: the passkeys it opened wallets with, under each rollup. */

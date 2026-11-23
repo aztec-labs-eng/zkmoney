@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import { Modal } from "../../ui/Modal"
 import { useSponsoredAllowance } from "../allowance/useSponsoredAllowance"
-import { useDepositTokens } from "../sipa/loadDepositFacts"
 import type { SipaCapacityKey } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { AboutLimitsContent, type LimitsDetails } from "./AboutLimitsContent"
@@ -17,6 +16,7 @@ import type {
 } from "./aboutLimitsView"
 import { InfoButton } from "../../ui/InfoButton/InfoButton"
 import { SHEET_TITLE } from "./limitsCopy"
+import { useDepositTokens } from "../sipa/useDepositTokens"
 
 /** The About limits sheet, drawn from the facts it is given. */
 export function AboutLimitsSheet({

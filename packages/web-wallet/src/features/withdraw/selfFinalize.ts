@@ -36,15 +36,12 @@ import {
   type Withdrawals,
   type WithdrawalWiring,
   type Session,
+  type L1ExitChannel,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import { l1Transport, type WebWalletConfig } from "../../config/env"
 import { isDemoMode } from "../../dev/demoFlag"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 
 /** Said whenever the withdrawal turns out to be released already, from either check. */

@@ -36,11 +36,7 @@ import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useCopy } from "../../../ui/hooks"
 import { amountExceedsBalance } from "../l1DepositTokenBalance"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
-import {
-  settlementOf,
-  useDepositTokens,
-  type DepositTokenOption,
-} from "../../sipa/loadDepositFacts"
+import { settlementOf, type DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { useSession } from "../../../session/session"
 import type { DepositStage } from "../sipaAddresses"
 import type { DepositAddress } from "../../sipa/depositTarget"
@@ -60,6 +56,7 @@ import { UNKNOWN_CAPACITY } from "../fundingPreflight"
 import { openFundFlow, type FundInputs } from "./fundFromWalletFlow"
 import type { FundNote } from "./fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../fundFromWalletView"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 const STAGE_LABEL: Partial<Record<DepositStage, string>> = {
   "minting": sheetCopy.stages.minting,

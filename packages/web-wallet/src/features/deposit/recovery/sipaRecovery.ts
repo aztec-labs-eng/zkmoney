@@ -42,6 +42,8 @@ import {
   type Session,
   healRegistrationDeposits,
   type RegistrationSeedStores,
+  type L1ExitChannel,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import {
   predictAccountAddress,
@@ -67,12 +69,7 @@ import { loadSourceGeneration } from "../../../platform/sourceGeneration"
 import { findPreviousVersionDeposit } from "./previousVersionSipa"
 import { findFrozenDeposit, type FrozenDeposit } from "./frozenDepositRefund"
 import { recoveryProbeTokens } from "../../sipa/loadDepositFacts"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../../sipa/l1ExitChannels"
 import copy from "./sipaRecovery.copy"
 
 /** The stuck-sweep clock the activity feed and both exits share. */

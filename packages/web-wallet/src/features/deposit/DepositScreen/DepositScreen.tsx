@@ -66,7 +66,6 @@ import {
   depositCreditNote,
   loadDepositDisplayFacts,
   settlementOf,
-  useDepositTokensRead,
   type DepositDisplayFacts,
   type DepositTokenOption,
   type DepositTokens,
@@ -135,6 +134,7 @@ import depositCopy from "./DepositScreen.copy"
 import sendCopy from "../sendFromWallet.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "../depositStart"
+import { useDepositTokensRead } from "../../sipa/useDepositTokens"
 
 /** A sent deposit in these phases shows its detail and its Recover action, not its status. */
 const SENT_ENDED: SIPADepositPhase[] = ["recoverable", "recovered"]

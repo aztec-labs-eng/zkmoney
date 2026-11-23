@@ -40,7 +40,7 @@ const { recoverSipaDeposit } = await import(
 const { desktopBridgeChannel, injectedWalletChannel } = await import(
   "../../../../src/features/sipa/l1ExitChannels"
 )
-type L1ExitStage = import("../../../../src/features/sipa/l1ExitChannels").L1ExitStage
+type L1ExitStage = import("@obsidion/front-core").L1ExitStage
 const { unsweepableCopy } = await import("../../../../src/features/deposit/unsweepableCopy")
 const { closeSession } = await import("../../../../src/session/session")
 afterEach(closeSession)

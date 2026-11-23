@@ -2,14 +2,16 @@
  * The host the page's platform carries for the wallet's flows, built over this app's session
  * holder, screens and copy, which `platform/` cannot import.
  */
-import type { PlatformL1Wallet } from "@obsidion/front-core"
-import type { Config } from "wagmi"
+import type { Pace } from "@obsidion/core/cadence"
+import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   mayStartLaptopCeremony,
   PhoneUnreachableError,
   routeForChoice,
 } from "@obsidion/passkey-web"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import type { Config } from "wagmi"
+import type { WebWalletConfig } from "../config/env"
 import { zkMoneyLinkHostEnabled } from "../config/features"
 import { errorCopy, errorMessage } from "../errors/catalog"
 import { showErrorModal, showReportableError } from "../errors/errorModal"
@@ -17,7 +19,9 @@ import { noteBackupSignIn, type BackupSignInFacts } from "../features/identity/b
 import { PasskeyMismatchError } from "../features/identity/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../features/identity/signUpSheetOptions"
 import { requestLinkOrigin } from "../features/requests/requestLinkCreation"
+import { desktopBridgeChannel, injectedWalletChannel } from "../features/sipa/l1ExitChannels"
 import { SessionChangedError } from "../platform/auth/sessionErrors"
+import { isDesktopL1SubmitActive } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
@@ -54,7 +58,7 @@ import { WalletPromptOpenError } from "../session/walletPrompt"
  * failures it shows and the errors the screens tell apart, its analytics and the backup sign-in's
  * report, and the origins a shared link opens on.
  */
-export function browserHost(): Omit<BrowserHost, "l1Wallet"> {
+export function browserHost(): Omit<BrowserHost, "l1Wallet" | "l1"> {
   return {
     passkey: {
       unprobed: { reach: "unknown", creation: PHONE_CREATION },
@@ -128,5 +132,21 @@ export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
     isRejection: isWalletRejection,
     isWrongNetwork,
     isPromptOpen: (error) => error instanceof WalletPromptOpenError,
+  }
+}
+
+/**
+ * The page's L1 exits: the wallet connected over `wagmi` signs, except in the desktop launcher,
+ * whose Chrome profile has no wallet extension, where a helper page in the user's browser does.
+ */
+export function browserL1Exits(
+  config: WebWalletConfig,
+  wagmi: Config,
+  pace: Pick<Pace, "foreignMs">,
+): L1Exits {
+  return {
+    viaHelperPage: isDesktopL1SubmitActive,
+    walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
+    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
   }
 }
