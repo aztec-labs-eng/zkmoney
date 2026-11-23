@@ -5,12 +5,12 @@ import {
   openDatabase,
   memoryStore,
   type StoredRequest,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import {
   announceOutgoingRequest,
   declineIncomingRequest,
   newOutgoingRequest,
-} from "../../../src/features/contacts/requestFlow"
+} from "../../../src/engine/contacts/requestFlow"
 
 const memRequests = () =>
   createRequests({
@@ -18,6 +18,7 @@ const memRequests = () =>
     payments: memoryStore({ rows: [], deposits: [], loaded: true, failed: false }).readonly,
   })
 
+const NOW = 1_800_000_000_000
 const TOKEN = { address: "0x" + "1".repeat(64), symbol: "DAI", decimals: 9 }
 
 function incomingRow(overrides: Partial<StoredRequest> = {}): StoredRequest {
@@ -37,7 +38,7 @@ function incomingRow(overrides: Partial<StoredRequest> = {}): StoredRequest {
 
 describe("newOutgoingRequest", () => {
   it("mints a pending outgoing contact row with exact base units", () => {
-    const row = newOutgoingRequest("alice", "25.50", 9)
+    const row = newOutgoingRequest("alice", "25.50", 9, NOW)
     expect(row).not.toBeNull()
     expect(row).toMatchObject({
       contactTag: "alice",
@@ -45,6 +46,7 @@ describe("newOutgoingRequest", () => {
       asset: "DAI",
       direction: "outgoing",
       status: "pending",
+      createdAt: NOW,
       kind: "contact",
       amountAtomic: "25500000000",
       tokenDecimals: 9,
@@ -53,21 +55,29 @@ describe("newOutgoingRequest", () => {
   })
 
   it("keeps a trimmed note and drops a blank one", () => {
-    expect(newOutgoingRequest("alice", "1", 9, "  dinner ")!.note).toBe("dinner")
-    expect(newOutgoingRequest("alice", "1", 9, "   ")!.note).toBeUndefined()
-    expect(newOutgoingRequest("alice", "1", 9)!.note).toBeUndefined()
+    expect(newOutgoingRequest("alice", "1", 9, NOW, "  dinner ")!.note).toBe("dinner")
+    expect(newOutgoingRequest("alice", "1", 9, NOW, "   ")!.note).toBeUndefined()
+    expect(newOutgoingRequest("alice", "1", 9, NOW)!.note).toBeUndefined()
   })
 
   it("rejects non-positive and unparseable amounts", () => {
-    expect(newOutgoingRequest("alice", "0", 9)).toBeNull()
-    expect(newOutgoingRequest("alice", "-3", 9)).toBeNull()
-    expect(newOutgoingRequest("alice", "nope", 9)).toBeNull()
-    expect(newOutgoingRequest("alice", "", 9)).toBeNull()
+    expect(newOutgoingRequest("alice", "0", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", "-3", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", "nope", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", "", 9, NOW)).toBeNull()
+  })
+
+  it("rejects what the amount field rejects: notation, spaces, sub-cents and unsafe numbers", () => {
+    expect(newOutgoingRequest("alice", "1e3", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", " 1", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", "1.111", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", "9007199254740993", 9, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", ".5", 9, NOW)!.amount).toBe(0.5)
   })
 
   it("rejects sub-cent amounts and keeps exact base units for cents", () => {
-    expect(newOutgoingRequest("alice", "0.0000001", 18)).toBeNull()
-    expect(newOutgoingRequest("alice", "0.01", 18)!.amountAtomic).toBe("10000000000000000")
+    expect(newOutgoingRequest("alice", "0.0000001", 18, NOW)).toBeNull()
+    expect(newOutgoingRequest("alice", "0.01", 18, NOW)!.amountAtomic).toBe("10000000000000000")
   })
 })
 
