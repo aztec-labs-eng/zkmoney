@@ -205,7 +205,7 @@ export function SidebarLayout({
         currentIdentity.handle !== identity.handle ||
         !(await session.auth.getSecretKey())
       ) {
-        return { kind: "error", message: copy.scanLocked }
+        return { kind: "error", code: "locked" }
       }
       return scanPayload(payload, {
         ownTag: currentIdentity.handle,

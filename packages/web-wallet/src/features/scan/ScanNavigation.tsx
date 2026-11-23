@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import type { ScanDestination } from "./scanPayload"
+import type { ScanDestination } from "./scanHandoff"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 const NavigationContext = createContext<((destination: ScanDestination) => void) | null>(null)

@@ -1,8 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { Modal } from "../../ui/Modal"
-import { createScanHandoff } from "./scanHandoff"
-import type { ScanDestination, ScanResult } from "./scanPayload"
+import scanCopy from "./scan.copy"
+import {
+  createScanHandoff,
+  type ScanDestination,
+  type ScanErrorCode,
+  type ScanResult,
+} from "./scanHandoff"
 import { useQrCamera } from "./useQrCamera"
 import { useDomLayoutEffect } from "../../ui/useDomEffect"
 import "./scanner.css"
@@ -27,7 +32,9 @@ export function ScannerModal(props: ScannerModalProps) {
   const mounted = useRef(false)
   const [departing, setDeparting] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<{ message: string; source: "camera" | "manual" } | null>(null)
+  const [error, setError] = useState<{ code: ScanErrorCode; source: "camera" | "manual" } | null>(
+    null,
+  )
   const [text, setText] = useState("")
   const [torchBusy, setTorchBusy] = useState(false)
   const fieldId = useId()
@@ -56,7 +63,7 @@ export function ScannerModal(props: ScannerModalProps) {
         if (value) setError(null)
         setBusy(value)
       },
-      onError: (message) => setError({ message, source: acceptedSource.current }),
+      onError: (code) => setError({ code, source: acceptedSource.current }),
       onDestination: (destination) => {
         leaving.current = true
         setDeparting(true)
@@ -106,8 +113,11 @@ export function ScannerModal(props: ScannerModalProps) {
   const paused = camera.state.kind === "paused"
   const controls =
     camera.state.kind === "active" && !error && !busy && !departing ? camera.state : null
-  // eslint-disable-next-line local/message-in-state -- ZKM-1895
-  const recovery = error?.message ?? ("message" in camera.state ? camera.state.message : null)
+  const recovery = error
+    ? scanCopy[error.code]
+    : "message" in camera.state
+    ? camera.state.message
+    : null
   const message =
     recovery ??
     (departing
