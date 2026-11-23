@@ -266,7 +266,7 @@ function views(session: Core, pricing: ReadonlyStore<UpgradePricing>) {
     rotationView(session),
     session.page.wallClock,
   )
-  const rows = bellRows(transfers, paylinks, notifications, reads.open)
+  const rows = bellRows(transfers, paylinks, notifications, reads.open, session.page.now)
   const sources = notificationSources(
     base,
     rows,
@@ -825,7 +825,7 @@ export function sessionFront(
       operations,
       tracker: session.withdrawalTracker,
       onOutcome: (outcome) =>
-        void bestEffort("unknown", recordReorgOutcome(notifications, outcome)),
+        void bestEffort("unknown", recordReorgOutcome(notifications, outcome, deps.page.now)),
     }),
     operationTasks.settle,
     operationTasks.interruptedSweep,

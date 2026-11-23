@@ -33,12 +33,13 @@ import { listsEnding } from "@obsidion/wallet-features/operations/operationEntri
 export async function recordReorgOutcome(
   notifications: Notifications,
   outcome: ConfirmationOutcome,
+  now: () => number,
 ): Promise<void> {
   // A re-confirmation answers the failure the bell reported.
   const failed =
     outcome.type === "re-confirmed" ? reorgFailedId(outcome.txHash, outcome.reorgEpoch) : undefined
   const reported = failed !== undefined && (await notifications.has(failed))
-  const event = reorgEvent(outcome, Date.now(), (id) => reported && id === failed)
+  const event = reorgEvent(outcome, now(), (id) => reported && id === failed)
   if (event) await notifications.record(event)
 }
 
@@ -74,6 +75,7 @@ export function bellRows(
   paylinks: Pick<Paylinks, "where">,
   notifications: Pick<Notifications, "unread">,
   open: ReadonlyStore<RecordSet<PaylinkRecord>>,
+  now: () => number,
 ): ReadonlyStore<BellRows> {
   const shown = memoryStore(UNREAD_ROWS)
   let rows: ReadonlyStore<BellRows> | undefined
@@ -84,7 +86,7 @@ export function bellRows(
     const unread = notifications.unread.get()
     if (unread.failed) return shown.set({ ...UNREAD_ROWS, failed: true })
     if (!unread.loaded) return
-    let since = Date.now()
+    let since = now()
     for (const { id, state } of unread.records) {
       if (state && ROW_ENTRIES.some((prefix) => id.startsWith(prefix)))
         since = Math.min(since, state.firstSeenAt)
