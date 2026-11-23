@@ -8,6 +8,7 @@ import {
   depositAmounts,
   depositPhaseCopy,
   fundingUnread,
+  isNativeEth,
   neverCreditsL2,
   type SIPADepositPhase,
   type BridgeInRecord,
@@ -309,7 +310,13 @@ export function DepositDetailModal({
       </div>
 
       {record.phase === "recoverable" && (
-        <p className="ww-sheet__note">{unsweepableCopy(record, txAmountCap, rowDecimals)}</p>
+        <p className="ww-sheet__note">
+          {unsweepableCopy(record, {
+            amounts,
+            nativeEth: isNativeEth(record.tokenAddress),
+            txAmountCap,
+          })}
+        </p>
       )}
       {exit && (
         <PrimaryGradientButton

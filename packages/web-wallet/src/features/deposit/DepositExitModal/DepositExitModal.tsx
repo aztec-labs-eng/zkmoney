@@ -14,6 +14,7 @@ import { useState } from "react"
 import { isAddress, type Address, type Hex } from "viem"
 import {
   depositAmounts,
+  isNativeEth,
   sipaSweepAllowed,
   type SipaDeposit,
   type SipaFundingToken,
@@ -254,11 +255,14 @@ export function DepositExitModal({
               : reason === "registration-quote"
               ? copy.registrationQuote
               : reason === "unsweepable"
-              ? unsweepableCopy(
-                  record,
+              ? unsweepableCopy(record, {
+                  amounts: depositAmounts(
+                    record,
+                    settlementDecimals(depositTokens, record.tokenAddress),
+                  ),
+                  nativeEth: isNativeEth(record.tokenAddress),
                   txAmountCap,
-                  settlementDecimals(depositTokens, record.tokenAddress),
-                )
+                })
               : stranded
               ? copy.stranded
               : permanent

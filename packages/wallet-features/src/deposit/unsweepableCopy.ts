@@ -1,4 +1,3 @@
-// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * What to tell someone holding a deposit no sweep can move. A sweep moves the whole balance, the
  * record's `fee` is the whole floor that comes off it, and the per-operation ceiling applies to what
@@ -12,24 +11,29 @@
  * will not help and points to the published per-deposit limit instead.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
-import { depositAmounts, isNativeEth, type SipaDeposit } from "@obsidion/front-core/headless"
+import type { DepositAmounts, SipaDeposit } from "@obsidion/front-core/headless"
 import {
   DEPOSIT_LIMIT_BASIS,
   formatPublicLimit,
   nominalValuationNote,
 } from "../limits/publicLimitWords"
 
-type UnsweepableRecord = Pick<SipaDeposit, "amount" | "netAmount" | "fee" | "messageSecret"> &
-  Partial<Pick<SipaDeposit, "tokenSymbol" | "tokenAddress">>
+type UnsweepableRecord = Pick<SipaDeposit, "messageSecret"> &
+  Partial<Pick<SipaDeposit, "tokenSymbol">>
 
-/** `decimals`: the row token's, which the record's amounts and `txAmountCap` are in. */
+export interface UnsweepableFacts {
+  /** The record's `depositAmounts` in the row token's decimals, which `txAmountCap` is in. */
+  amounts: Pick<DepositAmounts, "feeKnown" | "grossAtomic" | "feeAtomic" | "feeDisplay">
+  /** Whether the deposit address received ETH. */
+  nativeEth: boolean
+  txAmountCap?: bigint
+}
+
 export function unsweepableCopy(
   record: UnsweepableRecord,
-  txAmountCap?: bigint,
-  decimals?: number,
+  { amounts, nativeEth, txAmountCap }: UnsweepableFacts,
 ): string {
-  const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = depositAmounts(record, decimals)
+  const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = amounts
   const symbol = record.tokenSymbol || WALLET_TOKEN_SYMBOL
   // The fee is met by the token sent, scaled by its decimals alone.
   const feeLabel = `${feeDisplay} ${symbol}`
@@ -42,7 +46,7 @@ export function unsweepableCopy(
     : undefined
   const undiscovered =
     "Recovering the funds needs details this wallet hasn't discovered yet. Check back later."
-  if (isNativeEth(record.tokenAddress)) {
+  if (nativeEth) {
     const cause =
       "This deposit address received ETH, which can't be moved into your private balance."
     return `${cause} ${recovery ? `You can ${recovery}` : undiscovered}`
