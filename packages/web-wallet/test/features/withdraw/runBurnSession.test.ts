@@ -2,7 +2,7 @@
 import { afterEach, expect, it } from "vitest"
 import type { WithdrawalRecord } from "@obsidion/front-core"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { runBurn } from "../../../src/features/withdraw/withdrawGateway"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { closeSession, handOffAccount } from "../../../src/session/session"

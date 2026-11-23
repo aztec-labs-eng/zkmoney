@@ -1,6 +1,6 @@
 import { act } from "react"
 import { runOperation, type OperationFlow } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { testSession } from "./operations"
 
 let nextId = 0

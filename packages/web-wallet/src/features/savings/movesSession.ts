@@ -67,7 +67,7 @@ import {
 import { formatUnits, isAddressEqual, type Address, type Hex } from "viem"
 import { l1PublicClient } from "../../config/oxideTuple"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimSponsorContext, type ClaimSponsorDeps } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
 import type { SavingsLine } from "./savingsLine"

@@ -17,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../../../../src/features/operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { createClaims } from "@obsidion/front-core"
 import { claimNote } from "../../../../src/features/paylink/sponsoredPaylink"
 import { stashClaimLink } from "../../../../src/features/paylink/claimStash"

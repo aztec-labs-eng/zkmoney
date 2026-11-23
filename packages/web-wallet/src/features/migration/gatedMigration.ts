@@ -8,7 +8,7 @@ import {
   runListedOperation,
   type OperationInput,
 } from "@obsidion/wallet-features/operations/operations"
-import { flowCancelled } from "../operations/flowCancelled"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import type { MigrationSendGate } from "@obsidion/sdk"
 import type { Session } from "@obsidion/front-core"
 import { runMigrationQueue, type MigrationQueueJob } from "./runMigrationQueue"
