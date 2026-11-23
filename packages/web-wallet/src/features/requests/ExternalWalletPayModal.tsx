@@ -70,7 +70,7 @@ import {
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
-import { requestAmountDisplay } from "./requestLink"
+import { requestAmountDisplay } from "@obsidion/wallet-features/engine/requests/requestLink"
 import { clearPayment, holdPayment, paymentHeld } from "./unresolvedPayment"
 import { bridgePaymentHold } from "./bridgePaymentHold"
 import { useRowTxAmountCap } from "../token/useTxAmountCap"

@@ -55,6 +55,7 @@ import {
   type PendingRegistrationRecord,
   type Prover,
   type ReadonlyStore,
+  type Requests,
   type SipaBroadcastsDeps,
   type SessionDeps,
   type SignInDeps,
@@ -1004,5 +1005,11 @@ export function sessionFront(
       registrationReads.close()
       sipaDiscovery.close()
     },
+  }
+}
+
+declare module "@obsidion/front-core" {
+  interface SessionParts {
+    requests: Requests
   }
 }

@@ -12,10 +12,6 @@ import {
   RequestDecimalsMismatchError,
   RequesterNotUpgradedError,
 } from "../../../src/features/requests/accountlessRequestErrors"
-import {
-  buildErc20TransferUri,
-  buildErc20TransferUriWithoutAmount,
-} from "../../../src/features/requests/eip681"
 
 const SIPA = `0x${"aa".repeat(20)}`
 const CCIP_SIPA = `0x${"bb".repeat(20)}`
@@ -494,21 +490,5 @@ describe("resolveAccountlessRequest deployment", () => {
       (await resolveAccountlessRequest(packet({ sipaAddress: SIPA }), deps())).deployment,
     ).toBe("unproven")
     expect((await resolveAccountlessRequest(packet(), deps())).deployment).toBe("active")
-  })
-})
-
-describe("eip681", () => {
-  it("formats transfer URIs", () => {
-    expect(
-      buildErc20TransferUri({
-        token: TOKEN as never,
-        chainId: 1,
-        to: SIPA as never,
-        rawAmount: 42n,
-      }),
-    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}&uint256=42`)
-    expect(
-      buildErc20TransferUriWithoutAmount({ token: TOKEN as never, chainId: 1, to: SIPA as never }),
-    ).toBe(`ethereum:${TOKEN}@1/transfer?address=${SIPA}`)
   })
 })

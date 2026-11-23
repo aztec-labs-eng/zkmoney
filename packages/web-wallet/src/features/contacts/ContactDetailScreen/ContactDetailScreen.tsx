@@ -65,7 +65,10 @@ import {
 } from "../contactsView"
 import { declineRequestById, resolveXmtpAddress } from "../requestActions"
 import { REMIND_TITLE, useRemind } from "../useRemind"
-import { announceOutgoingRequest, newOutgoingRequest } from "../requestFlow"
+import {
+  announceOutgoingRequest,
+  newOutgoingRequest,
+} from "@obsidion/wallet-features/engine/contacts/requestFlow"
 import { RequestDetailModal } from "../RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { useRecipientUpgraded } from "../useRecipientUpgraded"
@@ -295,6 +298,7 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
+        Date.now(),
         requestDraft.note,
       )
       if (!row) {

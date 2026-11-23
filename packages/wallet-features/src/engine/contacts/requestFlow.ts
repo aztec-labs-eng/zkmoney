@@ -1,23 +1,28 @@
-import { parseAmount } from "../../ui/format"
 /**
  * Pure logic for the contact payment-request flow (U12): outgoing-row construction, best-effort
  * XMTP announce, and the decline transition. Deps are injected so vitest covers it without a
  * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
-import { Fr } from "@aztec-labs/aztec.js/fields"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import {
+  isSafeAmountNumber,
+  validateAmount,
+  type RequestBroadcaster,
+  type Requests,
+  type StoredRequest,
+} from "@obsidion/front-core/headless"
+import { Fr } from "@obsidion/sdk"
 import { parseUnits } from "viem"
-import type { RequestBroadcaster, Requests, StoredRequest } from "@obsidion/front-core"
 
 /** Mint a pending outgoing contact-request row, or null when the amount doesn't parse positive. */
 export function newOutgoingRequest(
   contactTag: string,
   amountText: string,
   decimals: number,
+  now: number,
   note?: string,
 ): StoredRequest | null {
-  const amount = parseAmount(amountText)
-  if (!Number.isFinite(amount) || amount <= 0) return null
+  if (!validateAmount(amountText) || !isSafeAmountNumber(amountText)) return null
   let amountAtomic: string
   try {
     // parseUnits over the raw text keeps exact base units (no float round-trip, no 1e-7 notation).
@@ -29,11 +34,11 @@ export function newOutgoingRequest(
     // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
     id: Fr.random().toString(),
     contactTag,
-    amount,
+    amount: Number(amountText),
     asset: WALLET_TOKEN_SYMBOL,
     direction: "outgoing",
     status: "pending",
-    createdAt: Date.now(),
+    createdAt: now,
     kind: "contact",
     amountAtomic,
     tokenDecimals: decimals,

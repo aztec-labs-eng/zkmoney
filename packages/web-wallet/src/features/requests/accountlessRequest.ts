@@ -42,7 +42,10 @@ import {
   requesterMismatch,
 } from "./accountlessRequestErrors"
 import type { RequesterMismatch } from "./accountlessRequestErrors"
-import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "./eip681"
+import {
+  buildErc20TransferUri,
+  buildErc20TransferUriWithoutAmount,
+} from "@obsidion/wallet-features/eip681"
 
 export interface AccountlessResolveResult {
   sipaAddress: string
