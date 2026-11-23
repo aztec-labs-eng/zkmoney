@@ -5,9 +5,8 @@ import "./hermesGlobals"
 import { prfSalts, selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import WalletEngine from "../../modules/wallet-engine"
 import { openEngine } from "../../../mobile-engine/src/app/open"
-import { serve } from "../../../mobile-engine/src/app/serve"
-import type { WebKitScope } from "../../../mobile-engine/src/platform/host"
-import { nativeHost } from "../../../mobile-engine/src/platform/host"
+import { watch } from "../../../mobile-engine/src/app/serve"
+import { nativeHost, type AppChannel } from "../../../mobile-engine/src/platform/host"
 import { signedRequests } from "../../../mobile-engine/src/protocol/signing"
 
 const env = {
@@ -22,10 +21,7 @@ const rpId = selectWebPasskeyRpId({
   VITE_PASSKEY_ENVIRONMENT: process.env.EXPO_PUBLIC_PASSKEY_ENVIRONMENT,
 })
 
-// The engine's handlers, as a web view's page reaches them.
-const scope: WebKitScope = {
-  webkit: { messageHandlers: { zkmEngine: { postMessage: (m) => WalletEngine.engineMessage(m as never) } } },
-}
+const app: AppChannel = (message) => WalletEngine.engineMessage(message)
 
 // ponytail: settings last until the app quits; AsyncStorage when they must survive it.
 const prefs = new Map<string, string>()
@@ -40,10 +36,9 @@ let stopServing = () => {}
 function open() {
   stopServing()
   engine = openEngine({
-    scope,
+    app,
     env,
     build: "hermes",
-    aztecMajor: "6",
     rpId,
     userAgent: "zk.money iOS",
     prefs: memoryStorage,
@@ -53,7 +48,7 @@ function open() {
         open()
       }),
   })
-  stopServing = serve(engine, {}, nativeHost(scope)!)
+  stopServing = watch(engine, nativeHost(app)!)
 }
 
 export async function startHermesEngine() {
@@ -65,7 +60,8 @@ export async function startHermesEngine() {
   WalletEngine.addListener("onEngineRequest", ({ id, method, params }) => {
     engine.request(method, params).then(
       (reply) => WalletEngine.engineReply(id, reply, null),
-      (e: unknown) => WalletEngine.engineReply(id, null, e instanceof Error ? e.message : String(e)),
+      (e: unknown) =>
+        WalletEngine.engineReply(id, null, e instanceof Error ? e.message : String(e)),
     )
   })
   WalletEngine.addListener("onEngineLifecycle", ({ event }) => engine.lifecycle(event as never))

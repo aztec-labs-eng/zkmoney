@@ -163,8 +163,12 @@ function parse(params: string): unknown {
 
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
-  // Test build: an unexpected error carries its stack, which locates it in the app's bundle.
-  ...(!(e instanceof WalletError) && e instanceof Error && e.stack && { detail: e.stack }),
+  // Test build: in the app's Hermes, an unexpected error carries its stack, which locates it in the
+  // app's bundle.
+  ...("__aztecReactNative" in globalThis &&
+    !(e instanceof WalletError) &&
+    e instanceof Error &&
+    e.stack && { detail: e.stack }),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
   ...(passkeyWritten(e) && { passkeyWritten: true as const }),
   ...(unreachable(e) && { unreachable: true as const }),

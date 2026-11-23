@@ -14,7 +14,7 @@ import {
   type PasskeyCreateResult,
 } from "@obsidion/passkey-web"
 import type { PasskeyAssertion, PasskeyRegistration, RecordedCreation } from "../protocol"
-import type { WebKitScope } from "./host"
+import type { AppChannel } from "./host"
 
 /** A passkey's answer to an assertion, as passkey-web reads one. */
 export function assertionResult(answer: PasskeyAssertion): PasskeyAssertResult {
@@ -69,17 +69,14 @@ export function registrationResult(
  * passkey"). The app picks the challenge and the salts, so the page sends neither, and it reads
  * only the passkey it has just created. A plain browser has no app.
  */
-export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined {
-  const handler = scope.webkit?.messageHandlers?.zkmEngine
-  if (!handler) return undefined
+export function nativeCeremony(app?: AppChannel): PasskeyCeremony | undefined {
+  if (!app) return undefined
   const ask = async <T>(kind: "create" | "read", body: unknown): Promise<T> => {
-    const reply = await handler
-      .postMessage({ kind, body: JSON.stringify(body) })
-      .catch((cause: unknown) => {
-        // The app's own words for why it did not ask, such as no sign-up the user confirmed.
-        const why = cause instanceof Error ? cause.message : String(cause)
-        throw new WalletError("invariant", `the app did not ask for a passkey: ${why}`, { cause })
-      })
+    const reply = await app({ kind, body: JSON.stringify(body) }).catch((cause: unknown) => {
+      // The app's own words for why it did not ask, such as no sign-up the user confirmed.
+      const why = cause instanceof Error ? cause.message : String(cause)
+      throw new WalletError("invariant", `the app did not ask for a passkey: ${why}`, { cause })
+    })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     const answer = JSON.parse(String(reply)) as T | null
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")

@@ -8,7 +8,6 @@ import {
 } from "@aztec-labs/stdlib/kernel"
 import { ChonkProofWithPublicInputs } from "@aztec-labs/stdlib/proofs"
 import { WalletError } from "@obsidion/core/errors"
-import type { WebKitScope } from "./host"
 
 /** A Chonk proof in the two forms the app's prover writes. */
 export interface NativeProof {
@@ -21,17 +20,19 @@ export interface NativeProof {
 /** Proves a transaction's steps, as `serializePrivateExecutionSteps` writes them. */
 export type NativeProve = (steps: Uint8Array) => Promise<NativeProof>
 
+/** The handler a web view installs for its app's native prover. */
+export interface ProverHandler {
+  postMessage(steps: string): Promise<unknown>
+}
+
 /**
- * The app's native prover of this build's Aztec major (docs/mobile/README.md, "The bridge").
- * Absent in a plain browser, and in an app that carries no prover of that version. `proved` runs
- * once the app replies with a proof, which ends a payment's proving step.
+ * The app's native prover (docs/mobile/README.md, "The bridge"), when its web view has one. `proved`
+ * runs once the app replies with a proof, which ends a payment's proving step.
  */
 export function nativeProve(
-  scope: WebKitScope,
-  aztecMajor: string,
+  handler: ProverHandler | undefined,
   proved: () => void,
 ): NativeProve | undefined {
-  const handler = scope.webkit?.messageHandlers?.[`zkmProverV${aztecMajor}`]
   if (!handler) return undefined
   return async (steps) => {
     const text = Buffer.from(steps.buffer, steps.byteOffset, steps.byteLength).toString("base64")

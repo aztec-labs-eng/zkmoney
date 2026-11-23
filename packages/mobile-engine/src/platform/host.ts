@@ -1,6 +1,9 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { EngineState, PasskeySignature } from "../protocol"
 
+/** A message to the app, and its reply. Text bodies, so the app reads what the engine wrote. */
+export type AppChannel = (message: { kind: string; body?: string }) => Promise<unknown>
+
 /** The handlers the app's web view installs for the page. */
 export interface WebKitScope {
   webkit?: {
@@ -16,15 +19,16 @@ declare global {
   interface Window extends WebKitScope {}
 }
 
-/**
- * Posts a state to the app that hosts the page, through the handler its web view installs. The
- * state goes as JSON text, so the app reads what the page wrote. A plain browser has no host.
- */
-export function nativeHost(scope: WebKitScope): ((state: EngineState) => void) | undefined {
+/** The channel to the app from a web view's page. A plain browser has none. */
+export function webViewChannel(scope: WebKitScope): AppChannel | undefined {
   const handler = scope.webkit?.messageHandlers?.zkmEngine
-  if (!handler) return undefined
-  return (state) =>
-    void bestEffort("unknown", handler.postMessage({ kind: "state", body: JSON.stringify(state) }))
+  return handler && ((message) => handler.postMessage(message))
+}
+
+/** Posts a state to the app, as JSON text. A plain browser has no app. */
+export function nativeHost(app?: AppChannel): ((state: EngineState) => void) | undefined {
+  if (!app) return undefined
+  return (state) => void bestEffort("unknown", app({ kind: "state", body: JSON.stringify(state) }))
 }
 
 /**
@@ -32,23 +36,19 @@ export function nativeHost(scope: WebKitScope): ((state: EngineState) => void) |
  * holds background time in between (docs/mobile/README.md, "Leaving the app"). A plain browser has
  * no app.
  */
-export function nativeHold(scope: WebKitScope): ((held: boolean) => void) | undefined {
-  const handler = scope.webkit?.messageHandlers?.zkmEngine
-  if (!handler) return undefined
-  return (held) =>
-    void bestEffort("unknown", handler.postMessage({ kind: "work", body: held ? "start" : "end" }))
+export function nativeHold(app?: AppChannel): ((held: boolean) => void) | undefined {
+  if (!app) return undefined
+  return (held) => void bestEffort("unknown", app({ kind: "work", body: held ? "start" : "end" }))
 }
 
 /** The signed-in passkey's signature over `hash`, or nothing when the user closed its sheet. */
 export type NativeSign = (hash: Uint8Array) => Promise<PasskeySignature | undefined>
 
 /** The app's signer (docs/mobile/README.md, "Signing a payment"). A plain browser has none. */
-export function nativeSign(scope: WebKitScope): NativeSign | undefined {
-  const handler = scope.webkit?.messageHandlers?.zkmEngine
-  if (!handler) return undefined
+export function nativeSign(app?: AppChannel): NativeSign | undefined {
+  if (!app) return undefined
   return async (hash) => {
-    const body = Buffer.from(hash).toString("hex")
-    const reply = await handler.postMessage({ kind: "sign", body })
+    const reply = await app({ kind: "sign", body: Buffer.from(hash).toString("hex") })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     return (JSON.parse(String(reply)) as PasskeySignature | null) ?? undefined
   }
@@ -63,19 +63,18 @@ export interface StoreKey {
 }
 
 /** The app's store key (docs/mobile/README.md, "Where keys rest"). A plain browser has none. */
-export function nativeStoreKey(scope: WebKitScope): StoreKey | undefined {
-  const handler = scope.webkit?.messageHandlers?.zkmEngine
-  if (!handler) return undefined
+export function nativeStoreKey(app?: AppChannel): StoreKey | undefined {
+  if (!app) return undefined
   return {
     async read() {
       // The app replies with the key as hex text, as it takes the page's bytes.
-      const reply = await handler.postMessage({ kind: "storeKey" })
+      const reply = await app({ kind: "storeKey" })
       if (typeof reply !== "string" || !/^[0-9a-f]{64}$/i.test(reply))
         throw new WalletError("invariant", "the app's store key is not 32 bytes of hex")
       return Uint8Array.from(reply.match(/../g)!, (byte) => parseInt(byte, 16))
     },
     async forget() {
-      await handler.postMessage({ kind: "forgetStoreKey" })
+      await app({ kind: "forgetStoreKey" })
     },
   }
 }

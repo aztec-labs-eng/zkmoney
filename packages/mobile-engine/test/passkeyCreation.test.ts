@@ -36,7 +36,7 @@ function app(replies: { create?: unknown; read?: unknown; refuse?: string }) {
       return Promise.resolve(JSON.stringify(replies[kind] ?? null))
     },
   }
-  return { posted, ceremony: nativeCeremony({ webkit: { messageHandlers: { zkmEngine } } })! }
+  return { posted, ceremony: nativeCeremony(zkmEngine.postMessage)! }
 }
 
 const create = (ceremony: Parameters<typeof createPasskey>[0], name = "ada") =>
@@ -44,7 +44,7 @@ const create = (ceremony: Parameters<typeof createPasskey>[0], name = "ada") =>
 
 describe("creating a passkey through the app", () => {
   it("has no ceremony in a plain browser", () => {
-    expect(nativeCeremony({})).toBeUndefined()
+    expect(nativeCeremony()).toBeUndefined()
   })
 
   it.each([

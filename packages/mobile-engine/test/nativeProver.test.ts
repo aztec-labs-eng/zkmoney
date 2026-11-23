@@ -10,28 +10,20 @@ import { NativeChonkProver, nativeProve, type NativeProof } from "../src/platfor
 const base64 = (bytes: number[]) => Buffer.from(bytes).toString("base64")
 const field = (last: number) => [...new Array<number>(31).fill(0), last]
 
-/** A web view whose app carries the prover of Aztec 6. */
+/** The prover handler of a web view whose app carries one. */
 const app = (reply: unknown, sent: string[] = []) => ({
-  webkit: {
-    messageHandlers: {
-      zkmProverV6: { postMessage: (steps: string) => (sent.push(steps), Promise.resolve(reply)) },
-    },
-  },
+  postMessage: (steps: string) => (sent.push(steps), Promise.resolve(reply)),
 })
 
 describe("the app's prover", () => {
-  it.each([
-    ["a plain browser", {}, "6"],
-    ["an app whose prover is of another Aztec version", app({}), "7"],
-  ])("is absent in %s", (_, scope, major) => {
-    expect(nativeProve(scope, major, () => {})).toBeUndefined()
+  it("is absent without the app's handler", () => {
+    expect(nativeProve(undefined, () => {})).toBeUndefined()
   })
 
   it("sends the steps as base64 and reads the proof's two forms back", async () => {
     const sent: string[] = []
     const prove = nativeProve(
       app({ proof: base64([1, 2]), compressed: base64([3]) }, sent),
-      "6",
       () => {},
     )!
     // A view into a larger buffer, as a serializer's output can be.
@@ -47,7 +39,7 @@ describe("the app's prover", () => {
     ["a proof that is not text", { proof: 1, compressed: base64([1]) }],
   ])("refuses a reply with %s", async (_, reply) => {
     const proved = vi.fn()
-    await expect(nativeProve(app(reply), "6", proved)!(Uint8Array.of(1))).rejects.toMatchObject({
+    await expect(nativeProve(app(reply), proved)!(Uint8Array.of(1))).rejects.toMatchObject({
       code: "tx.failed",
     })
     expect(proved).not.toHaveBeenCalled()
@@ -55,7 +47,7 @@ describe("the app's prover", () => {
 
   it("says when the app replied with a proof, which ends a payment's proving", async () => {
     const proved = vi.fn()
-    const prove = nativeProve(app({ proof: base64([1]), compressed: base64([2]) }), "6", proved)!
+    const prove = nativeProve(app({ proof: base64([1]), compressed: base64([2]) }), proved)!
     const made = prove(Uint8Array.of(1))
     expect(proved).not.toHaveBeenCalled()
     await made
