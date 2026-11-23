@@ -93,6 +93,7 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   observeSipas: fakes.observe,
+  getOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
 }))
 vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/deposit/recovery/sipaRecovery")>()),
@@ -101,10 +102,6 @@ vi.mock("../../../src/features/deposit/recovery/sipaRecovery", async (importOrig
 vi.mock("../../../src/features/backupPasskey/rotationPublish", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/features/backupPasskey/rotationPublish")>()),
   seedRotationDeposit: fakes.seed,
-}))
-vi.mock("../../../src/config/classArtifacts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/classArtifacts")>()),
-  getWebOxideToken: async (_wallet: unknown, _contracts: unknown, token: string) => ({ token }),
 }))
 vi.mock("../../../src/features/paylink/sponsoredPaylink", () => ({
   recoverSponsoredLink: fakes.recover,
