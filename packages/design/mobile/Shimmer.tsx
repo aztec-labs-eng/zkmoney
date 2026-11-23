@@ -10,7 +10,6 @@ import {
   type RefObject,
 } from "react"
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   processColor,
@@ -21,6 +20,7 @@ import {
   type ViewStyle,
 } from "react-native"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
+import { useReduceMotion } from "./reduceMotion"
 import { lightPath, sweepThenRest } from "./sweep"
 import { easing, motion, radius, skeleton } from "./tokens"
 import { themedStyles, usePalette } from "./theme"
@@ -150,23 +150,6 @@ function Light() {
 function alpha(color: string) {
   const value = processColor(color)
   return typeof value === "number" ? (value >>> 24) / 255 : 1
-}
-
-/** Whether the phone asks for less motion: true until it answers, so no light starts only to stop. */
-function useReduceMotion() {
-  const [reduce, setReduce] = useState(true)
-  useEffect(() => {
-    let current = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((on) => {
-      if (current) setReduce(on)
-    })
-    const change = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduce)
-    return () => {
-      current = false
-      change.remove()
-    }
-  }, [])
-  return reduce
 }
 
 const useStyles = themedStyles(({ color }) => ({

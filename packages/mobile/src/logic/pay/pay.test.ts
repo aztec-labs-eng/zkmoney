@@ -10,7 +10,7 @@ import {
   EMPTY_FORM,
   payRequest,
   shownAmount,
-  spendable,
+  readThisLaunch,
   type PayForm,
   type TagCheck,
 } from "./pay.ts"
@@ -128,9 +128,9 @@ test("the form asks the page for a send, a paylink or a request link", () => {
 
 test("a payment spends from no figure an earlier launch stored until a read confirms it", () => {
   const figure = { ...BALANCE, symbol: "USDC", complete: true, syncing: false, progress: null }
-  assert.equal(spendable({ ...figure, updating: true }), undefined)
-  assert.deepEqual(spendable({ ...figure, updating: false }), { ...figure, updating: false })
-  assert.equal(spendable(undefined), undefined)
+  assert.equal(readThisLaunch({ ...figure, updating: true }), undefined)
+  assert.deepEqual(readThisLaunch({ ...figure, updating: false }), { ...figure, updating: false })
+  assert.equal(readThisLaunch(undefined), undefined)
 })
 
 test("a form that cannot be sent asks for nothing", () => {
