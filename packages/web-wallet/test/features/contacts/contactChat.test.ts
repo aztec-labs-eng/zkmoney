@@ -12,7 +12,7 @@ import {
   chatContactOf,
   chatMessageOf,
 } from "../../../src/features/contacts/contactChat"
-import { usdCents } from "../../../src/ui/screens/activityView"
+import { usdCents } from "@obsidion/wallet-features/money"
 import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
 
 const { label } = copy
