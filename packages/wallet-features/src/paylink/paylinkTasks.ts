@@ -1,6 +1,15 @@
-import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  bestEffort,
+import { bestEffort } from "@obsidion/core/errors"
+import type {
+  After,
+  Database,
+  Operations,
+  PaylinkRescanDeps,
+  Paylinks,
+  ReadonlyStore,
+  Service,
+  Task,
+  TransferScanDeps,
+  Transfers,
   checkSpentViaPaylinkService,
   createTransferEventSource,
   memoryStore,
@@ -8,27 +17,33 @@ import {
   sweepLinks,
   task,
   within,
-  type Transfers,
-  type Operations,
-  type Paylinks,
-  type After,
-  type Database,
-  type ReadonlyStore,
-  type Task,
-  type Service,
-} from "@obsidion/front-core"
-import {
-  PaylinkService,
-  encodePaylinkInline,
-  type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type TokenService,
-} from "@obsidion/sdk"
-import type { Claims } from "./claims"
+} from "@obsidion/front-core/headless"
 
 const SWEEP_MS = 60_000
 const RESCAN_AFTER: After = { firstBalance: true, depositsReplayed: true, movesReplayed: true }
+
+export type SweepNeeds = Pick<TransferScanDeps, "wallet" | "account" | "token" | "contractService">
+type NeedValues = {
+  [K in keyof SweepNeeds]: SweepNeeds[K] extends Service<infer V> ? V : never
+}
+
+/**
+ * What the sweep runs of front-core and the SDK. Each front passes its own, so this file loads
+ * neither: Hermes cannot load them.
+ */
+export interface PaylinkEngine {
+  memoryStore: typeof memoryStore
+  task: typeof task
+  within: typeof within
+  rebuildPaylinks: typeof rebuildPaylinks
+  sweepLinks: typeof sweepLinks
+  checkSpentViaPaylinkService: typeof checkSpentViaPaylinkService
+  createTransferEventSource: typeof createTransferEventSource
+  /** The SDK's `PaylinkService` over the account's services. */
+  paylinkService(
+    values: NeedValues,
+  ): PaylinkRescanDeps["paylinkService"] & Parameters<typeof checkSpentViaPaylinkService>[0]
+}
 
 export interface PaylinkSweep {
   task: Task
@@ -41,13 +56,13 @@ export interface PaylinkSweep {
 }
 
 /** A visitor's: it made no links, so nothing is rescanned or checked. */
-export const NO_SWEEP: Omit<PaylinkSweep, "task"> = {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  rescanned: memoryStore<boolean | undefined>(undefined).readonly,
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  checking: memoryStore(false).readonly,
+export const noSweep = (
+  engine: Pick<PaylinkEngine, "memoryStore">,
+): Omit<PaylinkSweep, "task"> => ({
+  rescanned: engine.memoryStore<boolean | undefined>(undefined).readonly,
+  checking: engine.memoryStore(false).readonly,
   recheck() {},
-}
+})
 
 /** One pass over the sent links: the rebuild from chain, then the claim sweep. */
 export interface SweepPass {
@@ -57,25 +72,17 @@ export interface SweepPass {
   reconcile(signal: AbortSignal): Promise<void>
 }
 
-export type SweepNeeds = {
-  wallet: Service<ObsidionWallet>
-  account: Service<ObsidionAccount>
-  token: Service<TokenService>
-  contractService: Service<ContractService>
-}
-type NeedValues = {
-  [K in keyof SweepNeeds]: SweepNeeds[K] extends Service<infer V> ? V : never
-}
-
 /**
  * Creator-side link upkeep: rebuilds the sent links this browser never had, then sweeps them
  * against the chain's nullifiers, flipping a claimed one. A failed rebuild still sweeps.
  */
 export function paylinkSweep(
+  engine: Pick<PaylinkEngine, "memoryStore" | "task" | "within">,
   needs: SweepNeeds,
   open: (values: NeedValues) => SweepPass,
   wake: (task: Task) => Promise<void>,
 ): PaylinkSweep {
+  const { memoryStore, task, within } = engine
   const rescanned = memoryStore<boolean | undefined>(undefined)
   const checking = memoryStore(false)
   const sweep = task("paylinkSweep", {
@@ -110,24 +117,27 @@ export interface ChainPassDeps {
   operations: Pick<Operations, "view">
   db: Database
   /** The cached master secret; undefined while the account is locked, which skips the rebuild. */
-  secretKey(): Promise<Fr | undefined>
+  secretKey(): Promise<PaylinkRescanDeps["masterSecret"] | undefined>
   /** The custom node endpoint the rebuilt rows are scoped to, if any. */
   endpointScope(): string | undefined
+  /** A rebuilt link's URL: each front serves links from its own origin. */
+  linkFor: PaylinkRescanDeps["linkFor"]
 }
 
 /** The pass over the account's own funding transfers and the paylink contracts. */
 export const chainPass =
-  (deps: ChainPassDeps) =>
-  ({ wallet, account, token, contractService }: NeedValues): SweepPass => {
+  (engine: PaylinkEngine, deps: ChainPassDeps) =>
+  (values: NeedValues): SweepPass => {
+    const { wallet, account, token, contractService } = values
     const accountAddress = account.getAddress().toString()
-    const paylinkService = new PaylinkService(wallet, account, token, contractService)
+    const paylinkService = engine.paylinkService(values)
     return {
       async rescan(signal) {
         const masterSecret = await deps.secretKey()
         if (!masterSecret) return false
         const info = await token.fetchTokenInformation()
-        const { complete } = await rebuildPaylinks({
-          source: createTransferEventSource({
+        const { complete } = await engine.rebuildPaylinks({
+          source: engine.createTransferEventSource({
             wallet,
             tokenAddress: info.address,
             accountAddress,
@@ -139,7 +149,7 @@ export const chainPass =
           endpointScope: deps.endpointScope(),
           signal,
           paylinkService,
-          linkFor: (params) => `${location.origin}/link#${encodePaylinkInline(params)}`,
+          linkFor: deps.linkFor,
           store: deps.transfers,
           links: deps.paylinks,
           db: deps.db,
@@ -148,9 +158,9 @@ export const chainPass =
         return complete
       },
       reconcile: (signal) =>
-        sweepLinks(
+        engine.sweepLinks(
           {
-            checkSpent: checkSpentViaPaylinkService(paylinkService),
+            checkSpent: engine.checkSpentViaPaylinkService(paylinkService),
             links: deps.paylinks,
             operations: deps.operations,
             transfers: deps.transfers,
@@ -161,9 +171,8 @@ export const chainPass =
     }
   }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
-    claims: Claims
     paylinkSweep: Omit<PaylinkSweep, "task">
   }
 }

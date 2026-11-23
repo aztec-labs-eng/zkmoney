@@ -2,7 +2,9 @@
 
 Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for both fronts. The web wallet's views and the React Native app's screens draw what a Selector returns, in words from the domain's copy file. The React Native app runs these Selectors in Hermes, over stores mirrored from its hidden web view, so nothing here may need React, the DOM or a browser global.
 
-Domains move in from `packages/web-wallet/src/features/`. The first is `operations`: the runner every user-started transaction goes through, and the Selectors over its records.
+Domains move in from `packages/web-wallet/src/features/`. The first is `operations`: the runner every user-started transaction goes through, and the Selectors over its records. `paylink` holds the sent links' sweep.
+
+`src/sessionTasks.ts` builds a Session's Tasks and parts over its core. Each front passes it two inputs. The first is the engine: the values of front-core and the SDK that the builder and the shared Tasks run, which this package cannot load at runtime. The second is the front's own part: the domains it still wires itself, which join the shared Tasks here as each one moves.
 
 ## Where it sits
 
@@ -10,7 +12,7 @@ Above `@obsidion/front-core`, below `web-wallet`. It reaches front-core only thr
 
 ## Layout
 
-`src/<domain>/` holds one domain, named after the web wallet's `features/<domain>/` and ranked in the same order ([the refactor preamble](../../docs/proposals/web-wallet-refactor-preamble.md), "The order:"). A domain imports only domains ranked below it, and nothing here imports web-wallet. `scripts/debt-check.mjs` checks both over one feature graph that spans this package and web-wallet's `features/`.
+`src/<domain>/` holds one domain, named after the web wallet's `features/<domain>/` and ranked in the same order ([the refactor preamble](../../docs/proposals/web-wallet-refactor-preamble.md), "The order:"). A domain imports only domains ranked below it, and nothing here imports web-wallet. `src/sessionTasks.ts`, the builder, sits above every domain and may import any of them. `scripts/debt-check.mjs` checks both over one feature graph that spans this package and web-wallet's `features/`.
 
 A domain's words live beside it in a `<name>.copy.ts` file, which imports nothing. Selectors return codes, and a view turns a code into words from the copy file.
 

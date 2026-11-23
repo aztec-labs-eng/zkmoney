@@ -31,7 +31,6 @@ import {
   registrationRefunds,
 } from "../../../src/features/registration/registrationTasks"
 import type { WebDetectionDeps } from "../../../src/features/registration/webRegistration"
-import { sessionTasks } from "../../../src/app/sessionTasks"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { testPage } from "../../support/page"
 import { pendingRecord, registrationTerms } from "../../support/registrationFixtures"
@@ -133,11 +132,12 @@ describe("a session's detection", () => {
       every: "once",
       run: async () => void runs++,
     })
+    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const built = deps.features
     const features = (core: Parameters<SessionDeps["features"]>[0]) => {
-      const real = sessionTasks(core)
+      const real = built(core)
       return { ...real, tasks: [probe], named: { ...real.named, registrationDetection: probe } }
     }
-    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
     const session = openSession(
       Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
     )
@@ -182,13 +182,14 @@ describe("a session's tag confirmation", () => {
     type Core = Parameters<SessionDeps["features"]>[0]
     let wake: MockInstance<Core["wake"]> | undefined
     let broadcasts: unknown
+    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
+    const built = deps.features
     const features = (core: Core) => {
       wake = vi.spyOn(core, "wake")
-      const real = sessionTasks(core)
+      const real = built(core)
       broadcasts = real.named.sipaBroadcasts
       return { ...real, tasks: real.tasks.filter((t) => t.name === "registrationEntry") }
     }
-    const deps = pageSessionDeps(testPage())({ id: "a", prefix: "a." })
     const session = openSession(
       Object.assign(deps, { database: openDatabase(memoryBackend()), features }),
     )
