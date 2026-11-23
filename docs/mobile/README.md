@@ -235,6 +235,16 @@ A launch takes the theme before React Native draws. On iOS the module sets the w
 
 The launch screen is one flat color per theme, design-core's `surface-launch`: #1C1C1E dark and #FCFCFC light, which iOS's storyboard and Android's splash both read from `assets/LaunchBackground.colorset`. It sits among the pages of the three backgrounds, so the step to Wallet stays small whichever background the person picked.
 
+## The demo
+
+App Review has to walk the app without an account, a passkey or funds, so every build carries a demo: a sample account served from the app's memory (`packages/mobile/src/logic/demo/`). It is a second `EngineClient`, `createDemoEngineClient`, which answers every request the screens make, so each screen runs on it unchanged.
+
+- **Opening it.** On the way-in sheet of a first run or of Welcome back, press and hold the sheet's title for 2 seconds. Nothing on screen shows the hold, so the App Review notes and Play's App access answer describe it. `DEMO_ENTRY` in `demoEntry.ts` picks the gesture, and `{ kind: "link" }` swaps it for a Try the demo link. A signed-in account, or a sign-in on its way, never reaches it (`offersDemo`).
+- **Leaving it.** Leave the demo is in the menu, in place of Log out and Forget. `App.tsx` drops the demo's client, and Root starts again on the wallet page. It shows the way-in sheet and waits for a tap, rather than asking the remembered account's passkey by itself. A relaunch also starts outside the demo.
+- **What says it's a demo.** A Demo pill at the top of every page, a notice on Wallet, the pay sheet's pill and note, the simulated passkey step ("In the real app, your passkey approves this"), and the notes on a demo paylink and request link and the text they share. Settings' Network reads Demo.
+- **What it can't reach.** The demo's client takes no native module, so it can't ask for a passkey or a signature, touch the phone's storage or reach the network. Its payments run on timers, and payments to @unlucky-lou fail on purpose. Its links point at `demo.invalid`, which resolves nowhere, and carry no name or address. Settings changes the look in memory alone, and the phone's own look returns on leaving. The phone's remembered @tag stays as it was. `demoEngine.test.ts` and `demoEntry.test.ts` check each of these.
+- **The real page still boots** at launch, as it does for anyone who opens the app. It holds no account while the demo runs, and the demo sends it nothing.
+
 ## The store build's settings
 
 `packages/mobile/app.config.ts` holds what App Store Connect checks on each upload. `ios/` is generated from it, so `expo prebuild` runs again after any change.

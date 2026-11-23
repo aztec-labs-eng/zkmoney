@@ -19,6 +19,7 @@ import {
   layout,
   MenuItem,
   PageStack,
+  Pill,
   radius,
   RoundButton,
   Sheet,
@@ -72,6 +73,8 @@ interface Props {
   /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
   remembered?: string
   onForget(): void
+  /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
+  onLeaveDemo?(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
   menu: boolean
   onMenu(open: boolean): void
@@ -107,6 +110,7 @@ export function Shell({
   onSignOut,
   remembered,
   onForget,
+  onLeaveDemo,
   menu,
   onMenu,
   children,
@@ -207,6 +211,7 @@ export function Shell({
                   page: (
                     <Page
                       bare={bare(page)}
+                      demo={!!onLeaveDemo}
                       onEnd={on ? onEnd : undefined}
                       toEnd={on && !!toEnd}
                       topBar={bare(page) ? undefined : topBar}
@@ -229,6 +234,7 @@ export function Shell({
           onSignOut={confirmSignOut}
           remembered={remembered}
           onForget={onForget}
+          onLeaveDemo={onLeaveDemo}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
           onClose={() => !signingOut && onMenu(false)}
         />
@@ -243,12 +249,15 @@ export function Shell({
  */
 function Page({
   bare,
+  demo,
   onEnd,
   toEnd,
   topBar,
   children,
 }: {
   bare: boolean
+  /** The demo runs: the page opens with its pill. */
+  demo: boolean
   onEnd?(): void
   toEnd: boolean
   topBar?(scrolled: boolean, onSearching: (searching: boolean) => void): ReactNode
@@ -296,6 +305,11 @@ function Page({
           },
         ]}
       >
+        {demo && (
+          <View style={styles.demo}>
+            <Pill label={copy.demo} />
+          </View>
+        )}
         {children}
       </ScrollView>
       {searching && (
@@ -331,7 +345,10 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: Settings, forget the remembered account, and log out. */
+/**
+ * The menu, dropped from its button: Settings, forget the remembered account, and log out. The demo
+ * offers to leave it in place of both.
+ */
 function Menu({
   onSettings,
   signingOut,
@@ -339,6 +356,7 @@ function Menu({
   onSignOut,
   remembered,
   onForget,
+  onLeaveDemo,
   onClose,
 }: {
   onSettings(): void
@@ -347,6 +365,7 @@ function Menu({
   onSignOut(): void
   remembered?: string
   onForget(): void
+  onLeaveDemo?(): void
   onClose(): void
 }) {
   const styles = useStyles()
@@ -371,16 +390,22 @@ function Menu({
           disabled={signingOut}
           onPress={onSettings}
         />
-        {remembered && (
-          <MenuItem
-            icon="user-unfollow"
-            label={copy.forget(remembered)}
-            disabled={signingOut}
-            onPress={onForget}
-          />
+        {onLeaveDemo ? (
+          <MenuItem icon="logout" label={copy.leaveDemo} onPress={onLeaveDemo} />
+        ) : (
+          <>
+            {remembered && (
+              <MenuItem
+                icon="user-unfollow"
+                label={copy.forget(remembered)}
+                disabled={signingOut}
+                onPress={onForget}
+              />
+            )}
+            <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
+            {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
+          </>
         )}
-        <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
-        {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
       </View>
     </View>
   )
@@ -390,6 +415,7 @@ const useStyles = themedStyles(({ color, shadow }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
   pageBody: { flexGrow: 1, paddingHorizontal: layout.pageSide, gap: space[24] },
+  demo: { alignItems: "center" },
   menuLayer: { ...StyleSheet.absoluteFill, zIndex: layer.overlay },
   menu: {
     position: "absolute",

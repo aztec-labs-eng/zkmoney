@@ -1,6 +1,6 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
-import { Alert, Linking, StyleSheet, View } from "react-native"
+import { Alert, Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   Announced,
   Avatar,
@@ -15,6 +15,7 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
+import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
 import { debugText, failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import type { SignInRoute } from "../../logic/passkey/passkey"
@@ -38,13 +39,23 @@ interface Props {
   onAnotherPasskey(): void
   /** Forgets the remembered account, so the phone greets nobody. */
   onForget(): void
+  /** Opens the demo, from the sheets that offer it. */
+  onDemo?(): void
 }
 
 /**
  * The app's own sheet over Wallet, for a way in that waits on the person: the remembered account's
  * Welcome back, a passkey that opens no wallet, and a first run's log in and sign-up.
  */
-export function WayInSheet({ sheet, route, dataStayed, onLogIn, onAnotherPasskey, onForget }: Props) {
+export function WayInSheet({
+  sheet,
+  route,
+  dataStayed,
+  onLogIn,
+  onAnotherPasskey,
+  onForget,
+  onDemo,
+}: Props) {
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
   const create = () => Alert.alert(copy.signUp.title, copy.signUp.body)
@@ -149,9 +160,19 @@ export function WayInSheet({ sheet, route, dataStayed, onLogIn, onAnotherPasskey
   }
   return (
     <Sheet>
-      {head}
+      {onDemo && DEMO_ENTRY.kind === "hold" ? (
+        // Nothing shows the hold: the App Review notes describe it.
+        <Pressable accessible={false} delayLongPress={DEMO_ENTRY.ms} onLongPress={onDemo}>
+          {head}
+        </Pressable>
+      ) : (
+        head
+      )}
       <View style={styles.actions}>
         {actions}
+        {onDemo &&
+          DEMO_ENTRY.kind === "link" &&
+          links(<TextButton key="demo" label={copy.demo} onPress={onDemo} />)}
         {closed && (
           <Text variant="caption" tone="secondary" align="center">
             {copy.closed}

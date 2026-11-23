@@ -258,5 +258,6 @@ export function createDemoEngineClient(clock: DemoClock = realClock): EngineClie
     requestCreating: async () => ({ ok: false, failure: REFUSED }),
     passkeyDomain: undefined,
     signInWithPasskey: async () => ({ ok: false, failure: REFUSED }),
+    demo: true,
   }
 }

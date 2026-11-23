@@ -36,6 +36,8 @@ export const copy = {
   unavailable: "This build can't ask for a passkey yet.",
   /** A development build that signs in with a test passkey's recorded answer. */
   testPasskey: "Development build: signs in with the test passkey.",
+  /** The demo's link, when the way in offers one in place of the hold on the title. */
+  demo: "Try the demo",
   /** After a sign-out whose delete failed. */
   dataStayed: "You're logged out, but the app couldn't remove the account's data from this phone.",
 }
