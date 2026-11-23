@@ -99,7 +99,7 @@ import {
 import { rotationExecutor } from "../features/broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "../features/broadcasts/slotExecutor"
 import { resolveTagForCommit } from "../features/contacts/registryResolution"
-import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/registration/movedAccountCatchUp"
+import { movedAccountCatchUp } from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "../features/deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "../features/deposit/bridgeChains"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"

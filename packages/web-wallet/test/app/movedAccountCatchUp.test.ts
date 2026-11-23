@@ -22,7 +22,7 @@ import {
   catchUpMovedAccount,
   movedAccountCatchUp,
   type CatchUpDeps,
-} from "@obsidion/wallet-features/engine/registration/movedAccountCatchUp"
+} from "@obsidion/wallet-features/engine/identity/movedAccountCatchUp"
 import { isGateCancelled } from "@obsidion/wallet-features/engine/identity/ceremonyGate"
 import { isCommittedFailure } from "@obsidion/wallet-features/engine/identity/passkeyAccount"
 import { SessionChangedError } from "../../src/platform/auth/sessionErrors"

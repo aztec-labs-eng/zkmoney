@@ -23,7 +23,7 @@ import {
   type WalletIdentity,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { markMovedAccount, movedAccount, sameAddress } from "../identity/movedAccount"
+import { markMovedAccount, movedAccount, sameAddress } from "./movedAccount"
 import {
   accountSaved,
   adoptRecoveredAccount,
@@ -33,7 +33,7 @@ import {
   type AdoptedKey,
   type AdoptionAuth,
   type SignInDeps,
-} from "../identity/passkeyAccount"
+} from "./passkeyAccount"
 
 type ValueOf<S> = S extends Service<infer V> ? V : never
 type ObsidionWallet = ValueOf<TransferScanDeps["wallet"]>
