@@ -87,15 +87,12 @@ const reader = {
   readAuthKeysCounted: async (account: string) => h.authKeys(account),
 }
 const published = { catalog: CATALOG as unknown[] }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({
-    reader,
-    registry: REGISTRY,
-    rollupVersion: "1",
-    catalog: published.catalog,
-  }),
-  generationFactories: () => [ACTIVE_FACTORY, PREVIOUS_FACTORY],
-}))
+const oxideGenerations = async () => ({
+  reader,
+  registry: REGISTRY,
+  rollupVersion: "1",
+  catalog: published.catalog,
+})
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   createOxideL1Reader: () => reader,
@@ -147,7 +144,11 @@ const oxideTuple = async () => ({
   registry: `0x${"22".repeat(20)}`,
   ensDomain: "zkmoney.eth",
 })
-const page = { config: { rpId: "localhost" }, chain: fakeReads({ oxideTuple }) } as never
+const page = {
+  config: { rpId: "localhost" },
+  chain: fakeReads({ oxideTuple }),
+  oxideGenerations,
+} as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,
   reach: "unknown" as const,

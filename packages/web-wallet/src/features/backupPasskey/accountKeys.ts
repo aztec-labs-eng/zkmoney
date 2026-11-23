@@ -24,7 +24,6 @@ import {
   authenticatorFor,
   type AuthenticatorRecord,
 } from "../../platform/auth/WebPasskeyIdentityMap"
-import { loadOxideGenerations } from "../registration/oxideGenerations"
 import type { AccountHistory } from "./accountHistory"
 import type { backupAddReleases } from "./backupAddTime"
 
@@ -73,7 +72,7 @@ async function readAccountKeys(
     own.wallet.ready(signal),
     own.contractService.ready(signal),
   ])
-  const generations = await loadOxideGenerations(wallet, contractService, page)
+  const generations = await page.oxideGenerations(wallet, contractService)
   const bootstrap = deriveBootstrapKey(keys.secretKey).address
   const session = (await keys.authProvider.getPubkeys())
     .map((part) => part.toString("hex"))

@@ -89,10 +89,6 @@ vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
   l1PublicClient: () => fakes.client,
 }))
-vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
-  loadOxideGenerations: fakes.generations,
-}))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/front-core")>()),
   observeSipas: fakes.observe,
@@ -188,7 +184,10 @@ const sponsors = { context: async () => fakes.sponsor as never }
 /** A test session whose page serves every token through the suite's fake token service. */
 const openSession: typeof openTestSession = (values) => {
   const session = openTestSession(values)
-  Object.assign(session.page, { tokenServices: () => ({ ready: async () => fakes.tokenService }) })
+  Object.assign(session.page, {
+    tokenServices: () => ({ ready: async () => fakes.tokenService }),
+    oxideGenerations: fakes.generations,
+  })
   return session
 }
 

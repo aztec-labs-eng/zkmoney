@@ -64,13 +64,6 @@ vi.mock("../../../src/features/backupPasskey/backupMoveTokens", () => ({
   moveCap: async (_reads: unknown, token: string) =>
     h.caps[token === SAVINGS_L2 ? SAVINGS_PORTAL : h.feeTuple.portal!] ?? 10n ** 19n,
 }))
-vi.mock("../../../src/features/registration/oxideGenerations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/features/registration/oxideGenerations")>()),
-  loadOxideGenerations: async () => ({
-    rollupVersion: "7",
-    admissibleRollupVersions: new Set(["6", "7"]),
-  }),
-}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSpendShape: h.shape,
@@ -245,6 +238,8 @@ beforeEach(() => {
     auth: fakeAuth(),
     contractService: { contracts: true },
     sponsors: { context: h.sponsor as never },
+    oxideGenerations: async () =>
+      ({ rollupVersion: "7", admissibleRollupVersions: new Set(["6", "7"]) } as never),
   })
   Object.assign(session.page, {
     tokenServices: (account: unknown, l2Token: string) => ({

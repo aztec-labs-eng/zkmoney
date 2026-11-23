@@ -72,9 +72,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
   deriveBootstrapKey: () => ({ address: BOOTSTRAP }),
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => GENERATIONS,
-}))
 vi.mock("../../../src/platform/auth/WebPasskeyIdentityMap", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/platform/auth/WebPasskeyIdentityMap")>()),
   authenticatorFor: (_map: string | null, pubkeyHex: string) => h.authenticators[pubkeyHex],
@@ -279,7 +276,11 @@ let release: Store<QueryState<BackupAddRelease>>
 /** The sponsored-rail query's answer. */
 const answer = (value: RegistrationPending | false) =>
   ({ status: "ready", value, refreshing: false } as const)
-const chain = () => ({ wallet: h.obsidionWallet, contractService: {} })
+const chain = () => ({
+  wallet: h.obsidionWallet,
+  contractService: {},
+  oxideGenerations: async () => GENERATIONS as never,
+})
 
 beforeEach(async () => {
   backend = memoryBackend()

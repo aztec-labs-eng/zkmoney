@@ -37,7 +37,6 @@ import {
 } from "@obsidion/sdk"
 import { getWebOxideToken } from "../../config/classArtifacts"
 import { usdAtomicFloor } from "../../ui/format"
-import { loadOxideGenerations } from "../registration/oxideGenerations"
 import { unlockedSessionKeys } from "../registration/registrationResume"
 import { l2TokenService } from "@obsidion/wallet-features/token/l2TokenService"
 import { backupMoveTokens, moveCap } from "./backupMoveTokens"
@@ -800,7 +799,7 @@ async function namedOnL1(
   l2Address: string,
 ): Promise<boolean> {
   const contractService = await session.contractService.ready()
-  const generations = await loadOxideGenerations(wallet, contractService, session.page)
+  const generations = await session.page.oxideGenerations(wallet, contractService)
   const outcome = await resolveOxideIdentity(
     { ...generations, admissibleRollupVersions: new Set([generations.rollupVersion]) },
     deriveBootstrapKey(secretKey).address,

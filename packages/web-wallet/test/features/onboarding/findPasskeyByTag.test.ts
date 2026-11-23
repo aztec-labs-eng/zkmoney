@@ -55,21 +55,18 @@ const identityReader = {
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: vi.fn(async () => ({
-    reader: identityReader,
-    registry: `0x${"22".repeat(20)}`,
-    rollupVersion: "1",
-    catalog: [
-      {
-        fpcAddress: `0x${"0b".repeat(32)}`,
-        accountFactory: FACTORY,
-        namePortal: `0x${"11".repeat(19)}ee`,
-        rollupVersion: "1",
-      },
-    ],
-  })),
-  generationFactories: () => [FACTORY],
+const loadOxideGenerations = vi.fn(async () => ({
+  reader: identityReader,
+  registry: `0x${"22".repeat(20)}`,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: FACTORY,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({
   requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
@@ -96,7 +93,6 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 
 const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
 const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/engine/identity/passkeyAccount"
 )
@@ -122,7 +118,11 @@ const ELSEWHERE = `0x${"cc".repeat(32)}`
 const REGISTRY = `0x${"22".repeat(20)}`
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
 const chain = fakeReads({ oxideTuple: async () => tuple })
-const page = { config: { rpId: "localhost" }, chain } as never
+const page = {
+  config: { rpId: "localhost" },
+  chain,
+  oxideGenerations: loadOxideGenerations,
+} as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),

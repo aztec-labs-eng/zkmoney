@@ -118,7 +118,6 @@ type WebCatchUpSession = Pick<
 /** The web's adapters, with the chain reads and the page's writes faked. */
 const deps: CatchUpDeps<WebCatchUpSession> = {
   sessionKeys: async () => h.unlocked as OnboardingKeys | undefined,
-  generations: h.generations,
   readAuthKeys: (_page, account) => h.authKeys(account),
   savedRotations: (session) => savedRotations(rotationView(session).get()),
   stillCommitted,
@@ -216,6 +215,7 @@ async function open(state: Rotations = []) {
   session = openTestSession({
     auth: fakeAuth(),
     backupRotations: { view: rotations.readonly },
+    oxideGenerations: h.generations,
   })
   snapshot = await giveAccountRecord(accountSaved(OLD), session)
   await setIdentity({ address: OLD, handle: "alice" })
