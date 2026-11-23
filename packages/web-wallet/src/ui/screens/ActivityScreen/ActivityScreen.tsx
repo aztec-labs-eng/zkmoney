@@ -7,6 +7,7 @@ import {
   transferPages,
   bestEffort,
   formatDateLabel,
+  mergedRows,
   savingsCsv,
   selectActivity,
   type ActivityCsvToken,
@@ -29,7 +30,6 @@ import {
 } from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../../activity/ActivityRow/ActivityRow"
 import { PageEnd, pagedItems } from "../../activity/pagedRows/pagedRows"
-import { mergedRows } from "../../activity/feedSources"
 import { ActivityListSkeleton } from "../../Skeletons"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"

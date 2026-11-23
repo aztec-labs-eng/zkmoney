@@ -19,6 +19,7 @@ import {
   ensContactNames,
   liveStore,
   memoryStore,
+  mergedRows,
   notificationStamps,
   oldVersionWithdrawalTask,
   payerApprovals,
@@ -168,13 +169,7 @@ import { stillCommitted } from "../session/stillCommitted"
 import { acrossBridge } from "../session/walletChains"
 import { getL1Clients } from "../session/l1Wallet"
 import { contractAddresses } from "../session/contractAddresses"
-import {
-  activityReads,
-  contactActivity,
-  feedBase,
-  feedSources,
-  mergedRows,
-} from "../ui/activity/feedSources"
+import { activityReads, contactActivity, feedBase, feedSources } from "../ui/activity/feedSources"
 import { backupReports } from "./backupReports"
 import { walletOpenedReport } from "./walletOpenedReport"
 import { withdrawReports } from "./withdrawReports"

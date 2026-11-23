@@ -1,6 +1,7 @@
 import { useMemo } from "react"
 import {
   balanceToMove,
+  mergedRows,
   selectFeed,
   type Feed,
   type FeedSources,
@@ -20,7 +21,7 @@ import { useOldVersionHoldings } from "../../features/migration/oldVersionBalanc
 import { usePolledChainSeconds } from "../../features/paylink/chainTime"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
-import { feedSources, mergedRows } from "./feedSources"
+import { feedSources } from "./feedSources"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
