@@ -14,7 +14,7 @@ import {
   type Session,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { loadArrivalGrid } from "../deposit/depositArrival"
+import { loadArrivalGrid } from "../deposit/arrivalGrid"
 import { etaLabel } from "../withdraw/WithdrawalSpeedPicker"
 import { useSession } from "../../session/session"
 

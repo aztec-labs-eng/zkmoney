@@ -22,6 +22,7 @@ import {
   type PrimedReads,
   createSignupStash,
 } from "@obsidion/front-core"
+import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
 import { browserAuthErrors, browserIdentityMap } from "../../src/platform/browserPlatform"
 import type { Page } from "../../src/app/sessionDeps"
@@ -207,7 +208,15 @@ export function testPage(
     ...wallet,
     contractService: never("contractService"),
     manifestGate: never("manifestGate"),
-    capacity: capacityRegistry(config, wallet.wallet, query),
+    capacity: capacityRegistry(
+      {
+        l1Client: () => l1PublicClient(config),
+        preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
+        sandbox: config.network === Network.SANDBOX,
+      },
+      wallet.wallet,
+      query,
+    ),
     activeTab: { attempts: 0 },
     tokenServices: pageTokenServices(wallet.wallet),
     chainClock: chainClock(query, wallet.wallet),

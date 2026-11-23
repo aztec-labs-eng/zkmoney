@@ -5,12 +5,12 @@
  */
 import {
   portalCapacityKey,
+  type ChainFacts,
   type PortalCapacityKey,
   type PortalCapacityStore,
   type Session,
 } from "@obsidion/front-core"
 import { bridgeByToken, bridgeUnderlying } from "@obsidion/core/oxide"
-import type { PageFacts } from "../../session/pageChain"
 
 /**
  * The shared store for one capacity bucket. Pass the portal a deposit was made to (it may differ from the active
@@ -28,7 +28,7 @@ export function depositCapacityStore(
  * the pinned deployment has no bridge for throws.
  */
 export async function activeCapacityKey(
-  { chain }: PageFacts,
+  { chain }: { chain: Pick<ChainFacts, "oxideTuple" | "oxideDeployment"> },
   rowToken?: string,
 ): Promise<PortalCapacityKey> {
   if (!rowToken) {

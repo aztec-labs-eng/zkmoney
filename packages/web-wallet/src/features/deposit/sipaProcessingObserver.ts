@@ -1,5 +1,5 @@
 /**
- * The web wallet's pending-deposit processing observer: each funded, unswept deposit is read against its own portal
+ * The page's pending-deposit processing observer: each funded, unswept deposit is read against its own portal
  * through the shared capacity registry. The UI capture replaces this module to drive capacity states without a chain.
  */
 import {
@@ -10,15 +10,12 @@ import {
   type SipaProcessingObserver,
   type Session,
 } from "@obsidion/front-core"
-import { isDemoMode } from "../../dev/demoFlag"
 import { depositCapacityStore } from "./capacityStore"
 
-/** Undefined in demo mode, which has no L1 chain to read. */
 export function sipaProcessingObserver(
   page: Pick<Session["page"], "config" | "chain" | "capacity">,
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
-): SipaProcessingObserver | undefined {
-  if (import.meta.env.DEV && isDemoMode()) return undefined
+): SipaProcessingObserver {
   const { config, chain } = page
   return createSipaProcessingObserver({
     deposits,
