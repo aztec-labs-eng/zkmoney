@@ -39,7 +39,7 @@ import { useOldVersionHoldings } from "../migration/useOldVersionHoldings"
 import { useUpgradeLock } from "../migration/useUpgradeLock"
 import { gatedLinks } from "./backupEntryGate"
 import { useWithdrawals } from "../withdraw/useWithdrawals"
-import { moveCount, readMoveBalances, type MoveBalance } from "./backupMoveTokens"
+import { moveCount, readMoveBalances, spendShapes, type MoveBalance } from "./backupMoveTokens"
 
 /** What the entry reads off the chain before it can be pressed. */
 export interface ChainFacts {
@@ -123,7 +123,7 @@ export async function readChainReads(
         throw err
       }),
     ),
-    readMoveBalances(chain, wallet, contractService, keys.account.getAddress()),
+    readMoveBalances(chain, spendShapes(wallet, contractService, keys.account.getAddress())),
   ])
   return { funding, ...main!, others }
 }

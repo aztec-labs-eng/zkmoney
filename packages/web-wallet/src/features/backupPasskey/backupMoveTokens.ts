@@ -36,21 +36,22 @@ export interface MoveBalance {
   cap: bigint
 }
 
-/** Each balance a backup add moves out of `owner`, Main Account's first. */
+/** How `owner` holds each token, read off its notes in `wallet`. */
+export const spendShapes =
+  (wallet: ObsidionWallet, contractService: ContractService, owner: AztecAddress) =>
+  (token: string): Promise<SpendShape> =>
+    getOxideToken(wallet, contractService, token).then((oxide) =>
+      readSpendShape(wallet, oxide, owner),
+    )
+
+/** Each balance a backup add moves, as `shapeOf` reads it, Main Account's first. */
 export async function readMoveBalances(
   reads: PageChain,
-  wallet: ObsidionWallet,
-  contractService: ContractService,
-  owner: AztecAddress,
+  shapeOf: (token: string) => Promise<SpendShape>,
 ): Promise<MoveBalance[]> {
   return Promise.all(
     (await backupMoveTokens(reads)).map(async (token) => {
-      const [shape, cap] = await Promise.all([
-        getOxideToken(wallet, contractService, token).then((oxide) =>
-          readSpendShape(wallet, oxide, owner),
-        ),
-        moveCap(reads, token),
-      ])
+      const [shape, cap] = await Promise.all([shapeOf(token), moveCap(reads, token)])
       return { token, shape, cap }
     }),
   )
