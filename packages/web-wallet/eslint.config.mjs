@@ -62,7 +62,6 @@ export default migrated({
     "src/features/invite/InviteFriendRow.tsx",
     "src/features/onboarding/InvitationChrome.tsx",
     "src/features/onboarding/OnboardingCard.tsx",
-    "src/features/onboarding/steps/ClaimReviewStep.tsx",
     "src/features/onboarding/steps/ClaimTagModal.tsx",
     "src/features/onboarding/steps/GoldenTicketHead.tsx",
     "src/features/onboarding/steps/LandingFeatureCards.tsx",
