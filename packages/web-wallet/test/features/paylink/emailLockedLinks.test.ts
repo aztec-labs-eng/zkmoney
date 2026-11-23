@@ -11,12 +11,14 @@ const { createSponsoredLink, decodeLink, EmailPaylinkUnsupportedError } = await 
   "../../../src/features/paylink/sponsoredPaylink"
 )
 const { demoClaimFragments } = await import("../../../src/dev/demoFixtures")
+const { pageShortLinkDeps } = await import("../../../src/app/shortLinkDeps")
+const page = { config, shortLinkDeps: pageShortLinkDeps() }
 
 describe("email-locked links", () => {
   it("decodeLink refuses an email link by its paylink type and decodes a direct one", () => {
     const { direct, email } = demoClaimFragments()
-    expect(() => decodeLink(config, email)).toThrow(EmailPaylinkUnsupportedError)
-    expect(decodeLink(config, direct)).toMatchObject({ fragment: direct, flavor: "direct" })
+    expect(() => decodeLink(page, email)).toThrow(EmailPaylinkUnsupportedError)
+    expect(decodeLink(page, direct)).toMatchObject({ fragment: direct, flavor: "direct" })
   })
 
   it("createSponsoredLink refuses an email lock before any work, and lets a direct link through", async () => {

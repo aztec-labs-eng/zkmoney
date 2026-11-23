@@ -1,50 +1,65 @@
 import { useEffect, useRef, useState } from "react"
-import { decodePaylinkInline, encodeLinkFragment, LinkKind, Network } from "@obsidion/sdk"
-import { zkMoneyLinkHostEnabled } from "../config/features"
-import { requestLinkOrigin } from "./requests/requestLinkCreation"
+import type { Network } from "@obsidion/core/constants"
 
-/** The zk.money apex for this network, once it routes short links. */
-function apex(network: Network): string | undefined {
-  if (!zkMoneyLinkHostEnabled) return undefined
-  return network === Network.MAINNET ? "https://zk.money" : "https://staging.zk.money"
+/**
+ * What the short-link builders run of the SDK's link codec and of the front they build for. A front
+ * builds one at its composition point and hands it over on its page.
+ */
+export interface ShortLinkDeps {
+  /** The page's origin: a full link opens on it, and so does a short one the apex doesn't route. */
+  origin: string
+  /** Whether the zk.money apex routes short links. */
+  linkHost: boolean
+  /** The origin a request link opens on, while the apex doesn't route short links. */
+  requestOrigin(network: Network): string
+  /** A short link's fragment for its seed: the SDK's `encodeLinkFragment` of that kind. */
+  linkFragment(kind: "paylink" | "request", seed: Uint8Array): string
+  /** The SDK's paylink codec, which throws on a fragment that is not a paylink. */
+  decodePaylinkInline(fragment: string): { seed?: Uint8Array }
 }
 
-function seedOf(fragment: string): Uint8Array | undefined {
+/** The zk.money apex for this network, once it routes short links. */
+function apex(links: ShortLinkDeps, network: Network): string | undefined {
+  if (!links.linkHost) return undefined
+  return network === "mainnet" ? "https://zk.money" : "https://staging.zk.money"
+}
+
+function seedOf(links: ShortLinkDeps, fragment: string): Uint8Array | undefined {
   try {
-    return decodePaylinkInline(fragment).seed
+    return links.decodePaylinkInline(fragment).seed
   } catch {
     return undefined
   }
 }
 
-function shortPaylinkUrl(seed: Uint8Array, network: Network): string {
-  const short = encodeLinkFragment(LinkKind.Paylink, seed)
-  const host = apex(network)
-  return host ? `${host}/p#${short}` : `${location.origin}/link#${short}`
+function shortPaylinkUrl(links: ShortLinkDeps, seed: Uint8Array, network: Network): string {
+  const short = links.linkFragment("paylink", seed)
+  const host = apex(links, network)
+  return host ? `${host}/p#${short}` : `${links.origin}/link#${short}`
 }
 
 /** The full link a paylink row stores, which refunds, migration and status reads decode. */
-export function paylinkRowUrl(fragment: string): string {
-  return `${location.origin}/link#${fragment}`
+export function paylinkRowUrl(links: ShortLinkDeps, fragment: string): string {
+  return `${links.origin}/link#${fragment}`
 }
 
 /** The URL to share for a row's stored full link: its short link, or the link as stored. */
-export function paylinkRowShareUrl(stored: string, network: Network): string {
-  const seed = seedOf(stored.slice(stored.indexOf("#") + 1))
-  return seed ? shortPaylinkUrl(seed, network) : stored
+export function paylinkRowShareUrl(links: ShortLinkDeps, stored: string, network: Network): string {
+  const seed = seedOf(links, stored.slice(stored.indexOf("#") + 1))
+  return seed ? shortPaylinkUrl(links, seed, network) : stored
 }
 
 /** The URL to share for a paylink fragment: the short link when the fragment carries its seed. */
-export function paylinkShareUrl(fragment: string, network: Network): string {
-  const seed = seedOf(fragment)
-  return seed ? shortPaylinkUrl(seed, network) : `${location.origin}/link#${fragment}`
+export function paylinkShareUrl(links: ShortLinkDeps, fragment: string, network: Network): string {
+  const seed = seedOf(links, fragment)
+  return seed ? shortPaylinkUrl(links, seed, network) : `${links.origin}/link#${fragment}`
 }
 
 /** No tag in the path: a path reaches the host and link-preview bots, and the payload names the payee. */
-export function shortRequestUrl(seed: Uint8Array, network: Network): string {
-  const fragment = encodeLinkFragment(LinkKind.Request, seed)
-  const host = apex(network)
-  return host ? `${host}/r#${fragment}` : `${requestLinkOrigin(network)}/request#${fragment}`
+export function shortRequestUrl(links: ShortLinkDeps, seed: Uint8Array, network: Network): string {
+  const fragment = links.linkFragment("request", seed)
+  const host = apex(links, network)
+  return host ? `${host}/r#${fragment}` : `${links.requestOrigin(network)}/request#${fragment}`
 }
 
 /** How often a short link that isn't on chain yet is looked up again. */

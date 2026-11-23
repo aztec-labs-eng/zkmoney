@@ -363,7 +363,7 @@ export function openClaimFlow(
       )
       let link: PaymentLink
       try {
-        link = seededLink(session.page.config, fragment)
+        link = seededLink(session.page, fragment)
       } catch {
         // A fragment that doesn't decode has nothing to prompt for.
         clearClaimStash(tabStash, fragment)

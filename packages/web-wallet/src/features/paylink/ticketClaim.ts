@@ -12,7 +12,6 @@ import {
   type Task,
   type Session,
 } from "@obsidion/front-core"
-import type { WebWalletConfig } from "../../config/env"
 import { decodePaylinkInline } from "@obsidion/sdk"
 import { claimVerdictNow } from "../actionGate"
 import { retryableFailure } from "@obsidion/wallet-features/operations/operations"
@@ -30,7 +29,7 @@ import { tabStash } from "../../platform/storage/tabStash"
 import type { EmailClaimOwner } from "./emailClaim"
 import { seededLink } from "./linkStatus"
 import { linkClaimed, type PaylinkSession, type SponsoredPaylinkDeps } from "./sponsoredPaylink"
-import type { ReadyPaylinkDeps } from "./sponsoredPaylink"
+import type { LinkPage, ReadyPaylinkDeps } from "./sponsoredPaylink"
 import { ticketSignupContinuation, type TicketActivation } from "./ticketContinuation"
 import type { PaymentLink } from "./types"
 
@@ -149,9 +148,9 @@ export const TICKET_CLAIM_IO = {
   showFailure: showClaimFailure,
 }
 
-export function linkOf(config: WebWalletConfig, fragment: string): PaymentLink | null {
+export function linkOf(page: LinkPage, fragment: string): PaymentLink | null {
   try {
-    return seededLink(config, fragment)
+    return seededLink(page, fragment)
   } catch {
     return null
   }
@@ -204,7 +203,7 @@ export function ticketClaim(
       const signup = () =>
         ticketSignupContinuation(own, fragment, address, burns())?.activation.state
       const activation = signup()
-      const link = linkOf(own.page.config, fragment)
+      const link = linkOf(own.page, fragment)
       const ready = activation === "ready" && link !== null
       const chainNow = ready
         ? await bestEffort(

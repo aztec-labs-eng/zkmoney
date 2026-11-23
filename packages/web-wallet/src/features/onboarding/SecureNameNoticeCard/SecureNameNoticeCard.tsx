@@ -161,7 +161,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const publishStalled = useRegistrationPublishStalled(record)
   // Whether this page is claiming the stashed link, for a ticket-funded name, or will on its own.
   const stashed = peekClaimStash(tabStash)
-  const stashedLink = stashed === null ? null : linkOf(config, stashed)
+  const stashedLink = stashed === null ? null : linkOf(session.page, stashed)
   const claims = useStore(session.claims.state)
   const claimRunning = stashed !== null && claims.running.has(stashed)
   const operations = useStore(session.operations.view, (view) => view.records)
@@ -199,7 +199,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         ? ticketClaimView(
             ticketClaimGate({
               activation: ticket.state,
-              link: linkOf(config, ticket.stash.fragment),
+              link: linkOf(session.page, ticket.stash.fragment),
               chainNow,
               open: claimOpen,
             }),

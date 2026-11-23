@@ -257,7 +257,7 @@ test("phone claim notification opens the stored claim transaction, including no-
           const { demoClaimFragments } = await import("/src/dev/demoFixtures.ts")
           const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
           const { captureSession } = await import("/scripts/ui-capture/fixtures/control.ts")
-          return decodeLink(captureSession().page.config, demoClaimFragments().direct).txHash
+          return decodeLink(captureSession().page, demoClaimFragments().direct).txHash
         })
         await prompt.getByRole("button", { name: "Accept", exact: true }).click()
         const working = page.getByRole("dialog", { name: "Claiming payment", exact: true })
@@ -403,7 +403,7 @@ test("prepared creator link opens pending details and settles in the same sheet"
       const preparedHash = await page.evaluate(async (url) => {
         const { decodeLink } = await import("/scripts/ui-capture/fixtures/paylinks.ts")
         const { captureSession } = await import("/scripts/ui-capture/fixtures/control.ts")
-        return decodeLink(captureSession().page.config, new URL(url).hash.slice(1)).txHash
+        return decodeLink(captureSession().page, new URL(url).hash.slice(1)).txHash
       }, pending.paylink)
       assert.equal(preparedHash, undefined)
       await page.waitForFunction(async () => (await (await import("/scripts/ui-capture/fixtures/paylinks.ts")).capturePaylinkRows()).some((row) => row.kind === "paylink-create" && row.status === "success"))

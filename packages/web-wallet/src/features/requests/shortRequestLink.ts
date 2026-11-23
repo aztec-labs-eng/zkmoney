@@ -194,7 +194,9 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     link = links.get(code.requestId) ?? { key: randomLinkKey(), status: "idle" }
     links.set(code.requestId, link)
   }
-  const url = link ? shortRequestUrl(link.key.seed, session.network) : code?.url
+  const url = link
+    ? shortRequestUrl(session.page.shortLinkDeps, link.key.seed, session.network)
+    : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
 
@@ -218,7 +220,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
             .then(() =>
               session.requests.setShortLink(
                 requestId,
-                shortRequestUrl(current.key.seed, session.network),
+                shortRequestUrl(session.page.shortLinkDeps, current.key.seed, session.network),
               ),
             )
             .catch((e: unknown) => console.warn("[request] short link not saved:", e))

@@ -21,8 +21,8 @@ import {
   type PrimedReads,
 } from "@obsidion/front-core"
 import { browserHost } from "../../src/app/browserHost"
+import { pageShortLinkDeps } from "../../src/app/shortLinkDeps"
 import type { Page } from "../../src/app/sessionDeps"
-import type { BrowserPlatform } from "../../src/platform/browserPlatform"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
 import { openL1Wallet } from "../../src/session/l1Wallet"
 import { pageSponsors } from "../../src/features/registration/sponsorAccounts"
@@ -124,13 +124,13 @@ export const testWagmi = createConfig({
 export const defaultConfig = (globalThis as { [TEST_CONFIG]?: WebWalletConfig })[TEST_CONFIG]!
 
 /**
- * The page's platform, built on its first read: a suite that stubs a module its host names and
- * never reaches the host never builds it.
+ * A page's input, built on its first read: a suite that stubs a module or global it names and
+ * never reaches its domain never builds it.
  */
-function lazyPlatform(build: () => BrowserPlatform): BrowserPlatform {
-  let built: BrowserPlatform | undefined
-  return new Proxy({} as BrowserPlatform, {
-    get: (_, key) => (built ??= build())[key as keyof BrowserPlatform],
+function lazy<T extends object>(build: () => T): T {
+  let built: T | undefined
+  return new Proxy({} as T, {
+    get: (_, key) => (built ??= build())[key as keyof T],
   })
 }
 
@@ -190,7 +190,7 @@ export function testPage(
     preparedTicket: createPreparedTicket(noirWasm),
     ticketOffer: pageTicketOffer(query, config),
     theme,
-    platform: lazyPlatform(() => ({
+    platform: lazy(() => ({
       ...browserHost(),
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
@@ -200,6 +200,7 @@ export function testPage(
       startedAt: performance.timeOrigin,
       theme,
     })),
+    shortLinkDeps: lazy(pageShortLinkDeps),
     switchTo: () => {
       throw new Error("testPage switches no session")
     },

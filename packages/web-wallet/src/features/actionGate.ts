@@ -20,12 +20,8 @@ import { upgradeLockNow, useUpgradeLock } from "./migration/upgradeLock"
 import { balanceMovingNow, type BackupRotations } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../session/session"
-import {
-  openMigrationDialog,
-  upgradeStatus,
-  useUpgradeStatus,
-  type UpgradeState,
-} from "./migration/migrationDialog"
+import { openMigrationDialog, upgradeStatus, useUpgradeStatus } from "./migration/migrationDialog"
+import type { UpgradeState } from "./migration/upgradeState"
 import { useWithdrawableSources } from "./migration/oldVersionWithdraw"
 import { useNameClaimPending, useRegistrationDepositOwed } from "./registration/openRegistration"
 import { useSponsoredRailPending } from "./registration/sponsoredRailReadiness"

@@ -191,7 +191,7 @@ function TxRow({ item }: { item: RowItem }) {
                     actionStyle: gradient,
                     onClick: () =>
                       host.shareLink(
-                        paylinkRowShareUrl(row.paylink!, host.network),
+                        paylinkRowShareUrl(host.shortLinkDeps, row.paylink!, host.network),
                         fmt(copy.shareText, { amount: figure }),
                       ),
                   }
@@ -199,7 +199,10 @@ function TxRow({ item }: { item: RowItem }) {
                     title: host.copiedLinkId === row.id ? copy.action.copied : copy.action.copyLink,
                     actionStyle: gradient,
                     onClick: () =>
-                      host.copyLink(row.id, paylinkRowShareUrl(row.paylink!, host.network)),
+                      host.copyLink(
+                        row.id,
+                        paylinkRowShareUrl(host.shortLinkDeps, row.paylink!, host.network),
+                      ),
                   },
             ]
           : []),

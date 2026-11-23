@@ -54,6 +54,7 @@ import { useStore } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useContactDirectory } from "../../../session/contacts"
 import { useActionGuard } from "../../../features/actionGate"
+import type { ShortLinkDeps } from "../../../features/shortLinks"
 import { useBalanceMovingPause } from "../../../features/backupPasskey/balanceMovingPause"
 import { RequestDetailModal } from "../../../features/contacts/RequestDetailModal/RequestDetailModal"
 import { declineRequestById } from "../../../features/contacts/requestActions"
@@ -198,6 +199,8 @@ export interface ActivityHost {
   copyLink(id: string, url: string): void
   /** The page's network, which names the short-link host. */
   network: Network
+  /** What the short-link builders run of the SDK's link codec and this front. */
+  shortLinkDeps: ShortLinkDeps
   /** The profile's L1. */
   l1ChainId: number
   /** A bridge chain's name from the profile; empty for a chain it does not list. */
@@ -464,6 +467,7 @@ export function ActivityDetailHost({
     shareLink,
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
+    shortLinkDeps: session.page.shortLinkDeps,
     l1ChainId: session.page.config.l1ChainId,
     chainName: (chainId) =>
       acrossBridge(session.page.config)?.chains.find((c) => c.chainId === chainId)?.name ?? "",

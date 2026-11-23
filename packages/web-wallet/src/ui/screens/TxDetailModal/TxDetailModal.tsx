@@ -331,7 +331,11 @@ export function TxDetailModal({
                       "unknown",
                       navigator.share({
                         text: fmt(copy.shareText, { amount: amountFace }),
-                        url: paylinkRowShareUrl(row.paylink!, session.network),
+                        url: paylinkRowShareUrl(
+                          session.page.shortLinkDeps,
+                          row.paylink!,
+                          session.network,
+                        ),
                       }),
                     )
                   }}
@@ -341,9 +345,9 @@ export function TxDetailModal({
                 title={copied ? copy.copied : copy.copyPaylink}
                 leadingIcon={copied ? "check" : "file-copy"}
                 onClick={() =>
-                  void copyText(paylinkRowShareUrl(row.paylink!, session.network)).then(
-                    (copiedLink) => copiedLink && onClose(),
-                  )
+                  void copyText(
+                    paylinkRowShareUrl(session.page.shortLinkDeps, row.paylink!, session.network),
+                  ).then((copiedLink) => copiedLink && onClose())
                 }
               />
             </div>

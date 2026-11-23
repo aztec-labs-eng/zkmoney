@@ -135,8 +135,8 @@ import {
   setUpgradeStatus,
   useMigrationDialogRequest,
   type MigrationDialogReason,
-  type UpgradeState,
 } from "../migrationDialog"
+import type { UpgradeState } from "../upgradeState"
 import { setWithdrawableSources, useOldVersionWithdrawals } from "../oldVersionWithdraw"
 import {
   useSponsoredRailPending,
