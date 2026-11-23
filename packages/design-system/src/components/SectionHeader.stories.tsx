@@ -15,16 +15,9 @@ export const Plain: Story = { args: { title: "Accounts" } }
 /** A group label over a list, as Contacts' "zk.money friends". */
 export const Muted: Story = { args: { title: "zk.money friends", tone: "muted" } }
 
+/** "View all" as a text link (Figma 3256:2391), as Wallet's and Savings' Transactions. */
 export const WithViewAll: Story = {
   args: { title: "Transactions", action: { label: "View all", onClick: () => {} } },
-}
-
-/** "View all" as a text link, as Savings' Transactions. */
-export const WithViewAllLink: Story = {
-  args: {
-    title: "Transactions",
-    action: { label: "View all", onClick: () => {}, style: "link" },
-  },
 }
 
 export const WithAccessory: Story = {

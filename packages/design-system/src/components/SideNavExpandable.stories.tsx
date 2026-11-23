@@ -22,8 +22,8 @@ export const Expanded: Story = {
     ...base,
     children: (
       <>
-        <SideNavItem icon="add-large-line" label="Payments" />
-        <SideNavItem icon="arrow-up-down-line" label="Requests" />
+        <SideNavItem icon="exchange-funds-line" label="Payments" sub />
+        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub count={3} />
       </>
     ),
   },
@@ -36,14 +36,14 @@ export const SubItemSelected: Story = {
     childSelected: true,
     children: (
       <>
-        <SideNavItem icon="add-large-line" label="Payments" selected />
-        <SideNavItem icon="arrow-up-down-line" label="Requests" />
+        <SideNavItem icon="exchange-funds-line" label="Payments" sub selected />
+        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub count={3} />
       </>
     ),
   },
 }
 
-/** Figma 2841:1344: no chevron, the sub-entries always show. */
+/** No chevron: the sub-entries always show. */
 export const NotCollapsible: Story = {
   args: {
     ...base,
@@ -58,10 +58,25 @@ export const NotCollapsible: Story = {
   },
 }
 
+/** Closed with the chevron: the sub-entries hide and the chevron points right. */
+export const Collapsed: Story = {
+  args: {
+    ...base,
+    expanded: false,
+    onExpandedChange: () => {},
+    children: (
+      <>
+        <SideNavItem icon="exchange-funds-line" label="Payments" sub />
+        <SideNavItem icon="arrow-up-down-fill" label="Requests" sub />
+      </>
+    ),
+  },
+}
+
 export const Selected: Story = {
   args: {
     ...base,
     selected: true,
-    children: <SideNavItem icon="add-large-line" label="Payments" />,
+    children: <SideNavItem icon="exchange-funds-line" label="Payments" sub />,
   },
 }

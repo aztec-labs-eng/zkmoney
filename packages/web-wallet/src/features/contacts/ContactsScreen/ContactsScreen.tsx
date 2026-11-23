@@ -4,7 +4,7 @@ import type { ContactRow as DirectoryRow } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import {
   FilterChips,
-  GradientText,
+  EmptyState,
   MenuList,
   MenuListRow,
   PageHeader,
@@ -24,7 +24,6 @@ import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
 import { useSession } from "../../../session/session"
-import emptyArt from "../../../assets/contacts/empty-contacts.webp"
 import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
@@ -156,13 +155,7 @@ export function ContactsScreen() {
             </section>
           </>
         ) : (
-          <div className="ww-empty">
-            <img src={emptyArt} alt="" width={88} height={86} />
-            <GradientText size={18} weight={700}>
-              {copy.emptyTitle}
-            </GradientText>
-            <span>{copy.emptyBody}</span>
-          </div>
+          <EmptyState icon="contacts-book-line" title={copy.emptyTitle} body={copy.emptyBody} />
         )}
       </div>
       {adding && <AddContactSheet onClose={() => setAdding(false)} />}
