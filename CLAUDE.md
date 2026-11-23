@@ -189,7 +189,7 @@ packages/
   contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
   oxide-build/       — Private build-only adapter that prepares the supported subset of the vendored Oxide workspace. It is a graph node, not a runtime library.
   sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
-  wallet-features/   — Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for the web wallet and the mobile app (@obsidion/wallet-features). No React, DOM or browser globals; takes front-core only through `./headless`. Holds no domain yet.
+  wallet-features/   — Each wallet domain's view Selectors, screen flows, Tasks and copy, written once for the web wallet and the mobile app (@obsidion/wallet-features). No React, DOM or browser globals; takes front-core only through `./headless`. Selectors and copy run on the mobile screens in Hermes; flows and Tasks sit in `src/engine/`, import front-core and the sdk, and run in the web wallet and the mobile app's hidden web view, which the Hermes check skips until S9.
   front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
   design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
@@ -261,12 +261,7 @@ the [wallet guidelines](./docs/conventions/wallet-architecture.md#the-engine). I
 holds the browser-only code the browser fronts share, the openers of the PXE store and the wallet
 database over OPFS; `./headless` never reaches it, so a node front loads no OPFS code.
 
-**5. `@obsidion/wallet-features`** — Each wallet domain's view **Selectors**, screen flows,
-**Tasks** and copy, which the web wallet and the mobile app both run, the app in Hermes. It sits on
-front-core, through `./headless` only. It has no React, DOM or browser globals
-and no barrels, and a domain's copy file imports nothing. Its domains keep web-wallet's feature
-ranking, and nothing in it imports web-wallet. It holds no domain yet: each moves in from
-`web-wallet/src/features/`.
+**5. `@obsidion/wallet-features`** — Each wallet domain's view **Selectors**, screen flows, **Tasks** and copy, which the web wallet and the mobile app both run. It sits on front-core, through `./headless` only, and on sdk. Its **Selectors**, copy and pure helpers run on the mobile screens in Hermes, so the Hermes check covers them and they import front-core and sdk for types only. Its flows and **Tasks** live in `src/engine/`: they import front-core's `./headless` and sdk directly, and run in the web wallet and in the mobile app's hidden web view. The Hermes check skips `src/engine/` until S9, whose native PXE removes the hidden web view; the check then covers the whole package again. What differs per front reaches the engine through front-core's `WalletPlatform`. It has no React, DOM or browser globals and no barrels, and a domain's copy file imports nothing. Its domains keep web-wallet's feature ranking, and nothing in it imports web-wallet. Each domain moves in from `web-wallet/src/features/`.
 
 **6. `web-wallet/src/`** — The browser wallet app. Top of the stack — nothing imports from here.
 Its folders follow the guidelines' [Repository structure](./docs/conventions/wallet-architecture.md#repository-structure).
