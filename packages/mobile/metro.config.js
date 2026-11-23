@@ -74,7 +74,20 @@ function withAztecStack(config) {
       return upstream({ ...context, originModulePath: engineOrigin }, moduleName, platform)
     return upstream(context, moduleName, platform)
   }
-  return require("@aztec-foundation/react-native/metro").withAztec(config)
+  const stack = require("@aztec-foundation/react-native/metro").withAztec(config)
+  // Built-ins that Oxide's and labs' code calls at load, which withAztec leaves empty.
+  const atLoad = {
+    module: path.join(__dirname, "src/engine/nodeModule.js"),
+    path: require.resolve("path-browserify"),
+  }
+  const stackResolve = stack.resolver.resolveRequest
+  stack.resolver.resolveRequest = (context, moduleName, platform) => {
+    const name = moduleName.replace(/^node:/, "")
+    return Object.hasOwn(atLoad, name)
+      ? { type: "sourceFile", filePath: atLoad[name] }
+      : stackResolve(context, moduleName, platform)
+  }
+  return stack
 }
 
 // Storybook's overview shows each component's doc, so it reads the design system's `docs/*.md` as text.
