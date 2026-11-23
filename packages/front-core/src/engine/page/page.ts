@@ -285,8 +285,18 @@ export interface WalletPlatform {
   l1Wallet: PlatformL1Wallet
 }
 
+/** What the page's sign-in and signup read of the resolved config, beside its chain's. */
+export interface PageIdentityConfig extends PageChainConfig {
+  /** The relying party the device's passkeys are scoped to. */
+  rpId: string
+  /** The account-service a signup reserves its tag with and a sign-in asks for the names it claimed. */
+  accountServiceUrl: string
+  /** account-service runs without its attestation gate: the wallet neither asks it for a reservation nor confirms one. */
+  accountServiceTestMode: boolean
+}
+
 /** The resolved config the page's engine reads. */
-export interface PageConfig extends PageChainConfig {
+export interface PageConfig extends PageIdentityConfig {
   /** What the page's contract service is built from. */
   contractServiceOptions: ContractServiceOptions
 }
@@ -319,7 +329,7 @@ export interface Page extends PageWallet {
   /** Every registration session and tick of the page's sessions, one at a time. */
   registrationTurn: Turn
   /** The resolved config the page was opened over. */
-  config: PageChainConfig
+  config: PageIdentityConfig
   /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
   chain: PageChainCore
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
