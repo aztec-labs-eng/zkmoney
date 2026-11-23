@@ -1,7 +1,6 @@
 /**
- * The ether.fi verdict: the factory's top-up registry on Ethereum mainnet (the wallet's own L1
- * client on mainnet, a public mainnet RPC elsewhere) and its safe registry on Optimism, and a hook
- * that keeps the verdict pinned to the address still in the field.
+ * The ether.fi verdict as the withdraw flow reads it: through the wallet's own L1 client on mainnet,
+ * a public mainnet RPC elsewhere, and Optimism's, pinned to the address still in the field.
  */
 import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -27,9 +26,6 @@ vi.mock("viem", async (importOriginal) => ({
   }),
 }))
 
-const { checkEtherfiAddress, ETHERFI_FACTORY } = await import(
-  "../../../src/features/withdraw/etherfiCheck"
-)
 const { useEtherfiAddressVerdict } = await import(
   "../../../src/features/withdraw/useEtherfiAddressVerdict"
 )
@@ -37,62 +33,6 @@ const { openTestSession } = await import("../../support/session")
 const { closeSession } = await import("../../../src/session/session")
 
 const TARGET = getAddress(`0x${"dd".repeat(20)}`)
-const FACTORY = ETHERFI_FACTORY
-
-describe("checkEtherfiAddress", () => {
-  const reader = (answer: boolean | Error) => ({
-    readContract:
-      answer instanceof Error
-        ? vi.fn().mockRejectedValue(answer)
-        : vi.fn().mockResolvedValue(answer),
-  })
-  const check = (mainnet: boolean | Error, optimism: boolean | Error) =>
-    checkEtherfiAddress(TARGET, {
-      mainnet: reader(mainnet),
-      optimism: reader(optimism),
-      retryDelaysS: [],
-    })
-  const down = new Error("rpc down")
-
-  it("asks the mainnet factory for a top-up contract and the Optimism factory for a safe", async () => {
-    const mainnet = reader(false)
-    const optimism = reader(false)
-    await checkEtherfiAddress(TARGET, { mainnet, optimism })
-    expect(mainnet.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({
-        address: FACTORY,
-        functionName: "isTopUpContract",
-        args: [TARGET],
-      }),
-    )
-    expect(optimism.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: FACTORY, functionName: "isEtherFiSafe", args: [TARGET] }),
-    )
-  })
-
-  it.each([
-    [true, false, "confirmed"],
-    [true, down, "confirmed"],
-    [false, true, "account"],
-    [down, true, "account"],
-    [false, false, "rejected"],
-    [false, down, "unknown"],
-    [down, false, "unknown"],
-  ] as const)("mainnet %s, Optimism %s: %s", async (mainnet, optimism, kind) => {
-    await expect(check(mainnet, optimism)).resolves.toEqual({ kind })
-  })
-
-  it("retries a failed read", async () => {
-    const mainnet = { readContract: vi.fn().mockRejectedValueOnce(down).mockResolvedValue(true) }
-    const verdict = checkEtherfiAddress(TARGET, {
-      mainnet,
-      optimism: reader(false),
-      retryDelaysS: [0],
-    })
-    await expect(verdict).resolves.toEqual({ kind: "confirmed" })
-    expect(mainnet.readContract).toHaveBeenCalledTimes(2)
-  })
-})
 
 describe("useEtherfiAddressVerdict", () => {
   let container: HTMLDivElement

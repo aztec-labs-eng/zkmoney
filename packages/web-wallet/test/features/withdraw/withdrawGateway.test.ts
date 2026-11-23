@@ -4,7 +4,7 @@
  * what the recipient is left with, since nothing reads it back off chain.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fakeReads } from "../../support/fakeReads"
+import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { custom, getAddress, parseUnits, type Address, type Hex } from "viem"
@@ -33,10 +33,13 @@ const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 96_000_000n, decimals:
 const RECIPIENT = `0x${"dd".repeat(20)}` as Address
 // The wallet's Oxide account, as the stubbed account factory predicts it.
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
+const PORTAL = `0x${"70".repeat(20)}`
+const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
+  ...EXECUTORS.tuple,
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   // Leading byte below the BN254 modulus — AztecAddress rejects anything at or above the field.
   l2Broadcaster: `0x${"1b".repeat(32)}`,
@@ -44,13 +47,6 @@ const SWAP_TUPLE = {
 
 // The executor's withdrawal fee is priced in its own suites; here it costs nothing.
 const executorAt = vi.fn(async (..._args: unknown[]) => ({ fee: 0n }))
-vi.mock("../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/config/env")>()),
   // The tracker's rails build an L1 client this suite never reads.
@@ -58,16 +54,18 @@ vi.mock("../../../src/config/env", async (importOriginal) => ({
 }))
 // The portal alone resolves no withdrawal wiring, so the chain watcher is skipped. Swap tests
 // override the tuple per-test via mockTuple.
-const PORTAL_ONLY = { portal: `0x${"70".repeat(20)}` }
+const PORTAL_ONLY = { portal: PORTAL, ...EXECUTORS.tuple }
 const WIRED_TUPLE = {
   ...PORTAL_ONLY,
   token: SWAP_TUPLE.token,
   l2Token: `0x${"2a".repeat(32)}`,
-  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
 }
 const mockTuple = vi.fn<() => Record<string, string>>(() => ({ ...PORTAL_ONLY }))
-const reads = fakeReads({ oxideTuple: () => mockTuple(), currentTxAmountCap: () => TX_AMOUNT_CAP })
+const reads = fakeReads({
+  oxideTuple: () => mockTuple(),
+  currentTxAmountCap: () => TX_AMOUNT_CAP,
+  withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
+})
 // Only the seams that would dial the network are stubbed; `requireTupleField` stays REAL, so the
 // thin-manifest tests below assert the message and the rejection rule production actually has.
 // A swap asks the account factory for the wallet's account.

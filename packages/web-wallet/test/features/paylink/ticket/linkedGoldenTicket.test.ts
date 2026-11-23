@@ -7,17 +7,12 @@ import {
 } from "../../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import type { WebWalletConfig } from "../../../../src/config/env"
+import { answered } from "../../../support/query"
 
 const h = vi.hoisted(() => ({
   redeem: vi.fn(),
 }))
 
-// The executor's withdrawal fee: 0.1 DAI.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  activeWithdrawalFee: async () => 10n ** 17n,
-  activeWithdrawalExecutor: async () => ({ fee: 10n ** 17n }),
-  withdrawalExecutor: async () => ({ fee: 10n ** 17n }),
-}))
 vi.mock("../../../../src/features/onboarding/goldenTicket", () => ({
   redeemGoldenTicketForLink: h.redeem,
 }))
@@ -39,7 +34,11 @@ const keys = {
 
 const config = { accountServiceUrl: "http://127.0.0.1:5060" } as WebWalletConfig
 const wallet = { wallet: true } as never
-const device = { page: {}, contractService: fixed("contractService", {}) } as never
+// The active executor's withdrawal fee: 0.1 DAI.
+const device = {
+  page: { chain: { activeWithdrawalExecutor: answered({ fee: 10n ** 17n }) } },
+  contractService: fixed("contractService", {}),
+} as never
 const DAI = 10n ** 18n
 const ticket = () =>
   stashTicketSignup(tabStash, {
