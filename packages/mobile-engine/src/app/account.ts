@@ -71,6 +71,7 @@ import type { FoundAccount, OpenedAccount } from "./engine"
 import { openActivity } from "./activity"
 import { mainFigure } from "./balance"
 import { openContacts } from "./contacts"
+import type { PaymentStage } from "./paymentStage"
 import { openPayments, paylinkUrl } from "./payments"
 import { feePayerAccounts, ownAddresses } from "./feePayer"
 import { signIn, type SignInChain, type SignedIn } from "./signIn"
@@ -108,6 +109,8 @@ export interface PageDeps {
   /** The page's one prover: every send of the wallet takes its turn on it. */
   prover: Prover
   sign?: NativeSign
+  /** Hears the account's signer, which moves the payment's stage. */
+  payment: Pick<PaymentStage, "hear">
 }
 
 type PortalClient = ConstructorParameters<typeof OxidePortalContract>[0]
@@ -264,7 +267,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return new WebAuthnAlphaAuthProvider(
       key.subarray(0, 32),
       key.subarray(32),
-      passkeySigner(page.sign, key),
+      passkeySigner(page.sign, key, page.payment.hear),
       passkeys,
     )
   }
@@ -408,6 +411,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           ),
         )) === true,
       voucherRail: async () => (await claimSponsorRail(wallet, contracts, RAIL_VOUCHER)).sponsor,
+      pace: wallet.pace,
       resolveTag,
       contacts: book,
       msk: found.msk,

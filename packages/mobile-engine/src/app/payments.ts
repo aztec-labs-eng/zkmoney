@@ -2,7 +2,9 @@
 // (docs/mobile/README.md, "Paying and requesting").
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+import type { Pace } from "@obsidion/core/cadence"
 import { PAYLINK_GRACE_PERIOD_SECONDS } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
@@ -29,11 +31,15 @@ import {
 } from "@obsidion/sdk"
 import { parseUnits } from "viem"
 import type { FoundTag, Payment, PaylinkPayment, Sent, TagQuery } from "../protocol"
+import type { Ending, Inclusion } from "./paymentStage"
 
 /** How long a paylink can be claimed, as the web wallet's links. */
 const CLAIM_WINDOW_SECONDS = 30n * 86_400n
 /** How long a request link asks, as the web wallet's. */
 const REQUEST_LASTS_MS = 7 * 86_400_000
+const INCLUDED_POLL_MS = 2_000
+/** A node can call a transaction dropped in the moment after it took it. */
+const DROPPED_AFTER_MS = 10_000
 
 export interface PaymentsDeps {
   node: AztecNode
@@ -61,6 +67,8 @@ export interface PaymentsDeps {
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contact book, which a payment adds its payee to. */
   contacts: Pick<Contacts, "all" | "addOrMergeContact" | "addEntry">
+  /** What the page's polls wait on. */
+  pace: Pick<Pace, "wait">
   msk: Fr
   /** The account's name, which a payment carries and a request link asks for. */
   tag?: string
@@ -72,10 +80,12 @@ export interface PaymentsDeps {
 }
 
 /**
- * What the node took. `included` settles once its transaction is in a block, or failed after the
- * node took it. It never rejects.
+ * What the node took. `included` settles once the sponsored send's own wait ends, with its
+ * transaction in a block, reverted in one, dropped by the node, or five minutes gone with none of
+ * those, and says which: a failure after the node took it is read off the receipt. It never
+ * rejects.
  */
-export type Paid<T> = T & { included: Promise<void> }
+export type Paid<T> = T & { included: Promise<Inclusion> }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
@@ -87,6 +97,11 @@ export interface Payments {
     operationId?: string,
   ): Promise<Paid<Sent & { url: string }>>
   createRequestLink(request: Payment): Promise<{ url: string }>
+  /**
+   * Reads `txHash`'s receipt on the page's cadence, with no time limit, until it says how the
+   * transaction ended. An expired transaction leaves the node's pool, which reads as dropped.
+   */
+  watch(txHash: string): Promise<Ending>
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -99,9 +114,21 @@ export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
 
+  /** Reads how `txHash` ended, or nothing while the node's receipt says it has not. */
+  const receiptOf = (txHash: string) => {
+    const hash = TxHash.fromString(txHash)
+    const started = deps.now()
+    return async (): Promise<Ending | undefined> => {
+      const receipt = await bestEffort("unknown", node.getTxReceipt(hash))
+      if (receipt?.isMined()) return receipt.hasExecutionReverted() ? "reverted" : "mined"
+      if (receipt?.isDropped() && deps.now() - started > DROPPED_AFTER_MS) return "dropped"
+      return undefined
+    }
+  }
+
   /**
    * A sponsored batch, answered once the node takes it. A failure before then is the answer; one
-   * after is the chain's, which `included` waits out.
+   * after is the chain's, which `included` waits out and reads off the receipt.
    */
   const submit = async (
     sponsor: ClaimSponsorContext,
@@ -115,12 +142,18 @@ export function openPayments(deps: PaymentsDeps): Payments {
       take(txHash)
       return txHash
     })
-    const included = taken
-      .then(() => landed)
-      .then(
-        () => deps.sponsorMined(sponsor),
-        (e: unknown) => console.warn("[tx.failed]", e),
+    const included = taken.then(async (txHash): Promise<Inclusion> => {
+      const ended = receiptOf(txHash)
+      const inclusion = await landed.then(
+        (): Inclusion => "mined",
+        async (e: unknown) => {
+          console.warn("[tx.failed]", e)
+          return (await ended()) ?? "unknown"
+        },
       )
+      if (inclusion === "mined") deps.sponsorMined(sponsor)
+      return inclusion
+    })
     try {
       return { txHash: await Promise.race([taken, landed]), included }
     } catch (e) {
@@ -271,6 +304,15 @@ export function openPayments(deps: PaymentsDeps): Payments {
         if (e instanceof RequestLinkMintError)
           throw new WalletError("invariant", e.message, { cause: e })
         throw e
+      }
+    },
+
+    async watch(txHash) {
+      const ended = receiptOf(txHash)
+      for (;;) {
+        const ending = await ended()
+        if (ending) return ending
+        await deps.pace.wait(INCLUDED_POLL_MS)
       }
     },
   }

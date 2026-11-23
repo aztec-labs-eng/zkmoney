@@ -11,12 +11,15 @@ export const copy = {
     subtitle: "Anyone with the link can claim it, no address needed.",
     submit: "Create paylink",
     /** Under the button. */
-    note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
+    note: "The funds leave your balance now. You can cancel it any time before it's claimed.",
   },
   amount: "Amount",
-  /** Under the amount, `{amount}` in dollars. */
-  balance: "Balance: {amount}",
-  /** The balance while the wallet page's eye hides it. */
+  /**
+   * Under the amount, `{amount}` in dollars: what can be spent, the balance less a payment still
+   * waiting for its block.
+   */
+  available: "Available: {amount}",
+  /** The figure while the wallet page's eye hides it. */
   hidden: "$••••••",
   /** What VoiceOver says for it. */
   hiddenSpoken: "Hidden",
@@ -24,19 +27,34 @@ export const copy = {
   max: "Max",
   note: "Message",
   notePlaceholder: "Add a message (optional)",
-  overspent: "Balance not enough",
+  overspent: "Not enough available",
   /** While network fees are above what the ClaimFPC sponsors. */
   feesAboveCap: "Network fees are too high to send right now. Your funds are safe.",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  working: {
-    stage: "Preparing transaction…",
-    hint: "Confirm with your passkey when asked.",
-    warn: [
-      "Keep the app open until it's sent.",
-      "Closing it stops the transaction. Your funds stay where they are.",
-    ],
+  /** From the tap until a send's passkey answers, or until the node has a paylink. */
+  wait: {
+    beat: {
+      /** While the page holds the payment until the last one is in a block. */
+      landing: "Waiting for your last payment to land…",
+      preparing: "Preparing transaction…",
+      passkey: "Confirm with your passkey",
+      proving: "Proving privately…",
+      sending: "Sending to the network…",
+    },
+    creating: "Creating a {amount} paylink",
+    /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
+    slow: "Taking longer than usual · {time}",
+    slowSpoken: "Taking longer than usual, {time}",
+    slowWhy: "The first payment after you sign in takes the longest.",
+    /** What VoiceOver calls the button that closes the sheet while it waits for the last payment. */
+    close: "Close",
+    /** The last payment failed while this one waited for it: it goes only if sent anyway. */
+    held: {
+      title: "Your last payment didn't go through",
+      send: "Send anyway",
+      cancel: "Cancel",
+    },
   },
-  sent: { title: "On its way", lead: "To {tag}" },
   ready: {
     title: "Paylink ready",
     lead: "Anyone with this link can claim {amount}. Only share it with the person you're paying.",
@@ -47,7 +65,7 @@ export const copy = {
     copy: "Copy paylink",
     copied: "Copied!",
     /** Under the buttons. */
-    note: "If it isn't claimed, cancel it from Activity to get your money back.",
+    note: "If it isn't claimed, cancel it from Activity to get your funds back.",
     /** Asked before leaving a paylink that was never shared. */
     leave: {
       title: "Leave without sharing?",
@@ -56,5 +74,4 @@ export const copy = {
       leave: "Leave",
     },
   },
-  done: "Done",
 }

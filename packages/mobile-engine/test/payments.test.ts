@@ -47,6 +47,13 @@ const rail = (subscribes = false) =>
     ...(subscribes && { subscribe: { gate: { kind: "registration" } } }),
   } as unknown as ClaimSponsorContext)
 
+type Receipt = "pending" | "mined" | "reverted" | "dropped"
+const receipt = (state: Receipt) => ({
+  isMined: () => state === "mined" || state === "reverted",
+  isDropped: () => state === "dropped",
+  hasExecutionReverted: () => state === "reverted",
+})
+
 const resolved = (l2Address: string): RegistryTagResolution => ({
   status: "resolved",
   account: `0x${"5e".repeat(20)}`,
@@ -83,9 +90,19 @@ type Options = Partial<PaymentsDeps> & {
   decimals?: number
   /** How a batch fails before the node takes it. */
   refused?: Error
+  /** What the node says of a transaction, at each read. */
+  receipts?: () => Receipt
 }
 
-function payments({ created = link(), decimals = 6, refused, ...over }: Options = {}) {
+function payments({
+  created = link(),
+  decimals = 6,
+  refused,
+  receipts = () => "pending",
+  ...over
+}: Options = {}) {
+  /** The page's clock, which only a poll's wait moves. */
+  let clock = NOW
   let prepared = false
   const batch = chain()
   const noted: ClaimSponsorContext[] = []
@@ -123,8 +140,9 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
   const node = {
     getBlockData: () =>
       Promise.resolve({ header: { globalVariables: { timestamp: CHAIN_SECONDS } } }),
+    getTxReceipt: () => Promise.resolve(receipt(receipts())),
   } as unknown as AztecNode
-  const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => NOW })
+  const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => clock })
   const made = openPayments({
     node,
     account: {
@@ -148,15 +166,24 @@ function payments({ created = link(), decimals = 6, refused, ...over }: Options 
     voucherRail: () => Promise.resolve(VOUCHER),
     resolveTag: (tag) =>
       Promise.resolve(tag === "bob" ? resolved(BOB) : ({ status: "notFound" } as const)),
+    pace: { wait: (ms) => Promise.resolve(void (clock += ms)) },
     contacts,
     msk: new Fr(99n),
     tag: "ada",
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
-    now: () => NOW,
+    now: () => clock,
     ...over,
   })
-  return { made, sendTokenSponsored, createSponsoredPaylink, contacts, batch, noted }
+  return {
+    made,
+    sendTokenSponsored,
+    createSponsoredPaylink,
+    contacts,
+    batch,
+    noted,
+    waited: () => clock - NOW,
+  }
 }
 
 describe("finding a name", () => {
@@ -310,6 +337,63 @@ describe("sending to a name", () => {
     await sent.included
     expect(page.noted).toHaveLength(noted)
   })
+
+  it.each([
+    { name: "is in a block", lands: true, state: "mined", waited: 4_000, ends: "mined" },
+    // A block holds it, but it changed nothing.
+    {
+      name: "reverted in its block",
+      lands: false,
+      state: "reverted",
+      waited: 2_000,
+      ends: "reverted",
+    },
+    // A node can call a transaction dropped in the moment after it took it.
+    { name: "stays dropped", lands: false, state: "dropped", waited: 12_000, ends: "dropped" },
+    // The sponsored send's own wait gives up after five minutes.
+    {
+      name: "has sat in the pool for five minutes",
+      lands: false,
+      state: "pending",
+      waited: 300_000,
+      ends: "unknown",
+    },
+  ] as { name: string; lands: boolean; state: Receipt; waited: number; ends: string }[])(
+    "holds the next payment until its transaction $name, and says so",
+    async ({ lands, state, waited, ends }) => {
+      let clock = NOW
+      const page = payments({ receipts: () => state, now: () => clock })
+      const sent = await page.made.send({ amount: "5", tag: "bob" })
+      let settled = false
+      void sent.included.then(() => (settled = true))
+      clock += waited
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(settled).toBe(false)
+      if (lands) page.batch.land()
+      else page.batch.fail(new Error(`the send's wait ended with the transaction ${state}`))
+      expect(await sent.included).toBe(ends)
+    },
+  )
+
+  it("reads the receipt once more when the send's own wait gives up", async () => {
+    // A page iOS suspended mid-wait wakes past the five minutes, with the batch in a block.
+    const page = payments({ receipts: () => "mined", sponsor: () => Promise.resolve(rail(true)) })
+    const sent = await page.made.send({ amount: "5", tag: "bob" })
+    page.batch.fail(new Error("Timeout awaiting isMined"))
+    expect(await sent.included).toBe("mined")
+    expect(page.noted).toHaveLength(1)
+  })
+
+  it.each(["mined", "reverted", "dropped"] as const)(
+    "watches a transaction past the five minutes until it is %s",
+    async (ending) => {
+      // Ten minutes in the pool, then the ending.
+      const states: Receipt[] = [...Array<Receipt>(300).fill("pending"), ending]
+      const page = payments({ receipts: () => states.shift() ?? ending })
+      expect(await page.made.watch(SENT)).toBe(ending)
+      expect(page.waited()).toBe(600_000)
+    },
+  )
 })
 
 describe("a paylink", () => {

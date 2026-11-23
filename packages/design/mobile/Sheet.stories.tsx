@@ -33,7 +33,7 @@ function Review({ onClose, typing }: { onClose(): void; typing?: boolean }) {
                 value={amount}
                 onChangeText={setAmount}
                 autoFocus
-                note="Balance: $4,820.15"
+                note="Available: $4,820.15"
               />
             ) : (
               <DetailRows
