@@ -695,7 +695,7 @@ export function MoveFundsSheet({
                 {copy.available} <b>{availableKnown ? usdAtomicFloor(available) : "—"}</b>
               </span>
             </span>
-            <label className="ww-deposit__input ww-fund__amount">
+            <label className="ww-deposit__input ww-fund__amount zkm-field-focus">
               <span>
                 <input
                   aria-label={fmt(copy.amountFrom, { account: from })}

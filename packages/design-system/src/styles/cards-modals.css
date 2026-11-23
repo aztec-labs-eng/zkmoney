@@ -1359,11 +1359,12 @@
 
 /* ---- SideNavExpandable ---- */
 /* Figma 2841:724: the header is a 44px entry like any other, with a 12px chevron 12px from its
-   end; the sub-entries sit 12px under it, 4px apart, and carry their own indent. */
+   end; the sub-entries carry their own indent. Leila, 23 Nov: the first sits as close under the
+   header as the sub-entries sit to each other, 4px, not the frame's 12px. */
 .zkm-side-nav-expandable {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-4);
 }
 .zkm-side-nav-expandable__header {
   display: flex;
@@ -1479,11 +1480,11 @@
   color: var(--text-secondary);
   font-family: var(--font-body);
   cursor: text;
-  transition: border-color 0.15s ease;
+  transition: box-shadow 0.15s ease;
 }
-/* Typing in it lights the border instead of drawing a ring; that border is the keyboard focus too. */
+/* The same focus ring as every text field (--shadow-field-focus); it is the keyboard focus too. */
 .zkm-search-field:focus-within {
-  border-color: var(--border-field-focus);
+  box-shadow: var(--shadow-field-focus);
 }
 .zkm-search-field__glyph {
   flex: none;

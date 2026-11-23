@@ -95,7 +95,7 @@ export function ChooseTagStep({
           <GoldenTicketHead {...ticket} />
           <label className="ww-invite-field">
             <span className="ww-invite-field__label">{copy.tagLabel}</span>
-            <span className="ww-invite-field__input">
+            <span className="ww-invite-field__input zkm-field-focus">
               <span>{copy.at}</span>
               <input
                 aria-label={copy.tagLabel}

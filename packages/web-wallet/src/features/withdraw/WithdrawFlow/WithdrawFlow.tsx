@@ -619,7 +619,7 @@ export function WithdrawFlow({
         <div className="ww-fund__fields">
           <div className="ww-withdraw__field">
             <span>{copy.address.label}</span>
-            <span className={`ww-withdraw__box ${high ? styles.resolved : ""}`}>
+            <span className={`ww-withdraw__box zkm-field-focus ${high ? styles.resolved : ""}`}>
               {target && !ens.name ? (
                 <AddressParts address={target} />
               ) : (
@@ -715,7 +715,7 @@ export function WithdrawFlow({
           {typed && (
             <label className="ww-withdraw__field">
               <span>{copy.address.name}</span>
-              <span className="ww-withdraw__box">
+              <span className="ww-withdraw__box zkm-field-focus">
                 <input
                   placeholder={copy.address.namePlaceholder}
                   value={typedName}
@@ -833,7 +833,9 @@ export function WithdrawFlow({
               </a>
               <div className="ww-withdraw__field">
                 <span>{ec.field}</span>
-                <span className={`ww-withdraw__box ${target ? styles.resolved : ""}`}>
+                <span
+                  className={`ww-withdraw__box zkm-field-focus ${target ? styles.resolved : ""}`}
+                >
                   {target ? (
                     <AddressParts address={target} />
                   ) : (

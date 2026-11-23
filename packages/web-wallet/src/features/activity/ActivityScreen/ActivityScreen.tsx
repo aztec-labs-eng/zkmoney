@@ -30,6 +30,7 @@ import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "../../../session/bridgeFillDetectors"
 import { isDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../requests/nonContactView"
+import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { useNonContactRequests } from "../../requests/useNonContactRequests"
 import { useSavingsAvailable } from "../../savings/useSavings"
@@ -49,7 +50,6 @@ import {
   NO_FILTERS,
   removeFilter,
   selectActivity,
-  withPaylinks,
   type ActiveFilter,
   type ActivityFilters as Filters,
 } from "../activityView"
@@ -297,7 +297,7 @@ function Activity({ pages }: { pages: TransferPages }) {
                 />
               ) : undefined
             }
-            onClick={() => setFilters(withPaylinks(filters))}
+            onClick={() => navigate(PAYLINKS_PATH)}
             testId="activity-paylinks"
             tight
             wrap

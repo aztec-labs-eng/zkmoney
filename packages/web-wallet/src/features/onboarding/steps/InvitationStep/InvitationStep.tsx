@@ -88,7 +88,7 @@ export function InvitationStep({
         {header}
         <label className="ww-invite-field">
           <span className="ww-invite-field__label">{copy.tagLabel}</span>
-          <span className="ww-invite-field__input">
+          <span className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
               aria-label={copy.tagLabel}
@@ -139,7 +139,7 @@ export function InvitationStep({
     <div className="ww-invite__content">
       <h1 className="ww-invite__title">{copy.title}</h1>
       <p className="ww-invite__subtitle">{valid ? copy.startInteracting : copy.createYours}</p>
-      <form className={styles.inputRow} onSubmit={submit}>
+      <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
           className={styles.input}
           aria-label={copy.tagLabel}

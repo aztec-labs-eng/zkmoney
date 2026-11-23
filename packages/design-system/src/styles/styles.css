@@ -126,7 +126,8 @@
   --border-active: rgba(var(--ink-rgb), 0.3); /* the active end of a date range */
   --border-selected: rgba(var(--ink-rgb), 0.3); /* a selected outlined filter chip */
   --border-field: rgba(76, 94, 160, 0.5); /* the side navigation's search field */
-  --border-field-focus: var(--blue-400); /* a search field's border while it is being typed in */
+  /* A text field while it is typed in: a 3px ring in the indigo accent, around every input alike. */
+  --shadow-field-focus: 0 0 0 3px var(--accent-indigo);
   --border-empty: rgba(var(--ink-rgb), 0.12); /* an EmptyState's dashed outline */
   --border-accent: #254a88; /* the side navigation's rule under the search field */
 
@@ -1727,15 +1728,25 @@
   transition: box-shadow 0.15s ease;
 }
 .zkm-field__box:focus-within {
-  box-shadow: inset 0 0 0 1px var(--purple-400);
+  box-shadow: inset 0 0 0 1px var(--border-hairline), var(--shadow-field-focus);
 }
-.zkm-field--error .zkm-field__box,
-.zkm-field--error .zkm-field__box:focus-within {
+.zkm-field--error .zkm-field__box {
   box-shadow: inset 0 0 0 1px var(--accent-pink);
 }
-.zkm-field--valid .zkm-field__box,
-.zkm-field--valid .zkm-field__box:focus-within {
+.zkm-field--error .zkm-field__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent-pink), var(--shadow-field-focus);
+}
+.zkm-field--valid .zkm-field__box {
   box-shadow: inset 0 0 0 1px var(--accent-green);
+}
+.zkm-field--valid .zkm-field__box:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent-green), var(--shadow-field-focus);
+}
+/* Any other text box takes the same focus by carrying this class: TextField's box and SearchField
+   draw it themselves. It is the keyboard focus indicator too, so the input inside draws no outline. */
+.zkm-field-focus:focus-within {
+  outline: none;
+  box-shadow: var(--shadow-field-focus);
 }
 .zkm-field__suffix {
   flex: none;

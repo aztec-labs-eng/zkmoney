@@ -16,7 +16,13 @@ export interface StatusPillProps {
  * Distinct from LiquidGlassPill (capsule, 10px label): this is the prominent
  * state indicator (Successful / Unclaimed / You owe / Unverified).
  */
-export function StatusPill({ label, icon, labelColor = "var(--ink)", iconColor = "var(--ink)", className }: StatusPillProps) {
+export function StatusPill({
+  label,
+  icon,
+  labelColor = "var(--ink)",
+  iconColor = "var(--ink)",
+  className,
+}: StatusPillProps) {
   return (
     <span className={["zkm-status-pill", className].filter(Boolean).join(" ")}>
       {icon && <Icon name={icon} size={14} color={iconColor} />}
@@ -25,7 +31,13 @@ export function StatusPill({ label, icon, labelColor = "var(--ink)", iconColor =
   )
 }
 
-export type StatusBadgeStyle = "pending" | "awaitingClaim" | "request" | "failed" | "cancelled" | "paid"
+export type StatusBadgeStyle =
+  | "pending"
+  | "awaitingClaim"
+  | "request"
+  | "failed"
+  | "cancelled"
+  | "paid"
 
 const BADGE_COLORS: Record<StatusBadgeStyle, string> = {
   pending: "var(--accent-orange)",

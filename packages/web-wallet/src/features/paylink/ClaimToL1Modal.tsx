@@ -793,7 +793,7 @@ export function ClaimToL1Modal({
           <div className="ww-fund__fields">
             <label className="ww-withdraw__field">
               <span>Claim manually</span>
-              <span className="ww-withdraw__box">
+              <span className="ww-withdraw__box zkm-field-focus">
                 <input
                   placeholder="Paste an address"
                   spellCheck={false}

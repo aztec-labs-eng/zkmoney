@@ -290,9 +290,9 @@
   font-size: 14px;
   font-weight: 500;
 }
-/* The top bar's search lights its border while typed in, as the design system's SearchField does. */
+/* The pill search takes the same focus ring as every text field. */
 .ww-shell .ww-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--border-field-focus), var(--shadow-raised);
+  box-shadow: var(--shadow-field-focus), var(--shadow-raised);
 }
 .ww-shell .ww-search input {
   flex: 1;
@@ -1544,13 +1544,17 @@ dialog.ww-modal-overlay[data-closing] {
       calc(40px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
     gap: 24px;
   }
-  /* The docked bar's 75px plus 24px of air above it. */
-  .ww-shell--tabbar .ww-content {
-    padding-bottom: calc(99px + var(--ww-safe-area-bottom));
+  /* Every page's last item stops 32px above the docked bar: the shell owns that padding, so no page
+     adds its own. The bar is 75px above the safe area. */
+  .ww-shell--tabbar {
+    --ww-tabbar-height: 75px;
   }
-  /* Scrolling an element into view stops 28px above the docked bar: its 75px plus that air. */
+  .ww-shell--tabbar .ww-content {
+    padding-bottom: calc(var(--ww-tabbar-height) + var(--ww-safe-area-bottom) + 32px);
+  }
+  /* Scrolling an element into view stops the same 32px above the bar. */
   .ww-shell--tabbar .ww-main {
-    scroll-padding-bottom: calc(103px + var(--ww-safe-area-bottom));
+    scroll-padding-bottom: calc(var(--ww-tabbar-height) + var(--ww-safe-area-bottom) + 32px);
   }
   /* The tab bar is docked to the bottom edge; its background runs into the safe areas and its tabs
      sit inside them. */
@@ -1573,9 +1577,10 @@ dialog.ww-modal-overlay[data-closing] {
     position: sticky;
     top: 0;
     z-index: 10;
-    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -6px calc(-24px -
+    margin: calc(-15px - var(--ww-safe-area-top)) calc(-24px - var(--ww-safe-area-right)) -16px calc(-24px -
           var(--ww-safe-area-left));
-    padding: calc(15px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 6px
+    /* Figma 2646:56983: 16px above and below the row; the top adds the safe area above it. */
+    padding: calc(16px + var(--ww-safe-area-top)) calc(24px + var(--ww-safe-area-right)) 16px
       calc(24px + var(--ww-safe-area-left));
   }
   .ww-shell-header::before {
@@ -6333,9 +6338,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-endpoints__input::placeholder {
   color: var(--text-secondary);
 }
-.ww-endpoints__input:focus-visible {
-  outline: 2px solid var(--purple-400);
-}
 .ww-endpoints__input[aria-invalid="true"] {
   outline: 1px solid var(--accent-pink);
 }
@@ -6601,11 +6603,6 @@ details[open] .ww-withdraw__warning-chevron {
     box-shadow: none;
     border-radius: 0;
     gap: 24px;
-  }
-  /* WalletGate and UnlockGate render fragments, keeping Contacts a direct content child. */
-  .ww-content:has(> .ww-contacts) {
-    padding: var(--ww-safe-area-top) calc(24px + var(--ww-safe-area-right))
-      calc(24px + var(--ww-safe-area-bottom)) calc(24px + var(--ww-safe-area-left));
   }
   .ww-panel.ww-contacts .ww-contacts__head {
     display: grid;
