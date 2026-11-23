@@ -5,28 +5,16 @@
  */
 import {
   memoryStore,
-  service,
   task,
   type Prover,
   type Service,
   type Store,
   type Task,
-} from "@obsidion/front-core"
-import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@obsidion/sdk"
+} from "@obsidion/front-core/headless"
+import type { FpcRefuelService, FpcRefuelTarget } from "@obsidion/sdk"
 
 /** The least time between two bursts of checks: the flows owing one meanwhile share the next. */
 export const REFUEL_COOLDOWN_MS = 60_000
-
-/** The page's refuel check over its wallet, with the L1 client the check reads and its threshold. */
-export const pageFpcRefuel = (
-  wallet: Service<ObsidionWallet>,
-  l1: { publicClient: () => ConstructorParameters<typeof FpcRefuelService>[2]; threshold: bigint },
-): Service<FpcRefuelService> =>
-  service(
-    "fpcRefuel",
-    { from: [wallet], retry: "manual" },
-    async ([w]) => new FpcRefuelService(w, w.node, l1.publicClient(), { threshold: l1.threshold }),
-  )
 
 /** A session's refuel task, and the owe its sponsored flows call. */
 export interface FeeWork {
@@ -35,12 +23,15 @@ export interface FeeWork {
   oweFpcRefuel(fpc: FpcRefuelTarget): void
 }
 
-/** Builds a session's refuel task over the page's refuel check, prover and clock. */
-export function feeWork(page: {
+/** What the refuel task reads of the front's page: its refuel check, its prover and its clock. */
+export interface FeesPage {
   fpcRefuel: Service<Pick<FpcRefuelService, "refuel">>
   prover: Pick<Prover, "runBackground">
   now: () => number
-}): FeeWork {
+}
+
+/** Builds a session's refuel task over the page's refuel check, prover and clock. */
+export function feeWork(page: FeesPage): FeeWork {
   /** The FPCs this session's sponsored flows owe a refuel check, by address. */
   const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
   return {
@@ -125,7 +116,7 @@ export function fpcRefuels(deps: {
   })
 }
 
-declare module "@obsidion/front-core" {
+declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     oweFpcRefuel: (fpc: FpcRefuelTarget) => void
   }

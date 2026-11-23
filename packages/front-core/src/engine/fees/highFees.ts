@@ -1,5 +1,6 @@
 import { Network } from "@obsidion/core/constants"
-import { UNREAD, type QueryFactory, type Service } from "@obsidion/front-core"
+import { UNREAD, type QueryFactory } from "../runtime/query"
+import type { Service } from "../runtime/service"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
 

@@ -2,13 +2,16 @@
 import {
   createOxideTeeSignerSource,
   ensAddresses,
+  highFees,
   openPage as openEnginePage,
+  pageFpcRefuel,
   pageTokenServices,
   passThroughScreener,
   PredicateScreeningService,
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type HighFees,
   createClock,
   memoryStore,
   type ReadonlyStore,
@@ -83,13 +86,11 @@ import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
 import { capacityRegistry } from "../features/deposit/capacityRegistry"
 import { chainClock, type ChainClock } from "../features/paylink/chainClock"
 import { networkReadiness, type NetworkReady } from "../features/cutover/networkReadiness"
-import { highFees, type HighFees } from "../features/fees/highFees"
 import { l1Balances, type L1Balances } from "../features/deposit/l1Balances"
 import { readL1DepositTokenBalance } from "../features/deposit/l1DepositTokenBalance"
 import { pageSpeedupEstimator } from "../features/withdraw/useFasterWithdrawal"
 import { savingsMoveTimings, type SavingsMoveTimings } from "../features/savings/savingsMoveTiming"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../features/savings/savingsEstimate"
-import { pageFpcRefuel } from "../features/fees/fpcRefuel"
 import { wagmiConfig } from "../session/wagmi"
 import { openL1Wallet, type L1Wallet } from "../session/l1Wallet"
 import type { PageChain } from "../session/pageChain"
@@ -346,7 +347,7 @@ export const pageSessionDeps =
       },
       custody: registrationCustody,
       registrationCommitted: (changes) => registrationFunnel(fireOnboardingEvent)(changes),
-      features: sessionTasks(sessionFront),
+      features: sessionTasks(page, sessionFront),
       page,
       rollup: page.rollup,
       ...(namespace.id

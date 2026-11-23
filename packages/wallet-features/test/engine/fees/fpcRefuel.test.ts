@@ -12,7 +12,7 @@ import {
   type Runtime,
 } from "@obsidion/front-core"
 import type { FpcRefuelTarget } from "@obsidion/sdk"
-import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/features/fees/fpcRefuel"
+import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/engine/fees/fpcRefuel"
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
 

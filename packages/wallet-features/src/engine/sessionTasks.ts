@@ -14,6 +14,7 @@ import {
   type TransferScan,
   type WalletSyncCoordinatorOptions,
 } from "@obsidion/front-core/headless"
+import { feeWork, type FeesPage, type FeeWork } from "./fees/fpcRefuel"
 import {
   chainPass,
   noSweep,
@@ -44,28 +45,36 @@ export interface AccountScan {
 
 /** The Tasks, named Tasks and parts of each domain a front still wires itself. */
 export type FrontWork = Omit<SessionFeatures, "parts"> & {
-  parts: Omit<SessionFeatures["parts"], "paylinkSweep">
+  parts: Omit<SessionFeatures["parts"], "paylinkSweep" | "oweFpcRefuel">
 }
+
+/** What the shared Tasks read of the front's page. */
+export type SessionPage = FeesPage
 
 /**
  * A front's part of a session. A signed-in session builds the account's scan and sweep through
- * `account`, once, and the front lists their Tasks where they run: the Runtime starts its Tasks in
- * the order listed.
+ * `account`, once. The front lists their Tasks, and the fee refuel Task in `fees`, where they run:
+ * the Runtime starts its Tasks in the order listed.
  */
 export type SessionFront = (
   core: SessionCore,
   account: (reads: AccountReads) => AccountScan,
+  fees: FeeWork,
 ) => FrontWork
 
 /** Builds a session's Tasks and parts over its core, with `front` wiring its own domains. */
-export function sessionTasks(front: SessionFront) {
+export function sessionTasks(page: SessionPage, front: SessionFront) {
   return (core: SessionCore): SessionFeatures => {
+    const fees = feeWork(page)
     let account: AccountScan | undefined
-    const work = front(core, (reads) => (account = accountScan(core, reads)))
+    const work = front(core, (reads) => (account = accountScan(core, reads)), fees)
     return {
       ...work,
       // Assigned, not spread: a spread would read every part the front builds on its first read.
-      parts: Object.assign(work.parts, { paylinkSweep: account?.paylinks ?? noSweep() }),
+      parts: Object.assign(work.parts, {
+        paylinkSweep: account?.paylinks ?? noSweep(),
+        oweFpcRefuel: fees.oweFpcRefuel,
+      }),
       close() {
         work.close()
         account?.scan.dispose()
