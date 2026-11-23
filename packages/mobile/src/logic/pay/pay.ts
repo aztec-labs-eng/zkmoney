@@ -21,7 +21,7 @@ export interface PayForm {
 
 export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
 
-type Balance = Pick<EngineBalance, "atomic" | "decimals">
+export type Balance = Pick<EngineBalance, "atomic" | "decimals">
 
 /** A decimal number: a phone's decimal pad types a comma in some regions. */
 const AMOUNT = /^(\d+)(?:[.,](\d*))?$/

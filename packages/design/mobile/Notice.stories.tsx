@@ -35,6 +35,27 @@ export const Offline: Story = {
   },
 }
 
+export const CompactRunning: Story = {
+  args: {
+    icon: "info",
+    title: "Sending $25.00 to @leo",
+    body: "Proving privately…",
+    busy: true,
+    compact: true,
+    sweep: true,
+  },
+}
+
+export const CompactDone: Story = {
+  args: {
+    icon: "check",
+    tone: "brand",
+    title: "Sent to @leo",
+    body: "On its way. You can send again once it's in a block.",
+    compact: true,
+  },
+}
+
 export const Failed: Story = {
   args: {
     icon: "alert",

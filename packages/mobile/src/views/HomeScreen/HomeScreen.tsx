@@ -14,6 +14,7 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { dollars, splitCents } from "../../logic/amount/amount"
+import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
 
@@ -23,12 +24,14 @@ interface Props {
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** What the way in says, under Receive and Send. */
+  /** What the way in or a payment says, under Receive and Send. */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
   /** Send waits for the balance. */
   send: boolean
+  /** The row of a payment Wallet carries, until the page lists its transfer. */
+  payment?: PaymentRow
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
@@ -46,6 +49,7 @@ export function HomeScreen({
   notice,
   receive,
   send,
+  payment,
   onReceive,
   onSend,
   onOpen,
@@ -137,7 +141,12 @@ export function HomeScreen({
         </View>
       </View>
       {notice}
-      <HomeTransactions activity={account?.activity} onOpen={onOpen} onViewAll={onViewAll} />
+      <HomeTransactions
+        activity={account?.activity}
+        payment={payment}
+        onOpen={onOpen}
+        onViewAll={onViewAll}
+      />
     </>
   )
 }

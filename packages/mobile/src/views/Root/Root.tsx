@@ -9,6 +9,7 @@ import type { Appearance } from "../../logic/appearance/appearance"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { PROTOCOL, type EngineClient } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
+import { paymentRow } from "../../logic/payment/payment"
 import { screenFor } from "../../logic/screen/screen"
 import { afterSignIn, asking, IDLE } from "../../logic/signIn/signIn"
 import { afterSignOut, SIGNED_IN } from "../../logic/signOut/signOut"
@@ -27,6 +28,7 @@ import { BootScreen } from "../BootScreen/BootScreen"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
@@ -139,6 +141,13 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
 
   const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
   const closePay = useCallback(() => setPaying(undefined), [])
+  /** Wallet carries a send once its passkey answered: the sheet closes on it. */
+  const payOnWallet = useCallback(() => {
+    setPaying(undefined)
+    setTab("wallet")
+    setPerson(undefined)
+    setShown(ROWS_PER_PAGE)
+  }, [])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
@@ -185,6 +194,8 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
   const pay = (to: PayTo) => account && setPaying({ to, account })
+  /** iOS or Android ended the app's background time while the payment ran. */
+  const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
   const opened = detail && (account?.activity?.items.find(({ id }) => id === detail.id) ?? detail)
   // Its avatar opens whoever the funds moved with, unless their page is already open.
@@ -206,7 +217,9 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
       account={state?.account ?? paying.account}
       signedOut={!state?.account}
       hidden={hidden}
+      paused={paused}
       onClose={closePay}
+      onWallet={payOnWallet}
     />
   ) : opened ? (
     <TxDetailSheet item={opened} onClose={closeDetail} contact={theirPage} />
@@ -276,9 +289,21 @@ export function Root({ engine, appearance, app, testPasskey }: Props) {
                   account={account}
                   hidden={hidden}
                   onHide={onHide}
-                  notice={page.notice && <WayInNotice notice={page.notice} />}
+                  notice={
+                    page.notice ? (
+                      <WayInNotice notice={page.notice} />
+                    ) : (
+                      <PaymentNotice
+                        payment={account?.payment}
+                        activity={account?.activity}
+                        paused={paused}
+                        onRetry={pay}
+                      />
+                    )
+                  }
                   receive={page.receive}
                   send={page.send}
+                  payment={paymentRow(account?.payment, account?.activity, Date.now())}
                   onReceive={() => open("request")}
                   onSend={() => openSend()}
                   onOpen={setDetail}

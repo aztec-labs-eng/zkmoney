@@ -80,6 +80,10 @@ export const components = {
   NextSteps: { web: "NextSteps" },
   Notice: { native: "Notice" },
   NoticeRow: { native: "NoticeRow" },
+  NoteLine: {
+    native: "NoteLine",
+    note: "the redesign's line under Wallet's buttons that says why Send is off",
+  },
   NudgeCard: { web: "NudgeCard" },
   NumberedStepRow: { web: "NumberedStepRow", native: "NumberedStepRow" },
   OnchainPrivacyBanner: { web: "OnchainPrivacyBanner" },

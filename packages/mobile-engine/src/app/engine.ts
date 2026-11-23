@@ -1,10 +1,11 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   createCatchUp,
   createMilestones,
   derived,
   liveStore,
   memoryStore,
+  normalizeTag,
   service,
   serviceStatus,
   startRuntime,
@@ -43,6 +44,7 @@ import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
+import type { PaymentStage } from "./paymentStage"
 import type { Paid, Payments } from "./payments"
 import { unreachable } from "./reach"
 
@@ -115,6 +117,8 @@ export interface EngineDeps {
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
   /** The phone's settings, kept apart from the data a sign-out deletes. */
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
+  /** Where the account's payment stands. The account's signer and the app's prover move it too. */
+  payment: PaymentStage
 }
 
 /** The page's wallet, as the app sees it. */
@@ -130,7 +134,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 1
+const PROTOCOL: ProtocolVersion = 2
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -265,8 +269,9 @@ export function createEngine(deps: EngineDeps): Engine {
       contacts,
       deps.lifecycle.busy,
       prefs,
+      deps.payment.payment,
     ],
-    (booted, held, at, entering, read, complete, list, people, busy, set): EngineState => ({
+    (booted, held, at, entering, read, complete, list, people, busy, set, paid): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -296,6 +301,7 @@ export function createEngine(deps: EngineDeps): Engine {
           }),
           ...(list && { activity: list }),
           ...(people && { contacts: people }),
+          ...(paid && { payment: paid }),
         },
       }),
       ...(busy && { busy }),
@@ -326,34 +332,48 @@ export function createEngine(deps: EngineDeps): Engine {
     return null
   }
   /**
-   * From a payment's request until its transaction is in a block. The sdk holds a send until
-   * the one before it is, and the app allows a signature for two minutes from the tap
-   * (docs/mobile/README.md, "Signing a payment"), so a payment that waited would outlast it.
+   * From a payment's request until its transaction is in a block, reverted in one or dropped, also
+   * past the five minutes after which the page tells the app no block has it yet. The sdk holds a
+   * send until the one before it is in a block, and the app allows a signature for two minutes
+   * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
    */
   let paying = false
   /**
    * The app holds background time while the payment proves and the node takes it: once the node
-   * has it, the chain needs nothing more of the page.
+   * has it, the chain needs nothing more of the page. The payment's stage follows it to its block.
    */
-  const pay = async <T>(
+  const pay = async <T extends { txHash: string }>(
     reason: BusyWork,
+    { amount, tag }: { amount: string; tag?: string },
     run: (held: OpenedAccount) => Promise<Paid<T>>,
   ): Promise<T> => {
     const held = signedIn()
     if (paying) throw new WalletError("operation.running")
+    const payee = typeof tag === "string" ? normalizeTag(tag) : null
     paying = true
+    deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
     try {
       const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
-      void included.finally(() => {
-        paying = false
-        // The figure and the activity move only now.
+      deps.payment.hear({ kind: "sent", txHash: made.txHash })
+      void included.then(async (first) => {
+        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
+        if (first === "unknown")
+          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
+        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
+        // The figure and the activity move only now. The app hears the block with the figure
+        // after it, or without it once that read fails or runs past a poll.
         balance().refresh()
         void runtime.wake(transfers)
         void runtime.wake(links)
+        await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
+        paying = false
+        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
       })
       return made as unknown as T
     } catch (e) {
       paying = false
+      const failure = failureOf(e)
+      deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
       throw e
     }
   }
@@ -416,8 +436,9 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    send: (payment) => pay("send", (held) => held.send(payment)),
-    createPaylink: (payment) => pay("createPaylink", (held) => held.createPaylink(payment)),
+    send: (payment) => pay("send", payment, (held) => held.send(payment)),
+    createPaylink: (payment) =>
+      pay("createPaylink", payment, (held) => held.createPaylink(payment)),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
     async savePrefs(changes) {
       const next = { ...prefs.get(), ...changes }
