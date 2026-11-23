@@ -114,6 +114,18 @@ describe("socialPreview", () => {
     for (const html of pages.values()) expect(card(html).image).toBe("/og.png")
   })
 
+  it("points the production cards at the public banner without changing their destination", async () => {
+    const pages = await buildPages({ VITE_PUBLIC_SOCIAL_BANNER: "true" })
+    for (const html of pages.values()) {
+      expect(card(html)).toMatchObject({
+        image: "https://zk.money/og.png",
+        twitterImage: "https://zk.money/og.png",
+      })
+      expect(html).toContain('<meta property="og:image:height" content="630"')
+      expect(html).not.toContain('<meta property="og:url" content="https://zk.money')
+    }
+  })
+
   it("emits no route pages in a desktop build", async () => {
     const pages = await buildPages({ ...ENV, VITE_DESKTOP_BUILD: "true" })
     expect([...pages.keys()]).toEqual(["index.html"])

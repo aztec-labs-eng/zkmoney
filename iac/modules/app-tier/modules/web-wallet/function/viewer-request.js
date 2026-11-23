@@ -50,6 +50,7 @@ function isTwitterCardRequest(request, host) {
 
 function twitterCard(request) {
   const origin = 'https://' + WALLET_HOSTNAME;
+  const image = (WALLET_HOSTNAME === 'wallet.zk.money' ? 'https://zk.money' : origin) + '/og.png';
   const body = [
     '<!doctype html><html lang="en"><head><meta charset="utf-8">',
     '<title>zk.money</title>',
@@ -58,11 +59,11 @@ function twitterCard(request) {
     '<meta property="og:title" content="zk.money">',
     '<meta property="og:description" content="Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.">',
     '<meta property="og:url" content="' + origin + '/">',
-    '<meta property="og:image" content="' + origin + '/og.png">',
+    '<meta property="og:image" content="' + image + '">',
     '<meta name="twitter:card" content="summary_large_image">',
     '<meta name="twitter:title" content="zk.money">',
     '<meta name="twitter:description" content="Join zk.money to send or receive crypto privately. Open source, self-custodial, built on Ethereum.">',
-    '<meta name="twitter:image" content="' + origin + '/og.png">',
+    '<meta name="twitter:image" content="' + image + '">',
     '</head><body></body></html>',
   ].join('');
   return {
