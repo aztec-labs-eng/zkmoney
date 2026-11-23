@@ -20,13 +20,13 @@ export function FailureMessage({
   )
 }
 
-/** A failure's code and debug text, which only a development build shows. */
+/** A failure's code and debug text, which this test build shows in release too. */
 export function Debug({ text }: { text: string }) {
-  return __DEV__ ? (
-    <Text variant="caption" tone="muted">
+  return (
+    <Text variant="caption" tone="muted" selectable>
       {text}
     </Text>
-  ) : null
+  )
 }
 
 const styles = StyleSheet.create({ failure: { gap: space[4] } })
