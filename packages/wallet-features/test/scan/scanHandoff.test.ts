@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { createScanHandoff, type ScanResult } from "../../../src/features/scan/scanHandoff"
+import { createScanHandoff, type ScanResult } from "../../src/scan/scanHandoff"
 
 function fixture() {
   let complete!: (result: ScanResult) => void

@@ -5,7 +5,7 @@ import "../../../design-system/src/styles/styles.css"
 import "../../../design-system/src/styles/cards-modals.css"
 import "../../src/ui/shell.css"
 import { ScannerModal } from "../../src/features/scan/ScannerModal"
-import type { ScanResult } from "../../src/features/scan/scanHandoff"
+import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 const events: Array<{ type: string; text?: string }> = []
 

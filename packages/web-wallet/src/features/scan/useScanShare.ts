@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { ScanDestination, ScanResult } from "./scanHandoff"
+import type { ScanDestination, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 import { useDomEffect } from "../../ui/useDomEffect"
 
 type Surface = "scan" | "share"

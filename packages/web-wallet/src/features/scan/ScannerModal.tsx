@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { PhoneIcon } from "../../ui/PhoneIcon"
 import { Modal } from "../../ui/Modal"
-import scanCopy from "./scan.copy"
+import scanCopy from "@obsidion/wallet-features/scan/scan.copy"
 import {
   createScanHandoff,
   type ScanDestination,
   type ScanErrorCode,
   type ScanResult,
-} from "./scanHandoff"
+} from "@obsidion/wallet-features/scan/scanHandoff"
 import { useQrCamera } from "./useQrCamera"
 import { useDomLayoutEffect } from "../../ui/useDomEffect"
 import "./scanner.css"

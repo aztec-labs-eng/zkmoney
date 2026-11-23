@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import { previewConnect } from "@obsidion/wallet-features/engine/contacts/connectReceive"
 import { pastedLinkRoute } from "@obsidion/wallet-features/engine/paylink/pastedLink"
-import type { ScanErrorCode, ScanResult } from "./scanHandoff"
+import type { ScanErrorCode, ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 interface ScanIdentity {
   ownTag?: string
