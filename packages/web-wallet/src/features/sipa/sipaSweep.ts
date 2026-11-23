@@ -15,7 +15,6 @@
  * Nothing is settled here. A confirmed sweep only moves the funds into the portal; the L2 claim is
  * the sync loop's job on its next pass, which reads the very `Sweep` event this transaction emits.
  */
-import type { Pace } from "@obsidion/core/cadence"
 import {
   createPublicClient,
   formatUnits,
@@ -24,7 +23,6 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import type { Config } from "wagmi"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { depositPayoutTokenFor } from "@oxide/l1-contracts"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
@@ -45,6 +43,8 @@ import {
   computeSIPAAddress,
   computeAccountSIPAAddress,
   depositAmounts,
+  l1Transport,
+  requireTupleField,
   sipaIntentName,
   sipaRecordIntent,
   sipaRecordRoute,
@@ -55,25 +55,19 @@ import {
   type SipaSweepBlocker,
   type SipaSweepSubject,
   type Session,
+  type L1ExitChannel,
+  type L1ExitStage,
+  type L1Exits,
 } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import { WalletError, bestEffort, type ErrorCode } from "@obsidion/core/errors"
-import { l1Transport, type WebWalletConfig } from "../../config/env"
-import { requireTupleField } from "../../config/oxideTuple"
-import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import {
   loadDepositTokens,
   settlementOf,
   tokenMetadata,
   type DepositTokens,
 } from "./loadDepositFacts"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "./l1ExitChannels"
 
 /**
  * A sweep stopped for a reason the user can act on: capacity, the per-deposit ceiling or a frozen portal. The sheet
@@ -313,45 +307,38 @@ export function sweepManifestFrom(tuple: OxideEnvTuple): SweepManifest {
 
 export interface SelfSweepOptions {
   session: Pick<Session, "sipaDeposits" | "sipaProcessingObserver" | "page">
-  wagmi: Config
-  /** Required in bridge mode: the address the deposit fee is paid to. */
+  /** Required when a helper page submits: the address the deposit fee is paid to. */
   destination?: Address
-  /** Injected-wallet mode: pins the submitting (and tipped) account to the app's selection. */
+  /** A connected wallet: pins the submitting (and tipped) account to the app's selection. */
   from?: Hex
   onHelperOpened?: (submitUrl: string) => void
   onStage?: (stage: L1ExitStage) => void
-  /** The page's: the L1 receipt wait polls at its interval. */
-  pace: Pick<Pace, "foreignMs">
 }
 
 /**
- * Where the sweep is signed. An injected wallet both pays the gas and takes the tip; the desktop
- * launcher's Chrome profile has no wallet extension, so the prepared transaction goes to a helper
- * page in the user's default browser and the tip goes to the address they typed.
+ * Where the sweep is signed. A connected wallet both pays the gas and takes the tip; where the
+ * front has none, the prepared transaction goes to a helper page in the user's default browser and
+ * the tip goes to the address they typed.
  */
 export async function sweepChannel(params: {
-  config: WebWalletConfig
+  l1: L1Exits
+  chainId: number
   record: Pick<SipaDeposit, "sipaAddress" | "tokenSymbol" | "amount" | "netAmount" | "fee">
   /** App-owned client: the helper page's wallet is not ours to poll. */
   publicClient: PublicClient
   opts: Omit<SelfSweepOptions, "session">
 }): Promise<L1ExitChannel> {
-  const { config, record, opts } = params
-  if (!isDesktopL1SubmitActive()) {
-    return await injectedWalletChannel(config, {
-      pace: opts.pace,
-      wagmi: opts.wagmi,
-      from: opts.from,
-      onStage: opts.onStage,
-    })
+  const { l1, record, opts } = params
+  if (!l1.viaHelperPage()) {
+    return await l1.walletChannel({ from: opts.from, onStage: opts.onStage })
   }
   const destination = opts.destination
   if (!destination || !isAddress(destination)) {
     throw new WalletError("sweep.tipDestinationMissing")
   }
-  return desktopBridgeChannel({
+  return l1.helperPageChannel({
     destination,
-    chainId: config.l1ChainId,
+    chainId: params.chainId,
     publicClient: params.publicClient,
     display: {
       title: "Finish your zk.money deposit",
@@ -363,7 +350,6 @@ export async function sweepChannel(params: {
     },
     onHelperOpened: opts.onHelperOpened,
     onStage: opts.onStage,
-    pace: opts.pace,
   })
 }
 
@@ -434,7 +420,13 @@ export async function selfSweep(record: SipaDeposit, opts: SelfSweepOptions): Pr
     readSipaPortalTerms(publicClient, { ...route, token: row.rowToken }),
   ])
   const cap = terms.txAmountCap
-  const channel = await sweepChannel({ config, record, publicClient, opts })
+  const channel = await sweepChannel({
+    l1: opts.session.page.platform.l1,
+    chainId: config.l1ChainId,
+    record,
+    publicClient,
+    opts,
+  })
 
   // The row names the swept token's decimals where the record does not.
   const swept = { ...record, tokenDecimals: record.tokenDecimals ?? row.decimals }

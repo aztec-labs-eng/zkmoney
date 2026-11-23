@@ -27,12 +27,13 @@ import {
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { formatDepositDue, formatDepositSeen } from "../../registration/depositAmounts"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import copy from "./RegistrationSheet.copy"
 import styles from "./RegistrationSheet.module.css"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
+import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
 
 /** The caller's check of the registration, run from the pill under the address. */
 export interface RegistrationCheck {
@@ -282,7 +283,13 @@ function RegistrationSheetPayment({
             <span className={styles.fundRow}>
               <span className={styles.fundLogos}>
                 {fundingTokens?.offered.map((t) => (
-                  <img key={t.symbol} src={t.icon} alt="" width={20} height={20} />
+                  <img
+                    key={t.symbol}
+                    src={depositTokenIcon(t.symbol)}
+                    alt=""
+                    width={20}
+                    height={20}
+                  />
                 ))}
               </span>
               {fundingAssetsLabel(fundingTokens)}

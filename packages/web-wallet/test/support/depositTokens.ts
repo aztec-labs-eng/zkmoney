@@ -24,7 +24,6 @@ export function tokenOption(
     symbol,
     address,
     decimals,
-    icon: `${symbol.toLowerCase()}.svg`,
     settlesIn,
     swapped: settlesIn.toLowerCase() !== address.toLowerCase(),
   }

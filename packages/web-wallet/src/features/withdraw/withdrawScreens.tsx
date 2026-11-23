@@ -24,8 +24,8 @@ import {
   Title,
   type Step,
 } from "../cutover/parts"
-import type { L1ExitStage } from "../sipa/l1ExitChannels"
 import type { ZkMoneyExitStage } from "./zkMoneyExit"
+import type { L1ExitStage } from "@obsidion/front-core"
 
 export type WithdrawRoute = "zk-money" | "wallet"
 

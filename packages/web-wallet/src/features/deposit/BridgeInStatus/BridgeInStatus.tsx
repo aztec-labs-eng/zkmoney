@@ -14,6 +14,7 @@ import { useSession } from "../../../session/session"
 import { ChainIcon } from "../../../ui/ChainIcon/ChainIcon"
 import daiIcon from "../../../assets/deposit/dai.svg"
 import { OriginTokenIcon } from "../../../ui/CoinIcon/CoinIcon"
+import { depositTokenIcon } from "../../../ui/CoinIcon/coinIcons"
 import type { DepositTokenOption } from "../../sipa/loadDepositFacts"
 import { bridgeCredit } from "../bridgeChains"
 import { bridgeInPhase } from "../bridgeInView"
@@ -159,7 +160,7 @@ export function BridgeInStatus({
       back={<ChainIcon chainId={record.originChainId} name={chainName} size={RING_TOKEN_SIZE} />}
       landing={
         <img
-          src={credit?.coin.icon ?? daiIcon}
+          src={credit ? depositTokenIcon(credit.coin.symbol) : daiIcon}
           alt=""
           width={RING_TOKEN_SIZE}
           height={RING_TOKEN_SIZE}

@@ -11,7 +11,7 @@ import type {
   Network,
   ObsidionAccount,
 } from "@obsidion/sdk"
-import type { Chain, Hex, WalletClient } from "viem"
+import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
@@ -259,6 +259,47 @@ export interface LinkOrigins {
   requestOrigin(network: Network): string
 }
 
+/** Progress of one L1 submission. */
+export type L1ExitStage = "signing" | "awaiting-browser" | "confirming"
+
+/** Who an L1 transaction pays and how it reaches L1. */
+export interface L1ExitChannel {
+  /** Receives the recovered funds, the deposit fee on a self-sweep, or a finalize's relayer tip. */
+  target: Address
+  sendTransaction: (to: Address, data: Hex) => Promise<Hex>
+  /** False on a reverted transaction. */
+  waitForReceipt: (hash: Hex) => Promise<boolean>
+}
+
+/** What a helper page shows and pays: the front's other way to put a transaction on L1. */
+export interface HelperPageChannelParams {
+  /** Who the transaction pays. */
+  destination: Address
+  /** The only account the helper page may pay from. */
+  from?: Address
+  chainId: number
+  /** The page's own client: the helper page's wallet is not ours to poll. */
+  publicClient: PublicClient
+  /** The helper page's summary. */
+  display: { title: string; lines: [string, string][] }
+  onHelperOpened?: (submitUrl: string) => void
+  onStage?: (stage: L1ExitStage) => void
+}
+
+/** How the front puts an L1 transaction the user signs on chain. */
+export interface L1Exits {
+  /** Whether a helper page submits it, from a wallet the front cannot reach itself. */
+  viaHelperPage(): boolean
+  /** The connected wallet's channel: it pays the gas and is itself the destination. */
+  walletChannel(opts: {
+    /** Pins the signing account to the front's selection. */
+    from?: Hex
+    onStage?: (stage: L1ExitStage) => void
+  }): Promise<L1ExitChannel>
+  /** The helper page's channel: any account submits, and only `destination` is paid. */
+  helperPageChannel(params: HelperPageChannelParams): L1ExitChannel
+}
+
 /** What a front gives the engine: each field is a capability of its host. */
 export interface WalletPlatform {
   /** The wallet database's backend. */
@@ -283,6 +324,7 @@ export interface WalletPlatform {
   identityMap: IdentityMap
   authErrors: AuthErrors
   l1Wallet: PlatformL1Wallet
+  l1: L1Exits
 }
 
 /** What the page's sign-in and signup read of the resolved config, beside its chain's. */

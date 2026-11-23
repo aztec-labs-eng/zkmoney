@@ -20,10 +20,10 @@ import {
   settlementDecimals,
   settlementSymbol as settledSymbol,
   settlementToken,
-  useDepositTokens,
 } from "../../../features/sipa/loadDepositFacts"
 import { addDollars, bridgeFeeUsd } from "../../../features/deposit/bridgeChains"
 import { OriginTokenIcon } from "../../CoinIcon/CoinIcon"
+import { depositTokenIcon } from "../../CoinIcon/coinIcons"
 import { ChainIcon } from "../../ChainIcon/ChainIcon"
 import { Modal } from "../../Modal"
 import { unsweepableCopy } from "../../../features/deposit/unsweepableCopy"
@@ -42,6 +42,7 @@ import { DepositFact } from "../DepositFact"
 import { DepositHashFact } from "../DepositHashFact"
 import { DepositStatusValue } from "../DepositStatusValue"
 import { useRowTxAmountCap } from "../../../features/token/useTxAmountCap"
+import { useDepositTokens } from "../../../features/sipa/useDepositTokens"
 
 /** The sheet's badge per phase; the word is front-core's `DEPOSIT_PHASE_COPY`. */
 const PHASE_BADGE: Record<SIPADepositPhase, StatusBadgeStyle> = {
@@ -139,8 +140,8 @@ export function DepositDetailModal({
   // What it lands as: the bridge's output, else what the deposit settles in.
   const landedSymbol = bridged?.outputSymbol ?? settlementSymbol
   const coinIcon = (symbol: string) => {
-    const icon = depositTokens?.options.find((t) => t.symbol === symbol)?.icon
-    return icon && <img src={icon} alt="" width={16} height={16} />
+    const listed = depositTokens?.options.find((t) => t.symbol === symbol)
+    return listed && <img src={depositTokenIcon(listed.symbol)} alt="" width={16} height={16} />
   }
   const sentHop = {
     label: sentSymbol,

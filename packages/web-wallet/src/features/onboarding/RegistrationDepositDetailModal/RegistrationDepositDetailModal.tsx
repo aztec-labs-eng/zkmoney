@@ -16,6 +16,7 @@ import {
   serviceStatus,
   reservedUntil,
   type RegistrationFunding,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy, errorMessage } from "../../../errors/catalog"
@@ -37,7 +38,6 @@ import {
 } from "../../../ui/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import {
   useWalletPrompt,
   useWalletPromptStall,
@@ -63,7 +63,6 @@ import { useRegistrationRefunded } from "../../registration/registrationRecovery
 import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/DepositProcessingNotice"
 import exitCopy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { useDepositTokens } from "../../sipa/loadDepositFacts"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
 import {
   DepositAddressRow,
@@ -84,6 +83,7 @@ import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
 import copy from "./RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(

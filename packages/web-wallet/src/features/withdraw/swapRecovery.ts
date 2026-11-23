@@ -29,17 +29,14 @@ import {
   WalletError,
   type WithdrawalRecord,
   type Session,
+  type L1ExitChannel,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import { l1PublicClient, requireTupleField } from "../../config/oxideTuple"
 import type { PageFacts } from "../../session/pageChain"
 import { oxideAccountPasskey } from "../../platform/auth/oxideAccountPasskey"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
-import {
-  desktopBridgeChannel,
-  injectedWalletChannel,
-  type L1ExitChannel,
-  type L1ExitStage,
-} from "../sipa/l1ExitChannels"
+import { desktopBridgeChannel, injectedWalletChannel } from "../sipa/l1ExitChannels"
 import { getL1Clients } from "../../session/l1Wallet"
 import { sessionSwapRecoverer, type SwapRecoverer } from "./withdrawGateway"
 

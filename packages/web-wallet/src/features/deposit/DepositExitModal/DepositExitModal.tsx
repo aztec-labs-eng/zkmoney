@@ -17,6 +17,7 @@ import {
   sipaSweepAllowed,
   type SipaDeposit,
   type SipaFundingToken,
+  type L1ExitStage,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import {
@@ -38,7 +39,6 @@ import { GateStep } from "../../identity/PhoneSteps"
 import type { RecoveryReason } from "@obsidion/front-core"
 import { registrationRecordForSipa } from "../../registration/webRegistration"
 import { useL1Wallet } from "../../../session/useL1Wallet"
-import type { L1ExitStage } from "../../sipa/l1ExitChannels"
 import { unsweepableCopy } from "../unsweepableCopy"
 import { useWalletPromptStall } from "../../../session/walletPrompt"
 import { useScreenFlow } from "../../../ui/useScreenFlow"
@@ -47,18 +47,14 @@ import { DepositProcessingNotice } from "../DepositProcessingNotice/DepositProce
 import { useSipaProcessing } from "../sipaProcessing"
 import { heldDepositLine } from "../processingCopy"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
-import {
-  settlementDecimals,
-  settlementSymbol,
-  settlementToken,
-  useDepositTokens,
-} from "../../sipa/loadDepositFacts"
+import { settlementDecimals, settlementSymbol, settlementToken } from "../../sipa/loadDepositFacts"
 import { useRowTxAmountCap } from "../../token/useTxAmountCap"
 import { useSession } from "../../../session/session"
 import styles from "./DepositExitModal.module.css"
 import copy from "./DepositExitModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { depositExits, openDepositExitFlow, refusedNote, type ExitAction } from "./depositExitFlow"
+import { useDepositTokens } from "../../sipa/useDepositTokens"
 
 const STAGE_LABEL: Record<ExitAction, Record<L1ExitStage, string>> = {
   sweep: {

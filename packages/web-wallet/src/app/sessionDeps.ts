@@ -73,7 +73,7 @@ import {
   type PageSessionDeps,
   type PageSessions,
 } from "../session/session"
-import { browserHost, browserL1Wallet } from "./browserHost"
+import { browserHost, browserL1Exits, browserL1Wallet } from "./browserHost"
 import { sessionFront } from "./sessionTasks"
 import { sessionLock, type SessionLock } from "../platform/storage/activeStorage"
 import { deviceState, type Device, type DeviceState } from "../platform/storage/deviceKeys"
@@ -223,6 +223,7 @@ export function openPage(
   const platform = browserPlatform(config.network, pace, {
     ...browserHost(),
     l1Wallet: browserL1Wallet(wagmi),
+    l1: browserL1Exits(config, wagmi, pace),
   })
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine

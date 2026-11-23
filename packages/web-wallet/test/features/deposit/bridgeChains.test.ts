@@ -126,7 +126,6 @@ describe("bridgeCredit", () => {
     symbol: "DAI",
     address: DAI,
     decimals: 18,
-    icon: "",
     settlesIn: DAI,
     swapped: false,
   }
@@ -134,7 +133,6 @@ describe("bridgeCredit", () => {
     symbol: "USDC",
     address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
     decimals: 6,
-    icon: "",
     settlesIn: "0x6b175474e89094c44da98b954eedeac495271d0f",
     swapped: true,
   }
