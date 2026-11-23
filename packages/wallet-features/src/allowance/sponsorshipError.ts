@@ -1,3 +1,5 @@
+import copy from "./sponsorshipError.copy"
+
 /**
  * The flows whose batches spend the account's registered allowance, by the context their failures
  * are reported under. The voucher and registration-broadcast rails refuse with the same
@@ -25,29 +27,15 @@ export function sponsorshipErrorCopy(
   for (let cause = error, depth = 0; cause != null && depth < 5; depth++) {
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) {
-      return {
-        title: "Sponsored transactions paused",
-        message: "This transaction was not sent. Please try again later.",
-      }
+      return { ...copy.paused }
     }
     // `_assert_fee_within_max` in claim_fpc/src/main.nr.
     if (/gas settings exceed whitelist max_fee/i.test(text)) {
-      return {
-        title: "Network fees are too high",
-        message:
-          "This transaction was not sent. Aztec network fees are too high for transactions to go " +
-          "through. Your funds are safe, and full functionality will be available when network fees " +
-          "stabilize.",
-        link: { label: "How sponsored fees work" },
-      }
+      const { title, message, link } = copy.feesTooHigh
+      return { title, message, link: { label: link } }
     }
     if (REGISTERED_RAIL_CONTEXTS.has(context) && /allowance exhausted/i.test(text)) {
-      return {
-        title: "No sponsored transactions left",
-        message:
-          "This transaction was not sent: the account has no sponsored transactions left right " +
-          "now. Settings > Sponsored transactions shows how the allowance renews.",
-      }
+      return { ...copy.exhausted }
     }
     cause = cause instanceof Error ? cause.cause : undefined
   }

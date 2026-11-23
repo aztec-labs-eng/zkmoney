@@ -3,13 +3,14 @@
  * stored zero that may renew blocks nothing.
  */
 import { describe, expect, it } from "vitest"
-import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core"
+import { deriveAllowanceState, type AllowanceSnapshot } from "@obsidion/front-core/headless"
 import type { ClaimFpcAllowance } from "@obsidion/sdk"
 import {
   allowanceRowValue,
   formatPeriod,
   sponsoredActionBlock,
-} from "../../../src/features/allowance/allowanceView"
+} from "../../src/allowance/allowanceView"
+import copy from "../../src/allowance/allowanceView.copy"
 
 type Ready = Extract<AllowanceSnapshot, { status: "ready" }>
 
@@ -31,9 +32,7 @@ const available = (count: number): Ready => ({
 
 describe("sponsoredActionBlock", () => {
   it("blocks only a fresh stored zero on a rail that never renews", () => {
-    expect(sponsoredActionBlock(ready({ maxTx: 1, refillPeriod: 0 }))).toBe(
-      "No sponsored transactions left. This allowance does not renew.",
-    )
+    expect(sponsoredActionBlock(ready({ maxTx: 1, refillPeriod: 0 }))).toBe(copy.doesNotRenew)
   })
 
   it.each([
@@ -56,10 +55,10 @@ describe("sponsoredActionBlock", () => {
 
 describe("formatPeriod", () => {
   it("states a refill period plainly", () => {
-    expect(formatPeriod(86_400)).toBe("24 hours")
-    expect(formatPeriod(7 * 86_400)).toBe("7 days")
-    expect(formatPeriod(3_600)).toBe("1 hour")
-    expect(formatPeriod(90)).toBe("90 seconds")
+    expect(formatPeriod(86_400)).toBe(copy.period.hours(24))
+    expect(formatPeriod(7 * 86_400)).toBe(copy.period.days(7))
+    expect(formatPeriod(3_600)).toBe(copy.period.hours(1))
+    expect(formatPeriod(90)).toBe(copy.period.seconds(90))
   })
 })
 

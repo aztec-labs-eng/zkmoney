@@ -1,4 +1,4 @@
-import { sponsoredActionBlock } from "./allowanceView"
+import { sponsoredActionBlock } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "./useSponsoredAllowance"
 
 /**

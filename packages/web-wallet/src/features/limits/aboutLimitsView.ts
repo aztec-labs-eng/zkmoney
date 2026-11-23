@@ -6,7 +6,7 @@
  */
 import type { AllowanceUsage } from "@obsidion/front-core"
 import type { IconName } from "@obsidion/web-ds"
-import { formatPeriod } from "../allowance/allowanceView"
+import { formatPeriod } from "@obsidion/wallet-features/allowance/allowanceView"
 import { capacityAmount } from "../deposit/fundingCapacity"
 import * as copy from "./limitsCopy"
 

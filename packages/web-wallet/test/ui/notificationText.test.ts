@@ -10,7 +10,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
-import { sponsorshipErrorCopy } from "../../src/features/allowance/sponsorshipError"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { fmt } from "../../src/lib/fmt"

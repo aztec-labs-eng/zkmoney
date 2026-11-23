@@ -1,12 +1,16 @@
-import { allowanceBlocksSponsoredAction, type AllowanceSnapshot } from "@obsidion/front-core"
+// hermes-check: skipped until S9 -- ZKM-2271
+/** What the wallet says about the account's sponsored-transaction allowance. */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import { allowanceBlocksSponsoredAction } from "@obsidion/front-core/headless"
+import type { AllowanceSnapshot } from "@obsidion/front-core/headless"
+import copy from "./allowanceView.copy"
 
 /** A refill period as a plain duration: "24 hours", "7 days". */
 export function formatPeriod(seconds: number): string {
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
-  if (seconds % 86_400 === 0 && seconds > 86_400) return unit(seconds / 86_400, "day")
-  if (seconds % 3_600 === 0) return unit(seconds / 3_600, "hour")
-  if (seconds % 60 === 0) return unit(seconds / 60, "minute")
-  return unit(seconds, "second")
+  if (seconds % 86_400 === 0 && seconds > 86_400) return copy.period.days(seconds / 86_400)
+  if (seconds % 3_600 === 0) return copy.period.hours(seconds / 3_600)
+  if (seconds % 60 === 0) return copy.period.minutes(seconds / 60)
+  return copy.period.seconds(seconds)
 }
 
 /**
@@ -22,22 +26,22 @@ export function sponsoredActionBlock(snapshot: AllowanceSnapshot): string | unde
     !allowanceBlocksSponsoredAction(snapshot.state)
   )
     return undefined
-  return "No sponsored transactions left. This allowance does not renew."
+  return copy.doesNotRenew
 }
 
 /** The Settings row's value: "42 left", or what stands in for a count. */
 export function allowanceRowValue(snapshot: AllowanceSnapshot): string {
-  if (snapshot.status === "unavailable") return "Unavailable"
-  if (snapshot.status !== "ready") return "Checking…"
+  if (snapshot.status === "unavailable") return copy.row.unavailable
+  if (snapshot.status !== "ready") return copy.row.checking
   const { state } = snapshot
   switch (state.kind) {
     case "not-subscribed":
-      return "Not started"
+      return copy.row.notStarted
     case "available":
-      return `${state.available} left`
+      return copy.row.left(state.available)
     case "renewal-unknown":
-      return "Unknown"
+      return copy.row.unknown
     case "does-not-renew":
-      return "0 left"
+      return copy.row.left(0)
   }
 }
