@@ -36,7 +36,7 @@ export interface BrowserPlatform extends WalletPlatform {
 /** What the app composes over its session holder, screens and copy, and hands the platform. */
 export type BrowserHost = Pick<
   BrowserPlatform,
-  "passkey" | "session" | "navigation" | "storage" | "errors" | "telemetry"
+  "passkey" | "session" | "navigation" | "storage" | "errors" | "telemetry" | "links"
 >
 
 /** The tab's platform on `network`, its polls on `pace`, over the app's `host`. */

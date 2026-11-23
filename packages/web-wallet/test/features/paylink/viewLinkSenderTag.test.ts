@@ -38,8 +38,8 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 
 const { viewLink } = await import("../../../src/features/paylink/sponsoredPaylink")
-const { pageShortLinkDeps } = await import("../../../src/app/shortLinkDeps")
-const page = { config, shortLinkDeps: pageShortLinkDeps() }
+const { browserHost } = await import("../../../src/app/browserHost")
+const page = { config, platform: browserHost() }
 const deps = { session: { page }, wallet: {}, contractService: {} } as never
 
 describe("viewLink's sender tag", () => {

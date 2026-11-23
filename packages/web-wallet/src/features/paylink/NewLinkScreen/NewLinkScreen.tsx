@@ -51,7 +51,7 @@ import {
   SponsoredActionNotice,
   useSponsoredActionBlock,
 } from "../../allowance/SponsoredActionNotice"
-import { paylinkRowUrl } from "@obsidion/wallet-features/shortLinks"
+import { paylinkRowUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../../session/session"
 import styles from "./NewLinkScreen.module.css"
 import copy from "./NewLinkScreen.copy"
@@ -108,7 +108,7 @@ export function NewLinkScreen() {
     outcome.finish()
     // The row stores the full link, so the sheet is found by that, not the short one shared.
     const state = link.current
-      ? { openPaylink: paylinkRowUrl(page.shortLinkDeps, link.current.fragment) }
+      ? { openPaylink: paylinkRowUrl(page.platform.links, link.current.fragment) }
       : undefined
     // The link's detail opens from the route, so it asks the chain here, as a row's tap does.
     if (state) paylinkSweep.recheck()

@@ -36,7 +36,7 @@ import {
   type ClaimSponsorDeps,
 } from "../registration/claimSponsorship"
 import { RAIL_REGISTERED } from "../registration/rails"
-import { shortRequestUrl } from "@obsidion/wallet-features/shortLinks"
+import { shortRequestUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { useSession } from "../../session/session"
 import type { Operations, ReceiveCode } from "@obsidion/front-core"
 
@@ -195,7 +195,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
     links.set(code.requestId, link)
   }
   const url = link
-    ? shortRequestUrl(session.page.shortLinkDeps, link.key.seed, session.network)
+    ? shortRequestUrl(session.page.platform.links, link.key.seed, session.network)
     : code?.url
   const status = link?.status ?? "idle"
   const qrUrl = status === "ready" ? url : code?.url
@@ -220,7 +220,7 @@ export function useShortRequestLink(code: ShareableRequest | undefined) {
             .then(() =>
               session.requests.setShortLink(
                 requestId,
-                shortRequestUrl(session.page.shortLinkDeps, current.key.seed, session.network),
+                shortRequestUrl(session.page.platform.links, current.key.seed, session.network),
               ),
             )
             .catch((e: unknown) => console.warn("[request] short link not saved:", e))

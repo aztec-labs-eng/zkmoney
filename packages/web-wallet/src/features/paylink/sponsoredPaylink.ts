@@ -1,11 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { PageFacts } from "../../session/pageChain"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
-import {
-  paylinkRowUrl,
-  paylinkShareUrl,
-  type ShortLinkDeps,
-} from "@obsidion/wallet-features/shortLinks"
+import { paylinkRowUrl, paylinkShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 /**
  * Web glue for direct and email-locked ClaimFPC-sponsored paylinks.
  * The sponsored create/claim/view orchestration lives in the
@@ -37,7 +33,9 @@ import {
   chainOf,
   type Chain,
   type ChainSession,
+  type LinkOrigins,
   type Session,
+  type WalletPlatform,
 } from "@obsidion/front-core"
 import { withdrawalExecutorFee } from "../withdraw/withdrawalFee"
 import {
@@ -217,7 +215,7 @@ export async function readyPaylinkDeps(deps: SponsoredPaylinkDeps): Promise<Read
 }
 
 /** What a link's decode reads of the page: its network and profile, and the short-link builders. */
-export type LinkPage = Pick<Session["page"], "config" | "shortLinkDeps">
+export type LinkPage = Pick<Session["page"], "config"> & { platform: Pick<WalletPlatform, "links"> }
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
@@ -778,7 +776,7 @@ async function createSponsoredLinkFlow(
   const flavor: LinkFlavor = email ? "email" : "direct"
 
   const { network } = input.session.page.config
-  const links = input.session.page.shortLinkDeps
+  const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
@@ -1845,7 +1843,7 @@ async function recoverSponsoredLinkFlow(
 }
 
 function linkShape(
-  links: ShortLinkDeps,
+  links: LinkOrigins,
   network: Network,
   fragment: string,
   amount: bigint | undefined,
@@ -1879,7 +1877,7 @@ export function decodeLink(page: LinkPage, fragment: string): PaymentLink {
   const flavor: LinkFlavor =
     params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct"
   if (flavor === "email" && !emailLockedLinksEnabled) throw new EmailPaylinkUnsupportedError()
-  const link = linkShape(page.shortLinkDeps, page.config.network, fragment, undefined, flavor)
+  const link = linkShape(page.platform.links, page.config.network, fragment, undefined, flavor)
   return isRetiredLink(params, page.config) ? { ...link, status: "retired" } : link
 }
 

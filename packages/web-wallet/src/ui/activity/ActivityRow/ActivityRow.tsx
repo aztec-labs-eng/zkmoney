@@ -31,7 +31,7 @@ import { useSession } from "../../../session/session"
 import { REMIND_TITLE } from "../../../features/contacts/useRemind"
 import { contactDisplayName } from "../../../features/contacts/contactsView"
 import { SavingsMoveRow } from "../../../features/savings/SavingsMoveRow/SavingsMoveRow"
-import { paylinkRowShareUrl } from "@obsidion/wallet-features/shortLinks"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/engine/shortLinks"
 import { upgradeRunTitle } from "../../../features/migration/upgradeCopy"
 import { bridgeInPaid } from "../../../features/deposit/bridgeInView"
 import { upgradeRunAccount } from "../../../features/migration/upgradeRunAccount"
@@ -191,7 +191,7 @@ function TxRow({ item }: { item: RowItem }) {
                     actionStyle: gradient,
                     onClick: () =>
                       host.shareLink(
-                        paylinkRowShareUrl(host.shortLinkDeps, row.paylink!, host.network),
+                        paylinkRowShareUrl(host.links, row.paylink!, host.network),
                         fmt(copy.shareText, { amount: figure }),
                       ),
                   }
@@ -201,7 +201,7 @@ function TxRow({ item }: { item: RowItem }) {
                     onClick: () =>
                       host.copyLink(
                         row.id,
-                        paylinkRowShareUrl(host.shortLinkDeps, row.paylink!, host.network),
+                        paylinkRowShareUrl(host.links, row.paylink!, host.network),
                       ),
                   },
             ]
