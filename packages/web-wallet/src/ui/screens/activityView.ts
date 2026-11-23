@@ -33,7 +33,7 @@ import { fmt } from "../../lib/fmt"
 import copy from "../activity/ActivityRow.copy"
 import { rowTimestamp, tokenAmount, usdFigure } from "../format"
 import { usdCents } from "@obsidion/wallet-features/money"
-import { contactDisplayName } from "../../features/contacts/contactsView"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 
 export const DETECTING_AMOUNT = copy.amount.detecting
 
