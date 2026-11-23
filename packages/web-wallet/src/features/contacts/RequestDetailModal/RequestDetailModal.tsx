@@ -17,7 +17,7 @@ import { useSession } from "../../../session/session"
 import { cancelRequestById } from "../requestActions"
 import { REMIND_TITLE, type RemindState } from "../useRemind"
 import styles from "./RequestDetailModal.module.css"
-import copy from "./RequestDetailModal.copy"
+import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 
 const STATUS_VIEW: Record<

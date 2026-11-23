@@ -10,7 +10,7 @@ import { useEffect } from "react"
 import type { After, Contacts, Session, XmtpCursors, XmtpInbox } from "@obsidion/front-core"
 import { useAfter, useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
-import { startInbox } from "./inbox"
+import { startInbox } from "@obsidion/wallet-features/engine/contacts/inbox"
 import { WebXmtpClient } from "./WebXmtpClient"
 import {
   XmtpLifecycle,
@@ -42,7 +42,7 @@ async function createLeaderClient(
     contacts,
     xmtpCursors,
     xmtpInbox,
-    page: { config, verifyTag },
+    page: { config, verifyTag, now },
   }: Pick<Session, "auth" | "device" | "identity" | "page"> & AccountStores,
 ): Promise<XmtpClientHandle> {
   const msk = await auth.getSecretKey()
@@ -76,6 +76,7 @@ async function createLeaderClient(
       verifyTag,
       allowNonContactRequests: () => device.get().allowNonContactRequests,
       onState: setXmtpInboxState,
+      now,
     })
     return {
       close: () => {

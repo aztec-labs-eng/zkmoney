@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest"
 import {
   RequestReceiver,
+  createContacts,
   createRequests,
   memoryStore,
   TagValidationError,
@@ -25,13 +26,15 @@ import {
   type IStorageAdapter,
   type ScannedTransferEvent,
   createTagForwardResolver,
-} from "@obsidion/front-core"
-import { testContacts } from "../../support/contacts"
+} from "@obsidion/front-core/headless"
 import {
   createContactsByL2,
   createRequestSenderPolicy,
   createRequestStoreWrites,
-} from "../../../src/platform/xmtp/adapters"
+} from "../../../src/engine/contacts/inboxPorts"
+
+const testContacts = () =>
+  createContacts({ db: openDatabase(memoryBackend()), now: () => Date.now() })
 
 const memRequests = () =>
   createRequests({
@@ -187,7 +190,7 @@ describe("createRequestStoreWrites", () => {
 
   it("lands an incoming request in the requests store and applies a decline", async () => {
     const requests = memRequests()
-    const receiver = new RequestReceiver(createRequestStoreWrites(requests))
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
     const announce = {
       kind: "request" as const,
       requestId: "req-1",
@@ -267,7 +270,7 @@ describe("requests from a sender added from a transfer", () => {
     const contacts = testContacts()
     const requests = memRequests()
     const receiver = new RequestReceiver(
-      createRequestStoreWrites(requests),
+      createRequestStoreWrites(requests, Date.now),
       undefined,
       { resolveXmtpBinding: async () => "0xpeer" },
       createRequestSenderPolicy(contacts, () => allowNonContacts),
@@ -328,9 +331,10 @@ describe("createTagForwardResolver", () => {
   })
 
   it("rethrows transport failures so the receiver defers", async () => {
+    const unreachable = new Error("registry unreachable")
     const down = createTagForwardResolver(async () => {
-      throw new Error("registry unreachable")
+      throw unreachable
     })
-    await expect(down.resolveL2("alice", "aztec-dev")).rejects.toThrow("registry unreachable")
+    await expect(down.resolveL2("alice", "aztec-dev")).rejects.toBe(unreachable)
   })
 })
