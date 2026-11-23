@@ -9,13 +9,11 @@ import {
   UserRejectedRequestError,
   createWalletClient,
   custom,
-  type Chain,
   type Hex,
-  type WalletClient,
 } from "viem"
 import type { Config } from "wagmi"
 import { L1_PLACEHOLDER_NAME, batch, derived, liveStore, memoryStore } from "@obsidion/front-core"
-import type { Contact, ReadonlyStore } from "@obsidion/front-core"
+import type { Contact, L1Clients, ReadonlyStore } from "@obsidion/front-core"
 import {
   disconnect as wagmiDisconnect,
   getAccount,
@@ -121,11 +119,7 @@ async function requestAccountPermissions(wagmi: Config): Promise<Hex[]> {
   return accounts
 }
 
-export interface L1Clients {
-  walletClient: WalletClient
-  account: Hex
-  chain: Chain
-}
+export type { L1Clients }
 
 /**
  * A signing client over the connected wallet, switching to `chainId` first. Reads belong on the
