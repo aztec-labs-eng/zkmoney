@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   PageHeader,
   PrimaryGradientButton,
@@ -34,6 +34,7 @@ import { errorCopy } from "../../errors/catalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "./PrintedCard"
 import { ReceiveCodeCard, ReceivePaid } from "./ReceiveCodeFace"
+import { openedFromTopBar } from "./receiveView"
 import { RequestContactPicker } from "./RequestContactPicker/RequestContactPicker"
 import { useCodeForm } from "./useCodeForm"
 import { useReceiveCode } from "./useReceiveCode"
@@ -49,6 +50,7 @@ import screenCopy from "./ReceiveScreen.copy"
 export function ReceiveScreen() {
   const navigate = useNavigate()
   const back = useBack(REQUESTS_PATH)
+  const fromTopBar = openedFromTopBar(useLocation().state)
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed()
   const { tag, code, payment, setAmount, clearAmount, showCode } = useReceiveCode(
@@ -280,7 +282,7 @@ export function ReceiveScreen() {
     <div className="ww-panel ww-panel--form ww-receive">
       <PageHeader
         title={screenCopy.title}
-        back={phone ? { label: screenCopy.back, onClick: back } : undefined}
+        back={fromTopBar ? undefined : { label: screenCopy.back, onClick: back }}
       />
       <div className="ww-panel__scroll ww-receive__body">{content}</div>
 

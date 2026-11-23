@@ -1,7 +1,6 @@
 import {
   AccountPill,
   DropdownMenu,
-  GradientInitialAvatar,
   SideNav,
   SideNavExpandable,
   SideNavFooterCard,
@@ -35,7 +34,6 @@ import { useTagPresentationPending } from "../../features/registration/webRegist
 import { openedSession, useSession } from "../../session/session"
 import { getDesktopL1Bridge } from "../../platform/desktopBridge"
 import { saveSetting } from "../../platform/storage/deviceKeys"
-import { nextTheme, type Theme } from "../../platform/storage/theme"
 import { ScannerModal } from "../../features/scan/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../features/scan/ScanNavigation"
@@ -43,13 +41,13 @@ import { useScanShare } from "../../features/scan/useScanShare"
 import { BrandLockup } from "../BrandLockup"
 import { FeedbackModal } from "../FeedbackModals"
 import { BootSplash } from "../PxeBoot"
-import { MobileMenu } from "../MobileMenu"
 import { usePhoneLayout } from "../usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
 import { isDemoMode } from "../../dev/demoFlag"
 import { REQUESTS_PATH } from "../../features/requests/nonContactView"
+import { RECEIVE_FROM_TOP_BAR } from "../../features/receive/receiveView"
 import { useReceivedRequestCount } from "../../features/requests/receivedRequestCount"
 import { NonContactRequestsBadge } from "../../features/requests/NonContactRequestsScreen"
 import { BackupNudgeBadge } from "../../features/backupPasskey/BackupNudge/BackupNudge"
@@ -97,9 +95,6 @@ export function ShellRoot({ children }: { children: ReactNode }) {
 
 type NavItem = { label: string; icon: IconName; path: string }
 
-/** The theme control shows the theme it switches to. */
-const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
-
 const NAV = {
   portfolio: { label: copy.nav.portfolio, icon: "home-3-line", path: PORTFOLIO_PATH },
   wallet: { label: copy.nav.wallet, icon: "wallet-line", path: WALLET_PATH },
@@ -111,7 +106,7 @@ const NAV = {
   contacts: { label: copy.nav.contacts, icon: "contacts-book-line", path: CONTACTS_PATH },
   settings: { label: copy.nav.settings, icon: "settings", path: "/settings" },
 } satisfies Record<string, NavItem>
-/** Phone tab bar (Figma 3263:2289). Payments is reached from Wallet and the drawer. */
+/** Phone tab bar (Figma 3263:2289). The Payments page itself is in the desktop side nav only. */
 const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest, NAV.activity]
 /** Wallet's own pages, under it in the navigation. */
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
@@ -128,14 +123,13 @@ const NAV_ACTIONS: Record<string, WalletAction> = { [REQUESTS_PATH]: "requests" 
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
 type ShellActions = {
-  openMenu: ShellAction
   openReceive: ShellAction
   openScanner: ShellAction
   scannerAvailable: boolean
 }
 const ShellActionsContext = createContext<ShellActions | null>(null)
 
-/** Page headers use the same menu, Receive and Scan entry points as the shell. */
+/** Page headers use the same Receive and Scan entry points as the shell. */
 export function useShellActions(): ShellActions {
   const actions = useContext(ShellActionsContext)
   if (!actions) throw new WalletError("invariant", "Shell actions require SidebarLayout")
@@ -157,7 +151,6 @@ export function SidebarLayout({
   const navigate = useNavigate()
   const location = useLocation()
   const session = useSession()
-  const theme = useStore(session.page.theme.current)
   const identityView = useStore(session.identity)
   const identity = identityView.value
   const { passkeyMap } = useStore(session.device)
@@ -167,7 +160,6 @@ export function SidebarLayout({
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked()
   const active = activePath(location.pathname)
-  const [open, setOpen] = useState(false)
   const phone = usePhoneLayout()
   const requestCount = useReceivedRequestCount()
   const [notificationsOpen, setNotificationsOpen] = useNotificationsPanelOpen()
@@ -177,7 +169,6 @@ export function SidebarLayout({
   const analyticsConsent = useStore(session.device, (s) => s.analyticsConsent)
   const main = useRef<HTMLElement>(null)
   const header = useRef<HTMLDivElement>(null)
-  const menuOpener = useRef<HTMLElement | null>(null)
   const handoff = useScanNavigation()
   // Same unlock condition as UnlockGate: the bell must not surface stored notifications
   // above the locked pane.
@@ -227,55 +218,42 @@ export function SidebarLayout({
     },
     onDestination: handoff,
   })
-  const captureOpener = (source?: HTMLElement) => {
-    const focused =
-      source ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
-    return focused?.closest("#wallet-menu") ? menuOpener.current : focused
-  }
-
-  const openMenu = useCallback<ShellAction>(
-    (event) => {
-      menuOpener.current =
-        event?.currentTarget ??
-        (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  // New request opened from the top bar's code button shows no back arrow: the bar stays in reach.
+  const receive = useCallback(
+    (state?: typeof RECEIVE_FROM_TOP_BAR) => {
       setNotificationsOpen(false)
-      setOpen(true)
+      if (awaitingActivation) navigate("/deposit")
+      // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
+      else if (!unlocked) navigate("/receive", { state })
+      else guard("receive", () => navigate("/receive", { state }))
     },
-    [setNotificationsOpen],
+    [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked],
   )
-  const openReceive = useCallback<ShellAction>(() => {
-    setOpen(false)
-    setNotificationsOpen(false)
-    if (awaitingActivation) navigate("/deposit")
-    // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
-    else if (!unlocked) navigate("/receive")
-    else guard("receive", () => navigate("/receive"))
-  }, [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked])
+  const openReceive = useCallback<ShellAction>(() => receive(), [receive])
   const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
     (event) => {
       if (!scannerAvailable) return
-      const opener = captureOpener(event?.currentTarget)
-      setOpen(false)
+      const opener =
+        event?.currentTarget ??
+        (document.activeElement instanceof HTMLElement ? document.activeElement : null)
       setNotificationsOpen(false)
       openScanShare("scan", opener)
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
   const shellActions = useMemo(
-    () => ({ openMenu, openReceive, openScanner, scannerAvailable }),
-    [openMenu, openReceive, openScanner, scannerAvailable],
+    () => ({ openReceive, openScanner, scannerAvailable }),
+    [openReceive, openScanner, scannerAvailable],
   )
 
-  // A new route, a layout change or the notifications panel closes the menus.
+  // A new route or a layout change closes the account menu.
   const shellKey = `${location.key}:${phone}`
   const [menuKey, setMenuKey] = useState(shellKey)
   if (menuKey !== shellKey) {
     setMenuKey(shellKey)
-    setOpen(false)
     setAccountMenuOpen(false)
   }
-  if (open && notificationsOpen) setOpen(false)
   // The phone header's glass shows as much as the page has slid under it, so a page that scrolls a
   // few pixels past the screen never flashes it. The page starts one content gap below the pinned
   // header. While the notifications sheet is open, the header has no glass.
@@ -319,14 +297,12 @@ export function SidebarLayout({
   }, [phone])
 
   const logOut = () => {
-    setOpen(false)
     setNotificationsOpen(false)
     setLogoutPrompt(unlocked && isLogoutBlockedByRegistration(session) ? "blocked" : "confirm")
   }
 
   /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
-    setOpen(false)
     if (awaitingActivation && ACTIVATION_GATED.has(path)) {
       navigate("/deposit", { replace })
       return active !== activePath("/deposit")
@@ -373,79 +349,24 @@ export function SidebarLayout({
       ? fmt(copy.identity.tag, { handle: identity.handle })
       : fmt(copy.identity.unnamed, { address: identity.address.slice(0, 8) })
     : ""
-  const accountPill = (onClick: () => void, ariaLabel: string) =>
-    identity && (
-      <AccountPill
-        name={identity.handle ?? `${identity.address.slice(0, 8)}…`}
-        domain={identity.handle ? copy.identity.domain : copy.identity.noName}
-        avatar={<GradientInitialAvatar name={identity.handle ?? identity.address} size={32} />}
-        ariaLabel={ariaLabel}
-        onClick={onClick}
-      />
-    )
-
-  // Phone menu head: Receive and the identity pill, the one-tap way home.
-  const drawerAccount = phone && unlocked && identity && !unpicked && (
-    <div className={styles.drawerAccount}>
-      <TopNavIconButton
-        variant="outline"
-        icon="qr-code-line"
-        ariaLabel={copy.receiveCode}
-        onClick={openReceive}
-      />
-      {accountPill(() => go(NAV.portfolio.path), fmt(copy.home, { identity: identityLabel }))}
-    </div>
-  )
-
-  // The phone keeps it in the menu's head, which leaves the top bar's search its width.
-  const themeButton = (
-    <TopNavIconButton
-      variant="outline"
-      icon={THEME_ICONS[nextTheme(theme)]}
-      ariaLabel={copy.theme[nextTheme(theme)]}
-      onClick={() => session.page.theme.set(nextTheme(theme))}
-    />
-  )
-
   const navigation = (
     <SideNav
-      variant={phone ? "drawer" : "rail"}
-      className={phone ? "ww-sidebar ww-sidebar--open" : "ww-sidebar"}
+      variant="rail"
+      className="ww-sidebar"
       ariaLabel={copy.primaryNav}
-      brand={
-        <div className={styles.sidebarHead}>
-          {drawerAccount || <BrandLockup />}
-          {phone && (
-            <div className={styles.sidebarHeadActions}>
-              {themeButton}
-              <TopNavIconButton
-                variant="outline"
-                icon="x"
-                ariaLabel={copy.closeMenu}
-                onClick={() => setOpen(false)}
-              />
-            </div>
-          )}
-        </div>
-      }
-      search={!phone && <TagSearchBar field placeholder={copy.searchNav} />}
+      brand={<BrandLockup />}
+      search={<TagSearchBar field placeholder={copy.searchNav} />}
       bottom={
         <>
           {navItem(NAV.activity)}
           {navItem(NAV.contacts, { badge: <NonContactRequestsBadge /> })}
-          {phone &&
-            navItem(NAV.settings, { badge: <BackupNudgeBadge className={styles.navBadge} /> })}
-          {phone && <SideNavItem icon="logout" label={copy.logOut} onClick={logOut} />}
         </>
       }
       footer={
         <SideNavFooterCard
           icon="hearts-fill"
           label={copy.nav.feedback}
-          onClick={() => {
-            setOpen(false)
-            setFeedbackOpen(true)
-          }}
+          onClick={() => setFeedbackOpen(true)}
         />
       }
     >
@@ -456,7 +377,7 @@ export function SidebarLayout({
         selected={active === WALLET_PATH}
         childSelected={active === PAYMENTS_PATH || active === REQUESTS_PATH}
         onSelect={() => go(NAV.wallet.path)}
-        collapsible={false}
+        toggleLabel={copy.nav.walletToggle}
       >
         {navItem({ ...NAV.payments, icon: "exchange-funds-line" }, { sub: true })}
         {navItem(
@@ -473,8 +394,9 @@ export function SidebarLayout({
     </SideNav>
   )
 
-  // The account menu holds Settings and Log out: under the plain pill on a desktop, under the
-  // account button at the start of a phone's top bar.
+  // The account menu holds Settings and Log out under the plain pill on a desktop. On a phone,
+  // under the account button at the start of the top bar, it also holds what the side navigation
+  // gives a desktop beyond the tabs: Contacts and Give feedback.
   const account = !unpicked && identity && (
     <DropdownMenu
       id="account-menu"
@@ -483,7 +405,25 @@ export function SidebarLayout({
       onClose={() => setAccountMenuOpen(false)}
       align={phone ? "start" : "end"}
       items={[
+        ...(phone
+          ? [
+              {
+                icon: NAV.contacts.icon,
+                label: NAV.contacts.label,
+                onSelect: () => go(NAV.contacts.path),
+              },
+            ]
+          : []),
         { icon: "settings", label: copy.nav.settings, onSelect: () => go(NAV.settings.path) },
+        ...(phone
+          ? [
+              {
+                icon: "hearts-fill",
+                label: copy.nav.feedback,
+                onSelect: () => setFeedbackOpen(true),
+              },
+            ]
+          : []),
         { icon: "logout", label: copy.logOut, onSelect: logOut },
       ]}
     >
@@ -511,6 +451,15 @@ export function SidebarLayout({
     </DropdownMenu>
   )
 
+  const receiveButton = !unpicked && (
+    <TopNavIconButton
+      variant="outline"
+      icon="qr-code-line"
+      ariaLabel={copy.receiveCode}
+      onClick={() => receive(RECEIVE_FROM_TOP_BAR)}
+    />
+  )
+
   const tabBar = phone && unlocked && !pageHeader && (
     <nav className="ww-tabbar" aria-label={copy.quickNav}>
       <TabBar
@@ -535,13 +484,7 @@ export function SidebarLayout({
           .join(" ")}
       >
         <div className="ww-shell__glow" aria-hidden />
-        {phone ? (
-          <MobileMenu open={open} onClose={() => setOpen(false)}>
-            {navigation}
-          </MobileMenu>
-        ) : (
-          navigation
-        )}
+        {!phone && navigation}
         <main ref={main} className="ww-main" tabIndex={-1}>
           <div className="ww-content">
             {!pageHeader && (
@@ -549,31 +492,20 @@ export function SidebarLayout({
                 {phone ? (
                   <div className="ww-topbar">
                     {account}
-                    {unlocked ? <TagSearchBar placeholder={copy.search} /> : <BrandLockup />}
+                    {unlocked ? (
+                      <TagSearchBar field placeholder={copy.searchNav} />
+                    ) : (
+                      <BrandLockup />
+                    )}
                     <div className={styles.topbarActions}>
+                      {receiveButton}
                       {unlocked && <NotificationsBell />}
-                      <TopNavIconButton
-                        variant="outline"
-                        icon="menu"
-                        ariaLabel={copy.openMenu}
-                        hasPopup="dialog"
-                        expanded={open}
-                        controls={open ? "wallet-menu" : undefined}
-                        onClick={() => openMenu()}
-                      />
                     </div>
                   </div>
                 ) : (
                   <TopBar banner={noticeHost}>
                     {unlocked && <NotificationsBell />}
-                    {!unpicked && (
-                      <TopNavIconButton
-                        variant="outline"
-                        icon="qr-code-line"
-                        ariaLabel={copy.receiveCode}
-                        onClick={() => openReceive()}
-                      />
-                    )}
+                    {receiveButton}
                     {account}
                   </TopBar>
                 )}

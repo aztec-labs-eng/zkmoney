@@ -263,7 +263,6 @@ function Savings() {
                 hydrated
                   ? {
                       label: copy.viewAll,
-                      style: "link",
                       onClick: () => navigate(`${ACTIVITY_PATH}?account=savings`),
                     }
                   : undefined

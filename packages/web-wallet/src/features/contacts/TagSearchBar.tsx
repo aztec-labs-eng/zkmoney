@@ -34,7 +34,7 @@ export function TagSearchBar({
   onDismiss?: () => void
   initialQuery?: string
   placeholder?: string
-  /** The side navigation's field: the design system's search field, with no suffix. */
+  /** The design system's search field with no suffix: the side navigation's, and the phone top bar's. */
   field?: boolean
 } = {}) {
   const phone = usePhoneLayout()

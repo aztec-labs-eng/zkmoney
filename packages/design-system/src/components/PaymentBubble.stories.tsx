@@ -10,11 +10,24 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const YouSent: Story = {
-  args: { side: "out", label: "You sent", amount: "$45.00", note: "Dinner", meta: "18:42", onOpen: () => {} },
+  args: {
+    side: "out",
+    label: "You sent",
+    amount: "$45.00",
+    note: "Dinner",
+    meta: "18:42",
+    onOpen: () => {},
+  },
 }
 
 export const TheySent: Story = {
-  args: { side: "in", label: "@alex sent you", amount: "$34.87", note: "Thanks for the tickets", meta: "19:05" },
+  args: {
+    side: "in",
+    label: "@alex sent you",
+    amount: "$34.87",
+    note: "Thanks for the tickets",
+    meta: "19:05",
+  },
 }
 
 export const Requested: Story = {
@@ -36,7 +49,15 @@ export const Sending: Story = {
 }
 
 export const Failed: Story = {
-  args: { side: "out", label: "You sent", amount: "$120.00", note: "Rent share", meta: "Failed · 20:10", metaTone: "error", struck: true },
+  args: {
+    side: "out",
+    label: "You sent",
+    amount: "$120.00",
+    note: "Rent share",
+    meta: "Failed · 20:10",
+    metaTone: "error",
+    struck: true,
+  },
 }
 
 export const Thread: Story = {

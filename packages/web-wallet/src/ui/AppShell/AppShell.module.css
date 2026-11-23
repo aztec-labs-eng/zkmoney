@@ -1,26 +1,4 @@
-.sidebarHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
-}
-.sidebarHeadActions {
-  display: flex;
-  margin-left: auto;
-  gap: var(--space-12);
-}
-/* Trails the nav item's label at its far end. */
-.navBadge {
-  margin-left: auto;
-}
-.drawerAccount {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
-/* Settings opens from the account pill's menu on desktop, so the backup nudge sits on the pill. */
+/* Settings opens from the account menu, so the backup nudge sits on the account pill or button. */
 .accountBadge {
   position: absolute;
   top: calc(-1 * var(--space-4));

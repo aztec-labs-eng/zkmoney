@@ -3,6 +3,7 @@ export default {
     // Proposed copy, pending review.
     portfolio: "Accounts",
     wallet: "Wallet",
+    walletToggle: "Show or hide Wallet's pages",
     payments: "Payments",
     requests: "Requests",
     // Proposed copy, pending review.
@@ -22,19 +23,10 @@ export default {
     noName: "no name yet",
   },
   receiveCode: "Receive code",
-  home: "Home, {identity}",
   primaryNav: "Primary navigation",
-  closeMenu: "Close menu",
   logOut: "Log out",
-  /** The theme control names the theme it switches to. */
-  theme: {
-    light: "Switch to light theme",
-    dark: "Switch to dark theme",
-  },
   accountMenu: "Account",
   accountMenuButton: "Account menu, {identity}",
   quickNav: "Quick navigation",
-  search: "tag",
   searchNav: "Search",
-  openMenu: "Open menu",
 } as const

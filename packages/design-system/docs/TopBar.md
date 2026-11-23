@@ -3,10 +3,10 @@ category: Navigation
 ---
 
 The shell's action bar above the content: `--shell-topbar-height` tall, its `children` right-aligned
-24px apart. Pass `TopNavIconButton`s with `variant="outline"` and an `AccountPill`.
+16px apart (Figma 2601:39014's `action-frame`). Pass `TopNavIconButton`s with `variant="outline"` and an `AccountPill`.
 
 `banner` holds a status, such as a running transaction, in the room the actions leave. It sits left
-of the actions, 24px clear of them, and shrinks first, so it never covers them. Its content is
+of the actions, 16px clear of them, and shrinks first, so it never covers them. Its content is
 centered in that room and starts at the bar's top edge (above the bar's top padding), so a tab can
 hang from the top of the window; with no `leading` the room runs from 24px inside the bar's start
 edge. Once even its minimum width (its content's min-content, capped at the bar's width) no longer

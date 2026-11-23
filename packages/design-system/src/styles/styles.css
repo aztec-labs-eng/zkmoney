@@ -505,6 +505,12 @@
 .zkm-hover:where(:not(:disabled, [aria-disabled="true"])) {
   cursor: pointer;
 }
+/* While its popup or menu is open, a control keeps the fill on every device, so the state and
+   aria-expanded match: the bell over its notifications, the account button over its menu. */
+.zkm-hover[aria-expanded="true"] {
+  background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),
+    var(--zkm-hover-base, none);
+}
 @media (hover: hover) {
   .zkm-hover:hover:where(:not(:disabled, [aria-disabled="true"])) {
     background-image: linear-gradient(var(--surface-hover), var(--surface-hover)),

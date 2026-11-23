@@ -25,50 +25,37 @@ export async function depositRecords(page: Page): Promise<StoredDepositRecord[]>
  * four labels, and an unscoped "Deposit" matches both.
  */
 export async function navigateTo(page: Page, label: string) {
-  // Deposit, Send and Withdraw left the navigation for the Payments page's list.
+  // A phone has the tab bar and no side navigation: its top bar starts with the account button.
+  const phone = await page.locator(".ww-topbar").isVisible()
+  // Deposit, Send and Withdraw left the navigation for the Payments page's list, which a phone
+  // reaches only through the Wallet page's own actions.
   if (["Deposit", "Send", "Withdraw"].includes(label)) {
-    await navigateTo(page, "Payments")
+    await navigateTo(page, phone ? "Wallet" : "Payments")
     await page
-      .getByTestId("payments")
+      .getByTestId(phone ? "wallet" : "payments")
       .getByRole("button", { name: new RegExp(`^${label}\\b`) })
+      .first()
       .click()
     return
   }
-  const menu = page.getByRole("button", { name: "Open menu", exact: true })
-  const phone = await menu.isVisible()
-  // On a desktop, Settings opens from the account pill's menu.
-  if (label === "Settings" && !phone) {
+  // Settings opens from the account menu; on a phone, so does Contacts.
+  if (label === "Settings" || (phone && label === "Contacts")) {
     await page.getByRole("button", { name: /^Account menu/ }).click()
-    await page.getByRole("menuitem", { name: "Settings", exact: true }).click()
+    await page.getByRole("menuitem", { name: label, exact: true }).click()
     return
   }
   // Home is the Wallet page now; Portfolio owns `/`.
   const name = label === "Home" ? "Wallet" : label
-  const quick = page.getByRole("navigation").getByRole("button", { name, exact: true })
-  if (!phone || (await quick.count()) > 0) return quick.click()
-  await menu.click()
-  await page
-    .getByRole("dialog", { name: "Wallet menu" })
-    .getByRole("button", { name, exact: true })
-    .click()
+  await page.getByRole("navigation").getByRole("button", { name, exact: true }).click()
 }
 
 /**
- * Log out and wait for the /claim page it loads: from the account pill's menu on a desktop, from
- * the menu on a phone, then through the confirmation.
+ * Log out and wait for the /claim page it loads: from the account menu, under the account pill on a
+ * desktop and the account button on a phone, then through the confirmation.
  */
 export async function logOut(page: Page) {
-  const menu = page.getByRole("button", { name: "Open menu", exact: true })
-  if (await menu.isVisible()) {
-    await menu.click()
-    await page
-      .getByRole("dialog", { name: "Wallet menu" })
-      .getByRole("button", { name: "Log out", exact: true })
-      .click()
-  } else {
-    await page.getByRole("button", { name: /^Account menu/ }).click()
-    await page.getByRole("menuitem", { name: "Log out", exact: true }).click()
-  }
+  await page.getByRole("button", { name: /^Account menu/ }).click()
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click()
   await page.getByRole("button", { name: "Log out" }).last().click()
   await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
 }

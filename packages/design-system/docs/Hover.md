@@ -7,4 +7,6 @@ Add the `zkm-hover` class to the clickable element. It also sets the pointer cur
 
 Two surfaces take the fill on a card around their button, from rules in the same block: `ActivityFeedRow` fills its whole card when its row button is under the pointer, and `HomeQuickActionsRow` fills a quick action's tile, not tile and caption together, which covers the five buttons in `BalanceHeroCard`.
 
+A control with `aria-expanded="true"` keeps the same fill on every device while its popup or menu is open, so the notifications bell and the account button show they are open, and the visible state follows the accessible one.
+
 Do not write a local `:hover` background for a clickable surface; add `zkm-hover` instead. The story `Foundations/Hover` shows each surface to point at.
