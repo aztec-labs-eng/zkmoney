@@ -160,6 +160,16 @@ export interface AccountStorage extends IStorageAdapter {
   readOtherDatabases<T>(read: (db: RetiredDatabase) => T): Promise<T[]>
 }
 
+/**
+ * The device's stash, kept across its tabs and read before any wallet database opens. Where the
+ * device has no storage it reads nothing and keeps nothing; a write it refuses throws.
+ */
+export interface DeviceStash {
+  get(key: string): string | null
+  set(key: string, value: string): void
+  remove(key: string): void
+}
+
 /** How the front shows a failure, and the errors its screens tell apart. */
 export interface PlatformErrors {
   /** Reports a logout that failed; `retry` runs the failed step again. */
@@ -357,7 +367,12 @@ export interface WalletPlatform {
   passkey: PasskeyPolicy
   session: SessionHolder
   navigation: Navigation
-  storage: { tabStash: TabStash; wallet: WalletKeyValue; account: AccountStorage }
+  storage: {
+    tabStash: TabStash
+    deviceStash: DeviceStash
+    wallet: WalletKeyValue
+    account: AccountStorage
+  }
   generations: SourceGenerations
   errors: PlatformErrors
   telemetry: PlatformTelemetry
