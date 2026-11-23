@@ -19,4 +19,6 @@ export const copy = {
     `${app.version} (${app.build})` + (page ? `\nWallet page ${page}` : ""),
   faqs: "FAQs",
   followOnX: "Follow us on X",
+  terms: "Terms and Conditions",
+  privacyPolicy: "Privacy Policy",
 }

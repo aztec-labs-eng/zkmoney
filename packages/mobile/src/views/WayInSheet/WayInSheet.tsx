@@ -18,14 +18,12 @@ import {
 import { DEMO_ENTRY } from "../../logic/demo/demoEntry"
 import { debugText, failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
+import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { SignInRoute } from "../../logic/passkey/passkey"
 import type { WalletSheet } from "../../logic/walletFirst/walletFirst"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./WayInSheet.copy"
-
-const TERMS_URL = "https://docs.zk.money/terms"
-const PRIVACY_URL = "https://docs.zk.money/privacy-policy"
 
 interface Props {
   sheet: WalletSheet
