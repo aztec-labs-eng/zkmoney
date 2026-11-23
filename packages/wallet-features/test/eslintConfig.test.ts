@@ -2,10 +2,11 @@ import path from "node:path"
 import { ESLint } from "eslint"
 import { beforeAll, describe, expect, it } from "vitest"
 
-// The package's own lint config over fixture files that exist only in memory, under src/demo/. The
-// project service gives them the package's tsconfig, as it does the files on disk.
+// The package's own lint config over fixture files that exist only in memory, under src/demo/ and
+// src/engine/demo/. The project service gives them the package's tsconfig, as it does the files on
+// disk.
 const root = path.resolve(import.meta.dirname, "..")
-const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx"]
+const FIXTURES = ["src/demo/*.ts", "src/demo/*.tsx", "src/engine/demo/*.ts"]
 const eslint = new ESLint({
   cwd: root,
   overrideConfig: {
@@ -75,6 +76,63 @@ describe("wallet-features lint", () => {
   })
 
   it.each([
+    [
+      "front-core's ./headless",
+      'import { memoryStore } from "@obsidion/front-core/headless"\n\nexport const store = memoryStore\n',
+    ],
+    [
+      "the SDK",
+      'import { PaylinkService } from "@obsidion/sdk"\n\nexport const service = PaylinkService\n',
+    ],
+    [
+      "src/engine/",
+      'import { sessionTasks } from "../engine/sessionTasks"\n\nexport const tasks = sessionTasks\n',
+    ],
+  ])("rejects a value import of %s outside src/engine/", async (_, code) => {
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
+  })
+
+  it.each([
+    [
+      "front-core's ./headless",
+      'import type { ReadonlyStore } from "@obsidion/front-core/headless"\n\nexport type Store = ReadonlyStore<number>\n',
+    ],
+    [
+      "the SDK",
+      'import type { PaylinkService } from "@obsidion/sdk"\n\nexport type Service = PaylinkService\n',
+    ],
+    [
+      "src/engine/",
+      'import type { FrontWork } from "../engine/sessionTasks"\n\nexport type Work = FrontWork\n',
+    ],
+  ])("accepts a type import of %s outside src/engine/", async (_, code) => {
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
+  })
+
+  it("still rejects a type import of front-core's root outside src/engine/", async () => {
+    const code =
+      'import type { ReadonlyStore } from "@obsidion/front-core"\n\nexport type Store = ReadonlyStore<number>\n'
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(IMPORT)
+  })
+
+  it("accepts a value import of front-core's ./headless and the SDK in src/engine/", async () => {
+    const code = [
+      'import { memoryStore } from "@obsidion/front-core/headless"',
+      'import { PaylinkService } from "@obsidion/sdk"',
+      "",
+      "export const parts = { memoryStore, PaylinkService }",
+      "",
+    ].join("\n")
+    expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toEqual([])
+  })
+
+  it("rejects an import of front-core's root in src/engine/", async () => {
+    const code =
+      'import { memoryStore } from "@obsidion/front-core"\n\nexport const store = memoryStore\n'
+    expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toContain(IMPORT)
+  })
+
+  it.each([
     ["front-core's ./react", 'export const load = () => import("@obsidion/front-core/react")\n'],
     ["react", 'export const load = () => import("react")\n'],
     ["react, named by a template literal", "export const load = () => import(`react`)\n"],
@@ -87,9 +145,24 @@ describe("wallet-features lint", () => {
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
   })
 
-  it("accepts a dynamic import of front-core's ./headless", async () => {
-    const code = 'export const load = () => import("@obsidion/front-core/headless")\n'
+  it.each([
+    [
+      "front-core's ./headless",
+      'export const load = () => import("@obsidion/front-core/headless")\n',
+    ],
+    ["the SDK", 'export const load = () => import("@obsidion/sdk")\n'],
+  ])("rejects a dynamic import of %s outside src/engine/", async (_, code) => {
+    expect(await rulesFor("src/demo/selectDemo.ts", code)).toContain(DYNAMIC)
+  })
+
+  it("accepts the SDK as an import() type outside src/engine/", async () => {
+    const code = 'export type Service = import("@obsidion/sdk").PaylinkService\n'
     expect(await rulesFor("src/demo/selectDemo.ts", code)).toEqual([])
+  })
+
+  it("accepts a dynamic import of front-core's ./headless in src/engine/", async () => {
+    const code = 'export const load = () => import("@obsidion/front-core/headless")\n'
+    expect(await rulesFor("src/engine/demo/demoTask.ts", code)).toEqual([])
   })
 
   it.each([
