@@ -93,6 +93,7 @@ const config: ExpoConfig = {
       },
     ],
     "./plugins/withLaunchScreen",
+    "./plugins/withReleaseSigning",
   ],
 }
 
