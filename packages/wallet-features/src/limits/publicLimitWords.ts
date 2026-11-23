@@ -1,5 +1,5 @@
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
-import { groupedCents } from "../../ui/groupedCents"
+import { groupedCents } from "../groupedCents"
 
 /** `$2,499.65` / `$2,500` / `<$0.01`: dollars with thousands separators, so an amount and the limit
  *  it is checked against read alike in the deposit and withdrawal sheets. */

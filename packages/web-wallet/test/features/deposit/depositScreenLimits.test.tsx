@@ -60,7 +60,7 @@ const { DepositScreen } = await import("../../../src/features/deposit/DepositScr
 const noClaim = () => async () => {}
 const { setIdentity } = await import("../../support/identity")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
-import * as copy from "../../../src/features/limits/limitsCopy"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { ROW_USDC } from "../../support/depositTokens"
 import { LIMIT, LIMIT_USD, grouped } from "../../support/publicLimit"
 
@@ -75,8 +75,13 @@ const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 beforeEach(
   () =>
-    openTestSession({ capacity: capacityFake, wallet: {}, contractService: {}, sipaAddresses: gateway, primed })
-      .registrations.ready,
+    openTestSession({
+      capacity: capacityFake,
+      wallet: {},
+      contractService: {},
+      sipaAddresses: gateway,
+      primed,
+    }).registrations.ready,
 )
 afterEach(closeSession)
 

@@ -13,11 +13,11 @@ import {
   useRegistrationFunding,
 } from "../steps/DepositAddress/DepositAddress"
 import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "../../limits/limitsCopy"
+import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
 import { CheckAgainPill } from "../../../ui/CheckAgainPill/CheckAgainPill"
 import { WaitingBlock } from "../../deposit/WaitingBlock/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "../../limits/capacitySources"
+import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import { InfoButton } from "../../../ui/InfoButton/InfoButton"
 import type { LimitsTopic } from "../../limits/aboutLimitsView"
 import {

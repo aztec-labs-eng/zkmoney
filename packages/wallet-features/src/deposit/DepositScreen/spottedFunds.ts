@@ -1,4 +1,4 @@
-import type { DepositTokenOption } from "@obsidion/front-core"
+import type { DepositTokenOption } from "@obsidion/front-core/headless"
 
 /**
  * Spotted funds in the coin the rail saw reach the address, which need not be the one picked. The

@@ -7,7 +7,7 @@ import type { RequestInlinePacket } from "@obsidion/front-core"
 import { shortL1Addr } from "../../../src/ui/format"
 import type { LinkDeployment } from "../../../src/features/requests/accountlessRequest"
 import { MAINNET_DAI, MAINNET_USDC } from "../../support/depositTokens"
-import * as copy from "../../../src/features/limits/limitsCopy"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 import { LIMIT, LIMIT_USD, grouped, typed } from "../../support/publicLimit"
 
 const SIPA = `0x${"aa".repeat(20)}`
@@ -82,7 +82,13 @@ const { ExternalWalletPayModal } = await import(
 const { FAKE_ACTIVE_KEY } = await import("../../support/fakeCapacity")
 const { closeSession, openedSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
-beforeEach(() => void openTestSession({ capacity: capacityFake, primed: { tuple: { token: L1_TOKEN } as never } }))
+beforeEach(
+  () =>
+    void openTestSession({
+      capacity: capacityFake,
+      primed: { tuple: { token: L1_TOKEN } as never },
+    }),
+)
 afterEach(closeSession)
 
 /** A new read of the active bucket, as the store's poll or Check again would make. */

@@ -66,7 +66,7 @@ import { useRegistrationRefunded } from "../../registration/registrationRecovery
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
 import { useSipaProcessing } from "../../deposit/sipaProcessing"
-import { heldDepositLine } from "../../deposit/processingCopy"
+import { heldDepositLine } from "@obsidion/wallet-features/deposit/processingCopy"
 import { canManualRegistrationSweep, ticketSignupFunding } from "@obsidion/front-core"
 import { InvitationStep, type InviteNotice } from "../steps/InvitationStep/InvitationStep"
 import { ClaimTagModal } from "../steps/ClaimTagModal"

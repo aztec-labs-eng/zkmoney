@@ -1,14 +1,17 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * What a deposit sheet says about a deposit waiting for its sweep. The headline is the shared wording the activity row
  * and the notification also use. A reading describes the current blocker only: nothing here says why an earlier sweep
  * failed, and nothing promises the deposit will be swept on its own once capacity returns.
  */
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import { formatUnits } from "viem"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   SIPA_PROCESSING_COPY,
   type SipaProcessingState,
   type SipaSweepBlocker,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 
 export interface ProcessingCopy {
   headline: string

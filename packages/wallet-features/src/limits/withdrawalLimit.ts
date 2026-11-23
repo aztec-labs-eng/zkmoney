@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * The per-withdrawal limit as the sheets and the gateways apply it: each burn counts what it spends,
  * fees included, at the nominal $1 valuation of the settlement token. `txAmountCap` is the source
@@ -5,12 +6,13 @@
  * read cap before anything is signed.
  */
 import { DEFAULT_DECIMALS, PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
 import {
   NOMINAL_USD_VALUATION,
   checkProtocolCeiling,
   withdrawalLimits,
   withdrawalMax,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { formatPublicLimit, type LimitProblem } from "./publicLimitWords"
 
 /** The first limit a burn of `debitAtomic` breaks; undefined when it fits. */

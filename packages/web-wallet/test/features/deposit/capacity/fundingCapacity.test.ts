@@ -3,7 +3,16 @@
  * wording follows the contract rather than a hand-written eligibility.
  */
 import { describe, expect, it } from "vitest"
-import { evaluateCapacityEligibility, PortalCapacityReferenceError, type PortalCapacityState, type RequiredCredit, capacityAllowsFunding, capacityFinding, fundingEligibility, type UnknownCapacityPolicy } from "@obsidion/front-core"
+import {
+  evaluateCapacityEligibility,
+  PortalCapacityReferenceError,
+  type PortalCapacityState,
+  type RequiredCredit,
+  capacityAllowsFunding,
+  capacityFinding,
+  fundingEligibility,
+  type UnknownCapacityPolicy,
+} from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
   CAPACITY_CHECKING,
@@ -19,8 +28,13 @@ import {
   capacityNeeds,
   capacityNotCheckableFor,
   notCurrent,
-} from "../../../../src/features/limits/limitsCopy"
-import { capacityAmount, capacityStateLabel, fundingCapacityView, type FundingMode } from "../../../../src/features/deposit/fundingCapacity"
+} from "@obsidion/wallet-features/limits/limitsCopy"
+import {
+  capacityAmount,
+  capacityStateLabel,
+  fundingCapacityView,
+  type FundingMode,
+} from "@obsidion/wallet-features/limits/fundingCapacity"
 
 const DAI = 10n ** 18n
 const TX_AMOUNT_CAP = 5166n * DAI

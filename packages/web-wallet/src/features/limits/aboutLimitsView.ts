@@ -7,8 +7,8 @@
 import type { AllowanceUsage } from "@obsidion/front-core"
 import type { IconName } from "@obsidion/web-ds"
 import { formatPeriod } from "@obsidion/wallet-features/allowance/allowanceView"
-import { capacityAmount } from "../deposit/fundingCapacity"
-import * as copy from "./limitsCopy"
+import { capacityAmount } from "@obsidion/wallet-features/limits/fundingCapacity"
+import * as copy from "@obsidion/wallet-features/limits/limitsCopy"
 
 /** Product maximum for one kind of transaction, as the product-limit policy defines it. */
 export interface OperationLimitFact {

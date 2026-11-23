@@ -4,7 +4,7 @@
  */
 import { PUBLIC_TX_LIMIT_USD } from "@obsidion/core/constants"
 import type { AllowanceSnapshot, PortalCapacityState } from "@obsidion/front-core"
-import { capacityStateLabel } from "../deposit/fundingCapacity"
+import { capacityStateLabel } from "@obsidion/wallet-features/limits/fundingCapacity"
 import type { CapacityFacts, ProductLimitFacts, SponsorshipFacts } from "./aboutLimitsView"
 
 export function productLimitFacts(): ProductLimitFacts {

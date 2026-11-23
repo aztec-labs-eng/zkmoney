@@ -4,9 +4,14 @@ import { ETH_USD_FEED_DECIMALS } from "@obsidion/sdk"
 import { formatUnits, type Address } from "viem"
 import { coinFigure } from "../../../ui/coinDecimals"
 import { useSession } from "../../../session/session"
-import { coinBalanceFigure, coinUsdRate, readValue, type CoinPricing } from "../coinBalance"
+import {
+  coinBalanceFigure,
+  coinUsdRate,
+  readValue,
+  type CoinPricing,
+} from "@obsidion/wallet-features/deposit/coinBalance"
 import styles from "./CoinBalance.module.css"
-import { usdFigureGrouped } from "../../limits/publicLimitWords"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /**
  * `account`'s balance of one coin for its picker row: the amount, with its dollar value under it

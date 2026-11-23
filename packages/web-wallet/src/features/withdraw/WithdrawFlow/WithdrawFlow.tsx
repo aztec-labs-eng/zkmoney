@@ -122,7 +122,7 @@ import brandCopy from "../../../ui/brand/brand.copy"
 import chainsCopy from "../../../ui/chains.copy"
 import balanceCopy from "../../../ui/balance.copy"
 import styles from "./WithdrawFlow.module.css"
-import { usdFigureGrouped } from "../../limits/publicLimitWords"
+import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 
 /** A token amount floored to its coin's display decimals, grouped. */
 const shownAmount = (atomic: bigint, decimals: number, symbol: string) => {

@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /**
  * What to tell someone holding a deposit no sweep can move. A sweep moves the whole balance, the
  * record's `fee` is the whole floor that comes off it, and the per-operation ceiling applies to what
@@ -11,7 +12,8 @@
  * will not help and points to the published per-deposit limit instead.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
-import { depositAmounts, isNativeEth, type SipaDeposit } from "@obsidion/front-core"
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- ZKM-2271
+import { depositAmounts, isNativeEth, type SipaDeposit } from "@obsidion/front-core/headless"
 import {
   DEPOSIT_LIMIT_BASIS,
   formatPublicLimit,

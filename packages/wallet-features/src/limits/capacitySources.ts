@@ -3,7 +3,11 @@
  * name it with `useTargetCapacity`; a recorded deposit's sheets take it from the processing observer.
  * Neither mapping derives a key or falls back to the active deployment.
  */
-import type { PortalCapacityKey, SipaCapacityKey, TargetCapacity } from "@obsidion/front-core"
+import type {
+  PortalCapacityKey,
+  SipaCapacityKey,
+  TargetCapacity,
+} from "@obsidion/front-core/headless"
 
 /**
  * Which capacity bucket the sheet shows. `active`: the bucket new deposits of `token`'s row fund. `key`: the bucket a

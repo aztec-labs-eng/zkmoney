@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The swap notes name each token in its own place: the sent coin and the one credited. */
 import { describe, expect, it } from "vitest"
-import { swapCapacityNote, swapCreditNote } from "../../../src/features/limits/limitsCopy"
+import { swapCapacityNote, swapCreditNote } from "../../src/limits/limitsCopy"
 
 describe.each([
   ["swapCreditNote", swapCreditNote],
