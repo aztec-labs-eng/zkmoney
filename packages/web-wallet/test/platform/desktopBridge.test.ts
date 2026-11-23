@@ -10,8 +10,10 @@ import {
   DesktopSendOpenError,
   DesktopSendUnresolvedError,
   getDesktopSettingsPath,
+  RECHECK_BUDGET_MS,
   submitViaDesktopBridge,
 } from "../../src/platform/desktopBridge"
+import { PROCEED_READ_WAIT_MS } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 
 const PATH = "/desktop/l1-submit"
 const ID = "ab".repeat(16)
@@ -122,6 +124,10 @@ describe("submitViaDesktopBridge without a recheck", () => {
 })
 
 describe("submitViaDesktopBridge with a recheck", () => {
+  it("leaves the deposit's capacity check room to give up inside the recheck budget", () => {
+    expect(PROCEED_READ_WAIT_MS).toBeLessThan(RECHECK_BUDGET_MS)
+  })
+
   beforeEach(() => launcher(["recheck"]))
 
   it("answers each helper check once and returns the hash the helper reports", async () => {

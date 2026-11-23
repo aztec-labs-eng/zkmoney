@@ -3,27 +3,10 @@
  * wording follows the contract rather than a hand-written eligibility.
  */
 import { describe, expect, it } from "vitest"
-import {
-  evaluateCapacityEligibility,
-  PortalCapacityReferenceError,
-  type PortalCapacityState,
-  type RequiredCredit,
-} from "@obsidion/front-core"
+import { evaluateCapacityEligibility, PortalCapacityReferenceError, type PortalCapacityState, type RequiredCredit, capacityAllowsFunding, capacityFinding, fundingEligibility, type UnknownCapacityPolicy } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import { CAPACITY_CHECKING, CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"
-import {
-  CAPACITY_FITS,
-  CAPACITY_LOW,
-  CAPACITY_NONE,
-  capacityAllowsFunding,
-  capacityAmount,
-  capacityFinding,
-  capacityStateLabel,
-  fundingCapacityView,
-  fundingEligibility,
-  type FundingMode,
-  type UnknownCapacityPolicy,
-} from "../../../../src/features/deposit/fundingCapacity"
+import { CAPACITY_FITS, CAPACITY_LOW, CAPACITY_NONE, capacityAmount, capacityStateLabel, fundingCapacityView, type FundingMode } from "../../../../src/features/deposit/fundingCapacity"
 
 const DAI = 10n ** 18n
 const TX_AMOUNT_CAP = 5166n * DAI

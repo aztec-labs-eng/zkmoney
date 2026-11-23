@@ -24,6 +24,9 @@ import {
   valueOf,
   settlementToken,
   type DepositTokenOption,
+  capacityHold,
+  targetEligibility,
+  type CapacityTarget,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
@@ -57,12 +60,7 @@ import { ADDRESS_RECHECK_NOTE } from "../limits/limitsCopy"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
 import { sourceFromTarget } from "../limits/capacitySources"
 import type { LimitsTopic } from "../limits/aboutLimitsView"
-import {
-  capacityHold,
-  targetEligibility,
-  useTargetCapacity,
-  type CapacityTarget,
-} from "../deposit/targetCapacity"
+import { useTargetCapacity } from "../deposit/targetCapacity"
 import { fundingCapacityView } from "../deposit/fundingCapacity"
 import { formatPublicLimit } from "../limits/publicLimit"
 import type { AccountlessResolveResult } from "./accountlessRequest"
@@ -188,7 +186,7 @@ export function ExternalWalletPayModal({
           decimals,
         }
       : { status: "unknown" }
-  const eligibility = targetEligibility(capacity, required)
+  const eligibility = targetEligibility(capacity, required, Date.now())
   const capacityView = fundingCapacityView({
     eligibility,
     mode: fixed ? "fixed" : "address",

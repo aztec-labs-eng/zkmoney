@@ -2,17 +2,16 @@
  * The last check before a wallet is asked to fund a deposit address: a new capacity read, never a cached one, and
  * the fee the form showed. It reserves nothing; it only stops a transfer that is known not to fit right now.
  */
-import type {
-  CapacityEligibility,
-  PortalCapacityState,
-  PortalCapacityStore,
-  RequiredCredit,
-} from "@obsidion/front-core"
 import {
   capacityAllowsFunding,
   fundingEligibility,
+  type CapacityEligibility,
+  type PortalCapacityState,
+  type PortalCapacityStore,
+  type RequiredCredit,
   type UnknownCapacityPolicy,
-} from "./fundingCapacity"
+} from "@obsidion/front-core/headless"
+import copy from "../../deposit/fundingPreflight.copy"
 
 /** Only capacity known not to take the deposit holds it: an unread bucket or an unknown conversion credit does not. */
 export const UNKNOWN_CAPACITY: UnknownCapacityPolicy = "proceed"
@@ -44,28 +43,21 @@ export async function runFundingPreflight(input: {
   /** The fee the form showed and the one read for this send, compared as display strings of one token. */
   shownFee?: string
   freshFee?: string
-  now?: () => number
+  now: () => number
 }): Promise<void> {
   if (
     input.shownFee !== undefined &&
     input.freshFee !== undefined &&
     input.shownFee !== input.freshFee
   ) {
-    throw new FundingPreflightError(
-      "quote-changed",
-      "The fee changed. Check the new amounts before sending.",
-    )
+    throw new FundingPreflightError("quote-changed", copy.feeChanged)
   }
   const policy = input.unknownCapacity ?? "hold"
   const eligibility: CapacityEligibility = input.store
-    ? await freshEligibility(input.store, input.required, policy, input.now ?? Date.now)
+    ? await freshEligibility(input.store, input.required, policy, input.now)
     : { kind: "unavailable", error: new Error("capacity bucket not known") }
   if (!capacityAllowsFunding(eligibility, policy)) {
-    throw new FundingPreflightError(
-      "capacity",
-      "Network capacity changed. Review your deposit.",
-      eligibility,
-    )
+    throw new FundingPreflightError("capacity", copy.capacityChanged, eligibility)
   }
 }
 

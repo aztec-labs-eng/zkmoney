@@ -27,7 +27,11 @@ import {
 } from "../../../session/walletPrompt"
 import type { ScreenFlow } from "../../../ui/useScreenFlow"
 import { browserSubmission, holdEnds, type FundDepositParams } from "../fundDeposit"
-import { FundingPreflightError, runFundingPreflight, UNKNOWN_CAPACITY } from "../fundingPreflight"
+import {
+  FundingPreflightError,
+  runFundingPreflight,
+  UNKNOWN_CAPACITY,
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { InsufficientL1BalanceError, type L1TokenBalance } from "../l1DepositTokenBalance"
 import type { SentDeposit } from "./DepositFromWalletModal"
 import {
@@ -174,6 +178,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
             unknownCapacity: UNKNOWN_CAPACITY,
             shownFee: inputs.fee,
             freshFee: inputs.target ? inputs.fee : fresh.feeDisplay,
+            now,
           }),
         onSubmitted: (txHash) => {
           submitted = true

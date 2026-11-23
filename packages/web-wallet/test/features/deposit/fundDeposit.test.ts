@@ -20,7 +20,7 @@ import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
   FundingPreflightError,
   runFundingPreflight,
-} from "../../../src/features/deposit/fundingPreflight"
+} from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
@@ -230,6 +230,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
       unknownCapacity: "proceed",
       shownFee: "0.5",
       freshFee: fresh.feeDisplay,
+      now: Date.now,
     })
   const sendStable = (preflight: (fresh: { feeDisplay: string }) => Promise<void>) =>
     deposit({

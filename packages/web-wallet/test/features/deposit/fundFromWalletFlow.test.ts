@@ -28,7 +28,7 @@ import {
   fundTransition,
 } from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletTransition"
 import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
-import { FundingPreflightError } from "../../../src/features/deposit/fundingPreflight"
+import { FundingPreflightError } from "@obsidion/wallet-features/engine/deposit/fundingPreflight"
 import { InsufficientL1BalanceError } from "../../../src/features/deposit/l1DepositTokenBalance"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
