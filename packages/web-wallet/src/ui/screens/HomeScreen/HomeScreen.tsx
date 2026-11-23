@@ -41,6 +41,7 @@ import {
   moveInLine,
   savingsTotal,
   selectEarnedPending,
+  selectOfferedRate,
   selectSavingsRate,
   selectVaultSwappable,
   type SavingsLine,
@@ -122,8 +123,7 @@ function QuickActions() {
   const row = useRef<HTMLDivElement>(null)
   const fresh = useFreshAddressAvailable() === true
   const savings = useSavings()
-  const { feed } = useActivityHost()
-  const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
+  const apy = selectOfferedRate(savings)
   const slides = [
     ...(savings.available
       ? [

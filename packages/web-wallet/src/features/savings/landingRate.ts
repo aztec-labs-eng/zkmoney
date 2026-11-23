@@ -1,25 +1,39 @@
-import { bestEffort, type QueryEntry, type QueryFactory } from "@obsidion/front-core"
-import { withTimeout } from "../../lib/withTimeout"
+import { holdingCatalog } from "@obsidion/core/oxide"
+import {
+  bestEffort,
+  deadline,
+  TimeoutError,
+  type QueryEntry,
+  type QueryFactory,
+} from "@obsidion/front-core"
 import type { PageFacts } from "../../session/pageChain"
+import { highestRate } from "./savingsLine"
 
-/** How long the landing waits on the live rate before it shows without one. */
+/** How long the landing waits on the live rates before it shows with those it has. */
 const LANDING_RATE_WAIT_MS = 2_000
 
-/** Sky's yearly rate at `RATE_SCALE`; undefined when unread. */
+/** The highest yearly rate Savings offers, at `RATE_SCALE`; undefined when none is read. */
 export type LiveRate = { rate: bigint | undefined }
 export type LandingRate = QueryEntry<LiveRate>
 
 /**
- * The first listed holding's live rate, with no account: what the landing advertises. Read once per page, started by the
- * boot as soon as the config is up. A failed or slow read settles without a rate.
+ * The highest live rate among the holdings the profile lists, with no account: what the landing
+ * advertises. Read once per page, started by the boot as soon as the config is up. Each holding's
+ * rate is read on its own within one wait, so a read that fails or is still out when the wait ends
+ * leaves the others' rates; with none read, it settles without a rate.
  */
-export const landingRate = (query: QueryFactory, { chain }: PageFacts): LandingRate =>
+export const landingRate = (query: QueryFactory, { config, chain }: PageFacts): LandingRate =>
   query<[], LiveRate>("landingRate", {
     load: async () => {
-      const price = await bestEffort(
-        "holding.rateUnread",
-        withTimeout(chain.savingsPrice.read(), LANDING_RATE_WAIT_MS),
-      )
-      return { rate: price?.rate }
+      const wait = deadline(LANDING_RATE_WAIT_MS, () => new TimeoutError(LANDING_RATE_WAIT_MS))
+      const read = <T>(work: Promise<T>) => bestEffort("holding.rateUnread", wait.within(work))
+      try {
+        const deployment = await read(chain.holdings.read())
+        const listed = deployment ? holdingCatalog(deployment, config.holdings).holdings : []
+        const prices = await Promise.all(listed.map((h) => read(chain.holdingPrice(h).read())))
+        return { rate: highestRate(prices.map((price) => price?.rate)) }
+      } finally {
+        wait.clear()
+      }
     },
   })()

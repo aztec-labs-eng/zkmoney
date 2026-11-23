@@ -3,6 +3,7 @@ import { http } from "viem"
 import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import {
+  createPageWallet,
   createProver,
   createTurn,
   createClock,
@@ -15,6 +16,7 @@ import {
   service,
   type AddressScreener,
   type Database,
+  type PrimedReads,
 } from "@obsidion/front-core"
 import type { Page } from "../../src/app/sessionDeps"
 import { createWalletPrompt } from "../../src/session/walletPrompt"
@@ -28,7 +30,6 @@ import {
   createPageReads,
   depositTokenReads,
   slotGrids,
-  type PrimedReads,
 } from "../../src/app/pageChain"
 import { phoneReach, userAgentClaims } from "../../src/platform/userAgent"
 import { pageTheme } from "../../src/platform/storage/theme"
@@ -48,7 +49,6 @@ import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/st
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "../../src/features/migration/rollupMigrationStores"
 import { pageNoirWasm } from "../../src/platform/noirWasmStart"
-import { createPageWallet } from "../../src/platform/wallet"
 import { capacityRegistry } from "../../src/features/deposit/capacityRegistry"
 import { chainClock } from "../../src/features/paylink/chainClock"
 import { SAVINGS_ESTIMATE_TICK_MS } from "../../src/features/savings/savingsEstimate"
@@ -132,7 +132,7 @@ export function testPage(
   const pageAuth = (auth as WebAlphaAuthService) ?? testAuth()
   // Read on a proof's first call: a suite that mocks the prover names no init.
   const noirWasm = pageNoirWasm()
-  const wallet = createPageWallet({} as never)
+  const wallet = createPageWallet({ contractService: {} as never })
   const pace = createPace()
   const visible = memoryStore(true).readonly
   const now = () => Date.now()

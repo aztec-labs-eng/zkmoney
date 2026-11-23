@@ -2,7 +2,7 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import type { WebWalletConfig } from "../../config/env"
 import { l1PublicClient } from "../../config/oxideTuple"
-import { portalContract } from "../token/oxideToken"
+import { portalContract } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
 
 /** How often a live portal of another generation is checked for its freeze. */

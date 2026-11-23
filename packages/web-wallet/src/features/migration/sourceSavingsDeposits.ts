@@ -7,7 +7,7 @@ import {
 } from "@obsidion/front-core"
 import { createWithdrawEventSource, readWithdrawalExecutor } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
-import { portalContract } from "../token/oxideToken"
+import { portalContract } from "@obsidion/front-core"
 import type { SourceChain } from "./historicTokenContext"
 import type { PageFacts } from "../../session/pageChain"
 
