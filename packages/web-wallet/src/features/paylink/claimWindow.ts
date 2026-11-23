@@ -1,16 +1,10 @@
 /**
- * The claim window's web half: the words for a closed link and a refused claim, which run
- * front-core's revert checks, and the countdown a view reads. The window's arithmetic is
+ * The claim window's web half: the countdown a view reads. The window's arithmetic and words are
  * wallet-features' `paylink/claimWindow`.
  */
 
 import { useEffect, useRef, useState } from "react"
-import {
-  isPaylinkWindowNotOpenRevert,
-  isPaylinkWindowRevert,
-  memoryStore,
-  type Session,
-} from "@obsidion/front-core"
+import { memoryStore, type Session } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ReadonlyStore } from "@obsidion/front-core"
 import {
@@ -19,26 +13,7 @@ import {
   type SlotGrid,
 } from "@obsidion/wallet-features/paylink/claimWindow"
 import copy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import type { LinkStatus } from "@obsidion/wallet-features/paylink/types"
 import { fmt } from "../../lib/fmt"
-
-/** One-line form of the closed-link copy for sheets over an open claim. */
-export function closedLinkMessage(status: LinkStatus): string | undefined {
-  if (status === "unclaimed") return undefined
-  const { title, caption } = copy.closed[status]
-  return `${title}. ${caption}`
-}
-
-/** Error-sheet copy for a claim the escrow's time gate refused; `undefined` for any other error. */
-export function claimWindowRevertCopy(
-  error: unknown,
-): { title: string; message: string } | undefined {
-  if (isPaylinkWindowNotOpenRevert(error))
-    return { title: copy.notClaimableYetTitle, message: copy.notClaimableYet }
-  // Expired at the window's end: waiting won't reopen it.
-  if (isPaylinkWindowRevert(error))
-    return { title: copy.windowClosedTitle, message: copy.windowClosed }
-}
 
 const NO_CLOCK = memoryStore(0).readonly
 

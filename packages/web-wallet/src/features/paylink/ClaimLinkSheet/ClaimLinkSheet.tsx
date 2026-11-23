@@ -17,8 +17,12 @@ import { SpeedRow } from "../../withdraw/speedChoice"
 import { usePolledChainSeconds } from "../chainTime"
 import { ClaimLinkModal, ClaimProvingModal } from "../ClaimLinkModal"
 import { ClaimToL1Modal } from "../ClaimToL1Modal"
-import { closedLinkMessage, useClaimCountdown } from "../claimWindow"
-import { claimWaitSeconds, withExpiry } from "@obsidion/wallet-features/paylink/claimWindow"
+import { useClaimCountdown } from "../claimWindow"
+import {
+  claimWaitSeconds,
+  closedLinkMessage,
+  withExpiry,
+} from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "../registrationProverTip"

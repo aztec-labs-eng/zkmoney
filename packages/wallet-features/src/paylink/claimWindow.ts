@@ -3,7 +3,8 @@
  * escrow note (and on this device's create row). Compare against chain-tip seconds, never the wall
  * clock: the sandbox ticker and `Date.now()` routinely diverge.
  */
-import type { PaymentLink } from "./types"
+import copy from "./claimWindow.copy"
+import type { LinkStatus, PaymentLink } from "./types"
 
 /**
  * Seconds past `from_claimable` before the wallet offers a claim. The prompt reads the node tip, but the
@@ -56,4 +57,11 @@ export interface SlotGrid {
 export function secondsToOpeningBlock(target: number, now: number, grid: SlotGrid, lead: number) {
   const slot = Math.ceil((target - grid.genesis) / grid.slotDuration)
   return Math.ceil(grid.genesis + slot * grid.slotDuration - lead - now)
+}
+
+/** One-line form of the closed-link copy for sheets over an open claim. */
+export function closedLinkMessage(status: LinkStatus): string | undefined {
+  if (status === "unclaimed") return undefined
+  const { title, caption } = copy.closed[status]
+  return `${title}. ${caption}`
 }
