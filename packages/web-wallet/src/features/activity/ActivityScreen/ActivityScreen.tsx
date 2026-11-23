@@ -22,6 +22,7 @@ import {
   PageHeader,
   PillButton,
   Popover,
+  Section,
   SectionHeader,
   SheetDragHandle,
 } from "@obsidion/web-ds"
@@ -319,10 +320,10 @@ function Activity({ pages }: { pages: TransferPages }) {
       {!hydrated && <ActivityFeedSkeleton />}
       {hydrated &&
         days.map(({ day, rows }) => (
-          <section key={day} className={styles.day}>
+          <Section key={day}>
             <SectionHeader title={dayLabel(day, today)} tone="muted" as="h3" />
             <div className={styles.list}>{rows}</div>
-          </section>
+          </Section>
         ))}
       {/* Keyed by the page, so each page watches the end afresh. */}
       {!onSavings && hydrated && !page.complete && (

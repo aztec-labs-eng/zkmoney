@@ -238,6 +238,9 @@
     );
     margin: calc(-1 * var(--ww-content-top)) calc(-1 * var(--ww-column-inset)) 0;
     --ww-header-glass-color: var(--glass-header-desktop);
+    /* The bar's controls keep 40px from its edges until the page's gutter is narrower, then line up
+       with the page's edges, down to the same 24px as the side navigation's. */
+    --top-bar-inline: min(var(--space-40), var(--ww-column-inset));
   }
 }
 /* The strip a mouse's scrollbar keeps beside the desktop bar takes the bar's glass too, so the glass
@@ -291,7 +294,7 @@
      scrollbar's kept room counts toward the width, so a 1280 window keeps 565:1036's 80px. */
   container-type: inline-size;
   --shell-gutter: clamp(
-    20px,
+    var(--space-24),
     calc((100cqi + var(--scrollbar-size) - var(--shell-content-width)) / 2),
     80px
   );
@@ -303,7 +306,8 @@
   box-sizing: border-box;
 }
 
-/* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to 20px. */
+/* The page column keeps the frame's 820px, its gutters easing from 80px at 1280 down to the side
+   navigation's 24px. */
 .ww-content {
   --ww-content-top: 40px;
   max-width: calc(var(--shell-content-width) + 160px);

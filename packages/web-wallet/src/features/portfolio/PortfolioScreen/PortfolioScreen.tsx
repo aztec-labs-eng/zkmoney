@@ -5,6 +5,7 @@ import {
   PageHeader,
   PromoCard,
   PromoCarousel,
+  Section,
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
@@ -97,7 +98,7 @@ function Portfolio() {
             <MovedAccountLine />
           </BalanceHero>
           <InviteRow />
-          <section className={styles.section}>
+          <Section>
             <SectionHeader title={copy.accounts} />
             <MenuList ariaLabel={copy.accounts}>
               <MenuListRow
@@ -140,8 +141,8 @@ function Portfolio() {
                 comingSoon={copy.comingSoon}
               />
             </MenuList>
-          </section>
-          <section className={styles.section}>
+          </Section>
+          <Section>
             <SectionHeader title={copy.explore} />
             <PromoCarousel ariaLabel={copy.promos.label}>
               <PromoCard
@@ -171,7 +172,7 @@ function Portfolio() {
                 />
               )}
             </PromoCarousel>
-          </section>
+          </Section>
         </div>
       )}
       <ClaimLinkPrompt />

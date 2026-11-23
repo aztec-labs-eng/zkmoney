@@ -1,3 +1,4 @@
+import { CountBadge } from "./CountBadge"
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from "react"
 import { Icon } from "./Icon"
 import { ComingSoonPill } from "./Rows"
@@ -103,7 +104,7 @@ export function SideNavItem({
       {badge}
       {counted && (
         <span className="zkm-side-nav-item__count" aria-hidden>
-          {count}
+          <CountBadge count={count} />
         </span>
       )}
       {counted && countLabel && (
