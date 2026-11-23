@@ -17,7 +17,7 @@ import sponsorFpcJson from "./sponsor_fpc.json"
 const NODE_URL = process.env.EXPO_PUBLIC_NODE_URL ?? "https://testnet-v6.rpc2.aztec-labs.com"
 const NODE_API_KEY = process.env.EXPO_PUBLIC_NODE_API_KEY
 // staging-v6 profile, contracts.sponsorFPC
-const SPONSOR_FPC = AztecAddress.fromString(
+const SPONSOR_FPC = AztecAddress.fromStringUnsafe(
   process.env.EXPO_PUBLIC_SPONSOR_FPC ??
     "0x047c55a0a621e043a92c126ea905181cf6dfef6a9bfde69d7348b27a9ff81165",
 )
