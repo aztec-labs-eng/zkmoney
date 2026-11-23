@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react"
 import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
 import type { Contact } from "../engine/contacts/contacts"
+import type { InlineResolveResult } from "../engine/contacts/inlineResolve"
 import { normalizeTag } from "../utils/normalizeTag"
 
 interface AddContactResponse {
@@ -21,17 +22,6 @@ interface UseInlineAddContactArgs {
   resolveTag: (tag: string) => Promise<RegistryTagResolution>
   /** The user's own tag; adding it is rejected. */
   ownTag?: string
-}
-
-/** `not_upgraded`: the tag is registered on a rollup this network has cut over from. */
-export type InlineResolveStatus = "resolving" | "found" | "not_found" | "not_upgraded"
-
-export interface InlineResolveResult {
-  tag: string
-  status: InlineResolveStatus
-  /** Set only when `status === "found"`. Cached so the save step doesn't have
-   *  to re-resolve. */
-  address?: string
 }
 
 export interface InlineAddedContact {
