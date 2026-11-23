@@ -76,6 +76,7 @@ console.log(JSON.stringify({Parameters: Object.entries(values).map(([key, Value]
     assert.equal(baked.VITE_PASSKEY_RP_ID, "abcdefgh.plyg.zk.money")
     assert.equal(baked.VITE_CONFIG_EDITOR, "true")
     assert.equal(baked.VITE_ZKMONEY_API_URL, "")
+    assert.equal(baked.VITE_SITE_ORIGIN, "https://wallet.abcdefgh.plyg.zk.money")
     const overridden = build("https://other-rollup.example.com")
     assert.equal(overridden.NODE_URL, "https://other-rollup.example.com")
     assert.equal(overridden.VITE_NODE_URL, overridden.NODE_URL)
