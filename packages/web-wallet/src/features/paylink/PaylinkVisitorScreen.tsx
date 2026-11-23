@@ -39,12 +39,10 @@ import { useGoldenTicketOffer } from "./goldenTicketOffer"
 import { ticketKnownSpent } from "./ticketSpent"
 import { PaylinkOnboardingScreen } from "./PaylinkOnboardingScreen"
 import { ticketSignupCommitted, ticketSignupResumable } from "./ticketContinuation"
-import {
-  belowTicketThresholdCopy,
-  linkBaseUnits,
-  linkTicketEligibility,
-  ticketThresholdLabel,
-} from "./ticketThreshold"
+import { linkBaseUnits, ticketThresholdLabel } from "./ticketThreshold"
+import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
+import { fmt } from "../../lib/fmt"
 import { ClaimProgressModal, hasClaimReceipt } from "./ClaimProgressModal"
 import { ClaimToL1Modal } from "./ClaimToL1Modal"
 import { usePolledChainSeconds } from "./chainTime"
@@ -213,7 +211,7 @@ export function PaylinkVisitorScreen({
   const amountFailed = eligibility === "unknown" && statusSettled
   const thresholdNote =
     offer && eligibility === "below_threshold"
-      ? belowTicketThresholdCopy(ticketThresholdLabel(offer.threshold, decimals))
+      ? fmt(ticketCopy.below, { minimum: ticketThresholdLabel(offer.threshold, decimals) })
       : undefined
   const accountRetry = offerFailed
     ? retryOffer

@@ -25,13 +25,9 @@ import {
 } from "../sponsoredPaylink"
 import { usePaylinkDeps } from "../usePaylinkDeps"
 import { useGoldenTicketOffer } from "../goldenTicketOffer"
-import {
-  linkBaseUnits,
-  linkTicketEligibility,
-  TICKET_GRANT_COPY,
-  ticketThresholdHint,
-  ticketThresholdLabel,
-} from "../ticketThreshold"
+import { linkBaseUnits, ticketThresholdLabel } from "../ticketThreshold"
+import { linkTicketEligibility } from "@obsidion/wallet-features/paylink/ticketThreshold"
+import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import { PayModalChrome } from "../../../ui/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../../ui/hooks"
 import {
@@ -310,7 +306,7 @@ export function NewLinkScreen() {
                 {feeRows}
                 {ticketMinimum !== undefined && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {ticketThresholdHint(ticketMinimum)}
+                    {fmt(ticketCopy.hint, { minimum: ticketMinimum })}
                   </span>
                 )}
                 <PrimaryGradientButton
@@ -422,7 +418,7 @@ export function NewLinkScreen() {
                 </div>
                 {grantsTicket && (
                   <span className="zkm-type-body-sm" style={{ color: "var(--text-secondary)" }}>
-                    {TICKET_GRANT_COPY}
+                    {ticketCopy.grant}
                   </span>
                 )}
                 {/* Reachable when the balance lands after Next — the CTA is dead without this. */}
