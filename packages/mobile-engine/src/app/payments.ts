@@ -91,7 +91,8 @@ export interface Payments {
   createRequestLink(request: Payment): Promise<{ url: string }>
   /**
    * Reads `txHash`'s receipt on the page's cadence, with no time limit, until it says how the
-   * transaction ended. An expired transaction leaves the node's pool, which reads as dropped.
+   * transaction ended. An expired transaction leaves the node's pool, which reads as dropped. A
+   * sponsored batch whose `included` gave up is noted once this finds it mined.
    */
   watch(txHash: string): Promise<Ending>
 }
@@ -105,6 +106,8 @@ export const paylinkUrl = (origin: string, link: PaylinkParams) =>
 export function openPayments(deps: PaymentsDeps): Payments {
   const { node, account, token } = deps
   const from = account.getAddress()
+  /** The batches whose `included` gave up, by hash, which `watch` notes once it finds them mined. */
+  const unsettled = new Map<string, ClaimSponsorContext>()
 
   /** Reads how `txHash` ended, or nothing while the node's receipt says it has not. */
   const receiptOf = (txHash: string) => {
@@ -144,6 +147,7 @@ export function openPayments(deps: PaymentsDeps): Payments {
         },
       )
       if (inclusion === "mined") deps.sponsorMined(sponsor)
+      if (inclusion === "unknown") unsettled.set(txHash, sponsor)
       return inclusion
     })
     try {
@@ -297,7 +301,12 @@ export function openPayments(deps: PaymentsDeps): Payments {
       const ended = receiptOf(txHash)
       for (;;) {
         const ending = await ended()
-        if (ending) return ending
+        if (ending) {
+          const sponsor = unsettled.get(txHash)
+          unsettled.delete(txHash)
+          if (sponsor && ending === "mined") deps.sponsorMined(sponsor)
+          return ending
+        }
         await deps.pace.wait(INCLUDED_POLL_MS)
       }
     },
